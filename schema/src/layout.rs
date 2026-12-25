@@ -1,0 +1,862 @@
+//! A schema as plain data. Everything but the reader sees only this.
+
+use indexmap::IndexMap;
+use serde_json::{Value, json};
+
+/// The form of the JSON. It goes up when a program that reads it has to change.
+const FORMAT: u32 = 1;
+
+/// Units of a quantity, and what each one counts in the smallest.
+pub type Units = IndexMap<String, f64>;
+
+/// A schema. The code of words and measurements is not in it: that lies beside
+/// the rules.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layout {
+  pub name: String,
+  pub version: u32,
+  pub limits_by: Vec<String>,
+  pub quantities: IndexMap<String, Units>,
+  /// By the name in the data, such as `rope_net`.
+  pub kinds: IndexMap<String, Kind>,
+  /// Files with words for rules, beside the schema, and what stands for the
+  /// text of each.
+  pub words: IndexMap<String, String>,
+  /// Measurements that modules of their own make, by name.
+  pub measures: IndexMap<String, Measure>,
+}
+
+/// What a measurement takes and gives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Measure {
+  pub about: String,
+  /// A name for each, in their order.
+  pub takes: IndexMap<String, Held>,
+  pub gives: Held,
+  /// It can give none. That is an answer, and not the same as unknown.
+  pub optional: bool,
+  /// Stands for the bytes of the module that has it, if that was built.
+  pub edition: Option<String>,
+}
+
+/// Something that goes into a measurement or comes out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Held {
+  /// The class of a kind, a quantity, one of [`SHAPES`], `Place`, or one of
+  /// [`COUNTED`].
+  pub what: String,
+  /// Any number of them.
+  pub list: bool,
+}
+
+/// A measurement as it is printed for rules.
+pub(crate) struct Callable {
+  /// The module that it is imported from: `core` for one of the engine.
+  pub from: &'static str,
+  pub name: String,
+  pub one: Measure,
+}
+
+/// What every thing is, and every one with this shape.
+pub const SHAPES: [&str; 4] = ["Thing", "Point", "Line", "Area"];
+/// Numbers without a unit, as people write them.
+pub const COUNTED: [&str; 3] = ["number", "whole number", "yes or no"];
+/// So many things a measurement takes at most.
+const MOST: usize = 8;
+
+impl Held {
+  /// As data: its name, or `{"list": "Place"}`.
+  pub fn said(&self) -> Value {
+    if self.list {
+      json!({ "list": self.what })
+    } else {
+      json!(self.what)
+    }
+  }
+}
+
+impl Measure {
+  /// What it takes and gives, as a module says it too.
+  pub fn said(&self) -> Value {
+    let takes: Vec<Value> = self.takes.values().map(Held::said).collect();
+    json!({ "takes": takes, "gives": self.gives.said(), "may_be_none": self.optional })
+  }
+}
+
+/// A kind of thing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kind {
+  /// Its name in code, such as `RopeNet`.
+  pub class: String,
+  /// `point`, `line`, `area` or `none`.
+  pub shape: String,
+  pub about: String,
+  /// Kinds that it is too, the nearest first.
+  pub is: Vec<String>,
+  /// Older names, in the data and in code.
+  pub old_names: IndexMap<String, String>,
+  /// Those of the kinds that it is come first.
+  pub properties: IndexMap<String, Property>,
+}
+
+/// What is known about a thing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Property {
+  /// The kind that declares it.
+  pub of: String,
+  /// A quantity, `float`, `int`, `bool`, `str`, or the kind that it links to.
+  pub holds: String,
+  pub unit: Option<String>,
+  /// A thing can have none. That is an answer, and not the same as unknown.
+  pub optional: bool,
+  pub choices: Option<Vec<String>>,
+  /// Empty, `one` or `several`.
+  pub link: String,
+  pub at_least: u32,
+  pub reverse_of: Option<String>,
+  pub old_names: Vec<String>,
+  pub about: String,
+}
+
+/// Quantities that every schema has. A schema adds its own.
+pub const BUILT_IN: [&str; 1] = ["Length"];
+
+/// The units of one of these.
+pub fn built_in(name: &str) -> Option<Units> {
+  let units: &[(&str, f64)] = match name {
+    "Length" => &[
+      ("um", 1.0),
+      ("mm", 1e3),
+      ("cm", 1e4),
+      ("m", 1e6),
+      ("km", 1e9),
+      ("in", 25_400.0),
+      ("ft", 304_800.0),
+    ],
+    _ => return None,
+  };
+  Some(units.iter().map(|&(unit, count)| (unit.to_owned(), count)).collect())
+}
+
+/// Names for what is no quantity: as people write it, and as the layout has it.
+pub const PLAIN: [(&str, &str); 4] = [
+  ("text", "str"),
+  ("number", "float"),
+  ("whole number", "int"),
+  ("yes or no", "bool"),
+];
+
+/// Words of Python, TypeScript or Rust that are no names there.
+const TAKEN: [&str; 74] = [
+  "abstract", "become", "box", "var", "final", "gen", "macro", "override", "priv", "ref", "type", "typeof", "unsized",
+  "use", "virtual", "where", "and", "as", "assert", "async", "await", "break", "case", "class", "const", "continue",
+  "crate", "def", "default", "del", "delete", "do", "dyn", "elif", "else", "enum", "except", "extern", "false",
+  "finally", "fn", "for", "from", "function", "global", "if", "impl", "import", "in", "is", "lambda", "let", "loop",
+  "match", "mod", "move", "mut", "nonlocal", "not", "or", "pass", "pub", "raise", "return", "self", "static", "struct",
+  "super", "trait", "true", "try", "unsafe", "while", "yield",
+];
+
+/// Names of what is printed beside the kinds, in one of the languages, or of
+/// what each file there has already.
+const PRINTED: [&str; 45] = [
+  "Boolean",
+  "Readonly",
+  "LAYOUT",
+  "DECLARED",
+  "WORDS",
+  "SCHEMA",
+  "Area",
+  "Box",
+  "Cell",
+  "Err",
+  "False",
+  "Fields",
+  "Id",
+  "Known",
+  "Line",
+  "Links",
+  "Literal",
+  "Map",
+  "None",
+  "Number",
+  "Object",
+  "Ok",
+  "Option",
+  "PhantomData",
+  "Place",
+  "Point",
+  "Position",
+  "Quantity",
+  "Record",
+  "Schema",
+  "Self",
+  "Some",
+  "String",
+  "Thing",
+  "Things",
+  "True",
+  "Value",
+  "Vec",
+  "Array",
+  "Math",
+  "RangeError",
+  "Default",
+  "Clone",
+  "Copy",
+  "Debug",
+];
+
+/// Data under a name has to mean one thing, whether the name is of today or
+/// older.
+fn names_once(of: &str, all: Vec<(&str, Vec<&str>)>) -> Result<(), Wrong> {
+  let mut given = std::collections::HashMap::new();
+  for (name, was) in &all {
+    for one in was.iter().chain([name]) {
+      if let Some(other) = given.insert(*one, *name) {
+        return Err((
+          (*name).to_owned(),
+          format!("{of}{one} is a name of {other} and of {name}, new or old. Data with it could mean both"),
+        ));
+      }
+    }
+  }
+  Ok(())
+}
+
+/// What every property, or everything with a shape, has already in a language.
+const THERE: [&str; 36] = [
+  "has_own_property",
+  "is_prototype_of",
+  "property_is_enumerable",
+  "table",
+  "to_locale_string",
+  "to_string",
+  "value",
+  "value_of",
+  "at",
+  "bool",
+  "constructor",
+  "distance_to",
+  "draw",
+  "end",
+  "equals",
+  "float",
+  "heights_mm",
+  "holds",
+  "id",
+  "int",
+  "knows",
+  "length",
+  "link",
+  "name_in_finding",
+  "nearest",
+  "not_known",
+  "place",
+  "places",
+  "prototype",
+  "renamed",
+  "reverse",
+  "schema",
+  "shape",
+  "square_meters",
+  "start",
+  "str",
+];
+
+/// Whether a kind or a quantity can be called that in each language.
+fn class_name(name: &str) -> Result<(), String> {
+  if !name.starts_with(|first: char| first.is_ascii_uppercase())
+    || !name.chars().all(|letter| letter.is_ascii_alphanumeric())
+  {
+    return Err(format!(
+      "{name} is no name for a kind or a quantity: write it as RopeNet"
+    ));
+  }
+  if PRINTED.contains(&name) {
+    return Err(format!(
+      "{name} is the name of something else in code already. Choose another"
+    ));
+  }
+  Ok(())
+}
+
+/// What stands beside the measurements in what is printed, and what each module
+/// exports.
+const PRINTED_BESIDE: [&str; 14] = [
+  "memory",
+  "loxodrome_rules",
+  "link",
+  "renamed",
+  "reverse",
+  "value",
+  "measurement",
+  "engine_word",
+  "make",
+  "list",
+  "bool",
+  "f64",
+  "i32",
+  "i64",
+];
+
+/// Words of JavaScript that no function and nothing that it takes can be
+/// called. For a property they are fine.
+const RESERVED: [&str; 23] = [
+  "arguments",
+  "catch",
+  "debugger",
+  "eval",
+  "export",
+  "extends",
+  "implements",
+  "instanceof",
+  "interface",
+  "lox",
+  "new",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "switch",
+  "this",
+  "throw",
+  "undefined",
+  "void",
+  "with",
+  "print",
+];
+
+/// Whether a measurement, or something that it takes, can be called that.
+fn function_name(name: &str) -> Result<(), String> {
+  if RESERVED.contains(&name) {
+    return Err("has a name that is taken in one of the languages. Choose another".to_owned());
+  }
+  property_name(name)
+}
+
+/// Whether a property can be called that in each language.
+fn property_name(name: &str) -> Result<(), String> {
+  let letters = |letter: char| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_';
+  if !name.starts_with(|first: char| first.is_ascii_lowercase()) || !name.chars().all(letters) {
+    return Err("has a name that is no name: write small letters, digits and _".to_owned());
+  }
+  // `end_` too: TypeScript writes both as `end`.
+  if THERE.iter().any(|there| camel(there) == camel(name)) || TAKEN.contains(&name) {
+    return Err("has a name that is taken, here or in one of the languages. Choose another".to_owned());
+  }
+  Ok(())
+}
+
+/// What is wrong, after the name of what it is about: a quantity, `RopeNet`,
+/// `RopeNet.posts` or `limits_by`.
+pub(crate) type Wrong = (String, String);
+
+/// So that a message is about something.
+fn about<T>(name: &str, said: Result<T, String>) -> Result<T, Wrong> {
+  said.map_err(|error| (name.to_owned(), error))
+}
+
+impl Layout {
+  /// Texts on one line, and quantities by name: how they stand in the file says
+  /// nothing.
+  pub(crate) fn settle(&mut self) {
+    let line = |text: &mut String| *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    line(&mut self.name);
+    self.quantities.sort_keys();
+    for kind in self.kinds.values_mut() {
+      line(&mut kind.about);
+      kind.properties.values_mut().for_each(|one| line(&mut one.about));
+    }
+    self.measures.values_mut().for_each(|one| line(&mut one.about));
+  }
+
+  /// Whether all of it fits together, and can be named in each language of
+  /// rules.
+  ///
+  /// # Errors
+  /// Names the property and says what it can be.
+  pub(crate) fn check(&self) -> Result<(), Wrong> {
+    // Names first: what comes after takes them for names.
+    for kind in self.kinds.values() {
+      about(&kind.class, self.check_names(kind))?;
+      for (name, one) in &kind.properties {
+        let class = format!("{}.{name}", kind.class);
+        about(&class, property_name(name).map_err(|error| format!("{class} {error}")))?;
+        for old in &one.old_names {
+          about(
+            &class,
+            property_name(old).map_err(|error| format!("{class} was {old:?}, which {error}")),
+          )?;
+        }
+      }
+    }
+    for (name, units) in &self.quantities {
+      about(name, Self::check_units(name, units))?;
+    }
+    let kinds = self
+      .kinds
+      .iter()
+      .map(|(table, kind)| (table.as_str(), kind.old_names.keys().map(String::as_str).collect()));
+    names_once("", kinds.collect()).map_err(|(name, text)| (self.kinds[&name].class.clone(), text))?;
+    for kind in self.kinds.values() {
+      let mut names: Vec<(&str, Vec<&str>)> = Vec::new();
+      for (name, one) in &kind.properties {
+        names.push((name, one.old_names.iter().map(String::as_str).collect()));
+      }
+      let of = format!("{}.", kind.class);
+      names_once(&of, names).map_err(|(name, text)| (of.clone() + &name, text))?;
+      about(&kind.class, self.check_kind(kind))?;
+      for (name, one) in &kind.properties {
+        let class = format!("{}.{name}", kind.class);
+        about(&class, self.check_one(one).map_err(|error| format!("{class} {error}")))?;
+      }
+    }
+    self.check_printed()?;
+    for (name, one) in &self.measures {
+      about(
+        &format!("measure {name}"),
+        self.check_measure(name, one).map_err(|error| format!("{name} {error}")),
+      )?;
+    }
+    about("limits_by", self.check_limits_by())
+  }
+
+  fn check_measure(&self, name: &str, one: &Measure) -> Result<(), String> {
+    function_name(name)?;
+    let same = |other: &&String| *other != name && camel(other) == camel(name);
+    if PRINTED_BESIDE.contains(&name) || self.measures.keys().any(|other| same(&other)) {
+      return Err("has a name that something else has in code. Choose another".to_owned());
+    }
+    if one.about.is_empty() {
+      return Err("does not say what it measures".to_owned());
+    }
+    if one.takes.is_empty() || one.takes.len() > MOST {
+      return Err(format!("takes {}: it can take 1 to {MOST}", one.takes.len()));
+    }
+    let mut names = Vec::new();
+    for (own, held) in &one.takes {
+      function_name(own).map_err(|error| format!("takes {own}, which {error}"))?;
+      if names.contains(&camel(own)) {
+        return Err(format!("takes two things that are one name in code: {own}"));
+      }
+      names.push(camel(own));
+      self.check_held(held).map_err(|error| format!("takes {own}, {error}"))?;
+    }
+    if one.optional && one.gives.list {
+      return Err("gives a list, which can be empty, so leave out `may_be_none`".to_owned());
+    }
+    self.check_held(&one.gives).map_err(|error| format!("gives {error}"))
+  }
+
+  fn check_held(&self, held: &Held) -> Result<(), String> {
+    let what = held.what.as_str();
+    let known = self.quantities.contains_key(what)
+      || what == "Place"
+      || SHAPES.contains(&what)
+      || COUNTED.contains(&what)
+      || self.kinds.values().any(|kind| kind.class == what);
+    if known {
+      return Ok(());
+    }
+    Err(format!(
+      "{what:?}, and that can be: a kind, a quantity, Place, {}, {}",
+      SHAPES.join(", "),
+      COUNTED.join(", ")
+    ))
+  }
+
+  /// Whether what is printed has each name once: `a_b` and `a__b` are both
+  /// `aB`, and the choices of `Swing.load` are a type `SwingLoad`.
+  fn check_printed(&self) -> Result<(), Wrong> {
+    let mut types: Vec<_> = self.quantities.keys().cloned().collect();
+    for (table, kind) in &self.kinds {
+      let mut here = Vec::new();
+      for (name, one) in &kind.properties {
+        let of = format!("{}.{name}", kind.class);
+        let taken = |all: &mut Vec<String>, name: String| {
+          let is_taken = all.contains(&name);
+          let error = format!("{of} has the name of something else in code: {name}. Choose another");
+          all.push(name);
+          about(&of, if is_taken { Err(error) } else { Ok(()) })
+        };
+        taken(&mut here, camel(name))?;
+        if one.choices.is_some() && one.of == *table {
+          taken(&mut types, format!("{}{}", kind.class, camel(name)))?;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  fn check_limits_by(&self) -> Result<(), String> {
+    for name in &self.limits_by {
+      let mut there = self
+        .kinds
+        .values()
+        .filter_map(|kind| kind.properties.get(name))
+        .peekable();
+      if there.peek().is_none() {
+        return Err(format!("limits_by: no kind has a property {name}"));
+      }
+      if there.any(|one| one.link == "several" || (one.link.is_empty() && one.holds != "str")) {
+        return Err(format!(
+          "limits_by: {name} is no text and no link to one thing, so no limit can name it"
+        ));
+      }
+    }
+    Ok(())
+  }
+
+  fn check_units(name: &str, units: &Units) -> Result<(), String> {
+    class_name(name)?;
+    if units.values().any(|count| !count.is_finite() || *count < 1.0) || !units.values().any(|count| *count == 1.0) {
+      return Err(format!(
+        "{name}: the smallest unit counts 1, and each other one how many of it"
+      ));
+    }
+    if units.values().any(|count| *count >= loxodrome_digest::LARGEST) {
+      return Err(format!("{name}: a unit counts less than 2^53 of the smallest one"));
+    }
+    let letters = |letter: char| letter.is_ascii_alphanumeric() || letter == '/' || letter == '_';
+    if let Some(unit) = units
+      .keys()
+      .find(|unit| !unit.starts_with(|first: char| first.is_ascii_alphabetic()) || !unit.chars().all(letters))
+    {
+      return Err(format!(
+        "{name} has a unit {unit:?}, and code cannot call it that: write letters, digits, _ and /"
+      ));
+    }
+    Ok(())
+  }
+
+  /// The name of a kind, and those that it had.
+  fn check_names(&self, kind: &Kind) -> Result<(), String> {
+    for class in kind.old_names.values().chain([&kind.class]) {
+      class_name(class)?;
+      let name = table(class);
+      if TAKEN.contains(&name.as_str()) || ["removed", "units", "format"].contains(&name.as_str()) {
+        return Err(format!(
+          "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
+        ));
+      }
+      if self.quantities.contains_key(class) || built_in(class).is_some() {
+        return Err(format!("{class} is the name of a quantity already. Choose another"));
+      }
+    }
+    Ok(())
+  }
+
+  fn check_kind(&self, kind: &Kind) -> Result<(), String> {
+    let choice = |class: &String| {
+      self.kinds.values().any(|one| {
+        let mut choices = one.properties.iter().filter(|(_, one)| one.choices.is_some());
+        choices.any(|(name, _)| *class == format!("{}{}", one.class, camel(name)))
+      })
+    };
+    if let Some(class) = kind.old_names.values().chain([&kind.class]).find(|class| choice(class)) {
+      return Err(format!(
+        "{class} is the name of something else in code already. Choose another"
+      ));
+    }
+    if !["point", "line", "area", "none"].contains(&kind.shape.as_str()) {
+      return Err(format!(
+        "{} is a point, a line, an area or none, not {:?}",
+        kind.class, kind.shape
+      ));
+    }
+    if kind.about.is_empty() {
+      return Err(format!("{} does not say what it is", kind.class));
+    }
+    Ok(())
+  }
+
+  fn check_one(&self, one: &Property) -> Result<(), String> {
+    if one.about.is_empty() {
+      return Err("does not say what it means".to_owned());
+    }
+    if let Some(choices) = &one.choices {
+      let said = |choice: &String| crate::rust::variant(choice).to_lowercase();
+      if let Some(none) = choices.iter().find(|choice| said(choice).is_empty()) {
+        return Err(format!("has a choice that cannot be a name in code: {none:?}"));
+      }
+      let twice = choices
+        .iter()
+        .enumerate()
+        .find(|(at, one)| choices[..*at].iter().any(|other| said(other) == said(one)));
+      if let Some((_, twice)) = twice {
+        return Err(format!("has two choices that are one name in code: {twice:?}"));
+      }
+    }
+    if i32::try_from(one.at_least).is_err() {
+      return Err(format!("asks for {} links, which nothing has", one.at_least));
+    }
+    if one.at_least > 0 && one.link != "several" {
+      return Err("has `at_least`, which goes with `links` only".to_owned());
+    }
+    if one.link == "several" && one.optional {
+      return Err("may be none anyway, as `links` can have no thing, so leave out `may_be_none`".to_owned());
+    }
+    if one.at_least > 0 && one.reverse_of.is_some() {
+      return Err("follows from what links here, so `at_least` cannot be asked of it".to_owned());
+    }
+    if !one.link.is_empty() {
+      if one.unit.is_some() {
+        return Err("is a link, so it has no unit".to_owned());
+      }
+      let Some(target) = self.kinds.get(&one.holds) else {
+        return Err(format!(
+          "links to {:?}. The kinds are: {}",
+          one.holds,
+          list(self.kinds.keys())
+        ));
+      };
+      if let Some(turned) = &one.reverse_of {
+        let there = target.properties.get(turned);
+        if !there
+          .is_some_and(|there| !there.link.is_empty() && there.reverse_of.is_none() && self.is(&one.of, &there.holds))
+        {
+          return Err(format!(
+            "turns {}.{turned} around, which does not lead here",
+            target.class
+          ));
+        }
+      }
+      return Ok(());
+    }
+    match (self.quantities.get(&one.holds), &one.unit) {
+      (Some(units), None) => Err(format!("needs a unit: {}", list(units.keys()))),
+      (Some(units), Some(unit)) if !units.contains_key(unit) => Err(format!(
+        "is a {}, which has no unit {unit:?}. It has: {}",
+        one.holds,
+        list(units.keys())
+      )),
+      (Some(_), Some(_)) => Ok(()),
+      (None, _) if !PLAIN.iter().any(|(_, plain)| *plain == one.holds) => Err(format!(
+        "holds {:?}. It can hold: {}, Length {}",
+        one.holds,
+        list(PLAIN.iter().map(|(said, _)| *said)),
+        "or a quantity of your own"
+      )),
+      (None, Some(unit)) => Err(format!("is no quantity, so it has no unit {unit:?}")),
+      (None, None) if one.choices.as_ref().is_some_and(Vec::is_empty) => Err("has no choices".to_owned()),
+      (None, None) => Ok(()),
+    }
+  }
+
+  /// Whether it goes from module to module as `f64`, and not as `i32`.
+  pub(crate) fn is_wide(&self, held: &Held) -> bool {
+    !held.list && (self.quantities.contains_key(&held.what) || COUNTED[..2].contains(&held.what.as_str()))
+  }
+
+  /// Whether a kind is another one, or that one itself.
+  pub fn is(&self, kind: &str, other: &str) -> bool {
+    kind == other
+      || self
+        .kinds
+        .get(kind)
+        .is_some_and(|kind| kind.is.iter().any(|base| base == other))
+  }
+
+  /// A short name for what a rule can depend on. What is printed carries it, so
+  /// that anybody can tell what is stale. The order of kinds and properties
+  /// counts, because it gives the numbers. Texts for people do not.
+  pub fn digest(&self) -> String {
+    loxodrome_digest::of_layout(&self.said())
+  }
+
+  /// Every measurement that a rule can call: those of the schema, and those of
+  /// the engine that have no other of their name there.
+  pub(crate) fn callable(&self) -> Vec<Callable> {
+    let engine = crate::tables::read("engine.toml", include_str!("engine.toml"));
+    let mut engine = engine.map_or_else(|_| Self::default(), |read| read.0);
+    engine.settle();
+    let own = self.measures.iter().map(|(name, one)| Callable {
+      from: "measure",
+      name: name.clone(),
+      one: one.clone(),
+    });
+    let is_there = |name: &str| self.measures.keys().any(|own| camel(own) == camel(name));
+    let engine = engine.measures.into_iter().filter(|(name, _)| !is_there(name));
+    own
+      .chain(engine.map(|(name, one)| Callable {
+        from: "core",
+        name,
+        one,
+      }))
+      .collect()
+  }
+
+  /// Stands for what each measurement takes and gives, which the digest of the
+  /// schema leaves out. What was built from other declarations is not to get a
+  /// section with these.
+  pub fn declared(&self) -> String {
+    let mut all: serde_json::Map<_, _> = self
+      .measures
+      .iter()
+      .map(|(name, one)| (name.clone(), one.said()))
+      .collect();
+    all.sort_keys();
+    loxodrome_digest::digest(Value::from(all).to_string())
+  }
+
+  /// As JSON, for the engine and for hosts.
+  pub fn json(&self) -> String {
+    serde_json::to_string_pretty(&self.whole()).unwrap_or_default() + "\n"
+  }
+
+  /// The same as data.
+  pub(crate) fn whole(&self) -> Value {
+    let mut said = self.said();
+    said["digest"] = self.digest().into();
+    said["words"] = json!(self.words);
+    let measures = self.measures.iter().map(|(name, one)| {
+      let mut said = one.said();
+      let names: Vec<&String> = one.takes.keys().collect();
+      (said["names"], said["about"]) = (json!(names), json!(one.about));
+      said["edition"] = json!(one.edition);
+      (name.clone(), said)
+    });
+    said["measures"] = measures.collect::<serde_json::Map<_, _>>().into();
+    said
+  }
+
+  /// Lists of kinds and of properties, because their order gives the numbers.
+  fn said(&self) -> Value {
+    let mut count = 0..;
+    let mut kinds = Vec::new();
+    let mut tables = 0..;
+    for (name, kind) in &self.kinds {
+      let split = self.kinds.values().any(|other| other.is.contains(name));
+      let own = kind.properties.iter().filter(|(_, one)| one.of == *name);
+      let own: Vec<Value> = own
+        .zip(&mut count)
+        .map(|((name, one), number): (_, u32)| {
+          json!({
+            "number": number,
+            "name": name,
+            "type": one.holds,
+            "unit": one.unit,
+            "optional": one.optional,
+            "choices": one.choices,
+            "link": one.link,
+            "at_least": one.at_least,
+            "reverse_of": one.reverse_of,
+            "old_names": one.old_names,
+            "about": one.about,
+          })
+        })
+        .collect();
+      let number: Option<u32> = if split { None } else { tables.next() };
+      kinds.push(json!({
+        "name": name,
+        "class": kind.class,
+        "number": number,
+        "shape": kind.shape,
+        "about": kind.about,
+        "is": kind.is,
+        "old_names": kind.old_names,
+        "properties": own,
+      }));
+    }
+    json!({
+      "format": FORMAT,
+      "name": self.name,
+      "version": self.version,
+      "limits_by": self.limits_by,
+      "quantities": self.quantities,
+      "kinds": kinds,
+    })
+  }
+
+  /// Take the edition of each measurement of a built module, if it fits.
+  ///
+  /// # Errors
+  /// Says which one another module has too.
+  pub fn take(&mut self, module: &[u8]) -> Result<(), String> {
+    let section = loxodrome_digest::module::section(module, "measures");
+    let section: Value = section
+      .and_then(|text| serde_json::from_slice(text).ok())
+      .unwrap_or_default();
+    if loxodrome_digest::module::fits(&self.whole(), &section).is_err() {
+      return Ok(());
+    }
+    for name in section["measures"].as_object().into_iter().flat_map(|all| all.keys()) {
+      if let Some(one) = self.measures.get_mut(name)
+        && one.edition.replace(loxodrome_digest::digest(module)).is_some()
+      {
+        return Err(format!("another module beside it measures {name} too"));
+      }
+    }
+    Ok(())
+  }
+
+  /// The line on top of each printed file.
+  pub(crate) fn head(&self) -> String {
+    format!(
+      "The schema {}, version {}. Printed from it, so change that and not this. Layout {}.",
+      self.name,
+      self.version,
+      self.digest()
+    )
+  }
+}
+
+/// `AgeGroup` for `age_group`.
+pub(crate) fn camel(name: &str) -> String {
+  let up = |part: &str| part[..1].to_uppercase() + &part[1..];
+  name.split('_').filter(|part| !part.is_empty()).map(up).collect()
+}
+
+/// Name of a kind in the data: `rope_net` for `RopeNet`.
+pub fn table(class: &str) -> String {
+  let mut name = String::new();
+  let mut before = ' ';
+  for letter in class.chars() {
+    if letter.is_ascii_uppercase() && (before.is_ascii_lowercase() || before.is_ascii_digit()) {
+      name.push('_');
+    }
+    name.push(letter.to_ascii_lowercase());
+    before = letter;
+  }
+  name
+}
+
+pub(crate) fn list(names: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+  names
+    .into_iter()
+    .map(|name| name.as_ref().to_owned())
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+  const OWN: &str = r#"
+    name = "own"
+    version = 1
+    [measure.turn_deg]
+    about = "Another one."
+    takes = { by = "number" }
+    gives = "number"
+  "#;
+
+  #[test]
+  fn what_the_engine_declares_can_be_printed() {
+    let (engine, _) = crate::tables::read("engine.toml", include_str!("engine.toml")).unwrap();
+    assert_eq!(engine.check(), Ok(()));
+    let layout = crate::read("own.toml", OWN).unwrap();
+    // One of the same name takes its place.
+    assert_eq!(layout.callable().len(), engine.measures.len());
+    let printed = crate::python::print(&layout);
+    assert!(printed.contains("@measurement\ndef turn_deg(by: float)"), "{printed}");
+    assert!(!printed.contains("@engine_word\ndef turn_deg"));
+    assert!(printed.contains("@engine_word\ndef crossings("));
+  }
+
+  #[test]
+  fn those_of_the_engine_are_no_part_of_a_schema() {
+    let layout = crate::read("own.toml", OWN).unwrap();
+    assert!(!layout.json().contains("crossings"));
+  }
+}

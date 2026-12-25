@@ -1,0 +1,3 @@
+severity = "warning"
+max_drop_mm = 800
+why = "One has to see where it ends"

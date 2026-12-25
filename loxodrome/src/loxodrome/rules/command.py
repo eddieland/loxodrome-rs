@@ -1,0 +1,88 @@
+"""The command `lox`: check rules, and print what follows from a schema."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.load import Use, schema_at
+
+
+def main() -> int:
+    """Run one command."""
+    parser = argparse.ArgumentParser(prog="lox", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name: str, text: str) -> argparse.ArgumentParser:
+        made = commands.add_parser(name, help=text, description=text)
+        made.add_argument("use", type=Path, help="folder with schema.toml and rules/")
+        return made
+
+    one = command("check", "Check the schema, and every rule with its examples")
+    one.add_argument("rule", nargs="*", help="only these rules")
+    command("said", "Print what a rule says about itself, as JSON").add_argument("rule", help="its id or its file")
+    command("describe", "Print the schema as a page to read")
+    command("types", "Print TypeScript types for the rows")
+    command("layout", "Print the schema as JSON")
+
+    given = parser.parse_args()
+    try:
+        return int(globals()[f"_{given.command}"](given))
+    except BrokenPipeError:  # Who reads the output has seen enough, such as `head`.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    except (SchemaError, FileNotFoundError) as wrong:
+        print(f"lox: {wrong}", file=sys.stderr)
+        return 2
+
+
+def _check(given: argparse.Namespace) -> int:
+    from loxodrome.rules.check import check
+
+    use = Use(given.use)
+    rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
+    schema = use.schema
+    print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
+    failed = 0
+    for rule in rules:
+        wrong = check(use.schema, rule)
+        failed += bool(wrong)
+        print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")
+        for text in wrong:
+            print(f"      {text}")
+    return 1 if failed else 0
+
+
+def _said(given: argparse.Namespace) -> int:
+    use = Use(given.use, Path(given.rule) if given.rule.endswith(".py") else None)
+    rule = use.rule(given.rule)
+    print(rule.said(use.schema))
+    return 0
+
+
+def _describe(given: argparse.Namespace) -> int:
+    from loxodrome.rules.describe import markdown
+
+    print(markdown(schema_at(given.use)), end="")
+    return 0
+
+
+def _types(given: argparse.Namespace) -> int:
+    from loxodrome.rules.describe import typescript
+
+    print(typescript(schema_at(given.use)), end="")
+    return 0
+
+
+def _layout(given: argparse.Namespace) -> int:
+    from loxodrome.rules.load import printed
+
+    print(printed("layout", given.use / "schema.toml"), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

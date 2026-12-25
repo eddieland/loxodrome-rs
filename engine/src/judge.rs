@@ -1,0 +1,941 @@
+//! Everything around the judgement of a thing, for rules from any language.
+//!
+//! The host asks which things there are, and for each one [`judge_begin`] and
+//! [`judge_at`]. Then its rule measures, with the words of [`session`], and the
+//! host says what came of it: [`judge_measured`], [`judge_gap`], or nothing.
+//! The core knows the limit and the severity that hold there, and makes the
+//! finding or the "no verdict" of it. Nothing here can tell from which language
+//! a rule came.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use serde_json::{Map as Object, Value, json};
+
+use crate::map::{Shape, Thing};
+use crate::rule::{Section, Severity, Unit};
+use crate::schema::{Kind, Property, Schema};
+use crate::session::{self, with};
+use crate::settings::{self, Settings};
+
+/// Why there is no verdict, by the number that a module says. [`SAID`] is none
+/// of them, and only holds its place.
+pub const REASONS: [&str; 8] = [
+  "missing_value",
+  "missing_link",
+  "missing_thing",
+  "missing_height",
+  "too_short",
+  "not_in_data",
+  "",
+  "beyond_reach",
+];
+const MISSING_VALUE: &str = REASONS[0];
+const MISSING_LINK: &str = REASONS[1];
+const MISSING_THING: &str = REASONS[2];
+const NOT_IN_DATA: &str = REASONS[5];
+
+/// What the number that comes with a gap stands for.
+const A_TEXT: i32 = 0;
+pub(crate) const A_THING: i32 = 1;
+/// The reason `too_short`.
+pub(crate) const TOO_SHORT: i32 = 4;
+pub(crate) const A_PROPERTY: i32 = 2;
+/// The reason that somebody gave [`unknown`](session::unknown). Its number is
+/// the subject.
+pub const SAID: i32 = 6;
+/// The reason `beyond_reach`.
+pub(crate) const BEYOND_REACH: i32 = 7;
+
+/// The name of a reason, by its number.
+pub(crate) fn reason_of(number: i32) -> Option<&'static str> {
+  let name = REASONS.get(usize::try_from(number).ok()?).copied();
+  name.filter(|name| !name.is_empty())
+}
+
+/// There is no other end.
+const NOTHING: i32 = -1;
+/// Go on to the next: the rule is off here, or there is no verdict.
+const NEXT: i32 = -2;
+
+/// So many of the last gaps are looked at for the same.
+const LAST: usize = 8;
+
+/// Links of one property to things of some kinds.
+struct Link {
+  number: usize,
+  to: Vec<u8>,
+  at_least: i32,
+}
+
+/// No verdict: why, and what is missing.
+type Gap = (String, String);
+
+/// What holds for a thing: the limit in its unit, the exception that set it,
+/// and how bad it is to break it.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+  limit: f64,
+  by: Option<usize>,
+  severity: Severity,
+}
+
+/// One end of a link, or the only thing.
+struct End {
+  /// Everything that can hold there: more than one if nobody knows where the
+  /// thing is. `None`: the rule is off.
+  can: Vec<Option<Held>>,
+  /// What nobody knows.
+  unknown: Option<Gap>,
+}
+
+/// On which map, and which exceptions held there for something, by number. With
+/// each the one that had switched the rule off, if it was off wherever it held.
+#[derive(Default)]
+struct Met {
+  map: i32,
+  all: MetThere,
+}
+
+type MetThere = BTreeMap<usize, Option<usize>>;
+
+/// A rule that is ready to judge.
+pub(crate) struct Rule {
+  pub schema: Arc<Schema>,
+  pub section: Section,
+  pub unit: Unit,
+  /// What it was built with. Its examples are judged by that.
+  own: Settings,
+  /// The same with a newer file and a profile on top.
+  settings: Settings,
+  /// The map of the example that was opened last.
+  drawn: Option<i32>,
+  /// The exceptions that said something about what was judged on a map, and
+  /// whether the rule was on there.
+  met: Met,
+  /// How far it may look, in micrometers.
+  reach: Option<f64>,
+  kinds: Vec<u8>,
+  link: Option<Link>,
+  /// What is judged now.
+  now: Option<(i32, i32)>,
+  /// What holds for each of these.
+  ends: Vec<End>,
+  shown: Object<String, Value>,
+  findings: Vec<Value>,
+  gaps: Vec<Value>,
+  not_in_data: BTreeMap<String, u32>,
+  /// Everything that was read, if somebody wants to know.
+  reads: Option<Vec<Thing>>,
+  /// What the host did wrong, or the rule.
+  wrong: Option<String>,
+}
+
+thread_local! {
+  static RULES: RefCell<Vec<Option<Rule>>> = RefCell::default();
+}
+
+/// A rule by its number.
+///
+/// # Errors
+/// Says that it is not open, or what the call says.
+pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
+  RULES.with_borrow_mut(|all| {
+    let one = usize::try_from(number)
+      .ok()
+      .and_then(|number| all.get_mut(number)?.as_mut());
+    call(one.ok_or("this rule is not open")?)
+  })
+}
+
+/// The same for what a rule answers. If that cannot be, [`judge_said`] says so,
+/// also to a host that does not look at what this gives.
+fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
+  on(number, |rule| {
+    let said = call(rule);
+    if let Err(wrong) = &said {
+      rule.wrong.get_or_insert_with(|| wrong.clone());
+    }
+    said
+  })
+}
+
+/// Read what a rule says, for maps on this schema. Gives its number. `file` is
+/// the file beside the rule, if it is newer than what the rule was built with,
+/// and `profile` lies on top. Both are TOML, and empty if there is none.
+///
+/// # Errors
+/// Says what does not fit.
+pub fn open_rule(schema: &str, section: &str, file: &str, profile: &str) -> Result<i32, String> {
+  let filled = if file.is_empty() {
+    None
+  } else {
+    Some(settings::fill(schema, section, file)?)
+  };
+  let schema = Arc::new(Schema::read(schema)?);
+  let section = Section::read(&schema, section)?;
+  let id = section.rule.id.clone();
+  let filled = filled.map(|text| Section::read(&schema, &text)).transpose()?;
+  let mut rule = Rule::new(schema, section).map_err(|error| format!("{id}: {error}"))?;
+  let laid = rule.lay(filled.as_ref(), profile);
+  laid.map_err(|error| format!("{id}: {error}"))?;
+  RULES.with_borrow_mut(|all| {
+    all.push(Some(rule));
+    Ok(all.len() as i32 - 1)
+  })
+}
+
+/// What a host needs to run the module of a rule: the numbers for its globals,
+/// the names for what its answer means, and how many `texts` it compares. The
+/// numbers of these belong to the open map: see [`rule_texts`].
+///
+/// # Errors
+/// Says that it is not open.
+pub fn rule_facts(number: i32) -> Result<Value, String> {
+  on(number, |rule| {
+    let section = &rule.section;
+    let (properties, covers) = globals(&rule.schema, &section.properties, &section.kinds)?;
+    let is_judged = |one: &&Kind| one.number.is_some_and(|number| rule.kinds.contains(&number));
+    let mut judged = rule.schema.kinds.iter().filter(is_judged);
+    let has_place = judged.all(|one| one.shape != Shape::None);
+    Ok(json!({
+      "id": section.rule.id,
+      "text": section.rule.text,
+      "kinds": rule.kinds,
+      "whole": rule.unit.of.is_empty(),
+      "properties": properties,
+      "covers": covers,
+      "texts": section.texts.len(),
+      "files": section.files,
+      "examples": section.examples.len(),
+      "measures": section.measures,
+      "reach_um": rule.reach,
+      "has_place": has_place,
+      "version": section.rule.version,
+      "trial": rule.settings.trial,
+      "when": rule.settings.when,
+    }))
+  })
+}
+
+/// The numbers of the properties that a module names, and a bit for each kind
+/// that one of its kinds covers.
+///
+/// # Errors
+/// Says what the schema has not got.
+pub(crate) fn globals(
+  schema: &Schema,
+  properties: &[(String, String)],
+  kinds: &[String],
+) -> Result<(Vec<usize>, Vec<String>), String> {
+  let of = |(kind, name): &(String, String)| {
+    let mut there = schema.properties.iter();
+    there
+      .find(|one| one.of == *kind && one.name == *name)
+      .map(|one| one.number)
+  };
+  let properties: Option<Vec<usize>> = properties.iter().map(of).collect();
+  let mut covers = Vec::new();
+  for name in kinds {
+    let bits = schema.below(name)?.into_iter().try_fold(0_u64, |all, kind| {
+      let bit = 1_u64.checked_shl(kind.into());
+      Some(all | bit?)
+    });
+    let bits = bits.ok_or("a module can tell only the first 64 kinds apart")?;
+    // JavaScript has no whole numbers of 64 bits in JSON.
+    covers.push(bits.to_string());
+  }
+  let properties = properties.ok_or("a module takes a property that the schema has not got")?;
+  Ok((properties, covers))
+}
+
+/// Number of each text on the selected map, below 0 for one that it does not
+/// have.
+pub(crate) fn numbers_of(texts: &[String]) -> Vec<i32> {
+  with(|session| {
+    let known = |text: &String| session.map()?.texts.find(text).map(|found| found as i32);
+    let all = texts.iter().zip(0..);
+    all.map(|(text, at)| known(text).unwrap_or(ABSENT - at)).collect()
+  })
+}
+
+/// Number of each text of a rule on the selected map, below 0 for one that the
+/// map does not have. A host asks before it judges a map, also for a rule
+/// without texts: a map without things of its kind would seem to pass.
+///
+/// # Errors
+/// Says that the rule is not open, or that it cannot judge this map.
+pub fn rule_texts(number: i32) -> Result<Vec<i32>, String> {
+  on(number, |rule| {
+    rule
+      .fits()
+      .map_err(|wrong| format!("{}: {wrong}", rule.section.rule.id))?;
+    Ok(numbers_of(&rule.section.texts))
+  })
+}
+
+/// Number of the first text that is not on the map. -1 and -2 have a meaning.
+pub const ABSENT: i32 = -3;
+
+/// What somebody should know who laid a profile on a rule: that it was written
+/// for another version, that a limit of the rule stays, and which of its places
+/// nothing lay in that was judged so far. Ask at the end. Whoever judges a map
+/// in pieces keeps what all of them say.
+///
+/// # Errors
+/// Says that the rule is not open.
+pub fn rule_notes(number: i32) -> Result<Vec<String>, String> {
+  on(number, |rule| {
+    let mut notes = rule.settings.notes.clone();
+    let laid = rule.settings.laid..rule.settings.exceptions.len();
+    let is_here = rule.met.map == with(|session| session.selected());
+    let place = |at: usize| &rule.settings.exceptions[at].place;
+    for at in laid {
+      let what = match rule.met.all.get(&at).filter(|_| is_here) {
+        None => "nothing that was judged lies there".to_owned(),
+        Some(&Some(off)) => {
+          let mut both = place(off).clone();
+          both.extend(place(at).clone());
+          format!(
+            "all that lies there is where the rule is off, for {}. To have it judged, say `off = false` for {}",
+            settings::told(place(off)),
+            settings::told(&both)
+          )
+        }
+        Some(None) => continue,
+      };
+      notes.push(format!(
+        "the profile has an exception for {}, and {what}",
+        settings::told(place(at))
+      ));
+    }
+    Ok(notes)
+  })
+}
+
+/// Say no more about a rule, and free it.
+pub fn drop_rule(number: i32) -> i32 {
+  RULES.with_borrow_mut(|all| {
+    if let Some(one) = usize::try_from(number).ok().and_then(|number| all.get_mut(number)) {
+      *one = None;
+    }
+    0
+  })
+}
+
+/// Begin with a thing. Gives how many things [`judge_at`] has for it: 1, or as
+/// many as it has links. -1 if the rule cannot judge on this map: see
+/// [`judge_said`].
+pub fn judge_begin(rule: i32, thing: i32) -> i32 {
+  on(rule, |rule| Ok(rule.begin(thing))).unwrap_or(-1)
+}
+
+/// The thing at the other end of a link, -1 if the rule takes one thing only,
+/// and -2 if there is nothing to measure.
+pub fn judge_at(rule: i32, thing: i32, at: i32) -> i32 {
+  on(rule, |rule| Ok(rule.at(thing, at))).unwrap_or(NEXT)
+}
+
+/// A finding shows this place as well, under a label of the rule. -1 if that
+/// cannot be: see [`judge_said`].
+pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
+  let shown = answered(rule, |rule| {
+    let label = usize::try_from(label).ok().and_then(|at| rule.section.labels.get(at));
+    let label = label.cloned().ok_or("the rule shows a place without a name")?;
+    rule.show(label, place)
+  });
+  shown.map_or(-1, |()| 0)
+}
+
+/// The same with a name that the rule did not say before.
+///
+/// # Errors
+/// Says that it is no place.
+pub fn judge_shows_said(rule: i32, label: &str, place: i32) -> Result<(), String> {
+  answered(rule, |rule| rule.show(label.to_owned(), place))
+}
+
+/// The rule measured this, in the smallest unit, and a finding points at
+/// `place`. Below 0, at the first position of what is judged. Gives 1 for a
+/// finding, 0 if it passes, 2 if which limit holds hangs on what nobody knows,
+/// -1 if that cannot be: see [`judge_said`].
+pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
+  answered(rule, |rule| rule.measured(value, place)).unwrap_or(-1)
+}
+
+/// The rule has no verdict. `about` says what `subject` is: 0 a text, 1 a
+/// thing, 2 a thing that lacks `property`. If the reason is [`SAID`], it is the
+/// number of what a measurement said. -1 if that cannot be: see [`judge_said`].
+pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32 {
+  let noted = answered(rule, |rule| {
+    let (reason, about, subject, property) = if reason == SAID {
+      let said = with(|session| session.reason(subject));
+      let said = said.ok_or("the rule hands on a reason that nobody gave")?;
+      (said.reason, said.about, said.subject, said.property)
+    } else {
+      (reason, about, subject, property)
+    };
+    let first = rule.now.as_ref().map_or(NOTHING, |now| now.0);
+    let why = reason_of(reason).ok_or("the rule gives a reason that there is not")?;
+    let gap = match about {
+      A_TEXT => {
+        let own = ABSENT.checked_sub(subject).and_then(|at| usize::try_from(at).ok());
+        let own = own.and_then(|at| rule.section.texts.get(at)).cloned();
+        let text = own.unwrap_or_else(|| text(subject));
+        if text.is_empty() {
+          return Err("the rule gives a text that there is not".to_owned());
+        }
+        (why.to_owned(), text)
+      }
+      A_THING if !id(subject).is_empty() => (why.to_owned(), id(subject)),
+      A_PROPERTY if !id(subject).is_empty() => {
+        let property = usize::try_from(property)
+          .ok()
+          .and_then(|number| rule.schema.properties.get(number));
+        missing(
+          property.ok_or("the rule misses a property that there is not")?,
+          subject,
+          why,
+          first,
+        )
+      }
+      _ => return Err("the rule has no verdict on something that there is not".to_owned()),
+    };
+    rule.note(first, gap);
+    Ok(())
+  });
+  noted.map_or(-1, |()| 0)
+}
+
+/// The same with words.
+///
+/// # Errors
+/// Says that there is no such reason.
+pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String> {
+  answered(rule, |rule| {
+    let all = || REASONS.iter().filter(|name| !name.is_empty()).copied();
+    if !all().any(|name| name == reason) {
+      let all: Vec<_> = all().collect();
+      return Err(format!("there is no reason {reason:?}. There are: {}", all.join(", ")));
+    }
+    let first = rule.now.as_ref().map_or(NOTHING, |now| now.0);
+    rule.note(first, (reason.to_owned(), about.to_owned()));
+    Ok(())
+  })
+}
+
+/// Remember from now on what each judgement reads, or no longer.
+pub fn judge_reads(rule: i32, yes: i32) -> i32 {
+  let set = on(rule, |rule| {
+    rule.reads = (yes != 0).then(Vec::new);
+    Ok(())
+  });
+  set.map_or(-1, |()| 0)
+}
+
+/// What holds where a thing is, or nothing if the rule is off. Beside it
+/// the exceptions that say something there, as [`Met`] has them.
+fn holds_at(holds: &Settings, places: &[Vec<Option<String>>]) -> (Option<Held>, MetThere) {
+  let mut met = MetThere::new();
+  let mut held = Held {
+    limit: holds.limit,
+    by: None,
+    severity: holds.severity,
+  };
+  let mut off = None;
+  // Every choice of one value each, the last property fastest.
+  for number in 0..places.iter().map(Vec::len).product() {
+    let mut rest: usize = number;
+    let mut here = Vec::with_capacity(places.len());
+    for (values, name) in places.iter().zip(&holds.limits_by).rev() {
+      here.push((name, &values[rest % values.len()]));
+      rest /= values.len();
+    }
+    for (at, one) in holds.exceptions.iter().enumerate() {
+      if here.iter().all(|(name, value)| one.place.get(*name) == value.as_ref()) {
+        met.insert(at, None);
+        off = one.off.map_or(off, |off| off.then_some(at));
+        held.severity = one.severity.unwrap_or(held.severity);
+        if let Some(limit) = one.limit {
+          (held.limit, held.by) = (limit, Some(at));
+        }
+      }
+    }
+  }
+  for (at, by) in &mut met {
+    // Whatever else says that it is off does something.
+    *by = off.filter(|_| holds.exceptions[*at].off.is_none());
+  }
+  (off.is_none().then_some(held), met)
+}
+
+/// Everything that a rule said since the last time.
+///
+/// # Errors
+/// Says what the rule or its host did wrong.
+pub fn judge_said(number: i32) -> Result<Value, String> {
+  on(number, |rule| {
+    rule.collect();
+    rule.now = None;
+    let mut reads = rule.reads.replace(Vec::new());
+    if reads.is_none() {
+      rule.reads = None;
+    }
+    if let Some(reads) = &mut reads {
+      reads.sort_unstable();
+      reads.dedup();
+    }
+    let mut findings = std::mem::take(&mut rule.findings);
+    let mut gaps = std::mem::take(&mut rule.gaps);
+    let not_in_data = std::mem::take(&mut rule.not_in_data);
+    if let Some(wrong) = rule.wrong.take() {
+      return Err(format!("{}: {wrong}", rule.section.rule.id));
+    }
+    let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
+    findings.sort_by_cached_key(|one| text(one, "key"));
+    gaps.sort_by_cached_key(|one| ["subject", "reason", "about"].map(|name| text(one, name)));
+    let mut said = json!({ "findings": findings, "gaps": gaps, "not_in_data": not_in_data });
+    if let Some(reads) = reads {
+      said["reads"] = json!(reads);
+    }
+    Ok(said)
+  })
+}
+
+/// What lies so near to a thing that the rule can have looked from there and
+/// found it. After an edit, whoever read one of these judges again too. More
+/// than that can be in it.
+///
+/// # Errors
+/// Says that the rule is not open.
+pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
+  on(number, |rule| {
+    let near = rule.reach.and_then(|reach| {
+      with(|session| {
+        let map = session.map()?;
+        let positions = map.ecef(Thing::try_from(thing).ok()?);
+        Some(map.tree().around(positions, reach / 1e6))
+      })
+    });
+    Ok(near.unwrap_or_default().into_iter().map(|one| one as i32).collect())
+  })
+}
+
+fn id(thing: i32) -> String {
+  with(|session| session.map().map_or("", |map| map.id(thing as Thing)).to_owned())
+}
+
+fn text(number: i32) -> String {
+  with(|session| session.map().map_or("", |map| map.texts.name(number as u32)).to_owned())
+}
+
+/// Nobody knows a property: of this thing, or at all.
+fn missing(one: &Property, thing: i32, reason: &str, judged: i32) -> Gap {
+  if one.reverse_of.is_none() && session::has_column(one.number as i32) == 0 {
+    return (NOT_IN_DATA.to_owned(), one.column());
+  }
+  let about = if thing == judged { one.name.clone() } else { id(thing) };
+  (reason.to_owned(), about)
+}
+
+/// Latitude and longitude of a place.
+pub(crate) fn position(place: i32) -> Option<Value> {
+  let (lat, lon) = (session::place_lat_ndeg(place), session::place_lon_ndeg(place));
+  (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
+}
+
+impl Rule {
+  fn new(schema: Arc<Schema>, section: Section) -> Result<Self, String> {
+    let rule = &section.rule;
+    let unit = rule.unit(&schema)?;
+    let reach = rule.reach(&schema)?;
+    let kinds = schema.below(&rule.kind)?;
+    let link = match &rule.link {
+      None => None,
+      Some(name) => {
+        let one = schema
+          .properties
+          .iter()
+          .find(|one| one.of == rule.kind && one.name == *name);
+        let one = one.or_else(|| schema.of(*kinds.first()?).find(|one| one.name == *name));
+        let one = one.filter(|one| !one.link.is_empty());
+        let one = one.ok_or_else(|| format!("{}.{name} is no link", rule.kind))?;
+        // They are the same links, and a finding names each from its own side.
+        if let Some(turned) = &one.reverse_of {
+          return Err(format!(
+            "{}.{name} turns {turned} around. Judge the links of {turned}",
+            rule.kind
+          ));
+        }
+        Some(Link {
+          number: one.number,
+          to: one.to.clone(),
+          at_least: i32::try_from(one.at_least).unwrap_or(i32::MAX),
+        })
+      }
+    };
+    let ends = link.iter().flat_map(|link| &link.to);
+    let judged: Vec<u8> = kinds.iter().chain(ends).copied().collect();
+    let own = Settings::of(&schema, rule, &unit, &judged)?;
+    Ok(Self {
+      settings: own.clone(),
+      own,
+      drawn: None,
+      met: Met::default(),
+      reach,
+      unit,
+      kinds,
+      link,
+      schema,
+      section,
+      now: None,
+      ends: Vec::new(),
+      shown: Object::new(),
+      findings: Vec::new(),
+      gaps: Vec::new(),
+      not_in_data: BTreeMap::new(),
+      reads: None,
+      wrong: None,
+    })
+  }
+
+  /// Take a newer file, and lay a profile on top.
+  fn lay(&mut self, newer: Option<&Section>, profile: &str) -> Result<(), String> {
+    let ends = self.link.iter().flat_map(|link| &link.to);
+    let judged: Vec<u8> = self.kinds.iter().chain(ends).copied().collect();
+    if let Some(newer) = newer {
+      self.settings = Settings::of(&self.schema, &newer.rule, &self.unit, &judged)?;
+    }
+    if !profile.is_empty() {
+      self
+        .settings
+        .lay(&self.schema, &self.section, &self.unit, &judged, profile)?;
+    }
+    Ok(())
+  }
+
+  /// The map of one of its examples is open from now on.
+  pub fn draws(&mut self, map: i32) {
+    self.drawn = Some(map);
+  }
+
+  /// Whether the open map is one of its examples.
+  fn is_drawn(&self) -> bool {
+    self.drawn.is_some_and(|map| with(|session| session.selected()) == map)
+  }
+
+  /// What holds on the open map.
+  fn holds(&self) -> &Settings {
+    if self.is_drawn() { &self.own } else { &self.settings }
+  }
+
+  /// Keep what was read, and whether it looked too far, before the next
+  /// judgement forgets it.
+  fn collect(&mut self) {
+    if self.now.is_some()
+      && let Some(wrong) = with(|session| session.wrong_look())
+    {
+      self.wrong.get_or_insert_with(|| wrong.to_owned());
+    }
+    if let Some(reads) = &mut self.reads
+      && self.now.is_some()
+    {
+      with(|session| reads.extend(session.touched()));
+    }
+  }
+
+  /// Something else is judged now.
+  fn turn(&mut self, first: i32, second: i32) {
+    self.collect();
+    self.shown.clear();
+    self.now = Some((first, second));
+    self.ends.clear();
+    session::begin(first, second);
+    with(|session| session.look(self.reach));
+  }
+
+  /// Whether the open map is one for this rule.
+  fn fits(&self) -> Result<(), &'static str> {
+    match with(|session| session.map().map(|map| map.schema.digest == self.schema.digest)) {
+      Some(true) => Ok(()),
+      Some(false) => Err("the open map has another schema"),
+      None => Err("no map is open"),
+    }
+  }
+
+  fn begin(&mut self, thing: i32) -> i32 {
+    if let Err(wrong) = self.fits() {
+      self.wrong.get_or_insert_with(|| wrong.to_owned());
+      return -1;
+    }
+    let Some((number, at_least)) = self.link.as_ref().map(|link| (link.number, link.at_least)) else {
+      return 1;
+    };
+    self.turn(thing, NOTHING);
+    let count = session::link_count(thing, number as i32);
+    if count >= at_least {
+      return count;
+    }
+    // Nobody knows where it leads, which is not the same as nowhere.
+    let gap = missing(&self.schema.properties[number], thing, MISSING_LINK, thing);
+    self.unless_off(thing, gap);
+    0
+  }
+
+  fn at(&mut self, thing: i32, at: i32) -> i32 {
+    let mut other = NOTHING;
+    if let Some(link) = &self.link {
+      let number = link.number as i32;
+      self.turn(thing, NOTHING);
+      other = session::link_at(thing, number, at);
+      let there = session::kind(other);
+      let fits = u8::try_from(there).is_ok_and(|kind| self.link.as_ref().is_some_and(|link| link.to.contains(&kind)));
+      if !fits {
+        self.unless_off(thing, (MISSING_THING.to_owned(), id(other)));
+        return NEXT;
+      }
+    }
+    self.turn(thing, other);
+    self.look_up(&[thing, other], thing);
+    if self.is_off() { NEXT } else { other }
+  }
+
+  /// What holds for these things, for the measurement that comes.
+  fn look_up(&mut self, things: &[i32], judged: i32) {
+    let things = things.iter().filter(|&&thing| thing >= 0);
+    let ends: Vec<_> = things.map(|&thing| self.end(thing, judged)).collect();
+    self.ends = Vec::with_capacity(ends.len());
+    for (end, met) in ends {
+      self.ends.push(end);
+      self.meets(met);
+    }
+  }
+
+  /// These exceptions said something on the open map.
+  fn meets(&mut self, met: impl IntoIterator<Item = (usize, Option<usize>)>) {
+    if self.is_drawn() {
+      return;
+    }
+    let map = with(|session| session.selected());
+    if self.met.map != map {
+      self.met = Met {
+        map,
+        all: MetThere::new(),
+      };
+    }
+    for (at, off) in met {
+      let before = self.met.all.entry(at).or_insert(off);
+      *before = before.and(off);
+    }
+  }
+
+  /// Whether the rule holds for none of them, whatever nobody knows.
+  fn is_off(&self) -> bool {
+    self.ends.iter().all(|end| end.can.iter().all(Option::is_none))
+  }
+
+  /// Note that there is no verdict, if the rule holds there at all.
+  fn unless_off(&mut self, thing: i32, gap: Gap) {
+    self.look_up(&[thing], thing);
+    if !self.is_off() {
+      self.note(thing, gap);
+    }
+  }
+
+  fn note(&mut self, thing: i32, (reason, about): Gap) {
+    if reason == NOT_IN_DATA {
+      *self.not_in_data.entry(about).or_default() += 1;
+      return;
+    }
+    let said = json!({ "rule": self.section.rule.id, "subject": id(thing), "reason": reason, "about": about });
+    if !self.gaps.iter().rev().take(LAST).any(|one| *one == said) {
+      self.gaps.push(said);
+    }
+  }
+
+  /// A finding shows this place too.
+  pub fn show(&mut self, label: String, place: i32) -> Result<(), String> {
+    let at = position(place).ok_or_else(|| format!("{label:?} is shown at no place"))?;
+    self.shown.insert(label, at);
+    Ok(())
+  }
+
+  fn measured(&mut self, value: f64, place: i32) -> Result<i32, String> {
+    let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
+    let count = crate::rows::whole(value / self.unit.factor);
+    if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
+      return Err(format!("it measured {value}, which is no number that one can compare"));
+    }
+    let held = match self.verdict(count) {
+      Ok(Some(held)) => held,
+      Ok(None) => return Ok(0),
+      Err(gap) => {
+        self.note(first, gap);
+        return Ok(2);
+      }
+    };
+    self.meets(held.by.map(|at| (at, None)));
+    let place = if place < 0 { session::place_on(first, 0) } else { place };
+    let at = position(place).ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
+    let rule = &self.section.rule;
+    let key: Vec<String> = [first, second]
+      .into_iter()
+      .filter(|&thing| thing >= 0)
+      .map(id)
+      .collect();
+    let subjects = with(|session| session.named().to_vec());
+    let subjects: Vec<String> = subjects.into_iter().map(|thing| id(thing as i32)).collect();
+    self.findings.push(json!({
+      "key": format!("{}/{}", rule.id, key.join("/")),
+      "rule": rule.id,
+      "version": rule.version,
+      "subjects": subjects,
+      "at": at,
+      "measured": count as i64,
+      "unit": self.unit.name,
+      "severity": held.severity.name(),
+      "limit": {
+        "name": rule.limit.name,
+        "value": held.limit as i64,
+        "where": held.by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place)),
+      },
+      "shown": std::mem::take(&mut self.shown),
+    }));
+    Ok(1)
+  }
+
+  /// What a value comes to: the limit that it breaks, if it does. Each end is
+  /// held against its own, and of two that are broken the worse one is told. No
+  /// verdict if that hangs on what nobody knows.
+  fn verdict(&self, count: f64) -> Result<Option<Held>, Gap> {
+    let is_broken = |held: &Held| self.beyond(count, held.limit) > 0.0;
+    let mut told: Option<Held> = None;
+    let mut unsure = None;
+    for end in &self.ends {
+      let broken = end.can.iter().flatten().filter(|held| is_broken(held)).count();
+      if broken == 0 {
+        continue;
+      }
+      if broken < end.can.len() {
+        unsure = unsure.or(end.unknown.as_ref());
+        continue;
+      }
+      let severity = end.can.iter().flatten().map(|held| held.severity).max();
+      // Of all that can hold it breaks also the loosest.
+      let loosest = end.can.iter().flatten().min_by(|one, other| {
+        self
+          .beyond(count, one.limit)
+          .total_cmp(&self.beyond(count, other.limit))
+      });
+      let Some((held, severity)) = loosest.zip(severity) else {
+        continue;
+      };
+      let held = Held { severity, ..*held };
+      if told.is_none_or(|other| self.before(&held, &other)) {
+        told = Some(held);
+      }
+    }
+    match (told, unsure) {
+      (None, Some(gap)) => Err(gap.clone()),
+      _ => Ok(told),
+    }
+  }
+
+  /// How far a value lies beyond a limit, below 0 if it is allowed.
+  fn beyond(&self, count: f64, limit: f64) -> f64 {
+    (count - limit) * f64::from(self.section.rule.limit.stricter)
+  }
+
+  /// Which of two broken limits is told: the worse one, then the stricter one,
+  /// then the one whose place has the lower name.
+  fn before(&self, one: &Held, other: &Held) -> bool {
+    let place = |held: &Held| {
+      let place = held.by.map(|at| &self.holds().exceptions[at].place);
+      let place = place.filter(|place| !place.is_empty());
+      place.map_or("*".to_owned(), |place| {
+        place.values().map(String::as_str).collect::<Vec<_>>().join(",")
+      })
+    };
+    let stricter = self.beyond(one.limit, other.limit);
+    let worse = one.severity.cmp(&other.severity);
+    worse.is_gt() || worse.is_eq() && (stricter < 0.0 || (stricter == 0.0 && place(one) < place(other)))
+  }
+
+  /// What can hold for a thing: one, unless nobody knows where it is. And the
+  /// exceptions that say something there for certain.
+  fn end(&self, thing: i32, judged: i32) -> (End, MetThere) {
+    let holds = self.holds();
+    let mut unknown = None;
+    // One list for each property, the innermost place last, and several of
+    // these if nobody knows a property.
+    let mut places: Vec<Vec<Vec<Option<String>>>> = vec![Vec::new()];
+    for name in &holds.limits_by {
+      let (known, gap) = self.values(thing, name, judged);
+      // What nobody knows can be any place that an exception names. It goes
+      // behind the inner ones, which are known.
+      let mut can = vec![[&[None], &known[..]].concat()];
+      if let Some(gap) = gap {
+        unknown.get_or_insert(gap);
+        let named = holds.exceptions.iter().filter_map(|one| one.place.get(name));
+        let named: BTreeSet<Option<String>> = named.cloned().map(Some).collect();
+        let named = named.into_iter().filter(|one| !known.contains(one));
+        can.extend(named.map(|one| [&[None, one], &known[..]].concat()));
+      }
+      let with = |before: &Vec<_>, one: &Vec<_>| [&before[..], std::slice::from_ref(one)].concat();
+      places = places
+        .iter()
+        .flat_map(|before| can.iter().map(move |one| with(before, one)))
+        .collect();
+    }
+    let (can, met): (Vec<_>, Vec<_>) = places.iter().map(|places| holds_at(holds, places)).unzip();
+    let in_all = met.into_iter().reduce(|one, other| {
+      let both = |(at, off): (usize, Option<usize>)| Some((at, off.and(*other.get(&at)?)));
+      one.into_iter().filter_map(both).collect()
+    });
+    (End { can, unknown }, in_all.unwrap_or_default())
+  }
+
+  /// What an exception can name for a property of a thing, the innermost last.
+  /// And why nobody knows all of it: what is missing lies around the rest.
+  fn values(&self, thing: i32, name: &str, judged: i32) -> (Vec<Option<String>>, Option<Gap>) {
+    let kind = u8::try_from(session::kind(thing)).unwrap_or(crate::map::NOT_HERE);
+    let Some(one) = self.schema.of(kind).find(|one| one.name == *name) else {
+      return (Vec::new(), None);
+    };
+    if one.link.is_empty() {
+      return match session::text_of(thing, one.number as i32) {
+        -1 => (Vec::new(), Some(missing(one, thing, MISSING_VALUE, judged))),
+        -2 => (Vec::new(), None),
+        found => (vec![Some(text(found))], None),
+      };
+    }
+    // What it is a part of, and what that is a part of in turn.
+    let (mut up, mut gap) = (Vec::new(), None);
+    let (mut here, mut property) = (thing, one);
+    loop {
+      match session::link_count(here, property.number as i32) {
+        ..0 => {
+          gap = Some(missing(property, thing, MISSING_LINK, judged));
+          break;
+        }
+        0 => break,
+        _ => here = session::link_at(here, property.number as i32, 0),
+      }
+      if here < 0 || up.contains(&here) {
+        break;
+      }
+      up.push(here);
+      let Ok(kind) = u8::try_from(session::kind(here)) else {
+        break;
+      };
+      let next = self
+        .schema
+        .of(kind)
+        .find(|one| one.link == "one" && one.to.contains(&kind));
+      let Some(next) = next else { break };
+      property = next;
+    }
+    (up.into_iter().rev().map(|one| Some(id(one))).collect(), gap)
+  }
+}

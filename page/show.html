@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>A map and what its rules say</title>
+  <link rel="icon" href="data:," />
+  <style>
+    body { font: 15px system-ui; margin: 2rem; color: #222; }
+    svg { width: 100%; height: 60vh; background: #f4f1e8; }
+    path { fill: none; stroke: #7a8a86; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+    .area { fill: #7a8a8618; }
+    .point { stroke-width: 7; }
+    .unknown { stroke: #8054b0; stroke-dasharray: 6 5; }
+    .point.unknown { stroke-dasharray: none; }
+    .info { stroke: #2c6fbb; }
+    .warning { stroke: #c77d0a; }
+    .error { stroke: #c0392b; }
+    .at { stroke: #222; stroke-width: 14; opacity: 0.35; }
+    li[data-at] { cursor: pointer; }
+  </style>
+  <h1></h1>
+  <p id="counts"></p>
+  <svg preserveAspectRatio="xMidYMid meet"></svg>
+  <p>Seen from above, north up. Grey: no rule says anything. Orange and red: a finding. Blue: only to know. Purple: no verdict, or something of it was left out. A click on a line shows where it is, if it has a place.</p>
+  <ul></ul>
+  <script type="module" src="./show.mjs"></script>
+</html>

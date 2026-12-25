@@ -1,0 +1,18 @@
+# What stands on a playground, and what is known about it.
+
+name = "playground"
+version = 1
+limits_by = ["age_group"]
+
+[kind.Swing]
+is = "line"
+about = "A frame with seats that hang from its beam, drawn along the beam from post to post."
+
+[kind.Swing.seats]
+holds = "whole number"
+about = "How many seats hang from the beam."
+
+[kind.Swing.age_group]
+choice = ["toddlers", "all"]
+may_be_none = true
+about = "Who it is made for. None: nobody said."

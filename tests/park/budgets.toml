@@ -1,0 +1,5 @@
+# What single rules may take more than others: so many times the usual steps, memory and time. Each says why.
+
+["post.counts"]
+times = 3
+why = "It tries every order of a long row, and nobody knows a shorter way yet."

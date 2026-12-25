@@ -1,0 +1,436 @@
+//! The last step of a module that has the numbers of a schema in its code: what
+//! the rule says about itself goes into its section `rule`. The form of both is
+//! in `contract.md`.
+
+use serde_json::{Value, json};
+
+use crate::layout::Layout;
+
+/// Name of the section, with its length in front.
+const NAME: &[u8] = b"\x04rule";
+const MEASURES: &[u8] = b"\x08measures";
+/// Before the first section: the magic word and the version.
+const HEAD: &[u8] = b"\0asm\x01\0\0\0";
+/// The number of the section with what a module exports.
+const EXPORTS: u8 = 7;
+/// Of a section that no machine reads.
+const CUSTOM: u8 = 0;
+
+/// Names of functions, with the length in front. And how the names of the
+/// sections begin that say which line the code is from.
+const NAMES: &[u8] = b"\x04name";
+const DEBUG: &[u8] = b".debug_";
+
+/// What a module and what is said about it were built from, if both have it.
+const STAMP: &[u8] = b"\x05stamp";
+
+/// What a rule says about itself, with what the file beside it says: its limit
+/// and how bad it is to break it. A file that is not there counts as empty.
+///
+/// # Errors
+/// Names the file, and says what to write.
+pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
+  let text = match std::fs::read_to_string(file) {
+    Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
+    text => text.unwrap_or_default(),
+  };
+  loxodrome_engine::settings::fill(&layout.json(), said, &text).map_err(|error| format!("{file}: {error}"))
+}
+
+/// The same for a compiler, once it is sure that `said` is from this schema:
+/// with the edition of each measurement that is built, by its name. The
+/// compiler knows which of them the rule asks.
+///
+/// # Errors
+/// As [`fill`], or the rule was read with other kinds or words.
+pub fn fill_for_compiler(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
+  let mut said: Value = serde_json::from_str(&fill(layout, said, file)?).map_err(|error| no_json(&error))?;
+  same_schema(layout, &said)?;
+  let declared = said.as_object_mut().and_then(|said| said.remove("declared"));
+  if declared != Some(layout.declared().into()) {
+    return Err(OTHER_MEASURES.to_owned());
+  }
+  let built = layout.measures.iter();
+  let built = built.filter_map(|(name, one)| Some((name.clone(), one.edition.clone()?.into())));
+  said["measures"] = Value::Object(built.collect());
+  Ok(said.to_string())
+}
+
+fn no_json(error: &serde_json::Error) -> String {
+  format!("what the rule says is no JSON: {error}")
+}
+
+const OTHER_MEASURES: &str = "what the measurements of the schema take or give has changed since this rule was built";
+
+/// The module with all that a host has to know. `said` has no `properties`,
+/// `kinds` and `texts`, and can have a `stamp`: then the module needs a section
+/// with the same number, as 8 bytes.
+///
+/// # Errors
+/// It is no module, its code was printed from another schema or built with
+/// other words, or it is not the one that `said` is about.
+pub fn finish(layout: &Layout, said: &str, module: &[u8]) -> Result<Vec<u8>, String> {
+  finished(layout, said, module, false)
+}
+
+/// The same for whoever measures where a rule spends its time: names of
+/// functions, files and lines stay, as DWARF. The code is the same. Which
+/// folders stand before the files is up to who built it.
+///
+/// # Errors
+/// As [`finish`].
+pub fn finish_with_lines(layout: &Layout, said: &str, module: &[u8]) -> Result<Vec<u8>, String> {
+  finished(layout, said, module, true)
+}
+
+/// Whether the kinds and the words that the rule was read with are those of
+/// now.
+fn same_schema(layout: &Layout, said: &Value) -> Result<(), String> {
+  if said["schema"] != layout.digest() {
+    return Err(format!(
+      "this rule was built for another schema than {} as it is now: print its kinds and build it again",
+      layout.name
+    ));
+  }
+  let words = said["words"]
+    .as_object()
+    .ok_or("the rule does not say which words are in it")?;
+  if let Some((file, _)) = words
+    .iter()
+    .find(|(file, digest)| layout.words.get(*file).is_none_or(|now| **digest != **now))
+  {
+    return Err(format!(
+      "{file} is another one since this rule was built. Build it again"
+    ));
+  }
+  Ok(())
+}
+
+fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<Vec<u8>, String> {
+  let mut said: Value = serde_json::from_str(said).map_err(|error| no_json(&error))?;
+  same_schema(layout, &said)?;
+  let stamp = said.as_object_mut().and_then(|said| said.remove("stamp"));
+  let wanted = stamp.map(|stamp| stamp.as_u64().unwrap_or(0).to_le_bytes());
+  said["properties"] = layout
+    .all_properties()
+    .map(|(kind, name, _)| json!([kind, name]))
+    .collect();
+  said["kinds"] = json!([]);
+  said["texts"] = json!(layout.texts());
+  let mut measures = serde_json::Map::new();
+  for name in loxodrome_digest::module::imports(module, "measure").ok_or(CUT)? {
+    let one = layout
+      .measures
+      .get(&name)
+      .ok_or_else(|| format!("this rule asks for {name}, which the schema does not declare"))?;
+    let edition = one.edition.as_deref().ok_or_else(|| not_built(&name))?;
+    measures.insert(name, edition.into());
+  }
+  let declared = said.as_object_mut().and_then(|said| said.remove("declared"));
+  if !measures.is_empty() && declared != Some(layout.declared().into()) {
+    return Err(OTHER_MEASURES.to_owned());
+  }
+  said["measures"] = measures.into();
+  write(module, wanted, NAME, &said, lines)
+}
+
+/// What to say about a measurement that nobody can call yet.
+fn not_built(name: &str) -> String {
+  format!("no module in `measures` beside the schema fits what it declares as {name}: build it")
+}
+
+/// A module of measurements with all that a host has to know. Which ones it has
+/// says what it exports. `source` is the file to name when one stops at a line.
+///
+/// # Errors
+/// It is no module, it was built with the kinds of another schema, or it
+/// exports something that the schema does not declare.
+pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<Vec<u8>, String> {
+  let module = &renamed(module)?;
+  let names = loxodrome_digest::module::exports(module).ok_or(CUT)?;
+  if names.is_empty() {
+    return Err("this module measures nothing: it exports no function".to_owned());
+  }
+  let whole = layout.whole();
+  let mut measures = serde_json::Map::new();
+  let mut quantities = serde_json::Map::new();
+  for name in names {
+    let one = layout
+      .measures
+      .get(&name)
+      .ok_or_else(|| format!("the module exports {name}, and the schema declares no such measurement"))?;
+    for held in one.takes.values().chain([&one.gives]) {
+      if let Some(units) = whole["quantities"].get(&held.what) {
+        quantities.insert(held.what.clone(), units.clone());
+      }
+    }
+    measures.insert(name, one.said());
+  }
+  // Whoever has no kinds cannot depend on those of a schema.
+  let any = layout.kinds.is_empty();
+  let said = json!({
+    "format": 1,
+    "words_of_core": 1,
+    "schema": if any { Value::Null } else { layout.digest().into() },
+    "properties": layout.all_properties().map(|(kind, name, _)| json!([kind, name])).collect::<Vec<_>>(),
+    "kinds": [],
+    "texts": layout.texts(),
+    "files": [source],
+    "quantities": quantities,
+    "measures": measures,
+  });
+  let stamp = loxodrome_digest::digest(layout.digest() + &layout.declared());
+  let stamp = u64::from_str_radix(&stamp, 16).map_err(|error| error.to_string())?;
+  write(module, Some(stamp.to_le_bytes()), MEASURES, &said, false)
+}
+
+/// What a compiler may put before the name of a measurement. Without it, one
+/// that is called `pow` would take the place of the function in the library.
+const BEFORE: &[u8] = b"measure.";
+
+/// The module with the names of what it exports as the contract has them.
+fn renamed(module: &[u8]) -> Result<Vec<u8>, String> {
+  let mut out = HEAD.to_vec();
+  let mut rest = module.strip_prefix(HEAD).ok_or("this is no module of WebAssembly")?;
+  while let Some((&kind, after)) = rest.split_first() {
+    let (length, after) = number(after)?;
+    let (body, next) = after.split_at_checked(length).ok_or(CUT)?;
+    if kind == EXPORTS {
+      let (count, mut all) = number(body)?;
+      let mut names = Vec::new();
+      counted(&mut names, count);
+      for _ in 0..count {
+        let (length, after) = number(all)?;
+        let (name, after) = after.split_at_checked(length).ok_or(CUT)?;
+        let name = name.strip_prefix(BEFORE).unwrap_or(name);
+        // What it is, in one byte, and its number.
+        let (_, end) = number(after.get(1..).ok_or(CUT)?)?;
+        counted(&mut names, name.len());
+        names.extend_from_slice(name);
+        names.extend_from_slice(&after[..after.len() - end.len()]);
+        all = end;
+      }
+      section(&mut out, kind, &[&names]);
+    } else {
+      section(&mut out, kind, &[body]);
+    }
+    rest = next;
+  }
+  Ok(out)
+}
+
+/// The module with a section of that name, and without what nobody reads.
+/// `wanted`: it needs a stamp with this. `lines`: names and lines stay.
+fn write(
+  module: &[u8],
+  mut wanted: Option<[u8; 8]>,
+  name: &[u8],
+  said: &Value,
+  lines: bool,
+) -> Result<Vec<u8>, String> {
+  let mut out = HEAD.to_vec();
+  let mut rest = module.strip_prefix(HEAD).ok_or("this is no module of WebAssembly")?;
+  while let Some((&kind, after)) = rest.split_first() {
+    let (length, after) = number(after)?;
+    let (body, next) = after.split_at_checked(length).ok_or(CUT)?;
+    // Not the names of functions and who built it: only the section `rule` is
+    // read.
+    let is_line = || body.starts_with(NAMES) || body.get(1..).is_some_and(|name| name.starts_with(DEBUG));
+    if kind != CUSTOM || lines && is_line() {
+      section(&mut out, kind, &[body]);
+    } else if wanted.is_some_and(|wanted| body.strip_prefix(STAMP) == Some(&wanted)) {
+      wanted = None;
+    }
+    rest = next;
+  }
+  if wanted.is_some() {
+    return Err("this module was built from something else than what it says about itself. Build both again".into());
+  }
+  section(&mut out, CUSTOM, &[name, said.to_string().as_bytes()]);
+  Ok(out)
+}
+
+const CUT: &str = "this module is cut off";
+
+/// A number in groups of 7 bits, and what follows it.
+fn number(bytes: &[u8]) -> Result<(usize, &[u8]), String> {
+  let mut value = 0;
+  for (at, &byte) in bytes.iter().enumerate().take(5) {
+    value |= usize::from(byte & 0x7f) << (7 * at);
+    if byte < 0x80 {
+      return Ok((value, &bytes[at + 1..]));
+    }
+  }
+  Err(CUT.to_owned())
+}
+
+/// A count, in groups of 7 bits.
+fn counted(out: &mut Vec<u8>, mut count: usize) {
+  while count >= 0x80 {
+    out.push(count as u8 | 0x80);
+    count >>= 7;
+  }
+  out.push(count as u8);
+}
+
+fn section(out: &mut Vec<u8>, kind: u8, parts: &[&[u8]]) {
+  out.push(kind);
+  counted(out, parts.iter().map(|part| part.len()).sum());
+  parts.iter().for_each(|part| out.extend_from_slice(part));
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const SCHEMA: &str = r#"
+    name = "park"
+    version = 1
+    [kind.Post]
+    is = "point"
+    about = "It stands."
+    [kind.Post.wood]
+    choice = ["oak", "pine"]
+    about = "What it is made of."
+  "#;
+
+  fn layout() -> Layout {
+    let mut layout = crate::read("park.toml", SCHEMA).unwrap();
+    layout.words.insert("words.rs".into(), "7".into());
+    layout
+  }
+
+  /// A module with one section of code, whose length takes two bytes, between
+  /// two that nobody needs.
+  fn module() -> Vec<u8> {
+    let mut module = HEAD.to_vec();
+    section(&mut module, CUSTOM, &[b"\x04name"]);
+    section(&mut module, 10, &[&[7; 300]]);
+    section(&mut module, CUSTOM, &[b"\x04rule", b"{}"]);
+    module
+  }
+
+  #[test]
+  fn a_module_says_what_its_numbers_are() {
+    let said = json!({"schema": layout().digest(), "words": {"words.rs": "7"}, "stamp": 9});
+    let mut stamped = module();
+    section(&mut stamped, CUSTOM, &[STAMP, &9_u64.to_le_bytes()]);
+    let done = finish(&layout(), &said.to_string(), &stamped).unwrap();
+    let mut code = HEAD.to_vec();
+    section(&mut code, 10, &[&[7; 300]]);
+    let rest = done.strip_prefix(&*code).unwrap();
+    let (length, rest) = number(&rest[1..]).unwrap();
+    assert_eq!(length, rest.len());
+    let said: Value = serde_json::from_slice(rest.strip_prefix(NAME).unwrap()).unwrap();
+    assert_eq!(said["words"], json!({"words.rs": "7"}));
+    assert_eq!(said.get("stamp"), None);
+    assert_eq!(said["properties"], json!([["post", "wood"]]));
+    assert_eq!(said["texts"], json!(["oak", "pine"]));
+  }
+
+  #[test]
+  fn names_and_lines_stay_only_for_who_asks() {
+    let said = json!({"schema": layout().digest(), "words": {}}).to_string();
+    let mut built = module();
+    section(&mut built, CUSTOM, &[b"\x0b.debug_line", b"some"]);
+    section(&mut built, CUSTOM, &[b"\x09producers", b"some"]);
+    let has = |module: &[u8], name: &str| loxodrome_digest::module::section(module, name).is_some();
+    let without = finish(&layout(), &said, &built).unwrap();
+    let with = finish_with_lines(&layout(), &said, &built).unwrap();
+    for (name, stays) in [("name", true), (".debug_line", true), ("producers", false)] {
+      assert_eq!((has(&without, name), has(&with, name)), (false, stays), "{name}");
+    }
+  }
+
+  const SAG: &str = r#"
+    [measure.sag]
+    about = "How far it hangs."
+    takes = { post = "Post" }
+    gives = "Length"
+  "#;
+
+  /// A schema with this measurement, and the stamp of what is built from it.
+  fn declared(sag: &str) -> (Layout, [u8; 8]) {
+    let layout = crate::read("park.toml", &(SCHEMA.to_owned() + sag)).unwrap();
+    let stamp = loxodrome_digest::digest(layout.digest() + &layout.declared());
+    (layout, u64::from_str_radix(&stamp, 16).unwrap().to_le_bytes())
+  }
+
+  #[test]
+  fn measurements_say_what_the_schema_declares() {
+    let (layout, stamp) = declared(SAG);
+    let with = |exports: &[u8], stamp: &[u8]| {
+      let mut module = HEAD.to_vec();
+      section(&mut module, EXPORTS, &[exports]);
+      section(&mut module, CUSTOM, &[STAMP, stamp]);
+      module
+    };
+    // A memory, and a function whose number takes two bytes.
+    let exports = b"\x02\x06memory\x02\x00\x0bmeasure.sag\x00\x81\x01";
+    let done = finish_measures(&layout, "measures/posts.rs", &with(exports, &stamp)).unwrap();
+    let mut code = HEAD.to_vec();
+    section(&mut code, EXPORTS, &[b"\x02\x06memory\x02\x00\x03sag\x00\x81\x01"]);
+    assert!(done.starts_with(&code));
+    let said: Value = serde_json::from_slice(loxodrome_digest::module::section(&done, "measures").unwrap()).unwrap();
+    assert_eq!(
+      said["measures"]["sag"],
+      json!({"takes": ["Post"], "gives": "Length", "may_be_none": false})
+    );
+    assert_eq!(
+      (&said["schema"], &said["quantities"]["Length"]["mm"]),
+      (&json!(layout.digest()), &json!(1000.0))
+    );
+    loxodrome_digest::module::fits(&layout.whole(), &said).unwrap();
+    let wrong = |exports: &[u8], stamp: &[u8]| finish_measures(&layout, "x", &with(exports, stamp)).unwrap_err();
+    assert!(wrong(b"\x01\x06memory\x02\x00", &stamp).contains("measures nothing"));
+    assert!(wrong(b"\x01\x05slack\x00\x00", &stamp).contains("no such measurement"));
+    assert!(wrong(b"\x02\x03sag\x00\x00", &stamp).contains("cut off"));
+    // It was built when `sag` gave something else, whose numbers look the same.
+    let (before, old) = declared(&SAG.replace("Length", "number"));
+    assert_eq!(before.digest(), layout.digest());
+    assert!(wrong(exports, &old).contains("something else"));
+  }
+
+  #[test]
+  fn a_rule_is_built_again_if_what_it_calls_gives_something_else() {
+    let (mut layout, _) = declared(SAG);
+    let (before, _) = declared(&SAG.replace("Length", "number"));
+    let mut module = HEAD.to_vec();
+    section(&mut module, 2, &[b"\x01\x07measure\x03sag\x00\x00"]);
+    let done = |layout: &Layout, declared: String| {
+      let said = json!({"schema": layout.digest(), "words": {}, "declared": declared});
+      finish(layout, &said.to_string(), &module)
+    };
+    assert!(done(&layout, layout.declared()).unwrap_err().contains("build it"));
+    layout.measures["sag"].edition = Some("7".into());
+    assert!(
+      done(&layout, before.declared())
+        .unwrap_err()
+        .contains("has changed since")
+    );
+    let made = done(&layout, layout.declared()).unwrap();
+    let said: Value = serde_json::from_slice(loxodrome_digest::module::section(&made, "rule").unwrap()).unwrap();
+    assert_eq!((&said["measures"], said.get("declared")), (&json!({"sag": "7"}), None));
+  }
+
+  #[test]
+  fn what_is_no_module_of_this_schema_is_refused() {
+    let with =
+      |words: Value, stamp: Value| json!({"schema": layout().digest(), "words": words, "stamp": stamp}).to_string();
+    let fits = json!({"schema": layout().digest(), "words": {}}).to_string();
+    let wrong = |said: &str, module: &[u8]| finish(&layout(), said, module).unwrap_err();
+    assert!(wrong(r#"{"schema": "0"}"#, &module()).contains("another schema"));
+    assert!(wrong(&with(json!({"words.rs": "6"}), json!(9)), &module()).contains("another one since"));
+    assert!(wrong(&with(json!({"none.rs": "6"}), json!(9)), &module()).contains("another one since"));
+    assert!(wrong(&with(json!({}), json!(9)), &module()).contains("something else"));
+    let mut other = module();
+    section(&mut other, CUSTOM, &[STAMP, &8_u64.to_le_bytes()]);
+    assert!(wrong(&with(json!({}), json!(9)), &other).contains("something else"));
+    assert!(wrong("{", &module()).contains("no JSON"));
+    assert!(wrong(&fits, b"MZ").contains("no module"));
+    for length in HEAD.len() + 1..module().len() {
+      let whole = [15, 318].contains(&length);
+      assert_eq!(finish(&layout(), &fits, &module()[..length]).is_ok(), whole, "{length}");
+    }
+  }
+}

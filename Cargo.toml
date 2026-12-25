@@ -1,0 +1,31 @@
+[workspace]
+members = ["compiler", "digest", "engine", "example/playground", "host", "profile", "python", "rust", "schema", "tests/park", "tests/park/measures"]
+exclude = ["loxodrome-rs"]
+resolver = "3"
+
+# They compile the modules of the native host. Without optimization the largest ones, from Rust, take them some seconds.
+[profile.dev.package]
+cranelift-codegen.opt-level = 2
+cranelift-frontend.opt-level = 2
+regalloc2.opt-level = 2
+wasmparser.opt-level = 2
+wasmtime-internal-cranelift.opt-level = 2
+
+[profile.release]
+debug = false
+lto = "thin"
+
+# The build that a page downloads.
+[profile.small]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The same for a rule in Rust: a number that no longer fits stops it, and is no wrong verdict. What `strip` takes away,
+# `lox-schema finish` takes away as well, after it has read the stamp.
+[profile.rule]
+inherits = "small"
+overflow-checks = true
+strip = false

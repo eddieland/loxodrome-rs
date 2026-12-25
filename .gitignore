@@ -1,0 +1,12 @@
+target/
+dist/
+.venv/
+node_modules/
+__pycache__/
+.*_cache/
+*.so
+page/*.wasm
+page/schema.json
+*/*/kinds.py
+*/*/kinds.ts
+*/*/measures/*.wasm

@@ -1,0 +1,72 @@
+//! What a compiled rule may ask the core for: the only functions that a module
+//! can import. Nothing in them says what a kind of thing is. They are the words
+//! of `engine/src/session.rs`, with the same numbers in
+//! and out as from Python.
+
+use wasm_encoder::ValType;
+
+const I: ValType = ValType::I32;
+const F: ValType = ValType::F64;
+
+pub struct Word {
+  pub name: &'static str,
+  pub takes: &'static [ValType],
+  pub gives: ValType,
+}
+
+const fn word(name: &'static str, takes: &'static [ValType], gives: ValType) -> Word {
+  Word { name, takes, gives }
+}
+
+/// The module that rules import these words from.
+pub const FROM: &str = "core";
+/// The one that they import measurements from.
+pub const MEASURE: &str = "measure";
+/// The reason that a measurement gave. The number for it follows.
+pub const AS_SAID: i32 = 6;
+
+#[rustfmt::skip]
+pub const WORDS: &[Word] = &[
+  word("name", &[I], I),
+  word("kind", &[I], I),
+  word("number_of", &[I, I], F),
+  word("text_of", &[I, I], I),
+  word("link_count", &[I, I], I),
+  word("link_at", &[I, I, I], I),
+  word("position_count", &[I], I),
+  word("place_on", &[I, I], I),
+  word("place_height", &[I], F),
+  word("place_distance", &[I, I], F),
+  word("place_thing", &[I], I),
+  word("area_holds", &[I, I], I),
+  word("area_size", &[I], F),
+  word("line_length", &[I], F),
+  word("line_nearest", &[I, I], I),
+  word("near_place", &[I, I, F], I),
+  word("near_thing", &[I, I, F], I),
+  word("list_new", &[], I),
+  word("list_add", &[I, F], I),
+  word("list_count", &[I], I),
+  word("list_at", &[I, I], F),
+  word("why", &[], I),
+];
+
+/// Reasons that a rule may give. The order is that of `NoVerdict.REASONS`.
+pub const REASONS: [&str; 6] = [
+  "missing_value",
+  "missing_link",
+  "missing_thing",
+  "missing_height",
+  "too_short",
+  "not_in_data",
+];
+
+pub fn number(name: &str) -> usize {
+  let at = WORDS.iter().position(|word| word.name == name);
+  // Only names from this crate come here.
+  at.unwrap_or_else(|| unreachable!("there is no word {name}"))
+}
+
+pub fn reason(name: &str) -> i32 {
+  REASONS.iter().position(|one| *one == name).unwrap_or_default() as i32
+}

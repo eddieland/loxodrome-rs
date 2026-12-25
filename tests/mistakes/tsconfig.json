@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "paths": { "loxodrome/rules": ["../../typescript/rules.ts"] } },
+  "include": ["../../typescript/core.d.ts", "*.ts"],
+  "exclude": []
+}

@@ -1,0 +1,329 @@
+//! Finds what lies near something, seen from above.
+//!
+//! A tree of boxes in space says what can be near, so neither the poles nor the
+//! antimeridian need a special case. How far it really is, a plane says.
+
+use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, distance_to_line_um, nearest_on_segment, plane_distance_um};
+use crate::map::{Map, Thing};
+use crate::measure::in_ring;
+use crate::meet::meet;
+
+/// So many things lie in the last boxes.
+const LEAF: usize = 8;
+/// Curvature of the Earth in 1/m, a little more than there is anywhere.
+const CURVATURE: f64 = 1.0 / 6.3e6;
+
+/// Smallest and largest of each axis, in meters.
+#[derive(Debug, Clone, Copy)]
+struct Extent {
+  low: Ecef,
+  high: Ecef,
+}
+
+impl Extent {
+  /// Around everything between these positions, also what bulges out of the
+  /// straight lines between them.
+  fn of(positions: &[Ecef]) -> Self {
+    let mut all = Self {
+      low: [f64::INFINITY; 3],
+      high: [f64::NEG_INFINITY; 3],
+    };
+    for &one in positions {
+      all.add(&Self { low: one, high: one });
+    }
+    if positions.len() < 2 {
+      return all;
+    }
+    let across = chord_m(all.low, all.high);
+    all.wider(across * across * CURVATURE / 8.0)
+  }
+  fn add(&mut self, other: &Self) {
+    for axis in 0..3 {
+      self.low[axis] = self.low[axis].min(other.low[axis]);
+      self.high[axis] = self.high[axis].max(other.high[axis]);
+    }
+  }
+  fn wider(self, by: f64) -> Self {
+    Self {
+      low: self.low.map(|at| at - by),
+      high: self.high.map(|at| at + by),
+    }
+  }
+  fn meets(&self, other: &Self) -> bool {
+    (0..3).all(|axis| self.low[axis] <= other.high[axis] && other.low[axis] <= self.high[axis])
+  }
+  fn middle(&self, axis: usize) -> f64 {
+    self.low[axis] + self.high[axis]
+  }
+}
+
+/// The things of a part of the tree.
+#[derive(Debug)]
+struct Part {
+  around: Extent,
+  /// Where the second half is. The first one follows. 0 if it has no halves.
+  second: usize,
+}
+
+/// Where everything on a map lies. After an edit it is made anew.
+#[derive(Debug, Default)]
+pub struct Tree {
+  things: Vec<(Extent, Thing)>,
+  parts: Vec<Part>,
+}
+
+impl Tree {
+  pub fn new(map: &Map) -> Self {
+    let all = 0..map.ids.count() as Thing;
+    let there = all.filter(|&thing| !map.ecef(thing).is_empty());
+    let mut things: Vec<_> = there.map(|thing| (Extent::of(map.ecef(thing)), thing)).collect();
+    let mut parts = Vec::new();
+    halve(&mut things, &mut parts);
+    Self { things, parts }
+  }
+
+  /// Everything that can be so near to some positions, and more.
+  pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {
+    let mut found = Vec::new();
+    if !positions.is_empty() && !self.things.is_empty() {
+      // A plane shortens a length by a few parts in a million.
+      let wanted = Extent::of(positions).wider(within_m * 1.001 + 0.01);
+      self.search(&wanted, 0, &self.things, &mut found);
+    }
+    found
+  }
+
+  fn search(&self, wanted: &Extent, at: usize, things: &[(Extent, Thing)], found: &mut Vec<Thing>) {
+    let part = &self.parts[at];
+    if !part.around.meets(wanted) {
+      return;
+    }
+    if part.second == 0 {
+      found.extend(things.iter().filter(|one| one.0.meets(wanted)).map(|one| one.1));
+      return;
+    }
+    let (first, second) = things.split_at(things.len() / 2);
+    self.search(wanted, at + 1, first, found);
+    self.search(wanted, part.second, second, found);
+  }
+}
+
+/// Bring what lies together into the same half.
+fn halve(things: &mut [(Extent, Thing)], parts: &mut Vec<Part>) {
+  let Some((first, rest)) = things.split_first() else {
+    return;
+  };
+  let mut around = first.0;
+  rest.iter().for_each(|one| around.add(&one.0));
+  let own = parts.len();
+  parts.push(Part { around, second: 0 });
+  if things.len() <= LEAF {
+    return;
+  }
+  let long = |axis: &usize| around.high[*axis] - around.low[*axis];
+  let axis = (0..3).max_by(|one, other| long(one).total_cmp(&long(other)));
+  let axis = axis.unwrap_or_default();
+  let half = things.len() / 2;
+  things.select_nth_unstable_by(half, |one, other| {
+    let middle = one.0.middle(axis).total_cmp(&other.0.middle(axis));
+    middle.then(one.1.cmp(&other.1))
+  });
+  let (one, other) = things.split_at_mut(half);
+  halve(one, parts);
+  parts[own].second = parts.len();
+  halve(other, parts);
+}
+
+/// Positions in a plane, and whether the last one is joined to the first.
+pub type Shape = (Vec<PlanePoint>, bool);
+
+/// The shape of a thing.
+pub fn shape(map: &Map, frame: &LocalFrame, thing: Thing) -> Shape {
+  (frame.project_all(map.ecef(thing)), map.is_area(thing))
+}
+
+/// How far two shapes are apart, in micrometers: 0 if they meet or one lies in
+/// the other. `None` if that is more than `within`, or one has no positions.
+pub fn apart_um(one: &Shape, other: &Shape, within: f64) -> Option<f64> {
+  let (first, second) = (*one.0.first()?, *other.0.first()?);
+  let is_in = |area: &Shape, point| area.1 && in_ring(&area.0, point);
+  if is_in(one, second) || is_in(other, first) || !meet((&one.0, one.1), (&other.0, other.1)).is_empty() {
+    return Some(0.0);
+  }
+  // If they do not meet, one of them is nearest at a position.
+  let mut best = None;
+  nearest(one, other, within, &mut best);
+  nearest(other, one, within, &mut best);
+  best
+}
+
+/// Whether nothing of the first shape is farther from the second than `most`,
+/// in micrometers. For the inside of an area it can say no where a longer look
+/// would say yes, and never the other way round. It looks at the border, and
+/// takes from `most` how deep the inside can lie.
+pub fn is_within(one: &Shape, other: &Shape, most: f64) -> bool {
+  let edges = |(points, is_closed): &Shape| -> Vec<[PlanePoint; 2]> {
+    let last = points.len() - usize::from(!is_closed && points.len() > 1);
+    (0..last)
+      .map(|at| [points[at], points[(at + 1) % points.len()]])
+      .collect()
+  };
+  let around = edges(other);
+  let is_near = |point: PlanePoint, edge: &[PlanePoint; 2]| nearest_on_segment(point, edge).0 <= most;
+  // Around one edge that is a shape without a bay, so it holds all that lies
+  // between positions in it.
+  let one_holds = |points: &[PlanePoint]| {
+    let mut edges = around.iter();
+    edges.any(|edge| points.iter().all(|&point| is_near(point, edge)))
+  };
+  let is_in = |point| other.1 && in_ring(&other.0, point);
+  if one.1 {
+    let mut border = one.0.clone();
+    border.extend(one.0.first());
+    // Where the other one has a bay or a hole, a corner of it lies inside.
+    let has_corner = |point| in_ring(&one.0, point) && distance_to_line_um(point, &border) > SMALL_UM;
+    let is_full = other.1 && !other.0.iter().any(|&point| has_corner(point));
+    let left = most - deepest_um(&one.0);
+    return one_holds(&one.0)
+      || is_full && is_within(&(border.clone(), false), other, most.min(SMALL_UM))
+      || left >= 0.0 && is_within(&(border, false), other, left);
+  }
+  let mut parts = edges(one);
+  while let Some([from, to]) = parts.pop() {
+    let (from_in, to_in) = (is_in(from), is_in(to));
+    let has_place = |point, is_in| is_in || around.iter().any(|edge| is_near(point, edge));
+    if !has_place(from, from_in) || !has_place(to, to_in) {
+      return false;
+    }
+    let is_inside = from_in && to_in && meet((&[from, to], false), (&other.0, true)).is_empty();
+    if is_inside || one_holds(&[from, to]) || plane_distance_um(from, to) < SMALL_UM {
+      continue;
+    }
+    let half = [0, 1].map(|axis| from[axis] + (to[axis] - from[axis]) / 2);
+    parts.extend([[from, half], [half, to]]);
+  }
+  true
+}
+
+/// Nothing inside of a ring is farther from it: half of its width, seen along
+/// the edge that makes it the narrowest.
+fn deepest_um(ring: &[PlanePoint]) -> f64 {
+  let edges = (0..ring.len()).map(|at| [ring[at], ring[(at + 1) % ring.len()]]);
+  let wide = edges.filter(|[from, to]| from != to).map(|[from, to]| {
+    let [x, y] = [0, 1].map(|axis| (to[axis] - from[axis]) as f64 / plane_distance_um(from, to));
+    let beside = ring
+      .iter()
+      .map(|point| (point[1] - from[1]) as f64 * x - (point[0] - from[0]) as f64 * y);
+    let (low, high) = beside.fold((0.0_f64, 0.0_f64), |(low, high), one| (low.min(one), high.max(one)));
+    high - low
+  });
+  wide.fold(f64::INFINITY, f64::min) / 2.0
+}
+
+/// A part of a line that is not looked at any closer.
+const SMALL_UM: f64 = 100.0;
+
+/// From a position of the first shape to an edge of the second.
+fn nearest(one: &Shape, other: &Shape, within: f64, best: &mut Option<f64>) {
+  let points = &other.0;
+  let last = points.len() - usize::from(!other.1 && points.len() > 1);
+  for at in 0..last {
+    let edge = [points[at], points[(at + 1) % points.len()]];
+    let [low, high] = [i64::min, i64::max].map(|of| [0, 1].map(|axis| of(edge[0][axis], edge[1][axis])));
+    for &point in &one.0 {
+      let limit = best.unwrap_or(within);
+      // Most are too far away along one axis alone.
+      let is_far = (0..2).any(|axis| (low[axis] - point[axis]).max(point[axis] - high[axis]) as f64 > limit);
+      if !is_far {
+        let distance = nearest_on_segment(point, &edge).0;
+        if distance <= limit {
+          *best = Some(distance);
+        }
+      }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn line(points: &[PlanePoint]) -> Shape {
+    (points.to_vec(), false)
+  }
+
+  #[test]
+  fn shapes_are_so_far_apart() {
+    let ring: Shape = (vec![[0, 0], [100, 0], [100, 100], [0, 100]], true);
+    let far = f64::INFINITY;
+    for (one, wanted) in [
+      (line(&[[50, 50]]), 0.0),
+      (line(&[[40, 40], [60, 60]]), 0.0),
+      (line(&[[-10, 50], [110, 50]]), 0.0),
+      // The last edge joins the first position.
+      (line(&[[-3, -4]]), 5.0),
+      (line(&[[-7, 50]]), 7.0),
+      (line(&[[107, -10], [107, 110]]), 7.0),
+      // Only the corner is near.
+      (line(&[[90, 120], [120, 90]]), (50.0_f64).sqrt()),
+      (line(&[[100, 100], [200, 200]]), 0.0),
+    ] {
+      assert_eq!(apart_um(&one, &ring, far), Some(wanted), "{one:?}");
+      assert_eq!(apart_um(&ring, &one, wanted), Some(wanted), "{one:?}");
+      assert!(wanted == 0.0 || apart_um(&ring, &one, wanted - 0.01).is_none());
+    }
+    assert_eq!(apart_um(&line(&[]), &ring, far), None);
+    assert_eq!(apart_um(&line(&[[0, 0]]), &line(&[[3, 4]]), far), Some(5.0));
+  }
+
+  /// All of it, and not only its nearest point or its positions.
+  #[test]
+  fn a_shape_that_lies_within_so_much_of_another() {
+    let scaled = |points: &[[i64; 2]]| points.iter().map(|one| one.map(|x| x * 1_000_000)).collect::<Vec<_>>();
+    let line_of = |points: &[[i64; 2]]| (scaled(points), false);
+    let area_of = |points: &[[i64; 2]]| (scaled(points), true);
+    let path = line_of(&[[0, 0], [10, 0], [20, 0]]);
+    let within = |one: &Shape, other: &Shape, meters: f64| is_within(one, other, meters * 1e6);
+    assert!(within(&line_of(&[[1, 3], [19, 3]]), &path, 3.0));
+    assert!(!within(&line_of(&[[5, 3], [5, 50]]), &path, 49.0));
+    assert!(within(&line_of(&[[5, 3], [5, 50]]), &path, 50.0));
+    // Both ends are near, and the middle is 10 m from both sides.
+    let bay = line_of(&[[0, 0], [0, 30], [20, 30], [20, 0]]);
+    let across = line_of(&[[0, 5], [20, 5]]);
+    assert!(!within(&across, &bay, 9.9));
+    assert!(within(&across, &bay, 10.0));
+    let yard = area_of(&[[0, 0], [100, 0], [100, 100], [0, 100]]);
+    assert!(within(&line_of(&[[1, 1], [99, 98]]), &yard, 0.0));
+    assert!(!within(&line_of(&[[1, 1], [103, 98]]), &yard, 2.9));
+    assert!(within(&line_of(&[[1, 1], [103, 98]]), &yard, 3.0));
+    assert!(within(&area_of(&[[1, 1], [9, 1], [9, 9]]), &yard, 0.0));
+    // The middle of the yard is far from what runs around it.
+    assert!(!within(
+      &yard,
+      &line_of(&[[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]),
+      40.0
+    ));
+    assert!(within(&yard, &yard, 0.0));
+    assert!(within(&area_of(&[[0, 9], [80, 9], [80, 89], [0, 89]]), &yard, 0.0));
+    // A strip of 200 by 4 m, 1 m beside a line with many edges.
+    let strip = area_of(&[[0, 1], [200, 1], [200, 5], [0, 5]]);
+    let edges: Vec<[i64; 2]> = (0..=20).map(|at| [at * 10, 0]).collect();
+    assert!(within(&strip, &line_of(&edges), 7.0));
+    assert!(!within(&strip, &line_of(&edges), 4.9));
+    // One that has a bay in the middle, of 40 by 90 m, does not hold the yard,
+    // also not if the bay is closed but for a slit.
+    for left in [30, 70] {
+      let around = area_of(&[
+        [0, 0],
+        [left, 0],
+        [30, 90],
+        [70, 90],
+        [70, 0],
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ]);
+      assert!(!within(&yard, &around, 5.0));
+    }
+  }
+}

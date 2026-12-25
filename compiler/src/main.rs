@@ -1,0 +1,77 @@
+//! `lox-compile`: makes a module of WebAssembly from a rule in Python, or from
+//! one in TypeScript that `typescript/build.mjs` has read.
+
+use std::process::ExitCode;
+use std::{env, fs};
+
+use rule_compiler::{Problem, compile, compile_tree, compile_with_lines, imports, path};
+use serde_json::Value;
+
+const HELP: &str = "lox-compile [--lines] RULE.py SAID.json OUT.wasm [TIMES]
+lox-compile [--lines] RULE.tree.json KINDS.py SAID.json OUT.wasm [TIMES]
+    The same for a rule in TypeScript, which typescript/build.mjs has read. KINDS.py is what `lox-schema python` prints.
+
+SAID.json is what `lox said` prints about the rule. Run it from the folder where the imports of the rule begin.
+TIMES is how many times the usual steps and memory it may take: `lox-schema times`.
+`--lines` leaves in the module which line of which file its code is from. The code is the same.
+";
+
+fn main() -> ExitCode {
+  let given: Vec<String> = env::args().skip(1).collect();
+  match run(&given.iter().map(String::as_str).collect::<Vec<_>>()) {
+    Ok(()) => ExitCode::SUCCESS,
+    Err(error) => {
+      eprintln!("lox-compile: {error}");
+      ExitCode::from(2)
+    }
+  }
+}
+
+fn run(given: &[&str]) -> Result<(), String> {
+  let (lines, given) = match given {
+    ["--lines", given @ ..] => (true, given),
+    given => (false, given),
+  };
+  let (kinds, given) = match given {
+    [tree, kinds, rest @ ..] if tree.ends_with(".tree.json") => (Some(*kinds), [&[*tree], rest].concat()),
+    given => (None, given.to_vec()),
+  };
+  let (rule, said, out, times) = match given[..] {
+    [rule, said, out] => (rule, said, out, 1),
+    [rule, said, out, times] => (rule, said, out, times.parse::<u8>().map_err(|_| HELP)?),
+    _ => return Err(HELP.to_owned()),
+  };
+  let text = |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
+  let said: Value = serde_json::from_str(&text(said)?).map_err(|error| format!("{said}: {error}"))?;
+  if let Some(kinds) = kinds {
+    let tree: Value = serde_json::from_str(&text(rule)?).map_err(|error| format!("{rule}: {error}"))?;
+    let made = compile_tree(&tree, &text(kinds)?, &said, times, lines);
+    let shown = |number: usize| tree["files"][number]["path"].as_str().unwrap_or("kinds.ts").to_owned();
+    return write(out, made, shown);
+  }
+  let name = rule.strip_prefix("./").unwrap_or(rule).strip_suffix(".py");
+  let mut files = vec![(name.ok_or(HELP)?.replace('/', "."), text(rule)?)];
+  // The files of the user that it imports, and what those import.
+  let mut at = 0;
+  while let Some((_, source)) = files.get(at) {
+    for from in imports(source) {
+      let file = path(&from);
+      if files.iter().all(|(name, _)| *name != from) && fs::exists(&file).unwrap_or(false) {
+        files.push((from, text(&file)?));
+      }
+    }
+    at += 1;
+  }
+  let compile = if lines { compile_with_lines } else { compile };
+  let shown = |number: usize| files.get(number).map_or(String::new(), |(name, _)| path(name));
+  write(out, compile(&files, &said, times), shown)
+}
+
+/// `shown` gives the name of a file by its number.
+fn write(out: &str, made: Result<Vec<u8>, Problem>, shown: impl Fn(usize) -> String) -> Result<(), String> {
+  let made = made.map_err(|Problem { at, text }| {
+    let file = shown(at.file as usize);
+    format!("{file}:{}:{}: {text}", at.line, at.column)
+  })?;
+  fs::write(out, made).map_err(|error| format!("{out}: {error}"))
+}

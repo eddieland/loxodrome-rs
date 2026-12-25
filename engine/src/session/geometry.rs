@@ -1,0 +1,243 @@
+//! The words of `engine.toml`. In `contract.md` stands what a number means, as
+//! for a measurement that a schema adds: if nobody can know, the reason waits
+//! for [`why`](super::why).
+
+use super::{Session, handle, number, with};
+use crate::frame::{Ecef, LocalFrame, chord_m};
+use crate::geometry::{self, Known};
+use crate::grid::MAX_EXTENT_M;
+use crate::judge::{A_THING, BEYOND_REACH, TOO_SHORT};
+use crate::made;
+use crate::map::{Map, Thing};
+use crate::measure::{Home, Place};
+use crate::nearby::{Shape, apart_um, is_within, shape};
+
+/// There is none, and that is known.
+const NONE: i32 = -2;
+
+/// A place on a thing lies on the grid of the map, so it can be so far beside
+/// the thing, and another one that touches it there too.
+const GRID_UM: f64 = 200.0;
+
+impl Session {
+  /// What is known, or nothing and a reason.
+  pub(super) fn known<T>(&mut self, answer: Known<T>) -> Option<T> {
+    self.why = None;
+    answer.map_err(|short| self.not_known(TOO_SHORT, short.0)).ok()
+  }
+
+  /// Say why nobody can know what was asked, by a thing.
+  fn not_known(&mut self, reason: i32, thing: Thing) {
+    self.why = Some(self.reasons.put(super::Unknown {
+      reason,
+      about: A_THING,
+      subject: thing as i32,
+      property: 0,
+    }));
+  }
+
+  /// Whether all of a shape is so near to what is judged, or to the first end
+  /// of a link: then whatever lies around it is there too, on a part of a map.
+  /// What has no place itself says yes, since a rule looks from each thing that
+  /// it leads to.
+  fn is_by_judged(&self, map: &Map, frame: &LocalFrame, (place, shape_of): (&Place, &Shape), most: f64) -> bool {
+    let Some(&judged) = self.named.first() else { return true };
+    let own = map.ecef(judged);
+    if own.is_empty() {
+      return true;
+    }
+    // From the other side of the Earth a plane shows it as if it were here.
+    let is_here = |at: &Ecef| own.iter().any(|own| chord_m(*at, *own) <= MAX_EXTENT_M);
+    let drawn = if shape_of.0.len() > 1 {
+      map.ecef(place.thing)
+    } else {
+      &[]
+    };
+    judged == place.thing
+      || is_here(&place.ecef) && drawn.iter().all(is_here) && is_within(shape_of, &shape(map, frame, judged), most)
+  }
+
+  /// Measure something on a thing at a place.
+  fn at<T>(&mut self, thing: i32, place: i32, what: fn(&Map, &Home, Thing, &Place) -> Known<T>) -> Option<T> {
+    let (thing, place) = (self.touch(thing)?, self.place(place)?);
+    let home = self.home(&place);
+    let answer = what(self.map()?, &home, thing, &place);
+    self.known(answer)
+  }
+
+  fn hold_all(&mut self, places: Vec<Place>) -> i32 {
+    let numbers = places.into_iter().map(|one| f64::from(self.places.put(one))).collect();
+    self.lists.put(numbers)
+  }
+
+  /// The plane for what is measured on things alone.
+  fn home_of(&mut self, thing: Thing) -> Option<Home> {
+    let map = self.map()?;
+    let first = (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0));
+    let first = self.known(first.ok_or(geometry::TooShort(thing)))?;
+    Some(self.home(&first))
+  }
+}
+
+/// `None` as a number that is none.
+fn or_none(answer: Option<Option<f64>>) -> f64 {
+  number(answer.map(|one| one.unwrap_or(f64::INFINITY)))
+}
+
+pub fn place_along(line: i32, after: f64) -> i32 {
+  handle(with(|session| {
+    let line = session.touch(line).filter(|_| after.is_finite())?;
+    let answer = geometry::place_along(session.map()?, line, after);
+    let place = session.known(answer)?;
+    Some(place.map_or(NONE, |place| session.places.put(place)))
+  }))
+}
+
+/// In micrometers.
+pub fn length_before(line: i32, place: i32) -> f64 {
+  number(with(|session| session.at(line, place, geometry::length_before)))
+}
+
+pub fn direction_deg(place: i32, towards: i32) -> f64 {
+  or_none(with(|session| {
+    let answer = geometry::direction_deg(&session.place(place)?, &session.place(towards)?);
+    session.known(answer)
+  }))
+}
+
+pub fn line_direction_deg(line: i32, place: i32) -> f64 {
+  number(with(|session| session.at(line, place, geometry::line_direction_deg)))
+}
+
+pub fn turn_deg(before: f64, after: f64) -> f64 {
+  geometry::turn_deg(before, after)
+}
+
+/// In micrometers.
+pub fn left_of(begin: i32, end: i32, place: i32) -> f64 {
+  or_none(with(|session| {
+    let (begin, end) = (session.place(begin)?, session.place(end)?);
+    let (place, home) = (session.place(place)?, session.home(&begin));
+    session.known(geometry::left_of(&home, &begin, &end, &place))
+  }))
+}
+
+pub fn border_nearest(area: i32, place: i32) -> i32 {
+  handle(with(|session| {
+    let near = session.at(area, place, geometry::border_nearest)?;
+    Some(session.places.put(near))
+  }))
+}
+
+/// The number of a list with those of the places.
+pub fn crossings(one: i32, other: i32) -> i32 {
+  handle(with(|session| {
+    let (one, other) = (session.touch(one)?, session.touch(other)?);
+    let home = session.home_of(one)?;
+    let answer = geometry::crossings(session.map()?, &home, one, other);
+    let places = session.known(answer)?;
+    Some(session.hold_all(places))
+  }))
+}
+
+pub fn own_crossings(one: i32) -> i32 {
+  handle(with(|session| {
+    let one = session.touch(one)?;
+    let home = session.home_of(one)?;
+    let answer = geometry::own_crossings(session.map()?, &home, one);
+    let places = session.known(answer)?;
+    Some(session.hold_all(places))
+  }))
+}
+
+impl Session {
+  /// The things of some kinds that are so near to a shape, the nearest first,
+  /// and the lower id first if they are as near. -1 if the rule may not look so
+  /// far. If it could from what is judged, and only not from here, the reason
+  /// is `beyond_reach`: that can be the map's doing, by a link that leads far
+  /// away.
+  fn near(
+    &mut self,
+    from: &Place,
+    all: impl FnOnce(&Map, &Home) -> (Shape, i32),
+    kinds: i32,
+    within: f64,
+  ) -> Option<i32> {
+    let kinds = self.lists.get(kinds)?.clone();
+    // A `reach` is whole micrometers, so a third of a meter is not above
+    // itself.
+    let left = self.reach.map(|reach| reach + 0.5 - within);
+    let Some(left) = left.filter(|&left| left >= 0.0) else {
+      self.wrong_look = Some("it looks farther than the `reach` that it says");
+      return None;
+    };
+    // Parts of such a line lie where the map has nothing. After an edit there,
+    // nobody could tell that this has to be judged again.
+    if from.thing >= made::FIRST && from.thing != Thing::MAX {
+      self.wrong_look = Some("it looks around a line that is not on the map");
+      return None;
+    }
+    let home = self.home(from);
+    let map = self.map()?;
+    if within < 0.0 {
+      return Some(self.lists.put(Vec::new()));
+    }
+    let (own, but) = all(map, &home);
+    let frame = home.plane_from(from);
+    // Whoever judges a part of a map brings what lies within reach of what is
+    // judged, and no more.
+    if !self.is_by_judged(map, &frame, (from, &own), left + GRID_UM) {
+      self.not_known(BEYOND_REACH, from.thing);
+      return None;
+    }
+    let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
+    let is_wanted = |thing: Thing| kinds.contains(&map.kind(thing).into());
+    // Between two positions a place lies on the grid of the map, which can be
+    // beside the thing that it is on.
+    let on = (but == super::NOTHING && is_wanted(from.thing)).then_some(from.thing);
+    let mut found: Vec<(f64, Thing)> = on.map(|thing| (0.0, thing)).into_iter().collect();
+    for thing in map.tree().around(&positions, within / 1e6) {
+      if thing as i32 != but
+        && on != Some(thing)
+        && is_wanted(thing)
+        && let Some(apart) = apart_um(&own, &shape(map, &frame, thing), within)
+      {
+        found.push((apart, thing));
+      }
+    }
+    found.sort_by(|one, other| {
+      let id = |thing: Thing| map.ids.name(thing);
+      one.0.total_cmp(&other.0).then_with(|| id(one.1).cmp(id(other.1)))
+    });
+    self.touched.extend(found.iter().map(|one| one.1));
+    let numbers = found.into_iter().map(|one| one.1.into()).collect();
+    Some(self.lists.put(numbers))
+  }
+}
+
+/// The number of a list with things that are so near to a place, in
+/// micrometers, seen from above. `kinds` is a list with numbers of kinds.
+pub fn near_place(place: i32, kinds: i32, within: f64) -> i32 {
+  handle(with(|session| {
+    let place = session.place(place)?;
+    let own = |_: &Map, home: &Home| {
+      (
+        (vec![home.plane_from(&place).project(place.ecef)], false),
+        super::NOTHING,
+      )
+    };
+    session.near(&place, own, kinds, within)
+  }))
+}
+
+/// The same around a thing, without the thing itself.
+pub fn near_thing(thing: i32, kinds: i32, within: f64) -> i32 {
+  handle(with(|session| {
+    let thing = session.touch(thing)?;
+    let map = session.map()?;
+    let first = (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0));
+    let first = session.known(first.ok_or(geometry::TooShort(thing)))?;
+    let own = |map: &Map, home: &Home| (shape(map, &home.plane_from(&first), thing), thing as i32);
+    session.near(&first, own, kinds, within)
+  }))
+}

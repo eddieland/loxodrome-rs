@@ -1,0 +1,542 @@
+// What a rule in TypeScript uses. Nothing here knows a kind of thing: `lox-schema typescript` prints those of a schema.
+// What begins with `_` is for that file and for what builds and tests rules.
+
+import * as core from "core";
+
+// Quantities. Each is a type of its own, and `<` compares two of one kind.
+
+/** A number with a unit. Those of a schema are printed beside its kinds, with `units`: what each counts in the smallest. */
+export abstract class Quantity<Name extends string, Unit extends string> {
+  /** Only for the type checker, for which two classes with the same insides would be the same. */
+  declare protected readonly ofKind: Name;
+  /** In the smallest unit. */
+  readonly base: number;
+
+  /** Rounded to the smallest unit. Without `unit`: so many of the smallest, as they are. */
+  constructor(count: number, unit?: Unit) {
+    this.base = unit === undefined ? count : whole(count * unitsOf(this)[unit]!);
+  }
+  valueOf(): number {
+    return this.base;
+  }
+  plus(other: this): this {
+    return this.made(this.base + other.base);
+  }
+  minus(other: this): this {
+    return this.made(this.base - other.base);
+  }
+  times(count: number): this {
+    return this.made(this.base * count);
+  }
+  dividedBy(parts: number): this {
+    if (parts === 0) throw new RangeError("division by zero");
+    return this.made(this.base / parts);
+  }
+  /** This as a part of another, such as 0.5. 0 of nothing. */
+  partOf(whole: this): number {
+    return whole.base === 0 ? 0 : this.base / whole.base;
+  }
+  abs(): this {
+    return this.made(Math.abs(this.base));
+  }
+  /** The larger one. */
+  max(other: this): this {
+    return other.base > this.base ? other : this;
+  }
+  /** The smaller one. */
+  min(other: this): this {
+    return other.base < this.base ? other : this;
+  }
+  /** Use this and not `===`, which asks whether both are the same object. */
+  equals(other: this): boolean {
+    return this.base === other.base;
+  }
+  /** How many of a unit. */
+  count(unit: Unit): number {
+    return this.base / unitsOf(this)[unit]!;
+  }
+  private made(base: number): this {
+    return new (this.constructor as new (base: number) => this)(base);
+  }
+}
+
+const unitsOf = (quantity: object) => (quantity.constructor as unknown as { units: Record<string, number> }).units;
+
+/** Half away from zero. */
+const whole = (count: number): number => Math.sign(count) * Math.round(Math.abs(count));
+
+/** A length: `mm(300)`, `meters(1.5)` or `new Length(7, "ft")`. */
+export class Length extends Quantity<"Length", "um" | "mm" | "cm" | "m" | "km" | "in" | "ft"> {
+  static readonly units = { um: 1, mm: 1e3, cm: 1e4, m: 1e6, km: 1e9, in: 25_400, ft: 304_800 };
+}
+
+export const mm = (count: number): Length => new Length(count, "mm");
+export const meters = (count: number): Length => new Length(count, "m");
+
+// What is not known. A property that nobody filled in throws this, and the rule has no verdict.
+
+/** By their numbers. What a measurement said is handed on as `as_said`. */
+const REASONS = [
+  "missing_value", "missing_link", "missing_thing", "missing_height", "too_short", "not_in_data", "as_said", "beyond_reach",
+] as const;
+export type Reason = Exclude<(typeof REASONS)[number], "as_said">;
+
+/** Not for a rule: the tests judge with these lines as Node runs them. */
+export class _Unknown extends Error {
+  readonly numbers: readonly [reason: number, about: number, subject: number, property: number];
+
+  constructor(reason: Reason | "as_said", subject: number, property?: number) {
+    super(reason);
+    this.numbers = [REASONS.indexOf(reason), property === undefined ? 1 : 2, subject, property ?? 0];
+  }
+}
+
+/** This thing does not allow a verdict: `throw noVerdictOn("too_short", swing)`. */
+export const noVerdictOn = (reason: Exclude<Reason, "beyond_reach">, thing: Thing): Error => new _Unknown(reason, thing._number);
+
+// Things on a map, and what can be measured on them. The core does it.
+
+/** A place on a thing: a drawn position, or one between two of them. */
+export class Place {
+  readonly _number: number;
+
+  constructor(number: number) {
+    this._number = number;
+  }
+  /** Straight from here to there, seen from above. */
+  distanceTo(other: Place): Length {
+    return new Length(core.place_distance(this._number, other._number));
+  }
+  /** Height above zero. Between two positions it is in proportion. */
+  height(): Length {
+    const height = core.place_height(this._number);
+    if (Number.isNaN(height)) throw new _Unknown("missing_height", core.place_thing(this._number));
+    return new Length(height);
+  }
+}
+
+/** Something with an id. The kinds of a schema are classes below it. */
+export class Thing {
+  /** Name of the kind in the data. */
+  static readonly _table: string = "";
+  /** Numbers of the kinds that it can be. */
+  static readonly _kinds: readonly number[] = [];
+  /** For each property its name in the data. */
+  static readonly _names: Readonly<Record<string, string>> = {};
+  readonly _number: number;
+
+  constructor(number: number) {
+    this._number = number;
+  }
+  /** Whether both are the same thing. `===` asks for the same object, and there can be two of one thing. */
+  equals(other: Thing): boolean {
+    return this._number === other._number;
+  }
+  /** Let a finding name this too. What is judged is always named. */
+  nameInFinding(): void {
+    core.name(this._number);
+  }
+  /** Whether the data has all of these, such as `slide.knows("height")`. None is known. */
+  knows(...properties: (keyof this)[]): boolean {
+    try {
+      properties.forEach((name) => this[name]);
+      return true;
+    } catch (why) {
+      if (why instanceof _Unknown) return false;
+      throw why;
+    }
+  }
+}
+
+/** A thing at one position. */
+export class Point extends Thing {
+  place(): Place {
+    return new Place(core.place_on(this._number, 0));
+  }
+}
+
+function drawn(thing: Thing): Place[] {
+  const length = core.position_count(thing._number);
+  return Array.from({ length }, (_, at) => new Place(core.place_on(thing._number, at)));
+}
+
+/** A thing with two positions or more, in the order in which they were drawn. */
+export class Line extends Thing {
+  start(): Place {
+    return new Place(core.place_on(this._number, 0));
+  }
+  end(): Place {
+    return new Place(core.place_on(this._number, -1));
+  }
+  /** Every drawn position. */
+  places(): Place[] {
+    return drawn(this);
+  }
+  /** Along the line, seen from above. */
+  length(): Length {
+    return new Length(core.line_length(this._number));
+  }
+  /** Its nearest place, seen from above, also between two drawn positions. */
+  nearest(place: Place): Place {
+    const found = core.line_nearest(this._number, place._number);
+    if (found < 0) throw new _Unknown("too_short", this._number);
+    return new Place(found);
+  }
+  /** From a place to the nearest one of this line, seen from above. */
+  distanceTo(place: Place): Length {
+    return place.distanceTo(this.nearest(place));
+  }
+}
+
+/** A thing with a border: three positions or more, the first of which closes it. */
+export class Area extends Thing {
+  /** Its corners: every drawn position. The last one is joined to the first. */
+  places(): Place[] {
+    return drawn(this);
+  }
+  /** Whether a place lies in it. Its border belongs to it. */
+  holds(place: Place): boolean {
+    return core.area_holds(this._number, place._number) === 1;
+  }
+  /** Its size, seen from above. */
+  squareMeters(): number {
+    return core.area_size(this._number);
+  }
+}
+
+/** The class of a kind. */
+export interface Kind<T extends Thing = Thing> {
+  new (number: number): T;
+  readonly _table: string;
+  readonly _kinds: readonly number[];
+  readonly _names: Readonly<Record<string, string>>;
+  /** Only for the type checker: what an example can say. */
+  readonly _values: object;
+}
+
+/** A property that leads from one kind to another. */
+export interface Link<A extends Thing, B extends Thing> {
+  readonly name: string;
+  readonly from: Kind<A>;
+  to(): Kind<B>;
+}
+
+// What the printed kinds read properties with.
+
+export function _number<T>(thing: Thing, property: number, make: (count: number) => T): T | null {
+  const count = core.number_of(thing._number, property);
+  if (Number.isNaN(count)) throw new _Unknown("missing_value", thing._number, property);
+  return count === Infinity ? null : make(count);
+}
+
+/** `first`: where these texts begin in the list of all texts of the schema. */
+export function _text<T extends string>(thing: Thing, property: number, first: number, texts: readonly T[]): T | null {
+  const found = core.text_of(thing._number, property);
+  if (found === -1) throw new _Unknown("missing_value", thing._number, property);
+  if (found === -2) return null;
+  const at = texts.findIndex((_, at) => core.text_number(first + at) === found);
+  if (at < 0) throw new Error("the core takes only these texts");
+  return texts[at]!;
+}
+
+function target<T extends Thing>(thing: Thing, property: number, kind: Kind<T>, at: number): T {
+  const other = core.link_at(thing._number, property, at);
+  if (!kind._kinds.includes(core.kind(other))) throw new _Unknown("missing_thing", other);
+  return new kind(other);
+}
+
+export function _one<T extends Thing>(thing: Thing, property: number, kind: Kind<T>): T | null {
+  const count = core.link_count(thing._number, property);
+  if (count < 0) throw new _Unknown("missing_link", thing._number, property);
+  return count === 0 ? null : target(thing, property, kind, 0);
+}
+
+export function _several<T extends Thing>(thing: Thing, property: number, kind: Kind<T>, atLeast: number): T[] {
+  const length = core.link_count(thing._number, property);
+  if (length < atLeast) throw new _Unknown("missing_link", thing._number, property);
+  return Array.from({ length }, (_, at) => target(thing, property, kind, at));
+}
+
+/** A property that may not be empty. */
+export function _there<T>(found: T | null, reason: Reason, thing: Thing, property: number): T {
+  if (found === null) throw new _Unknown(reason, thing._number, property);
+  return found;
+}
+
+// Measurements in modules of their own: `contract.md` has what the numbers mean.
+
+type Passed = Quantity<string, never> | number | boolean | Thing | Place;
+
+/** Also a rule that catches everything does not go on after this. */
+const fault = (text: string): never => core.fault(new TypeError(text));
+
+function passed(value: Passed): number {
+  if (value instanceof Thing || value instanceof Place) return value._number;
+  // `Number(null)` is 0.
+  const isCount = value instanceof Quantity || typeof value === "number" || typeof value === "boolean";
+  const count = isCount ? Number(value) : NaN;
+  return Number.isFinite(count) ? count : fault(`a measurement cannot take ${value}`);
+}
+
+function passedList(all: readonly Passed[]): number {
+  const list = core.list_new();
+  for (const one of all) core.list_add(list, passed(one));
+  return list;
+}
+
+/** Nothing but what means something, as a finite number or that of a thing. */
+function sound(raw: number, isWide: boolean): number {
+  // In a list there can be one beyond 32 bits.
+  if (isWide ? Number.isFinite(raw) : (raw | 0) === raw && raw >= 0) return raw;
+  return fault(`a measurement gave ${raw}, which means nothing`);
+}
+
+/** Where a schema says "whole number". */
+export function _whole(count: number): number {
+  if (Number.isSafeInteger(count)) return count;
+  return fault(`a measurement takes or gives a whole number, and not ${count}`);
+}
+
+/** Where a schema says "yes or no". */
+export function _yes(raw: number): boolean {
+  if (raw > 1) return fault(`a measurement gave ${raw} for yes or no`);
+  return raw === 1;
+}
+
+/** Where a schema names one of its kinds. The numbers of all kinds look the same. */
+export const _kind = <T extends Thing>(kind: Kind<T>) => (raw: number): T => {
+  if (kind._kinds.includes(core.kind(raw))) return new kind(raw);
+  return fault(`a measurement gave a thing that is no ${kind._table}`);
+};
+
+/** From here on a number is a line that a measurement made. It is gone at the next judgement. */
+const MADE = 2 ** 30;
+
+/** Where a schema says `Line` or `Thing`, which can be such a line too. */
+export const _any = <T extends Thing>(kind: new (number: number) => T) => (raw: number): T => {
+  if (raw < MADE || core.position_count(raw) > 1) return new kind(raw);
+  return fault("a measurement gave a line that is gone");
+};
+
+/** Everything in a list. */
+export const _all = <T>(make: (raw: number) => T, isWide: boolean) => (list: number): T[] => {
+  const length = core.list_count(list);
+  if (length < 0) return fault("a measurement gave the number of no list");
+  return Array.from({ length }, (_, at) => make(sound(core.list_at(list, at), isWide)));
+};
+
+type Given = readonly (Passed | readonly Passed[])[];
+
+function asked(name: string, types: string, given: Given): number {
+  const all = given.map((one) => (Array.isArray(one) ? passedList(one) : passed(one as Passed)));
+  // Nobody should get the reason of something that went wrong before.
+  core.why();
+  const raw = core.measure(name, ...all);
+  if (isWide(types) ? !Number.isNaN(raw) : raw !== -1) return raw;
+  const why = core.why();
+  if (why < 0) return fault(`${name.split(".")[1]} gave no value, and did not say why`);
+  throw new _Unknown("as_said", why);
+}
+
+const isWide = (types: string) => types.endsWith("d");
+
+/** Ask a measurement. `name`: the module that has it, and its own there. `types`: i or d for each number that it takes, and after the line for what it gives. */
+export const _measured = <T>(name: string, types: string, given: Given, make: (raw: number) => T): T =>
+  make(sound(asked(name, types, given), isWide(types)));
+
+/** The same if there can be none. */
+export function _measuredOrNone<T>(name: string, types: string, given: Given, make: (raw: number) => T): T | null {
+  const raw = asked(name, types, given);
+  return raw === (isWide(types) ? Infinity : -2) ? null : make(sound(raw, isWide(types)));
+}
+
+/**
+ * Everything of a kind that is so near to a place or a thing, seen from above, the nearest first. Between two that are as
+ * near, the lower id decides. A thing does not find itself, but a place finds the thing that it is on. What lies in an
+ * area is not away from it at all. The rule has to say how far it looks, with `reach`, or it stops here.
+ * That counts from what is judged: from a thing that a link leads to, less is left, and beyond it there is no verdict.
+ */
+export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
+  if (!kind._kinds.length) return fault("near finds a kind of the schema");
+  if (!(within instanceof Length)) return fault(`near takes a length, and not ${within}`);
+  const kinds = passedList(kind._kinds);
+  const number = passed(to);
+  core.why();
+  const found = to instanceof Place ? core.near_place(number, kinds, passed(within)) : core.near_thing(number, kinds, passed(within));
+  if (found >= 0) return _all(_kind(kind), false)(found);
+  const why = core.why();
+  if (why < 0) return fault(`near looks ${within.count("mm")} mm far, and the rule does not say \`reach\` so far, or \`to\` is from another judgement or on a line that a measurement made`);
+  throw new _Unknown("as_said", why);
+}
+
+// What a rule says about itself.
+
+export type Value = Quantity<string, never> | number;
+
+/** What a measured value is compared with. The number stands in the file beside the rule, `swing_room.toml` for `swing_room.ts`, with how bad it is to break it. */
+export interface Limit<T extends Value> {
+  readonly name: string;
+  /** The class of the quantity. Nothing for a whole number. */
+  readonly of?: Of<T>;
+  readonly stricter: 1 | -1;
+}
+type Of<T> = new (count: number) => T;
+
+/** The largest allowed value: `atMost("max_gap_mm", Length)`, or `atMost("max_frames")` for a whole number. The name ends in its unit. */
+export function atMost(name: string): Limit<number>;
+export function atMost<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
+export function atMost(name: string, of?: Of<Value>): Limit<Value> {
+  return { name, stricter: 1, ...(of && { of }) };
+}
+
+/** The smallest allowed value. */
+export function atLeast(name: string): Limit<number>;
+export function atLeast<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
+export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
+  return { name, stricter: -1, ...(of && { of }) };
+}
+
+/** What a rule measured. The engine compares it with the limit. */
+export interface Measured<T extends Value> {
+  readonly value: T;
+  /** Where a finding points. Without it, at the first position of what is judged. */
+  readonly at?: Place;
+  /** Other places that a finding shows. Their names stand in `shows` of the rule. */
+  readonly show?: Readonly<Record<string, Place>>;
+}
+
+/** A value alone, or with places; `null` if there is nothing to measure, so that it passes whatever the limit is. */
+export type Judged<T extends Value> = T | Measured<T> | null;
+
+interface Said<T extends Value> {
+  readonly id: string;
+  readonly version: number;
+  readonly limit: Limit<T>;
+  readonly shows?: readonly string[];
+  /** How far it looks with `near`. Whoever judges only a part of a map needs that much around it. */
+  readonly reach?: Length;
+  readonly examples: readonly Example[];
+}
+interface OnThing<T extends Value, A extends Thing> extends Said<T> {
+  readonly each: Kind<A>;
+  judge(thing: A): Judged<NoInfer<T>>;
+}
+interface OnLink<T extends Value, A extends Thing, B extends Thing> extends Said<T> {
+  readonly each: Link<A, B>;
+  judge(from: A, to: B): Judged<NoInfer<T>>;
+}
+export type Rule = OnThing<Value, Thing> | OnLink<Value, Thing, Thing>;
+
+/** A rule on each thing of a kind, or on each link of a property. Its meaning is the text at the top of its file. */
+export function rule<T extends Value, A extends Thing, B extends Thing>(said: OnLink<T, A, B>): Rule;
+export function rule<T extends Value, A extends Thing>(said: OnThing<T, A>): Rule;
+export function rule(said: unknown): Rule {
+  return said as Rule;
+}
+
+// Examples.
+
+export type Position = readonly [east: number, north: number];
+
+export interface Drawn {
+  readonly kind: Kind;
+  readonly id: string;
+  readonly at: readonly Position[];
+  readonly values: object;
+  readonly heights: readonly Length[] | undefined;
+}
+
+/** A thing of an example, with its positions in meters east and north. What it does not say is not known. */
+export function draw<K extends Kind>(
+  kind: K, id: string, at: readonly Position[], values: K["_values"] = {}, heights?: readonly Length[],
+): Drawn {
+  return { kind, id, at, values, heights };
+}
+
+export interface Expected {
+  readonly on: string;
+  readonly value?: Value;
+  readonly at?: Position;
+  readonly shown?: Readonly<Record<string, Position>>;
+  readonly reason?: Reason;
+}
+
+export interface Example {
+  readonly name: string;
+  readonly things: readonly Drawn[];
+  readonly expect: readonly Expected[];
+  readonly north_up?: true;
+}
+
+/** A small map and what the rule says about it. Nothing after the map: everything passes. */
+export const example = (name: string, things: readonly Drawn[], ...expect: Expected[]): Example => ({ name, things, expect });
+
+/** An example is judged at several places on the Earth, and turned there. This one is not, for a rule that compares with north. */
+export const northUp = (example: Example): Example => ({ ...example, north_up: true });
+
+/** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
+export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}): Expected =>
+  ({ on, value, at, shown });
+
+/** No verdict on this thing, and why. */
+export const noVerdict = (on: string, reason: Reason): Expected => ({ on, reason });
+
+// What a module says of its rule: `contract.md`.
+
+const [FORMAT, WORDS_OF_CORE] = [1, 1];
+
+function plain(value: unknown): unknown {
+  if (!(value instanceof Quantity)) return value;
+  const units = unitsOf(value);
+  return { count: value.base, unit: Object.keys(units).find((unit) => units[unit] === 1), of: value.constructor.name };
+}
+
+/** What `said.mjs` knows about the files. */
+interface Files {
+  /** The digest that the printed kinds have. */
+  readonly schema: string;
+  /** The same for what its measurements take and give. */
+  readonly declared: string;
+  readonly words: Readonly<Record<string, string>>;
+  /** At the top of the rule. */
+  readonly text: string;
+}
+
+/** What the rule says about itself, as plain data. */
+export function _said(rule: Rule, about: Files) {
+  const link = "from" in rule.each ? rule.each : null;
+  const from = link ? link.from : (rule.each as Kind);
+  const { id, version, limit, examples, reach } = rule;
+  const named = (values: object, ...kinds: Kind[]) =>
+    Object.fromEntries(
+      Object.entries(values).map(([name, value]) => [kinds.find((kind) => kind._names[name])?._names[name] ?? name, plain(value)]),
+    );
+  return {
+    format: FORMAT,
+    words_of_core: WORDS_OF_CORE,
+    schema: about.schema,
+    declared: about.declared,
+    words: about.words,
+    labels: rule.shows ?? [],
+    rule: {
+      id,
+      version,
+      text: about.text,
+      kind: from._table,
+      link: link?.name ?? null,
+      limit: { ...limit, of: limit.of?.name ?? null },
+      ...(reach && { reach: plain(reach) }),
+    },
+    examples: examples.map(({ name, things, expect, north_up }) => ({
+      name,
+      ...(north_up && { north_up }),
+      things: things.map(({ kind, id, at, values, heights }) => ({
+        kind: kind._table,
+        id,
+        at,
+        values: { ...named(values, kind), ...(heights && { heights: heights.map(plain) }) },
+      })),
+      expect: expect.map((one) => ({ ...one, ...("value" in one && { value: plain(one.value) }) })),
+    })),
+  };
+}

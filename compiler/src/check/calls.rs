@@ -1,0 +1,815 @@
+//! Calls: functions and words of the files, functions of Python, and what can
+//! be measured on anything.
+
+use wasm_encoder::{BlockType, Instruction as W, ValType};
+
+use super::{Body, Done, Fault, code, float, get, gets, set, tee};
+use crate::ast::{Expr, Kind, Span};
+use crate::code::{ABOUT_THING, COUNT, Helper, Op, Own, at as offset};
+use crate::declare::whole;
+use crate::types::{AREA, LENGTH, LINE, POINT, Type};
+use crate::words::{FROM, MEASURE};
+use crate::world::Item;
+use crate::{Problem, hint};
+
+type Named<'e> = &'e [(String, Expr)];
+
+/// Bytes of what was measured: whether it is something, the value, the place,
+/// and the list of the places that it shows.
+const MEASURED: i32 = 24;
+const IS: u64 = 0;
+const AT: u64 = 4;
+const VALUE: u64 = 8;
+const SHOWN: u64 = 16;
+
+/// Words of things and of what was measured on them.
+fn words_of(kind: &Type) -> Vec<&'static str> {
+  match kind {
+    Type::Thing(kinds) => {
+      let mut all = vec!["name_in_finding", "knows"];
+      for (base, words) in [
+        (POINT, &["place"][..]),
+        (
+          LINE,
+          &["start", "end", "places", "length", "nearest", "distance_to"][..],
+        ),
+        (AREA, &["places", "holds", "square_meters"][..]),
+      ] {
+        if kinds.is(base) {
+          all.extend(words);
+        }
+      }
+      all
+    }
+    Type::Quantity(_) => vec!["count", "rounded", "part_of"],
+    Type::Place => vec!["distance_to", "height"],
+    Type::Measured => vec!["at", "show"],
+    Type::List(_) => vec!["append", "sort"],
+    _ => vec![],
+  }
+}
+
+impl Body<'_, '_> {
+  pub(super) fn call(
+    &mut self,
+    name: &str,
+    values: &[Expr],
+    named: Named<'_>,
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    if self.hides(name) {
+      return Err(Problem::new(at, format!("`{name}` is a value here, not a function")));
+    }
+    match self.item(name).cloned() {
+      Some(Item::Function(number)) => return self.own(number, false, (values, named), at, out),
+      Some(Item::Quantity(number)) => return self.quantity(number, values, named, at, out),
+      Some(Item::Strange(problem)) => return Err(problem),
+      Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
+      Some(Item::Known("Measured")) => {
+        let ([value], []) = (values, named) else {
+          return Err(Problem::new(at, "`Measured` takes one value"));
+        };
+        return self.measured(value, out);
+      }
+      Some(Item::Known(unit @ ("mm" | "meters"))) => {
+        let ([value], []) = (values, named) else {
+          return Err(Problem::new(at, format!("`{unit}` takes one number")));
+        };
+        let (quantity, unit) = match unit {
+          "mm" => (LENGTH, "mm"),
+          _ => (LENGTH, "m"),
+        };
+        let unit = Expr {
+          at,
+          kind: Kind::Text(unit.into()),
+        };
+        return self.amount(quantity, value, &unit, out);
+      }
+      Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
+      Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
+      Some(Item::Known("near")) => return self.near(values, named, at, out),
+      Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
+      Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),
+      None => {}
+    }
+    match (name, values, named) {
+      ("any" | "all", [list], []) => return self.fold(name, list, None, out),
+      ("sum", [list], []) => return self.fold(name, list, None, out),
+      ("sum", [list, start], []) => return self.fold(name, list, Some(start), out),
+      ("sum", [list], [(word, start)]) if word == "start" => return self.fold(name, list, Some(start), out),
+      ("min" | "max", [list], []) => return self.fold(name, list, None, out),
+      ("min" | "max", [list], [(word, other)]) if word == "default" => {
+        return self.fold(name, list, Some(other), out);
+      }
+      ("min" | "max", [list], [(word, key)]) if word == "key" => return self.best_by(name, list, key, out),
+      ("min" | "max", [_, _, ..], []) => return self.extreme(name, values, out),
+      ("list", [list], []) => {
+        let (made, of) = self.collect(list, out)?;
+        out.push(get(made));
+        return Ok(Type::List(Box::new(of)));
+      }
+      ("sorted", [list], []) => {
+        let (made, of) = self.collect(list, out)?;
+        self.sort(made, &of, list.at, out)?;
+        out.push(get(made));
+        return Ok(Type::List(Box::new(of)));
+      }
+      ("range" | "enumerate" | "zip" | "reversed", ..) => {
+        return Err(Problem::new(
+          at,
+          format!("a compiled rule has `{name}` only after `in`, or as `list({name}(…))`"),
+        ));
+      }
+      ("print" | "str", ..) => {
+        return Err(Problem::new(
+          at,
+          format!("a compiled rule has no `{name}`. Run the file as plain Python to look at values"),
+        ));
+      }
+      ("tuple", ..) => return Err(Problem::new(at, "a compiled rule needs a list here: `list(…)`")),
+      _ => {}
+    }
+    if !super::BUILT_IN.contains(&name) {
+      let near: Vec<&str> = self.shared.world.names_in(self.file).chain(super::BUILT_IN).collect();
+      let text = format!("a compiled rule knows no function `{name}`{}", hint(name, near));
+      return Err(Problem::new(at, text));
+    }
+    self.simple(name, values, named, at, out)
+  }
+
+  /// A function of Python that takes one value.
+  fn simple(&mut self, name: &str, values: &[Expr], named: Named<'_>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    if let Some((word, value)) = named.first() {
+      let more = if ["min", "max", "sorted"].contains(&name) {
+        " in a compiled rule. Write a loop"
+      } else {
+        ""
+      };
+      return Err(Problem::new(value.at, format!("`{name}` has no `{word}=`{more}")));
+    }
+    let [value] = values else {
+      return Err(Problem::new(at, format!("`{name}` takes one value in a compiled rule")));
+    };
+    if name == "bool" {
+      self.truth(value, false, out)?;
+      return Ok(Type::Bool);
+    }
+    let kind = self.value(value, out)?;
+    self.built_in(name, &kind, value.at, at, out)
+  }
+
+  /// Call a function of the file. Values are worked out in the order in which
+  /// they are written.
+  ///
+  /// `receiver`: the thing before the dot lies on the stack already.
+  fn own(
+    &mut self,
+    number: usize,
+    receiver: bool,
+    (values, named): (&[Expr], Named<'_>),
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    let word = &self.shared.world.functions[number];
+    let function = &word.function;
+    let name = &function.name;
+    if let Some(above) = &function.decorator {
+      let from = match &above.kind {
+        Kind::Name(name) if name == "measurement" => Some(MEASURE),
+        Kind::Name(name) if name == "engine_word" => Some(FROM),
+        _ => None,
+      };
+      if let Some(from) = from {
+        return self.measure((from, number), values, named, at, out);
+      }
+      return Err(Problem::new(at, format!("only the engine calls `{name}`")));
+    }
+    let super::Signature { takes, gives } = self.shared.signature(number)?;
+    let before = usize::from(receiver);
+    if receiver && !function.parameters.first().is_some_and(|one| one.name == "self") {
+      return Err(Problem::new(function.at, "a word of a kind takes `self` first"));
+    }
+    let most = function.parameters.iter().filter(|one| !one.only_named).count();
+    if values.len() + before > most {
+      let text = format!("`{name}` takes {} values, and here are {}", most - before, values.len());
+      return Err(Problem::new(at, text));
+    }
+    let mut given: Vec<Option<Vec<u32>>> = vec![None; takes.len()];
+    let simple = named.is_empty();
+    if receiver {
+      given[0] = Some(if simple { Vec::new() } else { self.keep(&takes[0], out) });
+    }
+    let place = |word: &String| function.parameters.iter().position(|parameter| parameter.name == *word);
+    let mut all: Vec<(usize, &Expr)> = values
+      .iter()
+      .enumerate()
+      .map(|(at, value)| (at + before, value))
+      .collect();
+    for (word, value) in named {
+      let Some(place) = place(word) else {
+        let near = hint(
+          word,
+          function.parameters.iter().map(|parameter| parameter.name.as_str()),
+        );
+        return Err(Problem::new(value.at, format!("`{name}` has no `{word}`{near}")));
+      };
+      if all.iter().any(|known| known.0 == place) || (receiver && place == 0) {
+        return Err(Problem::new(value.at, format!("`{word}` is there twice")));
+      }
+      all.push((place, value));
+    }
+    for (place, value) in all {
+      let what = format!("`{}` is", function.parameters[place].name);
+      self.fitting(value, &takes[place], &what, out)?;
+      given[place] = Some(if simple {
+        Vec::new()
+      } else {
+        self.keep(&takes[place], out)
+      });
+    }
+    for (place, parameter) in function.parameters.iter().enumerate() {
+      if let Some(slots) = &given[place] {
+        gets(slots, out);
+        continue;
+      }
+      let Some(default) = &parameter.default else {
+        return Err(Problem::new(at, format!("`{name}` needs `{}`", parameter.name)));
+      };
+      // A default sees the names of its file, not those of this function.
+      // Python works it out where the function begins, with what stands above.
+      let names = (std::mem::take(&mut self.names), std::mem::take(&mut self.own));
+      let before = (self.file, self.above);
+      (self.file, self.above) = (word.file, function.at.line);
+      let done = self.fitting(default, &takes[place], &format!("`{}` is", parameter.name), out);
+      ((self.names, self.own), (self.file, self.above)) = (names, before);
+      done?;
+    }
+    self.shared.calls.entry(self.number).or_default().insert(number);
+    out.push(Op::Function(number));
+    self.pass_on(out);
+    Ok(gives)
+  }
+
+  fn built_in(&mut self, name: &str, kind: &Type, value_at: Span, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let wrong = |what: &str| {
+      let text = format!("`{name}` takes {what}, and this is {}", kind.shown());
+      Err(Problem::new(value_at, text))
+    };
+    Ok(match (name, kind) {
+      ("len", Type::List(_) | Type::Links(_)) => {
+        out.extend([Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)]);
+        Type::Int
+      }
+      ("len", Type::Tuple(all)) => {
+        kind.slots().iter().for_each(|_| out.push(Op::W(W::Drop)));
+        out.push(Op::W(W::I64Const(all.len() as i64)));
+        Type::Int
+      }
+      ("len", _) => return wrong("a list"),
+      ("abs", Type::Int) => {
+        let number = self.keep(&Type::Int, out)[0];
+        // A negative number has a counterpart unless it is the smallest.
+        let turned = self.local(ValType::I64);
+        out.extend([Op::W(W::I64Const(0)), get(number)]);
+        self.whole(Helper::Sub, at, out);
+        out.extend([
+          set(turned),
+          get(number),
+          get(turned),
+          get(number),
+          Op::W(W::I64Const(0)),
+          Op::W(W::I64GeS),
+          Op::W(W::Select),
+        ]);
+        kind.clone()
+      }
+      ("abs", Type::Float | Type::Quantity(_)) => {
+        out.push(Op::W(W::F64Abs));
+        kind.clone()
+      }
+      ("abs", _) => return wrong("a number or a quantity"),
+      ("round" | "floor" | "ceil" | "int", Type::Int | Type::Bool) => {
+        self.convert(kind, &Type::Int, "this is", value_at, out)?;
+        Type::Int
+      }
+      ("round" | "floor" | "ceil" | "int", Type::Float) => {
+        out.push(Op::W(match name {
+          // As in Python: half goes to the even number.
+          "round" => W::F64Nearest,
+          "floor" => W::F64Floor,
+          "ceil" => W::F64Ceil,
+          _ => W::F64Trunc,
+        }));
+        self.as_whole(at, out);
+        Type::Int
+      }
+      ("round" | "floor" | "ceil" | "int", _) => return wrong("a number"),
+      ("float" | "sqrt", Type::Int | Type::Bool | Type::Float) => {
+        self.number_as_float(kind, value_at, out);
+        match name {
+          "sqrt" => {
+            let square = self.keep(&Type::Float, out)[0];
+            out.extend([get(square), float(0.0), Op::W(W::F64Lt)]);
+            self.fail_if(code(Fault::Root, at), out);
+            out.extend([get(square), Op::W(W::F64Sqrt)]);
+            Type::Float
+          }
+          _ => Type::Float,
+        }
+      }
+      ("float" | "sqrt", _) => return wrong("a number"),
+      _ => return Err(Problem::new(at, format!("`{name}` does not work here"))),
+    })
+  }
+
+  /// The float on the stack is whole already.
+  pub(super) fn as_whole(&mut self, at: Span, out: &mut Vec<Op>) {
+    let whole = self.keep(&Type::Float, out)[0];
+    out.extend([
+      get(whole),
+      Op::W(W::F64Abs),
+      float(9e18),
+      Op::W(W::F64Lt),
+      Op::W(W::I32Eqz),
+    ]);
+    self.fail_if(code(Fault::Whole, at), out);
+    out.extend([get(whole), Op::W(W::I64TruncSatF64S)]);
+  }
+
+  /// `Weight(25, "kg")`
+  fn quantity(&mut self, number: usize, values: &[Expr], named: Named<'_>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let ([count, unit], []) = (values, named) else {
+      let name = &self.shared.world.quantities[number].name;
+      return Err(Problem::new(
+        at,
+        format!("write a number and a unit: `{name}(1, \"…\")`"),
+      ));
+    };
+    self.amount(number, count, unit, out)
+  }
+
+  /// A number of a unit, in whole base units.
+  fn amount(&mut self, number: usize, count: &Expr, unit: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+    let kind = self.value(count, out)?;
+    if !kind.is_number() {
+      let text = format!("a quantity needs a number, and this is {}", kind.shown());
+      return Err(Problem::new(count.at, text));
+    }
+    let factor = self.factor(number, unit)?;
+    let gives = self.shared.world.quantity_type(number);
+    let last = crate::code::last(out);
+    let written = match last.map(|at| &out[at]) {
+      Some(Op::W(W::I64Const(count))) if count.abs() < 1 << 53 => Some(*count as f64),
+      Some(Op::W(W::F64Const(count))) => Some(f64::from_bits(count.bits())),
+      _ => None,
+    };
+    if let Some(base) = written
+      .map(|count| whole(count * factor))
+      .filter(|base| base.abs() < EXACT)
+    {
+      out.truncate(last.unwrap_or_default());
+      out.push(float(base));
+      return Ok(gives);
+    }
+    self.number_as_float(&kind, count.at, out);
+    out.extend([float(factor), Op::W(W::F64Mul), Op::Own(Own::Whole)]);
+    self.exact(count.at, out);
+    Ok(gives)
+  }
+
+  /// End the call if a whole number is too large for a float to hold it.
+  fn exact(&mut self, at: Span, out: &mut Vec<Op>) {
+    let kept = self.local(ValType::F64);
+    out.extend([
+      tee(kept),
+      Op::W(W::F64Abs),
+      float(EXACT),
+      Op::W(W::F64Lt),
+      Op::W(W::I32Eqz),
+    ]);
+    self.fail_if(code(Fault::Whole, at), out);
+    out.push(get(kept));
+  }
+
+  /// `Measured(value)`, of the type of the limit.
+  fn measured(&mut self, value: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+    let kind = self.value(value, out)?;
+    let limit = self.shared.limit.clone();
+    if kind != limit {
+      let more = match &kind {
+        Type::Maybe(_) => ". It can be None: test it first with `is not None`",
+        Type::Bool => ". Write `int(…)`",
+        _ => "",
+      };
+      let text = format!("it measures {}, and the limit is {}{more}", kind.shown(), limit.shown());
+      return Err(Problem::new(value.at, text));
+    }
+    let slot = self.keep(&kind, out)[0];
+    let address = self.new_measured(1, value.at, out);
+    out.extend([get(address), get(slot)]);
+    out.push(Op::W(if kind == Type::Int {
+      W::I64Store(offset(VALUE, 3))
+    } else {
+      W::F64Store(offset(VALUE, 3))
+    }));
+    out.push(get(address));
+    Ok(Type::Measured)
+  }
+
+  /// It lies in memory, so that `at` and `show` change it wherever it is known.
+  fn new_measured(&mut self, is: i32, at: Span, out: &mut Vec<Op>) -> u32 {
+    out.push(Op::W(W::I32Const(MEASURED)));
+    let address = self.help(Helper::Alloc, at, out);
+    for (to, value) in [(IS, is), (AT, -1), (SHOWN, 0)] {
+      out.extend([
+        get(address),
+        Op::W(W::I32Const(value)),
+        Op::W(W::I32Store(offset(to, 2))),
+      ]);
+    }
+    address
+  }
+
+  fn extreme(&mut self, name: &str, values: &[Expr], out: &mut Vec<Op>) -> Done<Type> {
+    let mut parts = Vec::new();
+    let mut of = Type::Unknown;
+    for value in values {
+      let mut ops = Vec::new();
+      let kind = self.value(value, &mut ops)?;
+      if !kind.has_order() {
+        let more = if matches!(kind, Type::Maybe(_)) {
+          ". Test it first with `is not None`"
+        } else {
+          ""
+        };
+        let text = format!("`{name}` cannot compare {}{more}", kind.shown());
+        return Err(Problem::new(value.at, text));
+      }
+      of = of.join(&kind).ok_or_else(|| {
+        let text = format!("`{name}` cannot mix {} and {}", of.shown(), kind.shown());
+        Problem::new(value.at, text)
+      })?;
+      parts.push((kind, ops, value.at));
+    }
+    let best = self.slots(&of)[0];
+    for (number, (kind, mut ops, at)) in parts.into_iter().enumerate() {
+      out.append(&mut ops);
+      self.convert(&kind, &of, "the other one is", at, out)?;
+      if number > 0 {
+        // Of two equal ones the first, as in Python.
+        let next = self.slots(&of)[0];
+        out.extend([
+          tee(next),
+          get(best),
+          get(next),
+          get(best),
+          Op::W(super::values::less(&of, name == "min")),
+          Op::W(W::Select),
+        ]);
+      }
+      out.push(set(best));
+    }
+    out.push(get(best));
+    Ok(of)
+  }
+
+  fn sort(&mut self, list: u32, of: &Type, at: Span, out: &mut Vec<Op>) -> Done {
+    let helper = match of {
+      Type::Int => Helper::SortInt,
+      Type::Float | Type::Quantity(_) => Helper::SortFloat,
+      Type::Unknown => return Ok(()),
+      other => {
+        let text = format!("a compiled rule sorts numbers and quantities, not {}", other.shown());
+        return Err(Problem::new(at, text));
+      }
+    };
+    // As many steps as it can take at most.
+    let count = self.local(ValType::I64);
+    out.extend([
+      get(list),
+      Op::W(W::I32Load(offset(COUNT, 2))),
+      Op::W(W::I64ExtendI32U),
+      tee(count),
+      get(count),
+      Op::W(W::I64Mul),
+      set(count),
+    ]);
+    self.pay_all(count, at, out);
+    out.extend([get(list), Op::W(W::I32Const(code(Fault::Whole, at))), Op::Help(helper)]);
+    self.pass_on(out);
+    Ok(())
+  }
+
+  // Words.
+
+  pub(super) fn method(
+    &mut self,
+    owner: &Expr,
+    name: &str,
+    values: &[Expr],
+    named: Named<'_>,
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    if let Kind::Name(kind) = &owner.kind {
+      match self.item(kind) {
+        Some(Item::Known("Measured")) => {
+          if name != "nothing" || !values.is_empty() || !named.is_empty() {
+            return Err(Problem::new(at, "write `Measured.nothing()`"));
+          }
+          let address = self.new_measured(0, at, out);
+          out.push(get(address));
+          return Ok(Type::Measured);
+        }
+        Some(Item::Kind(_) | Item::Quantity(_)) => {
+          return Err(Problem::new(
+            at,
+            format!("ask a value for `{name}`, and not `{kind}` itself"),
+          ));
+        }
+        _ => {}
+      }
+    }
+    let kind = self.value(owner, out)?;
+    let own = match &kind {
+      Type::Thing(kinds) => {
+        self.strange(kinds.number(), name, at)?;
+        self.shared.world.word_of(kinds.number(), name)
+      }
+      Type::Quantity(one) => self.shared.world.quantities[one.number].words.get(name).copied(),
+      _ => None,
+    };
+    if let Some(number) = own {
+      return self.own(number, true, (values, named), at, out);
+    }
+    if !words_of(&kind).contains(&name) {
+      return Err(self.unknown_word(&kind, name, at));
+    }
+    match (&kind, name) {
+      (Type::Measured, "show") => return self.show(values, named, at, out),
+      (Type::Thing(kinds), "knows") => {
+        let number = kinds.number();
+        if !named.is_empty() {
+          return Err(Problem::new(at, "name the properties: `slide.knows(Slide.height)`"));
+        }
+        return self.knows_all(number, values, out);
+      }
+      _ => {}
+    }
+    let takes: &[Type] = match (&kind, name) {
+      (Type::Thing(_), "nearest" | "distance_to")
+      | (Type::Place, "distance_to")
+      | (Type::Measured, "at")
+      | (Type::Thing(_), "holds") => &[Type::Place],
+      (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
+      (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
+      (Type::List(_), "append") => &[Type::Unknown],
+      _ => &[],
+    };
+    if let Some((word, value)) = named.first() {
+      let more = if name == "sort" { " in a compiled rule" } else { "" };
+      return Err(Problem::new(value.at, format!("`{name}` has no `{word}=`{more}")));
+    }
+    if values.len() != takes.len() {
+      let text = if takes.is_empty() {
+        format!("`{name}` takes no value")
+      } else {
+        format!("`{name}` takes one value, and here are {}", values.len())
+      };
+      return Err(Problem::new(at, text));
+    }
+    match (&kind, name) {
+      (Type::Quantity(one), "count") => {
+        let factor = self.factor(one.number, &values[0])?;
+        out.extend([float(factor), Op::W(W::F64Div)]);
+        return Ok(Type::Float);
+      }
+      (Type::Quantity(one), "rounded") => {
+        let factor = self.factor(one.number, &values[0])?;
+        out.extend([float(factor), Op::W(W::F64Div), Op::Own(Own::Whole)]);
+        self.exact(at, out);
+        out.extend([float(factor), Op::W(W::F64Mul)]);
+        self.exact(at, out);
+        return Ok(kind);
+      }
+      (Type::List(of), "append") => {
+        let list = self.keep(&kind, out)[0];
+        let got = self.value(&values[0], out)?;
+        self.holds(owner, &kind, &got);
+        self.convert(&got, of, "this list holds", values[0].at, out)?;
+        self.add(list, of, at, out);
+        return Ok(Type::Nothing);
+      }
+      (Type::List(of), "sort") => {
+        let list = self.keep(&kind, out)[0];
+        self.sort(list, of, at, out)?;
+        return Ok(Type::Nothing);
+      }
+      _ => {}
+    }
+    for (value, wanted) in values.iter().zip(takes) {
+      self.fitting(value, wanted, &format!("`{name}` takes"), out)?;
+    }
+    self.ask(&kind, name, at, out)
+  }
+
+  /// A question to the core. The owner and the values lie on the stack.
+  fn ask(&mut self, kind: &Type, name: &str, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let number = |value: i32| Op::W(W::I32Const(value));
+    match (kind, name) {
+      (Type::Thing(_), "name_in_finding") => {
+        Self::word("name", out);
+        out.push(Op::W(W::Drop));
+        return Ok(Type::Nothing);
+      }
+      (Type::Thing(_), "place" | "start") => {
+        out.push(number(0));
+        Self::word("place_on", out);
+      }
+      (Type::Thing(_), "end") => {
+        out.push(number(-1));
+        Self::word("place_on", out);
+      }
+      (Type::Thing(_), "places") => {
+        out.push(Op::Own(Own::Places));
+        let list = self.local(ValType::I32);
+        out.extend([tee(list), Op::W(W::I32Eqz)]);
+        self.fail_if(code(Fault::Memory, at), out);
+        self.pay_for(list, at, out);
+        out.push(get(list));
+        return Ok(Type::List(Box::new(Type::Place)));
+      }
+      (Type::Thing(_), "length") => {
+        let line = self.keep(kind, out)[0];
+        out.push(get(line));
+        Self::word("line_length", out);
+        return Ok(Type::length());
+      }
+      (Type::Thing(_), "nearest" | "distance_to") => {
+        let place = self.keep(&Type::Place, out)[0];
+        let line = self.keep(kind, out)[0];
+        out.extend([get(line), get(place)]);
+        Self::word("line_nearest", out);
+        let found = self.found(line, at, out);
+        if name == "nearest" {
+          out.push(get(found));
+          return Ok(Type::Place);
+        }
+        out.extend([get(place), get(found)]);
+        Self::word("place_distance", out);
+        return Ok(Type::length());
+      }
+      (Type::Thing(_), "holds") => {
+        Self::word("area_holds", out);
+        out.extend([number(1), Op::W(W::I32Eq)]);
+        return Ok(Type::Bool);
+      }
+      (Type::Thing(_), "square_meters") => {
+        Self::word("area_size", out);
+        return Ok(Type::Float);
+      }
+      (Type::Place, "distance_to") => {
+        Self::word("place_distance", out);
+        return Ok(Type::length());
+      }
+      (Type::Place, "height") => {
+        let place = self.keep(kind, out)[0];
+        let height = self.local(ValType::F64);
+        out.push(get(place));
+        Self::word("place_height", out);
+        out.extend([
+          tee(height),
+          get(height),
+          Op::W(W::F64Ne),
+          Op::W(W::If(BlockType::Empty)),
+          get(place),
+        ]);
+        Self::word("place_thing", out);
+        let line = self.keep(&Type::Place, out)[0];
+        self.miss("missing_height", ABOUT_THING, get(line), number(0), at, out);
+        out.extend([Op::W(W::End), get(height)]);
+        return Ok(Type::length());
+      }
+      (Type::Quantity(_), "part_of") => {
+        let whole = self.keep(kind, out)[0];
+        let part = self.keep(kind, out)[0];
+        out.extend([
+          get(part),
+          get(whole),
+          Op::W(W::F64Div),
+          float(0.0),
+          get(whole),
+          float(0.0),
+          Op::W(W::F64Ne),
+          Op::W(W::Select),
+        ]);
+        return Ok(Type::Float);
+      }
+      (Type::Measured, "at") => {
+        let place = self.keep(&Type::Place, out)[0];
+        let address = self.keep(kind, out)[0];
+        out.extend([
+          get(address),
+          get(place),
+          Op::W(W::I32Store(offset(AT, 2))),
+          get(address),
+        ]);
+        return Ok(Type::Measured);
+      }
+      _ => return Err(self.unknown_word(kind, name, at)),
+    }
+    Ok(Type::Place)
+  }
+
+  /// End the call with `too_short` if the number on the stack is below 0.
+  /// Returns the local that holds it.
+  fn found(&mut self, about: u32, at: Span, out: &mut Vec<Op>) -> u32 {
+    let found = self.local(ValType::I32);
+    out.extend([
+      tee(found),
+      Op::W(W::I32Const(0)),
+      Op::W(W::I32LtS),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.miss("too_short", ABOUT_THING, get(about), Op::W(W::I32Const(0)), at, out);
+    out.push(Op::W(W::End));
+    found
+  }
+
+  /// `.show(foot=place, …)`. The measurement lies on the stack.
+  fn show(&mut self, values: &[Expr], named: Named<'_>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    if let Some(value) = values.first() {
+      return Err(Problem::new(value.at, "give the place a name: `.show(foot=place)`"));
+    }
+    let address = self.keep(&Type::Measured, out)[0];
+    // Python works out all places before the call.
+    let mut places = Vec::new();
+    for (name, value) in named {
+      self.fitting(value, &Type::Place, "`show` takes", out)?;
+      places.push((name, self.keep(&Type::Place, out)[0]));
+    }
+    let pair = Type::Tuple(vec![Type::Place, Type::Place]);
+    let list = self.local(ValType::I32);
+    out.extend([
+      get(address),
+      Op::W(W::I32Load(offset(SHOWN, 2))),
+      tee(list),
+      Op::W(W::I32Eqz),
+      Op::W(W::If(BlockType::Empty)),
+      Op::W(W::I32Const(places.len() as i32)),
+      Op::W(W::I32Const(pair.stride())),
+    ]);
+    let made = self.help(Helper::New, at, out);
+    out.extend([
+      get(made),
+      set(list),
+      get(address),
+      get(list),
+      Op::W(W::I32Store(offset(SHOWN, 2))),
+      Op::W(W::End),
+    ]);
+    for (name, place) in places {
+      let text = self.label(name);
+      out.extend([text, get(place)]);
+      self.add(list, &pair, at, out);
+    }
+    out.push(get(address));
+    Ok(Type::Measured)
+  }
+
+  /// A value has no such word.
+  pub(super) fn unknown_word(&self, kind: &Type, name: &str, at: Span) -> Problem {
+    let world = self.shared.world;
+    let mut known: Vec<String> = words_of(kind).iter().map(|word| format!("{word}()")).collect();
+    let mut property = false;
+    if let Type::Thing(kinds) = kind {
+      let own = world.properties.iter().filter(|one| kinds.is(one.owner));
+      known.extend(own.map(|one| one.name.clone()));
+      property = world.property_of(kinds.number(), name).is_some();
+      for one in kinds.0.iter() {
+        known.extend(world.kinds[one.number].words.keys().map(|word| format!("{word}()")));
+      }
+    }
+    known.sort();
+    let called = format!("{name}()");
+    let more = if property {
+      ". It is a property: leave out the `()`".into()
+    } else if known.contains(&called) {
+      ". It is a word: write `()` after it".into()
+    } else if name == "id" {
+      ". A compiled rule compares things themselves, and `NoVerdict` takes them as they are".into()
+    } else if let Type::Maybe(_) = kind {
+      ". It can be None: test it first with `if … is not None`".into()
+    } else if let Some(near) = crate::like(name, known.iter().map(|word| word.trim_end_matches("()"))) {
+      format!(". Did you mean `{near}`?")
+    } else if known.is_empty() {
+      String::new()
+    } else {
+      format!(". It has: {}", known.join(", "))
+    };
+    Problem::new(at, format!("{} has no `{name}`{more}", kind.shown()))
+  }
+}
+
+const EXACT: f64 = 9_007_199_254_740_992.0;

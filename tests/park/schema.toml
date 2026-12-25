@@ -1,0 +1,156 @@
+# What no single example has: kinds of kinds, links, parts of parts, and limits that depend on them.
+
+name = "park"
+version = 2
+limits_by = ["corner", "age_group"]
+
+[quantity.Weight]
+units = { g = 1, kg = 1000 }
+
+[quantity.Angle]
+units = { mdeg = 1, deg = 1000 }
+
+[kind.Corner]
+is = "none"
+about = "A part of the park."
+
+[kind.Corner.part_of]
+link = "Corner"
+may_be_none = true
+about = "The corner that it lies in."
+
+[kind.Frame]
+is = "line"
+about = "What hangs between posts."
+
+[kind.Frame.corner]
+link = "Corner"
+may_be_none = true
+about = "Where it stands."
+
+[kind.Frame.age_group]
+choice = ["toddlers", "all"]
+may_be_none = true
+about = "Who it is made for."
+
+[kind.Frame.posts]
+links = "Post"
+at_least = 1
+about = "What carries it."
+
+[kind.Net]
+is = "Frame"
+about = "A net to climb."
+
+[kind.Net.tested_with]
+holds = "Weight"
+unit = "kg"
+was = ["tested"]
+about = "The weight that hung from it."
+
+[kind.Slide]
+is = "Frame"
+about = "A way down."
+
+[kind.Post]
+is = "point"
+about = "It stands in the ground."
+
+[kind.Post.age_group]
+choice = ["toddlers", "all"]
+may_be_none = true
+about = "Who may lean on it."
+
+[kind.Post.carries]
+links = "Frame"
+reverse = "posts"
+about = "What hangs from it."
+
+[kind.Pit]
+is = "area"
+about = "Where one lands."
+
+[kind.Pit.depth]
+holds = "Length"
+unit = "mm"
+may_be_none = true
+about = "How deep the sand is, if there is any."
+
+[kind.Chute]
+is = "line"
+about = "A way down into a pit, drawn from the top."
+
+[kind.Chute.into]
+link = "Pit"
+about = "Where it leads."
+
+[kind.Chute.is_wet]
+holds = "yes or no"
+about = "Whether water runs down on it."
+
+[kind.Property]
+is = "none"
+about = "Names that are \"hard\" to print: \\ and more."
+
+[kind.Property.number]
+choice = ["self", "1x", "rope-net", "none", "Some", "ok"]
+may_be_none = true
+about = "No rule reads it."
+
+[kind.Property.fields]
+choice = ["self", "1x", "rope-net", "none", "Some", "ok"]
+may_be_none = true
+about = "No rule reads it."
+
+[kind.Property.kinds]
+links = "Property"
+about = "No rule reads it."
+
+[measure.drops]
+about = "How far each part of a line goes down, from one drawn position to the next. Below 0 if it goes up."
+takes = { line = "Line" }
+gives = { list = "Length" }
+
+[measure.steepest]
+about = "Where the part of a chute begins that goes down furthest. None if no part goes down."
+takes = { chute = "Chute" }
+gives = "Place"
+may_be_none = true
+
+[measure.sand]
+about = "How deep the sand is into which a chute leads. None if there is no sand."
+takes = { chute = "Chute" }
+gives = "Length"
+may_be_none = true
+
+[measure.total]
+about = "All of these lengths together, so many times, or twice as often, and a part of the line on top."
+takes = { lengths = { list = "Length" }, times = "whole number", is_twice = "yes or no", along = "Line", share = "number" }
+gives = "Length"
+
+[measure.for_toddlers]
+about = "Whether only toddlers may lean on these posts."
+takes = { posts = { list = "Post" } }
+gives = "yes or no"
+
+[measure.leaning]
+about = "The posts that a slide leans on, the nearest to this place first."
+takes = { slide = "Slide", beside = "Place" }
+gives = { list = "Post" }
+
+[measure.how_many]
+about = "How many posts these are."
+takes = { posts = { list = "Post" } }
+gives = "whole number"
+
+[measure.rope]
+about = """
+One line along all of these: from the place on to the line with the nearest end, along it, and so on from there. Each is \
+taken from the end that is nearer."""
+takes = { lines = { list = "Line" }, from_spot = "Place" }
+gives = "Line"
+
+[measure.closest]
+about = "Which of these posts is closest to one of these places."
+takes = { posts = { list = "Post" }, spots = { list = "Place" } }
+gives = "Post"

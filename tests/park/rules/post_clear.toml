@@ -1,0 +1,4 @@
+severity = "error"
+min_room_mm = 1500
+range = [500, 2000]
+why = "A child runs through between a post and what hangs beside it"

@@ -1,0 +1,67 @@
+# What the engine measures itself, in the form in which a schema declares its own. Every schema prints these too, and a
+# rule calls the function of that name in `engine/src/geometry.rs`. A schema that declares one of the same name has its
+# own instead.
+name = "engine"
+version = 1
+
+[measure.place_along]
+about = """
+The place on a line so far from its start, along the line. None before the start and beyond the end."""
+takes = { line = "Line", after = "Length" }
+gives = "Place"
+may_be_none = true
+
+[measure.length_before]
+about = """
+How long a line is from its start to a place, or if that lies beside it, to the place of the line that is nearest."""
+takes = { line = "Line", spot = "Place" }
+gives = "Length"
+
+[measure.direction_deg]
+about = """
+The direction from one place to another, clockwise from north, from 0 up to 360. None if they are the same place."""
+takes = { spot = "Place", towards = "Place" }
+gives = "number"
+may_be_none = true
+
+[measure.line_direction_deg]
+about = """
+The direction in which a line is drawn at a place, or if that lies beside it, at the place of the line that is nearest. \
+Clockwise from north, from 0 up to 360. At a bend it is that of the part which begins there."""
+takes = { line = "Line", spot = "Place" }
+gives = "number"
+
+[measure.turn_deg]
+about = """
+The turn from one direction to another: above 0 to the right, up to 180, and below 0 to the left. For how far apart they \
+are, take it without its sign, or every turn to the left passes a largest limit."""
+takes = { before = "number", after = "number" }
+gives = "number"
+
+[measure.left_of]
+about = """
+How far a place lies to the left of the straight line from one place to another, which goes on beyond both. Below 0 to \
+the right. None if those two are the same place."""
+takes = { begin = "Place", towards = "Place", spot = "Place" }
+gives = "Length"
+may_be_none = true
+
+[measure.border_nearest]
+about = "The place of the border of an area that is nearest to a place, inside or outside."
+takes = { area = "Area", spot = "Place" }
+gives = "Place"
+
+[measure.crossings]
+about = """
+Where one line crosses or touches another one: places on the first, in its order. An area counts as its border. If they \
+run on each other, each drawn position there. Lines that share a position touch there. One \
+that is meant to end between two positions of the other can miss it by 0.1 mm."""
+takes = { one = "Thing", other = "Thing" }
+gives = { list = "Place" }
+
+[measure.own_crossings]
+about = """
+Where a line or the border of an area crosses or touches itself, each place once. Where it turns back on itself, \
+the place where it turns. A line may end where it starts."""
+takes = { one = "Thing" }
+gives = { list = "Place" }

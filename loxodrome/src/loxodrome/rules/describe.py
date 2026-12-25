@@ -1,0 +1,102 @@
+"""What follows from a schema by itself: a page to read, and TypeScript types for its rows."""
+
+from __future__ import annotations
+
+import json
+
+from loxodrome.rules.quantities import Quantity
+from loxodrome.rules.schema import Property, Schema
+
+
+def markdown(schema: Schema) -> str:
+    """A page for people who use the schema."""
+    lines = [f"# The schema {schema.name}, version {schema.version}", ""]
+    lines += ["Written by `lox describe`. Do not change it here.", ""]
+    for kind in schema.kinds:
+        lines += [f"## `{kind.table}`", "", f"{_line(kind.__doc__ or '')} In the data it is a {kind.shape}.", ""]
+        if kind.shape == "none":
+            lines[-2] = _line(kind.__doc__ or "") + " It has no place."
+        properties = schema.of(kind)
+        if properties:
+            lines += ["| Property | Type | Unit | If it is empty | Meaning |", "|---|---|---|---|---|"]
+            lines += [
+                f"| `{one.name}` | {_words(one)} | {one.unit or ''} | {_empty(one)} | {_line(one.about)} |"
+                for one in properties
+            ]
+            lines.append("")
+        words = [(name, word) for base in kind.__mro__ if base in schema.all_kinds for name, word in vars(base).items()]
+        spoken = [f"- `{name}()`: {_line(word.__doc__)}" for name, word in words if callable(word) and word.__doc__]
+        if spoken:
+            lines += ["Words for rules:", "", *spoken, ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _words(one: Property) -> str:
+    if one.links or one.reverse_of:
+        return f"links to `{one.type.table}`" if one.several else f"a link to `{one.type.table}`"  # type: ignore[attr-defined]
+    if one.choices:
+        return " or ".join(f"`{choice}`" for choice in one.choices)
+    return {"str": "text", "int": "whole number", "float": "number", "bool": "yes or no"}.get(
+        one.type.__name__, one.type.__name__.lower()
+    )
+
+
+def _empty(one: Property) -> str:
+    if one.reverse_of:
+        return "follows from the links; not in the data"
+    if one.optional:
+        return "it has none"
+    if one.links and not one.at_least and one.several:
+        return "it has none"
+    return "not known, so no verdict"
+
+
+def typescript(schema: Schema) -> str:
+    """TypeScript types for the rows of this schema."""
+    lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
+    lines += [
+        "/** Latitude and longitude in billionths of a degree. */",
+        "export type Position = [number, number];",
+        "",
+    ]
+    for kind in schema.kinds:
+        name = kind.__name__
+        lines += [f"/** {_line(kind.__doc__ or '')} */", f"export interface {name} {{", "  id: string;"]
+        if kind.shape != "none":
+            lines += ["  at: Position[];", "  heights_mm?: number[] | null;"]
+        for one in schema.of(kind):
+            if one.reverse_of:
+                continue
+            unit = f" In {one.unit}." if one.unit else ""
+            lines += [f"  /** {_line(one.about)}{unit} Left out: not known. */", f"  {one.name}?: {_type(one)};"]
+        lines += ["}", ""]
+    units = {
+        kind.table: {one.name: one.unit for one in schema.of(kind) if one.unit}
+        for kind in schema.kinds
+        if any(one.unit for one in schema.of(kind))
+    }
+    lines += ["/** Units of the numbers above. A map says them once. */"]
+    lines += [f"export const UNITS = {json.dumps(units)} as const;", ""]
+    lines += ["export interface Rows {", "  units: Record<string, Record<string, string>>;"]
+    lines += [f"  {kind.table}?: {kind.__name__}[];" for kind in schema.kinds]
+    lines += ["  /** Ids to remove. */", "  removed?: string[];", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def _type(one: Property) -> str:
+    if one.links:
+        plain = "string[]" if one.several else "string"
+    elif one.choices:
+        plain = " | ".join(json.dumps(choice) for choice in one.choices)
+    elif one.type is str:
+        plain = "string"
+    elif one.type is bool:
+        plain = "boolean"
+    else:
+        plain = "number"
+        assert issubclass(one.type, Quantity) or one.type in (int, float)
+    return plain + (" | null" if one.optional else "")
+
+
+def _line(text: str) -> str:
+    return " ".join(text.split("\n\n")[0].split())

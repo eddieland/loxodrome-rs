@@ -1,0 +1,898 @@
+//! Judges with rules that are WebAssembly modules, over the core.
+//!
+//! A module says in its section `rule` what it needs, and `contract.md` says
+//! what it gives. Nothing here knows in which language it was written. The
+//! page has the same in `page/rules.mjs`.
+
+mod running;
+mod watch;
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use loxodrome_engine::map::Map;
+use loxodrome_engine::schema::Schema;
+use loxodrome_engine::session::{self, with};
+use loxodrome_engine::{example, judge, measures, rows};
+use running::{Alone, Running};
+pub use running::{Cost, State, asked};
+use serde_json::{Value, json};
+pub use wasmtime;
+use wasmtime::{Config, Engine, ExternType, Module, ValType};
+pub use watch::Watch;
+
+/// Longest module, in bytes.
+const LONGEST: usize = 4 << 20;
+/// Most steps for one thing, about as many as instructions of the module.
+const STEPS: u64 = 5_000_000_000;
+/// Steps for each thing of a map, on average. A rule that loops over all of
+/// something for each thing would else take hours on a large map, and never
+/// too many steps for one thing. These are about a tenth of a second. A word
+/// counts as 5,000, so along lines of a thousand positions a sound rule takes
+/// about a fifth of them.
+pub const STEPS_EACH: u64 = 100_000_000;
+
+/// How a module says that a limit of its own is used up, if it is from the
+/// compiler of rules in Python and TypeScript: `Fault` in its `check.rs`.
+/// Another compiler can mean something else by these numbers.
+const OWN_FAULTS: std::ops::RangeInclusive<u32> = 3..=4;
+
+// What `judge` of a module gives, and where its memory then has the answer.
+const MEASURED: i32 = 0;
+const NOTHING: i32 = 1;
+const NO_VERDICT: i32 = 2;
+const VALUE: usize = 16;
+const PLACE: usize = 24;
+const SHOWN: usize = 28;
+const REASON: usize = 32;
+const ABOUT: usize = 36;
+const SUBJECT: usize = 40;
+const PROPERTY: usize = 44;
+const SHOWN_EACH: usize = 16;
+/// From `judge_at`: go on with the next one.
+const NEXT: i32 = -2;
+
+/// Open a map and select it: the schema as `lox-schema layout` prints it, and
+/// rows with names and units. Gives the number for `session::select` and
+/// `session::drop_map`.
+///
+/// # Errors
+/// Says what is wrong with the schema or the rows.
+pub fn open_map(schema: &str, rows: &str) -> Result<i32, String> {
+  let mut map = Map::new(Schema::read(schema)?)?;
+  rows::edit(&mut map, rows)?;
+  Ok(with(|session| session.hold_map(map)))
+}
+
+/// By the id of the rule, what it may take more and why.
+pub type Budgets = std::collections::BTreeMap<String, loxodrome_schema::Budget>;
+
+/// Take an option with the name of a file with budgets out of what a command
+/// was given. None are there without it.
+///
+/// # Errors
+/// As [`loxodrome_schema::budgets`], and if there is no such file.
+pub fn budgets_given(given: &mut Vec<String>) -> Result<Budgets, String> {
+  let file = file_given(given, "--budgets")?;
+  file.map_or_else(|| Ok(Budgets::new()), |file| loxodrome_schema::budgets(&file))
+}
+
+/// Take `--profile` with the name of a file out of what a command was given,
+/// and read it. Empty without it.
+///
+/// # Errors
+/// There is no such file, or it cannot be read.
+pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
+  let file = file_given(given, "--profile")?;
+  file.map_or_else(
+    || Ok(String::new()),
+    |file| std::fs::read_to_string(&file).map_err(|error| format!("{file}: {error}")),
+  )
+}
+
+/// Take `--grants` out of what a command was given: how many times the usual
+/// budget a rule may ask for at most in this run. Without it, any.
+///
+/// # Errors
+/// It is no whole number from 1.
+pub fn grants_given(given: &mut Vec<String>) -> Result<u32, String> {
+  let Some(times) = value_given(given, "--grants")? else {
+    return Ok(u32::MAX);
+  };
+  let wrong = || format!("--grants {times}: write how many times the usual budget a rule may have, from 1");
+  times.parse().ok().filter(|times| *times > 0).ok_or_else(wrong)
+}
+
+fn file_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, String> {
+  let file = value_given(given, option)?;
+  match file {
+    Some(file) if !std::path::Path::new(&file).is_file() => Err(format!("there is no file {file}")),
+    file => Ok(file),
+  }
+}
+
+fn value_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, String> {
+  let Some(at) = given.iter().position(|one| one == option) else {
+    return Ok(None);
+  };
+  let mut both = given.drain(at..(at + 2).min(given.len())).skip(1);
+  let value = both.next();
+  value
+    .map(Some)
+    .ok_or_else(|| format!("{option} needs something after it"))
+}
+
+/// What the module of a rule says about itself, as JSON: `contract.md`.
+///
+/// # Errors
+/// It is no rule.
+pub fn says(bytes: &[u8]) -> Result<String, String> {
+  let section = loxodrome_digest::module::section(bytes, "rule").ok_or("this module does not say which rule it is")?;
+  std::str::from_utf8(section)
+    .map(str::to_owned)
+    .map_err(|error| error.to_string())
+}
+
+/// What is wrong with rows of the open map. A rule sees none of them, or not
+/// the value that it is about.
+pub fn problems() -> Vec<Value> {
+  with(|session| {
+    let all = session.map().map(Map::problems).unwrap_or_default();
+    all.iter().map(|(id, text)| json!({ "id": id, "text": text })).collect()
+  })
+}
+
+/// What to say if links of the open map lead to things that are not on it.
+/// Whoever follows such a link gets no verdict, but the thing that it was meant
+/// for passes as if nobody linked to it.
+pub fn lost_links() -> Option<String> {
+  with(|session| {
+    let (count, first) = session.map()?.lost_links();
+    let (column, from, to) = first?;
+    let count = if count == 1 {
+      "1 link leads".to_owned()
+    } else {
+      format!("{count} links lead")
+    };
+    Some(format!(
+      "{count} to what is not on the map, such as {column} of {from} to {to}. If that id is mistyped, a rule about the \
+       right one does not know of {from}, and can pass"
+    ))
+  })
+}
+
+/// What a rule was asked the last time that it judged a map.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Asked {
+  /// Things of its kind on the map.
+  pub things: usize,
+  /// Things or links that the module was asked about. The others the engine
+  /// settles by itself: the rule is off there, or something is not known.
+  pub judged: usize,
+  /// Where it had nothing to measure.
+  pub nothing: usize,
+  /// Where it gave no verdict, or nobody knows which limit holds.
+  pub no_verdict: usize,
+  /// Steps of the module, without the first call, which can do more. Each word
+  /// counts as 5,000.
+  pub steps: u64,
+  /// Words that it asked, without those of the first call.
+  pub words: u64,
+  /// Steps of the first call, without the words.
+  pub first: u64,
+}
+
+impl Asked {
+  /// Steps that the module took itself, without the words.
+  pub fn own_steps(&self) -> u64 {
+    self.steps - self.words * running::WORD
+  }
+}
+
+/// Compiles modules, once for as many rules as you like.
+pub struct Host(Engine, Option<Watch>);
+
+impl Host {
+  /// # Errors
+  /// Says why this computer cannot run modules.
+  pub fn new() -> Result<Self, String> {
+    let mut config = Config::new();
+    config.consume_fuel(true).wasm_backtrace_max_frames(None);
+    Engine::new(&config).map(|engine| Self(engine, None)).map_err(said)
+  }
+
+  /// One whose rules somebody looks at while they run. `config` is up to
+  /// whoever looks, but steps are counted in any case.
+  ///
+  /// # Errors
+  /// As [`new`](Self::new).
+  pub fn watched(mut config: Config, watch: Watch) -> Result<Self, String> {
+    config.consume_fuel(true).wasm_backtrace_max_frames(None);
+    Engine::new(&config)
+      .map(|engine| Self(engine, Some(watch)))
+      .map_err(said)
+  }
+
+  /// What compiles the modules.
+  pub const fn engine(&self) -> &Engine {
+    &self.0
+  }
+}
+
+/// A rule from its module, for maps on a schema. It belongs to the thread that
+/// made it, as the maps do, and cannot go to another one. Ask
+/// [`check`](Self::check) before you believe what it says of a map.
+///
+/// ```compile_fail,E0277
+/// fn moved<T: Send>() {}
+/// moved::<loxodrome_host::Rule>();
+/// ```
+pub struct Rule {
+  number: i32,
+  /// What it says about itself.
+  section: String,
+  part: Part,
+  /// The place in the module's list of properties, to the number in the schema.
+  properties: Vec<i32>,
+  /// The modules with the measurements that it calls.
+  measures: Vec<Arc<Opened>>,
+  running: Running,
+  /// What it asked of them, if somebody wants to know.
+  costs: Option<Vec<Cost>>,
+  asked: Asked,
+  watch: Option<Watch>,
+  times: u32,
+  /// What its examples are called.
+  examples: Vec<String>,
+  /// `number` means something on this thread only.
+  here: PhantomData<*const ()>,
+}
+
+/// A module, and what the core says about it.
+struct Part {
+  module: Module,
+  facts: Value,
+}
+
+/// Measurements that rules call, from the bytes of their module. It belongs to
+/// a thread, as a rule does.
+#[derive(Clone)]
+pub struct Measures(Arc<Opened>, PhantomData<*const ()>);
+
+struct Opened {
+  number: i32,
+  part: Part,
+}
+
+impl Measures {
+  /// # Errors
+  /// Says why there are none in it, or why they do not fit the schema.
+  pub fn new(host: &Host, schema: &str, bytes: &[u8]) -> Result<Self, String> {
+    short_enough(bytes)?;
+    let number = measures::open_measures(schema, bytes)?;
+    let part = Module::new(&host.0, bytes).map_err(said).and_then(|module| {
+      let facts = measures::measures_facts(number)?;
+      as_declared(&module, bytes)?;
+      Ok(Part { module, facts })
+    });
+    let part = part.inspect_err(|_| {
+      measures::drop_measures(number);
+    })?;
+    Ok(Self(Arc::new(Opened { number, part }), PhantomData))
+  }
+
+  /// Start it alone for the open map, for a rule that is no module and asks by
+  /// itself. Start it anew for another map, and after an edit. That rule has
+  /// this id, and may take so many times the usual budget for each question.
+  ///
+  /// # Errors
+  /// Says why the module does not start.
+  pub fn start(&self, id: &str, times: u32) -> Result<Started, String> {
+    let texts = measures::measures_texts(self.0.number)?;
+    let running = Alone::start(&self.0.part, texts, id, times)?;
+    Ok(Started {
+      opened: Arc::clone(&self.0),
+      running,
+      here: PhantomData,
+    })
+  }
+
+  /// Whether these are the bytes of such a module, and not of a rule.
+  pub fn are_in(bytes: &[u8]) -> bool {
+    loxodrome_digest::module::section(bytes, "measures").is_some()
+  }
+
+  /// The edition of a module, and what it says that it measures: nothing if
+  /// that is not what it is for.
+  pub fn said_in(bytes: &[u8]) -> (String, Vec<String>) {
+    let said = loxodrome_digest::module::section(bytes, "measures");
+    let said: Option<Value> = said.and_then(|said| serde_json::from_slice(said).ok());
+    (
+      loxodrome_digest::digest(bytes),
+      said.iter().flat_map(names).cloned().collect(),
+    )
+  }
+}
+
+/// Measurements that run, for one map.
+pub struct Started {
+  opened: Arc<Opened>,
+  running: Alone,
+  here: PhantomData<*const ()>,
+}
+
+impl Started {
+  /// Ask one of them, with the numbers that the contract has for each value. A
+  /// thing, a place, a list or yes and no is a whole one.
+  ///
+  /// # Errors
+  /// Says where and why it stopped. After that it does not go on.
+  pub fn call(&mut self, name: &str, given: &[f64]) -> Result<f64, String> {
+    self.running.call(name, given).map_err(|(why, line)| {
+      let why = why.unwrap_or_default();
+      format!("{name} stopped: {}{why}", place(&self.opened.part, line))
+    })
+  }
+}
+
+/// Whether each function has the type that belongs to what it is declared as.
+/// Between modules of WebAssembly the runtime looks, but not if Python calls
+/// one, and a wrong one gives numbers that seem to mean something. The rest is
+/// what would stop every map.
+fn as_declared(module: &Module, bytes: &[u8]) -> Result<(), String> {
+  let section = loxodrome_digest::module::section(bytes, "measures").unwrap_or_default();
+  let section: Value = serde_json::from_slice(section).map_err(|error| error.to_string())?;
+  let is_wide = |held: &Value| {
+    let plain = |name: &str| ["number", "whole number"].contains(&name) || !section["quantities"][name].is_null();
+    held.as_str().is_some_and(plain)
+  };
+  let fits = |held: &Value, kind: &ValType| if is_wide(held) { kind.is_f64() } else { kind.is_i32() };
+  for (name, one) in section["measures"].as_object().into_iter().flatten() {
+    let made = module.get_export(name);
+    let made = made.as_ref().and_then(ExternType::func);
+    let made = made.ok_or_else(|| format!("the module does not export {name}"))?;
+    let takes = one["takes"].as_array().map_or(&[][..], Vec::as_slice);
+    let all = made.params().len() == takes.len() && made.results().len() == 1;
+    if !all
+      || !made.params().zip(takes).all(|(kind, held)| fits(held, &kind))
+      || !made.results().all(|kind| fits(&one["gives"], &kind))
+    {
+      return Err(format!(
+        "{name} has another type in the module than what it takes and gives"
+      ));
+    }
+  }
+  if module.get_export("memory").is_none_or(|one| one.memory().is_none()) {
+    return Err("the module exports no memory".to_owned());
+  }
+  if let Some(one) = module.imports().find(|one| one.module() == "measure") {
+    return Err(format!(
+      "it calls {}, and a measurement can call no other one",
+      one.name()
+    ));
+  }
+  Ok(())
+}
+
+impl Drop for Opened {
+  fn drop(&mut self) {
+    measures::drop_measures(self.number);
+  }
+}
+
+fn short_enough(bytes: &[u8]) -> Result<(), String> {
+  if bytes.len() > LONGEST {
+    return Err(format!(
+      "this module has {} bytes, and can have {LONGEST} at most",
+      bytes.len()
+    ));
+  }
+  Ok(())
+}
+
+impl Rule {
+  /// Read a rule from the bytes of its module. Of `measures` it takes those
+  /// that it calls.
+  ///
+  /// # Errors
+  /// Says why this is no rule, why it does not fit the schema, or which
+  /// measurement it misses.
+  pub fn new(host: &Host, schema: &str, bytes: &[u8], measures: &[Measures]) -> Result<Self, String> {
+    short_enough(bytes)?;
+    let section = says(bytes)?;
+    Self::saying(
+      Module::new(&host.0, bytes).map_err(said)?,
+      schema,
+      &section,
+      measures,
+      host.1,
+    )
+  }
+
+  /// The same code, but with another text of what the rule says about itself,
+  /// such as one with another limit: to see whether its examples notice.
+  ///
+  /// # Errors
+  /// As [`new`](Self::new).
+  pub fn again(&self, schema: &str, section: &str) -> Result<Self, String> {
+    let measures: Vec<_> = self
+      .measures
+      .iter()
+      .map(|one| Measures(Arc::clone(one), PhantomData))
+      .collect();
+    let mut again = Self::saying(self.part.module.clone(), schema, section, &measures, self.watch)?;
+    again.times = self.times;
+    Ok(again)
+  }
+
+  fn saying(
+    module: Module,
+    schema: &str,
+    section: &str,
+    measures: &[Measures],
+    watch: Option<Watch>,
+  ) -> Result<Self, String> {
+    let number = judge::open_rule(schema, section, "", "")?;
+    let text = section.to_owned();
+    let section: Value = serde_json::from_str(section).unwrap_or_default();
+    let examples = section["examples"].as_array().into_iter().flatten();
+    let examples = examples.map(|one| one["name"].as_str().unwrap_or_default().to_owned());
+    let ready = judge::rule_facts(number).and_then(|facts| {
+      let properties = whole_numbers(&facts["properties"]);
+      let measures = called(&facts, measures)?;
+      let part = Part { module, facts };
+      // No map yet, so none of the texts is there.
+      let running = Running::start(
+        &part,
+        absent(&part),
+        &with_texts(&measures, |one| Ok(absent(&one.part)))?,
+        false,
+        // Nobody has said yet how much it may take. It judges nothing before
+        // it is started again.
+        loxodrome_schema::MOST,
+        watch,
+      )?;
+      Ok((part, properties, measures, running))
+    });
+    let (part, properties, measures, running) = ready.inspect_err(|_| {
+      judge::drop_rule(number);
+    })?;
+    Ok(Self {
+      number,
+      section: text,
+      part,
+      properties,
+      measures,
+      running,
+      costs: None,
+      asked: Asked::default(),
+      watch,
+      times: 1,
+      examples: examples.collect(),
+      here: PhantomData,
+    })
+  }
+
+  /// Judge from now on with a newer file than the one that it was built with,
+  /// and with a profile on top. Both are TOML, and empty if there is none. Its
+  /// examples stay as they are.
+  ///
+  /// # Errors
+  /// Says what does not fit.
+  pub fn lay(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), String> {
+    let number = judge::open_rule(schema, &self.section, file, profile)?;
+    judge::drop_rule(std::mem::replace(&mut self.number, number));
+    self.part.facts = judge::rule_facts(number)?;
+    Ok(())
+  }
+
+  /// Whether what it says is only to be seen, and does not count.
+  pub fn is_on_trial(&self) -> bool {
+    self.part.facts["trial"] == true
+  }
+
+  /// What somebody should know who laid a profile on it. Ask after the whole
+  /// map is judged.
+  pub fn notes(&self) -> Vec<String> {
+    judge::rule_notes(self.number).unwrap_or_default()
+  }
+
+  /// Let it take so many times the usual steps and memory from now on. The
+  /// budget is for mistakes, and somebody has said why this is none:
+  /// [`loxodrome_schema::budgets`].
+  pub fn allow(&mut self, times: u32) {
+    self.times = times.max(1);
+  }
+
+  /// Count from now on what it asks of measurements. Each call takes longer
+  /// then.
+  pub fn count(&mut self) {
+    self.costs = Some(Vec::new());
+  }
+
+  /// What it asked of each of them since then, by name.
+  pub fn costs(&mut self) -> Vec<Cost> {
+    self.keep_costs();
+    self.costs.clone().unwrap_or_default()
+  }
+
+  /// Every start counts for itself.
+  fn keep_costs(&mut self) {
+    let Some(costs) = &mut self.costs else { return };
+    for one in self.running.take_costs() {
+      match costs.iter_mut().find(|other| other.name == one.name) {
+        Some(other) => other.add(&one),
+        None => costs.push(one),
+      }
+    }
+  }
+
+  /// Name of the rule.
+  pub fn id(&self) -> &str {
+    self.part.facts["id"].as_str().unwrap_or_default()
+  }
+
+  /// Judge the open map. Gives findings, gaps, and which properties the map
+  /// does not have at all.
+  ///
+  /// # Errors
+  /// Says where the rule stopped, or what is wrong with its answer. Then there
+  /// is no part of an answer either.
+  pub fn all(&mut self) -> Result<Value, String> {
+    self.start()?;
+    self.everything(false)?;
+    judge::judge_said(self.number)
+  }
+
+  /// The same from the last thing to the first. What it gives has to be the
+  /// same too, in another order, or the rule keeps something.
+  ///
+  /// # Errors
+  /// As [`all`](Self::all).
+  pub fn all_backwards(&mut self) -> Result<Value, String> {
+    self.start()?;
+    self.everything(true)?;
+    judge::judge_said(self.number)
+  }
+
+  /// What it was asked on the last map, or in the last example.
+  pub fn asked(&self) -> Asked {
+    self.asked
+  }
+
+  /// What the examples of the rule expect and it does not say. Nothing if all
+  /// is well. Each is judged forwards and then backwards, because a rule that
+  /// keeps something from one thing to the next can be right in one order only.
+  ///
+  /// # Errors
+  /// As [`all`](Self::all), and if an example cannot be drawn.
+  pub fn check(&mut self) -> Result<Vec<String>, String> {
+    let before = with(|session| session.selected());
+    let count = example::example_count(self.number)?;
+    let mut wrong = Vec::new();
+    for at in 0..count {
+      let map = example::example_open(self.number, at)?;
+      let both = self.start().and_then(|()| {
+        [false, true]
+          .into_iter()
+          .map(|backwards| {
+            self.everything(backwards)?;
+            example::example_differs(self.number, at)
+          })
+          .collect::<Result<Vec<_>, _>>()
+      });
+      session::drop_map(map);
+      session::select(before);
+      // Each is drawn at several places, one after the other.
+      let name = || self.examples.get(at * self.examples.len() / count.max(1));
+      let both = both.map_err(|why| format!("example {}: {why}", name().map_or("", String::as_str)));
+      for differs in both? {
+        if !differs.is_empty() && !wrong.contains(&differs) {
+          wrong.push(differs);
+        }
+      }
+    }
+    Ok(wrong)
+  }
+
+  fn start(&mut self) -> Result<(), String> {
+    // Refuses a map on another schema. Each map has other numbers for the same
+    // texts, and the module can ask for them as it starts.
+    let texts = judge::rule_texts(self.number)?;
+    self.keep_costs();
+    let measures = with_texts(&self.measures, |one| measures::measures_texts(one.number))?;
+    self.running = Running::start(
+      &self.part,
+      texts,
+      &measures,
+      self.costs.is_some(),
+      self.times,
+      self.watch,
+    )?;
+    Ok(())
+  }
+
+  fn everything(&mut self, backwards: bool) -> Result<(), String> {
+    let done = self.each(backwards);
+    if done.is_err() {
+      // It is no part of an answer.
+      let _ = judge::judge_said(self.number);
+    }
+    done
+  }
+
+  fn each(&mut self, backwards: bool) -> Result<(), String> {
+    let kinds = whole_numbers(&self.part.facts["kinds"]);
+    let mut things: Vec<_> = with(|session| {
+      let map = session.map()?;
+      Some(kinds.iter().flat_map(|&kind| map.things(kind as u8)).collect())
+    })
+    .ok_or("no map is open")?;
+    if backwards {
+      things.reverse();
+    }
+    self.asked = Asked {
+      things: things.len(),
+      ..Asked::default()
+    };
+    self.running.expect(things.len());
+    for thing in things {
+      let thing = thing as i32;
+      for at in 0..judge::judge_begin(self.number, thing) {
+        let other = judge::judge_at(self.number, thing, at);
+        if other != NEXT {
+          self.one(thing, other)?;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  fn one(&mut self, first: i32, second: i32) -> Result<(), String> {
+    let Self {
+      number, running, asked, ..
+    } = self;
+    let number = *number;
+    let answer = running.judge(first, second);
+    if asked.judged > 0 {
+      asked.steps += running.steps;
+      asked.words += running.words;
+    } else {
+      asked.first = running.steps - running.words * running::WORD;
+    }
+    asked.judged += 1;
+    let code = match answer {
+      Ok(code) => code,
+      Err(error) => {
+        let (at, (why, line)) = running.stopped();
+        let part = at.map_or(&self.part, |at| &self.measures[at].part);
+        let mut said = self.stopped(part, first, &why.unwrap_or(error), line);
+        if self.running.is_used_up() {
+          said = format!("{said}. {}", self.running.how_to_ask(self.id()));
+        }
+        return Err(said);
+      }
+    };
+    match code {
+      NOTHING => {
+        self.asked.nothing += 1;
+        Ok(())
+      }
+      NO_VERDICT => {
+        self.asked.no_verdict += 1;
+        let property = usize::try_from(running.int(PROPERTY)?).ok();
+        let property = property.and_then(|at| self.properties.get(at)).copied().unwrap_or(-1);
+        let [reason, about, subject] = [running.int(REASON)?, running.int(ABOUT)?, running.int(SUBJECT)?];
+        taken(number, judge::judge_gap(number, reason, about, subject, property))
+      }
+      MEASURED => {
+        let shown = running.int(SHOWN)?;
+        if shown > 0 {
+          let entries = address(running.int(shown as usize + 8)?);
+          for at in 0..running.int(shown as usize)?.max(0) as usize {
+            let entry = entries.saturating_add(at.saturating_mul(SHOWN_EACH));
+            let (label, place) = (running.int(entry)?, running.int(entry.saturating_add(8))?);
+            taken(number, judge::judge_shows(number, label, place))?;
+          }
+        }
+        let value = u64::from_le_bytes(running.bytes(VALUE)?);
+        let is_whole = self.part.facts["whole"] == true;
+        let value = if is_whole {
+          value.cast_signed() as f64
+        } else {
+          f64::from_bits(value)
+        };
+        let said = judge::judge_measured(number, value, running.int(PLACE)?);
+        // It measured, and nobody knows which limit holds there.
+        self.asked.no_verdict += usize::from(said == NO_VERDICT);
+        taken(number, said)
+      }
+      3.. => Err(self.stopped(
+        &self.part,
+        first,
+        &format!("it answered {code}, which means nothing"),
+        0,
+      )),
+      _ => {
+        let fault = code.unsigned_abs();
+        let (why, line) = (fault >> 24, (fault & 0xff_ffff) as i32);
+        let mut said = self.stopped(&self.part, first, &format!("reason {why}"), line);
+        if OWN_FAULTS.contains(&why) && [".py, line ", ".ts, line "].iter().any(|one| said.contains(one)) {
+          said = format!("{said}. {}", self.running.how_to_ask(self.id()));
+        }
+        Err(said)
+      }
+    }
+  }
+
+  fn stopped(&self, part: &Part, thing: i32, why: &str, line: i32) -> String {
+    let id = with(|session| session.map().map(|map| map.ids.name(thing as u32).to_owned())).unwrap_or_default();
+    format!("{}: it stopped at {id}: {}{why}", self.id(), place(part, line))
+  }
+}
+
+impl Drop for Rule {
+  fn drop(&mut self) {
+    judge::drop_rule(self.number);
+  }
+}
+
+/// The modules with what a rule calls, each once.
+fn called(facts: &Value, all: &[Measures]) -> Result<Vec<Arc<Opened>>, String> {
+  let mut found: Vec<Arc<Opened>> = Vec::new();
+  for (name, edition) in facts["measures"].as_object().into_iter().flatten() {
+    // Not only the name: they can be open for another edition of the schema.
+    let has = |one: &&Measures| one.0.part.facts["measures"][name] == *edition;
+    let one = all.iter().find(has).ok_or_else(|| {
+      let rule = facts["id"].as_str().unwrap_or_default();
+      format!("{rule} calls {name}, and nobody handed over the module that measures it, in the edition {edition}")
+    })?;
+    if !found.iter().any(|other| other.number == one.0.number) {
+      found.push(Arc::clone(&one.0));
+    }
+  }
+  Ok(found)
+}
+
+type WithTexts<'a> = (&'a Part, Vec<i32>);
+
+fn with_texts(
+  all: &[Arc<Opened>],
+  texts: impl Fn(&Opened) -> Result<Vec<i32>, String>,
+) -> Result<Vec<WithTexts<'_>>, String> {
+  all.iter().map(|one| Ok((&one.part, texts(one)?))).collect()
+}
+
+/// The numbers of the texts of a module while there is no map.
+fn absent(part: &Part) -> Vec<i32> {
+  let count = part.facts["texts"].as_i64().unwrap_or(0) as i32;
+  (0..count).map(|at| judge::ABSENT - at).collect()
+}
+
+/// What rules said, in one.
+#[derive(Default)]
+struct Sums {
+  findings: Vec<Value>,
+  gaps: Vec<Value>,
+  stopped: Vec<Value>,
+  not_in_data: std::collections::BTreeMap<String, u64>,
+}
+
+impl Sums {
+  fn add(&mut self, mut said: Value) {
+    for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
+      *self.not_in_data.entry(what.clone()).or_insert(0) += count.as_u64().unwrap_or(0);
+    }
+    for (list, all) in [("findings", &mut self.findings), ("gaps", &mut self.gaps)] {
+      all.extend(said[list].as_array_mut().map(std::mem::take).unwrap_or_default());
+    }
+  }
+
+  fn said(mut self) -> Value {
+    let by = |names: &'static [&str]| {
+      move |one: &Value| {
+        let texts = names
+          .iter()
+          .map(|name| one[name].as_str().unwrap_or_default().to_owned());
+        texts.collect::<Vec<_>>()
+      }
+    };
+    self.findings.sort_by_cached_key(by(&["key"]));
+    self
+      .gaps
+      .sort_by_cached_key(by(&["rule", "subject", "reason", "about"]));
+    json!({
+      "findings": self.findings, "gaps": self.gaps, "stopped": self.stopped, "not_in_data": self.not_in_data,
+    })
+  }
+}
+
+/// Judge a map with rules, and give one report: what `example/judge.py` does
+/// for rules in Python. `problems` in it are what is wrong with single
+/// rows, such as those that no rule saw.
+///
+/// A rule that stops is set aside, and the others go on: `stopped` says which
+/// ones and why. What it said before is not in the report. So a report with
+/// something there does not say that all is well.
+///
+/// `tried` has the same lists for the rules that are on trial. `notes` says
+/// what is odd about `profile`, which was laid on these rules before.
+///
+/// # Errors
+/// As [`open_map`].
+pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Result<Value, String> {
+  let map = open_map(schema, rows)?;
+  let said = report_open(rules, profile);
+  session::drop_map(map);
+  said
+}
+
+/// The same about the map that is open.
+///
+/// # Errors
+/// The profile is no profile.
+pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
+  let problems = problems();
+  let (mut counts, mut tried) = (Sums::default(), Sums::default());
+  let ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  let mut notes = loxodrome_engine::settings::strangers(profile, &ids)?;
+  for rule in rules.iter_mut() {
+    let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
+    match rule.all() {
+      Ok(said) => {
+        all.add(said);
+        notes.extend(rule.notes().into_iter().map(|text| (rule.id().to_owned(), text)));
+      }
+      Err(why) => all.stopped.push(json!({ "rule": rule.id(), "why": why })),
+    }
+  }
+  notes.sort();
+  let notes = notes
+    .into_iter()
+    .map(|(rule, text)| json!({ "rule": rule, "text": text }));
+  let mut out = counts.said();
+  out["problems"] = problems.into();
+  out["tried"] = tried.said();
+  out["notes"] = notes.collect();
+  Ok(out)
+}
+
+/// If the core refused an answer, what it says about that.
+fn taken(rule: i32, code: i32) -> Result<(), String> {
+  if code >= 0 {
+    return Ok(());
+  }
+  judge::judge_said(rule).and(Err("the core refused the answer".to_owned()))
+}
+
+/// Names of the measurements in a module, or of those that a rule calls.
+fn names(facts: &Value) -> impl Iterator<Item = &String> {
+  facts["measures"]
+    .as_object()
+    .into_iter()
+    .flat_map(serde_json::Map::keys)
+}
+
+/// File and line, as a module says them in one number.
+fn place(part: &Part, line: i32) -> String {
+  let (file, line) = ((line >> 16) as usize, line & 0xffff);
+  let file = part.facts["files"][file].as_str().unwrap_or("the rule");
+  if line == 0 {
+    String::new()
+  } else {
+    format!("{file}, line {line}: ")
+  }
+}
+
+fn address(at: i32) -> usize {
+  at.cast_unsigned() as usize
+}
+
+fn whole_numbers(all: &Value) -> Vec<i32> {
+  let all = all.as_array().into_iter().flatten();
+  all.map(|one| one.as_i64().map_or(-1, |number| number as i32)).collect()
+}
+
+fn said(error: wasmtime::Error) -> String {
+  format!("{error:#}")
+}

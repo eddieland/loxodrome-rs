@@ -1,0 +1,166 @@
+//! What the words of the engine are for, and what they take.
+
+use loxodrome_engine::session::WORDS;
+
+/// What a number stands for that a word takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+  Thing,
+  /// A place of this judgement. The same one can have several numbers.
+  Place,
+  /// Anything that is the same if the number is.
+  Other,
+}
+use Takes::{Other, Place, Thing};
+
+pub struct Word {
+  pub name: &'static str,
+  /// For whoever wrote the rule: no language has these names.
+  pub about: &'static str,
+  pub takes: &'static [Takes],
+  /// It gives a place, and which one follows from what it takes.
+  pub gives_place: bool,
+  /// It looks at every position of the thing that it takes first.
+  pub reads_all: bool,
+  /// Asking again gives the same, so once would have been enough. Not so for
+  /// what makes or fills a list.
+  pub is_question: bool,
+}
+
+const ALL: &[Word] = &[
+  word("name", "says which things a finding names", &[Thing]),
+  // The library of a language looks at it, and nobody can keep the answer.
+  word("kind", "the kind of a thing", &[Thing]),
+  asks(
+    "number_of",
+    "a number, a length or yes and no of a thing",
+    &[Thing, Other],
+  ),
+  asks("text_of", "a text or a choice of a thing", &[Thing, Other]),
+  asks("link_count", "how many links a thing has", &[Thing, Other]),
+  asks("link_at", "a thing at a link", &[Thing, Other, Other]),
+  asks("position_count", "how many positions a thing has", &[Thing]),
+  place("place_on", "a position of a thing", &[Thing, Other]),
+  asks("place_height", "the height of a place", &[Place]),
+  asks("place_distance", "how far two places are apart", &[Place, Place]),
+  asks("place_thing", "the thing that a place is on", &[Place]),
+  all(asks("area_holds", "whether a place is in an area", &[Thing, Place])),
+  all(asks("area_size", "the size of an area", &[Thing])),
+  all(asks("line_length", "the length of a line", &[Thing])),
+  all(place("line_nearest", "the nearest place of a line", &[Thing, Place])),
+  all(place("place_along", "the place so far along a line", &[Thing, Other])),
+  all(asks(
+    "length_before",
+    "how far along a line a place is",
+    &[Thing, Place],
+  )),
+  asks(
+    "direction_deg",
+    "the direction from one place to another",
+    &[Place, Place],
+  ),
+  all(asks(
+    "line_direction_deg",
+    "the direction of a line at a place",
+    &[Thing, Place],
+  )),
+  word("turn_deg", "how far one direction is from another", &[Other, Other]),
+  asks("left_of", "how far a place is to the left", &[Place, Place, Place]),
+  all(place(
+    "border_nearest",
+    "the nearest place of the border of an area",
+    &[Thing, Place],
+  )),
+  all(asks("crossings", "where two lines cross", &[Thing, Thing])),
+  all(asks("own_crossings", "where a line crosses itself", &[Thing])),
+  asks("near_place", "which things lie near a place", &[Place, Other, Other]),
+  asks("near_thing", "which things lie near a thing", &[Thing, Other, Other]),
+  word("line_new", "starts a line that is not on the map", &[]),
+  word("line_add", "puts a place at the end of such a line", &[Other, Place]),
+  word("list_new", "starts a list for a measurement", &[]),
+  word("list_add", "fills a list for a measurement", &[Other, Other]),
+  word("list_count", "how long a list of a measurement is", &[Other]),
+  word("list_at", "reads a list of a measurement", &[Other, Other]),
+  word(
+    "unknown",
+    "says why a value is not known",
+    &[Other, Other, Other, Other],
+  ),
+  word("why", "asks why a value is not known", &[]),
+];
+
+const fn word(name: &'static str, about: &'static str, takes: &'static [Takes]) -> Word {
+  Word {
+    name,
+    about,
+    takes,
+    gives_place: false,
+    reads_all: false,
+    is_question: false,
+  }
+}
+const fn asks(name: &'static str, about: &'static str, takes: &'static [Takes]) -> Word {
+  Word {
+    is_question: true,
+    ..word(name, about, takes)
+  }
+}
+const fn place(name: &'static str, about: &'static str, takes: &'static [Takes]) -> Word {
+  Word {
+    gives_place: true,
+    ..asks(name, about, takes)
+  }
+}
+const fn all(word: Word) -> Word {
+  Word {
+    reads_all: true,
+    ..word
+  }
+}
+
+/// How many words the engine has.
+pub const COUNT: usize = WORDS.len();
+
+/// Each word, by its number in [`WORDS`]. One that is not in the list above, as
+/// it is newer, has only its name.
+pub fn word_at(number: usize) -> &'static Word {
+  static NEW: Word = word("a newer word", "", &[]);
+  let name = WORDS.get(number).copied().unwrap_or_default();
+  ALL.iter().find(|word| word.name == name).unwrap_or(&NEW)
+}
+
+pub const fn number_of(name: &str) -> usize {
+  let name = name.as_bytes();
+  let mut at = 0;
+  while at < WORDS.len() {
+    let other = WORDS[at].as_bytes();
+    let mut same = name.len() == other.len();
+    let mut letter = 0;
+    while same && letter < name.len() {
+      same = name[letter] == other[letter];
+      letter += 1;
+    }
+    if same {
+      return at;
+    }
+    at += 1;
+  }
+  panic!("the engine has no such word")
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn each_word_of_the_engine_is_explained() {
+    for name in WORDS {
+      let word = word_at(number_of(name));
+      assert_eq!(
+        (word.name, word.about.is_empty()),
+        (*name, false),
+        "{name}: add it to ALL"
+      );
+    }
+  }
+}

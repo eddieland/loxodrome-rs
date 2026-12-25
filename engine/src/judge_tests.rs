@@ -1,0 +1,980 @@
+//! Tests of what goes on around a rule. The rule itself is a function here.
+
+use serde_json::{Value, json};
+
+use crate::example::{example_count, example_differs, example_open};
+use crate::judge::{
+  drop_rule, judge_at, judge_begin, judge_gap, judge_gap_said, judge_measured, judge_near, judge_reads, judge_said,
+  judge_shows, open_rule, rule_facts, rule_notes, rule_texts,
+};
+use crate::map::Map;
+use crate::rows::edit;
+use crate::schema::Schema;
+use crate::session::{list_new, near_thing, number_of, place_on, unknown, why, with};
+use crate::settings::strangers;
+use crate::tests::{schema, signed};
+
+const WIDTH: i32 = 4;
+
+fn on() -> Value {
+  let mut schema = schema();
+  schema["limits_by"] = json!(["sort", "likes"]);
+  signed(schema)
+}
+
+/// Things are wide enough. In the corner of `z` others will do.
+fn section() -> Value {
+  let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
+  json!({
+    "format": 1, "words_of_core": 1, "schema": on()["digest"], "words": {},
+    "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
+    "rule": {
+      "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
+      "limit": {"name": "min_width_mm", "value": mm(100), "stricter": -1, "why": "so"},
+      "exceptions": [
+        {"where": {"sort": "x"}, "limit": mm(50), "off": null},
+        {"where": {"likes": "z"}, "limit": null, "off": true},
+        {"where": {"sort": "x", "likes": "z"}, "limit": null, "off": false},
+      ],
+    },
+    "examples": [
+      {"name": "wide", "things": [{"kind": "thing", "id": "a", "values": {"width": mm(100), "sort": null, "likes": []}}],
+       "expect": []},
+      {"name": "nobody knows", "things": [{"kind": "thing", "id": "a", "values": {"width": mm(70), "likes": []}}],
+       "expect": [{"on": "a", "reason": "missing_value"}]},
+    ],
+  })
+}
+
+fn open(section: &Value) -> Result<i32, String> {
+  open_rule(&on().to_string(), &section.to_string(), "", "")
+}
+
+fn laid(section: &Value, file: &str, profile: &str) -> Result<i32, String> {
+  open_rule(&on().to_string(), &section.to_string(), file, profile)
+}
+
+fn map(rows: &Value) {
+  let mut map = Schema::read(&on().to_string()).and_then(Map::new).unwrap();
+  edit(&mut map, &rows.to_string()).unwrap();
+  with(|session| session.hold_map(map));
+}
+
+/// What a host does, for a rule that gives back a number, or nothing.
+fn judge(rule: i32, kinds: &[u8], measure: impl Fn(i32, i32) -> Option<f64>) {
+  for &kind in kinds {
+    let things: Vec<u32> = with(|session| session.map().unwrap().things(kind).collect());
+    for thing in things.into_iter().map(|thing| thing as i32) {
+      for at in 0..judge_begin(rule, thing) {
+        let other = judge_at(rule, thing, at);
+        if other >= -1
+          && let Some(value) = measure(thing, other)
+        {
+          judge_measured(rule, value, 0);
+        }
+      }
+    }
+  }
+}
+
+fn width(thing: i32, _: i32) -> Option<f64> {
+  Some(number_of(thing, WIDTH))
+}
+
+#[test]
+fn the_limit_is_the_one_of_the_innermost_place() {
+  let rule = open(&section()).unwrap();
+  // Findings need a place, and things of this kind have none: so they point at
+  // a line.
+  let row =
+    |id: &str, width: i64, sort: Value, likes: Value| json!({"id": id, "width": width, "sort": sort, "likes": likes});
+  map(&json!({
+    "units": {"thing": {"width": "mm"}},
+    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+    "thing": [
+      row("everywhere", 99, json!(null), json!([])), row("enough", 100, json!("y"), json!([])),
+      row("less", 49, json!("x"), json!([])), row("less-will-do", 50, json!("x"), json!([])),
+      row("off", 1, json!(null), json!(["z"])), row("on-again", 1, json!("x"), json!(["z"])),
+      row("in-it", 1, json!(null), json!(["off"])), row("round", 1, json!(null), json!(["round"])),
+      {"id": "who-knows", "width": 70, "likes": []}, {"id": "wide-anywhere", "width": 100, "likes": []},
+      {"id": "narrow-anywhere", "width": 49, "likes": []},
+      row("z", 200, json!(null), json!([])),
+    ],
+  }));
+  judge(rule, &[2], |thing, other| {
+    place_on(0, 0);
+    width(thing, other)
+  });
+  // Without a place of its own there is nowhere to point, and the rule has to
+  // say so.
+  assert!(
+    judge_said(rule)
+      .unwrap_err()
+      .contains("has no place, so say where the finding points")
+  );
+  let mut found = Vec::new();
+  for thing in 1..13 {
+    for at in 0..judge_begin(rule, thing) {
+      if judge_at(rule, thing, at) >= -1 {
+        let line = place_on(0, 0);
+        assert_eq!(judge_shows(rule, 0, line), 0);
+        judge_measured(rule, number_of(thing, WIDTH), line);
+      }
+    }
+  }
+  let said = judge_said(rule).unwrap();
+  for one in said["findings"].as_array().unwrap() {
+    assert_eq!(
+      (&one["unit"], &one["version"], &one["shown"]["here"]),
+      (&json!("mm"), &json!(7), &one["at"])
+    );
+    found.push(json!([
+      one["key"],
+      one["measured"],
+      one["limit"]["value"],
+      one["limit"]["where"]
+    ]));
+  }
+  let expected = [
+    json!(["thing.wide/everywhere", 99, 100, {}]),
+    json!(["thing.wide/in-it", 1, 100, {}]),
+    json!(["thing.wide/less", 49, 50, {"sort": "x"}]),
+    json!(["thing.wide/narrow-anywhere", 49, 50, {"sort": "x"}]),
+    json!(["thing.wide/on-again", 1, 50, {"sort": "x"}]),
+    json!(["thing.wide/round", 1, 100, {}]),
+  ];
+  // What is in `off` is not in `z`: only one thing can hold another, and these
+  // links are several.
+  assert_eq!(json!(found), json!(expected));
+  let gap = json!({"rule": "thing.wide", "subject": "who-knows", "reason": "missing_value", "about": "sort"});
+  assert_eq!(said["gaps"], json!([gap]));
+}
+
+#[test]
+fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
+  let mut section = section();
+  section["rule"]["link"] = json!("likes");
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  judge_reads(rule, 1);
+  map(&json!({"units": {"thing": {"width": "mm"}}, "thing": [
+    {"id": "a", "width": 1, "likes": ["b", "b", "gone"]}, {"id": "b", "width": 300, "likes": []}, {"id": "c", "width": 1},
+  ]}));
+  let seen = std::cell::RefCell::new(Vec::new());
+  judge(rule, &[2], |thing, other| {
+    seen.borrow_mut().push((thing, other));
+    width(other, thing)
+  });
+  assert_eq!(seen.into_inner(), [(0, 1), (0, 1)]);
+  let said = judge_said(rule).unwrap();
+  assert_eq!((&said["findings"], &said["not_in_data"]), (&json!([]), &json!({})));
+  let gap = |subject: &str, reason: &str, about: &str| json!({"rule": "thing.wide", "subject": subject, "reason": reason, "about": about});
+  let gaps = [gap("a", "missing_thing", "gone"), gap("c", "missing_link", "likes")];
+  assert_eq!(said["gaps"], json!(gaps));
+  // Also what is not there: it can come.
+  assert_eq!(said["reads"], json!([0, 1, 2, 3]));
+  assert_eq!(judge_said(rule).unwrap()["reads"], json!([]));
+}
+
+/// Passed over, each would lose a finding or make one.
+#[test]
+fn a_name_that_nobody_knows_is_refused() {
+  for path in [
+    "",
+    "/rule",
+    "/rule/limit",
+    "/rule/limit/value",
+    "/rule/exceptions/0",
+    "/rule/exceptions/0/limit",
+    "/examples/0",
+    "/examples/0/things/0",
+    "/examples/0/things/0/values/width",
+    "/examples/1/expect/0",
+  ] {
+    let mut section = section();
+    section.pointer_mut(path).unwrap()["something"] = json!([]);
+    let said = open(&section).and_then(|rule| {
+      rule_facts(rule)?;
+      example_open(rule, 0)
+    });
+    assert!(said.is_err(), "{path}");
+  }
+}
+
+#[test]
+fn a_map_on_another_schema_is_refused() {
+  let rule = open(&section()).unwrap();
+  // Its things are none of those that the rule judges, so nobody asks for one.
+  let other = Schema::read(&schema().to_string()).and_then(Map::new).unwrap();
+  let number = with(|session| session.hold_map(other));
+  let said = rule_texts(rule).unwrap_err();
+  assert_eq!(said, "thing.wide: the open map has another schema");
+  with(|session| session.drop_map(number));
+  assert_eq!(rule_texts(rule).unwrap_err(), "thing.wide: no map is open");
+}
+
+#[test]
+fn a_gap_says_what_is_missing() {
+  let mut section = section();
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({"thing": [{"id": "a", "sort": "y"}, {"id": "b"}]}));
+  assert_eq!(rule_texts(rule).unwrap(), [-3, -4]);
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  for (reason, about, subject, property) in [
+    (4, 0, -4, 0),
+    (4, 0, 0, 0),
+    (2, 1, 1, 0),
+    (0, 2, 0, WIDTH),
+    (0, 2, 1, 1),
+  ] {
+    assert_eq!(judge_gap(rule, reason, about, subject, property), 0);
+  }
+  judge_gap_said(rule, "too_short", "by hand").unwrap();
+  let said = judge_said(rule).unwrap();
+  let about: Vec<_> = said["gaps"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|one| [&one["reason"], &one["about"]])
+    .collect();
+  let expected = [
+    ["missing_thing", "b"],
+    ["missing_value", "b"],
+    ["missing_value", "width"],
+    ["too_short", "by hand"],
+    ["too_short", "never"],
+    ["too_short", "y"],
+  ];
+  assert_eq!(json!(about), json!(expected));
+  // Nothing of that kind is there at all.
+  map(&json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}]}));
+  judge_begin(rule, 0);
+  judge_at(rule, 0, 0);
+  judge_gap(rule, 0, 2, 0, WIDTH);
+  assert_eq!(judge_said(rule).unwrap()["not_in_data"], json!({"thing.width": 1}));
+  assert!(
+    judge_gap_said(rule, "no idea", "x")
+      .unwrap_err()
+      .contains("There are: missing_value")
+  );
+  // Nobody may miss that an answer was refused: the thing would pass.
+  for (reason, about, subject, property) in [
+    (6, 1, 0, 0),
+    (-1, 1, 0, 0),
+    (0, 2, 0, 99),
+    (0, 2, 0, -1),
+    (0, 0, i32::MAX, 0),
+    (0, 0, -9, 0),
+    (0, 1, 99, 0),
+    (0, 2, -1, 0),
+    (0, 3, 0, 0),
+  ] {
+    assert_eq!(judge_gap(rule, reason, about, subject, property), -1);
+    assert!(judge_said(rule).is_err(), "{reason} {about} {subject} {property}");
+  }
+  assert!(judge_gap_said(rule, "no idea", "x").is_err() && judge_said(rule).is_err());
+}
+
+#[test]
+fn a_reason_goes_from_a_measurement_to_a_rule() {
+  let mut section = section();
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({"thing": [{"id": "a"}, {"id": "b"}]}));
+  judge_begin(rule, 0);
+  judge_at(rule, 0, 0);
+  assert_eq!(why(), -1);
+  let first = unknown(0, 2, 1, WIDTH);
+  // One that is asked for is gone, and one that nobody asked for makes room.
+  assert_eq!((why(), why()), (first, -1));
+  let other = unknown(4, 1, 0, 0);
+  let same = unknown(6, 0, first, 0);
+  assert!(first < other && other < same);
+  assert_eq!(why(), same);
+  for number in [first, other, same] {
+    assert_eq!(judge_gap(rule, 6, 0, number, 0), 0);
+  }
+  let said = judge_said(rule).unwrap();
+  let gaps = said["gaps"].as_array().unwrap().iter();
+  let gaps: Vec<_> = gaps.map(|one| [&one["reason"], &one["about"]]).collect();
+  // The same as if the rule had read it, so twice the same is there once.
+  assert_eq!(json!([["missing_value", "b"], ["too_short", "a"]]), json!(gaps));
+  // A text, no such reason, and one that nobody gave.
+  for (reason, about, subject) in [(0, 0, -3), (8, 1, 0), (-1, 1, 0), (6, 0, 1 << 30)] {
+    unknown(4, 1, 0, 0);
+    assert_eq!((unknown(reason, about, subject, 0), why()), (-1, -1), "{reason}");
+  }
+  let old = unknown(4, 1, 0, 0);
+  judge_begin(rule, 1);
+  judge_at(rule, 1, 0);
+  assert_eq!((why(), judge_gap(rule, 6, 0, old, 0)), (-1, -1));
+  assert!(judge_said(rule).unwrap_err().contains("nobody gave"));
+}
+
+#[test]
+fn the_same_gap_twice_in_a_row_is_one() {
+  let rule = open(&section()).unwrap();
+  map(&json!({"thing": [{"id": "a", "sort": null, "likes": []}]}));
+  assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
+  for _ in 0..3 {
+    judge_gap_said(rule, "too_short", "by hand").unwrap();
+  }
+  assert_eq!(judge_said(rule).unwrap()["gaps"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn of_equal_limits_the_place_with_the_lower_name_is_told() {
+  let mut section = section();
+  let limit = json!({"count": 50, "unit": "mm", "of": "Length"});
+  section["rule"]["link"] = json!("likes");
+  section["rule"]["exceptions"] = ["y", "x"]
+    .map(|sort| json!({"where": {"sort": sort}, "limit": limit, "off": null}))
+    .into();
+  let rule = open(&section).unwrap();
+  map(&json!({
+    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+    "thing": [{"id": "a", "sort": "x", "likes": ["b"]}, {"id": "b", "sort": "y", "likes": ["a"]}],
+  }));
+  for thing in [1, 2] {
+    assert_eq!((judge_begin(rule, thing), judge_at(rule, thing, 0)), (1, 3 - thing));
+    judge_measured(rule, 1.0, place_on(0, 0));
+  }
+  let said = judge_said(rule).unwrap();
+  let place = |at: usize| &said["findings"][at]["limit"]["where"];
+  assert_eq!([place(0), place(1)], [&json!({"sort": "x"}); 2]);
+}
+
+#[test]
+fn what_a_host_does_wrong_is_told() {
+  let rule = open(&section()).unwrap();
+  assert_eq!(judge_begin(rule, 0), -1);
+  assert!(judge_said(rule).unwrap_err().contains("no map is open"));
+  assert_eq!(judge_measured(rule, 1.0, 0), -1);
+  assert!(judge_said(rule).unwrap_err().contains("nothing is judged"));
+  map(&json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}], "thing": [{"id": "a", "sort": null, "likes": []}]}));
+  for value in [f64::NAN, f64::INFINITY, 1e300] {
+    judge_begin(rule, 1);
+    judge_at(rule, 1, 0);
+    assert_eq!(judge_measured(rule, value, place_on(0, 0)), -1);
+    assert!(judge_said(rule).unwrap_err().contains("no number that one can compare"));
+  }
+  for (label, place, wrong) in [(1, 0, "a place without a name"), (0, 1 << 20, "at no place")] {
+    assert_eq!(judge_shows(rule, label, place), -1);
+    assert!(judge_said(rule).unwrap_err().contains(wrong));
+  }
+  drop_rule(rule);
+  assert_eq!(
+    [judge_begin(rule, 0), judge_at(rule, 0, 0), judge_begin(-1, 0)],
+    [-1, -2, -1]
+  );
+  assert!(judge_said(rule).unwrap_err().contains("not open"));
+}
+
+#[test]
+fn a_rule_that_does_not_fit_is_refused() {
+  let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
+  let um = json!({"count": 1500, "unit": "um", "of": "Length"});
+  for (path, value, wrong) in [
+    ("/format", json!(2), "has the form 2"),
+    ("/words_of_core", json!(9), "Build it again"),
+    ("/schema", json!("e"), "another schema"),
+    ("/words", json!({"words.rs": "e"}), "other words than words.rs has now"),
+    ("/rule/text", json!(" "), "does not say what it measures"),
+    ("/rule/limit/why", json!(""), "where the limit comes from"),
+    ("/rule/limit/stricter", json!(0), "`stricter` is 1 or -1"),
+    ("/rule/limit/name", json!("min_width"), "does not say its unit"),
+    ("/rule/limit/value", kilograms, "no Weight in \"kg\""),
+    ("/rule/limit/value", um.clone(), "not a whole number of mm"),
+    ("/rule/kind", json!("house"), "house"),
+    ("/rule/link", json!("sort"), "is no link"),
+    ("/rule/link", json!("loves"), "is no link"),
+    ("/rule/link", json!("liked_by"), "turns likes around"),
+    (
+      "/rule/exceptions/0/where",
+      json!({"size": "x"}),
+      "limits_by of the schema has not got it",
+    ),
+    (
+      "/rule/exceptions/0/where",
+      json!({"sort": "q"}),
+      "which can only be: x, y",
+    ),
+    (
+      "/rule/exceptions/0/limit",
+      json!(3),
+      "the limit is a Length, and this is a whole number",
+    ),
+    ("/rule/exceptions/0/limit", um, "Take a smaller unit"),
+  ] {
+    let mut section = section();
+    *section.pointer_mut(path).unwrap() = value;
+    let said = open(&section).unwrap_err();
+    assert!(said.contains(wrong), "{path}: {said}");
+  }
+  let mut section = section();
+  section["properties"] = json!([["thing", "weight"]]);
+  let rule = open(&section).unwrap();
+  assert!(
+    rule_facts(rule)
+      .unwrap_err()
+      .contains("a property that the schema has not got")
+  );
+}
+
+#[test]
+fn examples_are_judged_like_any_map() {
+  let mut section = section();
+  let rule = open(&section).unwrap();
+  assert!(example_count(rule).unwrap_err().contains("no example fails"));
+  let ways = |section: &Value| {
+    let rule = open(section).unwrap();
+    let count = example_count(rule).unwrap_or(section["examples"].as_array().unwrap().len() * 4);
+    (0..count)
+      .map(|at| {
+        example_open(rule, at)?;
+        judge(rule, &[2], width);
+        example_differs(rule, at)
+      })
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(ways(&section), vec![Ok(String::new()); 8]);
+  section["examples"][0]["expect"] =
+    json!([{"on": "a", "value": {"count": 1, "unit": "mm", "of": "Length"}, "at": [0, 0]}]);
+  section["examples"][1]["expect"] = json!([]);
+  let said = ways(&section);
+  assert_eq!(
+    said[0],
+    Ok("wide: no finding on a. It says: everything passes".to_owned())
+  );
+  assert!(
+    said[1]
+      .as_ref()
+      .unwrap()
+      .starts_with("wide, drawn at 45, 100 and turned by 90 degrees: ")
+  );
+  assert!(said[4].as_ref().unwrap().contains("a no verdict, missing_value (sort)"));
+  for (thing, wrong) in [
+    (json!({"kind": "units", "id": "a"}), "units"),
+    (
+      json!({"kind": "thing", "id": "a", "values": {"width": {"count": 1, "unit": "kg", "of": "Length"}}}),
+      "no Length in",
+    ),
+    (
+      json!({"kind": "thing", "id": "a", "values": {"width": 5}}),
+      "thing.width is a Length, so write it with a unit, not 5",
+    ),
+    (
+      json!({"kind": "thing", "id": "a", "values": {"sort": "q"}}),
+      "does not fit the schema",
+    ),
+    (json!({"kind": "line", "id": "a", "at": [[1e300, 0]]}), "no place"),
+  ] {
+    section["examples"] = json!([{"name": "it", "things": [thing], "expect": []}]);
+    let said = ways(&section).remove(0).unwrap_err();
+    assert!(said.contains(wrong), "{said}");
+  }
+}
+
+#[test]
+fn an_example_says_where_a_finding_points_and_what_it_shows() {
+  let mut section = section();
+  let line = json!({"kind": "line", "id": "l", "at": [[0, 0], [3, 0]]});
+  let mut thing = section["examples"][0]["things"][0].clone();
+  thing["values"]["width"]["count"] = json!(1);
+  let mut said = |at: Value, shown: Value| {
+    let value = json!({"count": 1, "unit": "mm", "of": "Length"});
+    let expect = json!([{"on": "a", "value": value, "at": at, "shown": shown}]);
+    section["examples"] = json!([{"name": "it", "things": [line, thing], "expect": expect}]);
+    let rule = open(&section).unwrap();
+    example_open(rule, 1).unwrap();
+    // Kinds are read in the order of their names: the line is 0.
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
+    judge_shows(rule, 0, place_on(0, 0));
+    judge_measured(rule, 1000.0, place_on(0, -1));
+    example_differs(rule, 1).unwrap()
+  };
+  assert_eq!(said(json!([3, 0]), json!({"here": [0, 0]})), "");
+  assert!(said(json!([0, 0]), json!({})).contains("the finding points 3000 mm away from (0, 0)"));
+  assert!(said(json!([3, 0]), json!({"here": [0, 1]})).contains("here points 1000 mm away"));
+  assert!(said(json!([3, 0]), json!({"there": [0, 0]})).contains("does not show there"));
+}
+
+/// A module can come from anywhere, so its text can say anything.
+#[test]
+fn damaged_rules_are_refused_and_nothing_breaks() {
+  let whole = section().to_string();
+  let mut random = 7_u32;
+  let mut next = move |below: usize| {
+    random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    (random >> 8) as usize % below
+  };
+  let parts = [
+    "null",
+    "-1",
+    "1e308",
+    "\"units\"",
+    "[]",
+    "{}",
+    "\"thing\"",
+    "\"x\"",
+    "0",
+    "\"mm\"",
+    "true",
+  ];
+  let mut opened = 0;
+  for _ in 0..4000 {
+    let mut all: Vec<&str> = whole.split_inclusive([',', ':', '[', '{', '}', ']']).collect();
+    for _ in 0..=next(2) {
+      let at = next(all.len());
+      all[at] = match next(3) {
+        0 => "",
+        1 => all[next(all.len())],
+        _ => parts[next(parts.len())],
+      };
+    }
+    let Ok(rule) = open_rule(&on().to_string(), &all.concat(), "", "") else {
+      continue;
+    };
+    opened += 1;
+    let _ = rule_facts(rule);
+    for at in 0..example_count(rule).unwrap_or(8) {
+      if example_open(rule, at).is_ok() {
+        judge(rule, &[0, 2, 3], width);
+        let _ = example_differs(rule, at);
+      }
+    }
+  }
+  assert!(opened > 50, "{opened}");
+}
+
+#[test]
+fn a_rule_says_how_far_it_looks() {
+  let reach = |reach: Value| {
+    let mut section = section();
+    section["rule"]["kind"] = json!("line");
+    section["rule"]["exceptions"] = json!([]);
+    section["rule"]["reach"] = reach;
+    open(&section)
+  };
+  let meters = |count: f64| json!({"count": count, "unit": "mm", "of": "Length"});
+  for wrong in [
+    json!(5),
+    meters(0.0),
+    meters(2.1e7),
+    json!({"count": 1, "unit": "mm", "of": "Width"}),
+  ] {
+    assert!(reach(wrong).is_err());
+  }
+  let (near, blind) = (reach(meters(100_000.0)).unwrap(), reach(Value::Null).unwrap());
+  assert_eq!(rule_facts(near).unwrap()["reach_um"], json!(1e8));
+  // Some 56 m from one to the next.
+  let line = |id: &str, at: i64| json!({"id": id, "at": [[at * 500_000, 0], [at * 500_000, 100]]});
+  map(&json!({"line": [line("a", 0), line("b", 1), line("c", 2), line("d", 9)]}));
+  let look = |rule: i32, um: f64| {
+    judge(rule, &[0], |thing, _| {
+      near_thing(thing, list_new(), um);
+      Some(1e6)
+    });
+    judge_said(rule)
+  };
+  assert!(look(near, 1e8).is_ok());
+  // Also if nothing comes of it: it could have found something.
+  assert!(look(near, 1.01e8).unwrap_err().contains("farther than the `reach`"));
+  assert!(look(blind, 1.0).is_err());
+  let mut around = judge_near(near, 0).unwrap();
+  around.sort_unstable();
+  assert_eq!((around, judge_near(blind, 0).unwrap()), (vec![0, 1], vec![]));
+}
+
+/// Each end of a link has its own limit and severity.
+#[test]
+fn of_two_ends_the_worse_one_that_is_broken_is_told() {
+  let mut section = section();
+  let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
+  section["rule"]["link"] = json!("likes");
+  section["rule"]["exceptions"] = json!([
+    {"where": {"sort": "x"}, "limit": mm(200), "off": null, "severity": "info"},
+    {"where": {"sort": "y"}, "limit": mm(50), "off": null, "severity": "error", "why": "so"},
+  ]);
+  let rule = open(&section).unwrap();
+  map(&json!({
+    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+    "thing": [{"id": "a", "sort": "x", "likes": ["b"]}, {"id": "b", "sort": "y", "likes": []}],
+  }));
+  let mut told = Vec::new();
+  for value in [300_000.0, 100_000.0, 10_000.0] {
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+    judge_measured(rule, value, place_on(0, 0));
+    let said = judge_said(rule).unwrap();
+    let one = &said["findings"][0];
+    told.push(json!([one["severity"], one["limit"]["value"]]));
+  }
+  assert_eq!(json!(told), json!([[null, null], ["info", 200], ["error", 50]]));
+}
+
+const FILE: &str = "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [10, 120]\n\
+  except = [{ where = { likes = 'z' }, min_width_mm = 60 }]";
+
+#[test]
+fn a_file_and_a_profile_change_the_limit_and_no_example() {
+  let profile = "['thing.wide']\nversion = 6\nmin_width_mm = 50\nseverity = 'error'\nwhy = 'p'\n\
+    except = [{ where = { sort = 'x' }, off = true }, { where = { sort = 'y' }, severity = 'info' }]\n\
+    ['thing.other']\nwhy = 'not here'";
+  let rule = laid(&section(), FILE, profile).unwrap();
+  for number in 0..example_count(rule).unwrap_or(2) {
+    example_open(rule, number).unwrap();
+    judge(rule, &[2], width);
+    assert_eq!(example_differs(rule, number).unwrap(), "");
+  }
+  map(&json!({
+    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+    "thing": [
+      {"id": "a", "sort": null, "likes": []}, {"id": "b", "sort": "x", "likes": []},
+      {"id": "c", "sort": null, "likes": ["z"]},
+    ],
+  }));
+  for thing in 1..4 {
+    if judge_begin(rule, thing) == 1 && judge_at(rule, thing, 0) >= -1 {
+      judge_measured(rule, 49_000.0, place_on(0, 0));
+    }
+  }
+  let said = judge_said(rule).unwrap();
+  let told = said["findings"].as_array().unwrap().iter();
+  let told: Vec<Value> = told
+    .map(|one| json!([one["key"], one["severity"], one["limit"]["value"]]))
+    .collect();
+  assert_eq!(
+    json!(told),
+    json!([["thing.wide/a", "error", 50], ["thing.wide/c", "error", 60]])
+  );
+  assert_eq!(
+    rule_notes(rule).unwrap(),
+    [
+      "the profile was written for version 6, and this is version 7: look whether its numbers still fit",
+      "the profile has an exception for sort = \"y\", and nothing that was judged lies there",
+    ]
+  );
+}
+
+#[test]
+fn a_file_or_a_profile_that_does_not_fit_is_refused() {
+  let file = |lines: &str| format!("severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\n{lines}");
+  let short = |lines: &str| lines.to_owned();
+  for (text, wrong) in [
+    (short("min_width_mm = 80\nwhy = 'so'"), "it needs `severity`"),
+    (short("severity = 'info'\nwhy = 'so'"), "it needs `min_width_mm`"),
+    (short("severity = 'info'\nmin_width_mm = 80"), "it needs `why`"),
+    (short("severity = 'bad'"), "not \"bad\""),
+    (short("why = 'so'\nwhy = 'so'"), "no TOML, line 2"),
+    (short("severity = "), "no TOML, line 1"),
+    (short("min_width_mm = 8.5"), "a whole number"),
+    (short("min_width_cm = 8"), "There are: min_width_mm"),
+    (file("range = [9, 1]"), "the smallest and the largest"),
+    (file("range = [90, 99]"), "outside of its own range"),
+    (file("when = 'later'"), "instant, debounced"),
+    (file("trial = 'yes'"), "true or false"),
+    (file("version = 7"), "there is no `version` here"),
+    (file("except = [{ off = true }]"), "needs a place"),
+    (file("except = [{ where = { sort = 'x' } }]"), "changes nothing"),
+    (
+      file("[[except]]\nwhere = { sort = 'x' }\noff = true\ntrial = true"),
+      "an exception has no `trial`",
+    ),
+    (
+      file("except = [{ where = { sort = 'x' }, off = true }, { where = { sort = 'x' }, off = false }]"),
+      "two exceptions for sort = \"x\"",
+    ),
+    (
+      file("except = [{ where = { sort = 'q' }, off = true }]"),
+      "which can only be: x, y",
+    ),
+  ] {
+    let said = laid(&section(), &text, "").unwrap_err();
+    assert!(said.contains(wrong), "{text}: {said}");
+  }
+  let own = "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [10, 120]\n\
+    except = [{ where = { sort = 'x' }, min_width_mm = 100 }]";
+  for (lines, wrong) in [
+    ("min_width_mm = 50\nversion = 7", "it needs `why`"),
+    ("min_width_mm = 50\nwhy = 'p'", "add `version = 7`"),
+    ("min_width_mm = 5\nwhy = 'p'\nversion = 7", "it can be 10 to 120"),
+    ("range = [1, 2]\nwhy = 'p'", "there is no `range` here"),
+    (
+      "why = 'p'\nexcept = { where = { sort = 'x' }, off = true }",
+      "`except` is a list",
+    ),
+    ("why = 'p'\nwhere = { sort = 'x' }", "there is no `where` here"),
+  ] {
+    let said = laid(&section(), own, &format!("['thing.wide']\n{lines}")).unwrap_err();
+    assert!(said.contains(wrong), "{lines}: {said}");
+  }
+  let said = laid(
+    &section(),
+    &file(""),
+    "['thing.wide']\nmin_width_mm = 90\nwhy = 'p'\nversion = 7",
+  )
+  .unwrap_err();
+  assert!(said.contains("nobody else may set min_width_mm"), "{said}");
+}
+
+/// A place that goes before another one must not change what holds there.
+#[test]
+fn a_profile_loosens_nothing_that_it_does_not_name() {
+  let own = "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [10, 120]\n\
+    except = [{ where = { likes = 'z' }, min_width_mm = 100 }]";
+  let profile = |lines: &str| format!("['thing.wide']\nwhy = 'p'\nversion = 7\n{lines}");
+  let loosens = profile("except = [{ where = { sort = 'x' }, min_width_mm = 50 }]");
+  let said = laid(&section(), own, &loosens).unwrap_err();
+  assert!(
+    said.contains("would also hold for likes = \"z\", where the rule has 100"),
+    "{said}"
+  );
+  let named = "except = [{ where = { sort = 'x' }, min_width_mm = 50 }, \
+    { where = { sort = 'x', likes = 'z' }, min_width_mm = 100 }]";
+  laid(&section(), own, &profile(named)).unwrap();
+  // A stricter one may, and what stays looser than the profile is said.
+  laid(
+    &section(),
+    own,
+    &profile("except = [{ where = { sort = 'x' }, min_width_mm = 110 }]"),
+  )
+  .unwrap();
+  let rule = laid(&section(), own, &profile("min_width_mm = 120")).unwrap();
+  assert_eq!(
+    rule_notes(rule).unwrap(),
+    ["min_width_mm = 120 for everywhere leaves 100 mm for likes = \"z\", as the rule has it"]
+  );
+}
+
+/// What the engine says to a profile on top of the exceptions of a rule: why
+/// it is refused, or its notes.
+fn on_top(own: &str, lines: &str) -> Vec<String> {
+  let file = format!("severity = 'warning'\nmin_width_mm = 80\nwhy = 'so'\nrange = [10, 200]\nexcept = [{own}]");
+  let profile = format!("['thing.wide']\nwhy = 'p'\nversion = 7\n{lines}");
+  let mut said = laid(&section(), &file, &profile).map_or_else(|wrong| vec![wrong], |rule| rule_notes(rule).unwrap());
+  // There is no map yet.
+  said.retain(|one| !one.ends_with("nothing that was judged lies there"));
+  said
+}
+
+#[test]
+fn a_profile_and_the_exceptions_of_a_rule() {
+  let z = "{ where = { likes = 'z' }, min_width_mm = 150, severity = 'error' }";
+  let off = "{ where = { likes = 'z' }, off = true }";
+  let both = "{ where = { sort = 'x', likes = 'z' }, min_width_mm = 40 }";
+  for (own, lines, says) in [
+    // The rule itself says what holds where both meet.
+    (
+      format!("{z}, {both}"),
+      "except = [{ where = { sort = 'x' }, min_width_mm = 60 }]",
+      "leaves 40 mm for likes = \"z\", sort = \"x\"",
+    ),
+    // Only a number names a number.
+    (
+      z.to_owned(),
+      "except = [{ where = { sort = 'x' }, min_width_mm = 60 }, { where = { sort = 'x', likes = 'z' }, off = false }]",
+      "would also hold for likes = \"z\", where the rule has 150",
+    ),
+    // An exception without a number takes nothing from anyone.
+    (
+      "{ where = { likes = 'z' }, severity = 'error' }".to_owned(),
+      "except = [{ where = { sort = 'x' }, min_width_mm = 60 }]",
+      "",
+    ),
+    // The severity is as much worth as the number.
+    (
+      z.to_owned(),
+      "except = [{ where = { sort = 'x' }, severity = 'info' }]",
+      "severity = \"info\" for sort = \"x\" would also hold for likes = \"z\", where the rule has error",
+    ),
+    (
+      z.replace("error", "info"),
+      "severity = 'error'",
+      "severity = \"error\" for everywhere leaves info for likes = \"z\"",
+    ),
+    // Where the rule is off, a number does nothing.
+    (
+      off.to_owned(),
+      "except = [{ where = { likes = 'z' }, min_width_mm = 60 }]",
+      "does nothing, since the rule is off for likes = \"z\". Add `off = false`",
+    ),
+    (
+      off.to_owned(),
+      "except = [{ where = { sort = 'x', likes = 'z' }, severity = 'info' }]",
+      "does nothing, since the rule is off for likes = \"z\"",
+    ),
+    // Nor does it do anything to be off where the rule says that it is on.
+    (
+      "{ where = { likes = 'z' }, off = false }".to_owned(),
+      "except = [{ where = { sort = 'x' }, off = true }]",
+      "",
+    ),
+    (
+      "{ where = { sort = 'x' }, off = false }".to_owned(),
+      "except = [{ where = { likes = 'z' }, off = true }]",
+      "off = true for likes = \"z\" leaves the rule on for sort = \"x\"",
+    ),
+    // What the profile itself says somewhere is what counts there.
+    (
+      z.to_owned(),
+      "except = [{ where = { likes = 'z' }, min_width_mm = 55 }, { where = { sort = 'x' }, min_width_mm = 60 }]",
+      "",
+    ),
+    (
+      z.to_owned(),
+      "except = [{ where = { likes = 'z' }, min_width_mm = 65 }, { where = { sort = 'x' }, min_width_mm = 60 }]",
+      "where the profile has 65",
+    ),
+    (
+      off.to_owned(),
+      "min_width_mm = 90",
+      "min_width_mm = 90 for everywhere leaves the rule off for likes = \"z\"",
+    ),
+  ] {
+    let said = on_top(&own, lines);
+    let fits = if says.is_empty() {
+      said.is_empty()
+    } else {
+      said.len() == 1 && said[0].contains(says)
+    };
+    assert!(fits, "{own} and {lines}: {said:?}");
+  }
+  let on = "except = [{ where = { likes = 'z' }, min_width_mm = 60, off = false }]";
+  assert!(on_top(off, on).is_empty());
+}
+
+#[test]
+fn a_profile_without_quotes_or_a_table_is_refused() {
+  for (profile, wrong) in [
+    ("[thing.wide]\nwhy = 'p'", "write [\"thing.wide\"], with quotes"),
+    ("[a.b.c]\nwhy = 'p'", "write [\"a.b.c\"], with quotes"),
+    ("why = 'p'", "`why` stands outside of a table"),
+    ("[", "the profile: this is no TOML, line 1"),
+  ] {
+    for said in [
+      laid(&section(), "", profile).unwrap_err(),
+      strangers(profile, &[]).unwrap_err(),
+    ] {
+      assert!(said.contains(wrong), "{profile}: {said}");
+    }
+  }
+}
+
+/// A place can lie in another one, and nobody may know in which.
+#[test]
+fn places_in_places() {
+  let mut schema = on();
+  let mut within = schema["kinds"][2]["properties"][2].clone();
+  for (name, value) in [
+    ("number", json!(6)),
+    ("name", json!("within")),
+    ("link", json!("one")),
+    ("reverse_of", json!(null)),
+  ] {
+    within[name] = value;
+  }
+  schema["kinds"][2]["properties"].as_array_mut().unwrap().push(within);
+  schema["kinds"][3]["properties"][0]["number"] = json!(7);
+  let schema = signed(schema);
+  let mut section = section();
+  section["schema"] = schema["digest"].clone();
+  let judged = |file: &str, profile: &str, rows: Value| {
+    let file = format!("severity = 'info'\nmin_width_mm = 100\nwhy = 'so'\nrange = [1, 200]\n{file}");
+    let profile = format!("['thing.wide']\nwhy = 'p'\nversion = 7\n{profile}");
+    let rule = open_rule(&schema.to_string(), &section.to_string(), &file, &profile).unwrap();
+    let mut map = Schema::read(&schema.to_string()).and_then(Map::new).unwrap();
+    let rows = json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}], "thing": rows});
+    edit(&mut map, &rows.to_string()).unwrap();
+    with(|session| session.hold_map(map));
+    let thing = 1;
+    if judge_begin(rule, thing) == 1 && judge_at(rule, thing, 0) >= -1 {
+      judge_measured(rule, 90_000.0, place_on(0, 0));
+    }
+    let said = judge_said(rule).unwrap();
+    let findings = said["findings"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|one| one["limit"]["value"].clone());
+    let gaps = said["gaps"].as_array().unwrap().iter().map(|one| one["reason"].clone());
+    (findings.chain(gaps).collect::<Vec<_>>(), rule_notes(rule).unwrap())
+  };
+  let two =
+    "except = [{ where = { likes = 'in' }, min_width_mm = 95 }, { where = { likes = 'around' }, min_width_mm = 50 }]";
+  let on = json!({"id": "a", "sort": null, "likes": ["in"]});
+  let known = json!([on, {"id": "in", "within": "around", "likes": []}, {"id": "around", "within": null, "likes": []}]);
+  assert_eq!(judged("", two, known.clone()), (vec![json!(95)], vec![]));
+  // The inner place is named, so the outer one does not matter. Without it,
+  // both can be.
+  let lost = json!([on, {"id": "in", "likes": []}]);
+  let note = |place: &str, what: &str| format!("the profile has an exception for likes = {place:?}, and {what}");
+  let nothing = "nothing that was judged lies there";
+  assert_eq!(
+    judged("", two, lost.clone()),
+    (vec![json!(95)], vec![note("around", nothing)])
+  );
+  let outer = "except = [{ where = { likes = 'around' }, min_width_mm = 50 }]";
+  assert_eq!(judged("", outer, lost).0, [json!("missing_link")]);
+  // It is off around, which nobody can tell before a map is there.
+  let off = "except = [{ where = { likes = 'around' }, off = true }]";
+  let inner = "except = [{ where = { likes = 'in' }, min_width_mm = 95 }]";
+  let what = "all that lies there is where the rule is off, for likes = \"around\". To have it judged, say `off = false` \
+    for likes = \"in\"";
+  assert_eq!(judged(off, inner, known), (vec![], vec![note("in", what)]));
+}
+
+/// Of one map, and also where nobody knows something else about the thing.
+#[test]
+fn which_places_a_profile_names_for_nothing() {
+  let profile = "['thing.wide']\nwhy = 'p'\nversion = 7\n\
+    except = [{ where = { sort = 'x' }, severity = 'error' }, { where = { likes = 'z' }, min_width_mm = 70 }]";
+  let rule = laid(
+    &section(),
+    "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [10, 200]",
+    profile,
+  )
+  .unwrap();
+  let notes = |thing: Value| {
+    map(&json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}], "thing": [thing]}));
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
+    judge_measured(rule, 10_000.0, place_on(0, 0));
+    assert_eq!(judge_said(rule).unwrap()["findings"].as_array().map(Vec::len), Some(1));
+    rule_notes(rule).unwrap().len()
+  };
+  // It surely lies at z, and may be an x.
+  assert_eq!(notes(json!({"id": "a", "likes": ["z"]})), 1);
+  assert_eq!(notes(json!({"id": "a", "sort": "x", "likes": ["z"]})), 0);
+  assert_eq!(notes(json!({"id": "a", "sort": "y", "likes": []})), 2);
+  // The next map has nothing that is judged.
+  assert_eq!(notes(json!({"id": "a", "sort": "x", "likes": ["z"]})), 0);
+  map(&json!({"thing": []}));
+  assert_eq!(rule_notes(rule).unwrap().len(), 2);
+}
+
+/// Off is where nobody can doubt it.
+#[test]
+fn a_rule_that_may_be_off_is_not_said_to_be() {
+  let file = "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [10, 200]\n\
+    except = [{ where = { sort = 'x' }, off = true }]";
+  let profile = "['thing.wide']\nwhy = 'p'\nversion = 7\nexcept = [{ where = { likes = 'z' }, min_width_mm = 70 }]";
+  let rule = laid(&section(), file, profile).unwrap();
+  let notes = |thing: Value| {
+    map(&json!({"thing": [thing]}));
+    if judge_begin(rule, 0) == 1 && judge_at(rule, 0, 0) >= -1 {
+      judge_measured(rule, 90_000.0, -1);
+    }
+    judge_said(rule).unwrap();
+    let mut said = rule_notes(rule).unwrap();
+    assert_eq!(
+      said.remove(0),
+      "min_width_mm = 70 for likes = \"z\" leaves the rule off for sort = \"x\""
+    );
+    said
+  };
+  assert!(notes(json!({"id": "a", "likes": ["z"]})).is_empty());
+  let said = notes(json!({"id": "a", "sort": "x", "likes": ["z"]}));
+  let advice =
+    "where the rule is off, for sort = \"x\". To have it judged, say `off = false` for likes = \"z\", sort = \"x\"";
+  assert!(said.len() == 1 && said[0].contains(advice), "{said:?}");
+}

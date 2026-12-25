@@ -1,0 +1,46 @@
+// A profile names what the author of a rule wrote, whatever the language, and no folder of whoever built it. Run it with
+// `make test-profile`.
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+// 60 slides of 40 positions with three posts each, and one of 3,000.
+const row = (id, count, y) => ({ id, age_group: "all", posts: [0, 1, 2].map((one) => `${id}-${one}`), at: Array.from({ length: count }, (_, x) => [x * 100, y]) });
+const slides = [...Array.from({ length: 60 }, (_, at) => row(`S${at}`, 40, at * 5000)), row("LONG", 3000, -5000)];
+const post = slides.flatMap(({ id, at, posts }) => posts.map((one, x) => ({ id: one, age_group: "all", at: [[at.at(x * -1)[0], at[0][1] + 300]] })));
+mkdirSync("target/profile", { recursive: true });
+writeFileSync("target/profile/park.json", JSON.stringify({ slide: slides, post }));
+
+const wrong = [];
+const run = (rule, map = "park") =>
+  JSON.parse(execFileSync("make", ["-s", "profile", `rule=${rule}`, `map=target/profile/${map}.json`, "json=1", "against=clean", `fast=${process.env.fast ?? ""}`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 }));
+const same = new Set();
+for (const end of ["py", "rs", "ts"]) {
+  const expect = (what, yes) => yes || wrong.push(`${end}: ${what}`);
+  const name = `tests/park/rules/post_near.${end}`;
+  const rule = run(name).rules[0];
+  const line = readFileSync(name, "utf8").split("\n").findIndex((text) => text.includes("nearest(")) + 1;
+  const hot = rule.lines.find((one) => one.file.endsWith(`post_near.${end}`) && one.line === line);
+  expect(`line ${line} asks for the nearest place, and has ${hot?.share} of the time`, hot?.share > 0.05 && hot.asks.line_nearest > 0.05 && hot.text.includes("nearest("));
+  expect(`the function that is judged has a name: ${JSON.stringify(rule.functions[0])}`, /^(post_near|judge)$/.test(rule.functions[0]?.name));
+  expect("the long slide is the slowest", rule.each.worst.slice(0, 3).every((one) => one.ids[0] === "LONG" && one.at.length === 2));
+  const words = Object.fromEntries(rule.words.map((one) => [one.word, one.calls]));
+  same.add(JSON.stringify([rule.things, rule.judged, rule.findings, words.line_nearest]));
+  const built = readFileSync(`target/profile/tests/park/post_near.${end}.wasm`, "latin1");
+  for (const folder of [process.cwd(), process.env.HOME]) expect(`${folder} is in the module`, !built.includes(folder));
+  const flame = JSON.parse(readFileSync(`target/profile/tests/park/post_near.${end}.flame.json`, "utf8"));
+  expect("the file for a viewer has as many weights as stacks", flame.profiles[0].samples.length === flame.profiles[0].weights.length && flame.shared.frames.some((one) => one.line === line));
+}
+if (same.size !== 1) wrong.push(`three languages were asked different things: ${[...same].join(" ")}`);
+
+// A measurement of the schema has its own share, under its name, and is no question that the rule asks again.
+const heights = Array.from({ length: 200 }, (_, x) => 9000 - x * 40);
+const chute = Array.from({ length: 40 }, (_, at) => ({ id: `C${at}`, into: "P", at: heights.map((_, x) => [x * 100, at * 5000]), heights_mm: heights }));
+writeFileSync("target/profile/chutes.json", JSON.stringify({ units: { pit: { depth: "mm" } }, chute, pit: [{ id: "P", at: [[0, 0], [100, 0], [100, 100], [0, 100]], depth: 400 }] }));
+const drops = run("tests/park/rules/chute_drops.py", "chutes").rules[0];
+const most = Math.max(...drops.measurements.map(({ share }) => share));
+if (!(most > 0.2)) wrong.push(`measurements have ${JSON.stringify(drops.measurements)}`);
+if (drops.try.some(({ what }) => what === "asked again")) wrong.push(drops.try[0].text);
+
+console.log(wrong.length ? wrong.join("\n") : "a profile has the names and lines of the author, in three languages");
+process.exitCode = wrong.length ? 1 : 0;

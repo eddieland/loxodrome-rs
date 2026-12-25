@@ -1,0 +1,7 @@
+severity = "error"
+min_room_mm = 1200
+range = [500, 3000]
+why = "Two children who swing side by side do not touch"
+except = [
+  { where = { age_group = "toddlers" }, min_room_mm = 900 },
+]

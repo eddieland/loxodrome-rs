@@ -1,0 +1,7 @@
+severity = "error"
+max_gap_mm = 500
+range = [100, 2000]
+why = "Nobody walks into it"
+except = [
+  { where = { age_group = "toddlers" }, max_gap_mm = 200 },
+]

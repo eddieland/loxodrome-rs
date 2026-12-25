@@ -1,0 +1,266 @@
+// A built rule says what Python says about the small map, and what its examples expect, whatever language it is written
+// in. `node tests/wasm.mjs`, from the folder above.
+
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+
+import { loadCore } from "../page/core.mjs";
+import { Measures, ask, openMap, problems, report, Rule, start } from "../page/rules.mjs";
+import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, WHY, isRight } from "./measured.mjs";
+import { python, same } from "./same.mjs";
+
+const MAP = "example/data/playground.json";
+const PROFILE = "example/data/busy.toml";
+const LANGUAGES = ["py", "rs", "ts"];
+const core = await loadCore(readFileSync("page/engine.wasm"));
+const layout = readFileSync("page/schema.json", "utf8");
+const wrong = [];
+
+// The same rule in each language says the same about itself, and its examples hold.
+const section = (bytes) => {
+  const [said] = WebAssembly.Module.customSections(new WebAssembly.Module(bytes), "rule");
+  const { rule, examples } = JSON.parse(new TextDecoder().decode(said));
+  return { rule, examples };
+};
+function checked(schema, name, count, languages = LANGUAGES, measures = []) {
+  const all = languages.map((ending) => readFileSync(`${name}.${ending}.wasm`));
+  const [first, ...others] = all.map(section);
+  if (first.examples.length !== count) wrong.push(`${name} has ${first.examples.length} examples`);
+  if (!others.every((other) => same(first, other))) wrong.push(`${name} is another rule in another language`);
+  return all.map((bytes, at) => {
+    const rule = new Rule(core, schema, bytes, measures);
+    wrong.push(...rule.check().map((text) => `${name}.${languages[at]}: ${text}`));
+    return rule;
+  });
+}
+
+const swings = checked(layout, "page/swing_room", 7);
+openMap(core, layout, readFileSync(MAP, "utf8"));
+for (const rule of swings) {
+  const said = report(core, [rule]);
+  if (said.findings.length !== 1 || said.gaps.length !== 1 || !same(said, python(MAP))) wrong.push(JSON.stringify(said));
+}
+// With a profile on top, and with a newer file beside the rule. Its examples stay as they are.
+{
+  const profile = readFileSync(PROFILE, "utf8");
+  const file = readFileSync("example/playground/rules/swing_room.toml", "utf8");
+  for (const ending of LANGUAGES) {
+    const open = (more) => new Rule(core, layout, readFileSync(`page/swing_room.${ending}.wasm`), [], more);
+    const rule = open({ profile });
+    wrong.push(...rule.check());
+    const said = report(core, [rule], profile);
+    if (said.findings.length || said.tried.findings.length !== 2 || said.notes.length !== 1 || !same(said, python(MAP, PROFILE))) {
+      wrong.push(JSON.stringify(said));
+    }
+    const newer = open({ file: file.replace("min_room_mm = 1200", "min_room_mm = 800") });
+    wrong.push(...newer.check());
+    if (report(core, [newer]).findings.length) wrong.push(`${ending}: the newer file changed nothing`);
+  }
+}
+
+// A rule that its profile does not fit is not there, and the report says why.
+{
+  const profile = readFileSync(PROFILE, "utf8").replace("min_room_mm = 1300", "min_room_mm = 9000");
+  const refused = [];
+  try {
+    new Rule(core, layout, readFileSync("page/swing_room.py.wasm"), [], { profile });
+  } catch (why) {
+    refused.push(why);
+  }
+  const { stopped, notes } = report(core, [], profile, refused);
+  const [one] = stopped;
+  if (stopped.length !== 1 || one.rule !== "swing.room" || !one.why.includes("it can be 500 to 3000") || notes.length) {
+    wrong.push(`with a profile that does not fit: ${JSON.stringify({ stopped, notes })}`);
+  }
+}
+
+// Links, exceptions by links, quantities of the schema, texts, whole numbers.
+const park = readFileSync("target/park.json", "utf8");
+checked(park, "target/net_tested", 8);
+checked(park, "target/post_near", 8);
+checked(park, "target/post_load", 6);
+checked(park, "target/chute_ends", 9);
+checked(park, "target/chute_steep", 5);
+checked(park, "target/pit_size", 3);
+checked(park, "target/pit_sides", 3);
+// Measurements of the engine, which need no module.
+checked(park, "target/chute_enters", 8);
+checked(park, "target/chute_shade", 6);
+checked(park, "target/post_clear", 3);
+
+// Built for another schema, or read otherwise than in Python.
+const refuses = (text, call) => {
+  try {
+    call();
+  } catch ({ message }) {
+    if (text instanceof RegExp ? text.test(message) : message.includes(text)) return;
+    wrong.push(message);
+  }
+  wrong.push(`nobody says ${text}`);
+};
+// Rules that call measurements in a module of their own.
+{
+  const measures = [new Measures(core, park, readFileSync(MEASURES))];
+  const drops = checked(park, "target/chute_drops", 7, CALLING, measures);
+  const totals = checked(park, "target/slide_total", 4, CALLING, measures);
+  checked(park, "target/post_rope", 3, CALLING, measures);
+  // What only the compiler could do otherwise than Python.
+  checked(park, "target/slide_late", 2, ["py"], measures);
+  openMap(core, park, readFileSync(CHUTES, "utf8"));
+  for (const said of drops.map((rule) => rule.all())) if (!isRight(said)) wrong.push(JSON.stringify(said));
+  openMap(core, park, JSON.stringify(STOPS));
+  for (const rule of totals) refuses(WHY, () => rule.all());
+  for (const ending of CALLING) {
+    const bytes = readFileSync(`target/chute_drops.${ending}.wasm`);
+    refuses("chute.drops calls ", () => new Rule(core, park, bytes));
+    const newer = JSON.parse(park);
+    newer.measures.sand.edition = "0123456789abcdef";
+    refuses("another edition", () => new Rule(core, JSON.stringify(newer), bytes, measures));
+    refuses("another edition", () => new Measures(core, JSON.stringify(newer), readFileSync(MEASURES)));
+    // As if it was open for another edition of the schema.
+    const [{ module, facts }] = measures;
+    const old = { module, facts: { ...facts, measures: { ...facts.measures, sand: "0123456789abcdef" } } };
+    refuses("in the edition", () => new Rule(core, park, bytes, [old]));
+  }
+  // What a measurement must not give. The library of each language looks.
+  const lies = (rule, more) => {
+    rule.start = () => {
+      Rule.prototype.start.call(rule);
+      const { module, facts } = rule;
+      const measure = Object.fromEntries(Object.keys(facts.measures).map((name) => [name, more[name] ?? rule.parts[1].exports[name]]));
+      const exports = start(core, module, facts, ask(core, "rule_texts", "", rule.number), { measure });
+      Object.assign(rule, { run: exports.judge, memory: exports.memory, parts: [{ facts, exports }] });
+    };
+    return () => rule.all();
+  };
+  const said = () => core.unknown(4, 1, 0, 0);
+  const listed = (...all) => all.reduce((list, one) => (core.list_add(list, one), list), core.list_new());
+  const [slide, post] = ["slide", "post"].map((kind) => () => ask(core, "things", "", JSON.parse(park).kinds.find(({ name }) => name === kind).number)[0]);
+  for (const [rules, name, gives, why, more] of [
+    [drops, "sand", () => NaN, /did not say why/],
+    // Another one said why, and gave a value all the same.
+    [drops, "steepest", () => (said(), 0), /did not say why/, { sand: () => NaN }],
+    [drops, "sand", () => -Infinity, /-inf/i],
+    [drops, "steepest", () => -1, /did not say why/],
+    [drops, "steepest", () => -3, /-3/],
+    [drops, "drops", () => -2, /-2/],
+    [drops, "drops", () => 1 << 30, /number of no list/],
+    [totals, "total", () => Infinity, /inf/i],
+    [totals, "how_many", () => 0.5, /whole number, and not 0.5/],
+    [totals, "how_many", () => 2 ** 53, /whole number, and not/],
+    // Number 0 is the slide.
+    [totals, "closest", () => slide(), /no post/],
+    [totals, "leaning", () => listed(slide()), /no post/],
+    [totals, "leaning", () => listed(2 ** 32 + post()), /which means nothing/],
+    [totals, "leaning", () => listed(0.5), /which means nothing/],
+    [totals, "for_toddlers", () => 2, /2 for yes or no/],
+    [totals, "for_toddlers", () => -2, /-2/],
+    [totals, "for_toddlers", () => (said(), -1), null],
+  ]) {
+    openMap(core, park, rules !== totals ? readFileSync(CHUTES, "utf8") : JSON.stringify({ ...STOPS, slide: [{ ...STOPS.slide[0], posts: ["P"] }] }));
+    rules.forEach((rule, at) => {
+      const judge = lies(rule, { [name]: gives, ...more });
+      // A module from the compiler only says that what came back means nothing.
+      if (why) refuses(CALLING[at] === "rs" ? why : /\.(py|ts), line \d+: reason 12/, judge);
+      else if (judge().gaps[0]?.reason !== "too_short") wrong.push(`${CALLING[at]}: ${name} gave a reason`);
+      delete rule.start;
+    });
+  }
+  // Any number would be a sound one in its example.
+  const early = spawnSync("node", ["typescript/build.mjs", "target/park.json", "tests/park", "tests/park/rules/slide_early.ts", "target/slide_early"], { encoding: "utf8" }).stderr;
+  if (!/^tests\/park\/rules\/slide_early\.ts:11:\d+: howMany measures only while the rule judges/.test(early)) wrong.push(early);
+  refuses("does not say what it measures", () => new Measures(core, park, readFileSync("target/chute_drops.rs.wasm")));
+}
+for (const rule of swings) {
+  openMap(core, park, "{}");
+  refuses("the open map has another schema", () => rule.all());
+}
+for (const ending of LANGUAGES) {
+  refuses("Build it again", () => new Rule(core, park, readFileSync(`page/swing_room.${ending}.wasm`)));
+}
+for (const [name, why] of [
+  ["post_stops.rs", "line 11: index out of bounds: the len is 0 but the index is 0"],
+  ["post_doubles.rs", "line 10: attempt to multiply with overflow"],
+  // The compiler gives a number for each reason, and `lox-try` has the words.
+  ["post_stops.ts", "line 12: reason 1"],
+  ["post_doubles.ts", "line 12: reason 7"],
+]) {
+  refuses(`it stopped at P: rules/${name}, ${why}`, () => new Rule(core, park, readFileSync(`target/${name}.wasm`)).check());
+}
+// Each map and each example gets a new start, and each example is judged twice in one.
+{
+  const keeps = new Rule(core, park, readFileSync("target/post_keeps.rs.wasm"));
+  openMap(core, park, JSON.stringify({ post: [{ id: "P", at: [[0, 0]], age_group: "all" }, { id: "B 1", at: [[0, 0]] }] }));
+  const said = keeps.check();
+  if (said.length === 0 || said.some((text) => !text.startsWith("all"))) wrong.push(`post.keeps: ${JSON.stringify(said)}`);
+  if (problems(core).length !== 1) wrong.push("the examples took the place of the open map");
+  for (const time of ["first", "second"]) {
+    if (keeps.all().findings.length !== 1) wrong.push(`post.keeps: another answer the ${time} time`);
+  }
+}
+// What does not end by itself is stopped.
+const fills = readFileSync("target/post_fills.ts.wasm");
+wrong.push(...new Rule(core, park, fills).check());
+for (const [text, group] of [["line 19: reason 3", "toddlers"], ["line 7: reason 4", "all"]]) {
+  openMap(core, park, JSON.stringify({ post: [{ id: "P", at: [[0, 0]], age_group: group }] }));
+  const rules = [fills, readFileSync("target/post_keeps.rs.wasm")].map((bytes) => new Rule(core, park, bytes));
+  refuses(text, () => rules[0].all());
+  // One rule that stops does not take the answers of the other with it.
+  const { stopped, findings } = report(core, rules);
+  if (stopped.length !== 1 || stopped[0].rule !== "post.fills" || !stopped[0].why.includes(text) || !findings.length) {
+    wrong.push(`post.fills: ${JSON.stringify({ stopped, findings })}`);
+  }
+}
+// One that says in `budgets.toml` why it takes more is not.
+wrong.push(...new Rule(core, park, readFileSync("target/post_counts.ts.wasm")).check());
+const run = (program, given) => {
+  throw new Error(spawnSync(`target/debug/${program}`, given, { encoding: "utf8" }).stderr);
+};
+refuses("reads the version of this rule", () => {
+  const stale = JSON.parse(readFileSync("target/swing.room.json", "utf8"));
+  stale.rule.version = 2;
+  writeFileSync("target/stale.json", JSON.stringify(stale));
+  run("lox-compile", ["example/playground/rules/swing_room.py", "target/stale.json", "target/stale.wasm"]);
+});
+refuses("built from something else", () => {
+  const given = ["target/post_load.rs.json", "tests/park/rules/post_load.toml", "target/wasm32-unknown-unknown/rule/park.wasm", "target/stale.wasm"];
+  run("lox-schema", ["finish", "tests/park/schema.toml", ...given]);
+});
+refuses("was built for another schema", () => {
+  const given = ["target/swing_room.rs.json", "example/playground/rules/swing_room.toml", "page/swing_room.rs.wasm", "target/stale.wasm"];
+  run("lox-schema", ["finish", "tests/park/schema.toml", ...given]);
+});
+
+// A module can answer anything. Then nobody may take what the rule says for the whole answer, or find it on the next map.
+function answers(write) {
+  const one = new Rule(core, layout, readFileSync("page/swing_room.py.wasm"));
+  one.start = () => {
+    one.memory = new WebAssembly.Memory({ initial: 1 });
+    const view = new DataView(one.memory.buffer);
+    let count = 0;
+    one.run = () => write((at, value) => view.setInt32(at, value, true), (count += 1));
+  };
+  one.start();
+  return one;
+}
+const passes = (put, count) => {
+  put(24, -1);
+  return count === 1 ? 0 : null;
+};
+openMap(core, layout, readFileSync(MAP, "utf8"));
+for (const [text, write] of [
+  ["a reason that there is not", (put, count) => passes(put, count) ?? (put(32, 99), 2)],
+  ["a property that there is not", (put, count) => passes(put, count) ?? (put(36, 2), put(44, 7), 2)],
+  ["a place without a name", (put, count) => passes(put, count) ?? (put(28, 64), put(64, 1), put(72, 80), put(80, 5), 0)],
+  ["bounds", (put, count) => passes(put, count) ?? (put(28, 1 << 30), 0)],
+  ["it answered 3,", (put, count) => passes(put, count) ?? 3],
+  ["reason 3", (put, count) => passes(put, count) ?? -(3 << 24)],
+]) {
+  const one = answers(write);
+  refuses(text, () => one.all());
+  const [, { findings }] = JSON.parse(core.call("judge_said", "", one.number));
+  if (findings?.length !== 0) wrong.push(`${text}: something is left`);
+}
+
+console.log(wrong.length ? wrong.join("\n") : "WebAssembly and Python agree");
+process.exitCode = wrong.length ? 1 : 0;

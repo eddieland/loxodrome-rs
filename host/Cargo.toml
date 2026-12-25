@@ -1,0 +1,24 @@
+[package]
+name = "loxodrome-host"
+description = "Judges maps with rules that are WebAssembly modules, outside of a browser."
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "loxodrome_host"
+
+[[bin]]
+name = "lox-judge"
+path = "src/main.rs"
+
+[dependencies]
+loxodrome-digest = { path = "../digest" }
+loxodrome-engine = { path = "../engine" }
+loxodrome-schema = { path = "../schema" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[dev-dependencies]
+wat = "1"

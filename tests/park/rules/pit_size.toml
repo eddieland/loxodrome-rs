@@ -1,0 +1,3 @@
+severity = "warning"
+min_size_dm2 = 400
+why = "One child lands while another one gets up"

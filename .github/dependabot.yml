@@ -1,0 +1,52 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories: ["/", "/loxodrome-rs"]
+    schedule:
+      interval: weekly
+    groups:
+      cargo-updates:
+        patterns: ["*"]
+    ignore:
+      # Pinned exactly: its sine and cosine decide what a rule measures.
+      - dependency-name: libm
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: uv
+    directories: ["/", "/loxodrome"]
+    schedule:
+      interval: weekly
+    groups:
+      python-updates:
+        patterns: ["*"]
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-updates:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-updates:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7

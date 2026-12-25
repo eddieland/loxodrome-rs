@@ -1,0 +1,242 @@
+//! Geometry that behaves the same everywhere on Earth and on every platform.
+//!
+//! Positions become Earth-centered Cartesian coordinates, so the antimeridian
+//! and the poles need no special case and a meter is a meter at any latitude.
+//! Rules then work in a plane that touches the ellipsoid at the first position
+//! of what is judged, on an integer micrometer grid.
+//!
+//! Floating point is used only for the projection and the way back, with a
+//! pinned `sin`, `cos` and `atan2`; every other step is a basic IEEE 754
+//! operation or integer math.
+
+use crate::grid::{GridPosition, NDEG};
+
+const SEMI_MAJOR_M: f64 = 6_378_137.0;
+const FLATTENING: f64 = 1.0 / 298.257_223_563;
+
+/// Earth-centered Cartesian coordinates in meters, on the WGS84 ellipsoid.
+pub type Ecef = [f64; 3];
+
+/// A point of a local plane in micrometers: east, north.
+pub type PlanePoint = [i64; 2];
+
+fn sin_cos(ndeg: i64) -> (f64, f64) {
+  sin_cos_deg(ndeg as f64 / NDEG as f64)
+}
+
+/// Sine and cosine of an angle in degrees.
+pub fn sin_cos_deg(degrees: f64) -> (f64, f64) {
+  let radians = degrees.to_radians();
+  (libm::sin(radians), libm::cos(radians))
+}
+
+/// Place a grid position on the ellipsoid. Height is ignored on purpose:
+/// horizontal distance and height difference are separate questions.
+pub fn ecef(lat_ndeg: i64, lon_ndeg: i64) -> Ecef {
+  let (sin_lat, cos_lat) = sin_cos(lat_ndeg);
+  let (sin_lon, cos_lon) = sin_cos(lon_ndeg);
+  let e2 = FLATTENING * (2.0 - FLATTENING);
+  let normal = SEMI_MAJOR_M / (1.0 - e2 * sin_lat * sin_lat).sqrt();
+  [
+    normal * cos_lat * cos_lon,
+    normal * cos_lat * sin_lon,
+    normal * (1.0 - e2) * sin_lat,
+  ]
+}
+
+/// Straight-line distance in meters.
+pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
+  let [dx, dy, dz] = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+/// Plane that touches the ellipsoid at one position.
+#[derive(Debug, Clone, Copy)]
+pub struct LocalFrame {
+  origin: Ecef,
+  east: [f64; 3],
+  north: [f64; 3],
+}
+
+impl LocalFrame {
+  /// Build the frame at a grid position.
+  pub fn at(position: GridPosition) -> Self {
+    let (sin_lat, cos_lat) = sin_cos(position.lat_ndeg);
+    let (sin_lon, cos_lon) = sin_cos(position.lon_ndeg);
+    Self {
+      origin: ecef(position.lat_ndeg, position.lon_ndeg),
+      east: [-sin_lon, cos_lon, 0.0],
+      north: [-sin_lat * cos_lon, -sin_lat * sin_lon, cos_lat],
+    }
+  }
+
+  /// Project to the plane and snap to its micrometer grid.
+  pub fn project(&self, point: Ecef) -> PlanePoint {
+    let d = [
+      point[0] - self.origin[0],
+      point[1] - self.origin[1],
+      point[2] - self.origin[2],
+    ];
+    let along = |axis: [f64; 3]| axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
+    [
+      (along(self.east) * 1e6).round() as i64,
+      (along(self.north) * 1e6).round() as i64,
+    ]
+  }
+
+  /// Project a whole line.
+  pub fn project_all(&self, points: &[Ecef]) -> Vec<PlanePoint> {
+    points.iter().map(|&point| self.project(point)).collect()
+  }
+}
+
+/// Distance from a point to an edge in micrometers, and the nearest point of
+/// the edge as an exact fraction of it.
+pub fn nearest_on_segment(point: PlanePoint, edge: &[PlanePoint]) -> (f64, i128, i128) {
+  let product = |x: i64, y: i64| i128::from(x) * i128::from(y);
+  let (dx, dy) = (edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]);
+  let (px, py) = (point[0] - edge[0][0], point[1] - edge[0][1]);
+  let length2 = product(dx, dx) + product(dy, dy);
+  if length2 == 0 {
+    return (plane_distance_um(point, edge[0]), 0, 1);
+  }
+  let along = (product(px, dx) + product(py, dy)).clamp(0, length2);
+  let t = along as f64 / length2 as f64;
+  let (ex, ey) = (px as f64 - t * dx as f64, py as f64 - t * dy as f64);
+  ((ex * ex + ey * ey).sqrt(), along, length2)
+}
+
+/// Distance between two plane points in micrometers.
+pub fn plane_distance_um(a: PlanePoint, b: PlanePoint) -> f64 {
+  let (dx, dy) = ((a[0] - b[0]) as f64, (a[1] - b[1]) as f64);
+  (dx * dx + dy * dy).sqrt()
+}
+
+/// Smallest distance from a point to a polyline in micrometers.
+pub fn distance_to_line_um(point: PlanePoint, line: &[PlanePoint]) -> f64 {
+  let mut best = line
+    .first()
+    .map_or(f64::INFINITY, |&first| plane_distance_um(point, first));
+  for pair in line.windows(2) {
+    let (ax, ay) = (pair[0][0] as f64, pair[0][1] as f64);
+    let (dx, dy) = (pair[1][0] as f64 - ax, pair[1][1] as f64 - ay);
+    let (px, py) = (point[0] as f64 - ax, point[1] as f64 - ay);
+    let length2 = dx * dx + dy * dy;
+    let t = if length2 > 0.0 {
+      ((px * dx + py * dy) / length2).clamp(0.0, 1.0)
+    } else {
+      0.0
+    };
+    let (ex, ey) = (px - t * dx, py - t * dy);
+    best = best.min((ex * ex + ey * ey).sqrt());
+  }
+  best
+}
+
+/// Point of a straight segment at the fraction `numerator / denominator`, on
+/// the grid.
+///
+/// The point lies on the chord, then moves straight down or up to the
+/// ellipsoid. Interpolating latitude and longitude instead would leave the
+/// segment: by meters on a long one, and by much more near a pole.
+pub fn along_segment(a: GridPosition, b: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
+  debug_assert!(0 <= numerator && numerator <= denominator && denominator > 0);
+  if numerator == 0 {
+    return a;
+  }
+  if numerator == denominator {
+    return b;
+  }
+  let t = numerator as f64 / denominator as f64;
+  let (from, to) = (ecef(a.lat_ndeg, a.lon_ndeg), ecef(b.lat_ndeg, b.lon_ndeg));
+  to_grid([0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * t))
+}
+
+/// Grid position under or over a point near the ellipsoid, by Bowring's
+/// formula. Its error is far below the grid for points within meters of it.
+fn to_grid([x, y, z]: Ecef) -> GridPosition {
+  let e2 = FLATTENING * (2.0 - FLATTENING);
+  let semi_minor = SEMI_MAJOR_M * (1.0 - FLATTENING);
+  let axis_distance = (x * x + y * y).sqrt();
+  // Sine and cosine of the reduced latitude, without another function call.
+  let (up, out) = (z * SEMI_MAJOR_M, axis_distance * semi_minor);
+  let length = (up * up + out * out).sqrt();
+  let (sin, cos) = (up / length, out / length);
+  let lat = arctan2(
+    z + e2 / (1.0 - e2) * semi_minor * sin * sin * sin,
+    axis_distance - e2 * SEMI_MAJOR_M * cos * cos * cos,
+  );
+  let to_ndeg = |radians: f64| (radians.to_degrees() * NDEG as f64).round() as i64;
+  let lat_ndeg = to_ndeg(lat);
+  let lon_ndeg = match to_ndeg(arctan2(y, x)) {
+    _ if lat_ndeg.abs() == 90 * NDEG => 0,
+    lon if lon >= 180 * NDEG => lon - 360 * NDEG,
+    lon => lon,
+  };
+  GridPosition { lat_ndeg, lon_ndeg }
+}
+
+fn arctan2(y: f64, x: f64) -> f64 {
+  libm::atan2(y, x)
+}
+
+#[cfg(test)]
+mod tests {
+  use loxodrome_rs::{Ellipsoid, GeodesicAlgorithm, Geographiclib, Point};
+
+  use super::*;
+
+  fn at(lat: f64, lon: f64) -> GridPosition {
+    GridPosition {
+      lat_ndeg: (lat * 1e9) as i64,
+      lon_ndeg: (lon * 1e9) as i64,
+    }
+  }
+
+  /// The geodesic kernel of this repository is the independent reference.
+  #[test]
+  fn agrees_with_the_geodesic_kernel_at_every_latitude() {
+    let kernel = Geographiclib::from_ellipsoid(Ellipsoid::wgs84()).unwrap();
+    for lat in [-89.99, -60.0, 0.0, 35.0, 60.0, 78.0, 89.9] {
+      // About 200 m away, at any latitude.
+      let step_lon = 0.0013 / f64::to_radians(lat).cos();
+      let (a, b) = (at(lat, 10.0), at(lat + 0.0013, 10.0 + step_lon));
+      let point = |p: GridPosition| Point::new(p.lat_ndeg as f64 / 1e9, p.lon_ndeg as f64 / 1e9).unwrap();
+      let expected_mm = kernel.geodesic_distance(point(a), point(b)).unwrap().meters() * 1e3;
+      let frame = LocalFrame::at(a);
+      let plane = frame.project(ecef(b.lat_ndeg, b.lon_ndeg));
+      let got_mm = plane_distance_um([0, 0], plane) / 1e3;
+      assert!(
+        (got_mm - expected_mm).abs() < 0.01,
+        "lat {lat}: {got_mm} vs {expected_mm}"
+      );
+    }
+  }
+
+  #[test]
+  fn interpolates_across_the_antimeridian() {
+    let (a, b) = (at(0.0, 179.95), at(0.0, -179.95));
+    assert_eq!(along_segment(a, b, 1, 2), at(0.0, -180.0));
+    assert_eq!(along_segment(a, b, 0, 2), a);
+    assert_eq!(along_segment(a, b, 2, 2), b);
+  }
+
+  /// A point between two ends lies on their chord, seen from straight above.
+  #[test]
+  fn stays_on_the_chord_everywhere() {
+    for (a, b) in [
+      (at(0.0, 10.0), at(0.05, 10.05)),
+      (at(60.0, 10.0), at(60.0, 10.17)),
+      (at(-89.9995, 10.0), at(-89.9995, 130.0)),
+      (at(89.999, 45.0), at(90.0, 0.0)),
+    ] {
+      for part in 1..8 {
+        let found = along_segment(a, b, part, 8);
+        let frame = LocalFrame::at(found);
+        let line = [a, b].map(|end| frame.project(ecef(end.lat_ndeg, end.lon_ndeg)));
+        let off_um = distance_to_line_um([0, 0], &line);
+        assert!(off_um < 200.0, "{a:?} to {b:?}, {part}/8: {off_um} um");
+      }
+    }
+  }
+}

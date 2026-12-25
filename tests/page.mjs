@@ -1,0 +1,90 @@
+// The page says what Python says, before and after a drag. `node tests/page.mjs`, from the folder above; needs Playwright.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { extname, join, normalize } from "node:path";
+
+import { python, same } from "./same.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const types = { ".mjs": "text/javascript", ".html": "text/html", ".wasm": "application/wasm" };
+const server = createServer((request, response) => {
+  try {
+    const file = join(".", normalize(request.url));
+    response.writeHead(200, { "content-type": types[extname(file)] ?? "text/plain" }).end(readFileSync(file));
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+const errors = [];
+page.on("pageerror", (error) => errors.push(error.message));
+await page.goto(`http://127.0.0.1:${server.address().port}/page/index.html`);
+await page.waitForSelector("circle", { timeout: 10_000 }).catch(() => {});
+const said = async () => {
+  const { rules, ...said } = JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));
+  if (rules[0].state !== "up to date") wrong.push(JSON.stringify(rules));
+  return said;
+};
+const wrong = [...errors];
+
+const languages = await page.locator("option").allTextContents();
+/** What the rule in each language says about the map as it is now. */
+async function agree(file) {
+  const all = python(file);
+  for (const language of languages) {
+    await page.selectOption("select", language);
+    const one = await said();
+    if (!same(one, all)) wrong.push(`${language} says ${JSON.stringify(one)}`);
+  }
+  return all;
+}
+
+const first = await agree("example/data/playground.json");
+
+// Shorten the first beam by about 30 pixels, and judge the same map in Python.
+const { x, y } = await page.locator('circle[data-id="by-the-oak"]').boundingBox();
+await page.mouse.move(x + 6, y + 6);
+await page.mouse.down();
+await page.mouse.move(x - 24, y + 6);
+await page.mouse.up();
+const rows = JSON.parse(readFileSync("example/data/playground.json", "utf8"));
+rows.swing[0].at[1][1] = rows.swing[0].at[0][1] + Math.round((x - 24 - (await page.locator("svg").boundingBox()).x - 40) * 100);
+writeFileSync("target/dragged.json", JSON.stringify(rows));
+const second = await agree("target/dragged.json");
+if (second.findings.length !== first.findings.length + 1) wrong.push("the drag changed nothing");
+
+// A rule that stops has no verdict on anything, and nothing may look as if it passed.
+await page.route("**/rules.mjs", async (route) => {
+  const text = readFileSync("page/rules.mjs", "utf8");
+  await route.fulfill({ contentType: "text/javascript", body: text.replace("const said = rule.all();", 'throw new Error("it stopped");') });
+});
+await page.reload();
+await page.waitForSelector("circle", { timeout: 10_000 }).catch(() => {});
+const drawn = await page.locator("svg text").allTextContents();
+if (!drawn.length || !drawn.every((text) => text.endsWith(": it stopped"))) wrong.push(`with a rule that stopped: ${JSON.stringify(drawn)}`);
+
+// The page for a folder of anybody's own says what Python says, and draws every thing.
+await page.unroute("**/rules.mjs");
+await page.goto(`http://127.0.0.1:${server.address().port}/target/show/example/playground/index.html`);
+await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
+const shown = JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));
+const things = Object.values(JSON.parse(readFileSync("example/data/playground.json", "utf8"))).flat().filter(({ at }) => at?.length).length;
+const drawnThere = await page.locator("svg path").evaluateAll((all) => all.map((one) => one.getAttribute("d").split("M").length - 1));
+if (!same(shown?.findings, first.findings) || !same(shown?.gaps, first.gaps)) wrong.push(`the page of a folder says ${JSON.stringify(shown)}`);
+// One line that leads east is still a drawing with some height.
+await page.route("**/map.json", (route) => route.fulfill({ json: { swing: [{ id: "A", at: [[35e9, 139e9], [35e9, 139.0001e9]] }] } }));
+await page.reload();
+await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
+const [, , wide, high] = ((await page.getAttribute("svg", "viewBox")) ?? "0 0 0 0").split(" ").map(Number);
+if (!(high > wide / 200)) wrong.push(`one line that leads east is drawn in a box of ${wide} by ${high}`);
+if (drawnThere.reduce((sum, one) => sum + one, 0) !== things) wrong.push(`it draws ${drawnThere} of ${things} things`);
+
+await browser.close();
+server.close();
+console.log(wrong.length ? wrong.join("\n") : `${languages.join(", ")}: the page and Python agree: ${second.findings.map(({ key, measured }) => `${key} ${measured} mm`).join(", ")}`);
+process.exitCode = wrong.length ? 1 : 0;

@@ -1,0 +1,17 @@
+[package]
+name = "park-measures"
+description = "Measurements that the park adds, for its rules in every language."
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+path = "lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+loxodrome-rules = { path = "../../../rust" }
+
+[build-dependencies]
+loxodrome-schema = { path = "../../../schema" }

@@ -1,0 +1,56 @@
+//! The words of the engine. Only a module has them.
+
+/// Functions that a module gets from its host, by where they come from.
+#[macro_export]
+macro_rules! imports {
+  ($($from:literal { $($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)* })*) => {
+    $(
+      #[cfg(target_arch = "wasm32")]
+      #[link(wasm_import_module = $from)]
+      unsafe extern "C" {
+        $(pub safe fn $name($($value: $kind),*) -> $gives;)*
+      }
+      $(
+        #[cfg(not(target_arch = "wasm32"))]
+        pub fn $name($(_: $kind),*) -> $gives {
+          panic!("a rule measures only as a module: build it for wasm32-unknown-unknown")
+        }
+      )*
+    )*
+  };
+}
+
+imports! {
+  "core" {
+    name(thing: i32) -> i32;
+    kind(thing: i32) -> i32;
+    number_of(thing: i32, property: i32) -> f64;
+    text_of(thing: i32, property: i32) -> i32;
+    link_count(thing: i32, property: i32) -> i32;
+    link_at(thing: i32, property: i32, at: i32) -> i32;
+    position_count(thing: i32) -> i32;
+    place_on(thing: i32, position: i32) -> i32;
+    place_height(place: i32) -> f64;
+    place_distance(one: i32, other: i32) -> f64;
+    place_thing(place: i32) -> i32;
+    area_holds(area: i32, place: i32) -> i32;
+    area_size(area: i32) -> f64;
+    line_length(line: i32) -> f64;
+    line_nearest(line: i32, place: i32) -> i32;
+    near_place(place: i32, kinds: i32, within: f64) -> i32;
+    near_thing(thing: i32, kinds: i32, within: f64) -> i32;
+    line_new() -> i32;
+    line_add(line: i32, place: i32) -> i32;
+    list_new() -> i32;
+    list_add(list: i32, value: f64) -> i32;
+    list_count(list: i32) -> i32;
+    list_at(list: i32, at: i32) -> f64;
+    unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32;
+    why() -> i32;
+  }
+  // The number that a text of the schema has on the open map, by its place in
+  // the list of all of them.
+  "text" {
+    number(at: i32) -> i32;
+  }
+}

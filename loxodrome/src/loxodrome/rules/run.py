@@ -1,0 +1,292 @@
+"""Judges a map: every thing of a kind with each rule, or after an edit only what read the change."""
+
+from __future__ import annotations
+
+import json
+import math
+import traceback
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
+from typing import Any
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import NoVerdict, SchemaError, told
+from loxodrome.rules.load import Loaded
+from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
+from loxodrome.rules.quantities import Quantity
+from loxodrome.rules.rule import Measured
+from loxodrome.rules.schema import Schema, Thing, judged
+
+Said = dict[str, Any]
+#: A map as rows. What a row does not name, nobody knows.
+#: `{"units": {"slide": {"height": "m"}}, "slide": [{"id": "A", "at": [[lat, lon], …], "height": 2}]}`
+Rows = Mapping[str, Any]
+
+
+class Outcome:
+    """What rules said about some things."""
+
+    def __init__(self) -> None:
+        self.findings: list[Said] = []
+        #: No verdict, for one thing each.
+        self.gaps: list[Said] = []
+        #: Rule and property that the data does not have, with the number of
+        #: things that got no verdict for it.
+        self.not_in_data: dict[tuple[str, str], int] = {}
+
+    def add(self, other: Outcome) -> None:
+        """Add what was said about other things."""
+        self.findings += other.findings
+        self.gaps += other.gaps
+        for key, count in other.not_in_data.items():
+            self.not_in_data[key] = self.not_in_data.get(key, 0) + count
+
+    def sorted(self) -> Outcome:
+        """The same in the order of ids."""
+        self.findings.sort(key=lambda one: str(one["key"]))
+        self.gaps.sort(key=lambda one: (one["rule"], one["subject"], one["reason"], one["about"]))
+        return self
+
+
+class Map:
+    """Things on a map, in the core."""
+
+    def __init__(self, schema: Schema) -> None:
+        self.schema = schema
+        self.number = core.open_map(schema.layout)
+
+    @property
+    def problems(self) -> list[Said]:
+        """What is wrong with single things of the data."""
+        self.use()
+        return [{"id": id, "text": text} for id, text in core.problems()]
+
+    @classmethod
+    def of_rows(cls, schema: Schema, rows: Rows) -> Map:
+        """A map from rows."""
+        made = cls(schema)
+        try:
+            made.change(rows)
+        except SchemaError:
+            made.close()
+            raise
+        return made
+
+    def use(self) -> None:
+        """Make it the map that the core answers about."""
+        if not core.select(self.number):
+            raise SchemaError("the map is closed")
+
+    def close(self) -> None:
+        """Free its memory."""
+        core.drop_map(self.number)
+
+    def change(self, rows: Rows) -> tuple[set[int], set[int]]:
+        """Replace, add or take away things: `{"slide": [row, …], "removed": [id, …]}`.
+
+        Gives all things that changed, and those that rows came for. If the
+        edit does not fit, the map stays as it was.
+        """
+        self.use()
+        try:
+            edited()
+            changed, came = core.edit(json.dumps(rows, allow_nan=False, default=_no_json))
+        except ValueError as wrong:
+            raise SchemaError(f"the data does not fit: {_no_number(rows) or wrong}") from None
+        return set(changed), set(came)
+
+
+def _no_json(value: object) -> object:
+    raise SchemaError(f"the data does not fit: {value!r} is no text, number, list or None")
+
+
+def _no_number(rows: Rows) -> str:
+    """What JSON has no word for, such as an empty cell of a table library."""
+    for kind, some in rows.items():
+        for row in some if isinstance(some, list) else ():
+            for name, value in row.items() if isinstance(row, dict) else ():
+                if isinstance(value, float) and not math.isfinite(value):
+                    return f"{kind} {row.get('id')} has {value} as {name}. Write None for none, or leave it out"
+    return ""
+
+
+class Judge:
+    """One rule, on the map that is in use. The core does everything but the measuring."""
+
+    def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
+        """`profile` is the text of a file that lies on top of the one beside the rule."""
+        self.rule = rule
+        self.kinds = schema.kinds
+        self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
+        try:
+            self.number = core.open_rule(schema.layout, rule.said(schema), "", profile)
+            facts = json.loads(core.rule_facts(self.number))
+        except ValueError as wrong:
+            raise SchemaError(f"{rule.file}: {wrong}") from None
+        #: Numbers of the kinds that it judges, and how many examples it has.
+        self.judges: list[int] = facts["kinds"]
+        self.examples: int = facts["examples"]
+        #: What it says is seen, and does not count.
+        self.trial: bool = facts["trial"]
+
+    def close(self) -> None:
+        """Free its memory."""
+        core.drop_rule(self.number)
+        self.asked.stop()
+
+    def notes(self) -> list[str]:
+        """What somebody should know who laid a profile on it. Ask after the whole map is judged."""
+        return core.rule_notes(self.number)
+
+    def all(self) -> Outcome:
+        """Judge the whole map. Ask `check` about the rule before you believe it."""
+        try:
+            core.rule_texts(self.number)
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
+        for kind in self.judges:
+            self.some(core.things(kind))
+        return self.said()[0]
+
+    def again(self, thing: int) -> tuple[Outcome, list[int]]:
+        """Judge one thing, and say what it read."""
+        core.judge_reads(self.number, 1)
+        self.some([thing])
+        return self.said()
+
+    def some(self, things: Iterable[int]) -> None:
+        """Judge some things. What comes of it waits for `said`."""
+        with self.asked.here():
+            self._some(things)
+
+    def _some(self, things: Iterable[int]) -> None:
+        rule, kinds = self.number, self.kinds
+        for number in things:
+            judged(number)
+            for at in range(core.judge_begin(rule, number)):
+                other = core.judge_at(rule, number, at)
+                if other < -1:
+                    continue
+                first = kinds[core.kind(number)](number)
+                self._one(first) if other < 0 else self._one(first, kinds[core.kind(other)](other))
+
+    def said(self) -> tuple[Outcome, list[int]]:
+        """What the rule said since the last time, and what it read for that if somebody asked."""
+        try:
+            said = json.loads(core.judge_said(self.number))
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
+        out = Outcome()
+        out.findings, out.gaps = said["findings"], said["gaps"]
+        out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
+        return out, said.get("reads", [])
+
+    def _one(self, *things: Thing) -> None:
+        try:
+            try:
+                measured = self.rule.judge(*things)
+            finally:
+                raise_fault()
+            if not isinstance(measured, Measured):
+                name = self.rule.judge.__name__
+                raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
+            if measured.value is None:
+                return
+            value, limit = measured.value, self.rule.rule.limit
+            if type(value) is not (limit.of or int):
+                raise self._wrong(f"it measured {value!r}, and {limit.name} is a {(limit.of or int).__name__}")
+        except Unknown as gap:
+            if core.judge_gap(self.number, gap.AS_SAID, 0, gap.said, -1) < 0:
+                self.said()
+            return
+        except NoVerdict as gap:
+            about = gap.about.id if isinstance(gap.about, Thing) else str(gap.about)
+            self._take(core.judge_gap_said, gap.reason, about)
+            return
+        except SchemaError:
+            self._forget()
+            raise
+        except Exception as wrong:
+            # What lies in the frames that have ended is no use, and can belong to this thread.
+            traceback.clear_frames(wrong.__traceback__)
+            on = " and ".join(repr(thing) for thing in things)
+            raise self._wrong(f"it stopped at {on}. {told(wrong)}") from wrong
+        for name, place in measured.shown.items():
+            self._take(core.judge_shows_said, name, place._n)
+        base = value._base if isinstance(value, Quantity) else value
+        if core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n) < 0:
+            self.said()
+
+    def _take(self, tell: Callable[..., None], *answer: Any) -> None:
+        try:
+            tell(self.number, *answer)
+        except ValueError as wrong:
+            raise self._wrong(str(wrong)) from None
+
+    def _wrong(self, text: str) -> SchemaError:
+        self._forget()
+        return SchemaError(f"{self.rule.rule.id}: {text}")
+
+    def _forget(self) -> None:
+        """What was said before the rule stopped is not the whole answer."""
+        with suppress(ValueError):
+            core.judge_said(self.number)
+
+
+class Live:
+    """A map that is edited. It keeps what each judgement read, so an edit asks only those again."""
+
+    def __init__(self, on: Map, rules: list[Loaded]) -> None:
+        self.on = on
+        self.judges = [Judge(on.schema, rule) for rule in rules]
+        self.said: dict[tuple[int, int], Outcome] = {}
+        self.reads: dict[tuple[int, int], list[int]] = {}
+        #: Judgements that read a thing.
+        self.readers: dict[int, set[tuple[int, int]]] = {}
+        #: Judgements of an edit that a rule stopped, with what they said before. The next edit makes them again.
+        self.left: dict[tuple[int, int], Outcome] = {}
+        on.use()
+        for index, judge in enumerate(self.judges):
+            for kind in judge.judges:
+                for number in core.things(kind):
+                    self._judge(index, number)
+
+    def change(self, rows: Rows) -> dict[tuple[int, int], Outcome]:
+        """Apply an edit. Gives the judgements that were made again, by number of the rule and of the thing.
+
+        With each comes what it said before. `said` has what it says now, if the thing is still there. If a rule
+        stops, the edit holds, and the next one also gives what this one could not.
+        """
+        changed, came = self.on.change(rows)
+        again = {one for thing in changed for one in self.readers.get(thing, ())}
+        for index, judge in enumerate(self.judges):
+            # Something can have come to where a judgement looked, and it did not read that.
+            near = {one for thing in changed for one in core.judge_near(judge.number, thing)}
+            again |= {one for thing in near for one in self.readers.get(thing, ()) if one[0] == index}
+            again |= {(index, thing) for thing in came if core.kind(thing) in judge.judges}
+        before = {one: self.said.get(one, Outcome()) for one in sorted(again)} | self.left
+        self.left = before
+        for index, thing in before:
+            self._judge(index, thing)
+        self.left = {}
+        return before
+
+    def outcome(self) -> Outcome:
+        """Everything that holds now."""
+        out = Outcome()
+        for said in self.said.values():
+            out.add(said)
+        return out.sorted()
+
+    def _judge(self, index: int, thing: int) -> None:
+        key = (index, thing)
+        for read in self.reads.pop(key, ()):
+            self.readers[read].discard(key)
+        self.said.pop(key, None)
+        judge = self.judges[index]
+        if core.kind(thing) not in judge.judges:
+            return
+        out, reads = judge.again(thing)
+        self.said[key], self.reads[key] = out, reads
+        for read in reads:
+            self.readers.setdefault(read, set()).add(key)

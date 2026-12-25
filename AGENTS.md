@@ -1,0 +1,120 @@
+# Write a rule
+
+*To change the engine, a library or a tool of this repository, read [`CONTRIBUTING.md`](CONTRIBUTING.md) instead.*
+
+All that you need to write one rule, for a person or an agent. Read `schema.toml` of your folder, this page and the one example that is nearest to your rule. You need no source of the engine.
+
+1. Copy the example with the shape of your rule into `rules/` of your folder, and change it. One rule to a file, and one limit to a rule: at least and at most are two rules.
+2. Copy the `.toml` of the same name with it. **The code has only the name of the limit and what it is**, `AtMost("max_gap_mm", Length)`, or `AtMost("max_posts")` for a count. The file has the number, `severity` (`error`, `warning` or `info`) and `why` the number is this one. Add `trial = true`: what a new rule finds is seen and counts for nothing until somebody takes that out. Add `range = [100, 500]` if somebody else may want another number.
+3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at the limit, one beyond it by one unit of its name, one for each exception, and one where nobody knows the value. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
+4. Run it, which takes 2 to 5 seconds. It looks at types and lints (and sets the format, in Python), builds the module, checks the examples, and judges your map:
+
+```bash
+make try rule=example/playground/rules/swing_room.py
+```
+
+5. Correct what stands behind `wrong`. Think about what stands behind `look`, and about the numbers above: does it find what you see on the map?
+6. Say in your answer what you decided for whoever asked, and what the map does not know.
+
+An ending `.rs` or `.ts` works the same, and `map=FILE` takes another map, of the form of [`chutes.json`](tests/park/chutes.json): what no example can say, such as the names in a finding, is seen there. A Rust file also needs its name in `loxodrome_rules::rules!(…)` of `lib.rs`, and a new folder with rules in Rust its name in `members` of `Cargo.toml`. You need none of the other commands, and no script of your own.
+
+With several rules, judge the map with all of them at once, or look at it in a page, with each finding on it:
+
+```bash
+make judge use=example/playground
+```
+
+```bash
+make show use=example/playground
+```
+
+Both take `map=FILE` and `profile=FILE`, and any folder that has `schema.toml` and `rules/`. They build each rule as `make try` does, so they set the format of rules in Python too, and stop at a rule that cannot be built.
+
+## If it is slow
+
+```bash
+make profile rule=example/playground/rules/swing_room.py map=FILE
+```
+
+It says which lines take the time, which things on the map are the slow ones, what the rule asks the engine how often, and at `Try next` what the numbers show. Take a map as large as the real ones: on a small one there is nothing to see. The first run builds for a few minutes, and each later one compares itself with the last: `finds the same` has to stand there, or what differs is what you meant, and the rule gets a new `version`. Change one thing at a time, and nothing if `Nothing stands out`. `json=1` prints everything, for a program.
+
+## Which one to copy
+
+| Your rule | Copy, as `.py`, `.rs` or `.ts` |
+| --- | --- |
+| A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |
+| Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
+| A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
+| The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
+| The size of an area | [`pit_size`](tests/park/rules/pit_size.py) |
+| The corners and sides of an area | [`pit_sides`](tests/park/rules/pit_sides.py) |
+| Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
+| Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
+| What lies near, linked or not | [`post_clear`](tests/park/rules/post_clear.py) |
+| A direction, or a turn between two | [`chute_shade`](tests/park/rules/chute_shade.py) |
+
+## The words
+
+| | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| A property | `net.tested_with` | `net.testedWith` | `net.tested_with()?` |
+| Does it have one? | `is None` | `=== null` | `None` of an `Option` |
+| Each link, with both ends, by the kind that declares it | `each=Frame.posts` | `each: Frame.posts` | `.each(Frame::POSTS)` |
+| Places of a point and a line | `.place()`, `.start()`, `.end()`, `.places()` | the same | the same |
+| Between places, and from a line | `.distance_to(place)`, `.nearest(place)` | `.distanceTo(place)`, `.nearest(place)` | `.distance_to(place)`, `.nearest(place)?` |
+| Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
+| Height of a place | `.height()` | `.height()` | `.height()?` |
+| An area, and its corners | `.holds(place)`, `.square_meters()`, `.places()` | `.holds(place)`, `.squareMeters()`, `.places()` | `.holds(place)`, `.square_meters()`, `.places()` |
+| Quantities | `a + b`, `a * 2`, `a.part_of(b)`, `max(a, b)`, `abs(a)` | `a.plus(b)`, `a.times(2)`, `a.partOf(b)`, `a.max(b)`, `a.abs()` | `a + b`, `a * 2.0`, `a.part_of(b)`, `a.max(b)`, `a.abs()` |
+| Which one is more | `a > b`, `a == b` | `a > b`, `a.equals(b)` | `a > b`, `a == b` |
+| As a plain number | `a.count("mm")` | `a.count("mm")` | `a.count("mm")` |
+| The limit, in the unit of its name | `AtMost("max_gap_mm", Length)`, `AtLeast(…)` | `atMost("max_gap_mm", Length)`, `atLeast(…)` | `Rule<Length>` and `AtMost("max_gap_mm")`, `AtLeast(…)` |
+| Not for this rule | `return Measured.nothing()` | `return null` | `return nothing()` |
+| The answer | `Measured(value).at(place)` | `{ value, at: place }` | `Ok(measured(value).at(place))` |
+| Name another thing in the finding | `post.name_in_finding()` | `post.nameInFinding()` | `post.name_in_finding()` |
+| Show another place | `.show(next=place)` | `{ value, at, show: { next: place } }`, and `shows: ["next"]` in the rule | `.show("next", place)`, and `.shows(&["next"])` on the rule |
+| In an example | `fails("N", 501, at=(0, 0), next=(8, 0))` | `fails("N", 501, [0, 0], { next: [8, 0] })` | `.fails("N", 501, (0.0, 0.0)).showing("next", (8.0, 0.0))` |
+
+More is measured by functions that you import from `kinds`: `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
+
+**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
+
+**`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
+
+A distance is from one place to another. For the one between two lines, ask `crossings` first: if there is one, it is 0. If not, take the smallest from each position of one to the other, both ways.
+
+**All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
+
+**Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
+
+## Where the languages differ
+
+A rule is compiled, in each language. A line means what the language says, or the build refuses it and says what to write. Here the same line would be another verdict:
+
+| | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| A half, rounded | To the even one: `round(2.5)` is 2 | Up: `Math.round(2.5)` is 3, of -2.5 it is -2 | Away from zero: 3, and -3 |
+| The rest of -7 by 3 | `-7 % 3` is 2 | Refused: write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
+| Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
+| Divided by zero | Stops the rule | Stops the rule: there is no `Infinity` and no `NaN` | Stops for whole numbers, and `inf` for others |
+| A place that a list has not | Stops the rule | `list[0]` is `undefined`, and `list[0]!` stops the rule | Stops the rule, `.first()` gives an `Option` |
+| "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
+| The same length, the same thing | `==` | `a.equals(b)`; `===` is refused | `==` |
+
+**In TypeScript `judge` and what it calls have a part of the language**, and the examples have all of it. There are `const` and `let`, `if`, `for (const one of list)`, `for (let i = 0; …)`, `while`, functions at the top of the file, lists with `map`, `filter`, `find`, `some`, `every`, `reduce`, `entries`, `at`, `includes`, `indexOf`, `slice` and `[...a, ...b]`, `push` to a list that is made in the same function, a fixed table of numbers, texts or quantities at the top, `new Set([…]).has(…)`, and of `Math` `abs`, `ceil`, `floor`, `max`, `min`, `round`, `sqrt` and `trunc`. There is no `try`, `switch`, `class`, `Map`, object of your own, text that is put together, function in a function, or function that calls itself. The message has the place and what to write instead.
+
+- **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
+- **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
+- **`!` stops the rule if there is nothing**, behind `list[0]`, `at` and `find`. It is refused behind anything else: ask with `if`.
+
+## What goes wrong most
+
+- **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
+- **Do not catch or replace what nobody knows.** Read the value: if it is missing, the rule ends there and says "no verdict", on the thing that is judged and with its reason (`missing_value`, `missing_link`, `missing_thing`, `missing_height`). What a row leaves out is not known. `null` is an answer, "it has none", and only that you compare.
+- **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
+- **Give an example all that the rule reads**, also in the linked things. A link turned around (`reverse` in the schema) is known only if the example has a thing of the other kind.
+- **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
+- **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.
+- **A check that you translate from somewhere else can be wrong.** Write what it was meant to do, which its text says. Give an example for each place where it does something else, and list the things on the map on which both differ.
+- **It takes too many steps, or too much memory.** Mostly that is a loop in a loop, or one that does not end: mend it. If the rule has a real reason, write what the message says into `budgets.toml` beside `schema.toml`, with a `why` that a reviewer can judge, and tell whoever asked.
+- **Never make an example fit** what `make try` said. If the two differ, work it out again by hand: one of them is wrong.

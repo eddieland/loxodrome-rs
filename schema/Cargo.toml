@@ -1,0 +1,18 @@
+[package]
+name = "loxodrome-schema"
+description = "Reads what there is on a map from a TOML file, and prints it as plain data and for a language of rules."
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "lox-schema"
+path = "src/main.rs"
+
+[dependencies]
+loxodrome-digest = { path = "../digest" }
+loxodrome-engine = { path = "../engine" }
+indexmap = { version = "2", features = ["serde"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "std"] }

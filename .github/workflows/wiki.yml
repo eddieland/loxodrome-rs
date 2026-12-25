@@ -1,0 +1,17 @@
+name: Wiki
+
+# A merge that touches docs/wiki replaces the pages of the wiki with it. How: https://github.com/eddieland/actions
+on:
+  push:
+    branches: [main]
+    paths: [docs/wiki/**]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    permissions:
+      # The wiki is a repository of its own, which the token may write to with this.
+      contents: write
+    uses: eddieland/actions/.github/workflows/publish-wiki.yml@374ba909d77773eaaa5504cf080c5a3a2ba6c872

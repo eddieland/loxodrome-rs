@@ -1,0 +1,387 @@
+//! Tests of the map and of what is measured on it, over a schema that means
+//! nothing.
+
+use serde_json::{Value, json};
+
+use crate::map::{EMPTY, Map, NOT_HERE};
+use crate::measure::{Home, drawn_at, holds, length_um, nearest, size_m2};
+use crate::rows::edit;
+use crate::schema::Schema;
+use crate::session::{
+  begin, line_length, line_nearest, list_add, list_at, list_count, list_new, place_at, place_distance, place_lat_ndeg,
+  with,
+};
+
+/// The same with the digest that belongs to it.
+pub(crate) fn signed(mut schema: Value) -> Value {
+  schema["digest"] = json!(loxodrome_digest::of_layout(&schema));
+  schema
+}
+
+/// A schema as `lox-schema layout` prints it.
+pub(crate) fn schema() -> Value {
+  let property = |number: usize, name: &str, holds: &str| {
+    json!({"number": number, "name": name, "type": holds, "unit": null, "optional": true, "choices": null, "link": "",
+      "at_least": 0, "reverse_of": null, "old_names": [], "about": "x"})
+  };
+  let kind = |number: Option<u8>, name: &str, shape: &str, properties: Value| {
+    json!({"name": name, "class": name, "number": number, "shape": shape, "about": "x", "is": [], "old_names": {},
+      "properties": properties})
+  };
+  let mut sort = property(1, "sort", "str");
+  sort["choices"] = json!(["x", "y"]);
+  let mut likes = property(2, "likes", "thing");
+  likes["link"] = json!("several");
+  let mut liked_by = property(3, "liked_by", "thing");
+  liked_by["link"] = json!("several");
+  liked_by["reverse_of"] = json!("likes");
+  let mut width = property(4, "width", "Length");
+  width["unit"] = json!("mm");
+  width["old_names"] = json!(["breadth"]);
+  let mut count = property(5, "count", "int");
+  count["optional"] = json!(false);
+  let mut all = json!([property(0, "size", "float"), sort, likes, liked_by, width, count]);
+  for one in all.as_array_mut().unwrap() {
+    // Links may be none anyway.
+    if one["link"] != "" {
+      one["optional"] = json!(false);
+    }
+  }
+  let mut both = kind(None, "both", "point", json!([property(6, "use", "str")]));
+  both["old_names"] = json!({"one": "One"});
+  let mut left = kind(Some(3), "left", "point", json!([]));
+  left["is"] = json!(["both"]);
+  let mut right = kind(Some(4), "right", "point", json!([]));
+  right["is"] = json!(["both"]);
+  let mut thing = kind(Some(2), "thing", "none", all);
+  thing["old_names"] = json!({"item": "Item"});
+  signed(
+    json!({"format": 1, "name": "s", "version": 1, "words": {}, "limits_by": [],
+    "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
+    "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right]}),
+  )
+}
+
+pub(crate) fn open() -> Map {
+  Schema::read(&schema().to_string()).and_then(Map::new).unwrap()
+}
+
+/// Add one drawing, in meters east and north of 10, 20.
+pub(crate) fn draw(map: &mut Map, kind: &str, id: &str, at: &[[f64; 2]]) {
+  let at = at.iter().map(|at| drawn_at(10.0, 20.0, 0.0, *at).unwrap().position);
+  let at: Vec<[i64; 2]> = at.map(|at| [at.lat_ndeg, at.lon_ndeg]).collect();
+  edit(map, &json!({kind: [{"id": id, "at": at}]}).to_string()).unwrap();
+}
+
+/// Rows of the kind without positions.
+fn things(map: &mut Map, rows: &Value) -> Result<(Vec<u32>, Vec<u32>), String> {
+  edit(map, &json!({"thing": rows}).to_string())
+}
+
+fn gone(map: &mut Map, ids: &[&str]) -> Vec<u32> {
+  edit(map, &json!({"removed": ids}).to_string()).unwrap().0
+}
+
+fn near(one: f64, other: f64) -> bool {
+  (one - other).abs() < 0.01
+}
+
+#[test]
+fn the_nearest_place_of_a_line_lies_between_its_positions() {
+  let mut map = open();
+  draw(&mut map, "line", "a", &[[0.0, 0.0], [30.0, 0.0], [30.0, 40.0]]);
+  assert!(near(length_um(&map, 0).unwrap() / 1e6, 70.0));
+  for (from, to) in [
+    ([10.0, 5.0], [10.0, 0.0]),
+    ([34.0, 20.0], [30.0, 20.0]),
+    ([-3.0, -4.0], [0.0, 0.0]),
+  ] {
+    let [from, to] = [from, to].map(|at| drawn_at(10.0, 20.0, 0.0, at).unwrap());
+    let home = Home::at(&from);
+    let found = nearest(&map, &home, 0, &from).unwrap();
+    assert!(near(home.distance_um(&found, &to) / 1e6, 0.0));
+  }
+  let far = drawn_at(-10.0, -160.0, 0.0, [0.0, 0.0]).unwrap();
+  assert!(nearest(&map, &Home::at(&far), 0, &far).is_none());
+}
+
+#[test]
+fn a_ring_holds_what_is_in_it_and_knows_its_size() {
+  let mut map = open();
+  let corners = [[0.0, -5.0], [10.0, -5.0], [10.0, 5.0], [0.0, 5.0], [0.0, -5.0]];
+  draw(&mut map, "ring", "ring", &corners);
+  for (at, inside) in [([5.0, 0.0], true), ([15.0, 0.0], false), ([5.0, 5.1], false)] {
+    let place = drawn_at(10.0, 20.0, 0.0, at).unwrap();
+    assert_eq!(holds(&map, &Home::at(&place), 0, &place), inside, "{at:?}");
+  }
+  assert!(near(size_m2(&map, 0).unwrap(), 100.0));
+}
+
+#[test]
+fn empty_and_not_known_are_two_things() {
+  let mut map = open();
+  let given = json!([{"id": "a", "size": 1.5}, {"id": "b", "size": null}, {"id": "c", "count": null}]);
+  assert!(!map.has_column(0));
+  things(&mut map, &given).unwrap();
+  assert!(map.has_column(0) && !map.has_column(6));
+  assert!(map.number(0, 0).to_bits() == 1.5_f64.to_bits() && map.number(1, 0).to_bits() == EMPTY.to_bits());
+  assert!(
+    map.number(2, 0).is_nan() && map.number(2, 5).is_nan(),
+    "a count may not be empty"
+  );
+}
+
+#[test]
+fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
+  let mut map = open();
+  let given = json!({"units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
+  edit(&mut map, &given.to_string()).unwrap();
+  assert!(near(map.number(0, 4), 12_700.0) && map.number(1, 4).is_nan());
+  for (units, says) in [
+    (json!({}), "without a unit"),
+    (json!({"thing": {"width": "ell"}}), "can be in: um, mm, in"),
+    (
+      json!({"thing": {"width": "mm", "count": "mm"}}),
+      "thing.count has no unit",
+    ),
+    (
+      json!({"thing": {"width": "mm", "breadth": "in"}}),
+      "under two of its names",
+    ),
+    (json!({"thing": {"with": "mm"}}), "no property \"with\""),
+  ] {
+    let given = json!({"units": units, "thing": [{"id": "a", "width": 1, "count": 2}]});
+    let said = edit(&mut map, &given.to_string()).unwrap_err();
+    assert!(said.contains(says), "{said}");
+  }
+}
+
+#[test]
+fn half_a_step_goes_away_from_zero() {
+  let whole = [0.5, 1.5, -0.5, 0.499_999_999_999_999_94, -2.4].map(crate::rows::whole);
+  assert!(
+    whole
+      .iter()
+      .zip([1.0, 2.0, -1.0, 0.0, -2.0])
+      .all(|(one, other)| near(*one, other))
+  );
+}
+
+#[test]
+fn a_reverse_link_follows_an_edit() {
+  let mut map = open();
+  things(
+    &mut map,
+    &json!([{"id": "a", "likes": ["b"]}, {"id": "b", "likes": []}]),
+  )
+  .unwrap();
+  assert_eq!(map.links(1, 3), Some(&[0][..]));
+  let said = things(&mut map, &json!([{"id": "a", "likes": null}])).unwrap();
+  assert_eq!(said, (vec![0, 1], vec![0]), "b changed as well");
+  assert_eq!(map.links(1, 3), Some(&[][..]));
+}
+
+#[test]
+fn a_thing_that_left_and_came_back_is_there_once() {
+  let mut map = open();
+  let given = json!([{"id": "a", "likes": ["b"]}, {"id": "b", "likes": []}]);
+  things(&mut map, &given).unwrap();
+  assert_eq!(
+    gone(&mut map, &["a", "nobody"]),
+    [0, 1],
+    "only what was there, and what it linked to"
+  );
+  assert!(gone(&mut map, &["a"]).is_empty());
+  assert_eq!(map.links(1, 3), Some(&[][..]));
+  things(&mut map, &given).unwrap();
+  assert_eq!(map.things(2).collect::<Vec<_>>(), [1, 0]);
+  assert_eq!(map.links(1, 3), Some(&[0][..]));
+}
+
+#[test]
+fn a_row_that_is_left_out_takes_the_old_one_off_the_map() {
+  let mut map = open();
+  let others = json!([{"id": "b", "likes": []}, {"id": "c", "likes": []}, {"id": "d", "likes": []}]);
+  things(&mut map, &others).unwrap();
+  things(&mut map, &json!([{"id": "a", "likes": ["b"]}])).unwrap();
+  let a = map.ids.find("a").unwrap();
+  // What it linked to has a link from something that nobody knows.
+  for (to, linked) in [("c", [0, 1, 0]), ("d", [0, 0, 1])] {
+    assert_eq!(map.kind(a) == NOT_HERE, to == "d");
+    things(&mut map, &json!([{"id": "a", "at": [[5, 5]], "likes": [to]}])).unwrap();
+    assert_eq!(map.kind(a), NOT_HERE);
+    assert_eq!(map.problems().len(), 1, "said once, also when it comes again");
+    assert_eq!([0, 1, 2].map(|thing| map.links(thing, 3).unwrap().len()), linked);
+  }
+  gone(&mut map, &["a"]);
+  assert!(map.problems().is_empty());
+  assert_eq!([0, 1, 2].map(|thing| map.links(thing, 3).unwrap().len()), [0; 3]);
+}
+
+#[test]
+fn a_map_that_was_edited_is_like_a_new_one() {
+  let (mut edited, mut new) = (open(), open());
+  things(&mut edited, &json!([{"id": "a", "likes": ["b"]}, {"id": "b"}])).unwrap();
+  draw(&mut edited, "line", "c", &[[0.0, 0.0], [1.0, 0.0]]);
+  gone(&mut edited, &["a", "b"]);
+  draw(&mut new, "line", "c", &[[0.0, 0.0], [1.0, 0.0]]);
+  assert_eq!([edited.has_column(2), new.has_column(2)], [false; 2]);
+}
+
+#[test]
+fn rows_that_do_not_fit_change_nothing() {
+  let mut map = open();
+  things(&mut map, &json!([{"id": "a", "size": 1}])).unwrap();
+  for (rows, says) in [
+    (json!([{"id": "b", "size": 1}, {"id": "b"}]), "b appears twice"),
+    (json!([{"id": "a", "size": "text"}]), "thing.size holds \"number\""),
+    (json!([{"id": "a", "size": true}]), "thing.size holds \"number\""),
+    (
+      json!([{"id": "a", "size": 9_007_199_254_740_993_i64}]),
+      "thing.size holds",
+    ),
+    (json!([{"id": "a", "count": 1.5}]), "whole number"),
+    (json!([{"id": "a", "sort": 1}]), "thing.sort holds \"text\""),
+    (json!([{"id": "a", "likes": [1]}]), "a list of ids"),
+    (
+      json!([{"id": "a", "liked_by": ["a"]}]),
+      "thing.liked_by follows from likes",
+    ),
+    (
+      json!([{"id": "a", "weight": 1}]),
+      "no property \"weight\". It has: size, sort, likes, width, count",
+    ),
+    (json!([{"id": "a", "width": 1, "breadth": 1}]), "under two of its names"),
+    (json!([{"id": 1}]), "an id is a text, not 1"),
+    (json!([{"id": "a", "at": [[1.5, 2]]}]), "thing a: `at` is"),
+    (
+      json!([{"id": "a", "at": [[1, 2]], "heights_mm": [1, 2]}]),
+      "thing a: `at` is",
+    ),
+    (json!({"id": "a"}), "thing: write a list of things"),
+  ] {
+    let said = things(&mut map, &rows).unwrap_err();
+    assert!(said.contains(says), "{said}");
+    assert_eq!(map.things(2).collect::<Vec<_>>(), [0]);
+    assert!(near(map.number(0, 0), 1.0));
+  }
+  for (rows, says) in [
+    (
+      json!({"tree": []}),
+      "no kind \"tree\". It has: line, ring, thing, left, right",
+    ),
+    (
+      json!({"one": [{"id": "a"}]}),
+      "\"one\" is several kinds now. Say for each one which it is: left, right",
+    ),
+    (
+      json!({"thing": [{"id": "a"}], "item": [{"id": "a"}]}),
+      "a appears twice",
+    ),
+    (json!({"removed": [1]}), "an id is a text"),
+    (json!([]), "these are no rows"),
+  ] {
+    let said = edit(&mut map, &rows.to_string()).unwrap_err();
+    assert!(said.contains(says), "{said}");
+  }
+}
+
+#[test]
+fn a_column_that_comes_later_is_not_known_for_the_others() {
+  let mut map = open();
+  things(&mut map, &json!([{"id": "a"}, {"id": "b"}])).unwrap();
+  things(&mut map, &json!([{"id": "a", "size": 1}])).unwrap();
+  assert!(map.number(1, 0).is_nan());
+}
+
+#[test]
+fn an_edit_of_nothing_changes_nothing() {
+  let mut map = open();
+  things(&mut map, &json!([{"id": "a", "likes": ["b"]}, {"id": "b"}])).unwrap();
+  assert_eq!(edit(&mut map, "{}").unwrap(), (vec![], vec![]));
+}
+
+#[test]
+fn a_schema_of_another_form_is_refused() {
+  let mut other = schema();
+  other["format"] = json!(2);
+  assert!(Schema::read(&other.to_string()).unwrap_err().contains("the form 2"));
+  let mut other = schema();
+  other["kinds"][2]["properties"][1]["number"] = json!(7);
+  assert!(
+    Schema::read(&other.to_string())
+      .unwrap_err()
+      .contains("does not belong")
+  );
+  assert!(
+    Schema::read(&signed(other).to_string())
+      .unwrap_err()
+      .contains("thing.sort")
+  );
+}
+
+#[test]
+fn an_area_does_not_hold_the_other_side_of_the_earth() {
+  let mut map = open();
+  draw(&mut map, "ring", "ring", &[[-9.0, -9.0], [9.0, -9.0], [0.0, 9.0]]);
+  let there = drawn_at(-10.0, -160.0, 0.0, [0.0, 0.0]).unwrap();
+  assert!(!holds(&map, &Home::at(&there), 0, &there));
+}
+
+#[test]
+fn places_near_a_pole_are_right_or_refused() {
+  let (home, far) = (
+    drawn_at(88.9, 30.0, 0.0, [0.0, 0.0]),
+    drawn_at(88.9, 30.0, 0.0, [900.0, 1200.0]),
+  );
+  let (home, far) = (home.unwrap(), far.unwrap());
+  assert!(near(Home::at(&home).distance_um(&home, &far) / 1e6, 1500.0));
+  assert!(drawn_at(89.5, 30.0, 0.0, [0.0, 0.0]).is_none() && drawn_at(f64::NAN, 0.0, 0.0, [0.0, 0.0]).is_none());
+}
+
+#[test]
+fn what_has_no_place_gives_no_answer() {
+  let mut map = open();
+  draw(&mut map, "line", "a", &[[0.0, 0.0], [30.0, 0.0]]);
+  things(&mut map, &json!([{"id": "t"}])).unwrap();
+  assert!(size_m2(&map, 1).is_none() && size_m2(&map, 99).is_none());
+  with(|session| session.hold_map(map));
+  begin(0, -1);
+  assert!(line_length(1).is_nan());
+  assert_eq!(line_nearest(1, place_at(10.0, 20.0, 0.0, 0.0, 0.0)), -1);
+}
+
+#[test]
+fn a_number_of_an_earlier_judgement_finds_nothing() {
+  let mut map = open();
+  draw(&mut map, "line", "a", &[[0.0, 0.0], [30.0, 0.0]]);
+  with(|session| session.hold_map(map));
+  begin(0, -1);
+  let old = place_at(10.0, 20.0, 0.0, 0.0, 0.0);
+  begin(0, -1);
+  let new = place_at(10.0, 20.0, 0.0, 5.0, 0.0);
+  assert!(place_lat_ndeg(old).is_nan() && place_distance(old, new).is_nan());
+  assert_eq!(line_nearest(0, old), -1);
+  with(|session| assert_eq!(session.map().unwrap().things(0).count(), 1));
+  assert!(!place_lat_ndeg(new).is_nan(), "reading a list keeps what was measured");
+}
+
+#[test]
+fn a_list_lasts_until_the_next_judgement() {
+  begin(0, -1);
+  let (one, other) = (list_new(), list_new());
+  assert_eq!(
+    (list_add(one, 4.5), list_add(one, f64::INFINITY), list_add(other, -1.0)),
+    (1, 2, 1)
+  );
+  assert_eq!((list_add(one, f64::NAN), list_add(other + 1, 1.0)), (-1, -1));
+  assert_eq!((list_count(one), list_count(other), list_count(-1)), (2, 1, -1));
+  assert_eq!(
+    (list_at(one, 0), list_at(one, 1), list_at(other, 0)),
+    (4.5, f64::INFINITY, -1.0)
+  );
+  assert!(list_at(one, 2).is_nan() && list_at(one, -1).is_nan() && list_at(other + 1, 0).is_nan());
+  begin(0, -1);
+  assert!(list_new() > other);
+  assert_eq!((list_count(one), list_add(one, 1.0)), (-1, -1));
+}

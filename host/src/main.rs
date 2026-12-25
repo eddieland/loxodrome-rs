@@ -1,0 +1,250 @@
+//! `lox-judge [--text] [--cost] [--budgets FILE] [--grants N] [--profile FILE]
+//! SCHEMA.json MAP.json MODULE.wasm…`:
+//! checks the examples of each rule, judges the map, and prints the report,
+//! with `--text` as lines for people. The
+//! modules are rules, and the measurements that they call. `--cost` says on the
+//! error output what each rule asked of each of them on the map. `--budgets` is
+//! `budgets.toml`, which says what single rules may take more than others, and
+//! why. `--grants 5` sets aside whatever asks there for more than five times
+//! the usual; without it each rule gets what it asks for. `--profile` sets
+//! limits and severities of the rules for one project. If
+//! `some.toml` lies beside `some.wasm`, it holds in place of what the module
+//! was built with.
+//!
+//! A rule that cannot be read, whose examples do not hold, that has the name of
+//! another one, or that stops, is set aside: the report says so in `stopped`,
+//! and has what the others found. A file that cannot be read has no `rule`
+//! there. The command then ends with 1. A rule on trial never does that: what
+//! it says stands in `tried`.
+
+use std::fs;
+use std::path::Path;
+use std::process::ExitCode;
+
+use loxodrome_engine::session::drop_map;
+use loxodrome_host::{
+  Budgets, Host, Measures, Rule, budgets_given, grants_given, lost_links, open_map, profile_given, report_open,
+};
+use serde_json::{Value, json};
+
+fn main() -> ExitCode {
+  let mut given: Vec<String> = std::env::args().skip(1).collect();
+  let before = given.len();
+  given.retain(|one| one != "--cost");
+  let cost = given.len() < before;
+  let before = given.len();
+  given.retain(|one| one != "--text");
+  let as_text = given.len() < before;
+  let has_budgets = given.iter().any(|one| one == "--budgets");
+  let files = budgets_given(&mut given)
+    .and_then(|budgets| Ok(((budgets, grants_given(&mut given)?), profile_given(&mut given)?)));
+  let [schema, rows, modules @ ..] = given.as_slice() else {
+    eprintln!(
+      "usage: lox-judge [--text] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…"
+    );
+    return ExitCode::from(2);
+  };
+  match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile)) {
+    Ok(said) => {
+      if as_text {
+        print!("{}", lines(&said));
+      } else {
+        println!("{said:#}");
+      }
+      if !has_budgets && said["stopped"].to_string().contains("budgets.toml") {
+        eprintln!("lox-judge: it reads budgets.toml only if you name it: --budgets FILE");
+      }
+      let stopped = said["stopped"].as_array().into_iter().flatten();
+      let said = |one: &Value| {
+        let [rule, why] = ["rule", "why"].map(|name| one[name].as_str().unwrap_or_default().to_owned());
+        // Most reasons name the rule.
+        if rule.is_empty() || why.contains(&rule) {
+          why
+        } else {
+          format!("{rule}: {why}")
+        }
+      };
+      let all: Vec<_> = stopped.map(said).collect();
+      if all.is_empty() {
+        return ExitCode::SUCCESS;
+      }
+      if as_text {
+        return ExitCode::FAILURE;
+      }
+      eprintln!("set aside, so the report is without them:\n{}", all.join("\n"));
+      ExitCode::FAILURE
+    }
+    Err(error) => {
+      eprintln!("{error}");
+      ExitCode::FAILURE
+    }
+  }
+}
+
+/// The report as a line for each finding, each thing without a verdict, and
+/// whatever else it says.
+fn lines(report: &Value) -> String {
+  let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+  let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+  let (mut out, mut sums) = (String::new(), String::new());
+  for one in list(&report["notes"]) {
+    out += &format!("note: {}: {}\n", text(&one["rule"]), text(&one["text"]));
+  }
+  for one in list(&report["problems"]) {
+    out += &format!("left out: {}: {}\n", text(&one["id"]), text(&one["text"]));
+  }
+  for (said, on_trial) in [(report, ""), (&report["tried"], ", on trial")] {
+    let (findings, gaps, stopped) = (list(&said["findings"]), list(&said["gaps"]), list(&said["stopped"]));
+    for one in &stopped {
+      let rule = one["rule"].as_str().unwrap_or("a file");
+      out += &format!("stopped{on_trial}: {rule}: {}\n", text(&one["why"]));
+    }
+    for one in &findings {
+      let subjects: Vec<_> = list(&one["subjects"]).iter().map(text).collect();
+      let unit = format!(" {}", text(&one["unit"]));
+      let unit = unit.trim_end();
+      out += &format!(
+        "{}{on_trial}: {}: {}: {}{unit}, the limit is {}{unit}\n",
+        text(&one["severity"]),
+        text(&one["rule"]),
+        subjects.join(", "),
+        one["measured"],
+        one["limit"]["value"],
+      );
+    }
+    for one in &gaps {
+      let about = text(&one["about"]);
+      out += &format!(
+        "no verdict{on_trial}: {}: {}: {}{}\n",
+        text(&one["rule"]),
+        text(&one["subject"]),
+        text(&one["reason"]),
+        if about.is_empty() || about == "null" {
+          String::new()
+        } else {
+          format!(" ({about})")
+        },
+      );
+    }
+    for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
+      out += &format!("no verdict{on_trial}: {count} times, because the map has no {what}\n");
+    }
+    if on_trial.is_empty() || findings.len() + gaps.len() + stopped.len() > 0 {
+      sums += &format!(
+        "findings{on_trial}: {}, without a verdict: {}, rules that stopped: {}\n",
+        findings.len(),
+        gaps.len(),
+        stopped.len()
+      );
+    }
+  }
+  out + &sums
+}
+
+fn run(
+  schema: &str,
+  rows: &str,
+  modules: &[String],
+  cost: bool,
+  (budgets, grants): &(Budgets, u32),
+  profile: &str,
+) -> Result<Value, String> {
+  let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
+  let (schema, rows) = (text(schema)?, text(rows)?);
+  let host = Host::new()?;
+  let (mut measures, mut rules) = (Vec::new(), Vec::new());
+  for name in modules {
+    let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
+    if Measures::are_in(&bytes) {
+      measures.push(Measures::new(&host, &schema, &bytes).map_err(|error| format!("{name}: {error}"))?);
+    } else {
+      rules.push((name, bytes));
+    }
+  }
+  let mut all: Vec<Rule> = Vec::new();
+  let (mut aside, mut tried) = (Vec::new(), Vec::new());
+  for (name, bytes) in rules {
+    let beside = Path::new(name).with_extension("toml");
+    let beside = if beside.is_file() {
+      text(&beside.to_string_lossy())?
+    } else {
+      String::new()
+    };
+    let read = Rule::new(&host, &schema, &bytes, &measures);
+    let id = read.as_ref().ok().map(|rule| rule.id().to_owned());
+    let read = read.and_then(|mut rule| {
+      rule.allow(budgets.get(rule.id()).map_or(1, |budget| budget.times));
+      rule.lay(&schema, &beside, profile)?;
+      Ok(rule)
+    });
+    // One that its files do not fit is on no trial: that is the fault of the
+    // files.
+    let on_trial = read.as_ref().is_ok_and(Rule::is_on_trial);
+    let granted = |rule: Rule| match budgets.get(rule.id()) {
+      Some(budget) if budget.times > *grants => Err(format!(
+        "it asks for {} times the usual budget, and this run grants {grants}. Its reason: {}",
+        budget.times, budget.why
+      )),
+      _ => Ok(rule),
+    };
+    match read.and_then(granted).and_then(|rule| sound(rule, &all)) {
+      Ok(mut rule) => {
+        if cost {
+          rule.count();
+        }
+        all.push(rule);
+      }
+      Err(why) => {
+        let list = if on_trial { &mut tried } else { &mut aside };
+        list.push(json!({ "rule": id, "file": name, "why": format!("{name}: {why}") }));
+      }
+    }
+  }
+  let map = open_map(&schema, &rows)?;
+  if let Some(text) = lost_links() {
+    eprintln!("lox-judge: {text}");
+  }
+  let said = report_open(&mut all, profile);
+  drop_map(map);
+  let mut said = said?;
+  if let Some(notes) = said["notes"].as_array_mut() {
+    // It is here, and there is more to say about it.
+    notes.retain(|note| aside.iter().chain(&tried).all(|one| one["rule"] != note["rule"]));
+  }
+  if let Some(stopped) = said["stopped"].as_array_mut() {
+    stopped.splice(0..0, aside);
+  }
+  if let Some(stopped) = said["tried"]["stopped"].as_array_mut() {
+    stopped.splice(0..0, tried);
+  }
+  for rule in &mut all {
+    for one in rule.costs() {
+      eprintln!(
+        "{} asks {}: {} calls, {} words, {} steps, {:.1} µs each",
+        rule.id(),
+        one.name,
+        one.calls,
+        one.words,
+        one.steps,
+        one.time.as_secs_f64() * 1e6 / one.calls.max(1) as f64
+      );
+    }
+  }
+  Ok(said)
+}
+
+/// A rule that says what its examples expect, and has a name of its own.
+fn sound(mut rule: Rule, others: &[Rule]) -> Result<Rule, String> {
+  if others.iter().any(|one| one.id() == rule.id()) {
+    return Err(format!(
+      "another rule is called {} too. Give one of them another id",
+      rule.id()
+    ));
+  }
+  let wrong = rule.check()?;
+  if wrong.is_empty() {
+    Ok(rule)
+  } else {
+    Err(wrong.join("\n"))
+  }
+}

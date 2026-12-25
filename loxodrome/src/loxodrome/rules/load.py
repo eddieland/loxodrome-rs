@@ -1,0 +1,137 @@
+"""Finds the schema and the rules of one use: a folder with `schema.toml` and `rules/`."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+import types
+from pathlib import Path
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError, told
+from loxodrome.rules.measurement import named_in
+from loxodrome.rules.rule import Example, Judge, rules_in, section
+from loxodrome.rules.schema import Schema, schema_of
+
+
+class Loaded:
+    """A rule file."""
+
+    def __init__(self, module: types.ModuleType, file: Path) -> None:
+        self.file = file
+        found = rules_in(module)
+        if len(found) != 1:
+            raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
+        [self.rule] = found
+        self.judge: Judge = self.rule.judge
+        self.examples: list[Example] = getattr(module, "EXAMPLES", [])
+        #: How many times the usual budget it may take: `budgets.toml` beside the schema.
+        self.times = 1
+        #: Names of the measurements that it can ask for.
+        self.measures = named_in(module)
+        #: The file beside it, with its limit, and what stands there.
+        self.beside = file.with_suffix(".toml")
+        self.settings = self.beside.read_text(encoding="utf-8") if self.beside.is_file() else ""
+
+    def said(self, schema: Schema) -> str:
+        """What the rule says about itself, as the core reads it: `engine/src/rule.rs`."""
+        said = section(schema, self.rule, self.examples, self.measures)
+        try:
+            return core.fill_settings(schema.layout, said, self.settings)
+        except ValueError as wrong:
+            raise SchemaError(f"{self.beside}: {wrong}") from None
+
+
+class Use:
+    """A schema with its rules, and where its files are. Or with one of them, if another may be broken."""
+
+    def __init__(self, folder: Path, only: Path | None = None) -> None:
+        self.folder = folder
+        self.schema: Schema = schema_at(folder)
+        found = [file for file in files(folder / "rules") if only in (None, file)]
+        self.rules = [Loaded(self.module(f"rules/{file.name}"), file) for file in found]
+        budgets = _budgets(folder)
+        for one in self.rules:
+            one.times, _ = budgets.get(one.rule.id, (1, ""))
+        names = [one.rule.id for one in self.rules]
+        for twice in {name for name in names if names.count(name) > 1}:
+            raise SchemaError(f"two rules are called {twice}")
+
+    def module(self, file: str) -> types.ModuleType:
+        """Import a file of this use."""
+        return _import(self.folder / file)
+
+    def rule(self, id: str) -> Loaded:
+        """A rule by its id, or by its file."""
+        for one in self.rules:
+            if one.rule.id == id or one.file == Path(id):
+                return one
+        raise SchemaError(f"there is no rule {id}. There are: {', '.join(one.rule.id for one in self.rules)}")
+
+
+def files(folder: Path) -> list[Path]:
+    """The Python files of a folder, by name."""
+    return sorted(folder.glob("*.py"))
+
+
+def schema_at(folder: Path) -> Schema:
+    """The schema of a use, without its rules. Prints `kinds.py` from `schema.toml` first if that changed."""
+    file, kinds = folder / "schema.toml", folder / "kinds.py"
+    if not file.is_file():
+        raise SchemaError(f"{folder} has no schema.toml")
+    text = printed("python", file)
+    stale = not kinds.is_file() or kinds.read_text(encoding="utf-8") != text
+    if stale:
+        kinds.write_text(text, encoding="utf-8")
+    name = _name(kinds)
+    if name not in sys.modules:
+        # Run this text, and not the file: Python may still have an older one compiled.
+        module = types.ModuleType(name)
+        module.__file__ = str(kinds)
+        exec(compile(text, str(kinds), "exec"), module.__dict__)
+        sys.modules[name] = module
+        # With these classes and no later ones: both have the same numbers.
+        schema_of(module).layout = printed("layout", file)
+    schema = schema_of(sys.modules[name])
+    if not schema.layout:
+        # Somebody imported the classes before.
+        if stale:
+            raise SchemaError(f"{file} has changed since {name} was imported. {kinds} is new now: run this again")
+        schema.layout = printed("layout", file)
+    schema.folder = folder
+    return schema
+
+
+def printed(what: str, file: Path) -> str:
+    """A schema as `python`, or as plain data: `layout`."""
+    try:
+        return core.print_schema(what, file.as_posix())
+    except ValueError as wrong:
+        raise SchemaError(str(wrong)) from None
+
+
+def _budgets(folder: Path) -> dict[str, tuple[int, str]]:
+    try:
+        return core.budgets((folder / "budgets.toml").as_posix())
+    except ValueError as wrong:
+        raise SchemaError(str(wrong)) from None
+
+
+def _name(file: Path) -> str:
+    """Files are imported by their path from here, such as `example.playground.kinds`."""
+    here = Path.cwd()
+    if str(here) not in sys.path:
+        sys.path.insert(0, str(here))
+    if not file.resolve().is_relative_to(here.resolve()):
+        raise SchemaError(f"{file} is not below {here}. Run this from the folder that holds yours")
+    return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
+
+
+def _import(file: Path) -> types.ModuleType:
+    name = _name(file)
+    try:
+        return importlib.import_module(name)
+    except SchemaError:
+        raise
+    except Exception as wrong:
+        raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong

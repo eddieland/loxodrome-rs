@@ -1,0 +1,32 @@
+//! Points, lines, areas, links between things and typed columns.
+//!
+//! Nothing here knows what a thing is. A schema, as plain data, numbers the
+//! kinds and their properties; the core keeps the columns, follows links, and
+//! measures. Names serve to read [`rows`] and to say what is wrong with them.
+//! A [`rule`] is plain data too, and [`judge`] does everything around the
+//! measuring, which is all that a rule does itself, in whatever language.
+
+pub mod example;
+pub mod frame;
+pub mod geometry;
+#[cfg(test)]
+mod geometry_tests;
+pub mod grid;
+pub mod judge;
+#[cfg(test)]
+mod judge_tests;
+pub mod made;
+pub mod map;
+pub mod measure;
+pub mod measures;
+pub mod meet;
+pub mod nearby;
+pub mod rows;
+pub mod rule;
+pub mod schema;
+pub mod session;
+pub mod settings;
+#[cfg(test)]
+mod tests;
+#[cfg(target_arch = "wasm32")]
+mod web;

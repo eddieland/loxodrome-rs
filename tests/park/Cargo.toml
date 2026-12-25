@@ -1,0 +1,21 @@
+[package]
+name = "park"
+description = "Rules with what no single example has, in Rust."
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+path = "lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "park-says"
+path = "say.rs"
+
+[dependencies]
+loxodrome-rules = { path = "../../rust" }
+
+[build-dependencies]
+loxodrome-schema = { path = "../../schema" }

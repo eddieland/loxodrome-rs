@@ -1,0 +1,64 @@
+# Work on this repository
+
+For people and agents who change the engine, a library or a tool. How each part works inside, and why, is in [the wiki](docs/wiki/Home.md). To write a rule on a map of your own you need only [`AGENTS.md`](AGENTS.md).
+
+## Build and test
+
+You need `make`, [uv](https://docs.astral.sh/uv/), [rustup](https://rustup.rs) and Node 22.13 or later. uv brings Python, and rustup the toolchain that `rust-toolchain.toml` names.
+
+```bash
+make library
+```
+
+```bash
+make lint test
+```
+
+```bash
+make test-native
+```
+
+The first is about the Python package and `loxodrome-rs`: all of distances, and the types of `loxodrome.rules`. The second is the rest, except that no compiled rule runs. The third builds the rules of `tests/park` in all languages and compares every host with Python; it takes some minutes the first time. CI runs all three on each pull request. `make help` lists the rest.
+
+One test in seconds:
+
+```bash
+cargo test -q -p loxodrome-engine nearby
+```
+
+```bash
+uv run pytest -q tests/test_schema.py
+```
+
+```bash
+cd loxodrome && uv run maturin develop && uv run pytest -q tests/test_ops.py
+```
+
+## How to work
+
+- One concern to a pull request, kept small. Its title is a short imperative that a person can read: "Name the example that fails". It becomes the commit.
+- Say what changed, how you checked it, and what you could not check. Name each effect on what others call: the package, the contract, the form of a rule.
+- A fix comes with a test that failed before.
+- Tests need no network and no large data, and give the same each time. All maps here are invented.
+- Never commit a secret.
+- A change is finished when its text says the same as the code: the README, `AGENTS.md`, [`contract.md`](contract.md), and the page of the [wiki](docs/wiki/Home.md#where-to-begin) on the part that you change. A merge publishes that folder.
+- The message of a commit says what changed and why. No trailers and no links to where it was made.
+
+## What has to stay true
+
+- **The engine knows no kind of thing by name.** What there is on a map stands in a schema, and what only one schema needs is [a measurement of its own](README.md#measurements-for-all-three).
+- **No language of rules is built in.** The engine and its hosts see numbers and the data of [`contract.md`](contract.md), and need neither Python nor a compiler. A rule in any language gives the same answers in each host.
+- **Easy to read comes before fast,** in rules above all.
+- What nobody knows is never guessed. A rule that lacks a value says so.
+- A module names the words of the engine that it was built with, so change a word or the contract with care: `format` and `words_of_core` say what an old module still gets.
+
+## Conventions
+
+- Units are in names: `_m`, `_mm`, `_deg` for an angle in degrees, `_rad` in radians. `lat` comes before `lon`.
+- Python: 3.10 and later, `ruff` and `mypy --strict`. What others call stands at the top of a file, `_private` helpers after it. Docstrings where a name does not say enough, with units and what is raised.
+- Rust: small modules and explicit imports. Unit tests stand in the module that they test. Public items say what they give, when they fail and when they panic, and `unsafe` says why it is safe.
+- `loxodrome/src/loxodrome/_loxodrome_rs.pyi` follows whatever the native module exports, in the same commit.
+- After `make -C loxodrome clean`, run `uv sync --reinstall-package loxodrome` in this folder. Both environments share the one native module that it deletes.
+- Texts are short and plain. A comment says why, and the code says what.
+
+[Releases](docs/publishing.md) are a maintainer's.

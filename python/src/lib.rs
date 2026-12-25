@@ -1,0 +1,265 @@
+//! The one native module of the package `loxodrome`: distances, and in `rules`
+//! the engine, the reader of schemas and the native host.
+
+use pyo3::prelude::*;
+
+#[pymodule]
+mod _loxodrome_rs {
+  use pyo3::prelude::*;
+
+  #[pymodule_export]
+  use super::rules;
+
+  #[pymodule_init]
+  fn distances(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    loxodrome_rs::python::add_to(module)
+  }
+}
+
+/// Everything here belongs to one thread: what is handed out lies on its
+/// shelves.
+#[pymodule(submodule)]
+mod rules {
+  use loxodrome_engine::map::{Map, Thing};
+  use loxodrome_engine::schema::Schema;
+  use loxodrome_engine::session::with;
+  use loxodrome_engine::{each_call, each_step, each_word, example, judge, rows};
+  use loxodrome_host::Host;
+  use pyo3::exceptions::PyValueError;
+  use pyo3::prelude::*;
+
+  /// The words of the core that rules are written for, as a number.
+  #[pymodule_export]
+  const WORDS_OF_CORE: u32 = loxodrome_engine::rule::WORDS;
+
+  /// The macro of the module does not see what another macro makes.
+  #[pymodule_init]
+  fn words(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    macro_rules! add {
+      ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
+        $(module.add_function(wrap_pyfunction!(super::numbers::$name, module)?)?;)*
+      };
+    }
+    each_word!(add);
+    each_call!(add);
+    each_step!(add);
+    Ok(())
+  }
+
+  fn on_map<T>(call: impl FnOnce(&mut Map) -> Result<T, String>) -> PyResult<T> {
+    with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
+  }
+
+  /// A schema that is written as TOML, as `python` or as `layout`.
+  #[pyfunction]
+  fn print_schema(what: &str, file: &str) -> PyResult<String> {
+    loxodrome_schema::print(what, file).map_err(PyValueError::new_err)
+  }
+
+  /// What single rules may take more than others: by their id, how many times
+  /// as much and why. None if there is no such file.
+  #[pyfunction]
+  fn budgets(file: &str) -> PyResult<std::collections::BTreeMap<String, (u32, String)>> {
+    let all = loxodrome_schema::budgets(file).map_err(PyValueError::new_err)?;
+    let both = |(id, budget): (String, loxodrome_schema::Budget)| (id, (budget.times, budget.why));
+    Ok(all.into_iter().map(both).collect())
+  }
+
+  /// What to write there for a rule that may take so many times as much now.
+  #[pyfunction]
+  fn how_to_ask(id: &str, times: u32) -> String {
+    loxodrome_schema::how_to_ask(id, times)
+  }
+
+  /// A new map on a schema, which is printed as `layout`. Gives its number and
+  /// selects it.
+  #[pyfunction]
+  fn open_map(schema: &str) -> PyResult<i32> {
+    let map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+    Ok(with(|session| session.hold_map(map)))
+  }
+
+  /// Add, replace and take away things. Gives those that changed, and those
+  /// that came.
+  #[pyfunction]
+  fn edit(rows: &str) -> PyResult<rows::Changed> {
+    on_map(|map| rows::edit(map, rows))
+  }
+
+  /// What is wrong with single things: id, and a text.
+  #[pyfunction]
+  fn problems() -> Vec<(String, String)> {
+    with(|session| session.map().map(|map| map.problems().into_iter().cloned().collect())).unwrap_or_default()
+  }
+
+  #[pyfunction]
+  fn things(kind: u8) -> PyResult<Vec<Thing>> {
+    with(|session| Some(session.map()?.things(kind).collect())).ok_or_else(|| PyValueError::new_err("no map is open"))
+  }
+
+  #[pyfunction]
+  fn id_of(thing: Thing) -> String {
+    with(|session| session.map().map_or("", |map| map.id(thing)).to_owned())
+  }
+
+  #[pyfunction]
+  fn text(number: u32) -> String {
+    with(|session| session.map().map_or("", |map| map.texts.name(number)).to_owned())
+  }
+
+  /// A rule by what it says about itself, for maps on this schema, with a newer
+  /// file beside it and a profile on top, or empty texts. Gives its number.
+  #[pyfunction]
+  fn open_rule(schema: &str, rule: &str, file: &str, profile: &str) -> PyResult<i32> {
+    judge::open_rule(schema, rule, file, profile).map_err(PyValueError::new_err)
+  }
+
+  /// What a rule says about itself, with what the file beside it says.
+  #[pyfunction]
+  fn fill_settings(schema: &str, rule: &str, file: &str) -> PyResult<String> {
+    loxodrome_engine::settings::fill(schema, rule, file).map_err(PyValueError::new_err)
+  }
+
+  /// Rules that a profile names and that are not among these, each with a text.
+  #[pyfunction]
+  #[allow(clippy::needless_pass_by_value)]
+  fn strangers(profile: &str, ids: Vec<String>) -> PyResult<Vec<(String, String)>> {
+    loxodrome_engine::settings::strangers(profile, &ids).map_err(PyValueError::new_err)
+  }
+
+  /// What somebody should know who laid a profile on a rule.
+  #[pyfunction]
+  fn rule_notes(rule: i32) -> PyResult<Vec<String>> {
+    judge::rule_notes(rule).map_err(PyValueError::new_err)
+  }
+
+  /// JSON with what a host needs to know of a rule.
+  #[pyfunction]
+  fn rule_facts(rule: i32) -> PyResult<String> {
+    let facts = judge::rule_facts(rule).map_err(PyValueError::new_err)?;
+    Ok(facts.to_string())
+  }
+
+  /// Refuses a map that is not for this rule.
+  #[pyfunction]
+  fn rule_texts(rule: i32) -> PyResult<Vec<i32>> {
+    judge::rule_texts(rule).map_err(PyValueError::new_err)
+  }
+
+  /// A finding shows this place as well, under this name.
+  #[pyfunction]
+  fn judge_shows_said(rule: i32, label: &str, place: i32) -> PyResult<()> {
+    judge::judge_shows_said(rule, label, place).map_err(PyValueError::new_err)
+  }
+
+  /// The rule has no verdict: why, and what is missing.
+  #[pyfunction]
+  fn judge_gap_said(rule: i32, reason: &str, about: &str) -> PyResult<()> {
+    judge::judge_gap_said(rule, reason, about).map_err(PyValueError::new_err)
+  }
+
+  /// What can have looked as far as this thing, for whoever judges again.
+  #[pyfunction]
+  fn judge_near(rule: i32, thing: i32) -> PyResult<Vec<i32>> {
+    judge::judge_near(rule, thing).map_err(PyValueError::new_err)
+  }
+
+  /// JSON with everything that a rule said since the last time.
+  #[pyfunction]
+  fn judge_said(rule: i32) -> PyResult<String> {
+    let said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    Ok(said.to_string())
+  }
+
+  thread_local! {
+    static HOST: Result<Host, String> = Host::new();
+  }
+
+  /// The edition of a module, from its bytes, and names of the measurements in
+  /// it.
+  #[pyfunction]
+  fn measures_in(module: &[u8]) -> (String, Vec<String>) {
+    loxodrome_host::Measures::said_in(module)
+  }
+
+  /// The measurements in the bytes of a module, for maps on a schema.
+  #[pyclass(unsendable, frozen)]
+  struct Measures(loxodrome_host::Measures);
+
+  /// Such a module, started for the map that was open then.
+  #[pyclass(unsendable)]
+  struct Started(loxodrome_host::Started);
+
+  #[pymethods]
+  impl Measures {
+    #[new]
+    fn new(schema: &str, module: &[u8]) -> PyResult<Self> {
+      let opened = HOST.with(|host| loxodrome_host::Measures::new(host.as_ref()?, schema, module));
+      opened.map(Self).map_err(PyValueError::new_err)
+    }
+
+    /// For the rule with this id, which may take so many times the budget.
+    fn start(&self, rule: &str, times: u32) -> PyResult<Started> {
+      self.0.start(rule, times).map(Started).map_err(PyValueError::new_err)
+    }
+  }
+
+  #[pymethods]
+  impl Started {
+    /// Ask one of them. The numbers are those of the contract, also a thing or
+    /// yes and no.
+    #[allow(clippy::needless_pass_by_value)]
+    fn call(&mut self, name: &str, given: Vec<f64>) -> PyResult<f64> {
+      self.0.call(name, &given).map_err(PyValueError::new_err)
+    }
+  }
+
+  /// How many maps there are to judge for the examples of a rule.
+  #[pyfunction]
+  fn example_count(rule: i32) -> PyResult<usize> {
+    example::example_count(rule).map_err(PyValueError::new_err)
+  }
+
+  /// Draw one of them. Gives the number of the map and selects it.
+  #[pyfunction]
+  fn example_open(rule: i32, number: usize) -> PyResult<i32> {
+    example::example_open(rule, number).map_err(PyValueError::new_err)
+  }
+
+  /// What the example expects and the rule did not say. Empty if all is well.
+  #[pyfunction]
+  fn example_differs(rule: i32, number: usize) -> PyResult<String> {
+    example::example_differs(rule, number).map_err(PyValueError::new_err)
+  }
+}
+
+/// The words with nothing but numbers.
+mod numbers {
+  use loxodrome_engine::{each_call, each_step, each_word};
+  use pyo3::prelude::*;
+
+  macro_rules! link {
+    ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
+      $(
+        #[pyfunction]
+        pub fn $name($($value: $kind),*) -> $gives {
+          loxodrome_engine::session::$name($($value),*)
+        }
+      )*
+    };
+  }
+  each_word!(link);
+  each_call!(link);
+
+  macro_rules! link_step {
+    ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
+      $(
+        #[pyfunction]
+        pub fn $name($($value: $kind),*) -> $gives {
+          loxodrome_engine::judge::$name($($value),*)
+        }
+      )*
+    };
+  }
+  each_step!(link_step);
+}

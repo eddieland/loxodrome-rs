@@ -1,0 +1,53 @@
+# The tools and tests of this folder. The package is in `loxodrome/`.
+[project]
+name = "loxodrome-examples"
+version = "0.0.0"
+requires-python = ">=3.10"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["loxodrome"]
+
+[dependency-groups]
+dev = [
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+loxodrome = { path = "loxodrome", editable = true }
+
+[tool.mypy]
+strict = true
+files = ["example", "tests"]
+namespace_packages = true
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+# The tests load the playground and `tests/park` from here.
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+# `kinds.py` is printed.
+extend-exclude = ["target", "kinds.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ANN", "D1"]
+# B008: a quantity never changes, so it can be a default. B905: lengths are checked before.
+ignore = ["ANN401", "B008", "B905", "D105", "D107"]
+
+[tool.ruff.lint.isort]
+# It is installed. The folder of that name is where it comes from.
+known-third-party = ["loxodrome"]
+# Their `kinds.py` is printed, so ruff does not find them in a fresh checkout.
+known-first-party = ["example", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "E501"]
+# The function says what the rule measures.
+"**/rules/*" = ["D100"]

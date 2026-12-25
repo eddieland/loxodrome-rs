@@ -1,0 +1,574 @@
+//! The words that Python calls, once for every host.
+//!
+//! Only numbers go in and out of them, because that is what a browser passes
+//! between modules without copying. What is measured lies on a shelf until the
+//! next judgement begins, and Python holds its number. -1, or a value that is
+//! no number, means that there is no answer.
+
+mod geometry;
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+pub use self::geometry::*;
+use crate::made;
+use crate::map::{Map, TEXT_EMPTY, TEXT_UNKNOWN, Thing};
+use crate::measure::{Home, Place, drawn_at, holds, length_um, nearest, size_m2};
+
+/// No such thing or place.
+const NOTHING: i32 = -1;
+
+/// What was measured, by number. Numbers go on from one judgement to the next,
+/// so an old one finds nothing, and not something else.
+struct Shelf<T> {
+  first: i32,
+  all: Vec<T>,
+}
+
+impl<T> Default for Shelf<T> {
+  fn default() -> Self {
+    Self {
+      first: 0,
+      all: Vec::new(),
+    }
+  }
+}
+
+impl<T> Shelf<T> {
+  fn end(&self) -> i32 {
+    self.first + self.all.len() as i32
+  }
+  fn put(&mut self, one: T) -> i32 {
+    self.all.push(one);
+    self.end() - 1
+  }
+  fn get(&self, number: i32) -> Option<&T> {
+    self.all.get(usize::try_from(number.checked_sub(self.first)?).ok()?)
+  }
+  fn get_mut(&mut self, number: i32) -> Option<&mut T> {
+    self.all.get_mut(usize::try_from(number.checked_sub(self.first)?).ok()?)
+  }
+  fn clear(&mut self) {
+    self.first = if self.end() > 1 << 30 { 0 } else { self.end() };
+    self.all.clear();
+  }
+}
+
+/// All maps of a thread, and the shelves of what is judged now.
+#[derive(Default)]
+pub struct Session {
+  maps: Vec<Option<Map>>,
+  open: usize,
+  /// What is judged comes first. Everything that a finding names follows.
+  named: Vec<Thing>,
+  /// The same, to find one.
+  names: HashSet<Thing>,
+  /// Everything that was read, also what is not on the map.
+  touched: Vec<Thing>,
+  home: Option<Home>,
+  /// How far the rule that judges may look, in micrometers.
+  reach: Option<f64>,
+  /// It looked where it may not, and how.
+  wrong_look: Option<&'static str>,
+  /// How many numbers of lines that were made are used up.
+  made: Thing,
+  places: Shelf<Place>,
+  lists: Shelf<Vec<f64>>,
+  reasons: Shelf<Unknown>,
+  /// The last of them that nobody asked for yet.
+  why: Option<i32>,
+}
+
+/// Why something could not be measured, as [`judge_gap`](crate::judge::judge_gap)
+/// takes it. `property` is a number of the schema.
+#[derive(Debug, Clone, Copy)]
+pub struct Unknown {
+  pub reason: i32,
+  pub about: i32,
+  pub subject: i32,
+  pub property: i32,
+}
+
+thread_local! {
+  static SESSION: RefCell<Session> = RefCell::default();
+}
+
+/// The session of this thread. A call inside a call panics.
+pub fn with<T>(call: impl FnOnce(&mut Session) -> T) -> T {
+  SESSION.with_borrow_mut(call)
+}
+
+impl Session {
+  /// Keep a map and select it. Gives its number.
+  pub fn hold_map(&mut self, map: Map) -> i32 {
+    self.clear();
+    self.maps.push(Some(map));
+    self.open = self.maps.len() - 1;
+    self.clear();
+    self.open as i32
+  }
+  /// Free a map.
+  pub fn drop_map(&mut self, number: i32) {
+    if number == self.selected() {
+      self.clear();
+    }
+    if let Some(map) = self.maps.get_mut(number as usize) {
+      *map = None;
+    }
+  }
+  /// Its number, to select it again.
+  pub fn selected(&self) -> i32 {
+    self.open as i32
+  }
+  /// The selected map, to change it. What was measured on it is gone then.
+  pub fn map_mut(&mut self) -> Option<&mut Map> {
+    self.clear();
+    self.maps.get_mut(self.open)?.as_mut()
+  }
+  fn open_map(&mut self) -> Option<&mut Map> {
+    self.maps.get_mut(self.open)?.as_mut()
+  }
+  /// The selected map.
+  pub fn map(&self) -> Option<&Map> {
+    self.maps.get(self.open)?.as_ref()
+  }
+  /// What the finding of this judgement names, the judged things first.
+  pub fn named(&self) -> &[Thing] {
+    &self.named
+  }
+  /// Everything read since the last judgement began, each once.
+  pub fn touched(&mut self) -> &[Thing] {
+    self.touched.sort_unstable();
+    self.touched.dedup();
+    &self.touched
+  }
+
+  /// From here to the next judgement a rule may look so far, in micrometers.
+  pub(crate) fn look(&mut self, reach: Option<f64>) {
+    self.reach = reach;
+  }
+  /// What is wrong if it looked where it may not.
+  pub(crate) fn wrong_look(&self) -> Option<&'static str> {
+    self.wrong_look
+  }
+
+  fn clear(&mut self) {
+    self.named.clear();
+    self.names.clear();
+    self.touched.clear();
+    self.home = None;
+    self.reach = None;
+    self.wrong_look = None;
+    self.places.clear();
+    self.lists.clear();
+    self.reasons.clear();
+    self.why = None;
+    if let Some(Some(map)) = self.maps.get_mut(self.open) {
+      self.made = map.forget_made(self.made);
+    }
+  }
+  /// What was said under this number since the last judgement began.
+  pub fn reason(&self, number: i32) -> Option<Unknown> {
+    self.reasons.get(number).copied()
+  }
+  fn touch(&mut self, thing: i32) -> Option<Thing> {
+    let thing = Thing::try_from(thing).ok()?;
+    // What a made line consists of was read when it was made.
+    if thing < made::FIRST && self.touched.last() != Some(&thing) {
+      self.touched.push(thing);
+    }
+    Some(thing)
+  }
+  fn hold_place(&mut self, place: Option<Place>) -> i32 {
+    let Some(place) = place else { return NOTHING };
+    self.places.put(place)
+  }
+  fn place(&self, number: i32) -> Option<Place> {
+    self.places.get(number).copied()
+  }
+  /// Everything is measured in the plane at the first position of what is
+  /// judged, or if that has none, at the first place that is asked about.
+  fn home(&mut self, place: &Place) -> Home {
+    if let Some(home) = self.home {
+      return home;
+    }
+    let first = self.named.first().copied();
+    let first = first.and_then(|thing| {
+      let map = self.map()?;
+      (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0))
+    });
+    *self.home.insert(Home::at(first.as_ref().unwrap_or(place)))
+  }
+}
+
+fn handle(answer: Option<i32>) -> i32 {
+  answer.unwrap_or(NOTHING)
+}
+
+fn number(answer: Option<f64>) -> f64 {
+  answer.unwrap_or(f64::NAN)
+}
+
+/// Everything that takes and gives only numbers, with its types, for the hosts
+/// that pass it on.
+#[macro_export]
+macro_rules! each_word {
+  ($with:ident) => {
+    $with! {
+      name(thing: i32) -> i32;
+      kind(thing: i32) -> i32;
+      number_of(thing: i32, property: i32) -> f64;
+      text_of(thing: i32, property: i32) -> i32;
+      link_count(thing: i32, property: i32) -> i32;
+      link_at(thing: i32, property: i32, at: i32) -> i32;
+      position_count(thing: i32) -> i32;
+      place_on(thing: i32, position: i32) -> i32;
+      place_height(place: i32) -> f64;
+      place_distance(one: i32, other: i32) -> f64;
+      place_thing(place: i32) -> i32;
+      area_holds(area: i32, place: i32) -> i32;
+      area_size(area: i32) -> f64;
+      line_length(line: i32) -> f64;
+      line_nearest(line: i32, place: i32) -> i32;
+      place_along(line: i32, after: f64) -> i32;
+      length_before(line: i32, spot: i32) -> f64;
+      direction_deg(spot: i32, towards: i32) -> f64;
+      line_direction_deg(line: i32, spot: i32) -> f64;
+      turn_deg(before: f64, after: f64) -> f64;
+      left_of(begin: i32, towards: i32, spot: i32) -> f64;
+      border_nearest(area: i32, spot: i32) -> i32;
+      crossings(one: i32, other: i32) -> i32;
+      own_crossings(one: i32) -> i32;
+      near_place(place: i32, kinds: i32, within: f64) -> i32;
+      near_thing(thing: i32, kinds: i32, within: f64) -> i32;
+      line_new() -> i32;
+      line_add(line: i32, place: i32) -> i32;
+      list_new() -> i32;
+      list_add(list: i32, value: f64) -> i32;
+      list_count(list: i32) -> i32;
+      list_at(list: i32, at: i32) -> f64;
+      unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      why() -> i32;
+    }
+  };
+}
+
+/// The same for what only a host calls: no rule may.
+#[macro_export]
+macro_rules! each_call {
+  ($with:ident) => {
+    $with! {
+      select(map: i32) -> i32;
+      selected() -> i32;
+      drop_map(map: i32) -> i32;
+      begin(first: i32, second: i32) -> i32;
+      has_column(property: i32) -> i32;
+      place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_m: f64) -> i32;
+      place_lat_ndeg(place: i32) -> f64;
+      place_lon_ndeg(place: i32) -> f64;
+    }
+  };
+}
+
+/// The same for what a host does around a rule: see [`judge`](crate::judge).
+#[macro_export]
+macro_rules! each_step {
+  ($with:ident) => {
+    $with! {
+      drop_rule(rule: i32) -> i32;
+      judge_begin(rule: i32, thing: i32) -> i32;
+      judge_at(rule: i32, thing: i32, at: i32) -> i32;
+      judge_shows(rule: i32, label: i32, place: i32) -> i32;
+      judge_measured(rule: i32, value: f64, place: i32) -> i32;
+      judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      judge_reads(rule: i32, yes: i32) -> i32;
+    }
+  };
+}
+
+macro_rules! names {
+  ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => { &[$(stringify!($name)),*] };
+}
+
+/// Everything that a rule may call.
+pub const WORDS: &[&str] = each_word!(names);
+
+pub fn select(map: i32) -> i32 {
+  with(|session| {
+    session.clear();
+    session.open = map as usize;
+    session.clear();
+    i32::from(session.map().is_some())
+  })
+}
+
+/// Its number, to select it again.
+pub fn selected() -> i32 {
+  with(|session| session.selected())
+}
+
+pub fn drop_map(map: i32) -> i32 {
+  with(|session| {
+    session.drop_map(map);
+    0
+  })
+}
+
+/// Empty the shelves, and say what is judged now: one thing, or two.
+pub fn begin(first: i32, second: i32) -> i32 {
+  with(|session| {
+    session.clear();
+    for thing in [first, second] {
+      if let Some(thing) = session.touch(thing) {
+        session.named.push(thing);
+        session.names.insert(thing);
+      }
+    }
+    0
+  })
+}
+
+/// A finding names this thing as well.
+pub fn name(thing: i32) -> i32 {
+  with(|session| {
+    if let Ok(thing) = Thing::try_from(thing)
+      && thing < made::FIRST
+      && session.names.insert(thing)
+    {
+      session.named.push(thing);
+    }
+    0
+  })
+}
+
+/// -1 if it is not on the map.
+pub fn kind(thing: i32) -> i32 {
+  with(|session| {
+    let Some(thing) = session.touch(thing) else {
+      return NOTHING;
+    };
+    let kind = session.map().map(|map| map.kind(thing));
+    kind
+      .filter(|&kind| kind != crate::map::NOT_HERE)
+      .map_or(NOTHING, i32::from)
+  })
+}
+
+pub fn has_column(property: i32) -> i32 {
+  with(|session| i32::from(session.map().is_some_and(|map| map.has_column(property as usize))))
+}
+
+/// No number if the data does not have it, infinite if it says that there is
+/// none.
+pub fn number_of(thing: i32, property: i32) -> f64 {
+  with(|session| {
+    let thing = session.touch(thing)?;
+    Some(session.map()?.number(thing, property as usize))
+  })
+  .unwrap_or(f64::NAN)
+}
+
+/// Number of the text, -1 if the data does not have it, -2 if it says that
+/// there is none.
+pub fn text_of(thing: i32, property: i32) -> i32 {
+  with(|session| {
+    let thing = session.touch(thing)?;
+    Some(match session.map()?.text(thing, property as usize) {
+      TEXT_UNKNOWN => -1,
+      TEXT_EMPTY => -2,
+      text => text as i32,
+    })
+  })
+  .unwrap_or(-1)
+}
+
+/// How many links, -1 if the data does not say.
+pub fn link_count(thing: i32, property: i32) -> i32 {
+  handle(with(|session| {
+    let thing = session.touch(thing)?;
+    Some(session.map()?.links(thing, property as usize)?.len() as i32)
+  }))
+}
+
+/// The thing at a link. It may not be on the map: see [`kind`].
+pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
+  handle(with(|session| {
+    let links = session.map()?.links(thing as Thing, property as usize)?;
+    let target = *links.get(at as usize)? as i32;
+    session.touch(target)?;
+    Some(target)
+  }))
+}
+
+pub fn position_count(thing: i32) -> i32 {
+  with(|session| {
+    let thing = session.touch(thing)?;
+    Some(session.map()?.ecef(thing).len() as i32)
+  })
+  .unwrap_or(0)
+}
+
+/// A drawn position. Below 0 counts from the last one.
+pub fn place_on(thing: i32, position: i32) -> i32 {
+  with(|session| {
+    let place = session.touch(thing).and_then(|thing| {
+      let map = session.map()?;
+      let count = map.ecef(thing).len() as i32;
+      let index = if position < 0 { count + position } else { position };
+      (0..count)
+        .contains(&index)
+        .then(|| Place::drawn(map, thing, index as usize))
+    });
+    session.hold_place(place)
+  })
+}
+
+/// A place on nothing, some meters from a position, for a drawing. `turned_deg`
+/// turns the drawing to the left. -1 beyond 89 degrees north or south, where
+/// east and north soon mean something else.
+pub fn place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_m: f64) -> i32 {
+  with(|session| session.hold_place(drawn_at(lat_deg, lon_deg, turned_deg, [east_m, north_m])))
+}
+
+/// In micrometers. No number without heights.
+pub fn place_height(place: i32) -> f64 {
+  number(with(|session| session.place(place)?.height_um(session.map()?)))
+}
+
+/// Seen from above, in micrometers.
+pub fn place_distance(one: i32, other: i32) -> f64 {
+  number(with(|session| {
+    let (one, other) = (session.place(one)?, session.place(other)?);
+    Some(session.home(&one).distance_um(&one, &other))
+  }))
+}
+
+pub fn place_lat_ndeg(place: i32) -> f64 {
+  number(with(|session| Some(session.place(place)?.position.lat_ndeg as f64)))
+}
+
+pub fn place_lon_ndeg(place: i32) -> f64 {
+  number(with(|session| Some(session.place(place)?.position.lon_ndeg as f64)))
+}
+
+pub fn place_thing(place: i32) -> i32 {
+  handle(with(|session| {
+    let place = session.place(place)?;
+    let made = session.map().and_then(|map| map.owner(&place));
+    Some(made.unwrap_or(place.thing) as i32)
+  }))
+}
+
+/// 1 if it does.
+pub fn area_holds(area: i32, place: i32) -> i32 {
+  handle(with(|session| {
+    let (area, place) = (session.touch(area)?, session.place(place)?);
+    let home = session.home(&place);
+    Some(i32::from(holds(session.map()?, &home, area, &place)))
+  }))
+}
+
+/// In square meters. No number if it has no positions.
+pub fn area_size(area: i32) -> f64 {
+  number(with(|session| {
+    let area = session.touch(area)?;
+    size_m2(session.map()?, area)
+  }))
+}
+
+/// In micrometers. No number if it has no positions.
+pub fn line_length(line: i32) -> f64 {
+  number(with(|session| {
+    let line = session.touch(line)?;
+    length_um(session.map()?, line)
+  }))
+}
+
+/// The nearest place of a line, seen from above. -1 if it is not nearby.
+pub fn line_nearest(line: i32, place: i32) -> i32 {
+  handle(with(|session| {
+    let line = session.touch(line)?;
+    let place = session.place(place)?;
+    let home = session.home(&place);
+    let near = nearest(session.map()?, &home, line, &place);
+    Some(session.hold_place(near))
+  }))
+}
+
+/// A line without positions, which is not on the map. It is gone at the next
+/// judgement. -1 without a map.
+pub fn line_new() -> i32 {
+  handle(with(|session| Some(session.open_map()?.make_line() as i32)))
+}
+
+/// Put a place at the end of such a line. Gives how many positions it has now,
+/// -1 if there is no such place, if this line is on the map, or if the place
+/// lies more than 20 km from the first one. Only the last has a reason.
+pub fn line_add(line: i32, place: i32) -> i32 {
+  handle(with(|session| {
+    let place = session.place(place)?;
+    let line = Thing::try_from(line).ok()?;
+    let count = session.open_map()?.lengthen(line, &place)?;
+    session.known(count).map(|count| count as i32)
+  }))
+}
+
+/// An empty list. What is in it means what whoever made it says.
+pub fn list_new() -> i32 {
+  with(|session| session.lists.put(Vec::new()))
+}
+
+/// Put a number at the end. Gives how many there are now, -1 if there is no
+/// such list or this is no number.
+pub fn list_add(list: i32, value: f64) -> i32 {
+  handle(with(|session| {
+    let list = session.lists.get_mut(list).filter(|_| !value.is_nan())?;
+    list.push(value);
+    Some(list.len() as i32)
+  }))
+}
+
+/// How many numbers are in it, -1 if there is no such list.
+pub fn list_count(list: i32) -> i32 {
+  handle(with(|session| Some(session.lists.get(list)?.len() as i32)))
+}
+
+pub fn list_at(list: i32, at: i32) -> f64 {
+  number(with(|session| {
+    session.lists.get(list)?.get(usize::try_from(at).ok()?).copied()
+  }))
+}
+
+/// Say why something could not be measured, for whoever asked. `about` and
+/// `subject` are those of a gap, but no text: each module counts its own. -1 if
+/// there is no such reason.
+pub fn unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
+  let why = Unknown {
+    reason,
+    about,
+    subject,
+    property,
+  };
+  handle(with(|session| {
+    // If this is refused, nobody gets an older one in its place.
+    session.why = None;
+    // One that was said before goes on as it is.
+    let said = if reason == crate::judge::SAID {
+      session.reason(subject)?
+    } else {
+      why
+    };
+    let known = crate::judge::reason_of(said.reason).is_some();
+    if !known || ![crate::judge::A_THING, crate::judge::A_PROPERTY].contains(&said.about) {
+      return None;
+    }
+    let number = session.reasons.put(said);
+    session.why = Some(number);
+    Some(number)
+  }))
+}
+
+/// The number of the last reason, once: whoever asks again gets -1.
+pub fn why() -> i32 {
+  handle(with(|session| session.why.take()))
+}

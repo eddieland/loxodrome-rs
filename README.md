@@ -1,0 +1,248 @@
+# loxodrome
+
+Distances on the Earth, and rules on a map of your own.
+
+**To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
+
+**To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**
+
+- [`loxodrome/`](loxodrome/README.md): distances, bearings, areas and how far two sets of points differ, for Python. It is on PyPI.
+- `loxodrome-rs/`: the same in Rust, which does the work.
+- `engine/`: points, lines, areas, links between things and typed columns, and what can be measured on them. It knows no kind of thing by name.
+- `schema/`: you say in a TOML file what there is on your map. Everything else follows from it.
+- `loxodrome.rules`, in [`loxodrome/`](loxodrome/README.md): rules in Python on that schema. `python/` has everything that the package needs from the crates, as one library.
+- `digest/`: short names for a schema and a file, by which a rule says what it was built for.
+- `compiler/`: makes a WebAssembly module from the same rule file.
+- `rust/`: rules in Rust on the same schema.
+- `typescript/`: rules in TypeScript on the same schema.
+- `page/`: judges with such modules in a browser. It needs neither Python nor the compiler. `index.html` is the example, and `show.html` takes any schema, map and rules (`make show`).
+- `host/`: judges with the same modules outside of a browser, in Rust, with limits on memory and steps. It needs neither of them either.
+- `profile/`: says where a rule spends its time, by the names and lines that its author wrote: `make profile rule=FILE map=FILE`.
+- [`contract.md`](contract.md): what a rule from any other language has to give, and what a host does with it.
+- `example/`: a playground with one kind, one rule and one small map.
+
+## What there is on a map
+
+[`schema.toml`](example/playground/schema.toml) has a table for each kind of thing and for each property:
+
+```toml
+[kind.Swing]
+is = "line"                  # or point, area, none, or a kind above it that it is a sort of
+about = "A frame with seats that hang from its beam."
+
+[kind.Swing.height]
+holds = "Length"             # or text, number, whole number, yes or no, or a quantity of your own
+unit = "m"                   # the one that people see. Every quantity needs it
+may_be_none = true           # it can have none, which is an answer
+about = "From the ground to the beam. None: it hangs from a tree."
+```
+
+- Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
+- `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
+- `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- `was = ["tallness"]`: an older name, which goes on.
+- `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
+- There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
+- **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
+- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group.
+
+`kinds.py` beside it is printed from it by `lox check`, so run that after a change. A page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
+
+What rules ask again and again is a function beside them, as in [`words.py`](example/playground/words.py), [`words.rs`](example/playground/words.rs) and [`words.ts`](example/playground/words.ts).
+
+## A map
+
+A map is JSON: rows of each kind, with the names and the units that you have.
+
+```json
+{
+  "units": { "swing": { "height": "m" } },
+  "swing": [
+    { "id": "A", "at": [[10000000000, 20000000000], [10000000000, 20000022211]], "height": 2.5 },
+    { "id": "B", "at": [[10000060000, 20000000000], [10000060000, 20000022211]], "height": null }
+  ]
+}
+```
+
+- `at` has latitude and longitude in billionths of a degree, and `heights_mm` beside it may have a height for each.
+  From a plan in meters, `position(lat_deg, lon_deg, meters(3), meters(4))` of `loxodrome.rules` gives them, for 3 m east and 4 m north of a place.
+- `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
+- **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
+- An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
+- A link is an id, or a list of ids. `make try` and `lox-judge` say if one leads to nothing on the map: to the thing that was meant, it looks as if nobody linked to it.
+- **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
+- An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An empty list takes nothing away: it says that there are no others, so leave out a kind of which you know nothing new.
+
+`lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
+
+## Rules
+
+A rule measures something and compares it with a limit. It answers with a finding, with nothing, or with "no verdict" and the reason.
+
+It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
+
+Everything around the measuring is in the engine: which things are judged, which limit holds where, what a finding says, and whether the rule does what its examples expect. So it is the same for a rule that runs as Python and for a module from any language.
+
+A rule is one file, in Python ([`swing_room.py`](example/playground/rules/swing_room.py)), in Rust ([`swing_room.rs`](example/playground/rules/swing_room.rs)) or in TypeScript ([`swing_room.ts`](example/playground/rules/swing_room.ts)). Here it stands in all three, which shows that they do the same. You need only one.
+
+In Python it is one function with `@rule(…)` above it. The type of its parameter says what is judged, and its text what it measures:
+
+```python
+@rule(
+    "swing.room",
+    version=1,
+    limit=AtLeast("min_room_mm", Length),
+)
+def swing_room(swing: Swing) -> Measured:
+    """Seats of a swing hang far enough apart."""
+    if swing.seats == 0:
+        return Measured.nothing()
+    return Measured(room(swing))
+```
+
+The code says what is measured. What is allowed, and how bad it is to break it, stands beside it in a TOML file of the same name, [`swing_room.toml`](example/playground/rules/swing_room.toml), which all three share:
+
+```toml
+severity = "error"
+min_room_mm = 1200
+range = [500, 3000]
+why = "Two children who swing side by side do not touch"
+except = [
+  { where = { age_group = "toddlers" }, min_room_mm = 900 },
+]
+```
+
+A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXAMPLES` below it is a list of small maps and what the rule says about them. A file has one rule.
+
+A rule in Rust belongs to a crate like [`example/playground`](example/playground/Cargo.toml): `build.rs` prints the kinds of the schema, and `lib.rs` lists the rules. The crate is built twice, as a program that says what a rule is, and as its module. `rust` in the [`Makefile`](Makefile) has the three commands. A workspace of your own needs the profile `rule` of [`Cargo.toml`](Cargo.toml), or a whole number that no longer fits is a wrong verdict. Neither they nor what judges with the module need Python.
+
+A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`AGENTS.md`](AGENTS.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](Makefile) has the steps.
+
+### Limits for others, and rules on trial
+
+Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of the files beside them and needs no build:
+
+```toml
+["swing.room"]
+version = 1
+min_room_mm = 1300
+trial = true
+why = "In winter they wear thick coats. First we want to see what it finds"
+```
+
+- **`range`** in the file of the rule says what others may set. Without it, nobody else may set the limit.
+- **`version`** is that of the rule for which the number was chosen. If the rule has another one now, the report says so in `notes`.
+- **`except`** works as beside the rule: another limit or severity by one of the `limits_by` of the schema, or `off = true`. A profile that would loosen an exception of the rule without naming it is refused, with what to write.
+- **`trial = true`**, here or beside the rule: its findings stand in `tried` in the report, and count for nothing. A new rule begins so.
+- **To try a new version beside the old one**, give it a file and an id of its own, `swing.room-next`, on trial.
+
+```bash
+target/debug/lox-judge --profile example/data/busy.toml page/schema.json example/data/playground.json page/swing_room.py.wasm
+```
+
+If a file such as `swing_room.py.toml` lies beside `swing_room.py.wasm`, it holds in place of what the module was built with. A page hands both over as texts: `new Rule(core, schema, bytes, [], { file, profile })`. If the profile does not fit, that throws: hand what it threw to `report(core, rules, profile, refused)`, which names it in `stopped`. All that these files can say is in [`contract.md`](contract.md#the-file-beside-a-rule-and-a-profile).
+
+### When a rule runs
+
+`when` in the file of the rule is the first time that makes sense for it. A page runs each rule at its time ([`page/when.mjs`](page/when.mjs)), and measures:
+
+| `when` | Starts | All rules of this time together may take |
+| --- | --- | --- |
+| `instant`, also if it is left out | with each change | 16 ms |
+| `debounced` | when nothing changed for 300 ms | 300 ms |
+| `on demand` | when somebody asks | 30 s |
+| `batch` | not in a page. `lox-judge` runs all rules | anything |
+
+```js
+const rounds = new Rounds(core, rules, { show });  // show() is called when debounced answers are there
+rounds.changed();                                  // after each edit, with the new map open
+rounds.ask();                                      // somebody wants to know the rest
+rounds.report();                                   // as report(core, rules), with `rules` beside it
+```
+
+If the middle of five rounds is over that, the dearest rule goes to the next time. `rules` in the report says so, with what it took, and whether the answers of each rule are up to date, out of date, or not there. Show it: a thing without a finding is not clean if the rule has not seen it yet. After `rounds.opened()`, for another map, each rule starts at its own time again.
+
+A rule that asks for more than the usual steps in [`budgets.toml`](tests/park/budgets.toml) gets them. A run that is in a hurry says how much it grants, and names in `stopped` what it left out: `lox-judge --budgets budgets.toml --grants 5`.
+
+### What the engine measures
+
+Beside distances, lengths and areas, which lines and places have themselves, `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](schema/src/engine.toml) says what each gives. In Python:
+
+```python
+for place in crossings(chute, pit):  # where the chute comes over the border of the pit
+    after = place_along(chute, length_before(chute, place) + meters(1))
+```
+
+`near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
+
+```python
+@rule("post.clear", version=1, limit=…, reach=meters(2))
+def post_clear(post: Post) -> Measured:
+    for frame in near(Frame, post, meters(2)):
+```
+
+An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.
+
+### Measurements for all three
+
+If rules in several languages need the same measurement, write it once, as a module that they call. The schema says what it takes and gives:
+
+```toml
+[measure.sand]
+about = "How deep the sand is into which a chute leads. None if there is no sand."
+takes = { chute = "Chute" }
+gives = "Length"
+may_be_none = true
+```
+
+A crate beside it has the function, here in [`tests/park/measures`](tests/park/measures/lib.rs). `lox-schema` prints a function `sand(chute)` with the same types for rules, and units that do not fit do not compile:
+
+```rust
+kinds::make!(sand);
+
+pub fn sand(chute: Chute) -> Known<Option<Length>> {
+  chute.into()?.depth()
+}
+```
+
+A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. Rules measure on it as on any other line, but `near` does not look around it.
+
+`measures` in the [`Makefile`](Makefile) builds it into the folder `measures` beside the schema. A rule remembers the edition that it was built with, so after a change build the measurement first and then its rules. What a value is between the modules, and what "nobody knows" is, stands in [`contract.md`](contract.md#measurements-in-a-module-of-their-own). A rule in Python takes it from `kinds.py`, `from example.playground.kinds import sand`, and `loxodrome.rules` finds the module in that folder.
+
+A host gets the module beside those of the rules: `lox-judge` as one more file, and a page as `new Measures(core, schema, bytes)`: `new Rule(core, schema, bytes, [measures])`.
+
+A program of your own judges with [`host/`](host/src/lib.rs), or runs its command: it checks the examples of each rule, judges the map and prints the report. `make test-native` builds what it needs.
+
+```bash
+target/debug/lox-judge page/schema.json example/data/playground.json page/swing_room.py.wasm
+```
+
+With `--cost` it also says how often each rule called each measurement, and what that took.
+
+```bash
+make judge use=example/playground   # any folder: its map and all of its rules, as lines. json=1 for the whole report
+```
+
+```bash
+make show use=example/playground    # the same in a page of its own, with the map drawn, in target/show/
+```
+
+```bash
+make check       # the rule on its examples, and the small map
+```
+
+```bash
+make lint test   # everything but the page
+```
+
+```bash
+make test-wasm   # what a page loads, in Node
+```
+
+```bash
+make test-native # the same modules outside of a browser
+```
+
+```bash
+make test-page   # drags a swing in Chromium and compares with Python
+```

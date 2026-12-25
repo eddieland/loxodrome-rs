@@ -1,0 +1,405 @@
+//! What happens while a rule runs. The host calls in here, on the thread of the
+//! rule, at the start and end of each judgement and for each word.
+//!
+//! One look at a time, because each of them makes the others slower: how long
+//! each thing takes, which functions are running, and what is asked how often.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use loxodrome_engine::each_word;
+use loxodrome_engine::map::Map;
+use loxodrome_engine::session::{self, with};
+use loxodrome_host::{State, Watch, asked};
+use wasmtime::{AsContext, AsContextMut, Caller, Instance, Linker, Store, UpdateDeadline};
+
+use crate::stack::{Leaf, Stacks};
+use crate::words::{COUNT, Takes, number_of, word_at};
+
+/// Goes on with each tick of the clock. All rules that are looked at share it.
+static TICK: AtomicU64 = AtomicU64::new(0);
+
+/// What a rule does is looked at so often while it runs.
+const EACH: Duration = Duration::from_micros(200);
+
+pub const WATCH: Watch = Watch {
+  link,
+  started,
+  begin,
+  end,
+};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Mode {
+  #[default]
+  Nothing,
+  Times,
+  Stacks,
+  Counts,
+}
+
+/// A judgement of a thing, or of a link with both ends.
+pub type Judged = [i32; 2];
+
+#[derive(Debug, Clone, Copy)]
+pub struct Took {
+  pub judged: Judged,
+  pub time: Duration,
+  /// What `judge` gave, or nothing if it stopped.
+  pub code: Option<i32>,
+}
+
+/// How long a rule took for each thing of a map.
+#[derive(Debug, Default)]
+pub struct Times {
+  /// Until the first judgement began.
+  pub start: Duration,
+  pub all: Vec<Took>,
+}
+
+/// What a rule asked for one thing.
+#[derive(Debug, Clone, Default)]
+pub struct Asked {
+  pub judged: Judged,
+  /// By the number of the word.
+  pub words: Vec<u32>,
+  /// Of these, how many were asked before for the same thing with the same
+  /// values.
+  pub again: Vec<u32>,
+  /// Things that it read, each once, and positions that these have.
+  pub things: u32,
+  pub positions: u64,
+  /// Positions that words went through, each time.
+  pub gone_through: u64,
+}
+
+/// A question that a rule asked for one thing more than once, and from where.
+#[derive(Debug, Clone)]
+pub struct Again {
+  pub judged: Judged,
+  pub word: usize,
+  /// The thing that it was about.
+  pub of: i32,
+  pub times: u32,
+  /// Which step of the rule asked it, as [`Stacks`] numbers them.
+  pub stack: usize,
+}
+
+type Quick<K, V> = HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
+
+#[derive(Default)]
+struct Look {
+  mode: Mode,
+  begun: Option<Instant>,
+  times: Times,
+  /// The tick up to which everything is counted.
+  seen: u64,
+  stacks: Stacks,
+  /// Whether the first judgement is over.
+  is_warm: bool,
+  asked: Vec<Asked>,
+  now: Asked,
+  /// Each question of this judgement: how often, its word, the thing, and from
+  /// where it was asked the second time.
+  questions: Quick<u64, (u32, usize, i32, usize)>,
+  /// What stands for a place, by its number.
+  places: Quick<i32, u64>,
+  /// Things for which it is noted from where each question comes.
+  closely: Vec<Judged>,
+  is_close: bool,
+  again: Vec<Again>,
+}
+
+thread_local! {
+  static LOOK: RefCell<Look> = RefCell::default();
+}
+
+fn look<T>(call: impl FnOnce(&mut Look) -> T) -> T {
+  LOOK.with_borrow_mut(call)
+}
+
+/// Judge with a rule and measure each judgement.
+pub fn times<T>(judge: impl FnOnce() -> T) -> (T, Times) {
+  look(|look| {
+    look.mode = Mode::Times;
+    look.times = Times::default();
+    look.begun = Some(Instant::now());
+  });
+  let given = judge();
+  (
+    given,
+    look(|look| {
+      look.mode = Mode::Nothing;
+      std::mem::take(&mut look.times)
+    }),
+  )
+}
+
+/// Judge with a rule, and look at what it does at each tick. The engine is the
+/// one that compiled the rule. What was seen before goes on in `stacks`.
+pub fn stacks<T>(engine: &wasmtime::Engine, stacks: Stacks, judge: impl FnOnce() -> T) -> (T, Stacks) {
+  look(|look| {
+    look.mode = Mode::Stacks;
+    look.stacks = stacks;
+    look.seen = TICK.load(Ordering::Relaxed);
+  });
+  let is_done = std::sync::atomic::AtomicBool::new(false);
+  let given = std::thread::scope(|scope| {
+    scope.spawn(|| {
+      // Uneven steps, so that they do not fall in with a loop of the rule.
+      let mut dice = 1_u64;
+      while !is_done.load(Ordering::Relaxed) {
+        dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        std::thread::sleep(EACH / 2 + EACH * (dice >> 56) as u32 / 256);
+        TICK.fetch_add(1, Ordering::Relaxed);
+        engine.increment_epoch();
+      }
+    });
+    // Also if the rule panics: the clock has to stop.
+    let given = std::panic::catch_unwind(std::panic::AssertUnwindSafe(judge));
+    is_done.store(true, Ordering::Relaxed);
+    given
+  });
+  let given = given.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+  (
+    given,
+    look(|look| {
+      look.mode = Mode::Nothing;
+      std::mem::take(&mut look.stacks)
+    }),
+  )
+}
+
+/// Judge with a rule and count what it asks. For `closely` it is also noted
+/// from where, in `stacks`.
+pub fn counts<T>(
+  closely: Vec<Judged>,
+  stacks: Stacks,
+  judge: impl FnOnce() -> T,
+) -> (T, Vec<Asked>, Vec<Again>, Stacks) {
+  look(|look| {
+    look.mode = Mode::Counts;
+    look.stacks = stacks;
+    look.closely = closely;
+    look.now = Asked::default();
+    look.asked.clear();
+    look.again.clear();
+  });
+  let given = judge();
+  let (asked, again, stacks) = look(|look| {
+    look.mode = Mode::Nothing;
+    (
+      std::mem::take(&mut look.asked),
+      std::mem::take(&mut look.again),
+      std::mem::take(&mut look.stacks),
+    )
+  });
+  (given, asked, again, stacks)
+}
+
+fn begin(judged: Judged) {
+  look(|look| match look.mode {
+    Mode::Nothing => {}
+    Mode::Times => {
+      if look.times.all.is_empty() {
+        look.times.start = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
+      }
+      look.begun = Some(Instant::now());
+    }
+    Mode::Stacks => {
+      let now = TICK.load(Ordering::Relaxed);
+      look.stacks.outside(now - look.seen, !look.is_warm);
+      look.seen = now;
+    }
+    Mode::Counts => {
+      look.questions.clear();
+      look.places.clear();
+      look.is_close = look.closely.contains(&judged);
+      look.now = Asked {
+        judged,
+        words: vec![0; COUNT],
+        again: vec![0; COUNT],
+        ..Asked::default()
+      };
+    }
+  });
+}
+
+fn end(judged: Judged, code: Option<i32>) {
+  look(|look| {
+    match look.mode {
+      Mode::Nothing => return,
+      Mode::Times => {
+        let time = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
+        look.times.all.push(Took { judged, time, code });
+        return;
+      }
+      Mode::Stacks => {
+        let now = TICK.load(Ordering::Relaxed);
+        look.stacks.at_the_end(now - look.seen, !look.is_warm);
+        look.is_warm = true;
+      }
+      Mode::Counts => {
+        with(|session| {
+          let things = session.touched().to_vec();
+          look.now.things = things.len() as u32;
+          let positions = |map: &Map| things.iter().map(|&thing| map.ecef(thing).len() as u64).sum();
+          look.now.positions = session.map().map_or(0, positions);
+        });
+        if look.is_close {
+          let mut again: Vec<_> = look.questions.values().filter(|one| one.0 > 1).copied().collect();
+          again.sort_unstable_by_key(|one| (std::cmp::Reverse(one.0), one.1, one.2));
+          let again = again.into_iter().take(20).map(|(times, word, of, stack)| Again {
+            judged,
+            word,
+            of,
+            times,
+            stack,
+          });
+          look.again.extend(again);
+        }
+        let now = std::mem::take(&mut look.now);
+        look.asked.push(now);
+      }
+    }
+    look.seen = TICK.load(Ordering::Relaxed);
+  });
+}
+
+fn started(store: &mut Store<State>, instance: Instance) -> wasmtime::Result<()> {
+  look(|look| {
+    look.is_warm = false;
+    look.stacks.started(store, instance);
+    Ok(())
+  })
+}
+
+fn link(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()> {
+  store.set_epoch_deadline(1);
+  store.epoch_deadline_callback(|store| {
+    LOOK.with(|look| {
+      if let Ok(mut look) = look.try_borrow_mut() {
+        look.tick(&store, None);
+      }
+    });
+    Ok(UpdateDeadline::Continue(1))
+  });
+  linker.allow_shadowing(true);
+  macro_rules! words {
+    ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
+      $(
+        linker.func_wrap(
+          "core",
+          stringify!($name),
+          |mut caller: Caller<'_, State>, $($value: $kind),*| -> wasmtime::Result<$gives> {
+            const WORD: usize = number_of(stringify!($name));
+            asked(&mut caller)?;
+            look(|look| look.before(&mut caller));
+            let given = session::$name($($value),*);
+            look(|look| look.after(&mut caller, WORD, &[$(Number::from($value)),*], Number::from(given)));
+            Ok(given)
+          },
+        )?;
+      )*
+    };
+  }
+  each_word!(words);
+  Ok(())
+}
+
+/// What a word takes or gives.
+#[derive(Clone, Copy)]
+enum Number {
+  Whole(i32),
+  Float(f64),
+}
+impl From<i32> for Number {
+  fn from(value: i32) -> Self {
+    Self::Whole(value)
+  }
+}
+impl From<f64> for Number {
+  fn from(value: f64) -> Self {
+    Self::Float(value)
+  }
+}
+
+impl Look {
+  /// Note what runs now, if the clock went on.
+  fn tick(&mut self, store: impl AsContext<Data = State>, word: Option<usize>) {
+    if self.mode != Mode::Stacks {
+      return;
+    }
+    let ticks = TICK.load(Ordering::Relaxed) - self.seen;
+    if ticks > 0 {
+      self
+        .stacks
+        .take(store, word.map_or(Leaf::Own, Leaf::Word), ticks, !self.is_warm);
+      // What the look itself takes is not the rule's.
+      self.seen = TICK.load(Ordering::Relaxed);
+    }
+  }
+
+  /// What went by before this word is the rule's own.
+  #[inline]
+  fn before(&mut self, caller: &mut Caller<'_, State>) {
+    self.tick(caller.as_context_mut(), None);
+  }
+
+  #[inline]
+  fn after(&mut self, caller: &mut Caller<'_, State>, word: usize, given: &[Number], answer: Number) {
+    match self.mode {
+      Mode::Stacks => self.tick(caller.as_context_mut(), Some(word)),
+      Mode::Counts => self.count(caller, word, given, answer),
+      Mode::Nothing | Mode::Times => {}
+    }
+  }
+
+  fn count(&mut self, caller: &mut Caller<'_, State>, word: usize, given: &[Number], answer: Number) {
+    // A module can also ask something as it starts, which is for no thing.
+    if self.now.words.is_empty() {
+      return;
+    }
+    let about = word_at(word);
+    self.now.words[word] += 1;
+    let first = match given.first() {
+      Some(Number::Whole(first)) => *first,
+      _ => -1,
+    };
+    if let (true, Ok(thing)) = (about.reads_all, u32::try_from(first)) {
+      let count = |map: &Map| map.ecef(thing).len() as u64;
+      self.now.gone_through += with(|session| session.map().map_or(0, count));
+    }
+    let mut key = DefaultHasher::new();
+    word.hash(&mut key);
+    for (at, value) in given.iter().enumerate() {
+      match value {
+        Number::Whole(place) if about.takes.get(at) == Some(&Takes::Place) => {
+          self.places.get(place).copied().unwrap_or(*place as u64).hash(&mut key);
+        }
+        Number::Whole(value) => value.hash(&mut key),
+        Number::Float(value) => value.to_bits().hash(&mut key),
+      }
+    }
+    let key = key.finish();
+    if let (true, Number::Whole(place)) = (about.gives_place, answer) {
+      self.places.insert(place, key);
+    }
+    if !about.is_question {
+      return;
+    }
+    let entry = self.questions.entry(key).or_insert((0, word, first, usize::MAX));
+    entry.0 += 1;
+    if entry.0 == 1 {
+      return;
+    }
+    self.now.again[word] += 1;
+    if self.is_close && entry.3 == usize::MAX {
+      // The first time that it asks again is in the loop, if there is one.
+      entry.3 = self.stacks.here(caller.as_context_mut(), word);
+    }
+  }
+}

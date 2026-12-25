@@ -1,0 +1,268 @@
+//! What `@rule(…)` says, to compare with what Python says about it, and the
+//! type that a rule measures.
+
+use serde_json::{Value, json};
+
+use crate::Problem;
+use crate::ast::{Expr, Kind, Span};
+use crate::check::Measure;
+use crate::types::{Kinds, Type};
+use crate::words::MEASURE;
+use crate::world::{Item, World};
+
+type Done<T> = Result<T, Problem>;
+
+pub struct Rule {
+  pub at: Span,
+  /// One kind, or both ends of a link.
+  pub each: Vec<Type>,
+  pub limit_type: Type,
+  /// As the core reads it, without what is only text.
+  pub said: Value,
+}
+
+struct Reader<'a> {
+  world: &'a World,
+  file: usize,
+}
+
+/// A value of a quantity, or a number.
+struct Amount {
+  kind: Type,
+  base: f64,
+}
+
+/// `whole` of `loxodrome/src/loxodrome/rules/quantities.py`.
+pub fn whole(count: f64) -> f64 {
+  let near = count.trunc();
+  let more = if (count - near).abs() >= 0.5 {
+    1_f64.copysign(count)
+  } else {
+    0.0
+  };
+  near + more + 0.0
+}
+
+impl Reader<'_> {
+  fn known(&self, value: &Expr) -> &str {
+    match &value.kind {
+      Kind::Name(name) => match self.world.item(self.file, name) {
+        Some(Item::Known(name)) => name,
+        _ => "",
+      },
+      _ => "",
+    }
+  }
+
+  /// The value behind a name at the top of the file.
+  fn named<'e>(&'e self, value: &'e Expr) -> &'e Expr {
+    if let Kind::Name(name) = &value.kind
+      && let Some(Item::Constant(number)) = self.world.item(self.file, name)
+    {
+      return &self.world.constants[*number].1.value;
+    }
+    value
+  }
+
+  fn text(&self, value: &Expr) -> Done<String> {
+    match &self.named(value).kind {
+      Kind::Text(text) => Ok(text.clone()),
+      _ => Err(Problem::new(value.at, "a compiled rule needs a text here")),
+    }
+  }
+
+  fn number(&self, value: &Expr) -> Done<f64> {
+    match &self.named(value).kind {
+      Kind::Int(number) => Ok(*number as f64),
+      Kind::Float(number) => Ok(*number),
+      Kind::Minus(inner) => Ok(-self.number(inner)?),
+      _ => Err(Problem::new(value.at, "a compiled rule needs a plain number here")),
+    }
+  }
+
+  fn amount(&self, value: &Expr) -> Done<Amount> {
+    let value = self.named(value);
+    let Kind::Call(function, values, _) = &value.kind else {
+      let whole = !matches!(value.kind, Kind::Float(_));
+      return Ok(Amount {
+        kind: if whole { Type::Int } else { Type::Float },
+        base: self.number(value)?,
+      });
+    };
+    let wrong = || Problem::new(value.at, "a compiled rule needs a length such as `mm(300)`");
+    let name = self.known(function);
+    let (quantity, unit) = match name {
+      "mm" => (0, "mm".into()),
+      "meters" => (0, "m".into()),
+      _ => {
+        let Kind::Name(name) = &function.kind else {
+          return Err(wrong());
+        };
+        let Some(Item::Quantity(number)) = self.world.item(self.file, name) else {
+          return Err(wrong());
+        };
+        (*number, self.text(values.get(1).ok_or_else(wrong)?)?)
+      }
+    };
+    let count = self.number(values.first().ok_or_else(wrong)?)?;
+    let units = &self.world.quantities[quantity].units;
+    let factor = units.iter().find(|one| one.0 == unit).ok_or_else(wrong)?.1;
+    Ok(Amount {
+      kind: self.world.quantity_type(quantity),
+      base: whole(count * factor),
+    })
+  }
+}
+
+fn argument<'e>(call: &'e Expr, name: &str, place: usize) -> Option<&'e Expr> {
+  let Kind::Call(_, values, named) = &call.kind else {
+    return None;
+  };
+  let named = named.iter().find(|one| one.0 == name).map(|one| &one.1);
+  named.or_else(|| values.get(place))
+}
+
+/// Read `@rule(…)` of the first file.
+///
+/// # Errors
+/// Returns a [`Problem`] if it says something that is not written out.
+pub fn rule(world: &World) -> Done<Rule> {
+  let read = Reader { world, file: 0 };
+  let judge = &world.functions[world.rule()?].function;
+  let none = || {
+    let text = "has no `@rule(…)` above it, with `from loxodrome.rules import rule` on top";
+    Problem::new(judge.at, format!("`{}` {text}", judge.name))
+  };
+  let rule = judge.decorator.as_ref().ok_or_else(none)?;
+  let wants = |name: &str| Problem::new(rule.at, format!("`@rule` needs `{name}`"));
+  if !matches!(&rule.kind, Kind::Call(function, ..) if read.known(function) == "rule") {
+    return Err(none());
+  }
+  let id = read.text(argument(rule, "id", 0).ok_or_else(|| wants("id"))?)?;
+  let version = read.number(argument(rule, "version", 9).ok_or_else(|| wants("version"))?)?;
+  // On a kind, the type of what the function takes says it.
+  if let Some(one) = judge.parameters.iter().find(|one| one.only_named) {
+    let text = format!("`{}` gets what it judges without a name: leave out the `*`", judge.name);
+    return Err(Problem::new(one.at, text));
+  }
+  let own = judge.parameters.first();
+  let said = argument(rule, "each", 9).filter(|each| !matches!(each.kind, Kind::Nothing));
+  let each = said.or(own.map(|one| &one.kind)).ok_or_else(|| wants("each"))?;
+  let no_each = || match own {
+    Some(own) if said.is_none() => {
+      let text = "is a kind by its own name, such as `slide: Slide`";
+      Problem::new(each.at, format!("the type of `{}` {text}", own.name))
+    }
+    _ => Problem::new(each.at, "`each` is a kind or a link"),
+  };
+  let kind_of = |value: &Expr| match &value.kind {
+    Kind::Name(name) => match world.item(0, name) {
+      Some(Item::Kind(kind)) => Ok(*kind),
+      Some(Item::Strange(problem)) => Err(problem.clone()),
+      _ => Err(no_each()),
+    },
+    _ => Err(no_each()),
+  };
+  let thing = |kind: usize| -> Kinds { world.kinds[kind].kinds.clone() };
+  let (kinds, link) = match &each.kind {
+    Kind::Attribute(owner, name) => {
+      let link = world.property_of(kind_of(owner)?, name).ok_or_else(no_each)?;
+      let one = &world.properties[link];
+      let crate::world::Holds::Links(to, _) = one.holds else {
+        return Err(no_each());
+      };
+      (vec![one.owner, to], Some(link))
+    }
+    _ => (vec![kind_of(each)?], None),
+  };
+  let limit = read.named(argument(rule, "limit", 9).ok_or_else(|| wants("limit"))?);
+  let Kind::Call(function, ..) = &limit.kind else {
+    return Err(wants("limit"));
+  };
+  let stricter = match read.known(function) {
+    "AtMost" => 1,
+    "AtLeast" => -1,
+    _ => return Err(wants("limit")),
+  };
+  let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
+  // The number is in the file beside the rule. The code says what it counts.
+  let of = argument(limit, "of", 1).filter(|value| !matches!(value.kind, Kind::Nothing));
+  let of = match of.map(|value| (value.at, &value.kind)) {
+    None => None,
+    Some((at, Kind::Name(name))) => match world.item(0, name) {
+      Some(Item::Quantity(number)) => Some(*number),
+      _ => {
+        return Err(Problem::new(
+          at,
+          "a limit is a quantity, such as `Length`, or a whole number: then leave it out",
+        ));
+      }
+    },
+    Some((at, _)) => {
+      return Err(Problem::new(
+        at,
+        "write what the limit is, such as `Length`. The number stands in the file beside the rule",
+      ));
+    }
+  };
+  let limit_type = of.map_or(Type::Int, |number| world.quantity_type(number));
+  let plain = |amount: &Amount| match &amount.kind {
+    Type::Quantity(one) => {
+      let quantity = &world.quantities[one.number];
+      let smallest = quantity.units.iter().find(|unit| unit.1 == 1.0);
+      json!({ "count": amount.base, "unit": smallest.map(|unit| &unit.0), "of": quantity.name })
+    }
+    _ => json!(amount.base),
+  };
+  let mut said = json!({
+    "id": id,
+    "version": version,
+    "kind": world.kinds[kinds[0]].table,
+    "link": link.map(|link| world.properties[link].name.clone()),
+    "limit": {
+      "name": name,
+      "stricter": stricter,
+    },
+  });
+  if let Some(number) = of {
+    said["limit"]["value"] = json!({ "of": world.quantities[number].name });
+  }
+  if let Some(reach) = argument(rule, "reach", 9).filter(|value| !matches!(value.kind, Kind::Nothing)) {
+    let length = read.amount(reach)?;
+    if length.kind != Type::length() {
+      return Err(Problem::new(reach.at, "`reach` is a length"));
+    }
+    said["reach"] = plain(&length);
+  }
+  Ok(Rule {
+    at: rule.at,
+    limit_type,
+    said,
+    each: kinds.into_iter().map(|kind| Type::Thing(thing(kind))).collect(),
+  })
+}
+
+/// The edition of each measurement of the schema that the code asks, as Python
+/// says it. Those of the engine have none.
+///
+/// # Errors
+/// Returns a [`Problem`] if Python knows none.
+pub fn editions(asked: &[Measure], said: &Value) -> Done<Value> {
+  let edition = |one: &Measure| match said.get(&one.name) {
+    Some(edition @ Value::String(_)) => Ok((one.name.clone(), edition.clone())),
+    _ => {
+      let text = format!(
+        "Python does not say with which edition of `{}` this rule was made",
+        one.name
+      );
+      Err(Problem::new(one.at, text))
+    }
+  };
+  Ok(Value::Object(
+    asked
+      .iter()
+      .filter(|one| one.from == MEASURE)
+      .map(edition)
+      .collect::<Done<_>>()?,
+  ))
+}

@@ -1,0 +1,190 @@
+//! What a rule says about one thing, and how a module leaves it for its host:
+//! see `contract.md`.
+
+use std::cell::RefCell;
+
+use crate::map::{Known, Place, Thing};
+use crate::quantity::Value;
+use crate::rule::Rule;
+
+/// What a rule measured. The engine compares it with the limit.
+#[derive(Debug, Clone)]
+pub struct Measured<T> {
+  value: Option<T>,
+  place: Option<Place>,
+  shown: Vec<(&'static str, Place)>,
+}
+
+/// What `judge` gives back.
+pub type Judged<T> = Known<Measured<T>>;
+
+/// So much. A finding points at the first position of what is judged.
+pub const fn measured<T: Value>(value: T) -> Measured<T> {
+  Measured {
+    value: Some(value),
+    place: None,
+    shown: Vec::new(),
+  }
+}
+
+/// There is nothing to measure here, so it passes, whatever the limit is.
+///
+/// # Errors
+/// Never. It stands where a rule ends.
+pub const fn nothing<T>() -> Judged<T> {
+  Ok(Measured {
+    value: None,
+    place: None,
+    shown: Vec::new(),
+  })
+}
+
+impl<T> Measured<T> {
+  /// Where a finding points.
+  pub fn at(mut self, place: Place) -> Self {
+    self.place = Some(place);
+    self
+  }
+  /// Another place that a finding shows. Its name stands in `shows` of the
+  /// rule.
+  pub fn show(mut self, name: &'static str, place: Place) -> Self {
+    self.shown.push((name, place));
+    self
+  }
+}
+
+/// A function that judges a thing, or both ends of a link.
+pub trait Judge<T, Taken> {
+  /// The kind that it takes first.
+  const FIRST: &'static str;
+  /// Numbers of the kinds that the other end can be, if it takes one.
+  const SECOND: Option<&'static [i32]>;
+  /// # Errors
+  /// Nobody knows.
+  fn judge(&self, first: i32, second: i32) -> Judged<T>;
+}
+
+impl<T, A: Thing, F: Fn(A) -> Judged<T>> Judge<T, (A,)> for F {
+  const FIRST: &'static str = A::TABLE;
+  const SECOND: Option<&'static [i32]> = None;
+  fn judge(&self, first: i32, _second: i32) -> Judged<T> {
+    self(A::at(first))
+  }
+}
+
+impl<T, A: Thing, B: Thing, F: Fn(A, B) -> Judged<T>> Judge<T, (A, B)> for F {
+  const FIRST: &'static str = A::TABLE;
+  const SECOND: Option<&'static [i32]> = Some(B::KINDS);
+  fn judge(&self, first: i32, second: i32) -> Judged<T> {
+    self(A::at(first), B::at(second))
+  }
+}
+
+// Where a module leaves its answer. The linker puts the stack below everything
+// else, and it grows down, so nothing else lies here before the stack is full.
+const VALUE: usize = 16;
+const PLACE: usize = 24;
+const SHOWN: usize = 28;
+const REASON: usize = 32;
+const STOPPED: usize = 48;
+const WHY: usize = 52;
+
+fn put<T>(at: usize, value: T) {
+  // SAFETY: only a module gets here, whose words are there. The bytes 16 to 56
+  // belong to the contract, and one thread runs at a time.
+  unsafe { std::ptr::with_exposed_provenance_mut::<T>(at).write_volatile(value) }
+}
+
+/// Judge one thing in a module, leave the answer, and give its code. `file`:
+/// that of the rule, to say where it stopped.
+pub fn run<T: Value, Taken>(
+  file: &'static str,
+  rule: &Rule<T>,
+  judge: impl Judge<T, Taken>,
+  first: i32,
+  second: i32,
+) -> i32 {
+  watch(file);
+  let said = match judge.judge(first, second) {
+    Ok(said) => said,
+    Err(why) => {
+      why
+        .said
+        .iter()
+        .enumerate()
+        .for_each(|(at, part)| put(REASON + 4 * at, *part));
+      return 2;
+    }
+  };
+  let Some(value) = said.value else { return 1 };
+  if T::NAME.is_empty() {
+    put(VALUE, value.base() as i64);
+  } else {
+    put(VALUE, value.base());
+  }
+  put(PLACE, said.place.map_or(-1, Place::number));
+  let shown = said.shown.iter().map(|(name, place)| {
+    let label = rule.shows.iter().position(|one| one == name);
+    let label = label.expect("a rule lists in `shows` what it shows");
+    Shown {
+      label: label as i32,
+      place: place.number(),
+      ..Shown::default()
+    }
+  });
+  put(SHOWN, list(shown.collect()));
+  0
+}
+
+/// A place that a finding shows, as the contract has it.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Shown {
+  label: i32,
+  empty: i32,
+  place: i32,
+  end: i32,
+}
+
+/// Where the list of them begins.
+#[repr(C)]
+struct List {
+  count: i32,
+  empty: i32,
+  first: *const Shown,
+}
+
+/// The address of a list that stays until the next answer.
+fn list(shown: Vec<Shown>) -> i32 {
+  thread_local! {
+    static KEPT: RefCell<(Vec<Shown>, Box<List>)> =
+      RefCell::new((Vec::new(), Box::new(List { count: 0, empty: 0, first: std::ptr::null() })));
+  }
+  if shown.is_empty() {
+    return 0;
+  }
+  KEPT.with_borrow_mut(|(all, list)| {
+    *all = shown;
+    (list.count, list.first) = (all.len() as i32, all.as_ptr());
+    std::ptr::from_ref::<List>(list).expose_provenance() as i32
+  })
+}
+
+/// If the rule panics, leave the number of the file and 16 bits for the line,
+/// and what it said.
+pub(crate) fn watch(file: &'static str) {
+  static ONCE: std::sync::Once = std::sync::Once::new();
+  ONCE.call_once(|| {
+    std::panic::set_hook(Box::new(move |said| {
+      if let Some(text) = said.payload_as_str() {
+        let text = [text.as_bytes(), &[0]].concat().leak();
+        put(WHY, text.as_ptr().addr() as i32);
+      }
+      let Some(at) = said.location() else { return };
+      let number = [file, "words.rs"].iter().position(|own| at.file().ends_with(own));
+      if let Some(number) = number {
+        put(STOPPED, (number as i32) << 16 | at.line() as i32 & 0xffff);
+      }
+    }));
+  });
+}

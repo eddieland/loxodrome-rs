@@ -1,0 +1,310 @@
+//! Examples of a rule: small maps in meters, and what the rule says there.
+//!
+//! Each is drawn at several places on the Earth, so that a rule that measures
+//! in degrees does not pass. The host opens one after the other, judges it like
+//! any map, and hands back what was said.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use serde_json::{Map as Object, Value, json};
+
+use crate::judge::on;
+use crate::map::Map;
+use crate::measure::{Home, drawn_at};
+use crate::rows::{edit, whole};
+use crate::rule::quantity;
+use crate::schema::Schema;
+use crate::session::with;
+
+/// Where examples are drawn: latitude, longitude, and by how much they are
+/// turned to the left, all in degrees. Near the line where the date changes and
+/// far from the equator, a rule that measures by itself in degrees gives itself
+/// away.
+const HOMES: [[f64; 3]; 4] = [
+  [0.0, 0.0, 0.0],
+  [45.0, 100.0, 90.0],
+  [-17.0, 179.999_9, 200.0],
+  [70.0, -40.0, 315.0],
+];
+/// So far may a place be from where the example says, in micrometers.
+const NEAR_UM: f64 = 2_000.0;
+
+/// A small map, and what the rule says about it. Nothing after the map:
+/// everything passes.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Example {
+  name: String,
+  things: Vec<Drawn>,
+  expect: Vec<Expected>,
+  /// It is never turned, for a rule that compares with north.
+  #[serde(default)]
+  north_up: bool,
+}
+
+/// A thing, with positions in meters east and north. What `values` do not name
+/// is not known.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Drawn {
+  kind: String,
+  id: String,
+  #[serde(default)]
+  at: Vec<[f64; 2]>,
+  #[serde(default)]
+  values: BTreeMap<String, Value>,
+}
+
+/// A finding or a gap. A link is `A/B`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Expected {
+  Finding {
+    on: String,
+    value: Value,
+    at: [f64; 2],
+    #[serde(default)]
+    shown: BTreeMap<String, [f64; 2]>,
+  },
+  Gap {
+    on: String,
+    reason: String,
+  },
+}
+
+/// How many maps there are to judge for the examples of a rule, or what is
+/// wrong with them before.
+///
+/// # Errors
+/// Says what an author has to add.
+pub fn example_count(rule: i32) -> Result<usize, String> {
+  on(rule, |rule| {
+    let all = &rule.section.examples;
+    if all.is_empty() {
+      return Err("there is no example. Write one that passes and one that fails".to_owned());
+    }
+    let mut expected = all.iter().flat_map(|one| &one.expect);
+    if !expected.any(|one| matches!(one, Expected::Finding { .. })) {
+      return Err("no example fails, so nothing shows that the rule finds anything".to_owned());
+    }
+    Ok(all.len() * HOMES.len())
+  })
+}
+
+/// Draw one of them, and select it. Gives the number of the map.
+///
+/// # Errors
+/// Says what does not fit the schema.
+pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
+  let map = on(rule, |rule| {
+    let (example, home) = rule.example(number)?;
+    let drawn = example
+      .draw(&rule.schema, home)
+      .map_err(|error| example.about(number, &error))?;
+    let mut map = Map::new((*rule.schema).clone())?;
+    edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
+    let wrong: Vec<String> = map
+      .problems()
+      .iter()
+      .map(|(id, text)| format!("{id}: {text}"))
+      .collect();
+    if !wrong.is_empty() {
+      return Err(example.about(
+        number,
+        &format!("the example does not fit the schema: {}", wrong.join("; ")),
+      ));
+    }
+    Ok(map)
+  })?;
+  let map = with(|session| session.hold_map(map));
+  // Whatever a profile says, an example is judged by what the rule was built
+  // with.
+  on(rule, |rule| {
+    rule.draws(map);
+    Ok(map)
+  })
+}
+
+/// What the example expects and the rule did not say, empty if all is well.
+/// Call it once everything on the map is judged, in place of
+/// [`judge_said`](crate::judge::judge_said).
+///
+/// # Errors
+/// Says what the rule or its host did wrong.
+pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
+  let said = crate::judge::judge_said(rule)?;
+  on(rule, |rule| {
+    let (example, home) = rule.example(number)?;
+    let differs = example.differs(rule, home, &said).err();
+    Ok(differs.map_or_else(String::new, |text| example.about(number, &text)))
+  })
+}
+
+impl crate::judge::Rule {
+  /// An example and where it is drawn, by the number of the map.
+  fn example(&self, number: usize) -> Result<(Example, [f64; 3]), String> {
+    let example = self.section.examples.get(number / HOMES.len());
+    let example = example.cloned().ok_or("there is no such example")?;
+    let [lat, lon, turned] = HOMES[number % HOMES.len()];
+    let turned = if example.north_up { 0.0 } else { turned };
+    Ok((example, [lat, lon, turned]))
+  }
+}
+
+impl Example {
+  /// A text about it, with where it was drawn if it holds at the first place.
+  fn about(&self, number: usize, text: &str) -> String {
+    let at = number % HOMES.len();
+    let [lat, lon, turned] = HOMES[at];
+    let place = if at == 0 {
+      String::new()
+    } else {
+      format!(", drawn at {lat}, {lon} and turned by {turned} degrees")
+    };
+    format!("{}{place}: {text}", self.name)
+  }
+
+  /// The example as rows, each quantity in its smallest unit.
+  fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
+    let mut all = json!({ "units": {} });
+    for one in &self.things {
+      let kind = schema.kind(&one.kind)?;
+      let mut row = Object::new();
+      row.insert("id".to_owned(), json!(one.id));
+      let mut at = Vec::new();
+      for place in &one.at {
+        let drawn = drawn_at(lat, lon, turned, *place).ok_or("a position is no place")?;
+        at.push([drawn.position.lat_ndeg, drawn.position.lon_ndeg]);
+      }
+      if !at.is_empty() {
+        row.insert("at".to_owned(), json!(at));
+      }
+      for (name, value) in &one.values {
+        let of = |error: String| format!("{}.{name}: {error}", one.kind);
+        if name == "heights" {
+          let heights = value
+            .as_array()
+            .ok_or("`heights` is a list of lengths, one for each position")?;
+          let heights: Result<Vec<i64>, String> = heights
+            .iter()
+            .map(|height| match quantity(schema, height)? {
+              Some((height, of)) if of == "Length" => Ok(whole(height / 1e3) as i64),
+              _ => Err(format!("a height is a length, not {height}")),
+            })
+            .collect();
+          row.insert("heights_mm".to_owned(), json!(heights.map_err(of)?));
+          continue;
+        }
+        let there = schema.of(kind).find(|one| one.is_called(name));
+        let Some((base, quantity)) = quantity(schema, value).map_err(of)? else {
+          let there = there.filter(|there| !value.is_null() && schema.quantities.contains_key(&there.holds));
+          if let Some(there) = there {
+            return Err(format!(
+              "{} is a {}, so write it with a unit, not {value}",
+              there.column(),
+              there.holds
+            ));
+          }
+          row.insert(name.clone(), value.clone());
+          continue;
+        };
+        if let Some(there) = there.filter(|there| there.holds != quantity) {
+          return Err(format!("{} is a {}, and this is {value}", there.column(), there.holds));
+        }
+        let smallest = schema.quantities[&quantity].iter().find(|(_, count)| **count == 1.0);
+        all["units"][&one.kind][name] = json!(smallest.map(|(unit, _)| unit));
+        row.insert(name.clone(), json!(base));
+      }
+      match &mut all[&one.kind] {
+        Value::Array(rows) => rows.push(row.into()),
+        none => *none = json!([row]),
+      }
+    }
+    Ok(all)
+  }
+
+  fn differs(&self, rule: &crate::judge::Rule, home: [f64; 3], said: &Value) -> Result<(), String> {
+    let list = |name: &str| said[name].as_array().cloned().unwrap_or_default();
+    let (mut findings, mut gaps) = (list("findings"), list("gaps"));
+    let absent = said["not_in_data"].as_object().is_some_and(|absent| !absent.is_empty());
+    let mut told: Vec<String> = findings
+      .iter()
+      .map(|one| format!("{} {} {}", text(&one["key"]), one["measured"], text(&one["unit"])))
+      .map(|one| one.trim_end().to_owned())
+      .collect();
+    for one in &gaps {
+      let (subject, reason, about) = (text(&one["subject"]), text(&one["reason"]), text(&one["about"]));
+      told.push(format!("{subject} no verdict, {reason} ({about})"));
+    }
+    for (column, count) in said["not_in_data"].as_object().into_iter().flatten() {
+      told.push(format!("{count} things no verdict, {column} is not in the data"));
+    }
+    let told = if told.is_empty() {
+      "everything passes".to_owned()
+    } else {
+      told.join("; ")
+    };
+    for expected in &self.expect {
+      match expected {
+        Expected::Gap { on, reason } => {
+          let found = gaps
+            .iter()
+            .position(|one| one["subject"] == **on && one["reason"] == **reason);
+          let found = found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?;
+          let found = gaps.swap_remove(found);
+          gaps.retain(|one| one["subject"] != found["subject"] || one["reason"] != found["reason"]);
+        }
+        Expected::Finding { on, value, at, shown } => {
+          let count = rule.unit.count(&rule.schema, value)?;
+          let key = format!("{}/{on}", rule.section.rule.id);
+          let found = findings.iter().position(|one| one["key"] == *key);
+          let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
+          if found["measured"].as_f64() != Some(count) {
+            let unit = &rule.unit.name;
+            return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
+          }
+          let places = shown.iter().map(|(name, at)| (name.as_str(), at));
+          for (name, at) in [("", at)].into_iter().chain(places) {
+            let there = if name.is_empty() {
+              &found["at"]
+            } else {
+              &found["shown"][name]
+            };
+            if there.is_null() {
+              return Err(format!("{on}: the finding does not show {name}"));
+            }
+            let apart = apart_um(home, *at, there).ok_or("a position is no place")?;
+            if apart > NEAR_UM {
+              let what = if name.is_empty() { "the finding" } else { name };
+              return Err(format!(
+                "{on}: {what} points {:.0} mm away from ({}, {})",
+                apart / 1e3,
+                at[0],
+                at[1]
+              ));
+            }
+          }
+        }
+      }
+    }
+    if !findings.is_empty() {
+      return Err(format!("a finding that is not expected. It says: {told}"));
+    }
+    if !gaps.is_empty() || absent {
+      return Err(format!("no verdict where one is expected. It says: {told}"));
+    }
+    Ok(())
+  }
+}
+
+fn text(value: &Value) -> &str {
+  value.as_str().unwrap_or_default()
+}
+
+fn apart_um([lat, lon, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option<f64> {
+  let one = drawn_at(lat, lon, turned, at)?;
+  let degrees = |name: &str| Some(there[name].as_f64()? / 1e9);
+  let other = drawn_at(degrees("lat_ndeg")?, degrees("lon_ndeg")?, 0.0, [0.0, 0.0])?;
+  Some(Home::at(&one).distance_um(&one, &other))
+}

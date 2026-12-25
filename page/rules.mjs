@@ -1,0 +1,304 @@
+// Judges with rules that are WebAssembly modules, over the core. No dependencies.
+//
+// A module says in its section `rule` what it needs. Nothing here knows in which language it was written.
+
+const decoder = new TextDecoder();
+// What `judge` of a module gives back, and where its memory then has the answer: `contract.md`.
+const [MEASURED, NOTHING, NO_VERDICT] = [0, 1, 2];
+const [VALUE, PLACE, SHOWN, REASON, ABOUT, SUBJECT, PROPERTY, STOPPED, WHY] = [16, 24, 28, 32, 36, 40, 44, 48, 52];
+const SHOWN_EACH = 16;
+// The first number that is no text of a map, and the ones below it.
+const ABSENT = -3;
+// Of what a module says about why it stopped, in bytes.
+const LONGEST = 300;
+const NEXT = -2;
+
+/** What the core answered, as JSON. */
+function answer(text) {
+  const [good, said] = JSON.parse(text);
+  if (!good) throw new Error(said);
+  return said;
+}
+
+/** A call of the core with a text. */
+export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
+
+/** The numbers of the texts of a module while there is no map. */
+const absent = ({ texts }) => Array.from({ length: texts }, (_, at) => ABSENT - at);
+
+/** Start a module with what its facts and the open map say. */
+export function start(core, module, facts, texts, more = {}) {
+  const numbered = (all) => Object.fromEntries(all.map((one, at) => [at, one]));
+  // Only what a module may ask: the rest of the core is not for it.
+  const words = Object.fromEntries(ask(core, "words").map((name) => [name, core[name]]));
+  const { exports } = new WebAssembly.Instance(module, {
+    core: words,
+    property: numbered(facts.properties),
+    kind: numbered(facts.covers.map((covers) => BigInt.asIntN(64, BigInt(covers)))),
+    text: { ...numbered(texts), number: (at) => texts[at] },
+    ...more,
+  });
+  return exports;
+}
+
+/** Open a map: the schema as `lox-schema layout` prints it, and rows with names and units. Both are texts. */
+export function openMap(core, schema, rows) {
+  const number = ask(core, "open_map", schema);
+  try {
+    ask(core, "edit", rows);
+  } catch (wrong) {
+    core.drop_map(number);
+    throw wrong;
+  }
+  return number;
+}
+
+/** What is wrong with rows of the open map. No rule says it: a row that cannot be read is on no map. */
+export function problems(core) {
+  return ask(core, "problems").map(([id, text]) => ({ id, text }));
+}
+
+/** What a rule says of the open map, or why it stopped, for `together`. */
+export function heard(core, rule) {
+  const { id, trial } = rule.facts;
+  try {
+    const said = rule.all();
+    return { id, trial, said, notes: ask(core, "rule_notes", "", rule.number) };
+  } catch ({ message }) {
+    return { id, trial, why: message };
+  }
+}
+
+/**
+ * What all rules say of the open map, in one. A rule that stops is set aside, and the others go on: `stopped` says which
+ * ones and why. A loop without an end stops here only if the module has limits of its own. `tried` has the same lists for
+ * the rules that are on trial, and `notes` says what is odd about the profile that the rules were opened with.
+ * `refused` has what `new Rule` threw for those that are not there: they stand in `stopped` too,
+ * and with `trial: true` in that of `tried`.
+ */
+export function report(core, rules, profile = "", refused = []) {
+  return together(core, [...refused.map(notThere), ...rules.map((rule) => heard(core, rule))], [], profile);
+}
+
+/** What stands in a report for a rule that `new Rule` refused. */
+export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule, trial, why: message });
+
+/** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
+export function together(core, all, silent, profile = "") {
+  const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
+  const out = { problems: problems(core), ...lists(), tried: lists() };
+  const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
+  const notes = ask(core, "strangers", JSON.stringify([profile, ids]));
+  for (const { id, trial, said: one, why, notes: own } of all) {
+    const said = trial ? out.tried : out;
+    if (!one) {
+      said.stopped.push({ rule: id, why });
+      continue;
+    }
+    // One by one: a call takes only so many values.
+    for (const finding of one.findings) said.findings.push(finding);
+    for (const gap of one.gaps) said.gaps.push(gap);
+    for (const [what, count] of Object.entries(one.not_in_data)) said.not_in_data[what] = (said.not_in_data[what] ?? 0) + count;
+    for (const text of own) notes.push([id, text]);
+  }
+  const by = (...names) => (one, other) => {
+    const name = names.find((name) => one[name] !== other[name]);
+    return name ? (one[name] < other[name] ? -1 : 1) : 0;
+  };
+  for (const said of [out, out.tried]) {
+    said.findings.sort(by("key"));
+    said.gaps.sort(by("rule", "subject", "reason", "about"));
+  }
+  return { ...out, notes: notes.map(([rule, text]) => ({ rule, text })).sort(by("rule", "text")) };
+}
+
+/** Measurements that rules call, from the bytes of their module. The core refuses those of another edition than `schema` has. */
+export class Measures {
+  constructor(core, schema, bytes) {
+    this.core = core;
+    this.number = answer(core.measures(schema, bytes));
+    try {
+      this.module = new WebAssembly.Module(bytes);
+      this.facts = ask(core, "measures_facts", "", this.number);
+    } catch (wrong) {
+      this.close();
+      throw wrong;
+    }
+  }
+
+  /** Free them. Close the rules that call them first. */
+  close() {
+    ask(this.core, "drop_measures", "", this.number);
+  }
+}
+
+/**
+ * A rule from the bytes of its module, for maps on a schema. Of `measures` it takes those that it calls. Ask `check` before
+ * you believe what it says of a map. `file` is the one beside the rule, if it is newer than the module, and `profile` lies
+ * on top: both are TOML, as they are.
+ */
+export class Rule {
+  constructor(core, schema, bytes, measures = [], { file = "", profile = "" } = {}) {
+    this.core = core;
+    this.module = new WebAssembly.Module(bytes);
+    const [section] = WebAssembly.Module.customSections(this.module, "rule");
+    if (!section) throw new Error("this module does not say which rule it is");
+    const said = decoder.decode(section);
+    try {
+      this.number = ask(core, "open_rule", JSON.stringify([schema, said, file, profile]));
+    } catch (wrong) {
+      // So that `report` can say which one is not there.
+      throw Object.assign(wrong, { rule: JSON.parse(said).rule?.id });
+    }
+    try {
+      this.facts = ask(core, "rule_facts", "", this.number);
+      const called = Object.entries(this.facts.measures).map(([name, edition]) => {
+        // Not only the name: they can be open for another edition of the schema.
+        const one = measures.find(({ facts }) => facts.measures[name] === edition);
+        if (one) return one;
+        throw new Error(`${this.facts.id} calls ${name}, and nobody handed over the module that measures it, in the edition ${edition}`);
+      });
+      this.measures = [...new Set(called)];
+      // No map yet, so none of the texts is there.
+      this.start(absent);
+    } catch (wrong) {
+      this.close();
+      throw wrong;
+    }
+  }
+
+  /** Free it. */
+  close() {
+    this.core.drop_rule(this.number);
+  }
+
+  /** Judge the open map. */
+  all() {
+    this.start();
+    this.everything();
+    return ask(this.core, "judge_said", "", this.number);
+  }
+
+  /**
+   * What the examples of the rule expect and it does not say. Nothing if all is well. Each is judged forwards and then
+   * backwards, because a rule that keeps something from one thing to the next can be right in one order only.
+   */
+  check() {
+    const { core, number } = this;
+    const before = core.selected();
+    const wrong = new Set();
+    const count = ask(core, "example_count", "", number);
+    for (let at = 0; at < count; at += 1) {
+      const map = ask(core, "example_open", JSON.stringify([number, at]));
+      try {
+        this.start();
+        for (const backwards of [false, true]) {
+          this.everything(backwards);
+          const differs = ask(core, "example_differs", JSON.stringify([number, at]));
+          if (differs) wrong.add(differs);
+        }
+      } finally {
+        core.drop_map(map);
+        core.select(before);
+      }
+    }
+    return [...wrong];
+  }
+
+  /**
+   * Start the module anew, once for each map: it may not know anything of the one before. `rule_texts` refuses a map on
+   * another schema. Each map has other numbers for the same texts, and the module can ask for them as it starts. The
+   * measurements that it calls start with it, and are linked straight to it.
+   */
+  start(before) {
+    const { core, facts, number } = this;
+    const texts = before ? before(facts) : ask(core, "rule_texts", "", number);
+    const parts = this.measures.map((one) => {
+      const own = before ? before(one.facts) : ask(core, "measures_texts", "", one.number);
+      return { facts: one.facts, exports: start(core, one.module, one.facts, own) };
+    });
+    // Another one of them can have the same name in another edition.
+    const named = parts.flatMap((part) =>
+      Object.keys(part.facts.measures)
+        .filter((name) => facts.measures[name] === part.facts.measures[name])
+        .map((name) => [name, part.exports[name]]));
+    const exports = start(core, this.module, facts, texts, { measure: Object.fromEntries(named) });
+    this.run = exports.judge;
+    this.memory = exports.memory;
+    this.parts = [{ facts, exports }, ...parts];
+  }
+
+  /** Judge each thing. After something went wrong, nothing of it is left: it would not be the whole answer. */
+  everything(backwards = false) {
+    try {
+      this.each(backwards);
+    } catch (wrong) {
+      this.core.call("judge_said", "", this.number);
+      throw wrong;
+    }
+  }
+
+  each(backwards) {
+    const { core, number } = this;
+    const things = this.facts.kinds.flatMap((kind) => ask(core, "things", "", kind));
+    for (const thing of backwards ? things.reverse() : things) {
+      const count = core.judge_begin(number, thing);
+      for (let at = 0; at < count; at += 1) {
+        const other = core.judge_at(number, thing, at);
+        if (other !== NEXT) this.one(thing, other);
+      }
+    }
+  }
+
+  one(first, second) {
+    const { core, number } = this;
+    let code;
+    try {
+      code = this.run(first, second);
+    } catch (wrong) {
+      // The rule, or a measurement that it called.
+      for (const { facts, exports } of this.parts) {
+        const { buffer } = exports.memory;
+        const memory = new DataView(buffer);
+        const [line, address] = [memory.getInt32(STOPPED, true), memory.getUint32(WHY, true)];
+        if (!line && !address) continue;
+        const why = new Uint8Array(buffer).subarray(address, address + LONGEST);
+        const text = address && decoder.decode(why.subarray(0, (why.indexOf(0) + 1 || LONGEST + 1) - 1));
+        this.stopped(first, text || wrong.message, line, facts);
+      }
+      this.stopped(first, wrong.message, 0);
+    }
+    if (code === NOTHING) return;
+    // The memory of a module can grow, and then an older view is of nothing.
+    const memory = new DataView(this.memory.buffer);
+    const int = (at) => memory.getInt32(at, true);
+    if (code === NO_VERDICT) {
+      const { properties } = this.facts;
+      this.taken(core.judge_gap(number, int(REASON), int(ABOUT), int(SUBJECT), properties[int(PROPERTY)] ?? -1));
+      return;
+    }
+    if (code > NO_VERDICT) this.stopped(first, `it answered ${code}, which means nothing`, 0);
+    if (code !== MEASURED) {
+      const fault = -code;
+      this.stopped(first, `reason ${fault >> 24}`, fault & 0xffffff);
+    }
+    const shown = int(SHOWN);
+    for (let at = 0; shown > 0 && at < int(shown); at += 1) {
+      const entry = int(shown + 8) + at * SHOWN_EACH;
+      this.taken(core.judge_shows(number, int(entry), int(entry + 8)));
+    }
+    const value = this.facts.whole ? Number(memory.getBigInt64(VALUE, true)) : memory.getFloat64(VALUE, true);
+    this.taken(core.judge_measured(number, value, int(PLACE)));
+  }
+
+  /** If the core refused an answer, throw what it says about it. */
+  taken(code) {
+    if (code < 0) ask(this.core, "judge_said", "", this.number);
+  }
+
+  stopped(thing, why, line, { files } = this.facts) {
+    const id = ask(this.core, "id_of", "", thing);
+    const where = line & 0xffff ? `${files[line >> 16] ?? "the rule"}, line ${line & 0xffff}: ` : "";
+    throw new Error(`${this.facts.id}: it stopped at ${id}: ${where}${why}`);
+  }
+}

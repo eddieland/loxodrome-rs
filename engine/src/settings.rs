@@ -1,0 +1,576 @@
+//! What people decide about a rule and not its author's code: the limit, how
+//! bad it is to break it, and where something else holds.
+//!
+//! It stands as TOML in a file beside the rule. A profile has the same for many
+//! rules, by their ids, and lies on top. The form of both is in `contract.md`.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+use toml::de::{DeTable, DeValue};
+
+use crate::rule::{Declared, Exception, Section, Severity, Unit};
+use crate::schema::Schema;
+
+/// Times at which a rule can run, the earliest first.
+pub const TIMES: [&str; 4] = ["instant", "debounced", "on demand", "batch"];
+
+/// What holds for a rule, in the unit of its limit.
+#[derive(Debug, Clone)]
+pub(crate) struct Settings {
+  pub severity: Severity,
+  pub limit: f64,
+  /// Of two for the same place the later one holds.
+  pub exceptions: Vec<Exception>,
+  /// The properties that an exception names, as the schema orders them.
+  pub limits_by: Vec<String>,
+  /// What it says is seen and does not count.
+  pub trial: bool,
+  pub when: String,
+  /// What others may set. Without it, nothing.
+  range: Option<[f64; 2]>,
+  /// What somebody should know who laid a profile on top.
+  pub notes: Vec<String>,
+  /// The number of the first exception that the profile has.
+  pub laid: usize,
+}
+
+type Place = BTreeMap<String, String>;
+
+/// One file, or what a profile has for one rule. Numbers are in the unit of the
+/// limit.
+#[derive(Debug, Default)]
+struct Lines {
+  version: Option<i64>,
+  severity: Option<Severity>,
+  limit: Option<i64>,
+  range: Option<[i64; 2]>,
+  why: Option<String>,
+  trial: Option<bool>,
+  when: Option<String>,
+  except: Vec<Except>,
+}
+
+#[derive(Debug)]
+struct Except {
+  place: Place,
+  limit: Option<i64>,
+  off: Option<bool>,
+  severity: Option<Severity>,
+  why: Option<String>,
+}
+
+/// Put what a file beside a rule says into what the rule says about itself. If
+/// something of it was there already, it is replaced.
+///
+/// # Errors
+/// Says what to write instead.
+pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
+  let schema = Schema::read(schema)?;
+  let mut said: Value =
+    serde_json::from_str(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
+  let rule = &mut said["rule"];
+  let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+  let name = text(&rule["limit"]["name"]);
+  let of = text(&rule["limit"]["value"]["of"]);
+  let of = if of.is_empty() { text(&rule["limit"]["of"]) } else { of };
+  let unit = Unit::named(&schema, &name, &of)?;
+  let lines = Lines::read(&parsed(file)?, &name, false)?;
+  let missing = |what: &str| format!("it needs `{what}`. The smallest file is\n{}", smallest(&name));
+  let limit = lines.limit.ok_or_else(|| missing(&name))?;
+  let severity = lines.severity.ok_or_else(|| missing("severity"))?;
+  let why = lines.why.ok_or_else(|| missing("why"))?;
+  let plain = |count: i64| {
+    if of.is_empty() {
+      json!(count)
+    } else {
+      json!({ "count": count, "unit": unit.name, "of": of })
+    }
+  };
+  let limits = [limit]
+    .into_iter()
+    .chain(lines.except.iter().filter_map(|one| one.limit));
+  if let Some([least, most]) = lines.range
+    && let Some(beyond) = limits.into_iter().find(|limit| !(least..=most).contains(limit))
+  {
+    return Err(format!("{name} = {beyond} lies outside of its own range"));
+  }
+  rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "why": why });
+  let exceptions = lines.except.iter().map(|one| {
+    json!({
+      "where": one.place, "limit": one.limit.map(plain), "off": one.off,
+      "severity": one.severity.map(Severity::name), "why": one.why,
+    })
+  });
+  rule["exceptions"] = exceptions.collect();
+  rule["severity"] = severity.name().into();
+  let optional = [
+    ("range", lines.range.map(|range| json!(range))),
+    ("trial", lines.trial.map(Value::Bool)),
+    ("when", lines.when.map(Value::from)),
+  ];
+  for (name, value) in optional {
+    match value {
+      Some(value) => rule[name] = value,
+      None => {
+        rule.as_object_mut().and_then(|rule| rule.remove(name));
+      }
+    }
+  }
+  Ok(said.to_string())
+}
+
+/// Rules that a profile names and that are not among these, each with what to
+/// tell about it: a letter too much would undo its lines without a word.
+///
+/// # Errors
+/// Says what is wrong with the file.
+pub fn strangers(profile: &str, ids: &[String]) -> Result<Vec<(String, String)>, String> {
+  let profile = many(profile)?;
+  let named = profile.get_ref().keys().map(|id| id.get_ref().to_string());
+  let strange = named.filter(|id| !ids.contains(id));
+  Ok(
+    strange
+      .map(|id| {
+        let text = format!("the profile names {id}, and no such rule is here");
+        (id, text)
+      })
+      .collect(),
+  )
+}
+
+/// What to write if there is no file.
+pub fn smallest(limit: &str) -> String {
+  format!("severity = \"warning\"\n{limit} = …\nwhy = \"where the number comes from\"")
+}
+
+impl Settings {
+  /// What a rule says about itself. `kinds` are those that it judges, on both
+  /// ends of a link.
+  pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
+    let exceptions = rule.exceptions(schema, unit)?;
+    let mut all = Self {
+      severity: rule.severity.unwrap_or_default(),
+      limit: unit.count(schema, &rule.limit.value)?,
+      laid: exceptions.len(),
+      exceptions,
+      limits_by: Vec::new(),
+      trial: rule.trial.unwrap_or(false),
+      when: rule.when.clone().unwrap_or_else(|| TIMES[0].to_owned()),
+      range: rule.range,
+      notes: Vec::new(),
+    };
+    if !TIMES.contains(&&*all.when) {
+      return Err(format!("`when` is one of {}", TIMES.join(", ")));
+    }
+    all.order(schema, kinds)?;
+    Ok(all)
+  }
+
+  /// Work out by what the exceptions go, and refuse those that hold nowhere.
+  fn order(&mut self, schema: &Schema, kinds: &[u8]) -> Result<(), String> {
+    for name in self.exceptions.iter().flat_map(|one| one.place.keys()) {
+      if !kinds
+        .iter()
+        .any(|&kind| schema.of(kind).any(|property| property.name == *name))
+      {
+        return Err(format!(
+          "an exception by {name}, and what this rule judges has none, so it would hold nowhere"
+        ));
+      }
+    }
+    self.limits_by.clone_from(&schema.limits_by);
+    let exceptions = &self.exceptions;
+    self
+      .limits_by
+      .retain(|name| exceptions.iter().any(|one| one.place.contains_key(name)));
+    Ok(())
+  }
+
+  /// Lay a profile on top.
+  ///
+  /// # Errors
+  /// Says what the profile may not set, or has to say as well.
+  pub fn lay(
+    &mut self,
+    schema: &Schema,
+    section: &Section,
+    unit: &Unit,
+    kinds: &[u8],
+    profile: &str,
+  ) -> Result<(), String> {
+    let rule = &section.rule;
+    let profile = many(profile)?;
+    let Some((_, lines)) = profile.get_ref().iter().find(|(id, _)| *id.get_ref() == *rule.id) else {
+      return Ok(());
+    };
+    let lines = lines.get_ref().as_table().ok_or("the profile has no table for it")?;
+    let lines = Lines::of(lines, &rule.limit.name, true)?;
+    let name = &rule.limit.name;
+    let mut limits = lines
+      .limit
+      .into_iter()
+      .chain(lines.except.iter().filter_map(|one| one.limit));
+    match self.range {
+      None if limits.next().is_some() => {
+        return Err(format!(
+          "nobody else may set {name}: its file has no `range`, because no other number makes sense"
+        ));
+      }
+      Some([least, most]) => {
+        if let Some(beyond) = limits.find(|&limit| (limit as f64) < least || (limit as f64) > most) {
+          return Err(format!("{name} = {beyond}, and it can be {least} to {most}"));
+        }
+      }
+      None => {}
+    }
+    let sets = lines.limit.is_some() || lines.except.iter().any(|one| one.limit.is_some());
+    match lines.version {
+      None if sets => {
+        return Err(format!(
+          "a number is chosen for one version of a rule: add `version = {}`",
+          rule.version
+        ));
+      }
+      Some(version) if version != i64::from(rule.version) => self.notes.push(format!(
+        "the profile was written for version {version}, and this is version {}: look whether its numbers still fit",
+        rule.version
+      )),
+      _ => {}
+    }
+    if let Some(limit) = lines.limit {
+      self.limit = limit as f64;
+    }
+    self.severity = lines.severity.unwrap_or(self.severity);
+    self.trial = lines.trial.unwrap_or(self.trial);
+    let more = lines.except.iter().map(|one| {
+      Ok(Exception {
+        place: schema.place(&one.place)?,
+        limit: one.limit.map(|limit| limit as f64),
+        off: one.off,
+        severity: one.severity,
+      })
+    });
+    let more = more.collect::<Result<Vec<_>, String>>()?;
+    self.exceptions.extend(more);
+    self.order(schema, kinds)?;
+    self.meets(&lines, rule, unit)
+  }
+
+  /// Where a profile meets exceptions of the rule that it does not name. It
+  /// would loosen some of them without a word, leaves others that are looser
+  /// than it says, and does nothing where the rule is off.
+  fn meets(&mut self, lines: &Lines, rule: &Declared, unit: &Unit) -> Result<(), String> {
+    let everywhere = Exception {
+      place: Place::new(),
+      limit: lines.limit.map(|limit| limit as f64),
+      off: None,
+      severity: lines.severity,
+    };
+    let is_looser = |one: f64, other: f64| (one - other) * f64::from(rule.limit.stricter) > 0.0;
+    let (limit, unit) = (&rule.limit.name, unit.name.as_str());
+    let number = |count: f64| format!("{limit} = {count}");
+    let named = |severity: Severity| format!("severity = {:?}", severity.name());
+    let refused = |what: String, here: &Place, there: &Place, has: String, both: &Place| {
+      Err(format!(
+        "{what} for {} would also hold for {}, where {has}. Say what is meant there, with an exception for {}",
+        told(here),
+        told(there),
+        told(both)
+      ))
+    };
+    let mut notes = Vec::new();
+    for line in &self.exceptions[self.laid..] {
+      let off = self.last(self.exceptions.len(), &line.place, |one| one.off.is_some());
+      if let Some(off) = off.map(|at| &self.exceptions[at])
+        && off.off == Some(true)
+        && line.off.is_none()
+      {
+        return Err(format!(
+          "the exception for {} does nothing, since the rule is off for {}. Add `off = false` to it, or leave it out",
+          told(&line.place),
+          told(&off.place)
+        ));
+      }
+    }
+    for line in [&everywhere].into_iter().chain(&self.exceptions[self.laid..]) {
+      for (at, own) in self.exceptions[..self.laid].iter().enumerate() {
+        // It names that place, or both never hold at once.
+        let differs = |(name, is): (&String, &String)| line.place.get(name).is_some_and(|other| other != is);
+        if is_in(&own.place, &line.place) || own.place.iter().any(differs) {
+          continue;
+        }
+        let both: Place = line.place.clone().into_iter().chain(own.place.clone()).collect();
+        // What holds there of each kind, without the profile and with it.
+        // Nothing to say if this exception did not hold there before.
+        let of = |says: fn(&Exception) -> bool| {
+          let before = self.last(self.laid, &both, says) == Some(at);
+          let now = self.last(self.exceptions.len(), &both, says).filter(|_| before)?;
+          let other = &self.exceptions[now];
+          Some((now == at, (!is_in(&own.place, &other.place)).then_some(other)))
+        };
+        // What the profile itself says for the place of the exception.
+        let mut same = self.exceptions[self.laid..].iter().filter(|one| one.place == own.place);
+        let (here, there) = (told(&line.place), told(&own.place));
+        let stays = |says| of(says).is_some_and(|(stays, _)| stays);
+        if own.off.is_some() && stays(|one| one.off.is_some()) {
+          if own.off == Some(true) {
+            let what = line.limit.map(number).or(line.severity.map(named));
+            notes.extend(what.map(|what| format!("{what} for {here} leaves the rule off for {there}")));
+          } else if line.off == Some(true) {
+            notes.push(format!(
+              "off = true for {here} leaves the rule on for {there}, as the rule has it"
+            ));
+          }
+        }
+        if own.off == Some(true) {
+          continue;
+        }
+        if let (Some(count), Some(has), Some((stays, other))) = (line.limit, own.limit, of(|one| one.limit.is_some())) {
+          if stays && is_looser(has, count) {
+            notes.push(format!(
+              "{} for {here} leaves {has} {unit} for {there}, as the rule has it",
+              number(count)
+            ));
+          }
+          let instead = same.clone().find_map(|one| one.limit);
+          if let Some((other, count)) = other.and_then(|one| Some((one, one.limit?)))
+            && is_looser(count, instead.unwrap_or(has))
+          {
+            let has = instead.map_or(format!("the rule has {has}"), |has| format!("the profile has {has}"));
+            return refused(number(count), &other.place, &own.place, has, &both);
+          }
+        }
+        if let (Some(severity), Some(has), Some((stays, other))) =
+          (line.severity, own.severity, of(|one| one.severity.is_some()))
+        {
+          if stays && has < severity {
+            notes.push(format!(
+              "{} for {here} leaves {} for {there}, as the rule has it",
+              named(severity),
+              has.name()
+            ));
+          }
+          let instead = same.find_map(|one| one.severity);
+          if let Some((other, severity)) = other.and_then(|one| Some((one, one.severity?)))
+            && severity < instead.unwrap_or(has)
+          {
+            let has = instead.map_or(format!("the rule has {}", has.name()), |has| {
+              format!("the profile has {}", has.name())
+            });
+            return refused(named(severity), &other.place, &own.place, has, &both);
+          }
+        }
+      }
+    }
+    self.notes.append(&mut notes);
+    Ok(())
+  }
+
+  /// The one of the first `count` exceptions that has the last word at a
+  /// place, of those that `says` picks: as the judge has it, the property that
+  /// comes first in `limits_by` goes before the others.
+  fn last(&self, count: usize, place: &Place, says: impl Fn(&Exception) -> bool) -> Option<usize> {
+    let weight =
+      |one: &Exception| -> Vec<bool> { self.limits_by.iter().map(|name| one.place.contains_key(name)).collect() };
+    let here = self.exceptions[..count].iter().enumerate();
+    here
+      .filter(|(_, one)| says(one) && is_in(&one.place, place))
+      .max_by_key(|(at, one)| (weight(one), *at))
+      .map(|(at, _)| at)
+  }
+}
+
+/// Whether all that the first place asks for is said by the second.
+fn is_in(one: &Place, other: &Place) -> bool {
+  one.iter().all(|(name, is)| other.get(name) == Some(is))
+}
+
+/// A place for people: `corner = "old", age_group = "all"`.
+pub(crate) fn told(place: &Place) -> String {
+  if place.is_empty() {
+    return "everywhere".to_owned();
+  }
+  let all: Vec<_> = place.iter().map(|(name, is)| format!("{name} = {is:?}")).collect();
+  all.join(", ")
+}
+
+type Table<'a> = DeTable<'a>;
+
+fn parsed(text: &str) -> Result<toml::Spanned<Table<'_>>, String> {
+  DeTable::parse(text).map_err(|error| {
+    let before = |start: usize| text.as_bytes()[..start.min(text.len())].iter();
+    let line = error
+      .span()
+      .map(|span| before(span.start).filter(|byte| **byte == b'\n').count() + 1);
+    let line = line.map_or(String::new(), |line| format!(", line {line}"));
+    format!("this is no TOML{line}: {}", error.message())
+  })
+}
+
+/// A profile: a table for each rule, by its id.
+fn many(profile: &str) -> Result<toml::Spanned<Table<'_>>, String> {
+  let read = parsed(profile).map_err(|error| format!("the profile: {error}"))?;
+  for (name, value) in read.get_ref() {
+    let mut path = name.get_ref().to_string();
+    let mut inner = value.get_ref();
+    if inner.as_table().is_none() {
+      return Err(format!(
+        "the profile: `{path}` stands outside of a table. There is one for each rule, such as [\"some.rule\"]"
+      ));
+    }
+    // No value of a rule is a table, so this is an id without its quotes. The
+    // two are what somebody can take for one.
+    let nested = |value: &DeValue<'_>| {
+      let mut all = value.as_table()?.iter();
+      let is_id = |name: &str| name != "except" && name != "where";
+      let (name, _) = all.find(|(name, value)| is_id(name.get_ref()) && value.get_ref().as_table().is_some())?;
+      Some(name.get_ref().to_string())
+    };
+    while let Some(name) = nested(inner) {
+      path = format!("{path}.{name}");
+      inner = inner
+        .as_table()
+        .and_then(|table| table.get(name.as_str()))
+        .map_or(inner, |value| value.get_ref());
+    }
+    if path != *name.get_ref() {
+      return Err(format!(
+        "the profile: write [{path:?}], with quotes. Without them no rule is meant"
+      ));
+    }
+  }
+  Ok(read)
+}
+
+fn whole(value: &DeValue<'_>) -> Option<i64> {
+  match value {
+    DeValue::Integer(whole) if whole.radix() == 10 => whole.as_str().parse().ok(),
+    _ => None,
+  }
+}
+
+fn is_yes(value: &DeValue<'_>) -> Option<bool> {
+  match value {
+    DeValue::Boolean(yes) => Some(*yes),
+    _ => None,
+  }
+}
+
+fn a_text(value: &DeValue<'_>) -> Option<String> {
+  let text = value.as_str()?;
+  (!text.trim().is_empty()).then(|| text.to_owned())
+}
+
+impl Lines {
+  fn read(file: &toml::Spanned<Table<'_>>, limit: &str, is_profile: bool) -> Result<Self, String> {
+    Self::of(file.get_ref(), limit, is_profile)
+  }
+
+  fn of(table: &Table<'_>, limit: &str, is_profile: bool) -> Result<Self, String> {
+    let mut all = Self::default();
+    let own: &[&str] = if is_profile { &["version"] } else { &["range", "when"] };
+    let known: Vec<&str> = [limit, "severity", "why", "trial", "except"]
+      .into_iter()
+      .chain(own.iter().copied())
+      .collect();
+    for (name, value) in table {
+      let (name, value) = (&**name.get_ref(), value.get_ref());
+      let needs = |what: &str| format!("`{name}` is {what}");
+      if !known.contains(&name) {
+        return Err(format!("there is no `{name}` here. There are: {}", known.join(", ")));
+      }
+      match name {
+        "severity" => all.severity = Some(Severity::read(value.as_str().unwrap_or_default())?),
+        "why" => all.why = Some(a_text(value).ok_or_else(|| needs("a text, for whoever reviews it"))?),
+        "trial" => all.trial = Some(is_yes(value).ok_or_else(|| needs("true or false"))?),
+        "version" => all.version = Some(whole(value).ok_or_else(|| needs("a whole number"))?),
+        "when" => {
+          let when = value.as_str().filter(|when| TIMES.contains(when));
+          all.when = Some(
+            when
+              .ok_or_else(|| needs(&format!("one of {}", TIMES.join(", "))))?
+              .to_owned(),
+          );
+        }
+        "range" => {
+          let ends = value
+            .as_array()
+            .map(|all| all.iter().map(|one| whole(one.get_ref())).collect::<Vec<_>>());
+          all.range = match ends.as_deref() {
+            Some(&[Some(least), Some(most)]) if least < most => Some([least, most]),
+            _ => {
+              return Err(needs(
+                "the smallest and the largest number that others may set, such as [10, 40]",
+              ));
+            }
+          };
+        }
+        "except" => {
+          let list = value.as_array().ok_or_else(|| needs("a list"))?;
+          for one in list {
+            let one = one
+              .get_ref()
+              .as_table()
+              .ok_or_else(|| needs("a list of { where = … }"))?;
+            let one = Except::of(one, limit)?;
+            if all.except.iter().any(|other| other.place == one.place) {
+              return Err(format!("two exceptions for {}: make one of them", told(&one.place)));
+            }
+            all.except.push(one);
+          }
+        }
+        _ => all.limit = Some(whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?),
+      }
+    }
+    if is_profile && all.why.is_none() {
+      return Err("it needs `why`, for whoever reviews it".to_owned());
+    }
+    Ok(all)
+  }
+}
+
+impl Except {
+  fn of(table: &Table<'_>, limit: &str) -> Result<Self, String> {
+    let mut one = Self {
+      place: Place::new(),
+      limit: None,
+      off: None,
+      severity: None,
+      why: None,
+    };
+    let known = ["where", limit, "off", "severity", "why"];
+    for (name, value) in table {
+      let (name, value) = (&**name.get_ref(), value.get_ref());
+      let needs = |what: &str| format!("`{name}` of an exception is {what}");
+      if !known.contains(&name) {
+        return Err(format!("an exception has no `{name}`. There are: {}", known.join(", ")));
+      }
+      match name {
+        "where" => {
+          for (name, is) in value.as_table().into_iter().flatten() {
+            let is = is
+              .get_ref()
+              .as_str()
+              .ok_or_else(|| needs("a place, each with a text"))?;
+            one.place.insert(name.get_ref().to_string(), is.to_owned());
+          }
+        }
+        "severity" => one.severity = Some(Severity::read(value.as_str().unwrap_or_default())?),
+        "why" => one.why = Some(a_text(value).ok_or_else(|| needs("a text"))?),
+        "off" => one.off = Some(is_yes(value).ok_or_else(|| needs("true or false"))?),
+        _ => one.limit = Some(whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?),
+      }
+    }
+    if one.place.is_empty() {
+      return Err("an exception needs a place, such as where = { region = \"AA\" }".to_owned());
+    }
+    if one.limit.is_none() && one.off.is_none() && one.severity.is_none() {
+      return Err(format!(
+        "the exception for {} changes nothing: give it {limit}, severity or off = true",
+        told(&one.place)
+      ));
+    }
+    Ok(one)
+  }
+}

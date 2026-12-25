@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>A playground, judged as you drag</title>
+  <link rel="icon" href="data:," />
+  <style>
+    body { font: 15px system-ui; margin: 2rem; color: #222; }
+    svg { width: 480px; height: 420px; background: #f4f1e8; }
+    line { stroke-width: 6; stroke-linecap: round; }
+    .passes { stroke: #2f7d4f; }
+    .fails { stroke: #c0392b; }
+    .unknown { stroke: #888; stroke-dasharray: 8 10; }
+    circle { fill: #fff; stroke: #222; stroke-width: 2; cursor: ew-resize; }
+  </style>
+  <h1>Swings on a playground</h1>
+  <p>Drag the end of a beam. Each seat needs 1.2 m of it, or 0.9 m on a swing for toddlers.</p>
+  <p><label>The rule, written in <select></select></label></p>
+  <p><span id="times"></span> <button hidden>Judge it now</button></p>
+  <svg></svg>
+  <script type="module" src="./page.mjs"></script>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "loxodrome-rules",
+  "private": true,
+  "type": "module",
+  "description": "The type checker for rules in TypeScript.",
+  "license": "MIT",
+  "devDependencies": { "typescript": "7.1.2" }
+}

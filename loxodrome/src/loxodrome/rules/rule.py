@@ -1,0 +1,359 @@
+"""What a rule says about itself, and how its examples are drawn."""
+
+from __future__ import annotations
+
+import inspect
+import json
+import types
+import typing
+from collections.abc import Callable, Iterable
+from typing import Any, TypeVar
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import NoVerdict, SchemaError
+from loxodrome.rules.measure import Place
+from loxodrome.rules.measurement import editions
+from loxodrome.rules.quantities import Length, Quantity
+from loxodrome.rules.schema import Property, Schema, Thing
+
+#: What a rule can measure.
+Value = Quantity | int
+
+
+#: A function that measures a thing, or both ends of a link.
+Judge = Callable[..., "Measured"]
+_Judge = TypeVar("_Judge", bound=Judge)
+
+
+class Limit:
+    """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
+
+    The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
+    it. The measured value is rounded to the unit before it is compared.
+    """
+
+    #: 1 if a smaller limit is stricter, -1 if a larger one is.
+    stricter = 1
+
+    def __init__(self, name: str, of: type[Quantity] | None = None) -> None:
+        if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
+            raise SchemaError(
+                f"{name} is {of!r}: write what it is, such as `Length`. The number stands beside the rule"
+            )
+        self.name = name
+        #: Nothing for a whole number.
+        self.of = of
+
+
+class AtMost(Limit):
+    """The largest allowed value: `AtMost("max_gap_mm", Length)`, or `AtMost("max_frames")` for a whole number."""
+
+
+class AtLeast(Limit):
+    """The smallest allowed value."""
+
+    stricter = -1
+
+
+class Rule:
+    """What `@rule(…)` says about a function. Its text says what it measures, and its first line is the title."""
+
+    def __init__(
+        self,
+        id: str,
+        judge: Judge,
+        *,
+        version: int,
+        limit: AtMost | AtLeast,
+        each: Any = None,
+        reach: Length | None = None,
+    ) -> None:
+        self.id = id
+        self.judge = judge
+        self.version = version
+        self.limit = limit
+        #: How far from what it judges it may look with `near`.
+        self.reach = reach
+        #: The kind that is judged, or the one that a link begins at.
+        self.kind: type[Thing]
+        self.link: Property | None
+        self.kind, self.link = _judged(judge, each)
+        self.text = inspect.getdoc(judge) or ""
+        if not self.text:
+            raise SchemaError(f"`{judge.__name__}` does not say what it measures: write a text below its first line")
+
+
+def rule(
+    id: str,
+    *,
+    version: int,
+    limit: AtMost | AtLeast,
+    each: Any = None,
+    reach: Length | None = None,
+) -> Callable[[_Judge], _Judge]:
+    """Make a function a rule. It judges each thing of the kind that is the type of its parameter.
+
+    `id` is the name in reports, and stays when the function gets another one.
+    For a rule on a link the function takes both ends, and `each=Slide.ladders`
+    says which link. The function stays as it is and can be called by hand.
+    `reach` is how far from what it judges it looks with `near`. Whoever
+    judges only a part of a map needs that much around it.
+    """
+
+    def note(judge: _Judge) -> _Judge:
+        if not isinstance(judge, types.FunctionType):
+            raise SchemaError(f"{id}: `@rule(…)` stands above a function")
+        code = judge.__code__
+        try:
+            if hasattr(judge, _NOTE):
+                raise SchemaError(f"`{judge.__name__}` is a rule already")
+            before = getattr(judge.__globals__.get(judge.__name__), _NOTE, None)
+            # A file that is loaded again meets itself.
+            if (
+                isinstance(before, Rule)
+                and before.judge.__code__.co_filename == code.co_filename
+                and (before.id, before.judge.__code__.co_firstlineno) != (id, code.co_firstlineno)
+            ):
+                raise SchemaError(f"the file has a rule `{judge.__name__}` already: {before.id}. Nobody would judge it")
+            made = Rule(id, judge, version=version, limit=limit, each=each, reach=reach)
+        except SchemaError as wrong:
+            raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
+        setattr(judge, _NOTE, made)
+        return judge
+
+    return note
+
+
+def rules_in(module: types.ModuleType) -> list[Rule]:
+    """The rules that stand in a file, and not those that it imports."""
+    found: dict[int, Rule] = {}
+    for one in vars(module).values():
+        note = getattr(one, _NOTE, None)
+        if getattr(one, "__module__", "") != module.__name__ or not isinstance(note, Rule):
+            continue
+        if note.judge is not one:
+            # Something took the function, and gave another one that has its note.
+            raise SchemaError(f"{module.__file__}: {note.id}: something changes the function after `@rule(…)`")
+        # One function can have two names.
+        found[id(note)] = note
+    return list(found.values())
+
+
+#: Where a function keeps what `@rule(…)` says about it. Nothing is registered anywhere else.
+_NOTE = "__rule__"
+
+
+def _judged(judge: Judge, each: Any) -> tuple[type[Thing], Property | None]:
+    """A kind, and the link of it if both ends are judged."""
+    named = f"`{judge.__name__}`"
+    try:
+        hints = typing.get_type_hints(judge)
+    except NameError as wrong:
+        raise SchemaError(f"a type in {named}: {wrong}") from None
+    taken = inspect.signature(judge).parameters
+    if any(one.kind is one.KEYWORD_ONLY for one in taken.values()):
+        raise SchemaError(f"{named} gets what it judges without a name: leave out the `*`")
+    kinds = [hints.get(name) for name in taken]
+    if len(kinds) not in (1, 2) or not all(isinstance(kind, type) and issubclass(kind, Thing) for kind in kinds):
+        raise SchemaError(
+            f"{named} takes what it judges, with its type, such as `slide: Slide`, or both ends of a link"
+        )
+    first = typing.cast(type[Thing], kinds[0])
+    if len(kinds) == 1:
+        if each is not None:
+            raise SchemaError(f"{named} takes one {first.__name__}, so leave out `each=`")
+        if not first.table:
+            raise SchemaError(f"{first.__name__} is no kind of a schema. A rule is on one of those")
+        return first, None
+    if not (isinstance(each, Property) and each.links):
+        raise SchemaError(f"{named} takes two things, so say which link joins them, such as `each=Slide.ladders`")
+    if first is not each.owner:
+        raise SchemaError(f"{each!r} begins at a {each.owner.__name__}, and {named} takes a {first.__name__} first")
+    second = typing.cast(type[Thing], kinds[1])
+    if second is not each.type:
+        raise SchemaError(f"{each!r} leads to a {each.type.__name__}, and {named} takes a {second.__name__} there")
+    return first, each
+
+
+class Measured:
+    """What a rule measured. The run compares it with the limit."""
+
+    __slots__ = ("value", "place", "shown")
+
+    def __init__(self, value: Value | None) -> None:
+        self.value = value
+        self.place: Place | None = None
+        self.shown: dict[str, Place] = {}
+
+    @classmethod
+    def nothing(cls) -> Measured:
+        """There is nothing to measure here, so it passes, whatever the limit is."""
+        return cls(None)
+
+    def at(self, place: Place) -> Measured:
+        """Where a finding points. Without it, at the first position of what is judged."""
+        self.place = _place(place)
+        return self
+
+    def show(self, **places: Place) -> Measured:
+        """Other places that a finding shows."""
+        for name, place in places.items():
+            self.shown[name] = _place(place)
+        return self
+
+
+def _place(given: Place) -> Place:
+    if not isinstance(given, Place):
+        raise SchemaError(f"a finding points at a place, such as `slide.start()`, not at {given!r}")
+    return given
+
+
+class Drawn:
+    """One thing of an example."""
+
+    def __init__(self, kind: type[Thing], id: str, at: list[tuple[float, float]], values: dict[str, Any]) -> None:
+        self.kind = kind
+        self.id = id
+        self.at = at
+        self.values = values
+
+
+def draw(kind: type[Thing], id: str, at: list[tuple[float, float]] | None = None, **values: Any) -> Drawn:
+    """A thing of an example, with its positions in meters east and north.
+
+    Values are written as in a rule: `height=mm(800)`. A link is an id or a list
+    of ids. What is not written is not known. `heights` are quantities too, one
+    for each position.
+    """
+    if at is not None and not all(isinstance(one, (tuple, list)) and len(one) == 2 for one in at):
+        raise SchemaError(f"{id}: positions are a list of pairs, such as [(0, 0), (4, 0)], not {at!r}")
+    return Drawn(kind, id, at or [], values)
+
+
+class Example:
+    """A small map and what the rule says about it. Nothing after the map: everything passes.
+
+    It is judged at several places on the Earth, and turned there. With `north_up` it is not, for a rule that compares
+    with north.
+    """
+
+    def __init__(
+        self, name: str, things: list[Drawn] | list[list[Drawn]], *expect: Expected, north_up: bool = False
+    ) -> None:
+        self.name = name
+        self.north_up = north_up
+        self.things: list[Drawn] = []
+        for one in things:
+            self.things.extend(one if isinstance(one, list) else [one])
+        self.expect = expect
+
+
+class Expected:
+    """What an example expects of one thing or link."""
+
+    def __init__(
+        self,
+        on: str,
+        value: Value | None,
+        at: tuple[float, float] | None,
+        reason: str,
+        shown: dict[str, tuple[float, float]] | None = None,
+    ) -> None:
+        self.on = on
+        self.value = value
+        self.at = at
+        self.reason = reason
+        self.shown = shown or {}
+
+
+def fails(on: str, value: Value, *, at: tuple[float, float], **shown: tuple[float, float]) -> Expected:
+    """A finding: on which thing or link ("A/B"), what it measured, and where it points, in meters.
+
+    Places that it shows can stand here too, by their names in `show`.
+    """
+    return Expected(on, value, at, "", shown)
+
+
+def no_verdict(on: str, reason: str) -> Expected:
+    """No verdict on this thing, and why."""
+    return Expected(on, None, None, reason)
+
+
+def section(schema: Schema, rule: Rule, examples: list[Example], measures: Iterable[str] = ()) -> str:
+    """What a rule says about itself, without the file beside it."""
+    limit = rule.limit
+    said: dict[str, Any] = {
+        "format": 1,
+        "words_of_core": core.WORDS_OF_CORE,
+        "schema": json.loads(schema.layout)["digest"],
+        "rule": {
+            "id": rule.id,
+            "version": rule.version,
+            "text": rule.text,
+            "kind": rule.kind.table,
+            "link": rule.link and rule.link.name,
+            "limit": {"name": limit.name, "stricter": limit.stricter, "of": limit.of and limit.of.__name__},
+            **({} if rule.reach is None else {"reach": _plain(rule.reach)}),
+        },
+        "examples": [
+            {
+                "name": one.name,
+                "things": [
+                    {
+                        "kind": thing.kind.table,
+                        "id": thing.id,
+                        "at": thing.at,
+                        "values": {name: _plain(value) for name, value in thing.values.items()},
+                    }
+                    for thing in one.things
+                ],
+                "expect": [_expected(expected) for expected in one.expect],
+                **({"north_up": True} if one.north_up else {}),
+            }
+            for one in examples
+        ],
+    }
+    if called := editions(schema, measures):
+        said["measures"] = called
+    return json.dumps(said, allow_nan=False, default=_no_value)
+
+
+def _no_value(value: object) -> None:
+    raise SchemaError(f"an example has {value!r}. Write a quantity, a number, a text, or the id of a thing")
+
+
+def _expected(one: Expected) -> dict[str, Any]:
+    if one.at is None:
+        return {"on": one.on, "reason": one.reason}
+    return {"on": one.on, "value": _plain(one.value), "at": one.at, "shown": one.shown}
+
+
+def _plain(value: Any) -> Any:
+    """A quantity in its smallest unit, with its name. Everything else is JSON already."""
+    if isinstance(value, (list, tuple)):
+        return [_plain(one) for one in value]
+    if not isinstance(value, Quantity):
+        return value
+    unit = min(value.units, key=value.units.__getitem__)
+    return {"count": value.count(unit), "unit": unit, "of": type(value).__name__}
+
+
+__all__ = [
+    "AtLeast",
+    "AtMost",
+    "Drawn",
+    "Example",
+    "Expected",
+    "Judge",
+    "Limit",
+    "Measured",
+    "NoVerdict",
+    "Rule",
+    "Value",
+    "draw",
+    "fails",
+    "no_verdict",
+    "rule",
+    "rules_in",
+    "section",
+]

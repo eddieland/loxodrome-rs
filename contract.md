@@ -1,0 +1,174 @@
+# What a rule is, for the engine
+
+A rule can come from any language. The engine sees only what is on this page: data that the rule says about itself, and, if it is compiled, a WebAssembly module with that data in it. [`page/rules.mjs`](page/rules.mjs) is a host for modules in a page, [`host/`](host/src/lib.rs) one outside of it, and [`loxodrome/src/loxodrome/rules/run.py`](loxodrome/src/loxodrome/rules/run.py) one for functions in Python.
+
+## What it says about itself
+
+JSON, in the custom section `rule` of a module. Quantities are written with their unit. **The engine refuses a name that is not on this page**, at every place: passed over, it could lose a finding. So a new name needs no new `format`, since an engine from before it refuses it, but a name that now means something else does.
+
+```json
+{
+  "format": 1,
+  "words_of_core": 1,
+  "schema": "81c1a52f5a0be8ad",
+  "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
+  "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
+  "rule": {
+    "id": "swing.room", "version": 1, "text": "Seats hang far enough apart.",
+    "kind": "swing", "link": null,
+    "limit": { "name": "min_room_mm", "value": { "count": 1200, "unit": "mm", "of": "Length" }, "stricter": -1, "why": "Where it comes from" },
+    "exceptions": [{ "where": { "age_group": "toddlers" }, "limit": { "count": 900, "unit": "mm", "of": "Length" }, "off": null, "severity": "warning" }],
+    "severity": "error", "range": [500, 3000], "trial": false, "when": "instant",
+    "reach": { "count": 5, "unit": "m", "of": "Length" }
+  },
+  "examples": [{
+    "name": "Too close",
+    "things": [{ "kind": "swing", "id": "A", "at": [[0, 0], [2, 0]], "values": { "seats": 2 } }],
+    "expect": [{ "on": "A", "value": { "count": 1, "unit": "m", "of": "Length" }, "at": [0, 0], "shown": {} }]
+  }]
+}
+```
+
+- **`schema` and `words`** are [digests](#what-a-digest-is), as `lox-schema layout` prints them: of the schema, and of each file with words that is built into the module. `words_of_core` goes up when a word of the engine changes its meaning. If one of the three is not what it is now, the engine refuses the rule: build it again.
+- **`measures`**: which edition it was built with of each [measurement](#measurements-in-a-module-of-their-own) that it calls. Another one is refused too.
+- **`properties`, `kinds`, `texts`, `labels` and `files`** are what the numbers in a module stand for. A rule that is no module leaves them out.
+- **`link`**: a property of `kind` that is a link, and not one that turns another around. Then each of its links is judged, with both ends.
+- **`limit`**: its name ends in the unit in which the engine counts, in small letters and with `_per_` for a slash: `max_load_kg_per_m`. `stricter` is 1 if a smaller limit is stricter, and -1 if a larger one is. A limit can be a whole number, without a unit.
+- **`exceptions`**: another limit or severity for some values of the `limits_by` of the schema, or `"off": true`. The innermost place that is named holds. For a link each end is held against its own limit, and of two that are broken the one with the higher severity is told. One by a property that nothing of what is judged has is refused.
+- **`severity`** is `info`, `warning` (also if it is left out) or `error`. **`range`** is what others may set the limit to, in its unit; without it they may not. **`trial`** and **`when`** are said to the host, in the facts. The engine does nothing with them: a host puts what a rule on trial says apart, and a page runs each rule at its time. [How they get here](#the-file-beside-a-rule-and-a-profile).
+- **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
+- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and `heights` in it is a list of lengths, one for each position. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is an id, or `A/B` for a link from A to B. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
+
+### The file beside a rule, and a profile
+
+People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
+
+```toml
+severity = "error"
+min_room_mm = 1200                  # under the name of the limit, a whole number in its unit
+why = "Where it comes from"
+range = [500, 3000]                 # may be left out, as all below
+trial = false
+when = "instant"                    # or "debounced", "on demand", "batch"
+except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "warning", why = "They swing low" }]
+```
+
+- **`fill` puts that into what a rule says about itself**: `lox-schema finish SCHEMA.toml SAID.json RULE.toml IN.wasm OUT.wasm`, or `fill_settings(layout, said, file)` for a rule that is no module. What a library says before that has `"limit": { "name": "min_room_mm", "of": "Length", "stricter": -1 }` and none of the rest. So a module is a whole rule, and needs no other file.
+- **`open_rule` takes the same file once more**, if it is newer than the module, and a profile. Its examples are judged with what the module was built with.
+- **A profile is one file for many rules**: a table for each id, `["swing.room"]`, with the same names but `range` and `when`, and with `version`. `why` is asked for, and `version` if it sets a number. It is refused if a number is out of the range; if a number or a severity of it would loosen an exception of the rule that it does not name; and if one of its exceptions does nothing, because the rule is off there and it does not say `off = false`. `off = true` for a place means all of that place, also where the rule has other limits, but not where the rule itself says `off = false`; `rule_notes` has that.
+- **`rule_notes`** says after a map is judged what whoever wrote the profile should know: that it was written for another version, which of the rule's exceptions are looser than what it sets, and in which of its places nothing lay on that map, or the rule was off. Ask while the map is still open. `strangers` says which rules it names that are not there. Whoever judges a map in pieces keeps of the notes only those that every piece has.
+
+### What a digest is
+
+FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody who wants to deceive.
+
+- **Of a file with words**, `words.` with any ending beside the schema, and **of a module with measurements**: of its bytes.
+- **Of a schema**: of its layout, written as JSON in one way. It leaves out `format`, `digest`, `words`, `measures` and `version`, in each kind `class` and `about`, in each property `about`, and everywhere a name whose value is `null`, `false` or empty. Names stand in the order of their bytes, and there are no spaces. A whole number has no point, and another one is the shortest that reads as the same `f64`; all are below 2^53. In a text only `"`, `\` and what comes before the space are escaped, as short as JSON can. An object in a list or with a name stays, as `{}`, if all in it is left out. So a rule needs no new build for another text or version, nor for a later form of the layout that it does not use.
+
+The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
+
+## What a module has
+
+It exports `memory` and `judge(first: i32, second: i32) -> i32`. `first` is the number of a thing, and `second` that of the other end of a link, or -1. A host calls nothing else, so what has to be ready before is made in the first `judge`, or by the `start` of the module. That runs before a map is there too, when the module is loaded, and then none of its texts is on the map.
+
+It may import these, and nothing else:
+
+| From | Name | Kind | What it is |
+| --- | --- | --- | --- |
+| `core` | a word | function | What `each_word` in [`engine/src/session.rs`](engine/src/session.rs) lists. What those in [`schema/src/engine.toml`](schema/src/engine.toml) take and give stands there, and is [the same as for a measurement](#measurements-in-a-module-of-their-own): NaN or -1 if nobody knows, and +∞ or -2 for none. `near_place(place, kinds, within)` and `near_thing(thing, kinds, within)` give a list of things, the nearest first and then by their id. `kinds` is a list with the numbers of the kinds that are wanted, and `within` is in micrometers. `line_new()` gives a line without positions, which is not on the map, and `line_add(line, place)` puts a place at its end and gives how many there are, or -1 with the reason `too_short` if it lies more than 20 km from the first one. Its number is 2^30 or above, where no thing has one. It is a line for each word but `near_place` and `near_thing`, with -1 as its kind, and gone at the next judgement |
+| `property` | `0`, `1`, … | `i32` | The number of each of `properties` |
+| `kind` | `0`, `1`, … | `i64` | A bit for each kind of thing that is one of `kinds` |
+| `text` | `0`, `1`, … | `i32` | The number of each of `texts` on the open map, or -3 less its place in the list |
+| `measure` | a name in `measures` | function | [A measurement](#measurements-in-a-module-of-their-own) |
+| `text` | `number` | function, `i32` to `i32` | The same for the place in `texts`, if a compiler cannot name a global of the host |
+
+The digest of the schema fixes the numbers of its properties and of its kinds, so a module can also have them in its code: a kind is its `number` in what `lox-schema layout` prints. Its `properties` are then all those of the schema, in their order, and `kinds` is empty.
+
+`judge` gives back
+
+- **0: it measured something.** The host asks the engine whether that is a finding.
+- **1: there is nothing to measure.**
+- **2: no verdict.**
+- **Below 0: it stopped**, and the host refuses the rule. Without the sign, the number is `reason << 24 | file << 16 | line`. The reason is a number from 1 to 127 of whoever made the module, and a host only shows it.
+
+Its memory then has, at these bytes, little-endian:
+
+| At | Type | For | What |
+| --- | --- | --- | --- |
+| 16 | `f64`, or `i64` if the limit is a whole number | 0 | The value, in the smallest unit |
+| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` |
+| 28 | `i32` | 0 | Below 1: nothing more to show. Else the address of a list: how many (`i32`), 4 bytes of anything, the address (`i32`) of the entries. Each has 16 bytes: the number in `labels`, and at 8 the place |
+| 32 | `i32` | 2 | The reason: 0 `missing_value`, 1 `missing_link`, 2 `missing_thing`, 3 `missing_height`, 4 `too_short`, 5 `not_in_data`, 6 as a measurement said, 7 `beyond_reach` |
+| 36 | `i32` | 2 | What the next number is: 0 a text, 1 a thing, 2 a thing that lacks a property |
+| 40 | `i32` | 2 | That text or thing. For 6: what `why` gave, and the other two do not matter |
+| 44 | `i32` | 2 | That property, by its place in `properties` |
+
+It can also trap. Then the host refuses the rule too, and says why if the memory has it: at byte 48 an `i32` that is `file << 16 | line`, with the place in `files`, and at 52 the address of a text in UTF-8 that ends with a 0. Both are 0 if nobody knows.
+
+**A host starts the module anew for each map**, also for the same one after an edit, and for each example. The numbers of things and texts are those of one map, so what a module kept would mean something else on the next.
+
+A module must not keep anything from one call to the next on the same map either: a host may judge in any order, and again. No host here refuses that, since it takes a new start for each thing. They judge each example forwards and then backwards, which finds much of it and not all.
+
+A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MB, gives them 32 MB of memory, and stops a call that takes too many steps, where each word counts for 5,000 of them. It does not limit how long a module takes to compile, or how long a word takes on a very large map: whoever judges with modules of strangers does it in a process that can be stopped. A page sets no limit of its own.
+
+## What a word gives
+
+A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.
+
+## Measurements in a module of their own
+
+A schema can declare measurements that the engine does not have, such as `sag`, and rules in every language call the same module:
+
+```toml
+[measure.sag]
+about = "How far a rope hangs below the straight line between its ends."
+takes = { rope = "Rope" }
+gives = "Length"
+```
+
+The module exports `memory` and a function for each, under its name. It takes one to eight values, in this order, and gives one:
+
+| Declared as | Type | Not known | None, if `may_be_none = true` |
+| --- | --- | --- | --- |
+| A quantity, `number`, `whole number` | `f64`, a quantity in its smallest unit | NaN | +∞ |
+| `yes or no` | `i32`, 0 or 1 | -1 | -2 |
+| A kind, `Point`, `Line`, `Area`, `Thing`, or `Place` | `i32`, its number | -1 | -2 |
+| `{ list = … }` of one of these | `i32`, the number of a list, where every entry is an `f64` | -1 | Never: it is empty |
+
+- **It gets only what is known**, and gives nothing else than this table has. Whoever calls stops at anything else. If there is no finite number, the module traps, with bytes 48 and 52 as a rule has them.
+- **If it does not know**, it calls `unknown(reason, about, subject, property)` before it answers. These are the numbers that a rule leaves at 32 to 44, but `about` is 1 or 2, since a text has a number in one module only, and `property` is its number in the schema.
+- **Whoever calls it** asks `why()` before and throws that away, and again after an answer that is not known. That gives the number of the reason, or -1: then the measurement has a fault, and the rule stops. The rule hands the number on as reason 6, or goes on without the value.
+- **It may import** what a rule may, but nothing from `measure`. It keeps nothing from one call to the next.
+
+It says about itself, in the custom section `measures`:
+
+```json
+{
+  "format": 1, "words_of_core": 1, "schema": "81c1a52f5a0be8ad",
+  "properties": [], "kinds": [], "texts": [], "files": ["measures/ropes.rs"],
+  "quantities": { "Length": { "um": 1, "mm": 1000 } },
+  "measures": { "sag": { "takes": ["Rope"], "gives": "Length", "may_be_none": false } }
+}
+```
+
+`schema` can be `null` if `properties` and `kinds` are empty and its code has no number of either. Then it fits every schema that declares the same. `quantities` has how it counts each one that it takes or gives. `lox-schema` looks for built modules in `measures/` beside the schema, and writes the digest of the bytes into the layout as the `edition` of each measurement in them.
+
+A host gives the bytes to `open_measures`, which refuses another edition than the layout has, and gets from `measures_facts` and `measures_texts` what the module imports. `measures` in the facts of a rule and in those of a module has a name and an edition: **both have to be the same**, or they were opened for two layouts. The host starts the module together with each rule that calls it, anew for each map, and links the functions directly.
+
+## What a host does
+
+1. Before its first map, a rule has to say what its examples expect: `example_count`, `example_open` and `example_differs` go around the steps below. A rule without examples is refused here. That they hold does not say that the rule is right, only that the module does what its author wrote down.
+2. `open_rule` with the layout of the schema, the text above, a newer file beside the rule and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
+3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
+4. For each thing of each kind in `kinds` of the facts: `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
+5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. **If nobody knows the age group, or whatever else the limit goes by, the engine looks at all limits that could hold there**: a value that breaks each is a finding, one that breaks none passes, and one between has no verdict, which gives 2. If the rule may be off there, no value breaks all of them, so there is no verdict in place of a finding. A finding has the highest severity that can hold there. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
+6. `judge_said`: findings, each with its `severity`, gaps, and which properties the map does not have at all. `problems` are what is wrong with single rows: that the engine left one out, a text that the schema does not know, a link to a thing of another kind. No rule says these, so the host does.
+7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
+
+**If something goes wrong, there is no answer.** `judge_begin`, `judge_shows`, `judge_measured` and `judge_gap` give -1 if the engine refuses what they got, and then `judge_said` is an error that says why. If the module stops, or its answer cannot be read, the host calls `judge_said` too and throws away what it gives, or it would come with the next map.
+
+`example_open` makes a map and selects it. The host drops it, and selects its own again.
+
+After `judge_reads(rule, 1)`, `judge_said` also has the things that were read since the last time. A host that judges again only what an edit touched asks after each thing. What came near was not read before, so after the edit, with that map open, it also asks `judge_near(rule, thing)` for each thing that changed, and judges again whoever read one of those. In a page it is `call("judge_near", "[rule, thing]")`.
+
+In a page, what takes or gives a text is `call(name, text, number)`, and `open_measures` is `measures(layout, bytes)`: see [`page/core.mjs`](page/core.mjs). The answer is JSON, `[true, what it gives]` or `[false, "what is wrong"]`.

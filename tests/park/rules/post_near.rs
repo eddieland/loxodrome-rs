@@ -1,0 +1,62 @@
+//! A post stands near what it carries.
+
+use loxodrome_rules::{AtMost, Example, Judged, Length, Line, Point, Rule, example, measured, meters, mm};
+
+use crate::kinds::{Frame, Post, PostAgeGroup, Slide};
+
+pub const RULE: Rule<Length> = Rule::new(
+  "post.near",
+  3,
+  AtMost("max_gap_mm"),
+)
+.each(Frame::POSTS)
+.shows(&["near"]);
+
+pub fn judge(frame: Frame, post: Post) -> Judged<Length> {
+  let near = frame.nearest(post.place())?;
+  Ok(
+    measured(near.distance_to(post.place()))
+      .at(post.place())
+      .show("near", near),
+  )
+}
+
+pub fn examples() -> Vec<Example> {
+  let bare = || Slide::draw("S", &[(0.0, 0.0), (4.0, 0.0)]);
+  let slide = || bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, "P");
+  let post = |gap: f64| Post::draw("P", &[(2.0, gap)]).with(Post::AGE_GROUP, None);
+  vec![
+    example("Half a meter", [slide(), post(0.5)]),
+    example("A little more", [slide(), post(0.6)])
+      .fails("S/P", mm(600.0), (2.0, 0.6))
+      .showing("near", (2.0, 0.0)),
+    example(
+      "The stricter limit of both",
+      [slide(), post(0.3).with(Post::AGE_GROUP, PostAgeGroup::Toddlers)],
+    )
+    .fails("S/P", mm(300.0), (2.0, 0.3)),
+    example(
+      "Twice linked",
+      [bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, ["P", "P"]), post(1.0)],
+    )
+    .fails("S/P", meters(1.0), (2.0, 1.0))
+    .fails("S/P", meters(1.0), (2.0, 1.0)),
+    example(
+      "Far away",
+      [
+        Slide::draw("S", &[(0.0, -15_000.0), (4.0, -15_000.0)])
+          .with(Frame::AGE_GROUP, None)
+          .with(Frame::POSTS, "P"),
+        post(15_000.0),
+      ],
+    )
+    .no_verdict("S", "too_short"),
+    example(
+      "No post is given",
+      [bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, [])],
+    )
+    .no_verdict("S", "missing_link"),
+    example("The post is not there", [slide()]).no_verdict("S", "missing_thing"),
+    example("Nobody knows for whom", [bare().with(Frame::POSTS, "P"), post(0.3)]).no_verdict("S", "missing_value"),
+  ]
+}

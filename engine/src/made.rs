@@ -1,0 +1,106 @@
+//! Lines that are not on the map: whoever measures puts places together, such
+//! as several lines as one. They are there until the next judgement.
+
+use crate::frame::{Ecef, chord_m};
+use crate::geometry::{Known, TooShort};
+use crate::grid::{GridPosition, MAX_EXTENT_M};
+use crate::map::{Map, Thing};
+use crate::measure::Place;
+
+/// From here on a number is such a line, and no thing on the map.
+pub const FIRST: Thing = 1 << 30;
+
+/// One of them.
+#[derive(Debug, Default)]
+pub struct Line {
+  pub positions: Vec<GridPosition>,
+  pub ecef: Vec<Ecef>,
+  heights_mm: Vec<Option<i32>>,
+  /// For each position the thing that it lay on.
+  things: Vec<Thing>,
+}
+
+impl Line {
+  pub fn height_mm(&self, index: usize) -> Option<i32> {
+    *self.heights_mm.get(index)?
+  }
+}
+
+/// All of them on one map. Numbers go on from one judgement to the next, also
+/// on another map, so an old one finds nothing, and not something else.
+#[derive(Debug, Default)]
+pub struct Made {
+  before: Thing,
+  lines: Vec<Line>,
+}
+
+impl Made {
+  pub fn get(&self, number: Thing) -> Option<&Line> {
+    self.lines.get(number.checked_sub(FIRST + self.before)? as usize)
+  }
+  fn add(&mut self) -> Thing {
+    self.lines.push(Line::default());
+    FIRST + self.before + self.lines.len() as Thing - 1
+  }
+  /// Gives how many numbers are used up: those `before`, and its own.
+  fn clear(&mut self, before: Thing) -> Thing {
+    self.before = before + self.lines.len() as Thing;
+    if self.before > FIRST / 2 {
+      self.before = 0;
+    }
+    self.lines.clear();
+    self.before
+  }
+}
+
+impl Map {
+  /// A line without positions.
+  pub fn make_line(&mut self) -> Thing {
+    self.made.add()
+  }
+
+  /// Put a place at the end of such a line, with its height in whole
+  /// millimeters. Gives how many there are now, `None` if there is no such
+  /// line.
+  ///
+  /// # Errors
+  /// If the place lies too far from the first one, as on a map: no thing is
+  /// larger, and what measures relies on it.
+  pub fn lengthen(&mut self, line: Thing, place: &Place) -> Option<Known<usize>> {
+    let height = place.height_um(self);
+    let thing = self.owner(place).unwrap_or(place.thing);
+    let at = line.checked_sub(FIRST + self.made.before)?;
+    let line = self.made.lines.get_mut(at as usize)?;
+    if line
+      .ecef
+      .first()
+      .is_some_and(|&first| chord_m(first, place.ecef) > MAX_EXTENT_M)
+    {
+      return Some(Err(TooShort(thing)));
+    }
+    line.heights_mm.push(height.map(|um| (um / 1e3).round() as i32));
+    line.positions.push(place.position);
+    line.ecef.push(place.ecef);
+    line.things.push(thing);
+    Some(Ok(line.positions.len()))
+  }
+
+  /// The thing on which a place of such a line lay: that of the position before
+  /// it. `None` if the place is on no such line.
+  pub fn owner(&self, place: &Place) -> Option<Thing> {
+    self.made.get(place.thing)?.things.get(place.index).copied()
+  }
+
+  /// Id of a thing. A made line has none, so it is that of the first thing on
+  /// it.
+  pub fn id(&self, thing: Thing) -> &str {
+    let made = self.made.get(thing).and_then(|line| line.things.first());
+    self.ids.name(made.copied().unwrap_or(thing))
+  }
+
+  /// Forget these lines. So many numbers were used before, and it gives how
+  /// many are used now.
+  pub fn forget_made(&mut self, before: Thing) -> Thing {
+    self.made.clear(before)
+  }
+}
