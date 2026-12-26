@@ -145,22 +145,6 @@ pub fn problems() -> Vec<Value> {
   })
 }
 
-/// What to say if links of the open map lead to things that are not on it.
-pub fn lost_links() -> Option<String> {
-  with(|session| {
-    let (count, first) = session.map()?.lost_links();
-    let (column, from, to) = first?;
-    let count = if count == 1 {
-      "1 link leads".to_owned()
-    } else {
-      format!("{count} links lead")
-    };
-    Some(format!(
-      "{count} to what is not on the map, such as {column} of {from} to {to}. Check the spelling of each id."
-    ))
-  })
-}
-
 /// What a rule was asked the last time that it judged a map.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Asked {

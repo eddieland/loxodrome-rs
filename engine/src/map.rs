@@ -314,49 +314,6 @@ impl Map {
     Some((column, self.rows[thing as usize] as usize))
   }
 
-  /// How many links lead to things that are not on the map, and the first of
-  /// them: the property, whose it is, and where it leads. On a part of a map
-  /// that is as it should be; on a whole one an id is mistyped, and the thing
-  /// at the other end does not know of it.
-  pub fn lost_links(&self) -> (usize, Option<(String, &str, &str)>) {
-    let (mut count, mut first) = (0, None);
-    for (number, kind) in (0..).zip(&self.layout) {
-      for property in kind
-        .properties
-        .iter()
-        .filter(|one| matches!(one.holds, Holds::Links(_)))
-      {
-        for thing in self.things(number) {
-          let to = self.links(thing, property.number).unwrap_or_default();
-          for &to in to.iter().filter(|&&to| self.kind(to) == NOT_HERE) {
-            count += 1;
-            first.get_or_insert_with(|| {
-              let column = format!("{}.{}", kind.name, property.name);
-              (column, self.ids.name(thing), self.ids.name(to))
-            });
-          }
-        }
-      }
-    }
-    // Dangling links hide their source. The diagnostic for `try` still
-    // counts them, without putting those rows back in a live table.
-    for o in &self.omitted {
-      let kind = &self.layout[o.kind as usize];
-      for (number, targets) in &o.links {
-        for target in targets {
-          if o.missing.contains(target) && self.ids.find(target).is_some_and(|t| self.kind(t) == NOT_HERE) {
-            count += 1;
-            first.get_or_insert_with(|| {
-              let column = format!("{}.{}", kind.name, self.schema.properties[*number].name);
-              (column, o.id.as_str(), target.as_str())
-            });
-          }
-        }
-      }
-    }
-    (count, first)
-  }
-
   /// Whether something on the map has this column at all.
   pub fn has_column(&self, property: usize) -> bool {
     let mut tables = (0..).zip(&self.tables);
