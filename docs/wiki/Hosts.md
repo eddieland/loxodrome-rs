@@ -4,6 +4,8 @@ A host opens a map in the engine, runs rules on it, and puts together a report. 
 
 A host decides nothing about a rule. If you are about to write a condition on a limit or a severity in one of them, it belongs into the engine: see [[Rules]].
 
+Python can open one Arrow or Shapely table per kind. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. Rules see the same kinds, places, and values as they do from JSON rows. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
+
 | | Native host | Page | Python |
 | --- | --- | --- | --- |
 | Runs | modules | modules | the rule as a function |
@@ -34,7 +36,7 @@ The [engine](https://github.com/eddieland/loxodrome-rs/tree/main/engine/src/judg
 
 Use layout and profile **text**, module **bytes**, and files and multipliers keyed by rule id. For the page build `make page/pieces.wasm` and use `loadCore` from `page/core.mjs` with those engine bytes. Call `host.close()` afterwards.
 
-1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, latitude then longitude in billionths of a degree. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096.
+1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, latitude then longitude in units of 0.000000001 degrees. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096.
 2. Keep `plan`. Send `plan.pieces[i]` and `rows[i]` together to one worker. Preserve all fields and keep each row as the original string. A worker needs neither the whole map nor another piece.
 3. Call `work(piece, rows)` and return the receipt intact. Rust borrows both arguments. Deliver receipts in any order.
 4. Call `join(plan, receipts)` at the source. Rust borrows the plan. Read `jobs` for individual verdicts and `report` for the ordinary report. The host sets deadlines and chooses when to retry. Submit one receipt per owner. Leave the receipt out when a worker dies. Cut again after an edit, even if a search used to find nothing.

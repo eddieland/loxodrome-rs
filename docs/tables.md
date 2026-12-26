@@ -1,26 +1,110 @@
 # From a table to a finding
 
-Give `open_map` one table per kind. It checks every table before returning a map. Install `loxodrome[arrow]` for Arrow input or output and `loxodrome[shapely]` for columns of Shapely objects. Each works on its own. From a checkout, `uv sync --locked --all-packages --all-extras` installs both.
+Give `open_map` one table per kind. It checks every table before returning a map. Install `loxodrome[arrow]` for Arrow input or output and `loxodrome[shapely]` for columns of Shapely objects. This example uses both. Run this in a Python virtual environment.
+
+```bash
+python -m pip install 'loxodrome[arrow,shapely]'
+```
+
+## Set up the example
+
+In a new folder, create these files and run the examples from that folder. Use `lox check .` to check the rules against their examples.
+
+`schema.toml`
+
+```toml
+name = "table_park"
+version = 1
+
+[kind.Post]
+is = "point"
+about = "A post that stands in the ground."
+
+[kind.Post.age_group]
+choice = ["all", "toddlers"]
+may_be_none = true
+about = "Who the post is made for."
+
+[kind.Chute]
+is = "line"
+about = "A way down, drawn from the top."
+```
+
+`rules/post_clear.py`
+
+```python
+from kinds import Post
+from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, near, rule
+
+
+@rule("post.clear", version=1, limit=AtLeast("min_room_mm", Length), reach=mm(300))
+def post_clear(post: Post) -> Measured:
+    """Check whether there is room around a post."""
+    place = post.place()
+    if len(near(Post, place, mm(300))) > 1:
+        return Measured(mm(0)).at(place)
+    return Measured.nothing()
+
+
+EXAMPLES = [
+    Example(
+        "Two nearby posts",
+        [draw(Post, "P", at=[(0, 0)]), draw(Post, "Q", at=[(0.1, 0)])],
+        fails("P", mm(0), at=(0, 0)),
+        fails("Q", mm(0), at=(0.1, 0)),
+    )
+]
+```
+
+`rules/post_clear.toml`
+
+```toml
+severity = "error"
+min_room_mm = 1500
+why = "Leave room to run past a post."
+```
+
+`rules/chute_steep.py`
+
+```python
+from kinds import Chute
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, mm, rule
+
+
+@rule("chute.steep", version=1, limit=AtMost("max_fall_mm_for_each_m"))
+def chute_steep(chute: Chute) -> Measured:
+    """Measure the steepest stretch from one drawn place to the next."""
+    places = chute.places()
+    worst = -1
+    at, to = places[0], places[0]
+    for start, end in zip(places, places[1:]):
+        fall = abs(end.height() - start.height())
+        slope = round(fall.part_of(max(start.distance_to(end), mm(1))) * 1000)
+        if slope > worst:
+            worst, at, to = slope, start, end
+    return Measured(worst).at(at).show(to=to)
+
+
+EXAMPLES = [
+    Example(
+        "A fall of 2 m over 2 m",
+        [draw(Chute, "C", [(0, 0), (2, 0)], heights=[meters(2), meters(0)])],
+        fails("C", 1000, at=(0, 0), to=(2, 0)),
+    )
+]
+```
+
+`rules/chute_steep.toml`
+
+```toml
+severity = "warning"
+max_fall_mm_for_each_m = 700
+why = "Children reach the end sitting."
+```
 
 ## Two posts
 
-Run this from the repository root with a table called `posts` and the [invented park](../tests/park/schema.toml). Here the owner says a null age group means the post has no assigned group.
-
-```python
-from contextlib import closing
-from pathlib import Path
-from loxodrome.ext.tables import Table, open_map, to_arrow
-from loxodrome.rules.load import Use
-from loxodrome.rules.run import Judge
-
-park = Use(Path("tests/park"))
-points = Table(posts, crs=4326, nulls={"age_group": "none"})
-with closing(open_map(park.schema, post=points)) as on:
-    with closing(Judge(on.schema, park.rule("post.clear"))) as judge:
-        report = to_arrow(judge.all(), geometry=True)
-```
-
-For a table to try, run this first. The WKB points are about 11 cm apart.
+Start with two WKB points about 11 cm apart. Here the owner says a null age group means the post has no assigned group.
 
 ```python
 import struct
@@ -35,7 +119,21 @@ posts = pa.table(
 )
 ```
 
-`report.to_pylist()` gives two findings. [This rule](../tests/park/rules/post_clear.py) reports zero room when another post lies within 30 cm. The 1,500 mm in the report is the minimum room the rule compares with. To use Shapely alone, supply Python columns as below and replace the last line of the first example with `outcome = judge.all()`. Read `outcome.findings` and `outcome.gaps`.
+```python
+from contextlib import closing
+from pathlib import Path
+from loxodrome.ext.tables import Table, open_map, to_arrow
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Judge
+
+park = Use(Path("."))
+points = Table(posts, crs=4326, nulls={"age_group": "none"})
+with closing(open_map(park.schema, post=points)) as on:
+    with closing(Judge(on.schema, park.rule("post.clear"))) as judge:
+        report = to_arrow(judge.all(), geometry=True)
+```
+
+`report.to_pylist()` gives two findings. The rule reports zero room when another post lies within 30 cm. The 1,500 mm in the report is the minimum room the rule compares with. To use Shapely alone, supply Python columns as below before running the judgement. Replace `report = to_arrow(judge.all(), geometry=True)` with `outcome = judge.all()` and read `outcome.findings` and `outcome.gaps`.
 
 ```python
 from shapely import Point
@@ -57,7 +155,7 @@ with closing(open_map(park.schema, chute=lines)) as on:
         report = to_arrow(judge.all(), geometry=True)
 ```
 
-Look at `report.to_pylist()[0]`. The [rule](../tests/park/rules/chute_steep.py) gives 1,801 mm of fall per metre against a limit of 700. It returns a whole count, so `unit` is empty and `limit_name` says what it counts. The point marks the start of the steepest stretch. `shown` also gives its end.
+Look at `report.to_pylist()[0]`. The rule gives 1,801 mm of fall per metre against a limit of 700. It returns a whole count, so `unit` is empty and `limit_name` says what it counts. The point marks the start of the steepest stretch. `shown` also gives its end.
 
 Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use the snake_case names of concrete kinds, including those with no geometry. Select the columns you mean to supply. Change the id column with `id="code"`. A bad cell names its source column and **zero-based row across chunks**, for example `chute.path row 2: missing or invalid height`. A bad column declaration applies to the entire table.
 
@@ -65,7 +163,7 @@ Use `lox check FOLDER` to check the examples of your own rules before relying on
 
 ## What the owner says
 
-The same choices apply to Python columns and Arrow fields. `nulls` and `units` use source names, including any suffix.
+The same choices apply to Python columns and Arrow fields. Give Python columns in row order and with the same length. `nulls` and `units` use source names, including any suffix.
 
 | What the owner knows | Supply |
 | --- | --- |
@@ -80,10 +178,10 @@ The same choices apply to Python columns and Arrow fields. `nulls` and `units` u
 
 A present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
 
-* **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. A link to an absent id can give `missing_thing`. A link to a known thing of the wrong kind fails on import.
+* **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. A link to an absent id can give `missing_thing`. A link to a known thing of the wrong kind fails on import.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. The schema's display unit is no default for input. Old property names work. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.
-* **Positions** are x longitude then y latitude in WGS84 degrees, including for EPSG:4326. Supply `crs=4326` or `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to billionths of a degree and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
-* **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart, holed and measured (M) geometries fail. Declare `z="m"` or `z="mm"` to require finite heights at **every** vertex, including ring closure. This catches a dropped dimension when you expect XYZ. A plausible axis swap, an incorrect declaration, a previously flattened XY source, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
+* **Positions** are x longitude then y latitude in WGS84 degrees, including for EPSG:4326. Supply `crs=4326` or `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
+* **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart and holed geometries fail. The reader rejects an M dimension when it can see it. Shapely 2.1 or newer with GEOS 3.12 or newer exposes M. Earlier versions can already have turned `POINT M` into `POINT Z` before import. Declare `z="m"` or `z="mm"` to require finite heights at **every** vertex, including ring closure. This catches a dropped dimension when you expect XYZ. A plausible axis swap, an incorrect declaration, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
 
 ## Arrow and map programs
 

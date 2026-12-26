@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, Literal
@@ -117,7 +117,7 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
         for key, values in data.items():
             if (
                 not isinstance(key, str)
-                or isinstance(values, (str, bytes, Mapping, set))
+                or isinstance(values, (str, bytes, Mapping, Set))
                 or not hasattr(values, "__len__")
                 or not hasattr(values, "__iter__")
             ):
@@ -149,6 +149,7 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
                 points = shapely_positions(data[table.geometry], kind, table)
             except ModuleNotFoundError as e:
                 raise ImportError("Install loxodrome[shapely] to read Shapely objects") from e
+    expected_ids = len(raw)
     ids = []
     for i, value in enumerate(raw):
         key = _id(value, f"{name}.{table.id} row {i}")
@@ -156,6 +157,8 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
             raise SchemaError(f"{name}.{table.id} row {i}: {key} appears twice")
         seen.add(key)
         ids.append(key)
+    if len(ids) != expected_ids:
+        raise SchemaError(f"{name}.{table.id}: column length differs from its values")
     batch = _Batch(table, kind, ids, points, schema.kinds.index(kind))
     if points is not None and len(points.starts) != len(ids) + 1:
         raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
@@ -168,8 +171,6 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
             raise SchemaError(f"{where}: already supplied as {batch.names[prop.name]}")
         batch.names[prop.name] = key
         values, meta = column(data, name, key, prop) if arrow else (data[key], None)
-        if len(values) != len(ids):
-            raise SchemaError(f"{where}: length differs from {table.id}")
         units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
         factor = 1.0
         if issubclass(prop.type, Quantity):
@@ -185,10 +186,12 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
         if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):
             raise SchemaError(f"{where}: invalid null policy {policy!r} for this property")
         cells = _cells(values, where, prop, policy, factor)
+        if len(cells) != len(ids):
+            raise SchemaError(f"{where}: length differs from {table.id}")
         if prop.links:
             batch.links.append((prop.number, cells))
         elif prop.type is str:
-            empty = {i for i, v in enumerate(values) if v is None} if policy == "none" else set()
+            empty = {i for i, v in enumerate(cells) if v is None} if policy == "none" else set()
             batch.texts.append((prop.number, cells, empty))
         else:
             batch.numbers.append((prop.number, cells))
@@ -236,7 +239,7 @@ def _id(value: Any, where: str) -> str:
     return value
 
 
-def _cells(values: Sequence[Any], where: str, prop: Property, policy: str | None, factor: float) -> list[Any]:
+def _cells(values: Iterable[Any], where: str, prop: Property, policy: str | None, factor: float) -> list[Any]:
     result: list[Any] = []
     for i, value in enumerate(values):
         if value is None:

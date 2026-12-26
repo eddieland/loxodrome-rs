@@ -1,6 +1,6 @@
 # Opening a map from tables
 
-The first working reader checked each column and then made Python dictionaries for `Map.of_rows`. With a million lines of 24 vertices this took 41.67 seconds and 8,768 MiB in one run. Opening prepared rows alone took 19.55 seconds and 8,594 MiB. That made it worth trying the engine's existing `Batch` interface in [a separate change](../python/src/columns.rs).
+The first working reader checked each column and then made Python dictionaries for `Map.of_rows`. With 1,000,000 lines of 24 vertices this took 41.67 seconds and 8,768 MiB in one run. Opening prepared rows alone took 19.55 seconds and 8,594 MiB. That made it worth trying the engine's existing `Batch` interface in [a separate change](../python/src/columns.rs).
 
 ## What changed
 
@@ -17,7 +17,7 @@ In the comparison below, **each cell gives seconds / peak MiB**. Both numbers ar
 | 1,000,000 | 2 | 5.3803 / 1,924 | 11.9643 / 2,097 | 2.8354 / 836 |
 | 1,000,000 | 24 | 15.4277 / 8,585 | 35.8004 / 8,733 | 6.5029 / 3,633 |
 
-At one million long lines the batch path took 18% of the time and 42% of the memory of the checked Arrow conversion through JSON. Individual runs ranged from 6.31 to 7.08 seconds for batches and 30.89 to 44.79 seconds through JSON. For a thousand short lines, prepared rows were faster and used much less memory. A caller who already has those rows can keep them.
+At 1,000,000 long lines the batch path took 18% of the time and 42% of the peak RSS of the checked Arrow conversion through JSON. Individual runs ranged from 6.31 to 7.08 seconds for batches and 30.89 to 44.79 seconds through JSON. At 1,000 short lines both prepared rows and batches opened in a few milliseconds, and prepared rows used much less peak RSS.
 
 The table paths both include the same validation and conversion from degrees to integer coordinates. The middle path rebuilds only this fixture's rows from the checked columns to isolate the cost of doing so. Generating the input and one warm-up row are outside the timer. Peak process RSS includes the input, its generation, imports and temporaries. Measurements use native GeoArrow LineString arrays with separated coordinates. WKB decoding, Shapely iteration, disk I/O, rules, and exporting a report have different costs.
 

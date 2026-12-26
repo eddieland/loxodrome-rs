@@ -79,21 +79,22 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     field = data.schema.field(table.geometry)
     array = data[table.geometry]
     meta = field.metadata or {}
-    ext = meta.get(b"ARROW:extension:name", b"").decode(errors="replace")
-    encoded = meta.get(b"ARROW:extension:metadata", b"{}")
+    extensions = [
+        (meta.get(b"ARROW:extension:name", b"").decode(errors="replace"), meta.get(b"ARROW:extension:metadata", b"{}"))
+    ]
     if isinstance(field.type, pa.ExtensionType):
-        ext = field.type.extension_name
-        encoded = field.type.__arrow_ext_serialize__()
+        extensions.append((field.type.extension_name, field.type.__arrow_ext_serialize__()))
         array = pa.chunked_array([c.storage for c in array.chunks], type=field.type.storage_type)
     try:
-        info = json.loads(encoded or b"{}")
         geo = (data.schema.metadata or {}).get(b"geo")
         declared = []
-        if ext:
-            if not ext.startswith("geoarrow."):
-                raise ValueError(f"unknown extension {ext}")
-            declared.append(ext.removeprefix("geoarrow."))
-        sources = [info]
+        sources = []
+        for ext, encoded in extensions:
+            if ext:
+                if not ext.startswith("geoarrow."):
+                    raise ValueError(f"unknown extension {ext}")
+                declared.append(ext.removeprefix("geoarrow."))
+            sources.append(json.loads(encoded or b"{}"))
         if geo is not None:
             parquet = json.loads(geo)
             spec = parquet["columns"][table.geometry]
@@ -166,7 +167,7 @@ def _native(a: Any, kind: type[Thing], table: Table) -> Positions:
             raise SchemaError(f"{where} row {np.argmax(np.diff(starts) != 1)}: empty polygon or hole")
         a = a.flatten()
         required(a, starts)
-    if pa.types.is_struct(a.type) and a.type.names in (["x", "y"], ["x", "y", "z"]):
+    if pa.types.is_struct(a.type) and [field.name for field in a.type] in (["x", "y"], ["x", "y", "z"]):
         fields = a.flatten()
     elif (
         pa.types.is_fixed_size_list(a.type)

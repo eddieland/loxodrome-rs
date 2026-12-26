@@ -3,6 +3,7 @@
 import random
 import subprocess
 import sys
+from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal
@@ -171,3 +172,35 @@ def test_columns_have_values_even_when_they_look_like_one_id() -> None:
         open_map(schema, corner={"id": "abc"})
     with pytest.raises(SchemaError, match="corner.part_of"):
         open_map(schema, corner={"id": [1], "part_of": "4"})
+
+
+class _SinglePass:
+    def __init__(self, *values: object, size: int) -> None:
+        self.values = iter(values)
+        self.size = size
+
+    def __iter__(self) -> Iterator[object]:
+        return self.values
+
+    def __len__(self) -> int:
+        return self.size
+
+
+def test_reject_short_id_column() -> None:
+    with pytest.raises(SchemaError, match="corner.id.*length"):
+        with closing(open_map(schema, corner={"id": _SinglePass("one", size=2)})):
+            pass
+
+
+def test_reject_unordered_id_column() -> None:
+    with pytest.raises(SchemaError, match="corner.id"):
+        with closing(open_map(schema, corner={"id": frozenset(("one", "two"))})):
+            pass
+
+
+def test_text_null_keeps_its_policy_when_read_once() -> None:
+    data = {"id": ["one", "two"], "fields": _SinglePass(None, "ok", size=2)}
+    fields = schema.module.Property.fields.number
+    with closing(open_map(schema, property=Table(data, nulls={"fields": "none"}))):
+        assert core.text_of(0, fields) == -2
+        assert core.text(core.text_of(1, fields)) == "ok"
