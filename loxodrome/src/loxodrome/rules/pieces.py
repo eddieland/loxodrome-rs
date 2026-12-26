@@ -28,7 +28,7 @@ class Pieces:
         self.inputs: list[Record] = json.loads(self._rules.inputs())
 
     def cut(self, rows: str, cuts: list[list[int]], max_rows: int = 4096) -> Record:
-        """Plan jobs by latitude and longitude cuts in billionths of a degree. Bound rows per job."""
+        """Plan jobs by latitude and longitude cuts in units of 10⁻⁹ degrees. Bound rows per job."""
         result: Record = json.loads(self._rules.cut(rows, cuts, max_rows))
         return result
 

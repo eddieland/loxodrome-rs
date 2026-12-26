@@ -36,7 +36,7 @@ The [engine](https://github.com/eddieland/loxodrome-rs/tree/main/engine/src/judg
 
 Use layout and profile **text**, module **bytes**, and files and multipliers keyed by rule id. For the page build `make page/pieces.wasm` and use `loadCore` from `page/core.mjs` with those engine bytes. Call `host.close()` afterwards.
 
-1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, latitude then longitude in units of 0.000000001 degrees. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096.
+1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, latitude then longitude in units of 10⁻⁹ degrees. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096.
 2. Keep `plan`. Send `plan.pieces[i]` and `rows[i]` together to one worker. Preserve all fields and keep each row as the original string. A worker needs neither the whole map nor another piece.
 3. Call `work(piece, rows)` and return the receipt intact. Rust borrows both arguments. Deliver receipts in any order.
 4. Call `join(plan, receipts)` at the source. Rust borrows the plan. Read `jobs` for individual verdicts and `report` for the ordinary report. The host sets deadlines and chooses when to retry. Submit one receipt per owner. Leave the receipt out when a worker dies. Cut again after an edit, even if a search used to find nothing.

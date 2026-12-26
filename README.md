@@ -2,6 +2,11 @@
 
 Distances on the Earth, and rules on a map of your own.
 
+**Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
+It builds a Python rule, checks its examples, judges a map and writes WebAssembly for another host.
+For Node or a browser, the [private JavaScript tarball](page/README.md) runs the same modules.
+[Package contents, sizes and platforms](docs/packages.md) and [release instructions](docs/publishing.md).
+
 **To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
 
 **To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**
@@ -66,7 +71,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 }
 ```
 
-- `at` has latitude and longitude in billionths of a degree, and `heights_mm` beside it may have a height for each.
+- `at` has latitude and longitude in units of 10⁻⁹ degrees, and `heights_mm` beside it may have a height for each. At a pole the longitude is 0.
   From a plan in meters, `position(lat_deg, lon_deg, meters(3), meters(4))` of `loxodrome.rules` gives them, for 3 m east and 4 m north of a place.
 - If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.

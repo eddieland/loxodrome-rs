@@ -2,7 +2,7 @@
 
 [The design](design.md) explains why each job needs evidence. [The host guide](../../docs/wiki/Hosts.md#checked-pieces) shows what to send to a worker.
 
-**Keep the point search whole**, even at a million rows on this machine. The planner alone took longer than the entire whole-map run. Measuring the narrowest gap between two sides also stayed faster whole through 49,152 rows.
+**Keep the point search whole**, even at 1,000,000 rows on this machine. The planner alone took longer than the entire whole-map run. Measuring the narrowest gap between two sides also stayed faster whole through 49,152 rows.
 
 **Try cutting for repeated, expensive comparisons.** With eight sides per post the first faster median came at 1,008 rows. The difference was small and the runs overlapped. At 1,728 rows all five cut runs beat all five whole runs. At 9,216 rows four workers nearly halved the time and used 3.7 times the memory. The number of busy bands and the work per job matter. There is no universal row threshold.
 

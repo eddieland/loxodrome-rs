@@ -69,6 +69,11 @@ jobs:
       - name: Lint and test
         run: make lint test test-native
 
+      - name: Test the private npm tarball
+        run: |
+          rustup component add rust-docs
+          make test-package
+
   # The only check that a ruleset has to require. It passes when all others did.
   ci-passed:
     if: ${{ always() }}

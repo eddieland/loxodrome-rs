@@ -239,10 +239,10 @@ impl Running {
     let times = u64::from(self.times);
     let used = (STEPS + STEPS_EACH * self.things as u64) * times - self.left;
     format!(
-      "it takes more than {} million steps for each thing, on average: {} million in {} calls, on a map with {} things. \
+      "it takes more than {} steps for each thing, on average: {} steps in {} calls, on a map with {} things. \
        Look for a loop in a loop, or for one that does not end",
-      STEPS_EACH * times / 1_000_000,
-      used / 1_000_000,
+      STEPS_EACH * times,
+      used,
       self.calls,
       self.things
     )
@@ -283,8 +283,8 @@ impl Running {
 fn trapped(error: wasmtime::Error, times: u32) -> String {
   match error.downcast_ref() {
     Some(Trap::OutOfFuel) => format!(
-      "it takes more than {} billion steps for one thing. Look for a loop that does not end, such as one along links that lead back",
-      STEPS * u64::from(times) / 1_000_000_000
+      "it takes more than {} steps for one thing. Look for a loop that does not end, such as one along links that lead back",
+      STEPS * u64::from(times)
     ),
     Some(Trap::UnreachableCodeReached) => format!(
       "it gave up without a reason. Look for something that takes more than {} MB of memory",
@@ -369,9 +369,9 @@ fn asking(store: &Store<State>, id: &str, times: u32, steps: u64, memory: usize)
   let mega = |bytes: usize| bytes.div_ceil(1 << 20);
   let wanted = store.data().refused;
   let wanted = wanted.map_or(String::new(), |bytes| format!(", and wanted {} MB", mega(bytes)));
-  let (steps, memory) = (steps / 1_000_000, mega(memory));
+  let memory = mega(memory);
   format!(
-    "It used {steps} million steps for this thing and {memory} MB of memory{wanted}. {}",
+    "It used {steps} steps for this thing and {memory} MB of memory{wanted}. {}",
     how_to_ask(id, times)
   )
 }

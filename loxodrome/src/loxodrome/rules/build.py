@@ -1,0 +1,184 @@
+"""Build Python rules and run the native commands in the installed extension."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.load import Use, schema_at
+
+
+def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Add the commands that build one rule or all of them."""
+    for name, help in (
+        ("compile", "Build a rule and schema for another host"),
+        ("try", "Check one rule, its examples and what it finds on a map"),
+        ("judge", "Compile the rules of a folder and judge its map"),
+        ("profile", "Measure where one rule spends its time"),
+    ):
+        parser = commands.add_parser(name, help=help, description=help)
+        if name == "judge":
+            parser.add_argument(
+                "use", type=Path, nargs="?", default=Path("."), help="folder with schema.toml and rules/"
+            )
+            parser.add_argument("--profile", type=Path, help="TOML overrides for this map")
+        else:
+            parser.add_argument("rule", type=Path, help="Python file under rules/")
+        if name == "profile":
+            parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
+        if name == "compile":
+            parser.add_argument("-o", "--out", type=Path, help="output .wasm file (schema.json goes beside it)")
+        else:
+            parser.add_argument("--map", type=Path, help="JSON map (default: first in data/)")
+            parser.add_argument("--json", action="store_true", help="print the full report")
+        # Only the Makefile opts in to executing source builds in the checkout.
+        parser.add_argument("--make", action="store_true", help=argparse.SUPPRESS)
+
+
+def run(args: argparse.Namespace) -> int:
+    """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
+    multi = args.command == "judge"
+    lines = args.command == "profile"
+    use = _relative(args.use if multi else args.rule.parent.parent)
+    if multi:
+        if not (use / "schema.toml").is_file():
+            raise SchemaError(f"{use} has no schema.toml")
+        files = _rules(use)
+    else:
+        rule = _relative(args.rule)
+        if rule.parent.name != "rules" or not rule.is_file():
+            raise SchemaError(f"{rule}: give a file in rules/ beside schema.toml")
+        files = [rule]
+    for file in files:
+        if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
+            raise SchemaError(f"{file}: the wheel compiles Python rules. For Rust or TypeScript use make in a checkout")
+    work = Path("target", "profile" if lines else "try", use)
+    out = work
+    if args.command == "compile" and args.out:
+        if args.out.suffix != ".wasm":
+            raise SchemaError("--out needs a .wasm filename")
+        out = args.out.parent
+    rows = None if args.command == "compile" else _map(use, args.map, args.command)
+    if multi and args.profile and not args.profile.is_file():
+        raise SchemaError(f"there is no profile {args.profile}")
+    work.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    if args.make and (use / "measures/Cargo.toml").is_file():
+        _make("own-measures", f"use={use}")
+    measures = sorted((use / "measures").glob("*.wasm"))
+    layout = out / "schema.json"
+    layout.write_text(schema_at(use).layout, encoding="utf-8")
+    modules = []
+    for file in files:
+        base = work / (file.name if lines else file.stem)
+        module = getattr(args, "out", None) or Path(f"{base}.wasm")
+        if file.suffix == ".py":
+            status = _compile(use, file, base, module, lines)
+            if status:
+                return status
+        else:
+            _make("foreign-lines" if lines else "foreign", f"rule={file}")
+        modules.append(module)
+    if args.command == "compile":
+        if not args.make:
+            print(f"{modules[0]}\n{layout}")
+        return 0
+    if rows is None:
+        rows = out / "empty.json"
+        rows.write_text("{}\n", encoding="utf-8")
+    budgets = use / "budgets.toml"
+    flags = ["--budgets", str(budgets)] if budgets.is_file() else []
+    loaded = [str(path) for path in modules + measures]
+    if multi:
+        if not args.json:
+            flags.append("--text")
+        if args.profile:
+            flags.extend(["--profile", str(args.profile)])
+        return core.command("judge", [*flags, str(layout), str(rows), *loaded])
+    if args.json:
+        flags.append("--json")
+    if not lines:
+        return core.command("try", [*flags, str(layout), str(rows), *loaded])
+    return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
+
+
+def _relative(path: Path) -> Path:
+    try:
+        return path.resolve().relative_to(Path.cwd().resolve())
+    except ValueError:
+        raise SchemaError(
+            f"{path} is outside this folder. Run from the folder where the rule's imports begin"
+        ) from None
+
+
+def _rules(use: Path) -> list[Path]:
+    folder = use / "rules"
+    by_name: dict[str, Path] = {}
+    for suffix in (".py", ".rs", ".ts"):
+        for file in folder.glob(f"*{suffix}"):
+            if file.name != "__init__.py" and file.is_file():
+                by_name.setdefault(file.stem, file)
+    if not by_name:
+        raise SchemaError(f"{folder} has no rules. Add a Python file and its .toml")
+    return [by_name[name] for name in sorted(by_name)]
+
+
+def _map(use: Path, rows: Path | None, command: str) -> Path | None:
+    if rows is None:
+        maps = sorted((use / "data").glob("*.json"))
+        other = use.parent / "data" / f"{use.name}.json"
+        if other.is_file():
+            maps.append(other)
+        if maps:
+            return maps[0]
+        if command == "try":
+            return None
+        raise SchemaError(f"there is no map. Add --map FILE, or put one into {use / 'data'}")
+    if not rows.is_file():
+        raise SchemaError(f"there is no map {rows}")
+    return rows
+
+
+def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool) -> int:
+    if not lines:
+        # Use this interpreter's tools even when the virtual environment is not activated.
+        run = [sys.executable, "-m"]
+        subprocess.run(
+            [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", file],
+            check=True,
+        )
+        config = Path(__file__).with_name("rule.toml")
+        ruff = [*run, "ruff", "--config", str(config)]
+        subprocess.run([*ruff, "format", "-q", file], check=True)
+        subprocess.run([*ruff, "check", "-q", "--fix", "--output-format", "concise", file], check=True)
+    loaded = Use(use, file)
+    one = loaded.rule(str(file))
+    said = Path(f"{base}.said.json")
+    said.write_text(one.said(loaded.schema) + "\n", encoding="utf-8")
+    flags = ["--lines"] if lines else []
+    return core.command("compile", [*flags, str(file), str(said), str(module), str(one.times)])
+
+
+def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:
+    flags.extend(["--source", str(use), "--out", str(base)])
+    if args.against is None:
+        for suffix in ("wasm", "json"):
+            last = Path(f"{base}.last.{suffix}")
+            if last.is_file():
+                flags.extend(["--against", str(last)])
+    elif args.against != "clean":
+        flags.extend(["--against", args.against])
+    status = core.command("profile", flags)
+    if not status:
+        for suffix in ("wasm", "json"):
+            shutil.copyfile(f"{base}.{suffix}", f"{base}.last.{suffix}")
+    return status
+
+
+def _make(target: str, variable: str) -> None:
+    subprocess.run(["make", "-s", "--no-print-directory", target, variable], check=True)

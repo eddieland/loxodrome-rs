@@ -2,11 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Billionths of a degree in one degree. One of latitude is about 0.11 mm.
+/// The number of units of 10⁻⁹ degrees in one degree. One unit of latitude is
+/// about 0.11 mm.
 pub const NDEG: i64 = 1_000_000_000;
 
 /// How far a position may lie from the first one of its thing, in meters. At
-/// this distance a plane shortens a length by a few parts in a million.
+/// this distance a plane shortens a length by a few parts in 1,000,000.
 pub const MAX_EXTENT_M: f64 = 20_000.0;
 
 /// A position on the grid.

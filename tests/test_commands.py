@@ -1,0 +1,42 @@
+"""The Makefile and the Python command use the same compiler and reports."""
+
+import json
+import subprocess
+from pathlib import Path
+
+
+def test_make_and_lox_agree() -> None:
+    rule = "example/playground/rules/swing_room.py"
+    use = "example/playground"
+    profile = "example/data/busy.toml"
+    for direct, via_make in [
+        (["try", rule], ["try", f"rule={rule}"]),
+        (["try", rule, "--json"], ["try", f"rule={rule}", "json=1"]),
+        (["judge", use], ["judge", f"use={use}"]),
+        (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
+    ]:
+        expected = subprocess.check_output([".venv/bin/lox", *direct])
+        assert subprocess.check_output(["make", "-s", *via_make]) == expected
+
+
+def test_build_in_the_schema_directory(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    source = Path("example/playground")
+    folder = tmp_path / "rules"
+    folder.mkdir()
+    (folder / "__init__.py").touch()
+    for name in ("schema.toml", "words.py", "rules/swing_room.py", "rules/swing_room.toml"):
+        text = (source / name).read_text().replace("from example.playground.", "from ")
+        (tmp_path / name).write_text(text)
+    (tmp_path / "budgets.toml").write_text('["swing.room"]\ntimes = 2\nwhy = "A large map"\n')
+    rule = "rules/swing_room.py"
+    # try needs no map and must not import a broken neighbour.
+    (folder / "broken.py").write_text("raise RuntimeError()")
+    tried = json.loads(subprocess.check_output([lox, "try", rule, "--json"], cwd=tmp_path))
+    assert tried["budget"]["times"] == 2
+    assert "wrong" not in tried
+    assert any("--map FILE" in hint for hint in tried["look"])
+    module = (tmp_path / "target/try/swing_room.wasm").read_bytes()
+    assert b"words.py" in module and str(tmp_path).encode() not in module
+    failed = subprocess.run([lox, "judge"], cwd=tmp_path, capture_output=True, text=True)
+    assert failed.returncode == 2 and "--map FILE" in failed.stderr

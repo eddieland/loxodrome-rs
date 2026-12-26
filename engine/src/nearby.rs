@@ -86,7 +86,7 @@ impl Tree {
   pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {
     let mut found = Vec::new();
     if !positions.is_empty() && !self.things.is_empty() {
-      // A plane shortens a length by a few parts in a million.
+      // A plane shortens a length by a few parts in 1,000,000.
       let wanted = Extent::of(positions).wider(within_m * 1.001 + 0.01);
       self.search(&wanted, 0, &self.things, &mut found);
     }

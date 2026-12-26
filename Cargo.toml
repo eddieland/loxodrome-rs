@@ -13,6 +13,7 @@ wasmtime-internal-cranelift.opt-level = 2
 [profile.release]
 debug = false
 lto = "thin"
+trim-paths = "object"
 
 # The build that a page downloads.
 [profile.small]
@@ -26,5 +27,6 @@ strip = true
 # `lox-schema finish` takes away as well, after it has read the stamp.
 [profile.rule]
 inherits = "small"
+trim-paths = "none"
 overflow-checks = true
 strip = false

@@ -1,7 +1,6 @@
 // Any map on any schema, judged by all of its rules and drawn. `make show` puts beside it what it loads.
 
-import { loadCore } from "./core.mjs";
-import { Measures, openMap, report, Rule } from "./rules.mjs";
+import { judge } from "./index.mjs";
 
 const load = async (name) => {
   const response = await fetch(name);
@@ -16,26 +15,10 @@ const LOOKS = ["", "unknown", "info", "warning", "error"];
 const [drawing, list, counts] = ["svg", "ul", "#counts"].map((name) => document.querySelector(name));
 
 async function main() {
-  const [core, layout, rows, profile] = await Promise.all([bytes("engine.wasm").then(loadCore), ...["schema.json", "map.json", "profile.toml"].map(text)]);
+  const [layout, rows, profile] = await Promise.all(["schema.json", "map.json", "profile.toml"].map(text));
   const names = (await text("modules.txt")).trim().split("\n");
   const modules = await Promise.all(names.map((name) => bytes(`rules/${name}`)));
-  const isRule = (one) => WebAssembly.Module.customSections(new WebAssembly.Module(one), "rule").length > 0;
-  const measures = modules.filter((one) => !isRule(one)).map((one) => new Measures(core, layout, one));
-  const [rules, refused] = [[], []];
-  for (const one of modules.filter(isRule)) {
-    try {
-      const rule = new Rule(core, layout, one, measures, { profile });
-      const { id, trial } = rule.facts;
-      // One that does not say what its examples expect judges no map.
-      const wrong = rules.some(({ facts }) => facts.id === id) ? [`another rule is called ${id} too`] : rule.check();
-      if (wrong.length) refused.push({ rule: id, trial, message: wrong.join("\n") });
-      else rules.push(rule);
-    } catch (why) {
-      refused.push(why);
-    }
-  }
-  openMap(core, layout, rows);
-  const said = report(core, rules, profile, refused);
+  const said = await judge(layout, rows, modules, { profile });
   document.body.dataset.said = JSON.stringify(said);
   document.querySelector("h1").textContent = JSON.parse(layout).name;
   draw(JSON.parse(layout), JSON.parse(rows), said);

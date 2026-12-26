@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10, <4.0"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -296,9 +296,11 @@ wheels = [
 
 [[package]]
 name = "loxodrome"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "loxodrome" }
 dependencies = [
+    { name = "mypy" },
+    { name = "ruff" },
     { name = "typing-extensions" },
 ]
 
@@ -345,10 +347,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "mypy", specifier = ">=2.4,<3" },
     { name = "numpy", marker = "extra == 'arrow'", specifier = ">=1.24" },
     { name = "numpy", marker = "extra == 'vectorized'", specifier = ">=1.24" },
     { name = "pyarrow", marker = "extra == 'arrow'", specifier = ">=16" },
     { name = "pyproj", marker = "extra == 'arrow'", specifier = ">=3.5" },
+    { name = "ruff", specifier = ">=0.17,<0.18" },
     { name = "shapely", marker = "extra == 'shapely'", specifier = ">=2.0,<3.0" },
     { name = "typing-extensions", specifier = ">=4.12.2" },
 ]
@@ -357,7 +361,7 @@ provides-extras = ["arrow", "shapely", "vectorized"]
 [package.metadata.requires-dev]
 dev = [
     { name = "codespell", specifier = ">=2.4.1" },
-    { name = "maturin", specifier = ">=1.10,<1.17" },
+    { name = "maturin", specifier = ">=1.14,<1.17" },
     { name = "mypy", specifier = ">=2.5.0" },
     { name = "numpy", specifier = ">=2,<3" },
     { name = "pytest", specifier = ">=8.3.5" },

@@ -437,8 +437,10 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(2), "has the form 2"),
-    ("/words_of_core", json!(9), "Build it again"),
+    ("/format", json!(2), "Upgrade loxodrome"),
+    ("/format", json!(0), "Build it again"),
+    ("/words_of_core", json!(9), "Upgrade loxodrome"),
+    ("/words_of_core", json!(0), "Build it again"),
     ("/schema", json!("e"), "another schema"),
     ("/words", json!({"words.rs": "e"}), "other words than words.rs has now"),
     ("/rule/text", json!(" "), "does not say what it measures"),

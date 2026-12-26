@@ -6,28 +6,32 @@ authors = [
 ]
 readme = "README.md"
 license = "MIT"
-version = "0.0.1"
+license-files = ["LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-*.html"]
+version = "0.1.0"
 requires-python = ">=3.10,<4.0"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "Operating System :: OS Independent",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS :: MacOS X",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
 
 dependencies = [
     "typing-extensions>=4.12.2",
+    "mypy>=2.4,<3",
+    "ruff>=0.17,<0.18",
 ]
 
 [project.scripts]
 lox = "loxodrome.rules.command:main"
-loxodrome = "loxodrome.cli:app"
 
 [project.urls]
 Repository = "https://github.com/eddieland/loxodrome-rs"
@@ -40,7 +44,7 @@ vectorized = ["numpy>=1.24"]
 [dependency-groups]
 dev = [
     "codespell>=2.4.1",
-    "maturin>=1.10,<1.17",
+    "maturin>=1.14,<1.17",
     "mypy>=2.5.0",
     "numpy>=2,<3",
     "pytest-sugar>=1.0.0",
@@ -55,13 +59,20 @@ dev = [
 # ---- Build system ----
 
 [build-system]
-requires = ["maturin>=1.10,<1.17"]
+requires = ["maturin>=1.14,<1.17"]
 build-backend = "maturin"
 
 [tool.maturin]
 manifest-path = "../python/Cargo.toml"
 module-name = "loxodrome._loxodrome_rs"
 python-source = "src"
+# A local rebuild can follow tests on a different interpreter.
+exclude = ["**/__pycache__/**", "**/*.pyc"]
+
+[tool.maturin.sbom]
+# Maturin puts absolute checkout paths in the local crates’ component IDs.
+# THIRD_PARTY.txt records the bundled crates and their licenses.
+rust = false
 
 [tool.uv]
 # What the native module is built from, and the Python that a folder gets as a copy if it installs this one by its path.
@@ -72,6 +83,9 @@ cache-keys = [
     { file = "../rust-toolchain.toml" },
     { file = "../Cargo.lock" },
     { file = "../*/Cargo.toml" },
+    { file = "../compiler/src/**/*.rs" },
+    { file = "../profile/src/**/*.rs" },
+    { file = "src/**/*.toml" },
     { file = "../digest/src/**/*.rs" },
     { file = "../engine/src/**/*.rs" },
     { file = "../host/src/**/*.rs" },

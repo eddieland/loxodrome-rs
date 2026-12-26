@@ -698,10 +698,10 @@ fn a_rule_that_is_slow_for_each_thing() {
   // It can be a long line, so everything else is looked at too.
   let told = after("slow", 5_000_000);
   says(&told, "wrong", &[]);
-  says(&told, "look", &["million steps for one thing. Along lines"]);
+  says(&told, "look", &["steps for one thing. Along lines"]);
   assert_eq!(told["map"]["judged"], 4, "{told:#}");
   let told = after("too-slow", 30_000_000);
-  says(&told, "wrong", &["hours for a million"]);
+  says(&told, "wrong", &["hours for 1,000,000"]);
   says(&told, "wrong", &["[\"pit.deep\"] with times = 10 and why"]);
   // Somebody has said why, so the rest is looked at.
   let told = after("too-slow-and-why", 30_000_000);
@@ -729,11 +729,12 @@ fn the_text_for_people() {
   for line in [
     "pit.deep 1: 2 examples",
     "map: 25 judged, 25 findings, 0 no verdict, 0 with nothing to measure",
-    "  fails: 5 more, which json=1 lists",
+    "  fails: 5 more, which --json lists",
     "nothing is wrong that a machine can see. Think about what stands behind `look`",
   ] {
     assert!(text.lines().any(|one| one == line), "{text}");
   }
+  assert!(text.contains("lox profile FILE --map FILE"), "{text}");
   // What the compiler of rules in Python gives for a division by zero in line
   // 3.
   let body = format!("(i32.const {})", -((2 << 24) + 3));
