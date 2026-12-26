@@ -84,10 +84,17 @@ class Map:
 
     @classmethod
     def of_rows(cls, schema: Schema, rows: Rows | str) -> Map:
-        """A map from rows."""
+        """A map from rows or their original JSON, including parse errors from the shared reader."""
         made = cls(schema)
         try:
-            made.change(rows)
+            if isinstance(rows, str):
+                edited()
+                core.edit(rows)
+            else:
+                made.change(rows)
+        except ValueError as wrong:
+            made.close()
+            raise SchemaError(f"the data does not fit: {wrong}") from None
         except SchemaError:
             made.close()
             raise
@@ -102,7 +109,7 @@ class Map:
         """Free its memory."""
         core.drop_map(self.number)
 
-    def change(self, rows: Rows | str) -> tuple[set[int], set[int]]:
+    def change(self, rows: Rows) -> tuple[set[int], set[int]]:
         """Replace, add or take away things: `{"slide": [row, …], "removed": [id, …]}`.
 
         Gives all things that changed, and those that rows came for. If the
@@ -111,12 +118,9 @@ class Map:
         self.use()
         try:
             edited()
-            changed, came = core.edit(
-                rows if isinstance(rows, str) else json.dumps(rows, allow_nan=False, default=_no_json)
-            )
+            changed, came = core.edit(json.dumps(rows, allow_nan=False, default=_no_json))
         except ValueError as wrong:
-            detail = None if isinstance(rows, str) else _no_number(rows)
-            raise SchemaError(f"the data does not fit: {detail or wrong}") from None
+            raise SchemaError(f"the data does not fit: {_no_number(rows) or wrong}") from None
         return set(changed), set(came)
 
 
@@ -185,8 +189,7 @@ class Judge:
             core.rule_texts(self.number)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
-        for kind in self.judges:
-            self.some(core.subjects(kind))
+        self.some(core.subjects(self.judges))
         return self.said()[0]
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
@@ -302,9 +305,8 @@ class Live:
         self.left: dict[tuple[int, int], Outcome] = {}
         on.use()
         for index, judge in enumerate(self.judges):
-            for kind in judge.judges:
-                for number in core.subjects(kind):
-                    self._judge(index, number)
+            for number in core.subjects(judge.judges):
+                self._judge(index, number)
 
     def change(self, rows: Rows) -> dict[tuple[int, int], Outcome]:
         """Apply an edit. Gives the judgements that were made again, by number of the rule and of the thing.
@@ -337,7 +339,7 @@ class Live:
         kind = core.kind(thing)
         if kind >= 0:
             return kind in judge.judges
-        return any(thing in core.subjects(k) for k in judge.judges)
+        return thing in core.subjects(judge.judges)
 
     def _judge(self, index: int, thing: int) -> None:
         key = (index, thing)

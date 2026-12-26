@@ -29,13 +29,14 @@ def test_bad_edit_and_repair() -> None:
         first = live.outcome()
         assert not on.problems
         frame = rows["slide"][0]
-        for bad in [
+        defects: list[dict[str, Any]] = [
             {"age_group": "misspelled"},
             {"heights_mm": [0]},
             {"posts": [1]},
             {"posts": ["gone"]},
             {"at": [[100_000_000_000, 0], [0, 1]]},
-        ]:
+        ]
+        for bad in defects:
             live.change({"slide": [{**frame, **bad}]})
             assert len(on.problems) == 1
             outcome = live.outcome()
@@ -102,3 +103,13 @@ def test_known_location_rules_out_distant_searches() -> None:
         assert not out.findings
         on.change({"slide": [{"id": "A", "posts": ["Q"]}]})
         assert {g["subject"] for g in rule.all().gaps} == {"P", "Q"}
+
+
+def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
+    data = json.loads(Path("tests/park/three.json").read_text())
+    data["net"] = [{**data["slide"][0], "posts": ["P", "P"]}]
+    with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.near"))) as rule:
+        assert len(on.problems) == 2
+        gaps = [g for g in rule.all().gaps if g["subject"] == "A"]
+        assert sorted(g["key"] for g in gaps) == ["post.near/A/P", "post.near/A/P", "post.near/A/Q"]
+        assert all(g["reason"] == "bad_row" for g in gaps)

@@ -264,7 +264,7 @@ export class Rule {
 
   each(backwards) {
     const { core, number } = this;
-    const things = this.facts.kinds.flatMap((kind) => ask(core, "subjects", "", kind));
+    const things = ask(core, "subjects", JSON.stringify(this.facts.kinds));
     for (const thing of backwards ? things.reverse() : things) {
       const count = core.judge_begin(number, thing);
       for (let at = 0; at < count; at += 1) {

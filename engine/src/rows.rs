@@ -147,7 +147,9 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   let mut bad = Defects::new();
   for (i, row) in rows.iter().enumerate() {
     batch.ids.push(row.id.as_str().unwrap_or_default());
-    if let Some(raw) = &row.malformed {
+    if !row.id.is_string() && row.malformed.as_ref().is_none_or(|raw| raw.is_object()) {
+      bad.insert(i, Defect::new("id", row.id.clone(), "a text id"));
+    } else if let Some(raw) = &row.malformed {
       let defect = if !raw.is_object() {
         Defect::new("row", raw.as_ref().clone(), "an object with an id")
       } else if let Some(given) = raw
@@ -159,8 +161,6 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
         Defect::new("at", raw["at"].clone(), "a list of [latitude, longitude] integer pairs")
       };
       bad.insert(i, defect);
-    } else if !row.id.is_string() {
-      bad.insert(i, Defect::new("id", row.id.clone(), "a text id"));
     }
     if positions(&mut batch, row).is_none() {
       bad.entry(i).or_insert_with(|| {
@@ -312,11 +312,7 @@ fn numbers(
   bad: &mut Defects,
 ) -> Result<Cells<'static>, String> {
   let is_quantity = schema.quantities.contains_key(&one.holds);
-  let factor = if unit.is_some() {
-    factor(schema, one, unit)?
-  } else {
-    1.0
-  };
+  let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit))?;
   let number = |(i, value): (usize, &Option<&Value>)| {
     let Some(value) = *value else { return UNKNOWN };
     match value {
@@ -347,9 +343,8 @@ fn numbers(
   Ok(Cells::Numbers(values.iter().enumerate().map(number).collect()))
 }
 
-/// What a value of the data counts in the smallest unit. Refuses a quantity
-/// without its unit.
-fn factor(schema: &Schema, one: &Property, unit: Option<&Value>) -> Result<f64, String> {
+/// How many of the smallest unit one declared unit represents.
+fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> {
   let column = one.column();
   let known = |units: &std::collections::HashMap<String, f64>| {
     let mut known: Vec<(&String, &f64)> = units.iter().collect();
@@ -360,14 +355,9 @@ fn factor(schema: &Schema, one: &Property, unit: Option<&Value>) -> Result<f64, 
       .collect::<Vec<_>>()
       .join(", ")
   };
-  match (schema.quantities.get(&one.holds), unit) {
-    (None, None) => Ok(1.0),
-    (None, Some(unit)) => Err(format!("{column} has no unit, and the data says {unit}")),
-    (Some(_), None) => Err(format!(
-      "{column} comes without a unit. Say under `units` which one the numbers are in, such as {:?}",
-      one.unit.as_deref().unwrap_or_default()
-    )),
-    (Some(units), Some(unit)) => {
+  match schema.quantities.get(&one.holds) {
+    None => Err(format!("{column} has no unit, and the data says {unit}")),
+    Some(units) => {
       let factor = unit.as_str().and_then(|unit| units.get(unit).copied());
       factor.ok_or_else(|| format!("{column} comes in {unit}. A {} can be in: {}", one.holds, known(units)))
     }

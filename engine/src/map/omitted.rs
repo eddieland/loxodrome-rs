@@ -87,9 +87,18 @@ impl Omitted {
     } = defect;
     let anonymous = self.id.is_empty() && !(property == "id" && found.is_string());
     let id = (!anonymous).then_some(&self.id);
+    let verb = if kind
+      .properties
+      .iter()
+      .any(|p| p.name == property && matches!(p.holds, Holds::Links(_)))
+    {
+      "leads to"
+    } else {
+      "has"
+    };
     self.problem = json!({
       "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
-      "text":format!("{property} of {} has {found}, expected {expected}",kind.name)
+      "text":format!("{property} of {} {verb} {found}, expected {expected}",kind.name)
     });
     if anonymous {
       // A legal id cannot contain a space.
@@ -99,16 +108,20 @@ impl Omitted {
 }
 
 impl Map {
-  /// Subjects include rejected ids, solely so judge_begin can record a gap.
-  pub fn subjects(&self, kind: u8) -> impl Iterator<Item = Thing> + '_ {
-    let mut seen = std::collections::HashSet::new();
-    self.things(kind).chain(self.omitted.iter().filter_map(move |o| {
-      if o.kind != kind {
-        return None;
+  /// One job per first id, including ambiguous ids claimed by several
+  /// kinds that the same rule covers. Never deduplicate the links of a job.
+  pub fn subjects(&self, kinds: &[u8]) -> Vec<Thing> {
+    let mut subjects: Vec<_> = kinds.iter().flat_map(|&kind| self.things(kind)).collect();
+    let mut rejected = std::collections::HashSet::new();
+    for o in &self.omitted {
+      if kinds.contains(&o.kind)
+        && let Some(t) = self.ids.find(&o.id)
+        && rejected.insert(t)
+      {
+        subjects.push(t);
       }
-      let t = self.ids.find(&o.id)?;
-      seen.insert(t).then_some(t)
-    }))
+    }
+    subjects
   }
 
   pub(crate) fn omission(&self, t: Thing) -> Option<&Omitted> {

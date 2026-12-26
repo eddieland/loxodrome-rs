@@ -74,7 +74,9 @@ def main() -> None:
         remove(WORKER, "piece.rules != stamp(&rules)", "false")
         remove(WORKER, "piece.tag != piece.signature() {\n    return", "false {\n    return")
         remove(WORKER, "piece.expected.get(id) != Some(&revision)", "false")
-        remove(WORKER, "have.insert(id.into(), revision).is_some()", "have.insert(id.into(), revision).is_some() && false")
+        remove(
+            WORKER, "have.insert(id.into(), revision).is_some()", "have.insert(id.into(), revision).is_some() && false"
+        )
         remove(WORKER, "job.short(&have)", "job.short(&piece.expected)")
         remove(WORKER, "plan.tag != plan.signature()", "false")
         remove(WORKER, "piece.tag != piece.signature() {\n      return", "false {\n      return")

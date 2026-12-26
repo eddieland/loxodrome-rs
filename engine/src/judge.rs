@@ -864,7 +864,7 @@ impl Rule {
     };
     let Some((first, _)) = self.now else { return false };
     let gap = (reason.to_owned(), id(t as i32));
-    self.save_gap(&gap);
+    // This may be an exception lookup. Another profile may never read it.
     self.note(first, gap, None);
     true
   }
@@ -894,6 +894,10 @@ impl Rule {
       return 1;
     };
     self.turn(thing, NOTHING);
+    if let Some(from) = with(|s| s.map()?.unknown_incoming(thing as Thing, number)) {
+      self.note(thing, (MISSING_LINK.into(), id(from as i32)), None);
+      return 0;
+    }
     // Each occurrence is its own judgement. A missing end must not
     // invalidate a different pair, unlike a rule counting the whole list.
     let count = with(|s| Some(s.map()?.links(thing as Thing, number)?.len() as i32)).unwrap_or(NOTHING);

@@ -146,8 +146,6 @@ pub fn problems() -> Vec<Value> {
 }
 
 /// What to say if links of the open map lead to things that are not on it.
-/// Whoever follows such a link gets no verdict, but the thing that it was meant
-/// for passes as if nobody linked to it.
 pub fn lost_links() -> Option<String> {
   with(|session| {
     let (count, first) = session.map()?.lost_links();
@@ -158,8 +156,7 @@ pub fn lost_links() -> Option<String> {
       format!("{count} links lead")
     };
     Some(format!(
-      "{count} to what is not on the map, such as {column} of {from} to {to}. If that id is mistyped, a rule about the \
-       right one does not know of {from}, and can pass"
+      "{count} to what is not on the map, such as {column} of {from} to {to}. Check the spelling of each id."
     ))
   })
 }
@@ -632,10 +629,13 @@ impl Rule {
   }
 
   fn each(&mut self, backwards: bool) -> Result<(), String> {
-    let kinds = whole_numbers(&self.part.facts["kinds"]);
+    let kinds: Vec<_> = whole_numbers(&self.part.facts["kinds"])
+      .into_iter()
+      .map(|k| k as u8)
+      .collect();
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
-      Some(kinds.iter().flat_map(|&kind| map.subjects(kind as u8)).collect())
+      Some(map.subjects(&kinds))
     })
     .ok_or("no map is open")?;
     if backwards {

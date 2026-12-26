@@ -79,10 +79,10 @@ pub struct Session {
   home: Option<Home>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
-  /// A word was used incorrectly, even if the caller ignored its return value.
-  // Preserve the first missing dependency even if a module ignores the
-  // sentinel or finishes with no measurements.
+  /// Preserve the first missing dependency even if a module ignores the
+  /// sentinel or finishes with no measurements.
   pub(crate) blocked: Option<(&'static str, Thing)>,
+  /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
   /// How many numbers of lines that were made are used up.
   made: Thing,

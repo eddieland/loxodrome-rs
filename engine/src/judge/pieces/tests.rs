@@ -82,7 +82,7 @@ fn one_way_cycle_unknown_incoming_and_budget() {
 #[test]
 fn a_list_with_an_unknown_member_never_shrinks() {
   let layout = schema();
-  let data = json!({"thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":[]}]});
+  let data = json!({"thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":["c","c"]},{"id":"c","likes":[]}]});
   let mut rule = spec(&layout, vec![], None);
   rule.kinds = vec![2];
   rule.each = Some(2);
@@ -92,6 +92,9 @@ fn a_list_with_an_unknown_member_never_shrinks() {
   let job = plan.pieces[0].jobs.iter().find(|j| j.first == "a").unwrap();
   assert_eq!(job.blocked.as_ref().unwrap().missing, ["lost"]);
   assert_eq!(job.ends, ["b", "lost"]);
+  let sound = plan.pieces[0].jobs.iter().find(|j| j.first == "b").unwrap();
+  assert_eq!(sound.ends, ["c", "c"]);
+  assert_eq!(sound.need, ["b", "c"]);
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {

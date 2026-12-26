@@ -416,7 +416,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   let mut needed = Vec::new();
   let mut seen = HashSet::new();
   for (index, rule) in rules.iter().enumerate() {
-    for first in rule.kinds.iter().flat_map(|&k| map.subjects(k)) {
+    for first in map.subjects(&rule.kinds) {
       let owner = if map.ecef(first).is_empty() {
         [0, 0]
       } else {

@@ -335,6 +335,22 @@ impl Map {
         }
       }
     }
+    // Dangling links hide their source. The diagnostic for `try` still
+    // counts them, without putting those rows back in a live table.
+    for o in &self.omitted {
+      let kind = &self.layout[o.kind as usize];
+      for (number, targets) in &o.links {
+        for target in targets {
+          if o.missing.contains(target) && self.ids.find(target).is_some_and(|t| self.kind(t) == NOT_HERE) {
+            count += 1;
+            first.get_or_insert_with(|| {
+              let column = format!("{}.{}", kind.name, self.schema.properties[*number].name);
+              (column, o.id.as_str(), target.as_str())
+            });
+          }
+        }
+      }
+    }
     (count, first)
   }
 
@@ -369,6 +385,13 @@ impl Map {
     {
       return Some(("missing_thing", missing));
     }
+    self.unknown_incoming(t, p).map(|from| ("missing_link", from))
+  }
+
+  pub(crate) fn unknown_incoming(&self, t: Thing, p: usize) -> Option<Thing> {
+    if self.omitted.is_empty() {
+      return None;
+    }
     let property = self
       .layout
       .get(self.kind(t) as usize)?
@@ -384,7 +407,7 @@ impl Map {
       .filter(|o| self.schema.of(o.kind).any(|one| one.number == of))
       .filter(|o| !o.links.contains_key(&of) || !o.missing.is_empty())
       .min_by_key(|o| &o.id)?;
-    Some(("missing_link", self.ids.find(&o.id)?))
+    self.ids.find(&o.id)
   }
 
   pub(crate) fn area_kind(&self, kind: u8) -> bool {
