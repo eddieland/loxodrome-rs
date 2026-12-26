@@ -39,6 +39,21 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
 - **`examples`**: positions in meters east and north. What `values` leaves out is not known, and `heights` in it is a list of lengths, one for each position. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is an id, or `A/B` for a link from A to B. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
+### Package and engine versions
+
+A package release such as `0.1.0` identifies a build. The WebAssembly custom section `rule` declares the required
+engine contract. Both Python and JavaScript 0.1.0 read exactly `format = 1` and `words_of_core = 1`. Keep these
+numbers when changing packaging. Bump the former for a change in meaning of the data and the latter for a removed
+or changed engine word. Adding a word leaves earlier modules usable. A module using it also requires that import.
+Unknown fields and missing imports are errors.
+
+A newer or older package can run the module if the contract, imports, schema, words and measurement editions
+match. There is no comparison of package version strings. On a mismatch the engine refuses the rule. For example,
+a module requiring core words 2 on engine 1 asks the reader to upgrade loxodrome or rebuild. For words 1 on engine
+2 it asks for a rebuild or the matching older package. The host reports a refused module under `stopped`, so other
+rules can still run. Keep the layout and modules together. For reproducible results pin the packages that built
+and loaded them. A rule's own `version` tracks its verdicts and profile overrides. A schema's `version` is separate.
+
 ### The file beside a rule, and a profile
 
 People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
