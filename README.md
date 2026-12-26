@@ -77,7 +77,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
-- A link is an id, or a list of ids. `make try` and `lox-judge` say if one leads to nothing on the map: to the thing that was meant, it looks as if nobody linked to it.
+- A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. Both copies of a repeated id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
 - An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An empty list takes nothing away: it says that there are no others, so leave out a kind of which you know nothing new.
@@ -283,6 +283,23 @@ A program of your own judges with [`host/`](host/src/lib.rs), or runs its comman
 ```bash
 target/debug/lox-judge page/schema.json example/data/playground.json page/swing_room.py.wasm
 ```
+
+**Exit codes for `lox-judge` and `lox judge`**, first match wins.
+
+| Code | What happened |
+| --- | --- |
+| 2 | Usage or setup error. Read stderr. |
+| 3 | Map refused. Read the fatal problem in the JSON report on stdout, even with `--text`. |
+| 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
+| 4 | At least one regular finding. |
+| 0 | No regular findings. Check `problems`, `gaps` and `not_in_data` before claiming a pass. |
+
+Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
+The `make judge` recipe treats 4 as a successful build.
+
+A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty. See the [park comparison](docs/bad-rows.md).
 
 With `--cost` it also says how often each rule called each measurement, and what that took.
 

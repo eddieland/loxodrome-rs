@@ -34,6 +34,12 @@ flowchart TD
 
 In that [swing rule](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/rules/swing_room.toml), explicit `age_group: null` selects the general minimum. At 1000 mm it gives a finding. With the field omitted, 800 mm fails either way and 1300 mm passes either way. If a possible exception switches the rule off, it can prevent a certain finding. See [[Rules]] for two ends of a link.
 
+## A row was rejected
+
+Suppose slide S links to post P and has an invalid age group. Find S in `problems`. A judgement on S gets `bad_row`. Counting frames at P or following a link to S gets `missing_thing`. A damaged list of posts can affect any reverse list for that property, giving `missing_link`. Each known pair on a sound list keeps its own judgement.
+
+A search that could include S gets `missing_thing`, even if the remaining list is empty. Its outline can rule out a distant search. Without a usable location every search for its kind is uncertain. The same checks apply to links followed while choosing a limit. Repairing the row restores those judgements.
+
 ## What this costs
 
 The map keeps separate states. The engine has to consider several possible settings. Even that cannot recover a missing incoming link. A known list on one frame can hide a missing list on another when the engine builds the reverse view. [[Judging in pieces]] checks incoming evidence conservatively and can block a job that a whole run would finish.

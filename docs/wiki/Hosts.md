@@ -59,6 +59,25 @@ A call on a profile can walk both banks. The native host and profiler give it th
 
 **Fuel cannot bound compilation time or the duration of a single engine call.** A search for crossings between two long lines can take time. Run unfamiliar modules in a process you can stop yourself.
 
+**Exit codes for `lox-judge` and `lox judge`**, first match wins.
+
+| Code | What happened |
+| --- | --- |
+| 2 | Usage or setup error. Read stderr. |
+| 3 | Map refused. Read the fatal problem in the JSON report on stdout, even with `--text`. |
+| 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
+| 4 | At least one regular finding. |
+| 0 | No regular findings. Check `problems`, `gaps` and `not_in_data` before claiming a pass. |
+
+Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
+The `make judge` recipe treats 4 as a successful build.
+
+A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty.
+
+See [[Engine]] for rejection and [[Missing values]] for affected judgements.
+
 `lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.
 
 A program that wants to look on while a rule runs, such as the profiler, gives the host four functions ([`watch.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/watch.rs)). Without them nothing of it is in the way of a rule.
@@ -96,6 +115,8 @@ The schema, rows and report cross the boundary as text through one function, `ca
 3. each new thing.
 
 The second one is easy to forget. A post that is put beside a frame was read by nobody. So the engine is asked with `judge_near`, and that works only because a rule says its `reach`. The test `test_any_edit_is_judged_like_a_new_map` makes edits at random and compares with a new map.
+
+If either side of an edit has rejected rows, reconsider all subjects. A repair can change an empty search or a count at a post that never saw the rejected row. Refusing a whole edit leaves the previous map intact.
 
 **Plain Python uses a clock.** The default is 10 seconds for the examples of a rule ([`check.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/check.py)) and 60 seconds per rule in the example for a whole map ([`judge.py`](https://github.com/eddieland/loxodrome-rs/blob/main/example/judge.py)). It uses an alarm of the system ([`limit.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/limit.py)). This works only on the main thread on systems with alarms. On Windows or another thread it cannot interrupt an endless loop.
 

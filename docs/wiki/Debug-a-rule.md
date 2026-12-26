@@ -12,6 +12,10 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
   target/try/tests/park/schema.json target/moved.json target/try/tests/park/post_clear.wasm
 ```
 
+The original and changed maps both give 4 for a finding. The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
+4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+Check the JSON on stdout first. A fatal problem means that no rule judged the map. See [[Hosts]].
+
 | Field | Original | Changed |
 | --- | --- | --- |
 | `key` | `post.clear/P` | `post.clear/P` |

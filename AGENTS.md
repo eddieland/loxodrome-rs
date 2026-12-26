@@ -12,6 +12,10 @@ uv run lox compile rules/tree_load.py --out out/tree_load.wasm
 uv run lox profile rules/tree_load.py --against clean
 ```
 
+The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
+4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+Read `problems` and `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
+
 `compile` puts `schema.json` beside the module. `--profile FILE` sets overrides for `judge`. Pass `--map FILE` to choose
 a map. The wheel compiles Python rules. Use the checkout for Rust and TypeScript sources, building custom measurements
 and `make show`. Only run source commands on code that you trust. They import your rule and can reformat it.

@@ -39,4 +39,8 @@ Pass more rule and measurement modules in the same list. The fourth argument acc
 and `engine` (bytes, if your bundler relocates the engine). Use trusted modules only. The browser and Node
 have no native fuel limit. Each call creates a fresh instance, checks the examples and judges the whole map.
 Check `stopped` for refused rules, including incompatible engine words or formats, `problems` for unreadable
-rows and `tried` for rules on trial. Invalid maps or layouts can reject the promise.
+rows and `tried` for rules on trial. A refused map resolves to a report.
+
+A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty.
