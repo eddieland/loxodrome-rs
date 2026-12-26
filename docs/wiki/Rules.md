@@ -14,7 +14,7 @@ A rule says only the name of its limit and what it is. The number stands in the 
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. A property that leads on to its own kind is followed: in `tests/park` a corner can lie in another corner.
 
-**If nobody knows what an exception goes by, the engine still tries.** Take a swing without an age group, with 1200 mm for all and 900 mm for toddlers. With 800 mm it breaks both, so it is a finding. With 1300 mm it breaks neither, so it passes. With 1000 mm nobody can say, and there is no verdict. To give up each time would hide findings that are certain. To take the general limit would report some that are wrong.
+**If nobody knows what an exception goes by, the engine still tries.** Take a swing without an age group, with 1200 mm for all and 900 mm for toddlers. With 800 mm it breaks both, so it is a finding. With 1300 mm it breaks neither, so it passes. With 1000 mm nobody can say, and there is no verdict. To give up each time would hide findings that are certain. To take the general limit would report some that are wrong. For a choice the engine tries only values allowed on that kind. If the choice is required and every value has an exception, there is no extra case for the general limit. An optional choice can also be empty.
 
 A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. A link that is turned around cannot be judged, since the data does not have it: judge the link behind it.
 
