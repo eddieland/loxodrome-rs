@@ -94,7 +94,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       let entry = table
         .and_then(|all| all.get(name.as_str()))
         .and_then(|one| one.get_ref().as_table())
-        .ok_or_else(|| format!("add {name} = {{ value = …, why = … }} under [numbers]"))?;
+        .ok_or_else(|| format!("Add {name} = {{ value = …, why = … }} under [numbers]"))?;
       for key in entry.keys() {
         if !matches!(&**key.get_ref(), "why" | "value" | "range") {
           return Err(format!("{name} has no `{}`. Use value, why and range", key.get_ref()));
@@ -619,9 +619,8 @@ impl Lines {
           for key in entries.keys() {
             if !numbers.iter().any(|n| n.name == **key.get_ref()) {
               return Err(format!(
-                "no number `{}`. There are: {}",
-                key.get_ref(),
-                numbers.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", ")
+                "Remove `{}` from [numbers] or declare it in the rule",
+                key.get_ref()
               ));
             }
           }
@@ -642,7 +641,7 @@ impl Lines {
           }
         }
         _ => {
-          let value = whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?;
+          let value = whole(value).ok_or_else(|| format!("Use a whole number for `{name}` in its named unit"))?;
           if name == limit {
             all.limit = Some(value);
           } else {

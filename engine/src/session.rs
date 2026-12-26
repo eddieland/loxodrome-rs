@@ -62,8 +62,8 @@ pub struct Session {
   maps: Vec<Option<Map>>,
   /// Inputs and additional readings, in declaration order and base units.
   pub(crate) numbers: Vec<(Slot, Option<f64>)>,
-  pub(crate) number_error: Option<i32>,
-  pub(crate) revision: u64,
+  pub(crate) number_error: Option<(i32, &'static str)>,
+  revision: u64,
   open: usize,
   /// What is judged comes first. Everything that a finding names follows.
   named: Vec<Thing>,
@@ -155,6 +155,9 @@ impl Session {
   /// Its number, to select it again.
   pub fn selected(&self) -> i32 {
     self.open as i32
+  }
+  pub(crate) fn map_stamp(&self) -> (i32, u64) {
+    (self.selected(), self.revision)
   }
   /// The selected map, to change it. What was measured on it is gone then.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
@@ -436,18 +439,13 @@ pub fn emit(other: i32, value: f64, place: i32) -> i32 {
     }
     // Check the complete target now. A later gap may discard this batch
     // before comparison, but it must not hide a malformed measurement.
-    for &(slot, reading) in &s.numbers {
-      if slot == Slot::Input {
-        continue;
-      }
-      let Some(value) = reading else {
-        s.wrong_look = Some("missing additional reading in emit. Supply it with also");
-        return -1;
-      };
-      if !value.is_finite() || slot == Slot::Count && value.fract() != 0.0 {
-        s.wrong_look = Some("invalid additional reading in emit");
-        return -1;
-      }
+    if s
+      .numbers
+      .iter()
+      .any(|(slot, reading)| *slot != Slot::Input && reading.is_none())
+    {
+      s.wrong_look = Some("missing additional reading in emit. Supply it with also");
+      return -1;
     }
     if !s.others.insert(thing) {
       s.wrong_look = Some("emit names the same thing twice in one call");
@@ -549,7 +547,9 @@ pub fn rule_input(slot: i32) -> f64 {
     if let Some((Slot::Input, Some(value))) = session.numbers.get(slot as usize) {
       return *value;
     }
-    session.number_error = Some(slot);
+    session
+      .number_error
+      .get_or_insert((slot, "Read a declared input with setting"));
     f64::NAN
   })
 }
@@ -558,11 +558,16 @@ pub fn rule_input(slot: i32) -> f64 {
 /// answer.
 pub fn rule_also(slot: i32, value: f64) -> i32 {
   with(|session| {
-    if let Some((Slot::Quantity | Slot::Count, reading @ None)) = session.numbers.get_mut(slot as usize) {
-      *reading = Some(value);
-      return 0;
-    }
-    session.number_error = Some(slot);
+    let problem = match session.numbers.get_mut(slot as usize) {
+      Some((Slot::Count | Slot::Quantity, None)) if !value.is_finite() => "Supply a finite number",
+      Some((Slot::Count, None)) if value.fract() != 0.0 => "Supply a whole number",
+      Some((Slot::Count | Slot::Quantity, reading @ None)) => {
+        *reading = Some(value);
+        return 0;
+      }
+      _ => "Supply exactly one additional reading for a declared limit",
+    };
+    session.number_error.get_or_insert((slot, problem));
     -1
   })
 }
