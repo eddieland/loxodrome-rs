@@ -12,10 +12,9 @@ pub(crate) fn covered(one: &[PlanePoint], other: &[PlanePoint]) -> bool {
   let mut levels = heights(one, meet_itself(one, true));
   levels.extend(heights(other, meet_itself(other, true)));
   levels.extend(meet((one, true), (other, true)).into_iter().map(|at| height(one, at)));
+  let mut cuts = Cuts::new(&[(one, 1), (other, 2)]);
   bands(levels).all(|(y, _)| {
-    let mut edges = cuts(one, &y, 1);
-    edges.extend(cuts(other, &y, 2));
-    edges.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let edges = cuts.at(&y);
     let mut inside = 0;
     for pair in edges.windows(2) {
       inside ^= pair[0].1;
@@ -33,15 +32,16 @@ pub(crate) fn size_m2(ring: &[PlanePoint]) -> f64 {
   let contacts = meet_itself(ring, true);
   if !contacts.is_empty() {
     let mut area = 0.0;
+    let mut cuts = Cuts::new(&[(ring, 1)]);
     for (y, height) in bands(heights(ring, contacts)) {
-      let mut edges = cuts(ring, &y, 1);
-      edges.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+      let edges = cuts.at(&y);
+      let height_um = height.to_f64().unwrap();
       // Each width varies linearly, so its middle value is its mean.
       for [left, right] in edges.as_chunks::<2>().0 {
         // Convert widths after subtraction. Coincident edges must cancel
         // even when one contains more drawn positions than the other.
         let width = &right.0 - &left.0;
-        area += height.to_f64().unwrap() * width.to_f64().unwrap();
+        area += height_um * width.to_f64().unwrap();
       }
     }
     return area / 1e12;
@@ -82,21 +82,59 @@ fn bands(mut levels: Vec<Fraction>) -> impl Iterator<Item = (Fraction, Fraction)
   })
 }
 
-/// Crossing an edge toggles the bit of its ring, also on a retraced edge.
-fn cuts(ring: &[PlanePoint], y: &Fraction, bit: u8) -> Vec<(Fraction, u8)> {
-  let mut edges = Vec::new();
-  for (index, &a) in ring.iter().enumerate() {
-    let b = ring[(index + 1) % ring.len()];
-    let ([ax, ay], [bx, by]) = if a[1] < b[1] { (a, b) } else { (b, a) };
-    if ay < by {
-      let low = integer(ay);
-      if &low <= y && y < &integer(by) {
-        let x = integer(ax) + (y - low) * integer(bx - ax) / integer(by - ay);
-        edges.push((x, bit));
+type Edge = (PlanePoint, PlanePoint, u8);
+
+/// Horizontal cuts in ascending order. Only edges that reach the current
+/// band can contribute, even when a ring has thousands of drawn positions.
+struct Cuts {
+  edges: Vec<Edge>,
+  next: usize,
+  active: Vec<Edge>,
+}
+
+impl Cuts {
+  fn new(rings: &[(&[PlanePoint], u8)]) -> Self {
+    let mut edges = Vec::new();
+    for &(ring, bit) in rings {
+      for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        if a[1] < b[1] {
+          edges.push((a, b, bit));
+        } else if b[1] < a[1] {
+          edges.push((b, a, bit));
+        }
       }
     }
+    edges.sort_unstable_by_key(|(a, _, _)| a[1]);
+    Self {
+      edges,
+      next: 0,
+      active: Vec::new(),
+    }
   }
-  edges
+
+  /// Crossing an edge toggles the bit of its ring, also on a retraced edge.
+  fn at(&mut self, y: &Fraction) -> Vec<(Fraction, u8)> {
+    self.active.retain(|(_, b, _)| y < &integer(b[1]));
+    while let Some(&edge @ (a, b, _)) = self.edges.get(self.next) {
+      if &integer(a[1]) > y {
+        break;
+      }
+      if y < &integer(b[1]) {
+        self.active.push(edge);
+      }
+      self.next += 1;
+    }
+    let mut cut: Vec<_> = self
+      .active
+      .iter()
+      .map(|&([ax, ay], [bx, by], bit)| {
+        let x = integer(ax) + (y - integer(ay)) * integer(bx - ax) / integer(by - ay);
+        (x, bit)
+      })
+      .collect();
+    cut.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    cut
+  }
 }
 
 #[cfg(test)]
@@ -126,6 +164,39 @@ mod tests {
       assert!(!crate::measure::in_ring(&twice, [1, 1]));
       assert!(crate::measure::in_ring(&twice, [0, 0]));
     }
+  }
+
+  #[test]
+  fn a_cut_can_leave_one_loop_before_reaching_another() {
+    let ring = [
+      [0, 0],
+      [3, 0],
+      [3, 2],
+      [0, 2],
+      [0, 0],
+      [10, 10],
+      [13, 10],
+      [13, 12],
+      [10, 12],
+      [10, 10],
+    ];
+    let first = &ring[..4];
+    let second = &ring[5..9];
+    assert_eq!(size_m2(&ring), 12e-12);
+    assert!(covered(first, &ring));
+    assert!(covered(second, &ring));
+    assert!(!covered(&ring, first));
+    assert!(!covered(&[[4, 4], [5, 4], [5, 5], [4, 5]], &ring));
+  }
+
+  #[test]
+  fn a_very_thin_crossed_ring_keeps_both_lobes() {
+    let n = 10_000_000_000;
+    let ring = [[0, 0], [n, n + 1], [n, n], [0, 1]];
+    // A vertical cut spans one micrometer at each end and zero in
+    // the middle. Each half takes one quarter of n square micrometers.
+    assert!((size_m2(&ring) - 0.005).abs() < 1e-17);
+    assert!(!covered(&ring, &[]));
   }
 
   #[test]
