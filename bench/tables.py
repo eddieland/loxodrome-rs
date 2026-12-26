@@ -2,11 +2,12 @@
 
 import resource
 import sys
+from importlib import import_module
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from loxodrome.rules import core
+from loxodrome.rules import Schema, core
 from loxodrome.rules.load import schema_at
 from loxodrome.rules.run import Map
 
@@ -24,7 +25,8 @@ def rows(count: int, size: int) -> dict[str, Any]:
 def arrow(count: int, size: int) -> Any:
     """The same beams as native GeoArrow."""
     import numpy as np
-    import pyarrow as pa
+
+    pa = import_module("pyarrow")
 
     lat = np.repeat((np.arange(count) + 10_000_000_000) / 1e9, size)
     lon = np.tile((np.arange(size) * 5000 + 20_000_000_000) / 1e9, count)
@@ -46,18 +48,42 @@ def arrow(count: int, size: int) -> Any:
     )
 
 
+def via_rows(schema: Schema, data: Any) -> Map:
+    """What if we passed the same checked coordinates and seats to Map.of_rows?"""
+    from loxodrome.ext.tables import Table, _read
+
+    batch = _read(schema, schema.kinds[0], Table(data), set())
+    positions = batch.positions
+    assert positions is not None
+    [(_, seats)] = batch.numbers
+    supplied = []
+    for i, key in enumerate(batch.ids):
+        first, last = positions.starts[i : i + 2]
+        at = list(zip(positions.lat[first:last].tolist(), positions.lon[first:last].tolist()))
+        supplied.append({"id": key, "seats": seats[i], "at": at})
+    return Map.of_rows(schema, {"swing": supplied})
+
+
 def main(method: str, count: int, size: int) -> None:
     """Time input through a connected map, excluding generation and verification."""
     schema = schema_at(Path("example/playground"))
     if method == "rows":
         data = rows(count, size)
+        Map.of_rows(schema, rows(1, size)).close()
     else:
         from loxodrome.ext.tables import open_map
 
         data = arrow(count, size)
         open_map(schema, swing=data.slice(0, 1)).close()
     start = perf_counter()
-    m = Map.of_rows(schema, data) if method == "rows" else open_map(schema, swing=data)
+    if method == "rows":
+        m = Map.of_rows(schema, data)
+    elif method == "via":
+        m = via_rows(schema, data)
+    elif method == "direct":
+        m = open_map(schema, swing=data)
+    else:
+        raise ValueError("choose rows, via or direct")
     elapsed = perf_counter() - start
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     assert not m.problems and len(core.things(0)) == count
