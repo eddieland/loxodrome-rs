@@ -103,10 +103,11 @@ impl<T: Value> Rule<T> {
     let Some((slot, n)) = self.numbers.iter().enumerate().find(|(_, n)| n.name == name) else {
       panic!("no number named {name}. Declare it in numbers");
     };
-    assert!(
-      n.of == U::NAME && (n.stricter != 0) == reading,
-      "wrong type or use of {name}"
-    );
+    if n.of != U::NAME || (n.stricter != 0) != reading {
+      let call = if n.stricter == 0 { "setting" } else { "also" };
+      let value = if n.of.is_empty() { "a whole number" } else { n.of };
+      panic!("Use {call} with {value} for {name}");
+    }
     slot as i32
   }
 
@@ -121,13 +122,19 @@ impl<T: Value> Rule<T> {
   /// Give one measurement for a second limit.
   ///
   /// # Panics
-  /// The name, type or role differs from the declaration, or this is a
-  /// duplicate.
+  /// The name, type or role differs from the declaration, the reading is
+  /// nonfinite, or this is a duplicate.
   pub fn also<U: Value>(&self, name: &str, value: U) {
+    let slot = self.slot::<U>(name, true);
+    let value = value.base();
+    assert!(
+      value.is_finite(),
+      "Supply a finite number for the additional reading {name}"
+    );
     assert_eq!(
-      crate::core::rule_also(self.slot::<U>(name, true), value.base()),
+      crate::core::rule_also(slot, value),
       0,
-      "repeated measurement for {name}"
+      "Supply exactly one additional reading for {name}"
     );
   }
 
@@ -147,5 +154,25 @@ impl<T: Value> Rule<T> {
   pub const fn shows(mut self, names: &'static [&'static str]) -> Self {
     self.shows = names;
     self
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const RULE: Rule<i64> =
+    Rule::new("height.clear", 1, AtMost("max_steps")).numbers(&[AtMost::<Length>("max_exit_mm").number()]);
+
+  #[test]
+  #[should_panic(expected = "Supply a finite number for the additional reading max_exit_mm")]
+  fn a_nonfinite_reading_names_what_to_fix() {
+    RULE.also("max_exit_mm", Length::of_base(f64::NAN));
+  }
+
+  #[test]
+  #[should_panic(expected = "Use also with Length for max_exit_mm")]
+  fn a_wrong_reading_type_names_what_to_fix() {
+    RULE.also("max_exit_mm", 1_i64);
   }
 }

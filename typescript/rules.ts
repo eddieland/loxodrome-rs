@@ -423,8 +423,12 @@ export function setting(name: string, of?: Of<Value>): Value {
 }
 
 export function also(name: string, value: Value): void {
-  const index = slot(name, typeof value === "number" ? undefined : value.constructor, true);
-  if (core.rule_also(index, Number(value)) < 0) throw new Error(`repeated measurement for ${name}`);
+  const count = typeof value === "number";
+  const index = slot(name, count ? undefined : value.constructor, true);
+  const base = Number(value);
+  if (!Number.isFinite(base)) throw new Error(`Supply a finite number for the additional reading ${name}`);
+  if (count && !Number.isInteger(base)) throw new Error(`Supply a whole number for the additional reading ${name}`);
+  if (core.rule_also(index, base) < 0) throw new Error(`repeated measurement for ${name}`);
 }
 
 /** What a rule measured. The engine compares it with the limit. */
