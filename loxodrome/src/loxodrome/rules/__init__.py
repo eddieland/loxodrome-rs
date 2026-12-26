@@ -16,9 +16,11 @@ from loxodrome.rules.rule import (
     draw,
     emit,
     fails,
+    logarithm,
     no_verdict,
     rule,
     setting,
+    square_root,
 )
 from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, renamed, reverse, value
 
@@ -51,6 +53,7 @@ __all__ = [
     "height_above",
     "heights",
     "link",
+    "logarithm",
     "measurement",
     "meters",
     "mm",
@@ -62,5 +65,6 @@ __all__ = [
     "renamed",
     "reverse",
     "rule",
+    "square_root",
     "value",
 ]

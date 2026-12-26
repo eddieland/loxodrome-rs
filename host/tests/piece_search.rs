@@ -535,8 +535,8 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
       assert_eq!(findings.len(), 3);
       assert_eq!(findings[0], findings[1]);
       let other = &group[1].said.as_ref().unwrap()["findings"][0];
-      assert!(findings[0]["key"].as_str().unwrap().ends_with("/L/R/T"));
-      assert_eq!(findings[0]["key"], other["key"]);
+      assert!(findings[0]["key"].as_str().unwrap().ends_with("/L/R%2FT"));
+      assert!(other["key"].as_str().unwrap().ends_with("/L%2FR/T"));
       assert_ne!(findings[0]["measured"], other["measured"]);
     }
   }

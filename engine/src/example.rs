@@ -263,10 +263,11 @@ impl Example {
     } else {
       told.join("; ")
     };
+    let prefix = crate::judge::key_part(&rule.section.rule.id);
     for expected in &self.expect {
       match expected {
         Expected::Gap { on, reason } => {
-          let key = format!("{}/{on}", rule.section.rule.id);
+          let key = format!("{prefix}/{on}");
           let found = gaps
             .iter()
             .position(|one| one["key"] == key && one["reason"] == **reason)
@@ -285,7 +286,7 @@ impl Example {
           shown,
           limit,
         } => {
-          let key = format!("{}/{on}", rule.section.rule.id);
+          let key = format!("{prefix}/{on}");
           let found = findings.iter().position(|one| one["key"] == *key);
           let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
           let name = text(&found["limit"]["name"]);

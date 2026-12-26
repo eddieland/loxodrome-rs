@@ -162,6 +162,12 @@ impl Body<'_, '_> {
         return self.amount(quantity, value, &unit, out);
       }
       Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
+      Some(Item::Known(math @ ("square_root" | "logarithm"))) => {
+        let ([value, thing], []) = (values, named) else {
+          return Err(Problem::new(at, format!("write `{math}(value, thing)`")));
+        };
+        return self.checked_math(math, value, thing, at, out);
+      }
       Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
@@ -399,6 +405,45 @@ impl Body<'_, '_> {
       ("float" | "sqrt", _) => return wrong("a number"),
       _ => return Err(Problem::new(at, format!("`{name}` does not work here"))),
     })
+  }
+
+  fn checked_math(&mut self, name: &str, value: &Expr, thing: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let value_type = self.value(value, out)?;
+    if !value_type.is_number() {
+      return Err(Problem::new(value.at, format!("`{name}` takes a number")));
+    }
+    self.number_as_float(&value_type, value.at, out);
+    let value = self.keep(&Type::Float, out)[0];
+    let thing_type = self.value(thing, out)?;
+    if !matches!(thing_type, Type::Thing(_)) {
+      return Err(Problem::new(
+        thing.at,
+        format!("`{name}` needs a thing to name if it gives no verdict"),
+      ));
+    }
+    let subject = self.keep(&thing_type, out)[0];
+    let root = name == "square_root";
+    out.extend([
+      get(value),
+      float(0.0),
+      Op::W(if root { W::F64Lt } else { W::F64Le }),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.miss(
+      "arithmetic",
+      crate::code::ABOUT_THING,
+      get(subject),
+      Op::W(W::I32Const(0)),
+      at,
+      out,
+    );
+    out.extend([Op::W(W::End), get(value)]);
+    if root {
+      out.push(Op::W(W::F64Sqrt));
+    } else {
+      Self::word("natural_log", out);
+    }
+    Ok(Type::Float)
   }
 
   /// The float on the stack is whole already.

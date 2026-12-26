@@ -21,19 +21,23 @@ BUSY = (PARK / "room.toml").read_text()
 
 
 def reviews() -> list[dict[str, Any]]:
-    """P has no known age group. A is 498 mm away, B 995 mm and C 1659 mm."""
+    """The post has no known age group. A is 498 mm away, B 995 mm and C 1659 mm."""
+    # Literal expectations keep a shared encoding bug from passing the comparison.
+    a = ("post.room/P%40%2F%25@A%40%2F%25", ["P@/%", "A@/%"])
+    b = ("post.room/P%40%2F%25@B%2540%2F%40", ["P@/%", "B%40/@"])
+    c = ("post.room/P%40%2F%25@C%2F%252F%40", ["P@/%", "C/%2F@"])
     cases = []
     for profile, fails, gaps in [
-        (UNKNOWN, "A", "B"),
-        (UNKNOWN.replace("1500", "1800"), "A", "BC"),
-        ("", "AB", ""),
-        (BUSY, "ABC", ""),
-        (UNKNOWN, "A", "B"),
+        (UNKNOWN, [a], [b]),
+        (UNKNOWN.replace("1500", "1800"), [a], [b, c]),
+        ("", [a, b], []),
+        (BUSY, [a, b, c], []),
+        (UNKNOWN, [a], [b]),
     ]:
         fresh = judge(USE, ROWS, profile)
         assert not fresh["stopped"]
-        assert [f["key"] for f in fresh["findings"]] == [f"post.room/P/{target}" for target in fails]
-        assert [g["key"] for g in fresh["gaps"]] == [f"post.room/P/{target}" for target in gaps]
+        assert [(f["key"], f["subjects"]) for f in fresh["findings"]] == fails
+        assert [(g["key"], g["subjects"]) for g in fresh["gaps"]] == gaps
         cases.append({"profile": profile, "fresh": fresh})
     return cases
 
@@ -55,7 +59,7 @@ def test_replay_all_three_without_calling_the_rule_again() -> None:
             rule.lay(profile=case["profile"])
             results = Lists()
             results.out.add(rule.all())
-            assert sorted(calls) == ["P", "Q"]
+            assert sorted(calls) == ["P@/%", "Q"]
             assert {
                 **results.said(),
                 "problems": data.problems,

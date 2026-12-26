@@ -41,7 +41,7 @@ The host asks `judge_begin` how many times to judge a row. A link can occur more
 
 `emit` saves all readings, names and places for one target. Supply additional readings with `also` before each emission. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A rule that searches for targets should cover the full range of allowed profile limits. On a map edit, replace all results from each affected first thing.
 
-With `remember` enabled, the engine keeps every target, even a pass or a reading that gave no verdict. It rebuilds each key and compares the readings again after a limit edit. A gap returned by the rule itself cancels the pending measurements and is saved with its names. Checked pieces need a new plan for a new profile.
+With `remember` enabled, the engine keeps every target, even a pass or a reading that gave no verdict. After a limit edit, the engine uses the same [key builder](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) as a fresh run and compares each reading again. See the [three targets with reserved characters in their ids](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#three-readings-from-one-post). A gap returned by the rule itself cancels the pending measurements and is saved with its names. Checked pieces need a new plan for a new profile.
 
 Once the rule has finished, `judge_said` sorts the findings and gaps and hands the lists to the report. Both here and when the native host gathers several rules, the lists already contain JSON values. Moving them into the report saves a copy of each finding and its places.
 
@@ -76,9 +76,9 @@ A profile is checked against its rule. It cannot silently loosen an exception. A
 
 ## Findings and gaps
 
-A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. An emitted measurement adds its target id. A change of value or version leaves that key alone. Keep repeated keys. [[Judging in pieces]] explains why repeated keys matter.
+A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. An emission adds its target after `@`, so `post.room/P@A` judges P alone. Split at `@` and then `/` before decoding `%2F`, `%40` and `%25` in each id. A change of value or version leaves that key alone. Keep repeated keys. [[Judging in pieces]] explains why repeated keys matter.
 
-A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. For one release `subject` on a gap also gives the first id. Read `reason` and `about` together. See the [report reader's guide](../results.md).
+A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. For one release `subject` on a gap also gives the first id. Read `reason` and `about` together. See the [report reader's guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 | Reason | Inspect |
 | --- | --- |

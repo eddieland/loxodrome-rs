@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { loadCore } from "../page/core.mjs";
 import { Rule, openMap, report } from "../page/rules.mjs";
 import { Pieces } from "../page/pieces.mjs";
+import { readKey } from "./keys.ts";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
 const layout = readFileSync("target/park.json", "utf8");
@@ -25,6 +26,8 @@ for (const lang of ["py", "rs", "ts"]) {
 }
 core.drop_map(original);
 
+const randomRows = execFileSync(".venv/bin/python", ["-m", "tests.test_results", "--keys"], { encoding: "utf8" });
+const randomMap = openMap(core, layout, randomRows);
 const file = "tests/park/results.json";
 const rows = readFileSync(file, "utf8");
 const map = openMap(core, layout, rows);
@@ -43,6 +46,16 @@ for (const path of ["", "tests/park/room.toml"]) {
     core.select(map);
     assert.deepEqual(report(core, rules, profile), expected);
     assert.deepEqual(report(core, rules, profile), expected);
+    if (!path) {
+      core.select(randomMap);
+      const { findings, gaps } = report(core, rules);
+      assert.equal(findings.length, 128);
+      assert.equal(gaps.length, 1);
+      for (const { key, rule, subjects } of [...findings, ...gaps]) {
+        const split = rule === "post.room" ? 1 : 2;
+        assert.deepEqual(readKey(key), [rule, subjects.slice(0, split), subjects.slice(split)]);
+      }
+    }
     for (const rule of rules) rule.close();
     const worker = new Pieces(core, layout, modules, { profile });
     const { plan, rows: parts } = worker.cut(rows, [[0], [100000]]);
@@ -56,4 +69,5 @@ for (const path of ["", "tests/park/room.toml"]) {
   }
 }
 core.drop_map(map);
+core.drop_map(randomMap);
 console.log("Single, multiple and withheld answers agree across hosts and profiles");

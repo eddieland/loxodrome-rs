@@ -206,6 +206,8 @@ export const SAME = [
   size("Slide", "const all = it.places(); let [worst, at] = [mm(0), it.start()]; for (const place of all) { const apart = place.distanceTo(it.start()); if (apart > worst) [worst, at] = [apart, place]; } return { value: worst, at, show: { first: it.start() } };"),
   size("Slide", "const nearest = it.posts.reduce((a, b) => b.place().distanceTo(it.end()) < a.place().distanceTo(it.end()) ? b : a); return { value: nearest.place().distanceTo(it.end()), at: nearest.place() };"),
   size("Slide", "for (const post of it.posts) emit(post, { value: mm(1), at: post.place(), show: { first: it.start() } }); return null;"),
+  size("Slide", "for (const post of it.posts.slice(0, 2)) emit(post, { value: mm(1) }); if (it.posts.length > 2) return mm(squareRoot(-1, it)); return null;"),
+  size("Slide", "return mm(logarithm(it.posts.length - 1, it));"),
   size("Slide", "it.posts[0]!.nameInFinding(); return mm(1);"),
   size("Slide", "for (const post of it.posts) post.nameInFinding(); return mm(1);"),
   size("Slide", "return it.distanceTo(it.posts[0]!.place());"),
