@@ -28,12 +28,13 @@ def main() -> None:
     from loxodrome import _loxodrome_rs
 
     zero = array("d", [0.0])
-    assert _loxodrome_rs.geodesic_distance_batch(zero, zero, zero, zero) == [0.0]
+    assert _loxodrome_rs.geodesic_distance_batch(zero, zero, zero, zero, None) == [0.0]
     package = distribution("loxodrome")
     files = {path.name for path in package.files or []}
     assert {"LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-library.html"} <= files
     assert "wasmtime v" in next(path.read_text() for path in package.files or [] if path.name == "THIRD_PARTY.txt")
     readme = package.metadata.get_payload()
+    assert f"uv add loxodrome=={package.version}" in readme
     rule = "rules/tree_load.py"
     for name in ("schema.toml", rule, "rules/tree_load.toml", "data/rows.json"):
         text = readme.split(f"`{name}`\n\n```", 1)[1].split("\n", 1)[1].split("```", 1)[0]

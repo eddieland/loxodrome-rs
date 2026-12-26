@@ -65,9 +65,13 @@ It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geo
 
 ## Rules on a map of your own
 
-Use CPython 3.10–3.14 on Linux (glibc 2.28 or newer, x86-64 or arm64) or macOS (Apple silicon).
-Start in an empty directory. `uv init` gives `uv add` a project to write to. If you have the wheel
-already, replace `loxodrome==0.1.0` with its path, including the filename.
+The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
+Start in an empty directory. `uv init` gives `uv add` a project to write to.
+
+**Installing a local wheel** instead of using the registry? Replace `loxodrome==0.1.0` with the path to the file.
+Match its filename to your system. `cp310-cp310` is for CPython 3.10 only. `cp311-abi3` covers 3.11–3.14.
+A local build can require a newer system than the release wheels. For example, `manylinux_2_35_x86_64`
+requires x86-64 Linux with glibc 2.35 or newer. Add `--python 3.12` to `uv add` to select that interpreter.
 
 ```bash
 uv init --bare
@@ -158,7 +162,10 @@ uv run lox profile rules/tree_load.py --map data/rows.json
   Omit an unknown property. `null` means a known absence for properties with `may_be_none = true`.
 - Use `is = "line"` for a path with two or more positions. To test its length, import `Length` and `mm`
   from `loxodrome.rules`, use `AtMost("max_length_mm", Length)`, `return Measured(path.length())` and
-  `fails("B", mm(1001), at=(0, 0))` for a 1.001 m example against a 1000 mm limit.
+  `fails("B", mm(1001), at=(0, 0))` for a 1.001 m example. In TOML write `max_length_mm = 1000`, a whole
+  number in the unit named by the limit. A finding points at the first vertex unless you set another place
+  with `.at(...)` on the measurement. Include a failing example one unit beyond the limit. A larger violation
+  alone could still fail if someone changed the limit by one.
 - Use `AtLeast` for a minimum. Give every rule a distinct id and a Python docstring. Each file defines one
   rule and has a TOML file with the same stem. Keep a rule's version separate from the schema version.
 - `uv run lox check .` tests Python alone. The compiler accepts a subset of Python. Keep the measuring
