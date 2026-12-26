@@ -48,7 +48,7 @@ ignore = ["ANN401", "B008", "B905", "D105", "D107"]
 # It is installed. The folder of that name is where it comes from.
 known-third-party = ["loxodrome"]
 # Their `kinds.py` is printed, so ruff does not find them in a fresh checkout.
-known-first-party = ["example", "tests"]
+known-first-party = ["bench", "example", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D", "E501"]
