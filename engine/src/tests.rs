@@ -112,7 +112,7 @@ fn a_ring_holds_what_is_in_it_and_knows_its_size() {
   draw(&mut map, "ring", "ring", &corners);
   for (at, inside) in [([5.0, 0.0], true), ([15.0, 0.0], false), ([5.0, 5.1], false)] {
     let place = drawn_at(10.0, 20.0, 0.0, at).unwrap();
-    assert_eq!(holds(&map, &Home::at(&place), 0, &place), inside, "{at:?}");
+    assert_eq!(holds(&map, 0, &place), inside, "{at:?}");
   }
   assert!(near(size_m2(&map, 0).unwrap(), 100.0));
 }
@@ -133,6 +133,55 @@ fn size_counts_the_same_inside_as_membership() {
     assert_eq!(size_m2(&map, ring), Some(123.090724567172));
   }
   assert_eq!(size_m2(&map, 2), Some(0.0));
+}
+
+#[test]
+fn membership_uses_the_area_plane_in_every_judgement() {
+  // The query is close enough to an edge that changing the plane can
+  // move it across the edge. Include a crossing of the date line and a
+  // triangle just below the north pole.
+  for (ring, origin, query, expected) in [
+    (
+      [
+        [0_i64, 179_990_000_000],
+        [27_463_789, -179_962_499_853],
+        [12_500_000, 179_920_000_000],
+      ],
+      [-50_000_000_i64, 179_920_000_000],
+      [9_532_805_i64, -179_993_512_487],
+      0,
+    ),
+    (
+      [
+        [89_950_000_000, 179_990_000_000],
+        [89_930_036_211, -129_470_567_743],
+        [89_941_250_000, 119_990_000_000],
+      ],
+      [89_985_000_000, 119_990_000_000],
+      [89_941_834_338, -142_934_496_027],
+      1,
+    ),
+  ] {
+    let mut map = open();
+    let rows = json!({"ring": [{"id": "area", "at": ring}], "left": [
+      {"id": "other", "at": [origin]}, {"id": "probe", "at": [query]}
+    ]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    let area = map.ids.find("area").unwrap();
+    let [other, probe] = ["other", "probe"].map(|id| map.ids.find(id).unwrap() as i32);
+    assert!(size_m2(&map, area).unwrap() > 0.0, "{:?}", map.problems());
+    let area = area as i32;
+    with(|session| session.hold_map(map));
+    for first in [area, other, probe] {
+      begin(first, -1);
+      let place = crate::session::place_on(probe, 0);
+      assert_eq!(
+        crate::session::area_holds(area, place),
+        expected,
+        "{query:?}, judged {first}"
+      );
+    }
+  }
 }
 
 #[test]
@@ -364,7 +413,7 @@ fn an_area_does_not_hold_the_other_side_of_the_earth() {
   let mut map = open();
   draw(&mut map, "ring", "ring", &[[-9.0, -9.0], [9.0, -9.0], [0.0, 9.0]]);
   let there = drawn_at(-10.0, -160.0, 0.0, [0.0, 0.0]).unwrap();
-  assert!(!holds(&map, &Home::at(&there), 0, &there));
+  assert!(!holds(&map, 0, &there));
 }
 
 #[test]

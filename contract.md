@@ -113,7 +113,7 @@ A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MB, gives t
 
 ## What a word gives
 
-**Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the same fill in square meters in the plane at the first position. The border contributes zero size.
+**Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
 A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.
 
