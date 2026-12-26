@@ -6,6 +6,8 @@ Run `make bench` at the root. [Profiling](../docs/wiki/Profiling.md) describes t
 make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
 ```
 
+For [finer heights](heights.md), compare opening and judging with existing rules and with a height at every vertex.
+
 For Python tables, [compare rows through JSON and direct column loading](tables.md).
 
 For a value all along a stream, [compare one question and five with the loop over drawn places](along/README.md).
