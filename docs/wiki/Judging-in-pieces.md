@@ -46,6 +46,6 @@ cargo test -p loxodrome-host --test piece_search -- --ignored --nocapture
 
 This also runs a second counterexample. Treating a local handle as a value changes the answer when rows move. Keep handles opaque and rules independent of call order.
 
-Cutting pays for planning, copies, new indices and verification. A row cap per job cannot bound the whole plan. In the [measurements](https://github.com/eddieland/loxodrome-rs/blob/main/bench/pieces/README.md) a million rows for the point-search rule were faster whole. Four workers were faster for some maps with repeated walks.
+Cutting pays for planning, copies, new indices and verification. A row cap per job cannot bound the whole plan. In the [measurements](https://github.com/eddieland/loxodrome-rs/blob/main/bench/pieces/README.md) 1,000,000 rows for the point-search rule were faster whole. Four workers were faster for some maps with repeated walks.
 
 Tests to change first are `a_line_through_ten_pieces_meets_another_far_from_every_endpoint` in [planner tests](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces/tests.rs) and `walk_both_sides_and_keep_repeated_findings_in_order` in the budget probe's file. See also the [protocol](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#checked-pieces).

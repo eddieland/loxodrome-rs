@@ -17,7 +17,7 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
 | `key` | `post.clear/P` | `post.clear/P` |
 | `subjects` | P, N | P, T |
 | `measured` | 1000 mm | 1400 mm |
-| `at` in billionths of a degree | 9044, 0 | −12661, 0 |
+| `at` in nanodegrees | 9044, 0 | −12661, 0 |
 | `limit.value` | 1500 mm | 1500 mm |
 
 If the pin stayed on N, look at the copied row first. Then look at `posts`, the reverse `carries` and the rule's skip condition. If the subject changed but the pin stayed at P, check where the rule returns `at`. A named subject alone never moves the pin.
