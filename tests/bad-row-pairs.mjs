@@ -40,6 +40,9 @@ for (let seed = 1; seed <= 120; seed++) {
   net.age_group = slide.age_group = "toddlers";
   net.tested_with = seed%4 ? 10 : 100;
   near.at = [[y+900,x+400]];
+  // An independent net alternates between a certain pass and a finding.
+  const control = rows.net[(index + 1) % rows.net.length];
+  control.tested_with = seed % 2 ? 500 : 1;
   const before = check(rows, cuts);
   assert.deepEqual(before.report.problems, []);
   const [row, key, value] = [
@@ -52,6 +55,7 @@ for (let seed = 1; seed <= 120; seed++) {
   const after = check(rows, cuts);
   assert.equal(after.report.problems.length,1);
   const job = (result,rule,id) => result.jobs.find(j=>j.rule===rule && j.first===id);
+  assert.equal(job(after, 4, control.id).status, seed % 2 ? "passed" : "findings");
   const gap = (rule,id) => {
     const answer = job(after,rule,id);
     assert.equal(answer?.status,"no_verdict",JSON.stringify({seed,rule,id,answer}));

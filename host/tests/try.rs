@@ -617,7 +617,10 @@ fn a_link_to_what_is_not_on_the_map() {
   says(
     &told,
     "look",
-    &["2 links lead to what is not on the map, such as chute.into of B to pitt-1"],
+    &[
+      "2 rows of the map have something that the engine left out, such as B",
+      "2 links lead to what is not on the map, such as chute.into of B to pitt-1",
+    ],
   );
 }
 

@@ -45,8 +45,8 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
   let walk = r#"
     (local.set $t (local.get $first))
     (block $done (loop $again
-      ;; A silent module on a bare fragment. Only the source knows
-      ;; that the missing link should have been present.
+      ;; Return nothing on a broken chain. The host must still report
+      ;; the missing dependency, even when the module ignores it.
       (if (i32.lt_s (call $count (local.get $t)(global.get $p)) (i32.const 0))
         (then (return (i32.const 1))))
       (br_if $done (i32.le_s (call $count (local.get $t)(global.get $p)) (i32.const 0)))
@@ -118,7 +118,10 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       fragment["track"].as_array_mut().unwrap().pop();
       let bare = report(&schema, &fragment.to_string(), &mut whole[..1], "").unwrap();
       assert_eq!(bare["findings"], json!([]));
-      assert_eq!(bare["gaps"], json!([]));
+      assert_eq!(bare["problems"][0]["id"], "t8");
+      assert_eq!(bare["gaps"].as_array().unwrap().len(), 9);
+      assert_eq!(bare["gaps"][0]["about"], "t8");
+      assert_eq!(bare["gaps"][8]["about"], "t9");
       assert_eq!(bare["stopped"], json!([]));
     }
     let mut cut = worker.cut(&data, &cuts, 32).unwrap();
@@ -148,6 +151,44 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       got.report["findings"].as_array().unwrap().len(),
       if cycle { 20 } else { 18 }
     );
+    // A row is supplied but unusable. Even the incoming rule, which
+    // never follows a link, cannot infer zero from an empty piece.
+    let mut broken = line(cycle);
+    broken["track"][5]["typo"] = json!(true);
+    let broken = broken.to_string();
+    let incomplete = report(&schema, &broken, &mut whole, "").unwrap();
+    let parts = worker.cut(&broken, &cuts, 32).unwrap();
+    let replies = parts
+      .plan
+      .pieces
+      .iter()
+      .zip(&parts.rows)
+      .map(|(p, rows)| worker.work(p, rows).unwrap())
+      .collect();
+    let joined = worker.join(&parts.plan, replies).unwrap();
+    assert_eq!(joined.report, incomplete);
+    for job in &joined.jobs {
+      let index = job.first[1..].parse::<usize>().unwrap();
+      let affected = if job.rule == 0 {
+        cycle || index <= 5
+      } else {
+        index == 5 || index == 6
+      };
+      if affected {
+        assert_eq!(job.status, Status::NoVerdict, "{job:?}");
+        assert_eq!(job.missing, ["t5"]);
+      } else {
+        assert_eq!(
+          job.status,
+          got
+            .jobs
+            .iter()
+            .find(|old| old.rule == job.rule && old.first == job.first)
+            .unwrap()
+            .status
+        );
+      }
+    }
     cut.rows[0].retain(|r| !r.contains("\"id\":\"t9\""));
     let replies: Vec<_> = work(&mut worker, &cut.rows);
     let lost = replies.last().unwrap().answers.iter().find(|a| a.ordinal == 0).unwrap();

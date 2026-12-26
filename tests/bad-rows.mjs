@@ -2,11 +2,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { loadCore } from "../page/core.mjs";
+import { Pieces } from "../page/pieces.mjs";
 import { judge } from "../page/index.mjs";
 
 const read = name => readFileSync(name, "utf8");
 const layout = "target/park.json", path = "target/post_near.py.wasm";
 const rule = readFileSync(path);
+const pieces = new Pieces(await loadCore(readFileSync("page/pieces.wasm")), read(layout), [rule]);
 const park = JSON.parse(read("tests/park/single.json"));
 park.slide.push({ id: "T", at: [[0,0],[0,10000]], posts: ["Q"], age_group: "all" });
 park.post.push({ id: "Q", at: [[10000,10000]], age_group: "all" });
@@ -49,6 +52,9 @@ for (const [i, text] of samples.entries()) {
   assert.deepEqual(python[i], report);
   assert.deepEqual(report.stopped, []);
   if (expected) {
+    const { plan, rows } = pieces.cut(text, [[1], [1]]);
+    const replies = plan.pieces.map((part, j) => pieces.work(part, rows[j]));
+    assert.deepEqual(pieces.join(plan, replies.reverse()).report, report);
     assert.deepEqual(report.problems.map(p => [p.kind, String(p.id), p.property].join(".")), expected);
     for (const problem of report.problems) assert.ok("found" in problem && problem.expected && problem.text);
     assert.ok(report.findings.some(f => f.key === "post.near/T/Q"));
@@ -62,6 +68,8 @@ for (const [i, text] of samples.entries()) {
     }
   }
 }
+
+pieces.close();
 
 // A rule set aside takes priority even when another rule finds something.
 const file = "target/bad-rows.json";
