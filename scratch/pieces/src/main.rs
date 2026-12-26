@@ -166,7 +166,7 @@ fn experiment(seed: u64, count: usize) -> Totals {
     let start = Instant::now();
     let answer = plan.merge(replies).unwrap();
     totals.checked += start.elapsed();
-    same(i, &truth, &answer);
+    same(i, &truth, &answer.answers);
 
     // Remove an actual neighbour, leaving the advertised reach unchanged.
     let owner = tile(&cuts, &rows["m0"].1["at"][0]);
@@ -175,7 +175,7 @@ fn experiment(seed: u64, count: usize) -> Totals {
     shipment.remove("m1").unwrap();
     let receipt = damaged.iter_mut().find(|r| r.tile == owner).unwrap();
     *receipt = work(&engine, &plan.run, owner, tasks, &shipment);
-    let partial = plan.merge(damaged).unwrap();
+    let partial = plan.merge(damaged).unwrap().answers;
     assert!(partial[&(Check::Triangle, "m0".into())].is_err());
     for (job, wanted) in &truth {
       if tasks.get(job).is_some_and(|need| need.contains_key("m1")) {
@@ -188,8 +188,8 @@ fn experiment(seed: u64, count: usize) -> Totals {
 
     rng.edit(&mut rows, i);
     let mut change = Plan::new(&engine, &rows, &cuts);
-    let mut updated = change.take_unchanged(&plan, &answer);
-    let fresh = change.merge(pieces(&engine, &change, &rows)).unwrap();
+    let mut updated = change.take_unchanged(&answer);
+    let fresh = change.merge(pieces(&engine, &change, &rows)).unwrap().answers;
     totals.rerun += fresh.len();
     updated.extend(fresh);
     totals.after += updated.len();

@@ -18,7 +18,7 @@ fn marks(points: &[(&str, i64, &[&str])]) -> Rows {
 
 fn checked(engine: &Engine, rows: &Rows, cuts: &Cuts) -> Report {
   let plan = Plan::new(engine, rows, cuts);
-  let report = plan.merge(pieces(engine, &plan, rows)).unwrap();
+  let report = plan.merge(pieces(engine, &plan, rows)).unwrap().answers;
   same(0, &whole(engine, rows), &report);
   report
 }
@@ -70,7 +70,7 @@ fn missing_incoming_source_is_not_a_shorter_list() {
   assert_eq!(findings(whole(&engine, &rows)[&job].as_ref().unwrap()).len(), 1);
   assert!(findings(whole(&engine, &shipment)[&job].as_ref().unwrap()).is_empty());
   let receipt = work(&engine, &plan.run, owner, &plan.tiles[&owner], &shipment);
-  let answer = plan.merge(vec![receipt]).unwrap();
+  let answer = plan.merge(vec![receipt]).unwrap().answers;
   assert_eq!(answer[&job], Err("missing row"));
   assert_eq!(answer[&(High, "a".into())], Err("missing reply"));
   assert!(answer[&(High, "c".into())].is_ok());
@@ -82,14 +82,15 @@ fn an_empty_search_becomes_nonempty() {
   let mut rows = marks(&[("a", 0, &[]), ("b", -90, &[])]);
   let cuts = [vec![], vec![0]];
   let old = Plan::new(&engine, &rows, &cuts);
-  let before = checked(&engine, &rows, &cuts);
+  let before = old.merge(pieces(&engine, &old, &rows)).unwrap();
+  same(0, &whole(&engine, &rows), &before.answers);
   let job = (Alone, "a".into());
-  assert_eq!(findings(before[&job].as_ref().unwrap()).len(), 1);
+  assert_eq!(findings(before.answers[&job].as_ref().unwrap()).len(), 1);
   rows.get_mut("b").unwrap().1["at"] = json!([at(0, -1)]);
   let mut new = Plan::new(&engine, &rows, &cuts);
-  let mut kept = new.take_unchanged(&old, &before);
+  let mut kept = new.take_unchanged(&before);
   assert!(!kept.contains_key(&job));
-  kept.extend(new.merge(pieces(&engine, &new, &rows)).unwrap());
+  kept.extend(new.merge(pieces(&engine, &new, &rows)).unwrap().answers);
   same(0, &whole(&engine, &rows), &kept);
   assert!(findings(kept[&job].as_ref().unwrap()).is_empty());
 }
@@ -104,7 +105,10 @@ fn receipts_must_fit_the_plan_even_for_a_pass() {
   let job = (Alone, "a".into());
   let pass = one.answers.remove(&job).unwrap();
   assert!(findings(pass.as_ref().unwrap()).is_empty());
-  assert_eq!(plan.merge(vec![one.clone()]).unwrap()[&job], Err("missing reply"));
+  assert_eq!(
+    plan.merge(vec![one.clone()]).unwrap().answers[&job],
+    Err("missing reply")
+  );
   assert_eq!(plan.merge(vec![one.clone(), one.clone()]), Err("repeated piece"));
   one.run.push('x');
   assert_eq!(plan.merge(vec![one]), Err("stale piece"));
@@ -113,7 +117,7 @@ fn receipts_must_fit_the_plan_even_for_a_pass() {
   assert_eq!(plan.merge(vec![wrong]), Err("wrong owner"));
   let mut missing = replies[0].clone();
   missing.have.remove("b").unwrap();
-  assert_eq!(plan.merge(vec![missing]).unwrap()[&job], Err("missing row"));
+  assert_eq!(plan.merge(vec![missing]).unwrap().answers[&job], Err("missing row"));
   let mut stale = replies[0].clone();
   stale.have.insert("a".into(), "old".into());
   assert_eq!(plan.merge(vec![stale]), Err("unexpected or stale row"));
@@ -133,9 +137,41 @@ fn no_certificate_for_a_broken_chain_or_an_unknown_reverse_list() {
   let mut rows = marks(&[("a", 0, &["b"]), ("b", 90, &["absent"]), ("c", -90, &[])]);
   rows.get_mut("c").unwrap().1.as_object_mut().unwrap().remove("next");
   let plan = Plan::new(&engine, &rows, &[vec![], vec![0]]);
-  let report = plan.merge(pieces(&engine, &plan, &rows)).unwrap();
+  let report = plan.merge(pieces(&engine, &plan, &rows)).unwrap().answers;
   assert_eq!(report[&(Walk, "a".into())], Err("missing target"));
   assert_eq!(report[&(Jump, "c".into())], Err("unknown links"));
   assert_eq!(report[&(Incoming, "a".into())], Err("unknown incoming links"));
   assert!(report[&(Jump, "a".into())].is_ok());
+}
+
+#[test]
+fn a_previous_answer_must_belong_to_the_previous_plan() {
+  let engine = Engine::new();
+  let cuts = [vec![], vec![]];
+  let mut rows = marks(&[("a", 0, &[])]);
+  let first = Plan::new(&engine, &rows, &cuts);
+  let stale = first.merge(pieces(&engine, &first, &rows)).unwrap();
+  rows.get_mut("a").unwrap().1["score"] = json!(3);
+  let second = Plan::new(&engine, &rows, &cuts);
+  let current = second.merge(pieces(&engine, &second, &rows)).unwrap();
+  let job = (High, "a".into());
+  assert_ne!(stale.answers[&job], current.answers[&job]);
+
+  // Only the second run saw this score.
+  let next = || Plan::new(&engine, &rows, &cuts);
+  assert!(!next().take_unchanged(&stale).contains_key(&job));
+  assert_eq!(next().take_unchanged(&current)[&job], current.answers[&job]);
+}
+
+#[test]
+fn an_undeclared_search_can_pass_every_receipt_check() {
+  let mut engine = Engine::new();
+  engine.rules.retain(|&check, _| check == Alone);
+  engine.rules.get_mut(&Alone).unwrap().steps = &[];
+  let rows = marks(&[("a", -1, &[]), ("b", 1, &[])]);
+  let plan = Plan::new(&engine, &rows, &[vec![], vec![0]]);
+  let job = (Alone, "a".into());
+  let split = plan.merge(pieces(&engine, &plan, &rows)).unwrap().answers;
+  assert!(findings(whole(&engine, &rows)[&job].as_ref().unwrap()).is_empty());
+  assert_eq!(findings(split[&job].as_ref().unwrap()).len(), 1);
 }

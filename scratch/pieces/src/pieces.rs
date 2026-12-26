@@ -17,10 +17,18 @@ type Inventory = BTreeMap<String, String>; // stable id -> revision
 type Tasks = BTreeMap<Job, Inventory>;
 pub type Report = BTreeMap<Job, Result<Value, &'static str>>;
 
+#[derive(Debug, PartialEq)]
 pub struct Plan {
   pub run: String,
   pub tiles: BTreeMap<Tile, Tasks>,
   unknown: Report,
+}
+
+// Only the plan that checked the replies can vouch for their inputs.
+#[derive(Debug, PartialEq)]
+pub struct Finished<'a> {
+  plan: &'a Plan,
+  pub answers: Report,
 }
 
 #[derive(Clone)]
@@ -132,7 +140,7 @@ impl Plan {
     ids.into_iter().map(|id| (id.clone(), rows[id].clone())).collect()
   }
 
-  pub fn merge(&self, receipts: Vec<Receipt>) -> Result<Report, &'static str> {
+  pub fn merge(&self, receipts: Vec<Receipt>) -> Result<Finished<'_>, &'static str> {
     let mut out = self.unknown.clone();
     let mut seen = BTreeSet::new();
     for receipt in receipts {
@@ -159,17 +167,20 @@ impl Plan {
     for job in self.tiles.values().flat_map(|tasks| tasks.keys()) {
       out.entry(job.clone()).or_insert(Err("missing reply"));
     }
-    Ok(out)
+    Ok(Finished {
+      plan: self,
+      answers: out,
+    })
   }
 
   // Only map rows change here. Recompute the lists, including empty searches
   // and reverse links. Retire old jobs by building the answer from the new set.
-  pub fn take_unchanged(&mut self, old: &Plan, previous: &Report) -> Report {
+  pub fn take_unchanged(&mut self, previous: &Finished<'_>) -> Report {
     let mut reusable = Report::new();
     for (tile, tasks) in &mut self.tiles {
       tasks.retain(|job, need| {
-        if old.tiles.get(tile).and_then(|t| t.get(job)) == Some(need) && previous[job].is_ok() {
-          reusable.insert(job.clone(), previous[job].clone());
+        if previous.plan.tiles.get(tile).and_then(|t| t.get(job)) == Some(need) && previous.answers[job].is_ok() {
+          reusable.insert(job.clone(), previous.answers[job].clone());
           return false;
         }
         true

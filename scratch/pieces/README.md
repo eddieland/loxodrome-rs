@@ -36,10 +36,19 @@ first row. Apply each declared step to every candidate from the previous one.
 - Follow a named link forward, backward, or until no new id appears.
   No width suffices. One unknown outgoing list can spoil every reverse count.
 
-Each step includes every possible next read, so a deterministic rule sees
-the same inputs. `judge_reads` catches undeclared rows seen during a run.
-It cannot reveal an omitted neighbour. Cover measurements and limit
-exceptions too, or give **no verdict**.
+If the declarations cover all reads, each step starts with all possible
+origins. A link step takes the full list. A search takes a superset of
+the rows the engine can return. The next step therefore has all its
+origins too. This assumes a rule uses map-local numbers only as handles.
+Even a deterministic rule could change its answer by testing whether its
+own number is even. Cover measurements and limit exceptions too, or give
+**no verdict**.
+
+The [negative control](src/tests.rs) drops the search declaration from
+`Alone`. Two marks about 2.2 m apart lie across a cut. Each piece receives
+exactly what the source asked for and wrongly reports an isolated mark.
+Neither the receipts nor `judge_reads` expose this mistake. The source must
+check declarations independently before relying on them.
 
 Each piece returns the run id (map, cuts, schema and rules), piece id,
 row ids and revisions received, and one answer per job, including passes.
@@ -63,7 +72,13 @@ Times are medians of three serial runs including cutting and merging.
 A changed finding counts as one missing and one unexpected. Withhold one
 neighbour per map and 1,787 jobs give no verdict. All others still match.
 
-After an edit, rebuild the lists. Drop retired jobs. Rerun new jobs and
+The experiment compares per-job answers of these twelve functions,
+including gaps and repeated findings. The bare comparison counts only
+findings. No compiled modules, profile notes or stopped rules are tested.
+
+After an edit, rebuild the lists. Keep each merged report with the plan
+that verified it. Otherwise a finding from before a score changed could
+be reused with the later plan. Drop retired jobs. Rerun new jobs and
 those with changed owners, rows or revisions, even for formerly empty
 searches. Across 200 edits, 3,876 of 63,582 jobs ran again. All matched
 fresh runs. Old reads, changed reverse links and `judge_near` on the edited
