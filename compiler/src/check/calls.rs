@@ -44,6 +44,7 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
     Type::Quantity(_) => vec!["count", "rounded", "part_of"],
     Type::Profile => vec![
       "first",
+      "up_to",
       "trim",
       "between",
       "min",
@@ -102,7 +103,7 @@ impl Body<'_, '_> {
       }
       Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
       Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
-      Some(Item::Known(word @ ("gap" | "height_above" | "heights"))) => {
+      Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
       }
       Some(Item::Known("near")) => return self.near(values, named, at, out),

@@ -82,7 +82,7 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 **`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
 
-A distance is from one place to another. For the one between two lines, ask `crossings` first: if there is one, it is 0. If not, take the smallest from each position of one to the other, both ways.
+For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
 
 **All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
 
@@ -92,16 +92,16 @@ A distance is from one place to another. For the one between two lines, ask `cro
 
 ## Room all along a strip
 
-Two frames hang from a post. They can cross halfway along, even if their ends are far apart. In [`post_passage`](tests/park/rules/post_passage.py) the rule marks both places. Import `gap` from `loxodrome.rules`.
+Two frames hang from a post. They can cross halfway along, even if their ends are far apart. In [`post_passage`](tests/park/rules/post_passage.py) the rule marks both places. Import `nearest_gap` from `loxodrome.rules`.
 
 ```python
-least = gap(frames[0], frames[1]).min()
+least = nearest_gap(frames[0], frames[1]).min()
 return Measured(least.value).at(least.at).show(beside=least.beside)
 ```
 
-Walk both sides together, halfway along one with halfway along the other. One side can be several lines in order, meeting end to end, each drawn either way. Distances along the strip follow the first side. The second turns to pair the nearer ends. For clearance to any part of the other side at a particular place, use `nearest` instead.
+Walk the first side, measuring to the nearest place anywhere on the second. A side can be several lines in order, meeting end to end, each drawn either way. For matching places the same fraction of the way along both sides, use `paired_gap`. In TypeScript these are `nearestGap` and `pairedGap`. Rust uses the Python names with `?` after the calls.
 
-To leave a meter clear of both ends before looking for the pinch, put `.trim(meters(1))` before `.min()`. If nothing remains there is no verdict, `too_short`. For [more than one question](README.md#a-value-all-along-a-line), keep what `gap` gives and ask it again.
+Keep the result as `p` for [more than one question](README.md#a-value-all-along-a-line). To count the fraction of a walk with less than 850 mm of room, ask `p.share_below(mm(850))`. For a walk of at most 10 m use `p.up_to(meters(10))` (`upTo` in TypeScript). To require all 10 m use `p.first(meters(10))`. Then `.trim(meters(1))` would leave 8 m. A missing or empty stretch gives no verdict, `too_short`.
 
 ## Where the languages differ
 

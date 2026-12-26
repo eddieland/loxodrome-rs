@@ -78,7 +78,7 @@ for (const rule of swings) {
 const park = readFileSync("target/park.json", "utf8");
 checked(park, "target/net_tested", 8);
 checked(park, "target/post_near", 8);
-checked(park, "target/post_passage", 5);
+checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_steep", 5);

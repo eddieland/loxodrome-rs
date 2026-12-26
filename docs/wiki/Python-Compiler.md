@@ -45,6 +45,8 @@ Each step that can go wrong has a test before it: a place in a list, a division,
 
 A profile and a reading each occupy one integer, like a place. [`along.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/measures/along.rs) checks that a side is a line or a sequence of lines and that each distance is a length. It saves the result of a question, subtracts `along_steps()` from the budget when the work can grow, then checks the result for a reason. Only a rule that walks the readings needs a list of them.
 
+The choice of `nearest_gap` or `paired_gap` sets a selector at compile time. The compiler can check for a length such as `mm(850)`. Only the engine can tell whether the walk is long enough for `first`. Use `up_to` to accept a shorter walk.
+
 A module imports only the words of the engine that its rule uses.
 
 ## Lines for a profiler

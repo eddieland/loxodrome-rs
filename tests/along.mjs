@@ -17,7 +17,7 @@ const side = (line) => {
   return list;
 };
 const actual = [];
-for (const field of [0, 1, 2]) {
+for (const field of [0, 1, 2, 3]) {
   const p = core.along_open(field, side(a), side(b));
   const part = core.along_slice(core.along_slice(p, 0, 4000000, 0), 1, 125000, 0);
   for (const [how, limit] of [0, 0, 1450000, 300000].entries()) actual.push(core.along_stat(part, how, limit));
@@ -52,6 +52,6 @@ for (const language of ["py", "ts"]) {
   };
   const rule = new Rule(counting, schema, readFileSync(`target/post_passage.${language}.wasm`));
   assert.throws(() => rule.check(), /post_passage.*line \d+: reason 3/);
-  assert.deepEqual(charged, [2 * 16 + 4 * 128, 160]);
+  assert.deepEqual(charged, [2 * 16 + 4 * 128 + 96, 160]);
   rule.close();
 }

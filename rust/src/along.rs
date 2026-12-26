@@ -37,19 +37,30 @@ impl<T: Line, const N: usize> Side<T> for [T; N] {
   }
 }
 
+/// Distance from each place on the left to the nearest place on the entire
+/// right. A section cuts only the left.
+///
+/// # Errors
+/// Either side is empty, disconnected, upright or too far away.
+pub fn nearest_gap<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -> Known<Profile> {
+  known(core::along_open(3, left.lines(), right.lines())).map(Profile)
+}
+
 /// Plan distance between places the same fraction along each side.
 /// The second side turns to match ends.
 ///
 /// # Errors
 /// Either side is empty, disconnected, upright or too far away.
-pub fn gap<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -> Known<Profile> {
+pub fn paired_gap<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -> Known<Profile> {
   known(core::along_open(0, left.lines(), right.lines())).map(Profile)
 }
 
-/// Signed height of the first side above the second, paired as for [`gap`].
+/// Signed height of the first side above the second, paired as for
+/// [`paired_gap`].
 ///
 /// # Errors
-/// As for [`gap`]. A question that needs an unknown height gives no verdict.
+/// As for [`paired_gap`]. A question that needs an unknown height gives no
+/// verdict.
 pub fn height_above<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -> Known<Profile> {
   known(core::along_open(1, left.lines(), right.lines())).map(Profile)
 }
@@ -134,7 +145,8 @@ impl Profile {
   pub fn max_rate(self) -> Known<f64> {
     measured(|| core::along_stat(self.0, 1, 0.))
   }
-  /// Fraction of the length strictly below this limit, from 0 to 1.
+  /// Fraction of the length strictly below a limit such as `mm(850.0)`, from 0
+  /// to 1.
   ///
   /// # Errors
   /// As for [`Self::min`].
@@ -152,12 +164,19 @@ impl Profile {
   pub fn length(self) -> Length {
     Length::of_base(core::along_stat(self.0, 4, 0.))
   }
-  /// Take exactly this much from the start.
+  /// Require this much from the start. Use [`Self::up_to`] to accept less.
   ///
   /// # Errors
   /// The requested stretch is empty or extends beyond this one.
   pub fn first(self, length: Length) -> Known<Self> {
     known(core::along_slice(self.0, 0, length.base(), 0.)).map(Self)
+  }
+  /// Take this much from the start or the whole stretch if shorter.
+  ///
+  /// # Errors
+  /// The requested length is zero or negative.
+  pub fn up_to(self, length: Length) -> Known<Self> {
+    known(core::along_slice(self.0, 3, length.base(), 0.)).map(Self)
   }
   /// Leave out this much at both ends.
   ///

@@ -187,21 +187,24 @@ An example is judged at several places on Earth and turned there. For a rule tha
 
 ### A value all along a line
 
-A garden stream opens from a point. Leave out the first and last meter, then find the least room for a floating leaf. Each bank can be a line or several in order, meeting end to end. Import `gap` from `loxodrome.rules`.
+A garden stream opens from a point. How much of its first 12 m is narrower than 850 mm? Take what there is if the stream is shorter. Leave out a meter at each end of that stretch, where the banks meet the garden walls.
 
 ```python
-water = gap(stream.left, stream.right).trim(meters(1))
-pinch = water.min()
-return Measured(pinch.value).at(pinch.at).show(beside=pinch.beside)
+from loxodrome.rules import meters, mm, nearest_gap
+
+water = nearest_gap(stream.left, stream.right).up_to(meters(12)).trim(meters(1))
+share = water.share_below(mm(850))
 ```
 
-Halfway along the first bank goes with halfway along the second, even on a bend. The first bank sets the distances. The second turns to give the smaller sum of end gaps. A long detour on one side shifts the pairing throughout. If the question is how near any part of the opposite bank comes to a place, ask `nearest` there. [Two plans show the difference](bench/along/design.md).
+Walk the left bank. At every place, `nearest_gap` measures to the closest place anywhere on the right bank, even around a bend. Only the walk gets shorter when you trim it. If the rule means halfway along one bank with halfway along the other, write `paired_gap` instead. It pairs equal fractions of the original lengths, turning the second bank to match the ends. [A detour can change a verdict](bench/along/design.md). Each bank can be one line or several in order, joined end to end, each drawn either way.
 
-Keep `water` to ask another question. For example, `water.share_below(mm(850))` is the fraction of that stretch narrower than 850 mm. It counts length, so adding more drawn positions on a straight part gives it no extra weight. The mean works the same way. `water.at(meters(2))` measures from the start of the stretch. Its `.after` counts from the original start. A stretch such as `water.first(meters(10))` needs all ten meters or there is no verdict.
+Keep `water` to find the pinch with `water.min()`. The reading has the distance `.value` and both places, `.at` and `.beside`. The engine finds the least and greatest even between drawn places. The share and `water.mean()` count length, so drawing extra positions on a straight part gives it no extra weight.
 
-To do your own calculation, `for reading in water.readings():` visits both ends, each break on either side and any minimum between breaks. A gap can curve between readings. Use `.at(…)` to ask there. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
+If all 12 m must be there, write `.first(meters(12))` in place of `.up_to(meters(12))`. A missing or empty stretch gives no verdict, `too_short`. Each new distance starts at the beginning of the current stretch. For example, `water.at(meters(2)).after` is 3 m from the original start.
 
-See [the same finding in Python](tests/park/rules/post_passage.py), [TypeScript](tests/park/rules/post_passage.ts) and [Rust](tests/park/rules/post_passage.rs). [How the engine measures](docs/wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
+For a calculation of your own, `for reading in water.readings():` visits both ends, the breaks including changes of nearest place, and interior minima. The gap can curve between readings. Use `.at(…)` to ask there. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
+
+See how to show the pinch in [Python](tests/park/rules/post_passage.py), [TypeScript](tests/park/rules/post_passage.ts) and [Rust](tests/park/rules/post_passage.rs). [How the engine measures](docs/wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
 
 ### Measurements for all three
 

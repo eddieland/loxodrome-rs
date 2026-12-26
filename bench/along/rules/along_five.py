@@ -1,4 +1,4 @@
-from loxodrome.rules import AtMost, Length, Measured, gap, meters, rule
+from loxodrome.rules import AtMost, Length, Measured, meters, nearest_gap, rule
 
 from bench.along.kinds import Stream
 
@@ -6,7 +6,7 @@ from bench.along.kinds import Stream
 @rule("along.five", version=1, limit=AtMost("max_total_mm", Length))
 def along_five(stream: Stream) -> Measured:
     """Least, greatest, mean, share below two meters and fastest change."""
-    profile = gap(stream.left, stream.right)
+    profile = nearest_gap(stream.left, stream.right)
     least = profile.min()
     lengths = least.value + profile.max().value + profile.mean()
     ratios = profile.share_below(meters(2)) + profile.max_rate()

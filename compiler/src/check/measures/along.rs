@@ -14,7 +14,8 @@ impl Body<'_, '_> {
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     let field = match name {
-      "gap" => 0,
+      "paired_gap" => 0,
+      "nearest_gap" => 3,
       "height_above" => 1,
       _ => 2,
     };
@@ -57,6 +58,7 @@ impl Body<'_, '_> {
     out: &mut Vec<Op>,
   ) -> Done<Type> {
     let (word, how, count, gives) = match name {
+      "up_to" => ("along_slice", 3, 1, Type::Profile),
       "first" => ("along_slice", 0, 1, Type::Profile),
       "trim" => ("along_slice", 1, 1, Type::Profile),
       "between" => ("along_slice", 2, 2, Type::Profile),
@@ -78,7 +80,12 @@ impl Body<'_, '_> {
     if word != "along_walk" {
       out.push(int(how));
       for value in values {
-        self.fitting(value, &Type::length(), &format!("`{name}` takes"), out)?;
+        let hint = if name == "share_below" {
+          " (for example mm(850))"
+        } else {
+          ""
+        };
+        self.fitting(value, &Type::length(), &format!("`{name}`{hint} takes"), out)?;
       }
       let slots = if word == "along_slice" { 2 } else { 1 };
       for _ in count..slots {

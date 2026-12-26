@@ -39,11 +39,13 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 /** The module says the same as Node, or both stop. */
 export const SAME = [
   // Profiles are kept in the engine. A section and a list both survive other questions.
-  size("Slide", "const p = gap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
+  size("Slide", "const p = pairedGap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
   size("Slide", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
   count("Slide", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
   size("Slide", "const p = heightAbove(it, [it]); return p.length().plus(p.max().value).minus(p.min().value);"),
-  size("Slide", "return gap(it, []).mean();"),
+  size("Slide", "return nearestGap(it, []).mean();"),
+  size("Slide", "return nearestGap(it, [it]).upTo(meters(12)).mean();"),
+  count("Slide", "return Math.round(nearestGap(it, it).upTo(meters(12)).trim(meters(1)).shareBelow(mm(850)) * 100);"),
   // What is written out `as const`, and gone through.
   count("Slide", "let n = 0; for (const step of STEPS) n = n * 10 + step; return n;", "const STEPS = [1, 2, 3] as const;"),
   count("Slide", "let n = 0; for (const [a, b] of [[it.posts.length, 3], [3, it.posts.length]] as const) n = n * 10 + a - b; return n;"),

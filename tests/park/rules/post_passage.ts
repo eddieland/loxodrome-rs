@@ -1,5 +1,5 @@
 /** Where a post carries two frames, leave room between them all the way along. */
-import { Length, atLeast, draw, example, fails, gap, mm, noVerdict, rule } from "loxodrome/rules";
+import { Length, atLeast, draw, example, fails, nearestGap, mm, noVerdict, rule } from "loxodrome/rules";
 import { Post, Slide } from "../kinds.ts";
 
 const post = draw(Post, "P", [[0, 0]]);
@@ -8,7 +8,7 @@ const right = (start: number, end: number) => draw(Slide, "B", [[4, end], [0, st
 
 export default rule({
   id: "post.passage",
-  version: 1,
+  version: 2,
   each: Post,
   limit: atLeast("min_gap_mm", Length),
   shows: ["beside"],
@@ -16,7 +16,7 @@ export default rule({
   judge(post) {
     const frames = post.carries;
     if (frames.length !== 2) return null;
-    const least = gap(frames[0]!, frames[1]!).min();
+    const least = nearestGap(frames[0]!, frames[1]!).min();
     return { value: least.value, at: least.at, show: { beside: least.beside } };
   },
 
@@ -26,6 +26,11 @@ export default rule({
       fails("P", mm(999), [0, 0], { beside: [0, 0.999] })),
     example("They cross between drawn places", [post, left, right(-1, 1)],
       fails("P", mm(0), [2, 0], { beside: [2, 0] })),
+    example("A detour before the pinch", [
+      post,
+      draw(Slide, "A", [[0, 0], [12, 0]], { posts: ["P"] }),
+      draw(Slide, "B", [[0, 2], [2, 2], [2, 8], [4, 8], [4, 2], [9, 0.5], [12, 2]], { posts: ["P"] }),
+    ], fails("P", mm(500), [9, 0], { beside: [9, 0.5] })),
     example("One frame", [post, left]),
     example("Nobody knows what it carries", [post], noVerdict("P", "missing_link")),
   ],

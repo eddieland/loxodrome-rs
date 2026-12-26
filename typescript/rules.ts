@@ -556,15 +556,20 @@ function knownProfile(raw: number, wide = false): number {
 }
 
 function distance(length: Length): number {
-  return length instanceof Length ? passed(length) : fault("a profile takes a length such as meters(2)");
+  return length instanceof Length ? passed(length) : fault("a profile takes a length such as mm(850) or meters(2)");
+}
+
+/** Distance from each place on the left to the nearest place on the whole right. A section cuts only the left. */
+export function nearestGap(left: Side, right: Side): Profile {
+  return new Profile(knownProfile(core.along_open(3, side(left), side(right))));
 }
 
 /** Distance between places the same fraction of the way along two banks. Give pieces in order, in either direction. */
-export function gap(left: Side, right: Side): Profile {
+export function pairedGap(left: Side, right: Side): Profile {
   return new Profile(knownProfile(core.along_open(0, side(left), side(right))));
 }
 
-/** Signed height of the first bank above the second, paired as for gap. */
+/** Signed height of the first bank above the second, paired as for pairedGap. */
 export function heightAbove(left: Side, right: Side): Profile {
   return new Profile(knownProfile(core.along_open(1, side(left), side(right))));
 }
@@ -589,13 +594,15 @@ export class Profile {
   mean(): Length { return new Length(knownProfile(core.along_stat(this.number, 0, 0), true)); }
   /** Greatest absolute change per unit of length. */
   maxRate(): number { return knownProfile(core.along_stat(this.number, 1, 0), true); }
-  /** Fraction of the length strictly below the limit. */
+  /** Fraction of the length strictly below a limit such as mm(850). */
   shareBelow(limit: Length): number { return knownProfile(core.along_stat(this.number, 2, distance(limit)), true); }
   /** Signed change per length, looking ahead except at the end. */
   rateAt(after: Length): number { return knownProfile(core.along_stat(this.number, 3, distance(after)), true); }
   length(): Length { return new Length(knownProfile(core.along_stat(this.number, 4, 0), true)); }
-  /** Take exactly this much from the start. */
+  /** Require the full length or give no verdict. Use upTo to accept less. */
   first(length: Length): Profile { return new Profile(knownProfile(core.along_slice(this.number, 0, distance(length), 0))); }
+  /** Take this much from the start or the whole stretch if shorter. */
+  upTo(length: Length): Profile { return new Profile(knownProfile(core.along_slice(this.number, 3, distance(length), 0))); }
   /** Leave out this much at both ends. */
   trim(length: Length): Profile { return new Profile(knownProfile(core.along_slice(this.number, 1, distance(length), 0))); }
   /** Between offsets from the start of this stretch. */

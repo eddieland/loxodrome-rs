@@ -1,15 +1,15 @@
 //! Where a post carries two frames, leave room between them all the way along.
 
-use loxodrome_rules::{AtLeast, Example, Judged, Length, Rule, example, gap, measured, mm, nothing};
+use loxodrome_rules::{AtLeast, Example, Judged, Length, Rule, example, nearest_gap, measured, mm, nothing};
 
 use crate::kinds::{Frame, Post, Slide};
 
-pub const RULE: Rule<Length> = Rule::new("post.passage", 1, AtLeast("min_gap_mm")).shows(&["beside"]);
+pub const RULE: Rule<Length> = Rule::new("post.passage", 2, AtLeast("min_gap_mm")).shows(&["beside"]);
 
 pub fn judge(post: Post) -> Judged<Length> {
   let frames = post.carries()?;
   let &[left, right] = frames.as_slice() else { return nothing() };
-  let least = gap(left, right)?.min()?;
+  let least = nearest_gap(left, right)?.min()?;
   Ok(measured(least.value).at(least.at).show("beside", least.beside))
 }
 
@@ -25,6 +25,11 @@ pub fn examples() -> Vec<Example> {
     example("They cross between drawn places", [post(), left(), right(-1., 1.)])
       .fails("P", mm(0.), (2., 0.))
       .showing("beside", (2., 0.)),
+    example("A detour before the pinch", [
+      post(),
+      Slide::draw("A", &[(0., 0.), (12., 0.)]).with(Frame::POSTS, "P"),
+      Slide::draw("B", &[(0., 2.), (2., 2.), (2., 8.), (4., 8.), (4., 2.), (9., 0.5), (12., 2.)]).with(Frame::POSTS, "P"),
+    ]).fails("P", mm(500.), (9., 0.)).showing("beside", (9., 0.5)),
     example("One frame", [post(), left()]),
     example("Nobody knows what it carries", [post()]).no_verdict("P", "missing_link"),
   ]

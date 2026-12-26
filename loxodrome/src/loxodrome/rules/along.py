@@ -15,7 +15,16 @@ from loxodrome.rules.schema import Line
 _Side = Line | Sequence[Line]
 
 
-def gap(left: _Side, right: _Side, /) -> Profile:
+def nearest_gap(left: _Side, right: _Side, /) -> Profile:
+    """Distance from each place on the left to the closest place anywhere on the right.
+
+    Give lines in order, in either direction. A section cuts only the left.
+    Raises NoVerdict on an empty, disconnected or upright side.
+    """
+    return Profile(_known(core.along_open(3, _side(left), _side(right))))
+
+
+def paired_gap(left: _Side, right: _Side, /) -> Profile:
     """Plan distance between places the same fraction of the way along each side.
 
     Give pieces in order, in either direction. The second side turns to
@@ -25,7 +34,7 @@ def gap(left: _Side, right: _Side, /) -> Profile:
 
 
 def height_above(left: _Side, right: _Side, /) -> Profile:
-    """Signed height of the first side above the second, paired as for gap."""
+    """Signed height of the first side above the second, paired as for paired_gap."""
     return Profile(_known(core.along_open(1, _side(left), _side(right))))
 
 
@@ -61,7 +70,7 @@ class Profile:
         return _stat(self._n, 1)
 
     def share_below(self, limit: Length, /) -> float:
-        """Fraction of the length strictly below the limit, from 0 to 1."""
+        """Fraction of the length strictly below a limit such as mm(850), from 0 to 1."""
         return _stat(self._n, 2, _um(limit))
 
     def rate_at(self, after: Length, /) -> float:
@@ -73,8 +82,12 @@ class Profile:
         return Length.of_base(_stat(self._n, 4))
 
     def first(self, length: Length, /) -> Profile:
-        """Take exactly this much from the start."""
+        """Require the full length or raise NoVerdict. Use up_to to accept less."""
         return Profile(_known(core.along_slice(self._n, 0, _um(length), 0)))
+
+    def up_to(self, length: Length, /) -> Profile:
+        """Take this much from the start or the whole stretch if shorter."""
+        return Profile(_known(core.along_slice(self._n, 3, _um(length), 0)))
 
     def trim(self, length: Length, /) -> Profile:
         """Leave out this much at both ends."""
@@ -85,7 +98,7 @@ class Profile:
         return Profile(_known(core.along_slice(self._n, 2, _um(start), _um(end))))
 
     def readings(self) -> list[Reading]:
-        """The ends, each break on either side and each interior minimum, in order."""
+        """The ends, breaks (including nearest switches) and interior minima, in order."""
         numbers = _known(core.along_walk(self._n))
         return [Reading(int(core.list_at(numbers, i))) for i in range(core.list_count(numbers))]
 
@@ -128,7 +141,7 @@ def _side(lines: _Side) -> int:
 
 def _um(length: Length) -> float:
     if type(length) is not Length or not math.isfinite(length._base):
-        raise TypeError("a profile takes a finite length, such as meters(2)")
+        raise TypeError("a profile takes a finite length, such as mm(850) or meters(2)")
     return length._base
 
 
