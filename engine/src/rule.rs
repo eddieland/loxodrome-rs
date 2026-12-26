@@ -11,7 +11,7 @@
 //!           "limit": {"name": "min_room_mm", "value": {"count": 1200, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "…"},
 //!           "reach": {"count": 5, "unit": "m", "of": "Length"},
 //!           "exceptions": [{"where": {"age_group": "toddlers"}, "limit": {"count": 900, "unit": "mm", "of": "Length"}, "off": null}]},
-//!  "examples": [{"name": "…", "things": [{"kind": "swing", "id": "A", "at": [[0, 0], [2, 0]], "values": {"seats": 2}}],
+//!  "examples": [{"name": "…", "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 2}}],
 //!                "expect": [{"on": "A", "value": {"count": 1, "unit": "m", "of": "Length"}, "at": [0, 0], "shown": {}},
 //!                           {"on": "B", "reason": "missing_value"}]}]}
 //! ```

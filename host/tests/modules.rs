@@ -196,7 +196,7 @@ fn a_map_on_another_schema_is_refused() {
   refused(open_map(&without_digest, "{}"), "does not belong to what it says");
   other["digest"] = json!(loxodrome_digest::of_layout(&other));
   // It has no post, so nobody would ask the rule.
-  open_map(&other.to_string(), "{}").expect("the map is sound");
+  open_map(&other.to_string(), r#"{"crs":"OGC:CRS84"}"#).expect("the map is sound");
   refused(rule.all(), "post.some: the open map has another schema");
 }
 

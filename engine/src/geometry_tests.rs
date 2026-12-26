@@ -131,8 +131,8 @@ fn two_positions_on_each_other_are_no_way() {
     is_near(line_direction_deg(0, place_on(0, position)), 90.0, 1e-9);
   }
   assert!(line_direction_deg(1, place_on(1, 0)).is_nan());
-  assert_eq!(reason(), Some((TOO_SHORT, 1)));
-  assert_eq!(place_distance(place_along(1, 0.0), place_on(1, 0)), 0.0);
+  assert_eq!(reason(), None);
+  assert_eq!(place_on(1, 0), -1);
 }
 
 #[test]

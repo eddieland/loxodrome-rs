@@ -934,6 +934,8 @@ impl Body<'_, '_> {
         let survey = match view {
           "GeoLineZ" => 1,
           "GeoLineMaybeZ" => 2,
+          "GeoPoint" => 3,
+          "GeoPolygon" => 4,
           _ => 0,
         };
         out.extend([Op::Property(place), Op::W(W::I32Const(survey))]);

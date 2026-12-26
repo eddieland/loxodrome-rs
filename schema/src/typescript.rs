@@ -217,6 +217,8 @@ fn read(layout: &Layout, name: &str, one: &Property) -> (String, String) {
     let survey = match geo {
       "GeoLineZ" => 1,
       "GeoLineMaybeZ" => 2,
+      "GeoPoint" => 3,
+      "GeoPolygon" => 4,
       _ => 0,
     };
     return (

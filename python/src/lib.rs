@@ -137,11 +137,6 @@ mod rules {
   }
 
   #[pyfunction]
-  fn row_problems() -> String {
-    serde_json::Value::Array(loxodrome_host::problems()).to_string()
-  }
-
-  #[pyfunction]
   fn subjects(kinds: Vec<u8>) -> PyResult<Vec<Thing>> {
     with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| PyValueError::new_err("no map is open"))
   }

@@ -257,7 +257,7 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
       .as_array()
       .into_iter()
       .flatten()
-      .filter(|gap| gap["reason"] == "missing_thing")
+      .filter(|gap| matches!(gap["reason"].as_str(), Some("missing_thing" | "schema")))
       .filter_map(|gap| gap["about"].as_str().map(str::to_owned))
       .collect();
     job.gap(reason, missing)
@@ -289,7 +289,7 @@ pub struct Heard {
 }
 
 impl Heard {
-  fn add(&mut self, answer: &Answer, ends: &[String]) {
+  fn add(&mut self, answer: &Answer, job: &Job) {
     if let Some(why) = &answer.stopped {
       self.why.get_or_insert_with(|| why.clone());
     }
@@ -310,13 +310,17 @@ impl Heard {
     } else if let Some(reason) = &answer.reason
       && let Some(gaps) = self.said["gaps"].as_array_mut()
     {
-      gaps.extend(judge::source_gaps(
-        &self.id,
-        &answer.first,
-        ends,
-        reason,
-        &answer.missing,
-      ));
+      let mut blocked = judge::source_gaps(&self.id, &answer.first, &job.ends, reason, &answer.missing);
+      if let Some(cause) = &job.cause
+        && job.blocked.is_some()
+        && reason != "missing_reply"
+      {
+        for gap in &mut blocked {
+          gap["reason"] = "schema".into();
+          gap["cause"] = cause.clone().into();
+        }
+      }
+      gaps.extend(blocked);
     }
   }
 }
@@ -326,7 +330,7 @@ impl Heard {
 pub struct Merged {
   pub jobs: Vec<Answer>,
   pub heard: Vec<Heard>,
-  pub problems: Vec<Value>,
+  pub findings: Vec<Value>,
 }
 
 /// Check replies against the original plan. Retain the original order of
@@ -410,15 +414,18 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
       ..Heard::default()
     })
     .collect();
-  let mut ends = vec![&[][..]; jobs.len()];
+  let mut planned = vec![None; jobs.len()];
   for job in plan.pieces.iter().flat_map(|piece| &piece.jobs) {
-    *ends.get_mut(job.ordinal).ok_or("wrong job order")? = &job.ends;
+    *planned.get_mut(job.ordinal).ok_or("wrong job order")? = Some(job);
   }
   for (i, a) in jobs.iter().enumerate() {
     if a.ordinal != i {
       return Err("wrong job order".into());
     }
-    heard.get_mut(a.rule).ok_or("unknown rule")?.add(a, ends[i]);
+    heard
+      .get_mut(a.rule)
+      .ok_or("unknown rule")?
+      .add(a, planned[i].ok_or("missing job")?);
   }
   for (one, &number) in heard.iter_mut().zip(numbers) {
     one.notes = judge::notes_for(number, Some(&one.met))?;
@@ -429,6 +436,6 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
   Ok(Merged {
     jobs,
     heard,
-    problems: plan.problems.clone(),
+    findings: plan.findings.clone(),
   })
 }

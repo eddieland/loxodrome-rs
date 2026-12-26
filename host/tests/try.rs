@@ -582,7 +582,7 @@ fn each_example_that_does_not_hold_once() {
 fn a_row_that_the_engine_left_out() {
   let body = format!("{DEPTH} (i32.const 0)");
   let mut map = pits(&[Some(150), Some(250)]);
-  map["pit"][0]["at"] = json!([[0, 0], [2_000, 0]]);
+  map["pit"][0]["geometry"]["shell"] = json!([[0, 0], [2_000, 0]]);
   let about = json!({
     "properties": [["pit", "depth"]],
     "rule": {
@@ -596,7 +596,7 @@ fn a_row_that_the_engine_left_out() {
     &told,
     "look",
     &[
-      "pit row 1 (id \"pit-0\") was left out. It has [[0,0],[2000,0]] for at. Expected three positions or more.",
+      "pit row 1 (id \"pit-0\") was left out. It has {\"shell\":[[0,0],[2000,0]]} for geometry. Expected a polygon needs a shell with three corners and no holes.",
       "it finds nothing",
     ],
   );
@@ -620,7 +620,7 @@ fn a_link_to_what_is_not_on_the_map() {
     &told,
     "look",
     &[concat!(
-      "2 rows were left out. chute row 2 (id \"B\") was left out. ",
+      "2 schema findings. chute row 2 (id \"B\") was left out. ",
       "It has {\"id\":\"pitt-1\",\"kind\":null} for into. Expected an id of an existing pit."
     )],
   );

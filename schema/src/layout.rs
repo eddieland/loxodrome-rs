@@ -245,7 +245,7 @@ fn names_once(of: &str, all: Vec<(&str, Vec<&str>)>) -> Result<(), Wrong> {
 }
 
 /// What every property, or everything with a shape, has already in a language.
-const THERE: [&str; 36] = [
+const THERE: [&str; 25] = [
   "has_own_property",
   "is_prototype_of",
   "property_is_enumerable",
@@ -254,33 +254,22 @@ const THERE: [&str; 36] = [
   "to_string",
   "value",
   "value_of",
-  "at",
   "bool",
   "constructor",
-  "distance_to",
   "draw",
-  "end",
   "equals",
   "float",
-  "heights_mm",
-  "holds",
   "id",
   "int",
   "knows",
-  "length",
   "link",
   "name_in_finding",
-  "nearest",
   "not_known",
-  "place",
-  "places",
   "prototype",
   "renamed",
   "reverse",
   "schema",
   "shape",
-  "square_meters",
-  "start",
   "str",
 ];
 
@@ -441,23 +430,7 @@ impl Layout {
       about(&kind.class, self.check_names(kind))?;
       for (name, one) in &kind.properties {
         let class = format!("{}.{name}", kind.class);
-        let available = matches!(
-          name.as_str(),
-          "at"
-            | "heights_mm"
-            | "place"
-            | "start"
-            | "end"
-            | "places"
-            | "nearest"
-            | "length"
-            | "distance_to"
-            | "holds"
-            | "square_meters"
-        );
-        if !available {
-          about(&class, property_name(name).map_err(|error| format!("{class} {error}")))?;
-        }
+        about(&class, property_name(name).map_err(|error| format!("{class} {error}")))?;
         for old in &one.old_names {
           about(
             &class,

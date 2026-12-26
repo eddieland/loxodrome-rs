@@ -136,15 +136,6 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
     .map_err(|error| error.to_string())
 }
 
-/// What is wrong with rows of the open map. A rule sees none of them, or not
-/// the value that it is about.
-pub fn problems() -> Vec<Value> {
-  with(|session| {
-    let all = session.map().map(Map::problems).unwrap_or_default();
-    all.into_iter().cloned().collect()
-  })
-}
-
 /// What a rule was asked the last time that it judged a map.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Asked {
@@ -850,7 +841,6 @@ pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Re
 /// # Errors
 /// The profile is no profile.
 pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
-  let problems = problems();
   let (mut counts, mut tried) = (Sums::default(), Sums::default());
   let validation = loxodrome_engine::session::validation(profile)?;
   counts.findings = validation.findings;
@@ -873,7 +863,7 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
     .into_iter()
     .map(|(rule, text)| json!({ "rule": rule, "text": text }));
   let mut out = counts.said();
-  out["problems"] = problems.into();
+  out["problems"] = json!([]);
   out["tried"] = tried.said();
   out["notes"] = notes.collect();
   Ok(out)

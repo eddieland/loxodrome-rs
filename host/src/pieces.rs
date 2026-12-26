@@ -154,9 +154,13 @@ impl Pieces {
   pub fn join(&self, plan: &Plan, replies: Vec<Receipt>) -> Result<Joined, String> {
     let numbers: Vec<_> = self.rules.iter().map(|r| r.number).collect();
     let merged = pieces::merge(&numbers, &self.inputs, plan, replies)?;
-    let ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
+    let checks = settings::validation(&self.profile, merged.findings)?;
+    let mut ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
+    ids.extend(checks.ids);
     let mut notes = settings::strangers(&self.profile, &ids)?;
     let (mut main, mut tried) = (Sums::default(), Sums::default());
+    notes.extend(checks.notes);
+    main.findings = checks.findings;
     for one in merged.heard {
       let sums = if one.trial { &mut tried } else { &mut main };
       if let Some(why) = one.why {
@@ -168,7 +172,7 @@ impl Pieces {
     }
     notes.sort();
     let mut report = main.said();
-    report["problems"] = merged.problems.into();
+    report["problems"] = json!([]);
     report["tried"] = tried.said();
     report["notes"] = notes
       .into_iter()

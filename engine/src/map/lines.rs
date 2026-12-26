@@ -1,4 +1,4 @@
-//! A named plan uses the same flat positions as a legacy line. Its survey is
+//! A named plan uses flat position arrays. Its survey is
 //! a separate column, indexed only for kinds which have one.
 use std::collections::BTreeMap;
 
@@ -71,7 +71,7 @@ impl Lines {
     let slot = Slot {
       property: p.number,
       length_um: meters * 1e6,
-      first_z: self.heights.len(),
+      first_z: if z.is_empty() { usize::MAX } else { self.heights.len() },
     };
     if self.slots.len() <= t as usize {
       self.slots.resize(t as usize + 1, Slot::default());
@@ -105,9 +105,7 @@ impl Line<'_> {
 
   pub(crate) fn height(self, index: usize) -> Option<i64> {
     let lines = &self.map.lines;
-    if self.map.schema.properties[self.slot.property].survey() == 0
-      || index >= self.map.count[self.thing as usize] as usize
-    {
+    if self.slot.first_z == usize::MAX || index >= self.map.count[self.thing as usize] as usize {
       return None;
     }
     let i = self.slot.first_z + index;
@@ -124,7 +122,8 @@ impl Line<'_> {
 
 impl Map {
   pub(crate) fn geometry_property(&self, t: Thing) -> Option<usize> {
-    self.lines.slots.get(t as usize).map(|slot| slot.property)
+    let slot = self.lines.slots.get(t as usize)?;
+    self.geometry(t, slot.property).map(|_| slot.property)
   }
 
   /// The named plan, only for a live owner of this exact property.

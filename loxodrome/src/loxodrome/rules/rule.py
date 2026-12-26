@@ -306,7 +306,7 @@ class Drawn:
 
 def draw(kind: type[Thing], id: str, positions: list[tuple[float, float]] | None = None, /, **values: Any) -> Drawn:
     """Draw a thing in meters east and north. Name its geometry like any other property.
-    
+
     For a plan drawing you can also pass the vertices as the third argument.
     """
     from loxodrome.rules.drawing import GeoLineMaybeZ, Geometry, GeoPoint, GeoPolygon

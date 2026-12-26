@@ -18,8 +18,8 @@ macro_rules! views {
   )+};
 }
 views!(
-  GeoPoint = 0,
-  GeoPolygon = 0,
+  GeoPoint = 3,
+  GeoPolygon = 4,
   GeoLine = 0,
   GeoLineZ = 1,
   GeoLineMaybeZ = 2

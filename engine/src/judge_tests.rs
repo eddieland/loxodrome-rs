@@ -1293,7 +1293,7 @@ fn malformed_additional_readings_stop_even_when_nothing_is_returned() {
 
   let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
   let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
-  map(&json!({"line":[{"id":"L","at":[[0,0],[0,9]]}],"thing":[{"id":"A"}]}));
+  map(&json!({"line":[{"id":"L","geometry":[[0,0],[9,0]]}],"thing":[{"id":"A"}]}));
   for (value, expected) in [(1.5, "whole number"), (f64::NAN, "finite number")] {
     for measured in [false, true] {
       assert_eq!(judge_at(rule, 1, 0), -1);
@@ -1321,7 +1321,7 @@ fn an_edited_map_drops_old_exception_observations() {
   judge_said(rule).unwrap();
   assert!(rule_notes(rule).unwrap().is_empty());
 
-  with(|session| edit(session.map_mut().unwrap(), r#"{"removed":["A"]}"#).unwrap());
+  with(|session| edit(session.map_mut().unwrap(), r#"{"crs":"OGC:CRS84","removed":["A"]}"#).unwrap());
   judge(rule, &[2], |_, _| Some(100_000.));
   assert_eq!(judge_said(rule).unwrap()["findings"], json!([]));
   let fresh = laid(&section(), "", profile).unwrap();

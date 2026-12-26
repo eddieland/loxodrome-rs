@@ -43,6 +43,9 @@ impl<T> Shelf<T> {
     self.first + self.all.len() as i32
   }
   fn put(&mut self, one: T) -> i32 {
+    if self.end() == i32::MAX {
+      return NOTHING;
+    }
     self.all.push(one);
     self.end() - 1
   }
@@ -53,7 +56,7 @@ impl<T> Shelf<T> {
     self.all.get_mut(usize::try_from(number.checked_sub(self.first)?).ok()?)
   }
   fn clear(&mut self) {
-    self.first = if self.end() > 1 << 30 { 0 } else { self.end() };
+    self.first = self.end();
     self.all.clear();
   }
 }
@@ -213,7 +216,7 @@ impl Session {
     self.wrong_look
   }
 
-  fn clear(&mut self) {
+  pub(crate) fn clear(&mut self) {
     self.views.clear();
     self.numbers.clear();
     self.number_error = None;
@@ -627,6 +630,16 @@ pub fn rule_also(slot: i32, value: f64) -> i32 {
 pub fn number_of(thing: i32, property: i32) -> f64 {
   with(|session| {
     let thing = session.touch(thing)?;
+    if session
+      .map()?
+      .schema
+      .properties
+      .get(property as usize)
+      .is_some_and(crate::schema::Property::geometry)
+    {
+      session.views.invalid = true;
+      return None;
+    }
     session.check_promise(thing, property as usize)?;
     Some(session.map()?.number(thing, property as usize))
   })

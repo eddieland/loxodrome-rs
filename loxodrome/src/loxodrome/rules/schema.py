@@ -73,6 +73,9 @@ class Property:
         self.about = ""
         #: Names that it had before.
         self.old_names: list[str] = []
+        self.required = False
+        self.datum: str | None = None
+        self.height_unit: str | None = None
         self.optional = False
         #: The one of them all, by its type: a kind of quantity, `float`, `int`,
         #: `bool`, `str`, or the kind that it links to.
@@ -167,6 +170,7 @@ class Property:
             raise SchemaError(f"{where}: a value is a quantity, a float, an int, a bool, a str or a Literal, not {one}")
         self.type = kind = one
         if issubclass(one, Geometry):
+
             def view(thing: Thing) -> Geometry | None:
                 result = kind(thing._n, self.number)
                 return None if result._n == -1 else result

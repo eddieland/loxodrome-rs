@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Property, Schema
 
@@ -55,20 +56,21 @@ def typescript(schema: Schema) -> str:
     """TypeScript types for the rows of this schema."""
     lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
     lines += [
-        "/** Latitude and longitude in units of 10⁻⁹ degrees. */",
+        "/** Longitude and latitude in units of 10⁻⁹ degrees. */",
         "export type Position = [number, number];",
         "",
     ]
     for kind in schema.kinds:
         name = kind.__name__
         lines += [f"/** {_line(kind.__doc__ or '')} */", f"export interface {name} {{", "  id: string;"]
-        if kind.shape != "none":
-            lines += ["  at: Position[];", "  heights_mm?: number[] | null;"]
         for one in schema.of(kind):
             if one.reverse_of:
                 continue
             unit = f" In {one.unit}." if one.unit else ""
-            lines += [f"  /** {_line(one.about)}{unit} Left out: not known. */", f"  {one.name}?: {_type(one)};"]
+            if one.datum:
+                unit += f" Heights in {one.height_unit} above {one.datum}."
+            mark = "" if one.required else "?"
+            lines += [f"  /** {_line(one.about)}{unit} */", f"  {one.name}{mark}: {_type(one)};"]
         lines += ["}", ""]
     units = {
         kind.table: {one.name: one.unit for one in schema.of(kind) if one.unit}
@@ -77,14 +79,22 @@ def typescript(schema: Schema) -> str:
     }
     lines += ["/** Units of the numbers above. A map says them once. */"]
     lines += [f"export const UNITS = {json.dumps(units)} as const;", ""]
-    lines += ["export interface Rows {", "  units: Record<string, Record<string, string>>;"]
+    lines += ["export interface Rows {", '  crs: "OGC:CRS84";', "  units?: Record<string, Record<string, string>>;"]
     lines += [f"  {kind.table}?: {kind.__name__}[];" for kind in schema.kinds]
     lines += ["  /** Ids to remove. */", "  removed?: string[];", "}"]
     return "\n".join(lines) + "\n"
 
 
 def _type(one: Property) -> str:
-    if one.links:
+    if issubclass(one.type, Geometry):
+        plain = {
+            "GeoPoint": "Position",
+            "GeoLine": "Position[]",
+            "GeoLineZ": "[number, number, number][]",
+            "GeoLineMaybeZ": "[number, number, number | null][]",
+            "GeoPolygon": "{ shell: Position[] }",
+        }[one.type.__name__]
+    elif one.links:
         plain = "string[]" if one.several else "string"
     elif one.choices:
         plain = " | ".join(json.dumps(choice) for choice in one.choices)

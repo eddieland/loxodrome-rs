@@ -16,7 +16,7 @@ use std::fs;
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
 
-use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, problems, says};
+use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, says};
 
 /// How many findings the text lists. As JSON, all are there.
 const LISTED: usize = 20;
@@ -361,13 +361,13 @@ impl Told {
   }
 
   fn look_at_map(&mut self, tried: &Tried<'_>, rule: &mut Rule) -> Result<(), String> {
-    let left_out = problems();
+    let left_out = loxodrome_engine::session::validation("")?.findings;
     if let Some(first) = left_out.first() {
-      let example = text(&first["text"]);
+      let example = text(&first["detail"]);
       if left_out.len() == 1 {
         self.look(example);
       } else {
-        self.look(format!("{} rows were left out. {example}", left_out.len()));
+        self.look(format!("{} schema findings. {example}", left_out.len()));
       }
     }
     let said = rule.all()?;

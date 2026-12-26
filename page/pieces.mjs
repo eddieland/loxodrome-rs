@@ -98,8 +98,8 @@ export class Pieces {
 
   join(plan, replies) {
     const numbers = this.rules.map((rule) => rule.number);
-    const { jobs, heard, problems } = this.call("merge", [numbers, this.#inputs, plan, replies]);
-    return { jobs, report: together(this.core, heard, [], this.profile, problems) };
+    const { jobs, heard, findings } = this.call("merge", [numbers, this.#inputs, plan, replies]);
+    return { jobs, report: together(this.core, heard, [], this.profile, this.call("validation", [this.profile, findings])) };
   }
 
   close() {

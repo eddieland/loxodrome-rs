@@ -145,6 +145,8 @@ pub struct Job {
   pub ends: Vec<String>,
   pub need: Vec<String>,
   pub blocked: Option<Hole>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub cause: Option<String>,
 }
 
 /// Send one of these with the corresponding list of encoded rows.
@@ -190,7 +192,7 @@ impl Manifest {
 pub struct Plan {
   pub rules: Vec<Inputs>,
   pub pieces: Vec<Manifest>,
-  problems: Vec<Value>,
+  findings: Vec<Value>,
   tag: String,
 }
 
@@ -199,7 +201,7 @@ impl Plan {
     stamp(&(
       &self.rules,
       self.pieces.iter().map(|p| &p.tag).collect::<Vec<_>>(),
-      &self.problems,
+      &self.findings,
     ))
   }
 }
@@ -451,6 +453,10 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
           .collect(),
         need: Vec::new(),
         blocked: None,
+        cause: map
+          .omission(first)
+          .and_then(|o| o.problem["key"].as_str())
+          .map(str::to_owned),
       };
       if map.kind(first) == NOT_HERE {
         job.ends = map.omitted_ends(first, rule.each);
@@ -489,11 +495,11 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
     );
     pieces.push(tile);
   }
-  let problems = map.problems().into_iter().cloned().collect();
+  let findings = map.validation("")?.findings;
   let mut plan = Plan {
     rules: rules.to_vec(),
     pieces,
-    problems,
+    findings,
     tag: String::new(),
   };
   plan.tag = plan.signature();

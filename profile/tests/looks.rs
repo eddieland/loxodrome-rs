@@ -241,7 +241,7 @@ fn odd_modules_stop_nobody() {
 fn a_map_without_such_a_thing_is_no_measurement() {
   let mut profile = Profile::new(&layout(), &[(&module(1, ""), None)], &[], 3).expect("the rule fits");
   profile
-    .look_at("none", "{}", 1, Duration::ZERO)
+    .look_at("none", r#"{"crs":"OGC:CRS84"}"#, 1, Duration::ZERO)
     .expect("the map is sound");
   let text = table(&profile.finish(Path::new("."), &[]).0);
   assert!(text.contains("Nothing was judged"), "{text}");

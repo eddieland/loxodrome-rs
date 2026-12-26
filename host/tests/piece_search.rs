@@ -232,7 +232,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
     }
     let data = json!({"crs":"OGC:CRS84","dot":dots}).to_string();
     let wanted = report(&schema, &data, &mut baseline, profile).unwrap();
-    let border = dots[random.below(n)]["at"][0][1].as_i64().unwrap();
+    let border = dots[random.below(n)]["geometry"][0].as_i64().unwrap();
     let cuts = [vec![-1, 0, 1], vec![border - 80_000, border, border + 80_000]];
     let cut = host.cut(&data, &cuts, n).unwrap();
     let replies = receipts(&mut host, &cut);
@@ -524,12 +524,12 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
     ];
     for (id, height) in [("R/T", 20000), ("W", 37000), ("T", 150000)] {
       let mut points: Vec<_> = (0..n)
-        .map(|i| [height + random.below(8000) as i32, (i as i32 - 1) * 100_000 - 200_000])
+        .map(|i| [(i as i32 - 1) * 100_000 - 200_000, height + random.below(8000) as i32])
         .collect();
       if random.below(2) == 0 {
         points.reverse();
       }
-      rows.push(json!({"id":id,"at":points,"sides":[]}));
+      rows.push(json!({"id":id,"geometry":points,"sides":[]}));
     }
     let cuts = [vec![0, 25000], vec![-400_000, -300_000, 0, 200_000]];
     let data = json!({"crs":"OGC:CRS84","strip":rows}).to_string();

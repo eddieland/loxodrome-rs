@@ -68,11 +68,6 @@ export function openMap(core, schema, rows) {
   return number;
 }
 
-/** What is wrong with rows of the open map. No rule says it: a row that cannot be read is on no map. */
-export function problems(core) {
-  return ask(core, "problems");
-}
-
 /** What a rule says of the open map, or why it stopped, for `together`. */
 export function heard(core, rule) {
   const { id, trial } = rule.facts;
@@ -99,11 +94,10 @@ export function report(core, rules, profile = "", refused = []) {
 export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule, trial, why: message });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
-export function together(core, all, silent, profile = "", issues = problems(core)) {
+export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile)) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
-  const out = { problems: issues, ...lists(), tried: lists() };
+  const out = { problems: [], ...lists(), tried: lists() };
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
-  const checks = ask(core, "validation", profile);
   for (const finding of checks.findings) out.findings.push(finding);
   const notes = ask(core, "strangers", JSON.stringify([profile, ids.concat(checks.ids)]));
   for (const note of checks.notes) notes.push(note);

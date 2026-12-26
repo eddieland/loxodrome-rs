@@ -600,6 +600,7 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Stri
 pub fn judge_said(number: i32) -> Result<Value, String> {
   on(number, |rule| {
     rule.collect();
+    with(crate::session::Session::clear);
     rule.now = None;
     let mut reads = rule.reads.replace(Vec::new());
     if reads.is_none() {

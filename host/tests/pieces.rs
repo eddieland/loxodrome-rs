@@ -59,7 +59,7 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
       (local.set $n (i32.add (local.get $n)(i32.const 1)))
       (br_if $again (i32.ne (local.get $t)(local.get $first)))))"#;
   let count = if wrong {
-    "(local.set $n (call $count (local.get $first)(i32.const 1)))"
+    "(local.set $n (call $count (local.get $first)(i32.const 2)))"
   } else {
     "(local.set $n (call $count (local.get $first)(global.get $p)))"
   };
@@ -122,8 +122,8 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       let mut fragment = line(false);
       fragment["track"].as_array_mut().unwrap().pop();
       let bare = report(&schema, &fragment.to_string(), &mut whole[..1], "").unwrap();
-      assert_eq!(bare["findings"], json!([]));
-      assert_eq!(bare["problems"][0]["id"], "t8");
+      assert_eq!(bare["problems"], json!([]));
+      assert_eq!(bare["findings"][0]["id"], "t8");
       assert_eq!(bare["gaps"].as_array().unwrap().len(), 9);
       assert_eq!(bare["gaps"][0]["about"], "t8");
       assert_eq!(bare["gaps"][8]["about"], "t9");

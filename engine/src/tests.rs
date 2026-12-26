@@ -83,6 +83,10 @@ pub(crate) fn open() -> Map {
 pub(crate) fn draw(map: &mut Map, kind: &str, id: &str, at: &[[f64; 2]]) {
   let at = at.iter().map(|at| drawn_at(10.0, 20.0, 0.0, *at).unwrap().position);
   let at: Vec<[i64; 2]> = at.map(|at| [at.lon_ndeg, at.lat_ndeg]).collect();
+  if kind == "thing" {
+    things(map, &json!([{"id":id}])).unwrap();
+    return;
+  }
   let plan = match kind {
     "line" => at.iter().map(|[x, y]| json!([x, y, null])).collect(),
     "ring" => json!({"shell":at}),
@@ -283,7 +287,7 @@ fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
   let b = map.ids.find("b").unwrap();
   assert_eq!(map.links(b, 3), Some([a].as_slice()));
   things(&mut map, &json!([{"id":"a", "likes":[], "liked":["b"]}])).unwrap();
-  assert_eq!(map.problems()[0]["code"], "repeated_property");
+  assert_eq!(map.validation("").unwrap().findings[0]["code"], "repeated_property");
   assert_eq!(map.blocked_link(b, 3), Some(("missing_link", a)));
 }
 
@@ -295,7 +299,9 @@ fn a_dangling_link_leaves_other_reverse_lists_certain() {
   another["number"] = json!(6);
   another["name"] = json!("elsewhere");
   properties.push(another);
-  layout["kinds"][3]["properties"][0]["number"] = json!(7);
+  for (n, i) in [3, 6, 7, 8].into_iter().enumerate() {
+    layout["kinds"][i]["properties"][0]["number"] = json!(7 + n);
+  }
   let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
   things(
     &mut map,
@@ -305,7 +311,7 @@ fn a_dangling_link_leaves_other_reverse_lists_certain() {
   let a = map.ids.find("a").unwrap();
   let b = map.ids.find("b").unwrap();
   let c = map.ids.find("c").unwrap();
-  assert_eq!(map.problems()[0]["property"], "elsewhere");
+  assert_eq!(map.validation("").unwrap().findings[0]["property"], "elsewhere");
   assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", a)));
   assert_eq!(map.links(c, 3), Some([].as_slice()));
   assert_eq!(map.blocked_link(c, 3), None);
@@ -317,7 +323,7 @@ fn a_bad_target_stays_uncertain_when_either_row_is_rejected() {
     for source_sort in ["x", "invalid"] {
       let mut map = open();
       let rows = json!({
-        "left": [{"id":"wrong-kind", "at":[[0, 0]]}],
+        "crs":"OGC:CRS84","left": [{"id":"wrong-kind", "plan":[0,0]}],
         "thing": [{"id":"from", "likes":["intended"], "sort":"x"}, {"id":"intended"}],
       });
       edit(&mut map, &rows.to_string()).unwrap();
@@ -325,12 +331,12 @@ fn a_bad_target_stays_uncertain_when_either_row_is_rejected() {
       let intended = map.ids.find("intended").unwrap();
       assert_eq!(map.links(intended, 3), Some([from].as_slice()));
       let wrong = if reject_target {
-        json!({"id":"wrong-kind", "at":[[91_000_000_000_i64, 0]]})
+        json!({"id":"wrong-kind", "plan":[0,91_000_000_000_i64]})
       } else {
         rows["left"][0].clone()
       };
       let damaged = json!({
-        "left": [wrong],
+        "crs":"OGC:CRS84","left": [wrong],
         "thing": [{"id":"from", "likes":["wrong-kind"], "sort":source_sort}],
       });
       edit(&mut map, &damaged.to_string()).unwrap();
@@ -458,7 +464,7 @@ fn integer_diagnostics_cross_json_without_rounding() {
     u64::MAX
   ]);
   things(&mut map, &json!([{"id":"A", "count":numbers}])).unwrap();
-  let problems = map.problems();
+  let problems = map.validation("").unwrap().findings;
   assert_eq!(
     problems[0]["found"],
     json!([
@@ -474,8 +480,12 @@ fn integer_diagnostics_cross_json_without_rounding() {
 #[test]
 fn a_diagnostic_uses_the_same_property_order_in_every_host() {
   let mut map = open();
-  edit(&mut map, r#"{"thing":[{"id":"A","zzz":0,"aaa":{"z":1,"a":2}}]}"#).unwrap();
-  let problems = map.problems();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","thing":[{"id":"A","zzz":0,"aaa":{"z":1,"a":2}}]}"#,
+  )
+  .unwrap();
+  let problems = map.validation("").unwrap().findings;
   assert_eq!(problems[0]["property"], "aaa");
   assert!(problems[0]["text"].as_str().unwrap().contains(r#"{"a":2,"z":1}"#));
 }
@@ -488,13 +498,13 @@ fn the_diagnostic_text_identifies_the_row_on_its_own() {
     &json!([{"id":"A", "count":1}, {"id":"B", "count":1.5}, {"count":2}]),
   )
   .unwrap();
-  let problems = map.problems();
+  let problems = map.validation("").unwrap().findings;
   assert_eq!(
-    problems[0]["text"],
+    problems[1]["text"],
     "thing row 2 (id \"B\") was left out. It has 1.5 for count. Expected a whole number with magnitude below 2^53."
   );
   assert_eq!(
-    problems[1]["text"],
+    problems[0]["text"],
     "thing row 3 was left out. It has null for id. Expected a text id."
   );
 }

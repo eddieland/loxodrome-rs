@@ -238,11 +238,6 @@ impl Map {
     })
   }
 
-  /// A successfully opened map has no fatal diagnostics.
-  pub fn problems(&self) -> Vec<&serde_json::Value> {
-    Vec::new()
-  }
-
   /// Where everything lies. The first call after a change makes it.
   pub fn tree(&self) -> &Tree {
     self.tree.get_or_init(|| Tree::new(self))
@@ -304,6 +299,9 @@ impl Map {
       return line.height_um(index);
     }
     let property = self.geometry_property(thing)?;
+    if self.failure(thing, property).is_some() {
+      return None;
+    }
     self.geometry(thing, property)?.height(index)
   }
 
@@ -574,6 +572,26 @@ impl Map {
       || !heights_fit
     {
       return Err(format!("{}: the position columns differ in length", kind.name));
+    }
+    for p in self.schema.of(batch.kind) {
+      let name = &p.name;
+      if p.geometry() {
+        let z = &batch.survey.heights;
+        if (p.survey() == 0 && !z.is_empty())
+          || (p.survey() == 1 && z.len() != positions)
+          || z.iter().any(|n| !(-2_147_483_648_000..=2_147_483_647_000).contains(n))
+        {
+          return Err(format!("{name}: height column differs from {}", p.holds));
+        }
+      } else if p.required
+        && count != 0
+        && !batch.cells.iter().any(|(index, values)| {
+          *index == p.number
+            && matches!(values, Cells::Numbers(ns) if ns.iter().all(|n| n.is_finite() && n.fract() == 0.0))
+        })
+      {
+        return Err(format!("{name}: requires a whole number in every row"));
+      }
     }
     let mut new = HashSet::with_capacity(count);
     for id in &batch.ids {

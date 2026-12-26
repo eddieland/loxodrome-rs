@@ -105,16 +105,18 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
       .map_err(|error| example.about(number, &error))?;
     let mut map = Map::new((*rule.schema).clone())?;
     edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
-    let wrong: Vec<String> = map
-      .problems()
-      .iter()
-      .filter_map(|p| p["text"].as_str().map(str::to_owned))
-      .collect();
-    if !wrong.is_empty() {
-      return Err(example.about(
-        number,
-        &format!("the example does not fit the schema: {}", wrong.join("; ")),
-      ));
+    // Examples may deliberately demonstrate a blocked read.
+    for problem in map.validation("")?.findings {
+      if !example
+        .expect
+        .iter()
+        .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["id"]==*on))
+      {
+        return Err(example.about(
+          number,
+          &format!("the example does not fit the schema: {}", problem["detail"]),
+        ));
+      }
     }
     Ok(map)
   })?;

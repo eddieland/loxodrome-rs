@@ -230,7 +230,7 @@ fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
   let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
     .unwrap()
     .plan;
-  assert_eq!(plan.problems.len(), 1);
+  assert_eq!(plan.findings.len(), 1);
   assert_eq!(plan.pieces[0].omitted[0].id, "bad");
 }
 

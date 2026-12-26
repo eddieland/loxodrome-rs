@@ -755,7 +755,12 @@ pub struct Validation {
   pub ids: Vec<String>,
 }
 
-pub(crate) fn validation(profile: &str, mut findings: Vec<Value>) -> Result<Validation, String> {
+/// Apply the same profile to evidence from a map or the source of a partitioned
+/// run.
+///
+/// # Errors
+/// Returns a diagnostic for an invalid profile.
+pub fn validation(profile: &str, mut findings: Vec<Value>) -> Result<Validation, String> {
   let profile = many(profile)?;
   let mut notes = Vec::new();
   let mut ids = Vec::new();

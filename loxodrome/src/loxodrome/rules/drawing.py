@@ -17,7 +17,7 @@ class Geometry:
     """A view issued for a named property in this judgement."""
 
     def __init__(self, owner: int, column: int) -> None:
-        survey = 1 if isinstance(self, GeoLineZ) else 2 if isinstance(self, GeoLineMaybeZ) else 0
+        survey = {GeoLine: 0, GeoLineZ: 1, GeoLineMaybeZ: 2, GeoPoint: 3, GeoPolygon: 4}[type(self)]
         self._n = core.geometry_of(owner, column, survey)
 
 

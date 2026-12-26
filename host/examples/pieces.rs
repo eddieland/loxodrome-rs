@@ -82,7 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn draw(n: usize, positions: usize, sides: usize) -> String {
-  let mut data = String::from(r#"{"post":["#);
+  let mut data = String::from(r#"{"crs":"OGC:CRS84","post":["#);
   for i in 0..n {
     if i > 0 {
       data.push(',');
@@ -92,7 +92,7 @@ fn draw(n: usize, positions: usize, sides: usize) -> String {
       x -= 48000;
     }
     let y = i / 1024 * 50000;
-    write!(data, r#"{{"id":"p{i}","at":[[{y},{x}]]}}"#).unwrap();
+    write!(data, r#"{{"id":"p{i}","geometry":[{x},{y}]}}"#).unwrap();
   }
   data.push_str(r#"],"net":[],"slide":["#);
   if positions > 0 {
@@ -101,14 +101,14 @@ fn draw(n: usize, positions: usize, sides: usize) -> String {
         if i > 0 || j > 0 {
           data.push(',');
         }
-        write!(data, r#"{{"id":"s{i}-{j}","at":["#).unwrap();
+        write!(data, r#"{{"id":"s{i}-{j}","geometry":["#).unwrap();
         for k in 0..positions {
           if k > 0 {
             data.push(',');
           }
           let x = i % 1024 * 50000 + k * 2000;
           let y = i / 1024 * 50000 + j * if i % 10 == 0 { 8000 } else { 14000 } + ((i + k * 31) * 13929 % 65537) % 500;
-          write!(data, "[{y},{x}]").unwrap();
+          write!(data, "[{x},{y}]").unwrap();
         }
         write!(data, r#"],"posts":["p{i}"]}}"#).unwrap();
       }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import types
 from pathlib import Path
@@ -98,6 +99,13 @@ def schema_at(folder: Path) -> Schema:
         if stale:
             raise SchemaError(f"{file} has changed since {name} was imported. {kinds} is new now: run this again")
         schema.layout = printed("layout", file)
+    for table in json.loads(schema.layout)["kinds"]:
+        for field in table["properties"]:
+            prop = schema.properties[field["number"]]
+            prop.required = field.get("required", False)
+            prop.datum = field.get("datum")
+            if prop.datum:
+                prop.height_unit = field["unit"]
     schema.folder = folder
     return schema
 

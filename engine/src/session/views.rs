@@ -19,7 +19,7 @@ pub(super) struct Views {
   before: usize,
   // Only original vertices can be read as exact observations.
   vertices: std::collections::HashMap<i32, View>,
-  invalid: bool,
+  pub(super) invalid: bool,
   pub(super) cause: Option<String>,
 }
 
@@ -39,7 +39,12 @@ impl Session {
     let column = usize::try_from(property).ok()?;
     let map = self.map()?;
     let p = map.schema.properties.get(column)?;
-    if !p.geometry() || p.survey() != survey || !map.schema.of(map.kind(owner)).any(|one| one.number == column) {
+    let tag = match p.holds.as_str() {
+      "point" => 3,
+      "polygon" => 4,
+      _ => p.survey(),
+    };
+    if !p.geometry() || tag != survey || !map.schema.of(map.kind(owner)).any(|one| one.number == column) {
       return None;
     }
     if map.geometry(owner, column).is_none() {
@@ -128,6 +133,9 @@ pub fn geometry_vertex(ticket: i32, position: i32) -> i32 {
   checked(NOTHING, |s| {
     let v = s.view(ticket)?;
     let map = s.map()?;
+    if v.shape == Shape::Area || (v.shape == Shape::Point && position != 0) {
+      return None;
+    }
     let n = map.ecef(v.owner).len();
     let index = if position == -1 {
       n - 1
