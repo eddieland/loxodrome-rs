@@ -15,7 +15,7 @@ A `GeodesicAlgorithm` says how far two points are apart ([`mod.rs`](https://gith
 
 The two do not agree, and should not. One degree along the equator is 111,195 m on the sphere and 111,319 m on the ellipsoid. The tests `computes_equatorial_degree` and `computes_distance_on_ellipsoid` in [`distance.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/distance.rs) have such pairs. So never compare a distance from one with a distance from the other.
 
-In the haversine formula a value is cut to the range from 0 to 1 before the root. Rounding can push it a little beyond for two points on opposite ends of the Earth, and the root would be NaN.
+For an arc longer than a quarter turn, the sphere also measures how far the second point lies from the antipode of the first. Close to half a turn the haversine alone can round to one and lose that distance.
 
 A bearing counts clockwise from north, from 0 up to 360. Between two equal points it is 0.
 
@@ -40,7 +40,7 @@ To mend it, put the points into the tree by their place in space, as the search 
 
 A line is turned into points first ([`polyline.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/polyline.rs)). `DensificationOptions` says how close they lie, by meters or by an angle. The Hausdorff distance is then that of the points. So the answer is as fine as the spacing, and no finer.
 
-- The points lie on great circles of the sphere, also if the distances are taken on an ellipsoid.
+- The points follow the shorter great-circle arc of the sphere, also if the distances are taken on an ellipsoid. At exact antipodes either way is as short, and the line starts with bearing 0. The samples turn by equal angles from the start in the direction of its bearing.
 - Two equal positions after one another count once. The numbers in a witness count the points after that, and not the positions that you gave.
 - There is a largest number of points. More is an error, and it is found before any are made. Without it, one wrong unit would fill the memory.
 

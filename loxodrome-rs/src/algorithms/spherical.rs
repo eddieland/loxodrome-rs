@@ -72,21 +72,7 @@ pub fn spherical_distance(radius_meters: f64, p1: Point, p2: Point) -> Result<Di
   p1.validate()?;
   p2.validate()?;
 
-  let lat1 = p1.lat.to_radians();
-  let lat2 = p2.lat.to_radians();
-  let delta_lat = (p2.lat - p1.lat).to_radians();
-  let delta_lon = (p2.lon - p1.lon).to_radians();
-
-  let sin_lat = (delta_lat / 2.0).sin();
-  let sin_lon = (delta_lon / 2.0).sin();
-
-  let a = sin_lat * sin_lat + lat1.cos() * lat2.cos() * sin_lon * sin_lon;
-  // Clamp to guard against minor floating error that could push `a` outside
-  // [0, 1] and cause NaNs.
-  let normalized_a = a.clamp(0.0, 1.0);
-  let c = 2.0 * normalized_a.sqrt().atan2((1.0 - normalized_a).sqrt());
-
-  let meters = radius_meters * c;
+  let meters = radius_meters * crate::distance::great_circle_angle_rad(p1, p2);
   Distance::from_meters(meters)
 }
 
