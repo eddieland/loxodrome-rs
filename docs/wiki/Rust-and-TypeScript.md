@@ -8,7 +8,7 @@ The `rust/` library supplies things, places, quantities, limits and examples. Th
 
 `Known<T>` is a `Result`. An error explains why the value is unknown. Use `?` to pass the reason back. Continuing without a value takes an explicit choice.
 
-Use `divide(a, b, thing)?`, `square_root(a, thing)?` and `logarithm(a, thing)?` to get an `arithmetic` gap for a zero divisor, negative square-root input or nonpositive logarithm input. The helpers take `f64` values.
+Use `divide(a, b, thing)?`, `square_root(a, thing)?` and `logarithm(a, thing)?` to get an `arithmetic` gap for a zero divisor, negative square-root input or nonpositive logarithm input. The helpers take `f64` values. For a whole count, use `checked_round(value, thing)?`. It gives an `arithmetic` gap for NaN or infinity. The cast in `value.round() as i64` silently turns NaN into zero.
 
 **A crate with rules is built twice.** As a program for your computer it prints what a rule says about itself, with its examples. As a module it judges. To print from the module would need a way to write text in each module, only for the build. A stamp ties the builds together. See [[Modules]]. In the program each word of the engine panics, so a rule cannot measure while it says what it is.
 

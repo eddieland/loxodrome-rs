@@ -3,7 +3,7 @@
 //! A stretch is from one drawn position to the next. A finding points at the start of the steepest one, and shows its
 //! end. A fall on the spot counts for one of 1 mm.
 
-use loxodrome_rules::{AtMost, Drawn, Example, Judged, Length, Line, Rule, example, measured, meters, mm};
+use loxodrome_rules::{AtMost, Drawn, Example, Judged, Length, Line, Rule, checked_round, example, measured, meters, mm};
 
 use crate::kinds::Chute;
 
@@ -20,7 +20,7 @@ pub fn judge(chute: Chute) -> Judged<i64> {
   for pair in places.windows(2) {
     let (one, next) = (pair[0], pair[1]);
     let fall = (next.height()? - one.height()?).abs();
-    let steep = (fall.part_of(one.distance_to(next).max(mm(1.0))) * 1000.0).round() as i64;
+    let steep = checked_round(fall.part_of(one.distance_to(next).max(mm(1.0))) * 1000.0, chute)?;
     if steep > worst {
       (worst, at, to) = (steep, one, next);
     }

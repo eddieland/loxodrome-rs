@@ -81,6 +81,24 @@ impl<T: Value> Rule<T> {
   }
 }
 
+/// Round a measurement to a whole count, with halves away from zero.
+///
+/// # Errors
+/// NaN or infinity gives an arithmetic gap on `thing`.
+///
+/// # Panics
+/// A finite count outside the signed 64-bit range overflows.
+pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
+  if !value.is_finite() {
+    return Err(NoVerdict::on(Reason::Arithmetic, thing));
+  }
+  let rounded = value.round();
+  // i64::MAX rounds up to 2^63 as an f64. The upper bound is exclusive.
+  let end = -(i64::MIN as f64);
+  assert!((-end..end).contains(&rounded), "rounded count overflows i64");
+  Ok(rounded as i64)
+}
+
 /// Divide two numbers for a judgement before rounding the result.
 ///
 /// # Errors
@@ -248,4 +266,30 @@ pub(crate) fn watch(file: &'static str) {
       }
     }));
   });
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::AnyThing;
+
+  #[test]
+  fn a_nonfinite_measurement_cannot_round_to_a_pass() {
+    let thing = AnyThing::at(7);
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      assert_eq!(
+        checked_round(value, thing),
+        Err(NoVerdict::on(Reason::Arithmetic, thing))
+      );
+    }
+    for (value, count) in [(0.0, 0), (2.5, 3), (-2.5, -3), (i64::MIN as f64, i64::MIN)] {
+      assert_eq!(checked_round(value, thing), Ok(count));
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "rounded count overflows i64")]
+  fn rounding_cannot_saturate_at_the_upper_bound() {
+    let _ = checked_round(i64::MAX as f64, AnyThing::at(0));
+  }
 }

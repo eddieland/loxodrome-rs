@@ -122,9 +122,13 @@ The engine names the judged thing, both ends for a link, and the other thing. An
 
 **Give every candidate.** A rule cannot ask which limit holds. The engine compares each measurement, even where the limit depends on something unknown. Search far enough for the highest distance in the range of profiles. See [`post_room`](tests/park/rules/post_room.py) on [this map](tests/park/results.json) with [another limit](tests/park/room.toml).
 
-**A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. This cancels all emissions from this call. Leave missing data to the engine.
+**A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. Leave missing data to the engine.
+
+**One judgement gives a complete answer.** If a rule emits readings for A and B and then cannot measure C, the engine reports one gap for that judgement and discards both earlier readings. Keeping them would make the report depend on the order of the search. Once the rule finishes successfully, uncertainty about the limit for one reading affects only that comparison.
 
 Use `square_root(value, post)` and `logarithm(value, post)` for a root and natural logarithm. TypeScript spells the first `squareRoot`. In Rust use the Python names with `?` and `f64` values. These helpers give `arithmetic` for a negative root input or a nonpositive logarithm input. A bare Python `ValueError` stops the interpreted rule, including one raised by `math.sqrt` or `math.log`. Division by zero gives `arithmetic` in Python and compiled TypeScript. In Rust use `divide(a, b, post)?` to request the same gap. A panic or bad index still stops the rule.
+
+In Rust use `checked_round(grade, chute)?` from `loxodrome_rules` for a whole count, as in [chute grade](tests/park/rules/chute_grade.rs). It rounds halves away from zero. NaN or infinity gives an `arithmetic` gap. With `grade.round() as i64`, Rust turns NaN into zero and the rule can silently pass. A finite count outside the `i64` range stops the rule with the checked helper.
 
 ## Room all along a strip
 
@@ -141,10 +145,11 @@ Keep the result as `p` for [more than one question](README.md#a-value-all-along-
 
 ## Where the languages differ
 
-A rule is compiled, in each language. A line means what the language says, or the build refuses it and says what to write. Here the same line would be another verdict:
+Check intermediate results too. A count can overflow or lose precision before the rule compares anything.
 
 | | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
+| Whole numbers | Plain Python integers have no fixed bound. Compiled rules stop on signed 64-bit overflow. | JavaScript represents every integer through ±2⁵³. Beyond that it skips some. Compiled integer operations stop on signed 64-bit overflow. | The rule build checks `i64` overflow and stops the rule. |
 | A half, rounded | To the even one: `round(2.5)` is 2 | Up: `Math.round(2.5)` is 3, of -2.5 it is -2 | Away from zero: 3, and -3 |
 | The rest of -7 by 3 | `-7 % 3` is 2 | Refused: write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
 | Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
