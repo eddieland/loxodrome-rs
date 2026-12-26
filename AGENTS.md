@@ -46,6 +46,7 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
+| The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
 | The size of an area | [`pit_size`](tests/park/rules/pit_size.py) |
 | The corners and sides of an area | [`pit_sides`](tests/park/rules/pit_sides.py) |
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
@@ -81,13 +82,26 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 **`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
 
-A distance is from one place to another. For the one between two lines, ask `crossings` first: if there is one, it is 0. If not, take the smallest from each position of one to the other, both ways.
+For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
 
 **All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
 
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
 
 **Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
+
+## Room all along a strip
+
+Two frames hang from a post. They can cross halfway along, even if their ends are far apart. In [`post_passage`](tests/park/rules/post_passage.py) the rule marks both places. Import `nearest_gap` from `loxodrome.rules`.
+
+```python
+least = nearest_gap(frames[0], frames[1]).min()
+return Measured(least.value).at(least.at).show(beside=least.beside)
+```
+
+Walk the first side, measuring to the nearest place anywhere on the second. A side can be several lines in order, meeting end to end, each drawn either way. For matching places the same fraction of the way along both sides, use `paired_gap`. In TypeScript these are `nearestGap` and `pairedGap`. Rust uses the Python names with `?` after the calls.
+
+Keep the result as `p` for [more than one question](README.md#a-value-all-along-a-line). To count the fraction of a walk with less than 850 mm of room, ask `p.share_below(mm(850))`. For a walk of at most 10 m use `p.up_to(meters(10))` (`upTo` in TypeScript). To require all 10 m use `p.first(meters(10))`. Trimming 1 m from each end of a 10 m stretch leaves 8 m. A missing or empty stretch gives no verdict, `too_short`. Multiply the share by the stretch's `.length()` for the total length under the limit. Separate narrow patches all contribute to that total.
 
 ## Where the languages differ
 

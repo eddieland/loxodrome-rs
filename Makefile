@@ -208,12 +208,14 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	cargo run -q --locked -p loxodrome-schema -- layout tests/park/schema.toml > target/park.json
 	$(call module,tests/park,net.tested,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
 	$(call module,tests/park,post.near,tests/park/rules/post_near.py,target/post_near.py.wasm)
+	$(call module,tests/park,post.passage,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
 	$(call module,tests/park,post.load,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park,chute.ends,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park,chute.steep,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
 	$(call module,tests/park,pit.size,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
 	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
+	$(call rust,tests/park,post_passage,target/post_passage.rs.wasm)
 	$(call rust,tests/park,post_load,target/post_load.rs.wasm)
 	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
 	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
@@ -238,6 +240,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call rust,tests/park,post_keeps,target/post_keeps.rs.wasm)
 	$(call script,tests/park,net_tested,target/net_tested.ts.wasm)
 	$(call script,tests/park,post_near,target/post_near.ts.wasm)
+	$(call script,tests/park,post_passage,target/post_passage.ts.wasm)
 	$(call script,tests/park,post_load,target/post_load.ts.wasm)
 	$(call script,tests/park,chute_ends,target/chute_ends.ts.wasm)
 	$(call script,tests/park,chute_steep,target/chute_steep.ts.wasm)
@@ -254,6 +257,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call script,tests/park,post_fills,target/post_fills.ts.wasm)
 	$(call script,tests/park,post_counts,target/post_counts.ts.wasm)
 	node tests/wasm.mjs
+	node tests/along.mjs
 	node tests/when.mjs
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
@@ -283,3 +287,9 @@ bench-build: types measures page/engine.wasm
 	@$(call rust,tests/park,net_tested,target/bench/net_tested.wasm)
 	@$(call script,tests/park,pit_size,target/bench/pit_size.wasm)
 	cargo build -q --locked --release -p loxodrome-host --example maps
+
+.PHONY: bench-along
+bench-along: page/engine.wasm ## Time one question and five on a stream, against the loop over drawn places
+	@for rule in bench/along/rules/*.py; do $(MAKE) -s --no-print-directory module rule=$$rule || exit 1; done
+	cargo build -q --locked --release -p loxodrome-host --example along
+	node bench/along/run.mjs

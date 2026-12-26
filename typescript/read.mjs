@@ -654,7 +654,7 @@ class Body {
     if (sort === "truth") return name("bool");
     // Which texts it can be is TypeScript's to check.
     if (sort === "text") return name("str");
-    if (sort === "Place" || this.quantities.has(sort) || this.isThing(sort)) return this.lox(node, sort);
+    if (["Place", "Profile", "Reading"].includes(sort) || this.quantities.has(sort) || this.isThing(sort)) return this.lox(node, sort);
     if (rest.length === 1 && this.checker.isTupleType(rest[0])) {
       const all = this.checker.getTypeArguments(rest[0]).map((one) => this.type(one, node, false));
       return this.make(node, "index", name("tuple"), this.make(node, "tuple", all));
@@ -1103,6 +1103,9 @@ class Body {
   ask(node) {
     const { expression: owner, name } = node;
     if (this.isList(owner) && name.text === "length") return this.built(node, "len", this.expr(owner));
+    if (this.sortOf(owner) === "Reading" && ["value", "after", "at", "beside"].includes(name.text)) {
+      return this.make(node, "attribute", this.expr(owner), name.text);
+    }
     const own = this.property(node);
     if (own) return this.make(node, "attribute", this.expr(owner), own.name);
     const table = this.tableOf(owner);
@@ -1360,6 +1363,9 @@ class Body {
       if (name === "equals") return this.make(node, "compare", this.expr(owner), [["==", this.expr(given[0])]]);
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
     }
+    if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
+      return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
+    }
     const isKnown = sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
     if (!isKnown) throw new Refused(called.name, `a compiled rule cannot ask ${sort === "?" ? "this" : `a ${sort}`} for \`${name}\``);
     return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
@@ -1375,6 +1381,9 @@ class Body {
     if (given.some((one) => one.kind === Is.SpreadElement)) throw new Refused(node, "give this function a value for each name");
     if (this.isLox(called, "mm", "meters")) {
       return this.make(node, "call", this.lox(called, called.text === "mm" || this.symbolOf(called).name === "mm" ? "mm" : "meters"), [this.expr(given[0])], []);
+    }
+    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights")) {
+      return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
     }
     if (this.isLox(called, "near")) return this.make(node, "call", this.lox(called, "near"), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
     if (this.isLox(called, "noVerdictOn")) throw new Refused(node, "write `throw` before it");

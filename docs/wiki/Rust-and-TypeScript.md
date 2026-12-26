@@ -44,6 +44,12 @@ A module imports only the measurements that `judge` reaches, as from the other l
 
 **Another version of TypeScript.** `read.mjs` asks its checker for types, by an interface that is not promised to stay. After a change run `make test-typescript`: it takes seconds.
 
+## Along a line
+
+The [park rule](https://github.com/eddieland/loxodrome-rs/tree/main/tests/park/rules) called `post_passage` shows both places of the least gap. Rust takes each side through the trait `Side` and fills in the four fields of a `Reading` at once. TypeScript gets the fields as the rule asks for them. Its `read.mjs` translates the names, including `heightAbove` and `shareBelow`, to the ones the [[Python Compiler]] knows. Both libraries ask the [[Engine]] to walk the banks.
+
+Choose `nearest_gap` or `paired_gap` in Rust, `nearestGap` or `pairedGap` in TypeScript. The first compares every place with the closest on the other bank. The second pairs equal fractions of the lengths. Both support `first` for a required length and `up_to` (`upTo`) to accept less. Write an 850 mm threshold as `mm(850.0)` in Rust and `mm(850)` in TypeScript.
+
 ## One more language
 
 The engine asks for nothing but the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md). For a language that people write rules in, you need these four:

@@ -80,6 +80,8 @@ def swing_room(swing: Swing) -> Measured:
 
 `Swing` is printed from your TOML file, so an editor knows what a swing has, and a type checker finds a wrong unit. `lox check FOLDER` prints it, and tries each rule on the examples below it. How to begin, and rules in Rust and TypeScript: [the repository](https://github.com/eddieland/loxodrome-rs#readme).
 
+For two banks of a stream, `nearest_gap(left, right).min()` from `loxodrome.rules` gives the least distance between them, with both places. Use `paired_gap` to compare places the same fraction of the way along each bank. See [a walk along a stream](https://github.com/eddieland/loxodrome-rs#a-value-all-along-a-line).
+
 ## State
 
 The names here can change until version 1.0. The command `loxodrome` is for trying an installation, and needs the packages for development.

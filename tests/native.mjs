@@ -11,7 +11,7 @@ const PROFILE = "example/data/busy.toml";
 const LANGUAGES = ["py", "rs", "ts"];
 const PARK = [
   "net_tested", "post_near", "post_load", "chute_ends", "chute_steep", "pit_size", "chute_enters", "chute_shade",
-  "post_clear", "pit_sides",
+  "post_clear", "post_passage", "pit_sides",
 ];
 const judge = (...given) => execFileSync("target/debug/lox-judge", given, { encoding: "utf8" });
 const wrong = [];

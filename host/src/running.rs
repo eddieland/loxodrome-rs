@@ -1,5 +1,6 @@
 //! One start of the module of a rule, with the measurements that it calls.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use loxodrome_engine::{each_word, session};
@@ -467,23 +468,70 @@ pub fn asked(caller: &mut Caller<'_, State>) -> wasmtime::Result<()> {
   Ok(())
 }
 
+fn profile_work(name: &str) -> bool {
+  matches!(name, "along_open" | "along_read" | "along_stat" | "along_walk")
+}
+
+/// Limit a profile operation before entering the engine.
+///
+/// # Errors
+/// The fuel could not be read.
+#[inline]
+pub fn limit_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::Result<()> {
+  if profile_work(name) {
+    session::along_host_budget(caller.get_fuel()?);
+  }
+  Ok(())
+}
+
+/// Charge for the number of positions and stretches a profile operation
+/// actually visited. The ordinary cost of a word covers constant work.
+///
+/// # Errors
+/// The rule ran out of fuel.
+#[inline]
+pub fn charge_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::Result<()> {
+  if profile_work(name) {
+    let steps = session::along_steps() as u64;
+    let fuel = caller.get_fuel()?;
+    caller.set_fuel(fuel.saturating_sub(steps))?;
+    if steps > fuel {
+      return Err(Trap::OutOfFuel.into());
+    }
+  }
+  Ok(())
+}
+
 /// What a module may ask, and the numbers that it takes: the rest of the core
 /// is not for it.
 fn link(engine: &Engine, store: &mut Store<State>, part: &Part, texts: Vec<i32>) -> Result<Linker<State>, String> {
   let mut linker: Linker<State> = Linker::new(engine);
+  // Adding a measurement should not make every rule pay to link it on
+  // every map. A module may import the same word more than once.
+  let imports: HashSet<_> = part
+    .module
+    .imports()
+    .filter(|one| one.module() == "core")
+    .map(|one| one.name())
+    .collect();
   macro_rules! words {
     ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
       $(
-        linker
-          .func_wrap(
-            "core",
-            stringify!($name),
-            |mut caller: Caller<'_, State>, $($value: $kind),*| -> wasmtime::Result<$gives> {
-              asked(&mut caller)?;
-              Ok(session::$name($($value),*))
-            },
-          )
-          .map_err(said)?;
+        if imports.contains(stringify!($name)) {
+          linker
+            .func_wrap(
+              "core",
+              stringify!($name),
+              |mut caller: Caller<'_, State>, $($value: $kind),*| -> wasmtime::Result<$gives> {
+                asked(&mut caller)?;
+                limit_profile(&mut caller, stringify!($name))?;
+                let result = session::$name($($value),*);
+                charge_profile(&mut caller, stringify!($name))?;
+                Ok(result)
+              },
+            )
+            .map_err(said)?;
+        }
       )*
     };
   }

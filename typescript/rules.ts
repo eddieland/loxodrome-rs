@@ -540,3 +540,87 @@ export function _said(rule: Rule, about: Files) {
     })),
   };
 }
+type Side = Line | readonly Line[];
+
+function side(lines: Side): number {
+  const all = lines instanceof Line ? [lines] : lines;
+  if (!all.every((line) => line instanceof Line)) return fault("a side takes lines");
+  return passedList(all);
+}
+
+function knownProfile(raw: number, wide = false): number {
+  if (wide ? Number.isFinite(raw) : raw >= 0) return raw;
+  const why = core.why();
+  if (why < 0) return fault("the profile is too large or from another judgement");
+  throw new _Unknown("as_said", why);
+}
+
+function distance(length: Length): number {
+  return length instanceof Length ? passed(length) : fault("a profile takes a length such as mm(850) or meters(2)");
+}
+
+/** Distance from each place on the left to the nearest place on the whole right. A section cuts only the left. */
+export function nearestGap(left: Side, right: Side): Profile {
+  return new Profile(knownProfile(core.along_open(3, side(left), side(right))));
+}
+
+/** Distance between places the same fraction of the way along two banks. Give pieces in order, in either direction. */
+export function pairedGap(left: Side, right: Side): Profile {
+  return new Profile(knownProfile(core.along_open(0, side(left), side(right))));
+}
+
+/** Signed height of the first bank above the second, paired as for pairedGap. */
+export function heightAbove(left: Side, right: Side): Profile {
+  return new Profile(knownProfile(core.along_open(1, side(left), side(right))));
+}
+
+/** Height above zero. Its rate of change is the signed slope. */
+export function heights(line: Side): Profile {
+  return new Profile(knownProfile(core.along_open(2, side(line), -1)));
+}
+
+/** A stretch of a line. A missing stretch or required height ends the rule without a verdict. */
+export class Profile {
+  private readonly number: number;
+  constructor(number: number) { this.number = number; }
+
+  /** First least value, even between drawn places. */
+  min(): Reading { return new Reading(knownProfile(core.along_read(this.number, 0, 0))); }
+  /** First greatest value. */
+  max(): Reading { return new Reading(knownProfile(core.along_read(this.number, 1, 0))); }
+  /** So far from the start of this stretch. */
+  at(after: Length): Reading { return new Reading(knownProfile(core.along_read(this.number, 2, distance(after)))); }
+  /** Mean weighted by length. */
+  mean(): Length { return new Length(knownProfile(core.along_stat(this.number, 0, 0), true)); }
+  /** Greatest absolute change per unit of length. */
+  maxRate(): number { return knownProfile(core.along_stat(this.number, 1, 0), true); }
+  /** Fraction of the length strictly below a limit such as mm(850). */
+  shareBelow(limit: Length): number { return knownProfile(core.along_stat(this.number, 2, distance(limit)), true); }
+  /** Signed change per length, looking ahead except at the end. */
+  rateAt(after: Length): number { return knownProfile(core.along_stat(this.number, 3, distance(after)), true); }
+  length(): Length { return new Length(knownProfile(core.along_stat(this.number, 4, 0), true)); }
+  /** Require the full length or give no verdict. Use upTo to accept less. */
+  first(length: Length): Profile { return new Profile(knownProfile(core.along_slice(this.number, 0, distance(length), 0))); }
+  /** Take this much from the start or the whole stretch if shorter. */
+  upTo(length: Length): Profile { return new Profile(knownProfile(core.along_slice(this.number, 3, distance(length), 0))); }
+  /** Leave out this much at both ends. */
+  trim(length: Length): Profile { return new Profile(knownProfile(core.along_slice(this.number, 1, distance(length), 0))); }
+  /** Between offsets from the start of this stretch. */
+  between(start: Length, end: Length): Profile {
+    return new Profile(knownProfile(core.along_slice(this.number, 2, distance(start), distance(end))));
+  }
+  /** The ends, breaks and interior minima, in order. */
+  readings(): Reading[] {
+    return _all((n) => new Reading(n), false)(knownProfile(core.along_walk(this.number)));
+  }
+}
+
+/** One value and its places. The distance after is from the original start, also on a shorter stretch. */
+export class Reading {
+  private readonly number: number;
+  constructor(number: number) { this.number = number; }
+  get value(): Length { return new Length(core.reading_length(this.number, 0)); }
+  get after(): Length { return new Length(core.reading_length(this.number, 1)); }
+  get at(): Place { return new Place(knownProfile(core.reading_place(this.number, 0))); }
+  get beside(): Place { return new Place(knownProfile(core.reading_place(this.number, 1))); }
+}

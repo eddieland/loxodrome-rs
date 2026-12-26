@@ -1,0 +1,4 @@
+severity = "warning"
+trial = true
+min_gap_mm = 1000
+why = "Leave room between the two slides that hang from a shared support."

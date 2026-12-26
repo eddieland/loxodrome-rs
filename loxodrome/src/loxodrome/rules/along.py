@@ -1,0 +1,165 @@
+"""A value all along one line or a chain. Distances follow the first side."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import NoReturn
+
+from loxodrome.rules import core
+from loxodrome.rules.measure import Place
+from loxodrome.rules.measurement import Unknown
+from loxodrome.rules.quantities import Length
+from loxodrome.rules.schema import Line
+
+_Side = Line | Sequence[Line]
+
+
+def nearest_gap(left: _Side, right: _Side, /) -> Profile:
+    """Distance from each place on the left to the closest place anywhere on the right.
+
+    Give lines in order, in either direction. A section cuts only the left.
+    Raises NoVerdict on an empty, disconnected or upright side.
+    """
+    return Profile(_known(core.along_open(3, _side(left), _side(right))))
+
+
+def paired_gap(left: _Side, right: _Side, /) -> Profile:
+    """Plan distance between places the same fraction of the way along each side.
+
+    Give pieces in order, in either direction. The second side turns to
+    match ends. Raises NoVerdict on an empty, disconnected or upright side.
+    """
+    return Profile(_known(core.along_open(0, _side(left), _side(right))))
+
+
+def height_above(left: _Side, right: _Side, /) -> Profile:
+    """Signed height of the first side above the second, paired as for paired_gap."""
+    return Profile(_known(core.along_open(1, _side(left), _side(right))))
+
+
+def heights(line: _Side, /) -> Profile:
+    """Height above zero. Its rate of change is the signed slope."""
+    return Profile(_known(core.along_open(2, _side(line), -1)))
+
+
+class Profile:
+    """A stretch of a line. A missing stretch or required height raises NoVerdict."""
+
+    def __init__(self, number: int) -> None:
+        self._n = number
+
+    def min(self) -> Reading:
+        """The first least value, including between drawn positions."""
+        return Reading(_known(core.along_read(self._n, 0, 0)))
+
+    def max(self) -> Reading:
+        """The first greatest value."""
+        return Reading(_known(core.along_read(self._n, 1, 0)))
+
+    def at(self, after: Length, /) -> Reading:
+        """So far from the start of this stretch."""
+        return Reading(_known(core.along_read(self._n, 2, _um(after))))
+
+    def mean(self) -> Length:
+        """The mean weighted by length."""
+        return Length.of_base(_stat(self._n, 0))
+
+    def max_rate(self) -> float:
+        """Greatest absolute change per unit of length, including both sides of bends."""
+        return _stat(self._n, 1)
+
+    def share_below(self, limit: Length, /) -> float:
+        """Fraction of the length strictly below a limit such as mm(850), from 0 to 1."""
+        return _stat(self._n, 2, _um(limit))
+
+    def rate_at(self, after: Length, /) -> float:
+        """Signed change per length, looking ahead except at the end."""
+        return _stat(self._n, 3, _um(after))
+
+    def length(self) -> Length:
+        """Length of this stretch on the first side."""
+        return Length.of_base(_stat(self._n, 4))
+
+    def first(self, length: Length, /) -> Profile:
+        """Require the full length or raise NoVerdict. Use up_to to accept less."""
+        return Profile(_known(core.along_slice(self._n, 0, _um(length), 0)))
+
+    def up_to(self, length: Length, /) -> Profile:
+        """Take this much from the start or the whole stretch if shorter."""
+        return Profile(_known(core.along_slice(self._n, 3, _um(length), 0)))
+
+    def trim(self, length: Length, /) -> Profile:
+        """Leave out this much at both ends."""
+        return Profile(_known(core.along_slice(self._n, 1, _um(length), 0)))
+
+    def between(self, start: Length, end: Length, /) -> Profile:
+        """From one offset to another, measured from the start of this stretch."""
+        return Profile(_known(core.along_slice(self._n, 2, _um(start), _um(end))))
+
+    def readings(self) -> list[Reading]:
+        """The ends, breaks (including nearest switches) and interior minima, in order."""
+        numbers = _known(core.along_walk(self._n))
+        return [Reading(int(core.list_at(numbers, i))) for i in range(core.list_count(numbers))]
+
+
+class Reading:
+    """One value and where it holds, for this judgement only."""
+
+    def __init__(self, number: int) -> None:
+        self._n = number
+
+    @property
+    def value(self) -> Length:
+        """The measured length."""
+        return Length.of_base(core.reading_length(self._n, 0))
+
+    @property
+    def after(self) -> Length:
+        """Distance from the original start, also on a shorter stretch."""
+        return Length.of_base(core.reading_length(self._n, 1))
+
+    @property
+    def at(self) -> Place:
+        """The place on the first side."""
+        return Place(_known(core.reading_place(self._n, 0)))
+
+    @property
+    def beside(self) -> Place:
+        """The matching place on the second side, or the first for heights."""
+        return Place(_known(core.reading_place(self._n, 1)))
+
+
+def _side(lines: _Side) -> int:
+    made = core.list_new()
+    for line in (lines,) if isinstance(lines, Line) else lines:
+        if not isinstance(line, Line):
+            raise TypeError("a side takes a line or a sequence of lines")
+        core.list_add(made, line._n)
+    return made
+
+
+def _um(length: Length) -> float:
+    if type(length) is not Length or not math.isfinite(length._base):
+        raise TypeError("a profile takes a finite length, such as mm(850) or meters(2)")
+    return length._base
+
+
+def _stat(profile: int, how: int, amount: float = 0) -> float:
+    result = core.along_stat(profile, how, amount)
+    if not math.isfinite(result):
+        _missing()
+    return result
+
+
+def _known(number: int) -> int:
+    if number < 0:
+        _missing()
+    return number
+
+
+def _missing() -> NoReturn:
+    why = core.why()
+    if why < 0:
+        raise ValueError("the profile is too large or from another judgement")
+    raise Unknown("profile", why)

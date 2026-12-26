@@ -6,6 +6,8 @@ Run `make bench` at the root. [Profiling](../docs/wiki/Profiling.md) describes t
 make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
 ```
 
+For a value all along a stream, [compare one question and five with the loop over drawn places](along/README.md).
+
 For a native stack profile on Linux with gperftools installed, run the same executable on the files left by the benchmark. This example uses Bash.
 
 ```bash

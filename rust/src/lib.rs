@@ -5,6 +5,7 @@
 //! program it says about itself what `contract.md` asks for. Only a module has
 //! the words of the engine.
 
+mod along;
 mod answer;
 mod core;
 mod declare;
@@ -13,6 +14,7 @@ mod measure;
 mod quantity;
 mod rule;
 
+pub use along::{Profile, Reading, Side, height_above, heights, nearest_gap, paired_gap};
 pub use answer::{Judge, Judged, Measured, measured, nothing, run};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};

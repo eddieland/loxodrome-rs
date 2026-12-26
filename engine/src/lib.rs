@@ -6,6 +6,7 @@
 //! A [`rule`] is plain data too, and [`judge`] does everything around the
 //! measuring, which is all that a rule does itself, in whatever language.
 
+mod along;
 pub mod example;
 mod fill;
 pub mod frame;

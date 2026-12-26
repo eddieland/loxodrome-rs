@@ -5,11 +5,13 @@
 //! next judgement begins, and Python holds its number. -1, or a value that is
 //! no number, means that there is no answer.
 
+mod along;
 mod geometry;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
 
+pub use self::along::*;
 pub use self::geometry::*;
 use crate::made;
 use crate::map::{Map, TEXT_EMPTY, TEXT_UNKNOWN, Thing};
@@ -72,6 +74,7 @@ pub struct Session {
   wrong_look: Option<&'static str>,
   /// How many numbers of lines that were made are used up.
   made: Thing,
+  along: along::Along,
   places: Shelf<Place>,
   lists: Shelf<Vec<f64>>,
   reasons: Shelf<Unknown>,
@@ -159,6 +162,7 @@ impl Session {
     self.home = None;
     self.reach = None;
     self.wrong_look = None;
+    self.along.clear();
     self.places.clear();
     self.lists.clear();
     self.reasons.clear();
@@ -239,6 +243,15 @@ macro_rules! each_word {
       border_nearest(area: i32, spot: i32) -> i32;
       crossings(one: i32, other: i32) -> i32;
       own_crossings(one: i32) -> i32;
+      along_open(field: i32, left: i32, right: i32) -> i32;
+      along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32;
+      along_read(profile: i32, how: i32, offset: f64) -> i32;
+      along_stat(profile: i32, how: i32, value: f64) -> f64;
+      along_walk(profile: i32) -> i32;
+      along_budget(steps: f64) -> i32;
+      along_steps() -> i32;
+      reading_length(reading: i32, after: i32) -> f64;
+      reading_place(reading: i32, side: i32) -> i32;
       near_place(place: i32, kinds: i32, within: f64) -> i32;
       near_thing(thing: i32, kinds: i32, within: f64) -> i32;
       line_new() -> i32;

@@ -1,0 +1,20 @@
+name = "garden"
+version = 1
+
+[kind.Bank]
+is = "line"
+about = "Part of a bank of a stream."
+
+[kind.Stream]
+is = "none"
+about = "Water between two banks."
+
+[kind.Stream.left]
+links = "Bank"
+at_least = 1
+about = "One bank in order."
+
+[kind.Stream.right]
+links = "Bank"
+at_least = 1
+about = "The other bank in order."

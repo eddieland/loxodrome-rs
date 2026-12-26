@@ -42,6 +42,21 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
       all
     }
     Type::Quantity(_) => vec!["count", "rounded", "part_of"],
+    Type::Profile => vec![
+      "first",
+      "up_to",
+      "trim",
+      "between",
+      "min",
+      "max",
+      "at",
+      "mean",
+      "max_rate",
+      "share_below",
+      "rate_at",
+      "length",
+      "readings",
+    ],
     Type::Place => vec!["distance_to", "height"],
     Type::Measured => vec!["at", "show"],
     Type::List(_) => vec!["append", "sort"],
@@ -88,6 +103,9 @@ impl Body<'_, '_> {
       }
       Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
       Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
+      Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
+        return self.profile(word, values, named, at, out);
+      }
       Some(Item::Known("near")) => return self.near(values, named, at, out),
       Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
       Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),
@@ -542,6 +560,9 @@ impl Body<'_, '_> {
     };
     if let Some(number) = own {
       return self.own(number, true, (values, named), at, out);
+    }
+    if kind == Type::Profile {
+      return self.on_profile(name, values, named, at, out);
     }
     if !words_of(&kind).contains(&name) {
       return Err(self.unknown_word(&kind, name, at));

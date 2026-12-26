@@ -3,6 +3,8 @@
 //! What a value is between two modules stands in `contract.md`. Whatever else
 //! comes back ends the call.
 
+mod along;
+
 use wasm_encoder::{BlockType, Instruction as W, ValType};
 
 use super::loops::Source;

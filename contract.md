@@ -176,3 +176,23 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 After `judge_reads(rule, 1)`, `judge_said` also has the things that were read since the last time. A host that judges again only what an edit touched asks after each thing. What came near was not read before, so after the edit, with that map open, it also asks `judge_near(rule, thing)` for each thing that changed, and judges again whoever read one of those. In a page it is `call("judge_near", "[rule, thing]")`.
 
 In a page, what takes or gives a text is `call(name, text, number)`, and `open_measures` is `measures(layout, bytes)`: see [`page/core.mjs`](page/core.mjs). The answer is JSON, `[true, what it gives]` or `[false, "what is wrong"]`.
+
+## Profiles along lines
+
+These additional imports from `core` leave earlier words and the module format unchanged. A module using them needs a host with these imports. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
+
+| Word | Answer |
+| --- | --- |
+| `along_open(field, left, right)` | A profile. Lists of lines, each in walking order. 0 pairs equal length fractions for a plan distance, 1 for left height minus right height, 2 for left height alone (right ignored), 3 for plan distance from each place on the left to the nearest on the whole right |
+| `along_slice(profile, how, a, b)` | A new profile. 0 require the first a, 1 trim a from both ends, 2 between a and b, 3 up to a (take the whole stretch if shorter). Offsets are from the current start on the left. An excess of up to 1 µm at the end counts as the end |
+| `along_read(profile, how, offset)` | A reading. 0 first minimum, 1 first maximum, 2 at offset from the current start |
+| `along_stat(profile, how, value)` | 0 length-weighted mean, 1 greatest absolute rate, 2 fraction strictly below value, 3 signed rate at offset value, 4 length of the stretch |
+| `along_walk(profile)` | List of readings at the ends, breaks of the profile (including nearest switches) and interior minima in order |
+| `reading_length(reading, after)` | 0 value, 1 distance along the first side from its original start |
+| `reading_place(reading, side)` | 0 first side, 1 second side. For a single height both give the first |
+| `along_budget(steps)` | Supply the compiled rule's remaining steps as `f64` for the next open, read, stat or walk. Returns 0 |
+| `along_steps()` | Extra steps for the last open, read, stat or walk as an `i32`. If it stopped for lack of steps, reports one more than the allowance |
+
+[Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A required height that nobody measured gives `missing_height` on the relevant line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to a million input positions across profiles, keep up to a million pieces for nearest profiles and collect up to two million readings from walks.
+
+In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.
