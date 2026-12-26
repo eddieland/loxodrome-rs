@@ -103,7 +103,7 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
         parts.append(part)
         starts.append(starts[-1] + len(part))
     coords = np.concatenate(parts) if parts else np.empty((0, dim))
-    return positions(np.asarray(starts), coords.T, kind, table)
+    return positions(np.asarray(starts), list(coords.T), kind, table)
 
 
 def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
