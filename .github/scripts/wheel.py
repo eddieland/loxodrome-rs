@@ -35,12 +35,15 @@ def main() -> None:
     files = {path.name for path in paths}
     assert {"LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-library.html", "rule.toml", "py.typed", "core.pyi"} <= files
     extension = Path(_loxodrome_rs.__file__).read_bytes()
-    roots = [os.environ.get("LOX_BUILD_ROOT"), "/io", "/root/.cargo", "/usr/local/cargo"]
-    roots.extend(["/home/runner", "/Users/runner"])
+    roots = [os.environ.get(name) for name in ("LOX_BUILD_ROOT", "CARGO_HOME", "CARGO_TARGET_DIR")]
+    roots.extend(["/io/target", "/root/.cargo", "/usr/local/cargo", "/home/runner", "/Users/runner"])
     for root in roots:
         if root:
             assert os.fsencode(root + "/") not in extension, f"native extension contains the build path {root}"
-    assert "wasmtime v" in next(path.read_text() for path in package.files or [] if path.name == "THIRD_PARTY.txt")
+    for path in paths:
+        if "sboms" in path.parts:
+            assert "path+file://" not in path.read_text(), f"{path} contains a local crate path"
+    assert "wasmtime v" in next(path.read_text() for path in paths if path.name == "THIRD_PARTY.txt")
     readme = package.metadata.get_payload()
     assert f"uv add loxodrome=={package.version}" in readme
     rule = "rules/tree_load.py"
