@@ -396,6 +396,19 @@ fn an_edit_of_nothing_changes_nothing() {
 }
 
 #[test]
+fn link_diagnostics_keep_the_input_row_after_skips_and_edits() {
+  let mut map = open();
+  things(&mut map, &json!([7, {"id":"S","likes":["P"]}])).unwrap();
+  assert_eq!(map.problems()[1]["row"], 2);
+  things(&mut map, &json!([{"id":"P"}])).unwrap();
+  assert_eq!(map.problems().len(), 1);
+  edit(&mut map, r#"{"removed":["P"]}"#).unwrap();
+  assert_eq!(map.problems()[1]["row"], 2);
+  things(&mut map, &json!([{"id":"S","likes":["P"]}])).unwrap();
+  assert_eq!(map.problems()[1]["row"], 1);
+}
+
+#[test]
 fn a_schema_of_another_form_is_refused() {
   let mut other = schema();
   other["format"] = json!(2);

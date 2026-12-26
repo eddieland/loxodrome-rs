@@ -200,7 +200,12 @@ impl Map {
                 found,
                 format!("an id of an existing {}", expected.join(" or ")),
               );
-              o.describe(kind, self.rows[thing as usize] as usize, defect);
+              let row = self
+                .source_rows
+                .get(&thing)
+                .copied()
+                .unwrap_or(self.rows[thing as usize] as usize);
+              o.describe(kind, row, defect);
               o
             });
             omitted.missing.push(id.into());

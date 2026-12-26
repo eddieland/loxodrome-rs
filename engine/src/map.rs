@@ -199,6 +199,9 @@ pub struct Map {
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
   rows: Vec<u32>,
+  /// Only when a skipped row or an edit made the source and storage rows
+  /// differ.
+  source_rows: HashMap<Thing, usize>,
   /// For each thing where its positions are, and how many.
   first: Vec<u32>,
   count: Vec<u32>,
@@ -526,6 +529,11 @@ impl Map {
         self.rows[at] = table.things.len() as u32;
         table.things.push(thing);
         self.kinds[at] = batch.kind;
+      }
+      if self.rows[at] as usize != row {
+        self.source_rows.insert(thing, row);
+      } else if !self.source_rows.is_empty() {
+        self.source_rows.remove(&thing);
       }
       self.first[at] = self.lat_ndeg.len() as u32;
       self.count[at] = range.len() as u32;
