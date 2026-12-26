@@ -1,5 +1,7 @@
 # Write a rule
 
+For the `design/geometry` experiment only, start with [the author page](docs/geometry/write.md) and [the garden rules](tests/garden/rules). Run `make test-geometry`. The existing examples below keep their original coordinate order and schema.
+
 **With the Python package** start with the [four files in the wheel README](loxodrome/README.md#rules-on-a-map-of-your-own).
 From a new directory run `uv init --bare`, then `uv add loxodrome==0.1.0` after release, or `uv add /path/to/the.whl`
 for a local build. From the folder with `schema.toml`, import the generated classes from `kinds`. The commands below

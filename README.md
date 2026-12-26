@@ -2,6 +2,8 @@
 
 Distances on the Earth, and rules on a map of your own.
 
+On `design/geometry`, [the design and working park](docs/geometry/README.md) try geometry properties and schema findings. Run `make test-geometry` in the checkout. The experimental layout has its own reader and is outside the published format.
+
 **Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
 It builds a Python rule, checks its examples, judges a map and writes WebAssembly for another host.
 For Node or a browser, the [private JavaScript tarball](page/README.md) runs the same modules.

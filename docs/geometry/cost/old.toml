@@ -1,0 +1,5 @@
+name="park"
+version=1
+[kind.Rail]
+is="line"
+about="A rail."

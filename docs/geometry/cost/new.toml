@@ -1,0 +1,10 @@
+name="park"
+version = 1
+crs = "OGC:CRS84"
+[kind.Rail]
+is="none"
+about="A rail."
+[kind.Rail.geometry]
+holds="line"
+required=true
+about="From post to post."

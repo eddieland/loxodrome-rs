@@ -1,5 +1,7 @@
 # From a table to a finding
 
+Looking for meters in a rule? See [I want to work in meters](geometry/write.md#i-want-to-work-in-meters) in the geometry design. Convert projected coordinates to OGC:CRS84 with PROJ before loading the table. Changing only the CRS label leaves the coordinates wrong.
+
 Give `open_map` one table per kind. It checks every table before returning a map. Install `loxodrome[arrow]` for Arrow input or output and `loxodrome[shapely]` for columns of Shapely objects. This example uses both. Run this in a Python virtual environment.
 
 ```bash

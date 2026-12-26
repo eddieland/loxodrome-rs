@@ -1,5 +1,7 @@
 # What a rule is, for the engine
 
+The [geometry experiment](docs/geometry/integration.md) on `design/geometry` uses an unpublished layout numbered 2026 and tests named geometry, validation findings and dependent gaps. The contract below describes the existing format.
+
 A rule can come from any language. The engine sees only what is on this page: data that the rule says about itself, and, if it is compiled, a WebAssembly module with that data in it. [`page/rules.mjs`](page/rules.mjs) is a host for modules in a page, [`host/`](host/src/lib.rs) one outside of it, and [`loxodrome/src/loxodrome/rules/run.py`](loxodrome/src/loxodrome/rules/run.py) one for functions in Python.
 
 ## What it says about itself

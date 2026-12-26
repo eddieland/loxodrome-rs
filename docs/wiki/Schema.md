@@ -1,5 +1,7 @@
 # Schema
 
+The [geometry design trial](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry/README.md) describes a separate experimental layout for named shapes. The examples on this page keep the existing layout.
+
 What does `post.carries` mean, and why can a rule read it when the JSON never mentions it? In [the park](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml), `Frame.posts` names the posts. `Post.carries` declares the reverse link. The schema gives the rule both directions. Only the forward one goes in the data.
 
 ## How do I add a word?
