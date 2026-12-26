@@ -109,7 +109,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     let wrong: Vec<String> = map
       .problems()
       .iter()
-      .map(|p| format!("{}: {}", p["id"], p["text"]))
+      .filter_map(|p| p["text"].as_str().map(str::to_owned))
       .collect();
     if !wrong.is_empty() {
       return Err(example.about(

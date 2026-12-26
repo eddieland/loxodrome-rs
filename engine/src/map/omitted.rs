@@ -93,15 +93,7 @@ impl Omitted {
     } = defect;
     let anonymous = self.id.is_empty() && !(property == "id" && found.is_string());
     let id = (!anonymous).then_some(&self.id);
-    let verb = if kind
-      .properties
-      .iter()
-      .any(|p| p.name == property && matches!(p.holds, Holds::Links(_)))
-    {
-      "leads to"
-    } else {
-      "has"
-    };
+    let label = id.map_or_else(String::new, |id| format!(" (id {})", json!(id)));
     // An ordinary id survives reordering. Only an anonymous or ambiguous
     // occurrence needs its source row as well.
     let rule = format!("schema.{code}");
@@ -120,7 +112,7 @@ impl Omitted {
     self.problem = json!({
       "code":code, "key":key, "at":at,
       "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
-      "text":format!("{property} of {} {verb} {found}, expected {expected}",kind.name)
+      "text":format!("{} row {}{label} was left out. It has {found} for {property}. Expected {expected}.", kind.name, row + 1)
     });
     if anonymous {
       // A legal id cannot contain a space.

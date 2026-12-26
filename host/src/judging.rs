@@ -100,10 +100,7 @@ fn lines(report: &Value) -> String {
     out += &format!("note: {}: {}\n", text(&one["rule"]), text(&one["text"]));
   }
   for one in list(&report["problems"]) {
-    let label = one["id"]
-      .as_str()
-      .map_or_else(|| format!("{} row {}", text(&one["kind"]), one["row"]), str::to_owned);
-    out += &format!("left out: {label}: {}\n", text(&one["text"]));
+    out += &format!("{}\n", text(&one["text"]));
   }
   for (said, on_trial) in [(report, ""), (&report["tried"], ", on trial")] {
     let (findings, gaps, stopped) = (list(&said["findings"]), list(&said["gaps"]), list(&said["stopped"]));

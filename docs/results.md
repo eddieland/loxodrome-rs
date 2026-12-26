@@ -34,7 +34,7 @@ The engine writes a problem once in `problems`. It can cause several gaps.
 A problem does not add a rule finding or change the findings exit code.
 
 ```json
-{"code":"invalid_choice","key":"schema.invalid_choice/S@age_group","kind":"slide","id":"S","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"text":"age_group of slide has \"big\", expected one of toddlers, all"}
+{"code":"invalid_choice","key":"schema.invalid_choice/S@age_group","kind":"slide","id":"S","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"text":"slide row 1 (id \"S\") was left out. It has \"big\" for age_group. Expected one of toddlers, all."}
 ```
 
 Use the code for a decision and the text for a person. The engine uses the result key

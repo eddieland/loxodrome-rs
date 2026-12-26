@@ -840,21 +840,21 @@ fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Res
     Shape::Area => (lat.len() >= 3, "three positions or more"),
   };
   if !fits {
-    return Err(format!("it has {} positions and needs {needs}", lat.len()));
+    return Err(needs.into());
   }
   for (&lat, &lon) in lat.iter().zip(lon) {
     if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-      return Err(format!("latitude {lat} is outside [-90e9, 90e9]"));
+      return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
     }
     if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-      return Err(format!("longitude {lon} is outside [-180e9, 180e9)"));
+      return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
     }
     if lat.abs() == 90 * NDEG && lon != 0 {
-      return Err("longitude at a pole must be 0".into());
+      return Err("longitude 0 at a pole".into());
     }
   }
   if ecef.iter().any(|&point| chord_m(ecef[0], point) > MAX_EXTENT_M) {
-    return Err(format!("it reaches more than {MAX_EXTENT_M} m from its first position"));
+    return Err(format!("every position within {MAX_EXTENT_M} m of the first"));
   }
   Ok(())
 }

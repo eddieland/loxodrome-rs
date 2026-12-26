@@ -416,6 +416,25 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
 }
 
 #[test]
+fn the_diagnostic_text_identifies_the_row_on_its_own() {
+  let mut map = open();
+  things(
+    &mut map,
+    &json!([{"id":"A", "count":1}, {"id":"B", "count":1.5}, {"count":2}]),
+  )
+  .unwrap();
+  let problems = map.problems();
+  assert_eq!(
+    problems[0]["text"],
+    "thing row 2 (id \"B\") was left out. It has 1.5 for count. Expected a whole number with magnitude below 2^53."
+  );
+  assert_eq!(
+    problems[1]["text"],
+    "thing row 3 was left out. It has null for id. Expected a text id."
+  );
+}
+
+#[test]
 fn neither_copy_wins_even_under_an_old_name() {
   let mut map = open();
   for rows in [
