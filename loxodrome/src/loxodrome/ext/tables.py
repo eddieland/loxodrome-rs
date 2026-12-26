@@ -61,7 +61,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
             core.load_tables(batches)
         except ValueError as e:
             raise SchemaError(str(e)) from None
-        if problems := on.problems:
+        if problems := on.findings:
             problem = problems[0]
             target = problem["id"]
             for batch in batches:

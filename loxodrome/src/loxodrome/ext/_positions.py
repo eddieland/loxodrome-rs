@@ -31,8 +31,8 @@ def shapely_positions(values: Sequence[Any], kind: type[Thing], table: Table) ->
     """Read the coordinate sequences, avoiding operations that flatten a shape."""
     shapely = import_module("shapely")
     where = f"{kind.table}.{table.geometry}"
-    if table.crs not in ("OGC:CRS84", "EPSG:4326", 4326):
-        raise SchemaError(f"{where}: declare crs='OGC:CRS84' or 'EPSG:4326', got {table.crs!r}")
+    if table.crs != "OGC:CRS84":
+        raise SchemaError(f"{where}: declare crs='OGC:CRS84', got {table.crs!r}")
 
     def shapes() -> Iterable[Any]:
         for i, g in enumerate(values):
@@ -43,7 +43,7 @@ def shapely_positions(values: Sequence[Any], kind: type[Thing], table: Table) ->
                 raise SchemaError(f"{at}: expected {SHAPES[kind.shape]}, got {g.geom_type}")
             if getattr(g, "has_m", False):
                 raise SchemaError(f"{at}: M is not a height")
-            if (srid := shapely.get_srid(g)) not in (0, 4326):
+            if (srid := shapely.get_srid(g)) != 0:
                 raise SchemaError(f"{at}: unexpected SRID {srid}")
             if kind.shape == "area":
                 if g.interiors:

@@ -28,7 +28,7 @@ def _native(kind: str, data: Any, **metadata: Any) -> Any:
         data.type,
         metadata={
             "ARROW:extension:name": f"geoarrow.{kind}",
-            "ARROW:extension:metadata": json.dumps({"crs": "EPSG:4326", **metadata}),
+            "ARROW:extension:metadata": json.dumps({"crs": "OGC:CRS84", **metadata}),
         },
     )
     return pa.table({"id": range(len(data))}).append_column(field, data)
@@ -43,7 +43,7 @@ def test_separated_coordinates_across_slices() -> None:
         assert (core.place_lat_ndeg(a), core.place_lon_ndeg(a)) == (-2, -180_000_000_000)
         assert (core.place_lat_ndeg(b), core.place_lon_ndeg(b)) == (90_000_000_000, 0)
     with pytest.raises(SchemaError, match="post.geometry.*3857"):
-        open_map(schema, post=Table(_native("point", points, crs="EPSG:3857"), crs=4326))
+        open_map(schema, post=Table(_native("point", points, crs="EPSG:3857"), crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="post.geometry.*edges"):
         open_map(schema, post=_native("point", points, edges="spherical"))
 
@@ -57,7 +57,7 @@ def test_interleaved_and_big_endian_heights() -> None:
         _native("linestring", lines),
         pa.table({"id": [0], "geometry": pa.array([wkb], type=pa.large_binary())}),
     ]:
-        with closing(open_map(schema, chute=Table(data, crs=4326, z="m"))):
+        with closing(open_map(schema, chute=Table(data, crs="OGC:CRS84", z="m"))):
             assert [core.place_height(core.place_on(0, i)) for i in (0, 1)] == [-1000, 1000]
     bad = pa.array([coords, [coords[0], (1.0, 1.0, None)]], type=lines.type)
     with pytest.raises(SchemaError, match="chute.geometry row 2.*height"):
@@ -66,10 +66,11 @@ def test_interleaved_and_big_endian_heights() -> None:
 
 def test_sliced_lines_match_json_after_releasing_source() -> None:
     rows: dict[str, Any] = {
+        "crs": "OGC:CRS84",
         "chute": [
-            {"id": "3", "at": [[0, 0], [0, 10_000]], "heights_mm": [0, 2000], "is_wet": False},
-            {"id": "8", "at": [[1000, 0], [1000, 10_000], [1000, 20_000]], "heights_mm": [0, 1, -2000]},
-        ]
+            {"id": "3", "geometry": [[0, 0, 0], [10_000, 0, 2000]], "is_wet": False},
+            {"id": "8", "geometry": [[0, 1000, 0], [10_000, 1000, 1], [20_000, 1000, -2000]]},
+        ],
     }
 
     def snapshot() -> tuple[Any, ...]:
@@ -86,7 +87,7 @@ def test_sliced_lines_match_json_after_releasing_source() -> None:
 
     digits = [999.0, 999.0, 999.0]  # An invalid vertex outside the slice.
     for row in rows["chute"]:
-        for (lat, lon), height in zip(row["at"], row["heights_mm"]):
+        for lon, lat, height in row["geometry"]:
             digits.extend((lon / 1e9, lat / 1e9, float(height)))
     raw = bytearray(struct.pack(f"<{len(digits)}d", *digits))
     child = pa.Array.from_buffers(pa.float64(), len(digits), [None, pa.py_buffer(raw)])
@@ -122,7 +123,7 @@ def test_geoparquet_default_crs_differs_from_null() -> None:
 @pytest.mark.parametrize("bad", [None, b"", point[:-1], point + b"!", struct.pack("<BIddd", 1, 2001, 1, 2, 3)])
 def test_invalid_wkb(bad: bytes | None) -> None:
     with pytest.raises(SchemaError, match="post.geometry row 1.*WKB"):
-        open_map(schema, post=Table(pa.table({"id": [1, 2], "geometry": [point, bad]}), crs=4326))
+        open_map(schema, post=Table(pa.table({"id": [1, 2], "geometry": [point, bad]}), crs="OGC:CRS84"))
 
 
 def test_check_empty_types_and_link_lists() -> None:
@@ -131,11 +132,13 @@ def test_check_empty_types_and_link_lists() -> None:
     with pytest.raises(SchemaError, match="property.kinds row 1 link 1"):
         open_map(schema, property=pa.table({"id": [1, 2], "kinds": [[], [1, None]]}))
     with pytest.raises(SchemaError, match="post.carries.*reverse"):
-        open_map(schema, post=Table(pa.table({"id": [1], "geometry": [point], "carries": [[]]}), crs=4326))
+        open_map(schema, post=Table(pa.table({"id": [1], "geometry": [point], "carries": [[]]}), crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="post.age_group row 1"):
         open_map(
             schema,
-            post=Table(pa.table({"id": [1, 2], "geometry": [point, point], "age_group": ["all", "bogus"]}), crs=4326),
+            post=Table(
+                pa.table({"id": [1, 2], "geometry": [point, point], "age_group": ["all", "bogus"]}), crs="OGC:CRS84"
+            ),
         )
 
 
@@ -144,7 +147,7 @@ def test_geopandas_round_trip(tmp_path: Path) -> None:
     pq = pytest.importorskip("pyarrow.parquet")
     s = pytest.importorskip("shapely")
     path = tmp_path / "points.parquet"
-    frame = gp.GeoDataFrame({"id": [1, 2]}, geometry=[s.Point(120, 4), s.Point(120.000001, 4)], crs=4326)
+    frame = gp.GeoDataFrame({"id": [1, 2]}, geometry=[s.Point(120, 4), s.Point(120.000001, 4)], crs="OGC:CRS84")
     frame.to_parquet(path, index=False, geometry_encoding="geoarrow")
     for points in (frame, pq.read_table(path), pa.table(frame.to_arrow(index=False, geometry_encoding="geoarrow"))):
         with closing(open_map(schema, post=points)), closing(Judge(schema, park.rule("post.clear"))) as judge:
@@ -157,7 +160,7 @@ def test_geopandas_round_trip(tmp_path: Path) -> None:
 
 def test_registered_extension() -> None:
     ga = pytest.importorskip("geoarrow.pyarrow")
-    geometry = ga.with_crs(ga.as_geoarrow(["POINT (120 4)"]), "EPSG:4326")
+    geometry = ga.with_crs(ga.as_geoarrow(["POINT (120 4)"]), "OGC:CRS84")
     with closing(open_map(schema, post=pa.table({"id": [1], "geometry": geometry}))):
         assert core.place_lat_ndeg(core.place_on(0, 0)) == 4_000_000_000
 
@@ -168,7 +171,7 @@ def test_registered_extension_cannot_hide_projected_field_metadata() -> None:
             super().__init__(pa.struct([("x", pa.float64()), ("y", pa.float64())]), "geoarrow.point")
 
         def __arrow_ext_serialize__(self) -> bytes:
-            return b'{"crs":"EPSG:4326"}'
+            return b'{"crs":"OGC:CRS84"}'
 
     point_type = PointType()
     points = pa.ExtensionArray.from_storage(point_type, pa.array([(120, 4)], type=point_type.storage_type))
@@ -191,7 +194,7 @@ def test_signed_arrow_ids_include_the_lowest_int64() -> None:
 def test_polars_through_arrow() -> None:
     pl = pytest.importorskip("polars")
     data = pl.DataFrame({"id": [1], "geometry": [point]})
-    with closing(open_map(schema, post=Table(data, crs=4326))):
+    with closing(open_map(schema, post=Table(data, crs="OGC:CRS84"))):
         assert core.place_lat_ndeg(core.place_on(0, 0)) == 4_000_000_000
 
 
@@ -231,7 +234,7 @@ def test_flag_choices_survive_a_table_import_and_export() -> None:
             "has_rail": [False, None, True, False],
         }
     )
-    table = Table(data, crs=4326, z="mm", nulls={"staffed": "unknown", "has_rail": "unknown"})
+    table = Table(data, crs="OGC:CRS84", z="mm", nulls={"staffed": "unknown", "has_rail": "unknown"})
     with closing(open_map(schema, chute=table)), closing(Judge(schema, park.rule("chute.run"))) as judge:
         outcome = judge.all().sorted()
         assert [gap["subjects"][0] for gap in outcome.gaps] == ["unknown"]
