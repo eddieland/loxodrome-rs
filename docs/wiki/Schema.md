@@ -17,6 +17,8 @@ A kind that others are a sort of has no table and no number. In [`tests/park`](h
 
 **The check of the schema is stricter than any one language.** A name must work in all three, so it refuses a word that is taken in one of them, and two names that would be the same in camel case. It also asks for `about` everywhere: that text becomes the comment above the type, which is all that most people who write a rule will read. Each quantity has exactly one unit that counts 1, the smallest. Values are kept in that one.
 
+**Vertex heights** have a unit in the row key, either `heights_um` or `heights_mm`, with whole counts. These names are reserved. Examples and tables must give heights that convert exactly to whole micrometers. The following rounding rule applies to quantity properties.
+
 **A decimal half step can move when the unit changes.** The engine reads a row number as a binary floating-point value, multiplies by the unit factor and rounds to the nearest whole base unit. An exact half goes away from zero. For example, `500.5 um` gives 501 µm. Both `0.5005 mm` and `0.0005005 m` give a product just below 500.5 and round to 500 µm. The same happens with the opposite sign. If the decimal tie must be exact, round once in decimal before writing the row and supply `501` in `um`.
 
 ## The digest

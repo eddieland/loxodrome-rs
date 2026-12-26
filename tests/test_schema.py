@@ -227,6 +227,10 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
         (lambda text: text.replace('about = "Who made it."', ""), r"Post.maker needs `about"),
         (lambda text: text + "\n[kind.Post.maker]\n", r"this is no TOML"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.class"), r"Post.class has a name that is taken"),
+        (
+            lambda text: text.replace("kind.Post.count", "kind.Post.heights_um"),
+            r"Post.heights_um has a name that is taken",
+        ),
         (lambda text: text.replace("kind.Post.count", "kind.Post.table"), r"Post.table has a name that is taken"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.equals_"), r"Post.equals_ has a name that is taken"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.to_string"), r"Post.to_string has a name that is"),
@@ -307,3 +311,10 @@ def test_a_measurement_makes_no_rule_old(tmp_path: Path) -> None:
     (tmp_path / "measures").mkdir()
     (tmp_path / "measures" / "old.wasm").write_bytes(b"\0asm\1\0\0\0")
     assert json.loads(core.print_schema("layout", str(file)))["measures"]["sag"]["edition"] is None
+
+
+def test_row_types_include_fine_heights(tmp_path: Path) -> None:
+    from loxodrome.rules.describe import typescript
+
+    rows = typescript(_loaded(EVERYTHING, tmp_path))
+    assert rows.count("heights_um?: number[] | null") == rows.count("heights_mm?: number[] | null") > 0

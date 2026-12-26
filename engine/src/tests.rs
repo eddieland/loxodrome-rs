@@ -501,6 +501,30 @@ fn a_repeated_key_keeps_its_last_value_and_a_bad_position_refuses_the_whole_edit
     assert!(error.contains(says), "{error}");
     assert_eq!(map.ids.count(), 1);
     assert_eq!(map.position(0, 0).lat_ndeg, 1);
-    assert_eq!(map.height_mm(0, 0), Some(3));
+    assert_eq!(map.height_um(0, 0), Some(3000.0));
+  }
+}
+
+#[test]
+fn a_bad_height_names_its_vertex_and_leaves_the_previous_row_alone() {
+  let mut map = open();
+  edit(&mut map, r#"{"left":[{"id":"A","at":[[0,0]],"heights_mm":[2]}]}"#).unwrap();
+  for (fields, at) in [
+    (json!({"heights_um": [1, 0.5]}), "heights_um[1]"),
+    (json!({"heights_um": [1, null]}), "heights_um[1]"),
+    (json!({"heights_um": [true, 2]}), "heights_um[0]"),
+    (json!({"heights_um": [1, -2_147_483_648_001_i64]}), "heights_um[1]"),
+    (json!({"heights_um": [2_147_483_647_001_i64, 2]}), "heights_um[0]"),
+    (json!({"heights_um": [1]}), "heights_um"),
+    (json!({"heights_mm": [0.5, 2]}), "heights_mm[0]"),
+    (json!({"heights_mm": [1, 2147483648_i64]}), "heights_mm[1]"),
+    (json!({"heights_mm": [1, 2], "heights_um": [1, 2]}), "heights_um"),
+  ] {
+    let mut row = fields;
+    row["id"] = json!("B");
+    row["at"] = json!([[0, 0], [0, 1]]);
+    let message = edit(&mut map, &json!({"removed":["A"],"line":[row]}).to_string()).unwrap_err();
+    assert!(message.contains("line B") && message.contains(at), "{message}");
+    assert_eq!(crate::measure::Place::drawn(&map, 0, 0).height_um(&map), Some(2000.0));
   }
 }

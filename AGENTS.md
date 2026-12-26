@@ -102,6 +102,25 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
 
+## A height at each place
+
+In a map use `"heights_um": [500, 501]` beside `at` for 0.5 and 0.501 mm. Older maps can still use whole `heights_mm`. In an example give one length per position in drawing order. Leave heights out for `missing_height`. For an XYZ table in meters [declare `z="m"`](docs/tables.md#a-line-with-heights). The reader refuses fractions of a micrometer.
+
+For a maximum end height of **half a millimeter**, use `AtMost("max_end_um", Length)` with `max_end_um = 500` in the TOML. Return `Measured(chute.end().height()).at(chute.end())`. The suffix tells the engine how finely to compare the answer. Give both examples below, then one without heights.
+
+```python
+EXAMPLES = [
+    Example("At the limit", [draw(Chute, "C", [(0, 0), (1, 0)], heights=[mm(0), mm(0.5)])]),
+    Example(
+        "One micrometer over",
+        [draw(Chute, "C", [(0, 0), (1, 0)], heights=[mm(0), mm(0.501)])],
+        fails("C", mm(0.501), at=(1, 0)),
+    ),
+]
+```
+
+In Rust use `.heights(&[mm(0.0), mm(0.501)])` on the drawing. In TypeScript give `[mm(0), mm(0.501)]` as the fifth argument of `draw`, after the properties object. See [one short slope](tests/park/rules/chute_steep.py) in all three languages.
+
 **All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
 
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
@@ -143,7 +162,7 @@ A rule is compiled, in each language. A line means what the language says, or th
 
 ## What goes wrong most
 
-- **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
+- **A property near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **Do not catch or replace what nobody knows.** Read the value: if it is missing, the rule ends there and says "no verdict", on the thing that is judged and with its reason (`missing_value`, `missing_link`, `missing_thing`, `missing_height`). What a row leaves out is not known. `null` is an answer, "it has none", and only that you compare.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.

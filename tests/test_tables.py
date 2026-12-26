@@ -168,3 +168,24 @@ def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
         open_map(schema, net=Table(data.append_column("tested_with_kg", pa.array([1])), crs=4326, z="m"))
     with pytest.raises(SchemaError, match="tested_g.*unit"):
         open_map(schema, net=Table(data, crs=4326, z="m", units={"tested_g": "kg"}))
+
+
+@pytest.mark.parametrize("z,scale", [("m", 1_000_000), ("mm", 1000), ("um", 1)])
+def test_height_round_trip_and_row_edit(z: Any, scale: int) -> None:
+    values = [-11_000_000_001, -501, 0, 500, 501, 1_000_001, 12_345_600, 8_848_860_000]
+    shape = s.LineString([(0.00001 * i, 0, h / scale) for i, h in enumerate(values)])
+    with closing(open_map(schema, chute=table(shape, z=z))) as on:
+        assert [core.place_height(core.place_on(0, i)) for i in range(len(values))] == values
+        on.change({"chute": [{"id": "1", "at": [[0, 0], [0, 1]], "heights_um": [-501, 500]}]})
+        assert core.place_height(core.place_on(0, 0)) == -501
+        on.change({"chute": [{"id": "1", "at": [[0, 0], [0, 1]], "heights_mm": [-1, 0]}]})
+        assert core.place_height(core.place_on(0, 0)) == -1000
+
+
+@pytest.mark.parametrize(
+    "bad", [0.0000005, -0.0000001, math.nextafter(1.0, 0), math.inf, 2147483.647001, -2147483.648001]
+)
+def test_off_grid_height_is_located(bad: float) -> None:
+    wrong = s.LineString([(0, 0, 1), (0, 0.0001, bad)])
+    with pytest.raises(SchemaError, match="chute.path row 1.*vertex 1.*height"):
+        open_map(schema, chute=Table({"id": [1, 2], "path": [line, wrong]}, geometry="path", crs=4326, z="m"))

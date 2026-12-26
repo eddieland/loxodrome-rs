@@ -691,3 +691,35 @@ fn an_old_number_of_a_made_line_finds_nothing_on_another_map() {
   crate::session::select(first);
   assert_eq!([old, new].map(position_count), [0, 0]);
 }
+
+#[test]
+fn a_made_line_keeps_even_a_fraction_of_a_micrometer() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"line":[{"id":"a","at":[[0,0],[0,10000]],"heights_mm":[0,1]}]}"#,
+  )
+  .unwrap();
+  judge(map);
+  let third = place_along(0, line_length(0) / 3.0);
+  let made = line_new();
+  line_add(made, third);
+  line_add(made, place_on(0, 1));
+  is_near(place_height(third), 1000.0 / 3.0, 1e-5);
+  assert_eq!(place_height(place_on(made, 0)), place_height(third));
+}
+
+#[test]
+fn fine_heights_keep_the_full_span_and_interpolate_on_a_closing_edge() {
+  let mut map = open();
+  let rows = json!({
+    "line":[{"id":"a","at":[[0,0],[0,10000]],"heights_um":[-2_147_483_648_000_i64,2_147_483_647_000_i64]}],
+    "ring":[{"id":"b","at":[[0,0],[0,10000],[10000,0]],"heights_um":[-501,700,500]}]
+  });
+  edit(&mut map, &rows.to_string()).unwrap();
+  let half = crate::measure::Place::between(&map, 1, 2, 1, 2);
+  assert_eq!(half.height_um(&map), Some(-0.5));
+  judge(map);
+  assert_eq!(place_height(place_on(0, 0)), -2_147_483_648_000.0);
+  assert_eq!(place_height(place_on(0, 1)), 2_147_483_647_000.0);
+}

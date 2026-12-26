@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import math
 import types
 import typing
 from collections.abc import Callable, Iterable
@@ -303,7 +304,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
                         "kind": thing.kind.table,
                         "id": thing.id,
                         "at": thing.at,
-                        "values": {name: _plain(value) for name, value in thing.values.items()},
+                        "values": _values(one.name, thing),
                     }
                     for thing in one.things
                 ],
@@ -316,6 +317,15 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     if called := editions(schema, measures):
         said["measures"] = called
     return json.dumps(said, allow_nan=False, default=_no_value)
+
+
+def _values(example: str, thing: Drawn) -> dict[str, Any]:
+    heights = thing.values.get("heights")
+    if isinstance(heights, (list, tuple)):
+        for i, height in enumerate(heights):
+            if not isinstance(height, Length) or height._was_rounded or not math.isfinite(height.count("um")):
+                raise SchemaError(f"{example}: {thing.kind.table} {thing.id} heights[{i}] needs whole micrometers")
+    return {name: _plain(value) for name, value in thing.values.items()}
 
 
 def _no_value(value: object) -> None:

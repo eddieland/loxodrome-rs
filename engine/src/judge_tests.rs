@@ -540,6 +540,28 @@ fn examples_are_judged_like_any_map() {
 }
 
 #[test]
+fn example_heights_are_exact_lengths_and_say_which_one_is_wrong() {
+  let mut value = section();
+  let height = |count: f64| json!({"count":count,"unit":"mm","of":"Length"});
+  value["examples"][0]["things"] = json!([{"kind":"line","id":"L","at":[[0,0],[1,0]],
+    "values":{"heights":[height(-0.5),height(0.501)]}}]);
+  let rule = open(&value).unwrap();
+  for home in 0..4 {
+    example_open(rule, home).unwrap();
+    assert_eq!(crate::session::place_height(place_on(0, 0)), -500.);
+    assert_eq!(crate::session::place_height(place_on(0, 1)), 501.);
+  }
+  for wrong in [height(0.5001), height(2147483648.), json!(true), json!(5), json!(null)] {
+    value["examples"][0]["things"][0]["values"]["heights"][1] = wrong;
+    let message = example_open(open(&value).unwrap(), 0).unwrap_err();
+    assert!(
+      message.contains("wide") && message.contains("line L") && message.contains("heights[1]"),
+      "{message}"
+    );
+  }
+}
+
+#[test]
 fn an_example_says_where_a_finding_points_and_what_it_shows() {
   let mut section = section();
   let line = json!({"kind": "line", "id": "l", "at": [[0, 0], [3, 0]]});

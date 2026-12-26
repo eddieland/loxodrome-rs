@@ -13,7 +13,7 @@ struct Positions {
   starts: PyBuffer<u32>,
   lat: PyBuffer<i64>,
   lon: PyBuffer<i64>,
-  heights: Option<PyBuffer<i32>>,
+  heights: Option<PyBuffer<i64>>,
 }
 
 type TextColumn = (usize, Vec<Option<String>>, HashSet<usize>);
@@ -42,14 +42,14 @@ impl Columns {
       batch.lat_ndeg = p.lat.to_vec(py)?;
       batch.lon_ndeg = p.lon.to_vec(py)?;
       if let Some(z) = &p.heights {
-        batch.heights_mm = z.to_vec(py)?;
+        batch.heights_um = z.to_vec(py)?;
         batch.has_heights = vec![true; n];
       }
     } else {
       batch.starts = vec![0; n + 1];
     }
     if batch.has_heights.is_empty() {
-      batch.heights_mm.resize(batch.lat_ndeg.len(), 0);
+      batch.heights_um.resize(batch.lat_ndeg.len(), 0);
       batch.has_heights.resize(n, false);
     }
     for (number, values) in self.numbers.drain(..) {

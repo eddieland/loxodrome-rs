@@ -34,7 +34,7 @@ class Table:
     id: str = "id"
     geometry: str = "geometry"
     crs: str | int | None = None
-    z: Literal["m", "mm"] | None = None
+    z: Literal["m", "mm", "um"] | None = None
     nulls: Mapping[str, Literal["none", "unknown"]] = field(default_factory=dict)
     units: Mapping[str, str] = field(default_factory=dict)
 

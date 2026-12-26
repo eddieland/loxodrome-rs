@@ -176,6 +176,7 @@ test-try: ## Try one rule in each language, also where nobody built the measurem
 .PHONY: test-typescript
 test-typescript: types measures page/engine.wasm ## Hold compiled lines in TypeScript against what Node says of them: seconds
 	cargo build -q --locked -p loxodrome-compiler -p loxodrome-schema
+	node tests/height-example.mjs
 	node tests/typescript.mjs
 
 .PHONY: page/engine.wasm

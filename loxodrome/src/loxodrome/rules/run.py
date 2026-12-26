@@ -90,14 +90,18 @@ class Map:
         self.use()
         try:
             edited()
-            changed, came = core.edit(json.dumps(rows, allow_nan=False, default=_no_json))
+            text = json.dumps(rows, allow_nan=False, default=_no_json)
         except ValueError as wrong:
             raise SchemaError(f"the data does not fit: {_no_number(rows) or wrong}") from None
+        try:
+            changed, came = core.edit(text)
+        except ValueError as wrong:
+            raise SchemaError(f"the data does not fit: {wrong}") from None
         return set(changed), set(came)
 
 
 def _no_json(value: object) -> object:
-    raise SchemaError(f"the data does not fit: {value!r} is no text, number, list or None")
+    raise ValueError(f"{value!r} is no text, number, list or None")
 
 
 def _no_number(rows: Rows) -> str:
@@ -105,6 +109,10 @@ def _no_number(rows: Rows) -> str:
     for kind, some in rows.items():
         for row in some if isinstance(some, list) else ():
             for name, value in row.items() if isinstance(row, dict) else ():
+                if name in ("heights_um", "heights_mm") and isinstance(value, (list, tuple)):
+                    for i, height in enumerate(value):
+                        if type(height) is not int:
+                            return f"{kind} {row.get('id')} {name}[{i}] needs a whole number, got {height!r}"
                 if isinstance(value, float) and not math.isfinite(value):
                     return f"{kind} {row.get('id')} has {value} as {name}. Write None for none, or leave it out"
     return ""

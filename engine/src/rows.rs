@@ -32,10 +32,11 @@ struct Drawn {
   #[serde(default)]
   at: Vec<[i64; 2]>,
   heights_mm: Option<Vec<i32>>,
+  heights_um: Option<Vec<i64>>,
   #[serde(flatten)]
   values: Row,
   #[serde(skip)]
-  malformed: bool,
+  malformed: Option<String>,
 }
 
 #[derive(Default)]
@@ -85,8 +86,8 @@ fn decode(text: &str) -> Result<Input, String> {
         .get_mut("id")
         .map(Value::take)
         .unwrap_or_default();
-      let mut row = serde_json::from_value(value).unwrap_or_else(|_| Drawn {
-        malformed: true,
+      let mut row = Drawn::deserialize(&value).unwrap_or_else(|_| Drawn {
+        malformed: Some(bad_position(&value)),
         ..Drawn::default()
       });
       row.id = id;
@@ -150,11 +151,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       .as_str()
       .ok_or_else(|| format!("{name}: an id is a text, not {}", row.id))?;
     batch.ids.push(id);
-    positions(&mut batch, row).ok_or_else(|| {
-      format!(
-        "{name} {id}: `at` is a list of positions, also for a point, each `[latitude, longitude]` in units of 10⁻⁹ degrees, and `heights_mm` has a whole number for each"
-      )
-    })?;
+    positions(&mut batch, row).map_err(|why| format!("{name} {id}: {why}"))?;
     let row = &row.values;
     for key in row.keys() {
       let one = property(schema, kind, key)?;
@@ -186,27 +183,62 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   Ok(batch)
 }
 
-/// Take the positions of a row. Nothing if they do not fit together.
-fn positions(batch: &mut Batch<'_>, row: &Drawn) -> Option<()> {
-  if row.malformed {
-    return None;
+/// Only on a failed typed read. Identify the vertex without building a JSON
+/// value per height on valid maps.
+fn bad_position(row: &Value) -> String {
+  for name in ["heights_mm", "heights_um"] {
+    let Some(given) = row.get(name).filter(|v| !v.is_null()) else {
+      continue;
+    };
+    let Some(heights) = given.as_array() else {
+      return format!("{name} needs an array of whole numbers, one per position");
+    };
+    for (i, value) in heights.iter().enumerate() {
+      if !value
+        .as_i64()
+        .is_some_and(|h| name == "heights_um" || i32::try_from(h).is_ok())
+      {
+        let hint = if name == "heights_mm" {
+          ". Use heights_um for whole micrometers"
+        } else {
+          ""
+        };
+        return format!("`at` position {i}: {name}[{i}] needs a whole number in range, got {value}{hint}");
+      }
+    }
+  }
+  "`at` is a list of positions, also for a point, each `[latitude, longitude]` in units of 10⁻⁹ degrees".into()
+}
+
+/// Keep both row spellings at the boundary. Only micrometers enter a batch.
+fn positions(batch: &mut Batch<'_>, row: &Drawn) -> Result<(), String> {
+  if let Some(problem) = &row.malformed {
+    return Err(problem.clone());
   }
   for &[lat, lon] in &row.at {
     batch.lat_ndeg.push(lat);
     batch.lon_ndeg.push(lon);
   }
   let count = batch.lat_ndeg.len();
-  batch.has_heights.push(row.heights_mm.is_some());
-  if let Some(heights) = &row.heights_mm {
-    if heights.len() != row.at.len() {
-      return None;
-    }
-    batch.heights_mm.extend_from_slice(heights);
-  } else {
-    batch.heights_mm.resize(count, 0);
-  }
   batch.starts.push(count as u32);
-  Some(())
+  batch
+    .has_heights
+    .push(row.heights_mm.is_some() || row.heights_um.is_some());
+  match (&row.heights_mm, &row.heights_um) {
+    (None, None) => batch.heights_um.resize(count, 0),
+    (Some(mm), None) => batch.heights_um.extend(mm.iter().map(|&h| i64::from(h) * 1000)),
+    (None, Some(um)) => batch.heights_um.extend_from_slice(um),
+    (Some(_), Some(_)) => return Err("give only one of heights_mm and heights_um".into()),
+  }
+  if batch.heights_um.len() != count {
+    let name = if row.heights_mm.is_some() {
+      "heights_mm"
+    } else {
+      "heights_um"
+    };
+    return Err(format!("`at` is paired with {name}, one height per position"));
+  }
+  Ok(())
 }
 
 /// The property that data has under this name.

@@ -15,14 +15,14 @@ pub const FIRST: Thing = 1 << 30;
 pub struct Line {
   pub positions: Vec<GridPosition>,
   pub ecef: Vec<Ecef>,
-  heights_mm: Vec<Option<i32>>,
+  heights_um: Vec<Option<f64>>,
   /// For each position the thing that it lay on.
   things: Vec<Thing>,
 }
 
 impl Line {
-  pub fn height_mm(&self, index: usize) -> Option<i32> {
-    *self.heights_mm.get(index)?
+  pub fn height_um(&self, index: usize) -> Option<f64> {
+    *self.heights_um.get(index)?
   }
 }
 
@@ -59,8 +59,8 @@ impl Map {
     self.made.add()
   }
 
-  /// Put a place at the end of such a line, with its height in whole
-  /// millimeters. Gives how many there are now, `None` if there is no such
+  /// Put a place at the end of such a line, keeping even an interpolated
+  /// height. Gives how many there are now, `None` if there is no such
   /// line.
   ///
   /// # Errors
@@ -78,7 +78,7 @@ impl Map {
     {
       return Some(Err(TooShort(thing)));
     }
-    line.heights_mm.push(height.map(|um| (um / 1e3).round() as i32));
+    line.heights_um.push(height);
     line.positions.push(place.position);
     line.ecef.push(place.ecef);
     line.things.push(thing);

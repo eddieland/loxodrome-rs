@@ -32,6 +32,10 @@ pub const TEXT_EMPTY: u32 = u32::MAX - 1;
 const LINKS_UNKNOWN: u32 = u32::MAX;
 /// Whole numbers from here on are not kept exactly.
 const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
+/// The bounds of the original signed millimeter column. Both endpoints
+/// and their difference must be exact when a rule takes them as f64.
+pub(crate) const MIN_HEIGHT_UM: i64 = i32::MIN as i64 * 1000;
+pub(crate) const MAX_HEIGHT_UM: i64 = i32::MAX as i64 * 1000;
 /// Below this, starting threads costs more than it saves.
 const MANY: usize = 100_000;
 
@@ -154,7 +158,7 @@ pub struct Batch<'a> {
   pub lat_ndeg: Vec<i64>,
   pub lon_ndeg: Vec<i64>,
   /// For each position, 0 where a thing has no heights.
-  pub heights_mm: Vec<i32>,
+  pub heights_um: Vec<i64>,
   /// For each thing whether its heights count.
   pub has_heights: Vec<bool>,
   /// Number of a property, and a cell for each thing.
@@ -200,7 +204,7 @@ pub struct Map {
   has_heights: Vec<bool>,
   lat_ndeg: Vec<i64>,
   lon_ndeg: Vec<i64>,
-  height_mm: Vec<i32>,
+  height_um: Vec<i64>,
   ecef: Vec<Ecef>,
   tables: Vec<Table>,
   /// Links of rows that were left out: for each such thing with which property,
@@ -300,12 +304,12 @@ impl Map {
   ///
   /// # Panics
   /// If a thing with heights does not have so many positions.
-  pub fn height_mm(&self, thing: Thing, index: usize) -> Option<i32> {
+  pub fn height_um(&self, thing: Thing, index: usize) -> Option<f64> {
     if let Some(line) = self.made.get(thing) {
-      return line.height_mm(index);
+      return line.height_um(index);
     }
     let has = self.has_heights.get(thing as usize) == Some(&true);
-    has.then(|| self.height_mm[self.range(thing)][index])
+    has.then(|| self.height_um[self.range(thing)][index] as f64)
   }
 
   fn column(&self, thing: Thing, property: usize) -> Option<(&Column, usize)> {
@@ -457,9 +461,9 @@ impl Map {
       self.lon_ndeg.extend_from_slice(shape.1);
       self.ecef.extend_from_slice(&projected[range.clone()]);
       if self.has_heights[at] {
-        self.height_mm.extend_from_slice(&batch.heights_mm[range]);
+        self.height_um.extend_from_slice(&batch.heights_um[range]);
       } else {
-        self.height_mm.resize(self.lat_ndeg.len(), 0);
+        self.height_um.resize(self.lat_ndeg.len(), 0);
       }
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
@@ -492,7 +496,7 @@ impl Map {
     let kind = kind.ok_or("there is no such kind")?;
     let count = batch.ids.len();
     let positions = batch.lat_ndeg.len();
-    let heights_fit = batch.has_heights.len() == count && batch.heights_mm.len() == positions;
+    let heights_fit = batch.has_heights.len() == count && batch.heights_um.len() == positions;
     let starts = &batch.starts;
     if starts.len() != count + 1
       || starts[0] != 0
@@ -502,6 +506,18 @@ impl Map {
       || !heights_fit
     {
       return Err(format!("{}: the position columns differ in length", kind.name));
+    }
+    if let Some(at) = batch
+      .heights_um
+      .iter()
+      .position(|h| !(MIN_HEIGHT_UM..=MAX_HEIGHT_UM).contains(h))
+    {
+      let row = starts.partition_point(|&start| start as usize <= at) - 1;
+      let vertex = at - starts[row] as usize;
+      return Err(format!(
+        "{} {}: heights_um[{vertex}] outside {MIN_HEIGHT_UM} to {MAX_HEIGHT_UM}",
+        kind.name, batch.ids[row]
+      ));
     }
     let mut new = HashSet::with_capacity(count);
     for id in &batch.ids {

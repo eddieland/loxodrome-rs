@@ -16,7 +16,7 @@ PARK = Use(Path("tests/park"))
 ROWS = {
     "chute": [
         {"id": "A", "at": [[0, 0], [0, 10000], [0, 40000]], "heights_mm": [0, 3000, 0]},
-        {"id": "B", "at": [[20000, 40000], [10000, 15000], [16000, 0]], "heights_mm": [0, 900, 1000]},
+        {"id": "B", "at": [[20000, 40000], [10000, 15000], [16000, 0]], "heights_um": [-501, 900_201, 1_000_001]},
         {"id": "C", "at": [[0, 40000], [0, 70000]]},
     ]
 }
@@ -208,6 +208,17 @@ def _bits() -> list[str]:
                 for place in (r.at, r.beside):
                     values.extend([core.place_lat_ndeg(place._n), core.place_lon_ndeg(place._n)])
         return [struct.pack(">d", v).hex() for v in values]
+    finally:
+        on.close()
+
+
+def test_profiles_and_height_above_keep_micrometers() -> None:
+    on = Map.of_rows(PARK.schema, ROWS)
+    try:
+        a, b, _ = _lines()
+        assert heights(b).min().value.count("um") == -501
+        assert heights(b).max().value.count("um") == 1_000_001
+        assert height_above(a, b).at(mm(0)).value.count("um") == -1_000_001
     finally:
         on.close()
 

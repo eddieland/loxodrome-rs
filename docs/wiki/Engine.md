@@ -6,7 +6,7 @@ It is built three times from the same source: into the native host, into the lib
 
 ## Positions are whole numbers
 
-A position is a latitude and a longitude in units of 10⁻⁹ degrees, as whole numbers of 64 bits ([`grid.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/grid.rs)). One of latitude is about 0.11 mm. A height is a whole number of millimeters. So Python and a browser read the same position, and nothing depends on how a language reads a decimal number.
+A position is a latitude and a longitude in units of 10⁻⁹ degrees, as whole numbers of 64 bits ([`grid.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/grid.rs)). One of latitude is about 0.11 mm. The map stores signed 64-bit whole micrometers. It reads `heights_um` directly and scales legacy `heights_mm` by 1000. The [range and ground spacing](https://github.com/eddieland/loxodrome-rs/blob/main/docs/heights.md) keep every drawn height and difference exact in a rule. So Python and a browser read the same position, and nothing depends on how a language reads a decimal number.
 
 Sine, cosine and arc tangent come from the crate `libm` at one pinned version, and not from the computer. Another version could change the last bit, and with it a verdict at the edge of a limit. So the pin is part of what the engine promises.
 
@@ -17,6 +17,7 @@ Sine, cosine and arc tangent come from the crate `libm` at one pinned version, a
 To measure, the engine lays a plane on the ellipsoid and puts the points on it, in whole micrometers. Distances, crossings and what is near share one plane in a judgement. It touches at the first position of what is judged, or at the first place asked about if that has none. If something lies more than 20 km from there, it gets a plane of its own. If two places are more than 20 km apart, their distance is the straight line through the Earth. A length adds up straight lines in space, and a direction takes a plane of its own. Membership and size both use the plane at the first position of the area.
 
 - **A plane shortens a length** by a few parts in 1,000,000 at 20 km from where it touches. That is why no thing on a map may reach farther than 20 km from its first position. A row that does is left out, and stands in `problems`.
+- A place between vertices takes its height in proportion along the edge, including the closing edge of a ring. A temporary line keeps that measured value as a double, even a fraction of a micrometer. Profiles use the same heights.
 - **Heights do not count** in a distance, a length or an area. All of these are as seen from above. A line drawn straight up can touch another line or a border at its one position. The contact on the upright line has its first height.
 - **A place between two positions** is worked out on the straight line in space, and then put on the ellipsoid. To take the middle of two latitudes and longitudes instead would be off by meters on a long line, and by more near a pole.
 

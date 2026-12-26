@@ -63,7 +63,12 @@ def typescript(schema: Schema) -> str:
         name = kind.__name__
         lines += [f"/** {_line(kind.__doc__ or '')} */", f"export interface {name} {{", "  id: string;"]
         if kind.shape != "none":
-            lines += ["  at: Position[];", "  heights_mm?: number[] | null;"]
+            lines += [
+                "  at: Position[];",
+                "  /** Give one array of whole heights in drawing order, in um or mm. */",
+                "  heights_um?: number[] | null;",
+                "  heights_mm?: number[] | null;",
+            ]
         for one in schema.of(kind):
             if one.reverse_of:
                 continue

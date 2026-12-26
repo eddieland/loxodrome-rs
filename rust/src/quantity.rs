@@ -24,17 +24,39 @@ impl Value for i64 {
 macro_rules! quantity {
   ($(#[$about:meta])* $name:ident, $units:expr) => {
     $(#[$about])*
-    #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-    pub struct $name(f64);
+    // Only the native declaration of an example needs to remember a
+    // lossy constructor. Comparisons and the compiled rule use the base.
+    #[derive(Debug, Clone, Copy)]
+    pub struct $name(f64, #[cfg(not(target_arch = "wasm32"))] bool);
+
+    impl PartialEq for $name {
+      fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+    }
+    impl PartialOrd for $name {
+      fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {
+        self.0.partial_cmp(&other.0)
+      }
+    }
 
     impl $name {
       /// So many of a unit, rounded to the smallest one.
       pub const fn new(count: f64, unit: &str) -> Self {
-        Self((count * $crate::printed::factor(<Self as $crate::Value>::UNITS, unit)).round())
+        let factor = $crate::printed::factor(<Self as $crate::Value>::UNITS, unit);
+        let base = (count * factor).round();
+        Self::made(base, base / factor != count)
+      }
+      const fn made(base: f64, _rounded: bool) -> Self {
+        Self(base, #[cfg(not(target_arch = "wasm32"))] _rounded)
+      }
+      pub(crate) const fn was_rounded(self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.1 }
+        #[cfg(target_arch = "wasm32")]
+        { false }
       }
       /// So many of the smallest unit.
       pub const fn of_base(count: f64) -> Self {
-        Self(count)
+        Self::made(count, false)
       }
       /// How many of a unit.
       pub fn count(self, unit: &str) -> f64 {
@@ -45,7 +67,7 @@ macro_rules! quantity {
         if whole.0 == 0.0 { 0.0 } else { self.0 / whole.0 }
       }
       pub fn abs(self) -> Self {
-        Self(self.0.abs())
+        Self::made(self.0.abs(), self.was_rounded())
       }
       /// The larger one.
       pub fn max(self, other: Self) -> Self {
@@ -65,7 +87,7 @@ macro_rules! quantity {
     }
     impl $crate::printed::Held for $name {
       fn held(count: f64) -> Self {
-        Self(count)
+        Self::made(count, false)
       }
     }
     impl $crate::printed::Passed for $name {
@@ -74,7 +96,7 @@ macro_rules! quantity {
         $crate::printed::Passed::out(self.0)
       }
       fn back(raw: f64) -> Self {
-        Self($crate::printed::Passed::back(raw))
+        Self::of_base($crate::printed::Passed::back(raw))
       }
     }
     impl $crate::printed::Said for $name {
@@ -85,19 +107,19 @@ macro_rules! quantity {
     impl ::std::ops::Add for $name {
       type Output = Self;
       fn add(self, other: Self) -> Self {
-        Self(self.0 + other.0)
+        Self::made(self.0 + other.0, self.was_rounded() || other.was_rounded())
       }
     }
     impl ::std::ops::Sub for $name {
       type Output = Self;
       fn sub(self, other: Self) -> Self {
-        Self(self.0 - other.0)
+        Self::made(self.0 - other.0, self.was_rounded() || other.was_rounded())
       }
     }
     impl ::std::ops::Mul<f64> for $name {
       type Output = Self;
       fn mul(self, times: f64) -> Self {
-        Self(self.0 * times)
+        Self::made(self.0 * times, self.was_rounded())
       }
     }
     impl ::std::ops::Div<f64> for $name {
@@ -105,7 +127,7 @@ macro_rules! quantity {
       #[track_caller]
       fn div(self, parts: f64) -> Self {
         assert!(parts != 0.0, "division by zero");
-        Self(self.0 / parts)
+        Self::made(self.0 / parts, self.was_rounded())
       }
     }
     impl ::std::ops::Div<i64> for $name {

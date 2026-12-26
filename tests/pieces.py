@@ -3,14 +3,18 @@
 import json
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from loxodrome.rules.load import Use
 from loxodrome.rules.pieces import Pieces
+from loxodrome.rules.run import Judge, Map
 
 
 def run() -> None:
+    park = Use(Path("tests/park"))
     root = Path("target")
     layout = root / "park.json"
     cases: list[dict[str, Any]] = json.load(sys.stdin)
@@ -52,6 +56,13 @@ def run() -> None:
             assert json.dumps(result["report"]) == json.dumps(whole)
             assert result["report"] == case["report"]
             assert all(a["status"] in {"passed", "findings", "no_verdict"} for a in result["jobs"])
+            # Run the Python source too, independently of the compiled modules.
+            if len(paths) == 1 and paths[0].name.startswith("chute_steep."):
+                with closing(Map.of_rows(park.schema, json.loads(case["data"]))):
+                    with closing(Judge(park.schema, park.rule("chute.steep"))) as judge:
+                        slope = judge.all().sorted()
+                assert slope.findings == whole["findings"]
+                assert slope.gaps == whole["gaps"]
             # Cross the host boundary with the original tickets and encoded rows.
             plan = case["plan"]
             mixed = [worker.work(m, rows) for m, rows in zip(plan["pieces"], case["rows"])]

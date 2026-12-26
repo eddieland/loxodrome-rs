@@ -1,4 +1,4 @@
-"""The rules engine keeps ordered vertices, one ring per area and whole millimetres."""
+"""The rules engine keeps ordered vertices, one ring per area and whole micrometers."""
 
 from __future__ import annotations
 
@@ -13,6 +13,10 @@ import numpy as np
 from loxodrome.rules import SchemaError, Thing
 
 from .tables import Table
+
+_UM = {"m": 1_000_000, "mm": 1000, "um": 1}
+_MIN_HEIGHT_UM = -(2**31) * 1000
+_MAX_HEIGHT_UM = (2**31 - 1) * 1000
 
 SHAPES = {"point": "Point", "line": "LineString", "area": "Polygon"}
 
@@ -98,7 +102,7 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
     for i, part in enumerate(shapes):
         if part.shape[1] != dim:
             raise SchemaError(
-                f"{kind.table}.{table.geometry} row {i}: Z differs from declaration, set z='m' or 'mm' for XYZ"
+                f"{kind.table}.{table.geometry} row {i}: Z differs from declaration, set z='m', 'mm' or 'um' for XYZ"
             )
         parts.append(part)
         starts.append(starts[-1] + len(part))
@@ -109,8 +113,8 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
 def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
     """Quantize after checking finite coordinates and dimensions, including the closing vertex."""
     where = f"{kind.table}.{table.geometry}"
-    if table.z not in (None, "m", "mm") or len(axes) != (2 if table.z is None else 3):
-        raise SchemaError(f"{where}: Z differs from declaration, set z='m' or 'mm' for XYZ")
+    if (table.z is not None and table.z not in _UM) or len(axes) != (2 if table.z is None else 3):
+        raise SchemaError(f"{where}: Z differs from declaration, set z='m', 'mm' or 'um' for XYZ")
     lengths = np.diff(starts)
     minimum = {"point": 1, "line": 2, "area": 4}[kind.shape]
     if np.any(lengths < minimum):
@@ -118,17 +122,25 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table)
 
     def check(bad: Any, message: str) -> None:
         if np.any(bad):
-            row = np.searchsorted(starts, np.argmax(bad), side="right") - 1
-            raise SchemaError(f"{where} row {row}: {message}")
+            index = np.argmax(bad)
+            row = np.searchsorted(starts, index, side="right") - 1
+            raise SchemaError(f"{where} row {row} vertex {index - starts[row]}: {message}")
 
     x, y = axes[:2]
     check(~np.isfinite(x) | (np.abs(x) > 180), "longitude outside [-180, 180] or missing")
     check(~np.isfinite(y) | (np.abs(y) > 90), "latitude outside [-90, 90] or missing")
     heights = None
-    if len(axes) == 3:
-        z = axes[2] * (1000 if table.z == "m" else 1)
-        check(~np.isfinite(z) | (z <= -2147483648.5) | (z >= 2147483647.5), "missing or invalid height")
-        heights = _whole(z, np.int32)
+    if table.z is not None:
+        scale = _UM[table.z]
+        z = axes[2]
+        check(
+            ~np.isfinite(z) | (z < _MIN_HEIGHT_UM / scale) | (z > _MAX_HEIGHT_UM / scale),
+            f"missing or invalid height, expected {_MIN_HEIGHT_UM / scale} to {_MAX_HEIGHT_UM / scale} {table.z}",
+        )
+        # Multiplication alone can put an exact input like 1.000001 m just off
+        # the grid. Accept only a candidate that reconstructs the source double.
+        heights = np.rint(z * scale).astype(np.int64)
+        check(heights / scale != z, "height must be a whole number of micrometers")
     lat = _whole(y * 1e9, np.int64)
     lon = _whole(x * 1e9, np.int64)
     lon[lon == 180_000_000_000] = -180_000_000_000

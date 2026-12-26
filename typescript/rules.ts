@@ -12,18 +12,23 @@ export abstract class Quantity<Name extends string, Unit extends string> {
   /** In the smallest unit. */
   readonly base: number;
 
+  /** Detect lost precision when the length is used as an example height. */
+  _rounded: boolean;
+
   /** Rounded to the smallest unit. Without `unit`: so many of the smallest, as they are. */
   constructor(count: number, unit?: Unit) {
-    this.base = unit === undefined ? count : whole(count * unitsOf(this)[unit]!);
+    const factor = unit === undefined ? 1 : unitsOf(this)[unit]!;
+    this.base = unit === undefined ? count : whole(count * factor);
+    this._rounded = unit !== undefined && this.base / factor !== count;
   }
   valueOf(): number {
     return this.base;
   }
   plus(other: this): this {
-    return this.made(this.base + other.base);
+    return this.made(this.base + other.base, other._rounded);
   }
   minus(other: this): this {
-    return this.made(this.base - other.base);
+    return this.made(this.base - other.base, other._rounded);
   }
   times(count: number): this {
     return this.made(this.base * count);
@@ -55,8 +60,10 @@ export abstract class Quantity<Name extends string, Unit extends string> {
   count(unit: Unit): number {
     return this.base / unitsOf(this)[unit]!;
   }
-  private made(base: number): this {
-    return new (this.constructor as new (base: number) => this)(base);
+  private made(base: number, rounded = false): this {
+    const result = new (this.constructor as new (base: number) => this)(base);
+    result._rounded = this._rounded || rounded;
+    return result;
   }
 }
 
@@ -534,7 +541,10 @@ export function _said(rule: Rule, about: Files) {
         kind: kind._table,
         id,
         at,
-        values: { ...named(values, kind), ...(heights && { heights: heights.map(plain) }) },
+        values: { ...named(values, kind), ...(heights && { heights: heights.map((height, i) => {
+          if (height._rounded) throw new Error(`${name}: ${kind._table} ${id} heights[${i}] needs whole micrometers`);
+          return plain(height);
+        }) }) },
       })),
       expect: expect.map((one) => ({ ...one, ...("value" in one && { value: plain(one.value) }) })),
     })),

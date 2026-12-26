@@ -26,17 +26,27 @@ class Quantity:
     #: 30 ft on both sides. Take a small one.
     units: ClassVar[dict[str, float]] = {}
 
-    __slots__ = ("_base",)
+    __slots__ = ("_base", "_was_rounded")
     _base: float
+    _was_rounded: bool
 
     def __init__(self, count: float, unit: str) -> None:
-        self._base = float(whole(count * self.factor(unit)))
+        factor = self.factor(unit)
+        self._base = float(whole(count * factor))
+        # A length used as an example height must reproduce the input.
+        self._was_rounded = self._base / factor != count
 
     @classmethod
     def of_base(cls: type[_Own], count: float) -> _Own:
         """A quantity from a number of base units."""
         made = cls.__new__(cls)
         made._base = count
+        made._was_rounded = False
+        return made
+
+    def _made(self: _Own, count: float, rounded: bool = False) -> _Own:
+        made = self.of_base(count)
+        made._was_rounded = self._was_rounded or rounded
         return made
 
     @classmethod
@@ -64,23 +74,23 @@ class Quantity:
 
     def __add__(self: _Own, other: _Own) -> _Own:
         self._need(other, "add")
-        return self.of_base(self._base + other._base)
+        return self._made(self._base + other._base, other._was_rounded)
 
     def __radd__(self: _Own, other: _Own) -> _Own:
         self._need(other, "add")
-        return self.of_base(other._base + self._base)
+        return self._made(other._base + self._base, other._was_rounded)
 
     def __sub__(self: _Own, other: _Own) -> _Own:
         self._need(other, "subtract")
-        return self.of_base(self._base - other._base)
+        return self._made(self._base - other._base, other._was_rounded)
 
     def __mul__(self: _Own, times: float) -> _Own:
-        return self.of_base(self._base * times)
+        return self._made(self._base * times)
 
     __rmul__ = __mul__
 
     def __truediv__(self: _Own, parts: float) -> _Own:
-        return self.of_base(self._base / parts)
+        return self._made(self._base / parts)
 
     def part_of(self: _Own, whole: _Own) -> float:
         """This as a part of another, such as 0.5. 0 of nothing."""
@@ -88,7 +98,7 @@ class Quantity:
         return self._base / whole._base if whole._base else 0.0
 
     def __abs__(self: _Own) -> _Own:
-        return self.of_base(abs(self._base))
+        return self._made(abs(self._base))
 
     def __eq__(self, other: object) -> bool:
         self._need(other, "compare")

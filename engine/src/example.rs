@@ -10,9 +10,9 @@ use serde::Deserialize;
 use serde_json::{Map as Object, Value, json};
 
 use crate::judge::on;
-use crate::map::Map;
+use crate::map::{MAX_HEIGHT_UM, MIN_HEIGHT_UM, Map};
 use crate::measure::{Home, drawn_at};
-use crate::rows::{edit, whole};
+use crate::rows::edit;
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
@@ -183,18 +183,31 @@ impl Example {
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
         if name == "heights" {
+          let where_ = || format!("{} {} heights", one.kind, one.id);
           let heights = value
             .as_array()
-            .ok_or("`heights` is a list of lengths, one for each position")?;
-          let heights: Result<Vec<i64>, String> = heights
+            .filter(|values| values.len() == at.len())
+            .ok_or_else(|| format!("{} needs one length per position", where_()))?;
+          let heights = heights
             .iter()
-            .map(|height| match quantity(schema, height)? {
-              Some((height, of)) if of == "Length" => Ok(whole(height / 1e3) as i64),
-              _ => Err(format!("a height is a length, not {height}")),
+            .enumerate()
+            .map(|(i, value)| {
+              height_um(schema, value).ok_or_else(|| {
+                format!(
+                  "{}[{i}] needs a length in whole micrometers from {MIN_HEIGHT_UM} to {MAX_HEIGHT_UM}, got {value}",
+                  where_()
+                )
+              })
             })
-            .collect();
-          row.insert("heights_mm".to_owned(), json!(heights.map_err(of)?));
+            .collect::<Result<Vec<_>, _>>()?;
+          row.insert("heights_um".to_owned(), json!(heights));
           continue;
+        }
+        if matches!(name.as_str(), "heights_mm" | "heights_um") {
+          return Err(format!(
+            "{} {}: write heights as lengths in an example, not {name}",
+            one.kind, one.id
+          ));
         }
         let there = schema.of(kind).find(|one| one.is_called(name));
         let Some((base, quantity)) = quantity(schema, value).map_err(of)? else {
@@ -307,4 +320,16 @@ fn apart_um([lat, lon, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option
   let degrees = |name: &str| Some(there[name].as_f64()? / 1e9);
   let other = drawn_at(degrees("lat_ndeg")?, degrees("lon_ndeg")?, 0.0, [0.0, 0.0])?;
   Some(Home::at(&one).distance_um(&one, &other))
+}
+
+/// Quantities normally round at construction. Heights must reproduce the
+/// original count, including decimals whose product is just off an integer.
+fn height_um(schema: &Schema, value: &Value) -> Option<i64> {
+  if value.as_object()?.len() != 3 || value["of"] != "Length" {
+    return None;
+  }
+  let factor = *schema.quantities.get("Length")?.get(value["unit"].as_str()?)?;
+  let count = value["count"].as_f64()?;
+  let um = (count * factor).round();
+  ((MIN_HEIGHT_UM as f64..=MAX_HEIGHT_UM as f64).contains(&um) && um / factor == count).then_some(um as i64)
 }

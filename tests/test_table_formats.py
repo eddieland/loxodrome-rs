@@ -58,10 +58,28 @@ def test_interleaved_and_big_endian_heights() -> None:
         pa.table({"id": [0], "geometry": pa.array([wkb], type=pa.large_binary())}),
     ]:
         with closing(open_map(schema, chute=Table(data, crs=4326, z="m"))):
-            assert [core.place_height(core.place_on(0, i)) for i in (0, 1)] == [-1000, 1000]
+            assert [core.place_height(core.place_on(0, i)) for i in (0, 1)] == [-500, 500]
     bad = pa.array([coords, [coords[0], (1.0, 1.0, None)]], type=lines.type)
     with pytest.raises(SchemaError, match="chute.geometry row 2.*height"):
         open_map(schema, chute=Table(_native("linestring", pa.chunked_array([lines, bad])), z="m"))
+
+
+def test_arrow_fine_heights_across_chunks_and_wkb() -> None:
+    xyz = pa.struct([pa.field(name, pa.float64()) for name in "xyz"])
+    coords = [(0, 0, 12.3458), (0.000001797, 0, 12.2056)]
+    bad = [coords[0], (0, 0, -0.0000005)]
+    lines = pa.array([coords, bad], type=pa.list_(xyz))
+    wkb = pa.array([struct.pack("<BII6d", 1, 1002, 2, *a, *b) for a, b in [coords, bad]])
+    for data in [
+        _native("linestring", pa.chunked_array([lines.slice(0, 1), lines.slice(1)])),
+        pa.table({"id": [0, 1], "geometry": wkb}),
+    ]:
+        with closing(open_map(schema, chute=Table(data.slice(0, 1), crs=4326, z="m"))):
+            assert [core.place_height(core.place_on(0, i)) for i in (0, 1)] == [12_345_800, 12_205_600]
+            with closing(Judge(schema, park.rule("chute.steep"))) as judge:
+                assert [f["measured"] for f in judge.all().findings] == [701]
+        with pytest.raises(SchemaError, match="chute.geometry row 1.*vertex 1.*height"):
+            open_map(schema, chute=Table(data, crs=4326, z="m"))
 
 
 def test_sliced_lines_match_json_after_releasing_source() -> None:
@@ -205,14 +223,16 @@ def test_guide_runs_outside_the_checkout(tmp_path: Path) -> None:
     posts = guide.split("## Two posts\n", 1)[1].split("\n## ", 1)[0]
     chute = guide.split("## A line with heights\n", 1)[1].split("\n## ", 1)[0]
     post_code = re.findall(r"```python\n(.*?)```", posts, re.DOTALL)
-    [chute_code] = re.findall(r"```python\n(.*?)```", chute, re.DOTALL)
+    [chute_code, arrow_code] = re.findall(r"```python\n(.*?)```", chute, re.DOTALL)
     program = "\n".join(
         [
             *post_code[:2],
             'assert [(r["measured"], r["limit_value"]) for r in report.to_pylist()] == [(0, 1500)] * 2',
             chute_code,
             "[finding] = report.to_pylist()",
-            'assert (finding["measured"], finding["limit_value"]) == (1801, 700)',
+            'assert (finding["measured"], finding["limit_value"]) == (701, 700)',
+            arrow_code,
+            "assert report.to_pylist() == [finding]",
         ]
     )
     subprocess.run([sys.executable, "-c", program], check=True, cwd=tmp_path)

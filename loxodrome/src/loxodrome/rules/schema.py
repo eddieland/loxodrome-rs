@@ -44,7 +44,7 @@ Links: TypeAlias = tuple[_T, ...]
 
 _EMPTY = math.inf
 #: Columns that every kind may have in the data.
-_TAKEN = ("at", "heights_mm")
+_TAKEN = ("at", "heights_mm", "heights_um")
 #: Names in rows that are no kind.
 _NO_KIND = ("units", "removed")
 

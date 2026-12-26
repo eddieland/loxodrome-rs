@@ -17,13 +17,13 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
 from loxodrome.rules.measure import Place
 from loxodrome.rules.quantities import Length, mm
-from loxodrome.rules.rule import AtMost, Example, Measured, draw, fails, rule
+from loxodrome.rules.rule import AtMost, Example, Measured, Rule, draw, fails, rule
 from loxodrome.rules.run import Judge, Live, Map, Outcome
 from loxodrome.rules.schema import Line, Schema
 
 from example.judge import judge
 from example.playground.kinds import Swing
-from tests.park.kinds import Frame, Post
+from tests.park.kinds import Chute, Frame, Post
 
 USE = Use(Path("example/playground"))
 
@@ -37,7 +37,7 @@ def test_every_rule_says_what_its_examples_expect(use: Use) -> None:
     assert [said for rule in use.rules for said in check(use.schema, rule)] == []
 
 
-def _with(rule: Loaded, **other: Any) -> Loaded:
+def _with(rule: Loaded, /, **other: Any) -> Loaded:
     changed = copy(rule)
     vars(changed).update(other)
     return changed
@@ -486,3 +486,50 @@ def test_a_rule_without_its_file_says_what_to_write(tmp_path: Path) -> None:
     exec(compile(_RULE.format(above="", below=""), "some_rule.py", "exec"), module.__dict__)
     with pytest.raises(SchemaError, match=r'some.toml: it needs `max_mm`(?s:.*)severity = "warning"'):
         Loaded(module, tmp_path / "some.py").said(PARK.schema)
+
+
+def test_height_input_is_exact_before_a_quantity_can_round_it() -> None:
+    rule = PARK.rule("chute.steep")
+    for bad in [mm(0.0001), Length(0.5, "um"), Length.of_base(-0.01), mm(1) + mm(0.0001)]:
+        thing = draw(Chute, "A", [(0, 0), (1, 0)], heights=[mm(0), bad])
+        example = Example("Small step", [thing])
+        [said] = check(PARK.schema, _with(rule, examples=[example, *rule.examples]))
+        assert re.search(r"Small step.*chute A.*heights\[1\].*micrometer", said), said
+
+
+def test_non_json_height_names_the_row_and_vertex() -> None:
+    with pytest.raises(SchemaError, match=r"chute C.*heights_um\[1\]"):
+        Map.of_rows(PARK.schema, {"chute": [{"id": "C", "at": [[0, 0], [0, 1]], "heights_um": [0, float("nan")]}]})
+
+
+def test_unserializable_height_names_the_row_and_vertex() -> None:
+    from decimal import Decimal
+
+    with pytest.raises(SchemaError, match=r"chute C.*heights_mm\[1\]"):
+        Map.of_rows(PARK.schema, {"chute": [{"id": "C", "at": [[0, 0], [0, 1]], "heights_mm": [0, Decimal("1.2")]}]})
+
+
+def test_one_micrometer_beyond_half_a_millimeter() -> None:
+    def end(chute: Chute) -> Measured:
+        """Height of the last point."""
+        return Measured(chute.end().height()).at(chute.end())
+
+    limit = Rule("chute.end", end, version=1, limit=AtMost("max_end_um", Length))
+    at = [(0.0, 0.0), (1.0, 0.0)]
+    examples = [
+        Example("At the limit", [draw(Chute, "C", at, heights=[mm(0), mm(0.5)])]),
+        Example("Over", [draw(Chute, "C", at, heights=[mm(0), mm(0.501)])], fails("C", mm(0.501), at=(1, 0))),
+    ]
+    loaded = _with(
+        PARK.rule("chute.steep"),
+        rule=limit,
+        judge=end,
+        examples=examples,
+        settings='max_end_um = 500\nseverity = "error"\nwhy = "Fit under the cover"',
+    )
+    assert check(PARK.schema, loaded) == []
+
+
+def test_fractional_millimeters_get_the_row_readers_advice() -> None:
+    with pytest.raises(SchemaError, match=r"chute C.*heights_mm\[1\].*heights_um"):
+        Map.of_rows(PARK.schema, {"chute": [{"id": "C", "at": [[0, 0], [0, 1]], "heights_mm": [0, 0.5]}]})

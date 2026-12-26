@@ -37,6 +37,29 @@ function check(ruleSet, rules, data, cuts) {
   return {data,cuts,plan,rows,replies,report:result.report,profile};
 }
 
+// Check this rule alone so we can compare the entire answer with the Python source.
+for (const lang of ["py", "rs", "ts"]) {
+  const modules = [`target/chute_steep.${lang}.wasm`];
+  const bytes = readFileSync(modules[0]);
+  const rule = new Rule(plain, schema, bytes, [], {profile});
+  const worker = new Pieces(core, schema, [bytes], {profile});
+  // About 200 mm at the equator. Rounding both heights to millimeters
+  // would erase the only finding of this rule. Cut between the ends.
+  const at = [[0, 0], [0, 1797]];
+  const fine = {id:"fine", at, heights_um:[12345800, 12205600]};
+  const rounded = fine.heights_um.map(h => Math.round(h / 1000));
+  const slopes = {chute:[fine, {id:"rounded", at, heights_mm:rounded}, {id:"missing", at}]};
+  const sample = check(worker, [rule], JSON.stringify(slopes), [[], [900]]);
+  const steep = sample.report.findings;
+  assert.deepEqual(steep.map(f => [f.key, f.measured]), [["chute.steep/fine", 701]]);
+  assert.ok(sample.report.gaps.some(g => g.subject === "missing" && g.reason === "missing_height"));
+  cases.push({...sample, modules});
+  const invalid = JSON.stringify({chute:[{...fine, heights_um:[0, -0.5]}]});
+  assert.throws(() => worker.cut(invalid, [[], []]), /chute fine.*heights_um\[1\]/);
+  rule.close();
+  worker.close();
+}
+
 for(const lang of ["py","rs","ts"]){
   const modules = files.map(name=>"target/"+name+"."+lang+".wasm").concat(measure);
   const bytes = modules.map(file=>readFileSync(file));

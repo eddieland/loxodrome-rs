@@ -32,7 +32,12 @@ export default rule({
 
   examples: [
     example("1.4 m on 2 m", [chute(1.4, 0)]),
-    example("2 mm more", [chute(1.402, 0)], fails("C", 701, [0, 0], { to: [2, 0] })),
+    example(
+      "Same slope over 2 m and 200 mm",
+      [chute(1.402, 0), draw(Chute, "short", [[0, 0], [0.2, 0]], {}, [mm(140.2), mm(0)])],
+      fails("C", 701, [0, 0], { to: [2, 0] }),
+      fails("short", 701, [0, 0], { to: [0.2, 0] }),
+    ),
     example("Only its middle is steep", [chute(3, 2, 0, 0)], fails("C", 1000, [2, 0], { to: [4, 0] })),
     example("Up is as steep as down", [chute(0, 2)], fails("C", 1000, [0, 0], { to: [2, 0] })),
     example("Nobody measured its heights", [draw(Chute, "C", [[0, 0], [2, 0]])], noVerdict("C", "missing_height")),

@@ -148,7 +148,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
     let points = map.ecef(line);
     let at = |i| {
       if signed {
-        map.height_mm(line, i).map(|mm| [f64::from(mm) * 1e3, 0.])
+        map.height_um(line, i).map(|um| [um, 0.])
       } else {
         Some(frame.project(points[i]).map(|x| x as f64))
       }

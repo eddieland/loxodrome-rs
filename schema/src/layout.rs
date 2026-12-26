@@ -224,7 +224,7 @@ fn names_once(of: &str, all: Vec<(&str, Vec<&str>)>) -> Result<(), Wrong> {
 }
 
 /// What every property, or everything with a shape, has already in a language.
-const THERE: [&str; 36] = [
+const THERE: [&str; 37] = [
   "has_own_property",
   "is_prototype_of",
   "property_is_enumerable",
@@ -242,6 +242,7 @@ const THERE: [&str; 36] = [
   "equals",
   "float",
   "heights_mm",
+  "heights_um",
   "holds",
   "id",
   "int",

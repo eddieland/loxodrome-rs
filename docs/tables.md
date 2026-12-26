@@ -87,10 +87,15 @@ def chute_steep(chute: Chute) -> Measured:
 
 EXAMPLES = [
     Example(
+        "A fall of 140.2 mm over 200 mm",
+        [draw(Chute, "C", [(0, 0), (0.2, 0)], heights=[mm(140.2), mm(0)])],
+        fails("C", 701, at=(0, 0), to=(0.2, 0)),
+    ),
+    Example(
         "A fall of 2 m over 2 m",
         [draw(Chute, "C", [(0, 0), (2, 0)], heights=[meters(2), meters(0)])],
         fails("C", 1000, at=(0, 0), to=(2, 0)),
-    )
+    ),
 ]
 ```
 
@@ -148,18 +153,29 @@ Here the owner calls the geometry column `path` and gives heights in metres. Use
 ```python
 from shapely import LineString
 
-chutes = {"id": [30], "path": [LineString([(120, 4, 2), (120.00001, 4, 0)])]}
+chutes = {"id": [30], "path": [LineString([(0, 0, 12.3458), (0.000001797, 0, 12.2056)])]}
 lines = Table(chutes, geometry="path", crs=4326, z="m")
 with closing(open_map(park.schema, chute=lines)) as on:
     with closing(Judge(on.schema, park.rule("chute.steep"))) as judge:
         report = to_arrow(judge.all(), geometry=True)
 ```
 
-Look at `report.to_pylist()[0]`. The rule gives 1,801 mm of fall per metre against a limit of 700. It returns a whole count, so `unit` is empty and `limit_name` says what it counts. The point marks the start of the steepest stretch. `shown` also gives its end.
+Look at `report.to_pylist()[0]`. At the equator these endpoints are about 200.04 mm apart. Rounding the heights to 12.346 and 12.206 m gave a fall of 140 mm, or 700 mm per metre after rounding the ratio. That passed. Keeping 12.3458 and 12.2056 m gives 140.2 mm of fall, or **701 mm per metre**. That exceeds 700. It returns a whole count, so `unit` is empty and `limit_name` says what it counts. The point marks the start of the steepest stretch. `shown` also gives its end.
 
-Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use the snake_case names of concrete kinds, including those with no geometry. Select the columns you mean to supply. Change the id column with `id="code"`. A bad cell names its source column and **zero-based row across chunks**, for example `chute.path row 2: missing or invalid height`. A bad column declaration applies to the entire table.
+For Arrow alone, the same line can go into a binary column as ISO WKB. The first three fields below mean little endian, LineString Z (1002), and two vertices. Each triple is longitude, latitude and height. Use the imports from **Two posts**.
 
-Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. Keep the results of rules on trial separate.
+```python
+path = struct.pack("<BII6d", 1, 1002, 2, 0, 0, 12.3458, 0.000001797, 0, 12.2056)
+chutes = pa.table({"id": [30], "path": [path]})
+lines = Table(chutes, geometry="path", crs=4326, z="m")
+with closing(open_map(park.schema, chute=lines)) as on:
+    with closing(Judge(on.schema, park.rule("chute.steep"))) as judge:
+        report = to_arrow(judge.all(), geometry=True)
+```
+
+Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use the snake_case names of concrete kinds, including those with no geometry. Select the columns you mean to supply. Change the id column with `id="code"`. A bad cell names its source column and **zero-based row across chunks**, for example `chute.path row 2 vertex 1: height must be a whole number of micrometers`. A bad column declaration applies to the entire table.
+
+Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. For a rule with `trial = true`, `Judge.all()` still gives that rule's findings directly. Keep them separate from the ones that count. The CLI groups trial results under `tried` in `lox judge . --json`.
 
 ## What the owner says
 
@@ -180,8 +196,9 @@ A present column of nulls needs a policy even if every cell is null. Every null 
 
 * **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. A link to an absent id can give `missing_thing`. A link to a known thing of the wrong kind fails on import.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. The schema's display unit is no default for input. Old property names work. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.
-* **Positions** are x longitude then y latitude in WGS84 degrees, including for EPSG:4326. Supply `crs=4326` or `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
-* **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart and holed geometries fail. The reader rejects an M dimension when it can see it. Shapely 2.1 or newer with GEOS 3.12 or newer exposes M. Earlier versions can already have turned `POINT M` into `POINT Z` before import. Declare `z="m"` or `z="mm"` to require finite heights at **every** vertex, including ring closure. This catches a dropped dimension when you expect XYZ. A plausible axis swap, an incorrect declaration, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
+* **Positions** are x longitude then y latitude in WGS84 degrees, including for EPSG:4326. Supply `crs=4326` or `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
+* **Heights** are whole micrometers between −2147483.648 and 2147483.647 m inclusive. Supply the original Z values and name their unit. For example 12.3458 m is 12345800 µm. The reader checks that converting back gives exactly the supplied double. It rejects 0.0000005 m and arithmetic noise that changes the input double. For JSON rows give `"heights_um": [12345800, 12205600]` or whole `heights_mm`. For a rule with a [half-millimeter threshold](../AGENTS.md#a-height-at-each-place), use a limit ending in `_um`.
+* **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart and holed geometries fail. The reader rejects an M dimension when it can see it. Shapely 2.1 or newer with GEOS 3.12 or newer exposes M. Earlier versions can already have turned `POINT M` into `POINT Z` before import. Declare `z="m"`, `z="mm"` or `z="um"` to require finite heights at **every** vertex, including ring closure. This catches a dropped dimension when you expect XYZ. A plausible axis swap, an incorrect declaration, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
 
 ## Arrow and map programs
 

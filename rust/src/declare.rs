@@ -241,7 +241,18 @@ impl Drawn {
     self
   }
   /// The height at each position.
+  ///
+  /// # Panics
+  /// If a length has already lost precision before the example is written.
   pub fn heights(mut self, all: &[Length]) -> Self {
+    for (i, height) in all.iter().enumerate() {
+      assert!(
+        !height.was_rounded(),
+        "{} {} heights[{i}] needs whole micrometers",
+        self.0["kind"].as_str().unwrap(),
+        self.0["id"].as_str().unwrap()
+      );
+    }
     self.0["values"]["heights"] = all.iter().map(|one| plain(*one)).collect();
     self
   }
@@ -287,5 +298,18 @@ impl Example {
   /// No verdict on this thing, and why, such as `missing_value`.
   pub fn no_verdict(self, on: &str, reason: &str) -> Self {
     self.expect(json!({"on": on, "reason": reason}))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::mm;
+
+  #[test]
+  #[should_panic(expected = "chute C heights[1]")]
+  fn a_length_that_rounded_is_no_example_height() {
+    let drawn = Drawn(json!({"kind":"chute","id":"C","values":{}}));
+    drawn.heights(&[mm(0.5), mm(1.0) + mm(0.0001)]);
   }
 }

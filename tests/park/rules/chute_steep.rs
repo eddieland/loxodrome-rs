@@ -37,9 +37,17 @@ pub fn examples() -> Vec<Example> {
   let origin = (0.0, 0.0);
   vec![
     example("1.4 m on 2 m", [chute(&[meters(1.4), meters(0.0)])]),
-    example("2 mm more", [chute(&[mm(1402.0), meters(0.0)])])
-      .fails("C", 701, origin)
-      .showing("to", (2.0, 0.0)),
+    example(
+      "Same slope over 2 m and 200 mm",
+      [
+        chute(&[mm(1402.0), meters(0.0)]),
+        Chute::draw("short", &[origin, (0.2, 0.0)]).heights(&[mm(140.2), mm(0.0)]),
+      ],
+    )
+    .fails("C", 701, origin)
+    .showing("to", (2.0, 0.0))
+    .fails("short", 701, origin)
+    .showing("to", (0.2, 0.0)),
     example(
       "Only its middle is steep",
       [chute(&[meters(3.0), meters(2.0), meters(0.0), meters(0.0)])],
