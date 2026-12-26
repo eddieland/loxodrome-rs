@@ -10,6 +10,8 @@ from numbers import Integral
 from typing import TYPE_CHECKING, Any, Literal
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
+from loxodrome.rules.measurement import edited
+from loxodrome.rules.quantities import whole
 from loxodrome.rules.run import Map, Outcome
 from loxodrome.rules.schema import Property
 
@@ -50,8 +52,13 @@ def open_map(schema: Schema, **tables: Any) -> Map:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
         batches.append(_read(schema, kinds[name], table, seen))
-    on = Map.of_rows(schema, _rows(batches))
+    on = Map(schema)
     try:
+        edited()
+        try:
+            core.load_tables(batches)
+        except ValueError as e:
+            raise SchemaError(str(e)) from None
         if problems := core.problems():
             target, problem = problems[0]
             for batch in batches:
@@ -76,18 +83,17 @@ def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
     return report(outcome, geometry)
 
 
-_UNKNOWN = object()
-
-
 @dataclass
 class _Batch:
     table: Table
     kind: type[Thing]
     ids: list[str]
     positions: Positions | None
+    number: int
     names: dict[str, str] = field(default_factory=dict)
-    cells: dict[Property, list[Any]] = field(default_factory=dict)
-    units: dict[str, str] = field(default_factory=dict)
+    numbers: list[tuple[int, list[float]]] = field(default_factory=list)
+    texts: list[tuple[int, list[str | None], set[int]]] = field(default_factory=list)
+    links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
 
 
 def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _Batch:
@@ -113,16 +119,18 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
             raise SchemaError(f"{name}.{key}: give units and nulls only for property columns that are present")
     if not spatial and (table.z is not None or table.crs is not None):
         raise SchemaError(f"{name}: this kind has no geometry")
+    points = None
     if arrow:
         from ._arrow import column, geometry
 
         raw, _ = column(data, name, table.id, None)
         points = geometry(data, kind, table) if spatial else None
     else:
-        from ._positions import shapely_positions
-
         raw = data[table.id]
-        points = shapely_positions(data[table.geometry], kind, table) if spatial else None
+        if spatial:
+            from ._positions import shapely_positions
+
+            points = shapely_positions(data[table.geometry], kind, table)
     ids = []
     for i, value in enumerate(raw):
         key = _id(value, f"{name}.{table.id} row {i}")
@@ -130,7 +138,7 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
             raise SchemaError(f"{name}.{table.id} row {i}: {key} appears twice")
         seen.add(key)
         ids.append(key)
-    batch = _Batch(table, kind, ids, points)
+    batch = _Batch(table, kind, ids, points, schema.kinds.index(kind))
     if points is not None and len(points.starts) != len(ids) + 1:
         raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
     for key in names:
@@ -152,14 +160,31 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
                     f"{where}: expected one consistent unit from {list(prop.type.units)}, got {sorted(units)}"
                 )
             unit = units.pop()
-            batch.units[prop.name] = unit
             factor = prop.type.factor(unit)
         elif units:
             raise SchemaError(f"{where}: this property has no unit")
         policy = table.nulls.get(key)
         if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):
             raise SchemaError(f"{where}: invalid null policy {policy!r} for this property")
-        batch.cells[prop] = _cells(values, where, prop, policy, factor)
+        cells = _cells(values, where, prop, policy, factor)
+        if prop.links:
+            batch.links.append((prop.number, cells))
+        elif prop.type is str:
+            empty = {i for i, v in enumerate(values) if v is None} if policy == "none" else set()
+            batch.texts.append((prop.number, cells, empty))
+        else:
+            batch.numbers.append((prop.number, cells))
+    # The row reader supplies an unknown cell for every omitted property.
+    # This also controls whether the engine knows a kind is present.
+    for prop in schema.of(kind):
+        if prop.reverse_of or prop.name in batch.names:
+            continue
+        if prop.links:
+            batch.links.append((prop.number, [None] * len(ids)))
+        elif prop.type is str:
+            batch.texts.append((prop.number, [None] * len(ids), set()))
+        else:
+            batch.numbers.append((prop.number, [math.nan] * len(ids)))
     return batch
 
 
@@ -183,8 +208,9 @@ def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, st
 
 
 def _id(value: Any, where: str) -> str:
-    if isinstance(value, Integral) and not isinstance(value, bool):
-        value = str(value)
+    if type(value) is int or (isinstance(value, Integral) and not isinstance(value, bool)):
+        if -(10**63) < int(value) < 10**64:
+            return str(int(value))
     if not isinstance(value, str) or not re.fullmatch("[!-~]{1,64}", value):
         raise SchemaError(
             f"{where}: expected a whole number or an id of 1 to 64 printable ASCII characters without spaces"
@@ -198,14 +224,17 @@ def _cells(values: Sequence[Any], where: str, prop: Property, policy: str | None
         if value is None:
             if policy is None:
                 raise SchemaError(f"{where} row {i}: state what null means in nulls")
-            value = _UNKNOWN if policy == "unknown" else ([] if prop.several else None)
+            if prop.links:
+                value = None if policy == "unknown" else []
+            elif prop.type is not str:
+                value = math.nan if policy == "unknown" else math.inf
         elif prop.links:
             if prop.several:
                 if not isinstance(value, (list, tuple)):
                     raise SchemaError(f"{where} row {i}: expected a list of ids")
                 value = [_id(v, f"{where} row {i} link {k}") for k, v in enumerate(value)]
             else:
-                value = _id(value, f"{where} row {i}")
+                value = [_id(value, f"{where} row {i}")]
         elif prop.type is str:
             if not isinstance(value, str) or (prop.choices and value not in prop.choices):
                 raise SchemaError(f"{where} row {i}: expected {prop.choices or 'text'}, got {value!r}")
@@ -220,26 +249,7 @@ def _cells(values: Sequence[Any], where: str, prop: Property, policy: str | None
             or abs(value * factor) >= 2**53
         ):
             raise SchemaError(f"{where} row {i}: invalid {prop.type.__name__} value {value!r}")
+        elif prop.unit:
+            value = whole(value * factor)
         result.append(value)
     return result
-
-
-def _rows(batches: list[_Batch]) -> dict[str, Any]:
-    rows: dict[str, Any] = {"units": {}}
-    for batch in batches:
-        name = batch.kind.table
-        rows["units"][name] = batch.units
-        result = rows[name] = []
-        p = batch.positions
-        for i, key in enumerate(batch.ids):
-            row: dict[str, Any] = {"id": key}
-            if p is not None:
-                start, end = p.starts[i : i + 2]
-                row["at"] = list(zip(p.lat[start:end].tolist(), p.lon[start:end].tolist()))
-                if p.heights is not None:
-                    row["heights_mm"] = p.heights[start:end].tolist()
-            for prop, cells in batch.cells.items():
-                if cells[i] is not _UNKNOWN:
-                    row[prop.name] = cells[i]
-            result.append(row)
-    return rows

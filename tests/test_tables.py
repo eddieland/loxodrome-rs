@@ -3,7 +3,7 @@
 import math
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from loxodrome.ext.tables import Table, open_map
@@ -62,7 +62,8 @@ def test_null_empty_absent_and_zero() -> None:
     with pytest.raises(SchemaError, match="pit.depth_mm.*row 1.*null"):
         open_map(schema, pit=Table(data, crs="EPSG:4326"))
     depth = schema.module.Pit.depth.number
-    for policy in ["unknown", "none"]:
+    policy: Literal["unknown", "none"]
+    for policy in ("unknown", "none"):
         with closing(open_map(schema, pit=Table(data, crs="EPSG:4326", nulls={"depth_mm": policy}))):
             assert core.number_of(0, depth) == 0
             n = core.number_of(1, depth)

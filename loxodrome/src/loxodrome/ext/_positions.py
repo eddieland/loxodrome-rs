@@ -143,7 +143,9 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table)
         if heights is not None:
             heights = np.delete(heights, last)
         starts = starts - np.arange(len(starts))
-    return Positions(starts, lat, lon, heights)
+    if starts[-1] > 2**32 - 1:
+        raise SchemaError(f"{where}: too many vertices")
+    return Positions(starts.astype(np.uint32), lat, lon, heights)
 
 
 def _whole(values: Any, dtype: Any) -> Any:
