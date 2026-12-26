@@ -1,56 +1,90 @@
 # Asking about a stream
 
-Run `RUNS=33 make bench-along` at the root. Each number is **microseconds per stream**. Edges and lines are per bank. Splitting the same bank into eight lines leaves its turns where they were.
+Run `make bench-along` at the root. Each number is **microseconds per stream**, the median of 11 runs after three warmups. Edges and lines are per bank. Splitting a bank into eight lines keeps the same shape.
 
-One question finds the least gap. Five add the greatest, mean by length, fraction below 2 m and largest absolute change per meter. Each of the [four rules](rules) makes a single report. The two rules asking five questions fold the answers into one number so all five contribute to the result.
+One question finds the least gap. Five add the greatest, mean by length, share below 2 m and greatest absolute change per meter. In each of the [six rules](rules) there is one report. For five questions the report combines all five results into one number and shows the place of the minimum. Each method shares the work of one walk.
 
-**The two methods ask [different questions](design.md).** The profile pairs equal fractions along the banks and considers the whole curve. The loop tries the nearest place on each opposite line at every drawn position on the first bank. It keeps a new minimum only if it improves by more than 1 mm. For five answers it shares that loop and interpolates between its samples. The comparison measures the cost of the two ways of writing a rule. A clearance rule can change meaning if rewritten this way.
+**Nearest and loop ask about the same clearance.** The loop checks the nearest place on each opposite line at each drawn position on the first bank, keeping an improvement over 1 mm. For five questions it interpolates between samples. Nearest considers the whole walk, including where the closest segment changes. Paired measures [something different](design.md) and is here to show what the choice costs.
 
-## Native
+## Straight opposite bank
 
-| Edges | Lines | Profile, one | Profile, five | Loop, one | Loop, five |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 | 1 | 5.75 | 6.36 | 10.54 | 11.51 |
-| 16 | 8 | 6.85 | 7.64 | 38.68 | 40.43 |
-| 256 | 1 | 38.56 | 46.42 | 135.51 | 153.79 |
-| 256 | 8 | 39.53 | 45.66 | 1,556.29 | 1,556.45 |
-| 4,096 | 1 | 557.37 | 642.03 | 5,125.28 | 5,303.41 |
-| 4,096 | 8 | 556.94 | 634.13 | 274,474.83 | 273,774.61 |
+On the 4,096-edge plan with one line per bank, one question about clearance took 2.10 ms against 5.26 ms in the loop natively, and 2.75 ms against 6.09 ms in WebAssembly. The gain was smaller on short banks and much larger with eight lines.
 
-## WebAssembly
+The first bank zigzags. All turns are drawn and the perpendicular meets the opposite bank throughout. Clearance varies linearly along each edge in the plan. The [driver](run.mjs) checks that nearest and loop report the same millimeter result and location for both the single question and the combined five, at every size and split.
 
-| Edges | Lines | Profile, one | Profile, five | Loop, one | Loop, five |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 | 1 | 10.53 | 8.16 | 14.93 | 16.53 |
-| 16 | 8 | 14.21 | 8.87 | 53.59 | 79.30 |
-| 256 | 1 | 46.20 | 50.37 | 190.70 | 209.69 |
-| 256 | 8 | 45.39 | 52.28 | 2,115.34 | 2,172.78 |
-| 4,096 | 1 | 618.24 | 690.04 | 5,960.42 | 6,201.12 |
-| 4,096 | 8 | 596.78 | 693.80 | 375,518.66 | 375,623.50 |
+### Native on the straight plan
 
-For 4,096 edges, five questions took 12–16% longer than one across the two hosts and both splits. On the shortest banks the page sometimes timed five faster than one. The one-question module always ran first, so those figures include differences in warmup.
+| Edges | Lines | Nearest, one | Nearest, five | Loop, one | Loop, five | Paired, one | Paired, five |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 9.12 | 9.70 | 10.83 | 11.91 | 6.64 | 6.48 |
+| 16 | 8 | 10.50 | 10.59 | 38.80 | 40.59 | 6.98 | 7.71 |
+| 256 | 1 | 111.95 | 114.30 | 145.26 | 154.77 | 39.19 | 46.08 |
+| 256 | 8 | 109.83 | 115.88 | 1,552.24 | 1,565.40 | 44.09 | 45.07 |
+| 4,096 | 1 | 2,102.52 | 2,008.96 | 5,259.29 | 5,463.91 | 542.68 | 638.55 |
+| 4,096 | 8 | 1,954.45 | 2,043.44 | 283,241.71 | 281,655.31 | 544.44 | 633.71 |
 
-The profile merges both banks once. The first summary finds the extremes, mean and greatest absolute rate together. The threshold costs another pass over the pieces. The loop changes the line it searches at every question on a split bank, losing the engine's reuse of the last projected line.
+### WebAssembly on the straight plan
 
-## How to read the times
+| Edges | Lines | Nearest, one | Nearest, five | Loop, one | Loop, five | Paired, one | Paired, five |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 14.30 | 14.09 | 15.32 | 16.79 | 9.62 | 7.84 |
+| 16 | 8 | 15.95 | 13.82 | 56.36 | 54.99 | 8.96 | 8.94 |
+| 256 | 1 | 127.17 | 127.46 | 199.06 | 209.43 | 50.35 | 51.99 |
+| 256 | 8 | 121.61 | 129.07 | 2,183.30 | 2,130.81 | 47.86 | 52.75 |
+| 4,096 | 1 | 2,745.32 | 2,514.52 | 6,086.91 | 6,135.35 | 621.76 | 716.83 |
+| 4,096 | 8 | 3,301.00 | 2,570.65 | 380,795.31 | 381,439.86 | 652.32 | 688.46 |
 
-These are medians of 33 runs after three warmups on Linux x86-64 with four CPUs available, Rust 1.103.0-nightly and Node 24.22.3. Each host runs the same compiled Python modules, using the usual release and small builds. Each timed call judges an open map including starting the module and collecting the report. Groups of 128, 16 and 2 streams respectively use the same banks. Each stream starts a new judgement with empty profiles. Opening the map, building the module and checking reports are outside the timer. The driver checks every report against the first native run of the same rule. Small differences can be noise, especially as the page warms up.
+## Winding banks
 
-On the longest split banks the native host counted 2,652,962 steps for one question and 3,353,395 for five, against 351,141,810 for one in the loop. The driver prints steps and calls per stream, omitting the first stream as the host does. Steps include 5,000 per call and [the work along the lines](../../contract.md#profiles-along-lines).
+Both banks turn, with their positions staggered. The loop can miss an extremum or a change of slope, so its answers can differ. Each rule must still agree between hosts.
+
+### Native on the winding plan
+
+| Edges | Lines | Nearest, one | Nearest, five | Loop, one | Loop, five | Paired, one | Paired, five |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 9.49 | 10.13 | 10.50 | 11.98 | 5.79 | 6.41 |
+| 16 | 8 | 10.39 | 10.67 | 39.72 | 40.65 | 6.71 | 7.38 |
+| 256 | 1 | 110.77 | 117.68 | 138.57 | 164.93 | 38.04 | 43.97 |
+| 256 | 8 | 112.02 | 118.53 | 1,550.68 | 1,578.22 | 38.68 | 44.62 |
+| 4,096 | 1 | 2,204.40 | 2,083.34 | 5,105.01 | 5,337.60 | 534.58 | 622.28 |
+| 4,096 | 8 | 1,959.49 | 2,066.09 | 276,961.09 | 271,600.74 | 541.27 | 625.64 |
+
+### WebAssembly on the winding plan
+
+| Edges | Lines | Nearest, one | Nearest, five | Loop, one | Loop, five | Paired, one | Paired, five |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 11.57 | 12.26 | 15.11 | 17.74 | 7.54 | 7.73 |
+| 16 | 8 | 11.94 | 13.01 | 53.89 | 55.23 | 8.23 | 8.87 |
+| 256 | 1 | 126.08 | 133.82 | 185.02 | 200.73 | 43.89 | 47.98 |
+| 256 | 8 | 130.36 | 133.16 | 2,168.25 | 2,164.96 | 43.01 | 50.63 |
+| 4,096 | 1 | 2,621.82 | 2,658.93 | 5,634.61 | 6,071.19 | 609.16 | 700.35 |
+| 4,096 | 8 | 2,611.23 | 2,637.34 | 386,524.43 | 384,721.35 | 610.79 | 725.91 |
+
+At 4,096 edges on the winding plan, going from one question to five adds about 5% on the split banks natively and 1% in WebAssembly. With one line per bank the native median fell by 5% and the WebAssembly median rose by 1%. Pairing costs much less when it answers the right question.
+
+## What the times include
+
+The first summary computes the minimum, maximum, mean and largest absolute rate together. A threshold costs one more pass over the pieces. A split scarcely changes this work. The loop keeps changing which line it searches on a split bank, losing the engine's reuse of the last projected line. A bank folded back on itself many times can defeat the nearest search's shortcuts.
+
+On the longest split winding banks the native host counted 7,651,082 steps and 58 calls for one question and 8,514,555 steps and 67 calls for five. The loop took 351,141,810 steps and 69,811 calls for one. The driver prints both counts per stream, skipping the first stream as the host does. Steps include 5,000 per call and [the work along the lines](../../contract.md#profiles-along-lines).
+
+Both hosts run the same compiled Python modules on Linux x86-64 with a quota of four CPUs, Rust 1.103.0-nightly and Node 24.22.3, using the release and small builds. Each timed call judges an open map including starting the module and collecting the report. Groups of 128, 16 and 2 streams respectively use the same banks. Each stream starts a new judgement with empty profiles. Opening the map, compiling and comparing reports are outside the timer. Each report must match the first native run for its rule. The one-question module runs first. Warmup and variation can make five questions look faster than one.
 
 ## Existing rules
 
-The [usual six rules](../README.md) use the same files on main at `d8f6c5a` and here. Run `make bench` for the current version. These are **milliseconds to judge the whole map**, median ± median absolute deviation. Four passes per version in alternating order gave 44 samples per version after warmups, seed 42. The full reports before and after an edit matched their original hashes on all three maps.
+The [usual six rules](../README.md) use the same files on main at `d8f6c5a` and here. Run `make bench` for the current version. These are **milliseconds to judge the whole map**, median ± median absolute deviation. Four passes per version, reversing the order between pairs, gave 44 samples per version after warmups, seed 42. The full reports before and after an edit matched their original hashes on all three maps.
 
 | Things | Host | Main | With profiles available |
 | ---: | --- | ---: | ---: |
-| 96 | Native | 1.50 ± 0.07 | 1.31 ± 0.05 |
-| 96 | WebAssembly | 2.56 ± 0.17 | 2.48 ± 0.16 |
-| 768 | Native | 9.03 ± 0.21 | 8.89 ± 0.18 |
-| 768 | WebAssembly | 13.58 ± 0.32 | 13.86 ± 0.51 |
-| 6,144 | Native | 71.30 ± 1.23 | 72.27 ± 1.69 |
-| 6,144 | WebAssembly | 104.04 ± 3.68 | 104.96 ± 4.88 |
+| 96 | Native | 1.48 ± 0.04 | 1.34 ± 0.07 |
+| 96 | WebAssembly | 2.53 ± 0.27 | 2.69 ± 0.40 |
+| 768 | Native | 9.34 ± 0.21 | 9.01 ± 0.20 |
+| 768 | WebAssembly | 13.79 ± 0.34 | 13.70 ± 0.45 |
+| 6,144 | Native | 72.40 ± 1.90 | 72.17 ± 1.87 |
+| 6,144 | WebAssembly | 106.53 ± 6.39 | 105.32 ± 3.93 |
 
-With eight more words to link, even a rule that never used them took longer to start on small maps. The native host now links only the words a module imports. The page reuses the engine's table of public words. The small map improved in both hosts. The differences on the largest map were about 1%, within the variation between runs.
+The native host links only the words a module imports. The page reuses the engine's table of public words. The page engine grew by 32,571 bytes before compression compared with main.
 
-On that largest map opening took 20.86 → 20.80 ms natively and 29.92 → 29.86 ms in WebAssembly. One edit took 0.202 → 0.205 ms and 0.300 → 0.315 ms respectively. The page engine grew by 24,053 bytes before compression.
+On the largest map the differences in judging were smaller than the variation within each run. Opening took 21.16 → 20.92 ms natively and 30.04 → 30.00 ms in WebAssembly. One edit took 0.199 → 0.204 ms and 0.308 → 0.309 ms respectively.
+
+The small WebAssembly map took 0.16 ms longer to judge in the table. We repeated the two smaller maps with 30 warmups and 101 timed runs, twice per version in opposite order. The small map then took 2.26 ms on main and 2.20 ms here. A single edit on the medium map took 0.052 and 0.053 ms respectively. The small differences are sensitive to warmup.
