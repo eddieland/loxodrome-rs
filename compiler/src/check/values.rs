@@ -846,6 +846,9 @@ impl Body<'_, '_> {
       return Err(Problem::new(at, text));
     }
     let kind = self.value(owner, out)?;
+    if kind == Type::Reading {
+      return self.reading(name, at, out);
+    }
     let Type::Thing(kinds) = &kind else {
       return Err(self.unknown_word(&kind, name, at));
     };

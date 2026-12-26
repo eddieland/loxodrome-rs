@@ -1,5 +1,6 @@
 """Everything that a schema or a rule needs."""
 
+from loxodrome.rules.along import Profile, Reading, gap, height_above, heights
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Place, position
 from loxodrome.rules.measurement import engine_word, measurement, near
@@ -20,13 +21,18 @@ __all__ = [
     "NoVerdict",
     "Place",
     "Point",
+    "Profile",
     "Quantity",
+    "Reading",
     "Schema",
     "SchemaError",
     "Thing",
     "draw",
     "engine_word",
     "fails",
+    "gap",
+    "height_above",
+    "heights",
     "link",
     "measurement",
     "meters",

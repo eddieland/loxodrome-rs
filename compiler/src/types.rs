@@ -59,6 +59,8 @@ pub enum Type {
   Choice(Rc<[String]>),
   Thing(Kinds),
   Place,
+  Profile,
+  Reading,
   /// An address, because `at` and `show` change the value itself.
   Measured,
   List(Box<Self>),

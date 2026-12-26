@@ -37,6 +37,13 @@ imports! {
     area_size(area: i32) -> f64;
     line_length(line: i32) -> f64;
     line_nearest(line: i32, place: i32) -> i32;
+    along_open(field: i32, left: i32, right: i32) -> i32;
+    along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32;
+    along_read(profile: i32, how: i32, offset: f64) -> i32;
+    along_stat(profile: i32, how: i32, value: f64) -> f64;
+    along_walk(profile: i32) -> i32;
+    reading_length(reading: i32, after: i32) -> f64;
+    reading_place(reading: i32, side: i32) -> i32;
     near_place(place: i32, kinds: i32, within: f64) -> i32;
     near_thing(thing: i32, kinds: i32, within: f64) -> i32;
     line_new() -> i32;

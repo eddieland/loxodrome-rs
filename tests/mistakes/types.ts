@@ -1,8 +1,11 @@
 // What the types refuse. `mistakes.mjs` wants a message on each line that ends with `wrong`.
-import { Length, atLeast, draw, meters, mm, rule } from "loxodrome/rules";
+import { Length, atLeast, draw, gap, heights, meters, mm, rule } from "loxodrome/rules";
 import { type Chute, Frame, Net, type Pit, Post, Weight, sand, total } from "../park/kinds.ts";
 
 export const weight = (net: Net) => net.testedWith.plus(mm(3)); // wrong
+export const bareLimit = (net: Net) => gap(net, net).shareBelow(850); // wrong
+export const bareTrim = (net: Net) => heights(net).trim(1).maxRate(); // wrong
+export const heavyLimit = (net: Net) => gap(net, net).shareBelow(new Weight(1, "kg")); // wrong
 export const unit = new Weight(3, "ton"); // wrong
 export const text = (net: Net) => net.ageGroup === "todlers"; // wrong
 export const none = (net: Net) => net.corner.nameInFinding(); // wrong

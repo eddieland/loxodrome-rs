@@ -423,7 +423,7 @@ def every(answers: Iterable[bool]) -> bool:
     raise NotImplementedError
 ";
     let rule = format!(
-      "from loxodrome.rules import AtMost, Length, Line, Measured, measurement, mm, near, rule\nfrom kinds import Post, every, sag, spread, total\n\n{NOTE}\
+      "from loxodrome.rules import AtMost, Length, Line, Measured, gap, heights, measurement, mm, near, rule\nfrom kinds import Post, Rope, every, sag, spread, total\n\n{NOTE}\
 def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
 @measurement\ndef own(post: Post) -> int:\n    raise NotImplementedError\n"
     );
@@ -523,6 +523,24 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
       ["spread"]
     );
     assert!(named("x = 1").is_empty());
+  }
+
+  #[test]
+  fn a_profile_takes_lines_and_lengths() {
+    let check = |line: &str| asks(line, &json!({}));
+    let banks = "near(Rope, post, mm(50))";
+    for line in [
+      format!("p = gap({banks}, {banks})\n    x = p.first(mm(12)).trim(mm(1)).share_below(mm(2))"),
+      format!("p = heights({banks})\n    for r in p.readings():\n        x = r.after + r.value"),
+    ] {
+      assert!(check(&line).unwrap().is_empty());
+    }
+    let wrong = check("p = gap(post, post)").unwrap_err();
+    assert!(wrong.contains("Line") && wrong.contains("Post"), "{wrong}");
+    for operation in ["at(3)", "trim(1.0)", "share_below(2)", "between(mm(1), True)"] {
+      let wrong = check(&format!("x = heights({banks}).{operation}")).unwrap_err();
+      assert!(wrong.contains("Length"), "{wrong}");
+    }
   }
 
   #[test]

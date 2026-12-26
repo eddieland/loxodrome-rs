@@ -149,7 +149,12 @@ const TAKEN: [&str; 21] = [
   "_n",
 ];
 
-const LOX: [&str; 37] = [
+const LOX: [&str; 42] = [
+  "gap",
+  "height_above",
+  "heights",
+  "Profile",
+  "Reading",
   "Area",
   "AtLeast",
   "AtMost",
@@ -845,6 +850,8 @@ impl World {
       (_, Some(Item::Kind(number))) => Type::Thing(self.kinds[*number].kinds.clone()),
       (_, Some(Item::Quantity(number))) => self.quantity_type(*number),
       (_, Some(Item::Known("Place"))) => Type::Place,
+      (_, Some(Item::Known("Profile"))) => Type::Profile,
+      (_, Some(Item::Known("Reading"))) => Type::Reading,
       (_, Some(Item::Known("Measured"))) => Type::Measured,
       (_, Some(Item::Strange(problem))) => return Err(problem.clone()),
       _ => {

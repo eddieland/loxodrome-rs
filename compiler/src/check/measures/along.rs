@@ -1,0 +1,121 @@
+//! Profiles and readings are opaque numbers, as places are. No copying of
+//! their stretches into the rule, even for a section of a long line.
+
+use super::{Body, Done, Expr, Fault, Op, Problem, Source, Span, Type, ValType, W, float, get, int, raw, set};
+use crate::types::LINE;
+
+impl Body<'_, '_> {
+  pub(in crate::check) fn profile(
+    &mut self,
+    name: &str,
+    values: &[Expr],
+    named: &[(String, Expr)],
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    let field = match name {
+      "gap" => 0,
+      "height_above" => 1,
+      _ => 2,
+    };
+    let count = if field == 2 { 1 } else { 2 };
+    if !named.is_empty() || values.len() != count {
+      return Err(Problem::new(
+        at,
+        format!("write `{name}({})`", if count == 1 { "line" } else { "left, right" }),
+      ));
+    }
+    let mut sides = Vec::new();
+    // Evaluate both arguments before reading either list.
+    for value in values {
+      let kind = self.value(value, out)?;
+      let (slot, of) = match kind {
+        Type::List(of) | Type::Links(of) => (self.keep(&Type::Place, out)[0], *of),
+        Type::Tuple(kinds) => self.gather(&kinds, value.at, out)?,
+        one => self.gather(&[one], value.at, out)?,
+      };
+      sides.push(Source::List(slot, of));
+    }
+    let line = Type::Thing(self.shared.world.kinds[LINE].kinds.clone());
+    out.push(int(field));
+    for (value, side) in values.iter().zip(sides) {
+      let list = self.list_out(&line, &side, value, "a side takes", out)?;
+      out.push(get(list));
+    }
+    if count == 1 {
+      out.push(int(-1));
+    }
+    self.along_result("along_open", Type::Profile, at, out)
+  }
+
+  pub(in crate::check) fn on_profile(
+    &mut self,
+    name: &str,
+    values: &[Expr],
+    named: &[(String, Expr)],
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    let (word, how, count, gives) = match name {
+      "first" => ("along_slice", 0, 1, Type::Profile),
+      "trim" => ("along_slice", 1, 1, Type::Profile),
+      "between" => ("along_slice", 2, 2, Type::Profile),
+      "min" => ("along_read", 0, 0, Type::Reading),
+      "max" => ("along_read", 1, 0, Type::Reading),
+      "at" => ("along_read", 2, 1, Type::Reading),
+      "mean" => ("along_stat", 0, 0, Type::length()),
+      "max_rate" => ("along_stat", 1, 0, Type::Float),
+      "share_below" => ("along_stat", 2, 1, Type::Float),
+      "rate_at" => ("along_stat", 3, 1, Type::Float),
+      "length" => ("along_stat", 4, 0, Type::length()),
+      "readings" => ("along_walk", 0, 0, Type::List(Box::new(Type::Reading))),
+      _ => return Err(self.unknown_word(&Type::Profile, name, at)),
+    };
+    if !named.is_empty() || values.len() != count {
+      let what = ["no arguments", "one length", "two lengths"][count];
+      return Err(Problem::new(at, format!("`{name}` takes {what}")));
+    }
+    if word != "along_walk" {
+      out.push(int(how));
+      for value in values {
+        self.fitting(value, &Type::length(), &format!("`{name}` takes"), out)?;
+      }
+      let slots = if word == "along_slice" { 2 } else { 1 };
+      for _ in count..slots {
+        out.push(float(0.));
+      }
+    }
+    self.along_result(word, gives, at, out)
+  }
+
+  fn along_result(&mut self, word: &str, gives: Type, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    Self::word(word, out);
+    let answer = self.local(raw(&gives));
+    out.push(set(answer));
+    if word != "along_slice" {
+      Self::word("along_steps", out);
+      let steps = self.local(ValType::I64);
+      out.extend([Op::W(W::I64ExtendI32U), set(steps)]);
+      self.pay_all(steps, at, out);
+    }
+    self.unless_known(answer, &gives, Fault::Measured, at, out);
+    self.back(&gives, answer, at, out)?;
+    Ok(gives)
+  }
+
+  pub(in crate::check) fn reading(&mut self, name: &str, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let (word, which, gives) = match name {
+      "value" => ("reading_length", 0, Type::length()),
+      "after" => ("reading_length", 1, Type::length()),
+      "at" => ("reading_place", 0, Type::Place),
+      "beside" => ("reading_place", 1, Type::Place),
+      _ => return Err(self.unknown_word(&Type::Reading, name, at)),
+    };
+    out.push(int(which));
+    Self::word(word, out);
+    let answer = self.local(raw(&gives));
+    out.push(set(answer));
+    self.one_back(&gives, answer, at, out);
+    Ok(gives)
+  }
+}

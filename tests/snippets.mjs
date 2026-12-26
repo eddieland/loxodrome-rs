@@ -38,6 +38,12 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  // Profiles are kept in the engine. A section and a list both survive other questions.
+  size("Slide", "const p = gap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
+  size("Slide", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
+  count("Slide", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
+  size("Slide", "const p = heightAbove(it, [it]); return p.length().plus(p.max().value).minus(p.min().value);"),
+  size("Slide", "return gap(it, []).mean();"),
   // What is written out `as const`, and gone through.
   count("Slide", "let n = 0; for (const step of STEPS) n = n * 10 + step; return n;", "const STEPS = [1, 2, 3] as const;"),
   count("Slide", "let n = 0; for (const [a, b] of [[it.posts.length, 3], [3, it.posts.length]] as const) n = n * 10 + a - b; return n;"),
@@ -193,7 +199,7 @@ export const SAME = [
   size("Slide", "return it.places().map((place) => place.distanceTo(it.end())).reduce((a, b) => a.plus(b), mm(0));"),
   size("Slide", "return it.places().map((place) => place.distanceTo(it.end())).reduce((a, b) => a.max(b));"),
   size("Slide", "return it.places().map((place) => place.distanceTo(it.end())).toSorted((a, b) => a.count(\"mm\") - b.count(\"mm\"))[1]!;"),
-  size("Slide", "const all = it.places(); let [worst, at] = [mm(0), it.start()]; for (const place of all) { const gap = place.distanceTo(it.start()); if (gap > worst) [worst, at] = [gap, place]; } return { value: worst, at, show: { first: it.start() } };"),
+  size("Slide", "const all = it.places(); let [worst, at] = [mm(0), it.start()]; for (const place of all) { const apart = place.distanceTo(it.start()); if (apart > worst) [worst, at] = [apart, place]; } return { value: worst, at, show: { first: it.start() } };"),
   size("Slide", "const nearest = it.posts.reduce((a, b) => b.place().distanceTo(it.end()) < a.place().distanceTo(it.end()) ? b : a); return { value: nearest.place().distanceTo(it.end()), at: nearest.place() };"),
   size("Slide", "it.posts[0]!.nameInFinding(); return mm(1);"),
   size("Slide", "for (const post of it.posts) post.nameInFinding(); return mm(1);"),
