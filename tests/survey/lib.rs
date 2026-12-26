@@ -6,5 +6,5 @@ pub mod kinds {
 }
 
 pub mod rules {
-  loxodrome_rules::rules!(chute_drop);
+  loxodrome_rules::rules!(chute_drop, chute_exit);
 }

@@ -1,0 +1,96 @@
+"""The park's survey through the same guarded imports compiled rules use."""
+
+import math
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+from loxodrome.rules import SchemaError, core
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Map
+
+park = Use(Path("tests/survey"))
+crs = "OGC:CRS84"
+
+
+def survey(first: Any = 0, last: Any = -37) -> dict[str, Any]:
+    return {"crs": crs, "chute": [{"id": "elm", "descent": [[120000000000, 2, first], [120000004000, 2, last]]}]}
+
+
+def test_height_has_its_own_promise() -> None:
+    with closing(Map.of_rows(park.schema, survey(None))) as on:
+        [bad] = on.findings
+        assert bad["rule"] == "schema.height"
+        assert bad["severity"] == "warning"
+        core.begin(0, -1)
+        line = core.geometry_of(0, 0, 1)
+        assert core.geometry_length(line) > 0
+        end = core.geometry_vertex(line, -1)
+        assert core.place_lon_ndeg(end) == 120000004000
+        with pytest.raises(ValueError, match="blocked"):
+            core.vertex_height(end, 1)
+        assert core.read_status() == 1
+        on.change(survey(-2147483648, 2147483647))
+        assert on.findings == []
+        core.begin(0, -1)
+        line = core.geometry_of(0, 0, 1)
+        assert core.vertex_height(core.geometry_vertex(line, 0), 1) == -2147483648000
+        assert core.vertex_height(core.geometry_vertex(line, -1), 1) == 2147483647000
+
+
+@pytest.mark.parametrize("height", [False, 1.5, "8", -2147483649, 2147483648])
+def test_malformed_samples_remain_one_finding(height: Any) -> None:
+    with closing(Map.of_rows(park.schema, survey(height, None))) as on:
+        [bad] = on.findings
+        assert bad["rule"] == "schema.height" and bad["measured"] == 0
+
+
+def test_no_handles_survive_a_call_map_switch_or_edit() -> None:
+    with closing(Map.of_rows(park.schema, survey())) as on:
+        for invalidate in (lambda: core.begin(0, -1), on.use, lambda: on.change(survey(58))):
+            core.begin(0, -1)
+            old = core.geometry_of(0, 0, 1)
+            vertex = core.geometry_vertex(old, 0)
+            invalidate()
+            new = core.geometry_of(0, 0, 1)
+            assert old != new
+            assert core.geometry_vertex(new, 0) != vertex
+            with pytest.raises(ValueError, match="expired"):
+                core.geometry_length(old)
+            core.begin(0, -1)
+            with pytest.raises(ValueError, match="expired"):
+                core.vertex_height(vertex, 1)
+        for attempt in (
+            lambda: core.geometry_length(0),
+            lambda: core.geometry_length(-2147483648),
+            lambda: core.geometry_of(0, 1, 1),
+            lambda: core.geometry_of(0, 0, 2),
+            lambda: core.geometry_size(core.geometry_of(0, 0, 1)),
+            lambda: core.vertex_height(core.place_on(0, 0), 1),
+            lambda: core.vertex_height(core.geometry_vertex(core.geometry_of(0, 0, 1), 0), 2),
+        ):
+            core.begin(0, -1)
+            with pytest.raises(ValueError, match="invalid"):
+                attempt()
+            assert core.read_status() == 2
+
+
+def test_optional_sample_and_required_sample_differ() -> None:
+    full = Use(Path("tests/park")).schema
+    plan = [[0, 0, None], [20000, 0, 0]]
+    with closing(Map.of_rows(full, {"crs": crs, "chute": [{"id": "elm", "geometry": plan}]})) as on:
+        assert on.findings == []
+        core.begin(0, -1)
+        line = core.geometry_of(0, full.module.Chute.geometry.number, 2)
+        assert math.isnan(core.vertex_height(core.geometry_vertex(line, 0), 2))
+        assert core.vertex_height(core.geometry_vertex(line, -1), 2) == 0
+
+
+def test_an_edit_must_name_the_frame_and_is_atomic() -> None:
+    with closing(Map.of_rows(park.schema, survey())) as on:
+        for data in ({}, {"crs": "EPSG:4326"}, {"crs": {"flat": "park"}}):
+            with pytest.raises(SchemaError, match="OGC:CRS84|not built yet") as error:
+                on.change({**data, "removed": ["elm"]})
+            assert len(str(error.value).splitlines()) == 1
+            assert core.id_of(0) == "elm"

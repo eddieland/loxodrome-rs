@@ -13,10 +13,10 @@ const slide = [0, 1, 2, "LONG"].map((id, y) => ({
   id: `S${id}`,
   age_group: "all",
   posts: [`P${id}`],
-  at: Array.from({ length: id === "LONG" ? 80 : 20 }, (_, x) => [x * 100, y * 5000]),
+  geometry: Array.from({ length: id === "LONG" ? 80 : 20 }, (_, x) => [y * 5000, x * 100]),
 }));
-const post = slide.map(({ id, at }) => ({ id: id.replace("S", "P"), age_group: "all", at: [[0, at[0][1] + 300]] }));
-openMap(core, schema, JSON.stringify({ slide, post }));
+const post = slide.map(({ id, geometry }) => ({ id: id.replace("S", "P"), age_group: "all", geometry: [geometry[0][0] + 300, 0] }));
+openMap(core, schema, JSON.stringify({ crs: "OGC:CRS84", slide, post }));
 
 const slideKind = JSON.parse(schema).kinds.find(({ name }) => name === "slide").number;
 const long = ask(core, "things", "", slideKind).find((id) => ask(core, "id_of", "", id) === "SLONG");

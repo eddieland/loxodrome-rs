@@ -66,7 +66,7 @@ for(const lang of ["py","rs","ts"]){
   cases.push({...incomplete,modules});
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
-    const [y,x]=rows.post[0].at[0];
+    const [x,y]=rows.post[0].geometry;
     // Cut on corners, through areas and along lines. Sub-millimetre slivers.
     const cuts=[[y-1,y,y+1,y+30000],[x,x+1,x+pick(400000)+2,x+2000000,x+5500000]];
     if(i%2===0) rows.slide[0].posts.push(rows.post[0].id);
@@ -74,7 +74,7 @@ for(const lang of ["py","rs","ts"]){
       rows.corner=[{id:"old",part_of:null},{id:"A",part_of:"old"}];
       rows.net[0].corner="A";
     }
-    if(i%4===0) rows.slide[0].at=[[y,x-50000000],[y,x+50000000]];
+    if(i%4===0) rows.slide[0].geometry=[[x-50000000,y],[x+50000000,y]];
     const one=check(worker,rules,JSON.stringify(rows),cuts);
     if(i===0) cases.push({...one,modules});
     if(i%5===0) {

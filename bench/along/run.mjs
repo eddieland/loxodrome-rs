@@ -32,20 +32,20 @@ function compare(plan) {
             // old loop can answer all five questions on this control.
             if (plan === "straight") {
               const north = right ? -14000 : 1000 * Math.min(k % 16, 16 - k % 16);
-              return [north, 6000 * k + (right ? (k === 0 ? -1700 : 1700) : 0)];
+              return [6000 * k + (right ? (k === 0 ? -1700 : 1700) : 0), north];
             }
             const north = Math.round(2000 * Math.sin(k / 18) + (right ? 18000 + 5000 * Math.cos(k / 13) : 0));
             const east = 6000 * k + (right && k > 0 && k < size ? 1700 : 0);
-            return [north, east];
+            return [east, north];
           });
-          bank.push({ id, at });
+          bank.push({ id, geometry: at });
           return id;
         });
       }
       const left = side("l", false);
       const right = side("r", true);
       const stream = Array.from({ length: count }, (_, i) => ({ id: "s" + i, left, right }));
-      const input = JSON.stringify({ bank, stream });
+      const input = JSON.stringify({ crs: "OGC:CRS84", bank, stream });
       writeFileSync(`${folder}/${size}-${lines}.json`, input);
       cases.push({ size, lines, count, input });
     }

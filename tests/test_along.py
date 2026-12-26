@@ -13,12 +13,13 @@ from loxodrome.rules.run import Live, Map
 from tests.park.kinds import Chute, Weight
 
 PARK = Use(Path("tests/park"))
-ROWS = {"crs":"OGC:CRS84",
+ROWS = {
+    "crs": "OGC:CRS84",
     "chute": [
-        {"id": "A", "geometry": [[0,0,0],[10000,0,3000],[40000,0,0]]},
-        {"id": "B", "geometry": [[40000,20000,0],[15000,10000,900],[0,16000,1000]]},
-        {"id": "C", "geometry": [[40000,0,None],[70000,0,None]]},
-    ]
+        {"id": "A", "geometry": [[0, 0, 0], [10000, 0, 3000], [40000, 0, 0]]},
+        {"id": "B", "geometry": [[40000, 20000, 0], [15000, 10000, 900], [0, 16000, 1000]]},
+        {"id": "C", "geometry": [[40000, 0, None], [70000, 0, None]]},
+    ],
 }
 
 
@@ -58,12 +59,13 @@ def test_height_is_weighted_by_length_and_only_unknown_where_needed() -> None:
 
 def _draw(name: str, *xy: tuple[float, float]) -> dict[str, object]:
     # Near the date line, with no coordinates shared between the banks of the bend.
-    at = [position(179.99999,42, meters(x), meters(y)) for x, y in xy]
-    return {"id": name, "geometry":[[*xy,None] for xy in at]}
+    at = [position(179.99999, 42, meters(x), meters(y)) for x, y in xy]
+    return {"id": name, "geometry": [[*xy, None] for xy in at]}
 
 
 def test_walk_a_bend_and_a_stream_opening_from_a_point() -> None:
-    rows = {"crs":"OGC:CRS84",
+    rows = {
+        "crs": "OGC:CRS84",
         "chute": [
             _draw("A", (0, 0), (4, 0), (4, 4)),
             _draw("B", (3, 4), (3, 2), (3, 1), (0, 1)),
@@ -72,7 +74,7 @@ def test_walk_a_bend_and_a_stream_opening_from_a_point() -> None:
             _draw("E", (0, 1), (2, 1)),
             _draw("F", (0, 0), (16, 0)),
             _draw("G", (0, 0), (16, 4)),
-        ]
+        ],
     }
     on = Map.of_rows(PARK.schema, rows)
     try:
@@ -114,13 +116,14 @@ def test_walk_a_bend_and_a_stream_opening_from_a_point() -> None:
 
 
 def test_a_detour_and_an_unrelated_return_arm() -> None:
-    rows = {"crs":"OGC:CRS84",
+    rows = {
+        "crs": "OGC:CRS84",
         "chute": [
             _draw("A", (0, 0), (12, 0)),
             _draw("B", (0, 2), (2, 2), (2, 8), (4, 8), (4, 2), (9, 0.5), (12, 2)),
             _draw("C", (2, 0), (12, 0), (12, 6), (2, 6)),
             _draw("D", (2, 1), (11, 1), (11, 5), (1, 5), (1, 0.2), (2, 0.1), (0, 0.1), (0, 7), (2, 7)),
-        ]
+        ],
     }
     on = Map.of_rows(PARK.schema, rows)
     try:
@@ -147,7 +150,7 @@ def test_eight_parts_and_uneven_drawing() -> None:
         for i in range(8):
             pair = bank[i : i + 2]
             rows.append(_draw(f"{name}{i}", *(pair if i % 2 else reversed(pair))))
-    on = Map.of_rows(PARK.schema, {"crs":"OGC:CRS84","chute": rows})
+    on = Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "chute": rows})
     try:
         a, b, *split = _lines()
         for measure in (nearest_gap, paired_gap):
@@ -167,26 +170,29 @@ def test_eight_parts_and_uneven_drawing() -> None:
 
 
 def test_an_upright_has_no_stretch_or_single_slope() -> None:
-    on = Map.of_rows(PARK.schema, {"crs":"OGC:CRS84","chute": [{"id": "A", "geometry": [[0,0,0],[0,0,800]]}]})
+    on = Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "chute": [{"id": "A", "geometry": [[0, 0, 0], [0, 0, 800]]}]})
     try:
         assert not _lines()
-        assert on.findings[0]["rule"]=="schema.geometry"
+        assert on.findings[0]["rule"] == "schema.geometry"
     finally:
         on.close()
 
 
 def test_moving_the_other_bank_changes_the_finding() -> None:
-    rows = {"crs":"OGC:CRS84",
-        "post": [{"id": "P", "geometry": [0,0]}],
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "P", "geometry": [0, 0]}],
         "slide": [
-            {"id": "A", "geometry": [[0,0],[40000,0]], "posts": ["P"]},
-            {"id": "B", "geometry": [[0,20000],[40000,20000]], "posts": ["P"]},
+            {"id": "A", "geometry": [[0, 0], [40000, 0]], "posts": ["P"]},
+            {"id": "B", "geometry": [[0, 20000], [40000, 20000]], "posts": ["P"]},
         ],
     }
     live = Live(Map.of_rows(PARK.schema, rows), [PARK.rule("post.passage")])
     try:
         assert not live.outcome().findings
-        live.change({"crs":"OGC:CRS84","slide": [{"id": "B", "geometry": [[0,-20000],[40000,20000]], "posts": ["P"]}]})
+        live.change(
+            {"crs": "OGC:CRS84", "slide": [{"id": "B", "geometry": [[0, -20000], [40000, 20000]], "posts": ["P"]}]}
+        )
         assert [f["measured"] for f in live.outcome().findings] == [0]
     finally:
         live.on.close()

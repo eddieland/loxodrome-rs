@@ -16,14 +16,19 @@ from loxodrome.rules.schema import Thing, schema_of
 EVERYTHING = """
 name = "playground"
 version = 3
+crs = "OGC:CRS84"
 limits_by = ["age_group", "corner"]
 
 [quantity.Weight]
 units = { g = 1, kg = 1_000 }
 
 [kind.Corner]
-is = "area"
 about = 'A corner that is called "quiet" or "loud".'
+
+[kind.Corner.geometry]
+holds = "polygon"
+required = true
+about = "The plan."
 
 [kind.Corner.things]
 links = "Frame"
@@ -31,9 +36,13 @@ reverse = "corner"
 about = "What stands in it."
 
 [kind.Frame]
-is = "line"
 was = ["Rack"]
 about = "What hangs or stands on posts."
+
+[kind.Frame.geometry]
+holds = "line"
+required = true
+about = "The plan."
 
 [kind.Frame.height]
 holds = "Length"
@@ -66,8 +75,12 @@ at_least = 2
 about = "The posts that carry it."
 
 [kind.Post]
-is = "point"
 about = "What carries a net."
+
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "The plan."
 
 [kind.Post.count]
 holds = "whole number"
@@ -113,7 +126,8 @@ def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
     assert [kind["number"] for kind in kinds.values()] == [0, None, 1, 2]
     for kind in schema.all_kinds:
         said = kinds[kind.table]
-        assert (kind.shape, " ".join((kind.__doc__ or "").split())) == (said["shape"], said["about"])
+        assert " ".join((kind.__doc__ or "").split()) == said["about"]
+        assert "shape" not in said
         found = {
             one.name: {
                 "number": one.number,
@@ -129,9 +143,9 @@ def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
                 "about": one.about,
             }
             for one in schema.of(kind)
-            if one.owner is kind
+            if one.owner is kind and one.name != "geometry"
         }
-        assert found == {one["name"]: one for one in said["properties"]}
+        assert found == {one["name"]: one for one in said["properties"] if one["name"] != "geometry"}
         assert said["is"] == [base.table for base in kind.__mro__[1:] if base in schema.all_kinds]
     units = {one.type.__name__: one.type.units for one in schema.properties if issubclass(one.type, Quantity)}
     assert units == layout["quantities"]
@@ -212,7 +226,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
     [
         (
             lambda text: text.replace('unit = "cm"', 'unit = "ell"'),
-            r"^schema.toml:23: Frame.height is a Length, .*'?ell",
+            r"^schema.toml:32: Frame.height is a Length, .*'?ell",
         ),
         (lambda text: text.replace('unit = "kg"\n', ""), r"RopeNet.holds_up needs a unit: g, kg"),
         (lambda text: text.replace('links = "Post"', 'links = "Pole"'), r'RopeNet.posts links to "pole"'),
@@ -231,14 +245,14 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
         (lambda text: text.replace("kind.Post.count", "kind.Post.equals_"), r"Post.equals_ has a name that is taken"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.to_string"), r"Post.to_string has a name that is"),
         (lambda text: text.replace("Weight", "Readonly"), r"Readonly is the name of something else in code"),
-        (lambda text: text.replace("kind.RopeNet.age_group", 'kind.RopeNet."über"'), r"^schema.toml:4\d: .*no name"),
-        (lambda text: text.replace('["tallness"]', '["how tall"]'), r'^schema.toml:23: Frame.height was "how tall"'),
+        (lambda text: text.replace("kind.RopeNet.age_group", 'kind.RopeNet."über"'), r"^schema.toml:53: .*no name"),
+        (lambda text: text.replace('["tallness"]', '["how tall"]'), r'^schema.toml:32: Frame.height was "how tall"'),
         (lambda text: text.replace('was = ["Rack"]', 'was = ["Length"]'), r"Length is the name of a quantity"),
-        (lambda text: text.replace("quantity.Weight", "quantity.Length"), r"^schema.toml:6: Length is there already"),
+        (lambda text: text.replace("quantity.Weight", "quantity.Length"), r"^schema.toml:7: Length is there already"),
         (lambda text: text.replace("g = 1,", "g = 1, mg = 0.001,"), r"the smallest unit counts 1"),
         (lambda text: text.replace("g = 1,", "g = 1, t = inf,"), r"the smallest unit counts 1"),
         (lambda text: text.replace("version = 3", "version = 20261224120000"), r"^schema.toml:3: version is a whole"),
-        (lambda text: text.replace('"corner"]', '"count"]'), r"^schema.toml:4: limits_by: count is no text"),
+        (lambda text: text.replace('"corner"]', '"count"]'), r"^schema.toml:5: limits_by: count is no text"),
         (lambda text: text.replace('reverse = "corner"', 'reverse = "corner"\nat_least = 1'), r"things follows from"),
         (lambda text: text.replace("at_least = 2", "may_be_none = true"), r"posts may be none anyway"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.type"), r"Post.type has a name that is taken"),
@@ -248,17 +262,17 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
         ),
         (lambda text: text.replace("at_least = 2", "at_least = 3000000000"), r"asks for 3000000000 links"),
         (lambda text: text.replace('["toddlers", ', '["self", "is self", '), r"two choices that are one name"),
-        (lambda text: text + "\n[kind.Tree]\n", r"^schema.toml:7\d: Tree needs `about"),
+        (lambda text: text + "\n[kind.Tree]\n", r"^schema.toml:86: Tree needs `about"),
         (
             lambda text: text + measure(gives="Distance"),
-            r"^schema.toml:7\d: sag gives \"Distance\", and that can be: a kind",
+            r"^schema.toml:86: sag gives \"Distance\", and that can be: a kind",
         ),
         (lambda text: text + measure(takes='{ one = "Pole" }'), r"sag takes one, \"Pole\", and that can be"),
         (lambda text: text + measure(takes="{}"), r"sag takes 0: it can take 1 to 8"),
         (lambda text: text + measure(takes='{ a_b = "Post", a__b = "Post" }'), r"two things that are one name"),
         (
             lambda text: text + measure().replace("[measure.sag]", "[measure.switch]"),
-            r"^schema.toml:7\d: switch has a name",
+            r"^schema.toml:86: switch has a name",
         ),
         (lambda text: text + measure(takes='{ lox = "Post" }'), r"takes lox, which has a name that is taken"),
         (lambda text: text + measure(takes='{ new = "Post" }'), r"takes new, which has a name that is taken"),
@@ -272,7 +286,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
             r"memory has a name that something else",
         ),
         (lambda text: text + measure() + measure().replace("measure.sag", "measure.sag_"), r"sag has a name that some"),
-        (lambda text: text.replace('is = "Frame"', 'is = "Rack"'), r"RopeNet is a point, a line, an area or none"),
+        (lambda text: text.replace('is = "Frame"', 'is = "Rack"'), r"RopeNet needs an earlier kind"),
     ],
 )
 def test_a_mistake_is_refused_with_its_line(

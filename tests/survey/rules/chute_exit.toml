@@ -1,0 +1,3 @@
+severity = "error"
+max_exit_um = 250000
+why = "Step down to the sand"

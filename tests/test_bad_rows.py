@@ -31,18 +31,18 @@ def test_bad_edit_and_repair() -> None:
         frame = rows["slide"][0]
         defects: list[dict[str, Any]] = [
             {"age_group": "misspelled"},
-            {"geometry": [[0,0]]},
+            {"geometry": [[0, 0]]},
             {"posts": [1]},
             {"posts": ["gone"]},
-            {"geometry": [[0,100000000000],[1,0]]},
+            {"geometry": [[0, 100000000000], [1, 0]]},
         ]
         for bad in defects:
-            live.change({"crs":"OGC:CRS84","slide": [{**frame, **bad}]})
+            live.change({"crs": "OGC:CRS84", "slide": [{**frame, **bad}]})
             assert len(on.findings) == 1
             outcome = live.outcome()
             assert {g["rule"] for g in outcome.gaps} >= {"post.room", "post.load", "post.near"}
             assert not any(f["rule"] == "post.room" and f["subjects"][0] == "P@/%" for f in outcome.findings)
-            live.change({"crs":"OGC:CRS84","slide": [frame]})
+            live.change({"crs": "OGC:CRS84", "slide": [frame]})
             assert not on.findings
             assert vars(live.outcome()) == vars(first)
 
@@ -52,7 +52,7 @@ def test_an_edit_that_is_refused_is_atomic() -> None:
     with closing(Map.of_rows(PARK.schema, rows)) as on, closing(Judge(PARK.schema, PARK.rule("post.near"))) as rule:
         before = rule.all()
         with pytest.raises(SchemaError):
-            on.change({"crs":"OGC:CRS84","post": [7], "removed": ["S"], "slyde": []})
+            on.change({"crs": "OGC:CRS84", "post": [7], "removed": ["S"], "slyde": []})
         assert not on.findings
         assert vars(rule.all()) == vars(before)
 
@@ -60,7 +60,7 @@ def test_an_edit_that_is_refused_is_atomic() -> None:
 @pytest.mark.parametrize("reverse", [False, True])
 def test_neither_copy_wins(reverse: bool) -> None:
     rows: dict[str, Any] = json.loads(Path("tests/park/single.json").read_text())
-    rows["post"].append({"id": "P", "geometry": [0,0]})
+    rows["post"].append({"id": "P", "geometry": [0, 0]})
     if reverse:
         rows["post"].reverse()
     with closing(Map.of_rows(PARK.schema, rows)) as on, closing(Judge(PARK.schema, PARK.rule("post.near"))) as rule:
@@ -68,7 +68,7 @@ def test_neither_copy_wins(reverse: bool) -> None:
         out = rule.all()
         assert not out.findings
         assert [(g["key"], g["about"]) for g in out.gaps] == [("post.near/S/P", "P")]
-        on.change({"crs":"OGC:CRS84","post": [{"id": "P", "geometry": [10000,10000], "age_group": None}]})
+        on.change({"crs": "OGC:CRS84", "post": [{"id": "P", "geometry": [10000, 10000], "age_group": None}]})
         assert not on.findings
         assert rule.all().findings[0]["key"] == "post.near/S/P"
 
@@ -82,14 +82,15 @@ def test_duplicate_in_another_kind_and_both_reverse_lists() -> None:
 
 
 def test_the_missing_parent_cannot_select_a_passing_limit() -> None:
-    data = {"crs":"OGC:CRS84",
+    data = {
+        "crs": "OGC:CRS84",
         "units": {"net": {"tested_with": "kg"}},
         "corner": [{"id": "old", "part_of": None}, {"id": "path", "part_of": "old"}],
-        "net": [{"id": "N", "geometry": [[0,0],[1,1]], "age_group": "all", "tested_with": 500, "corner": "path"}],
+        "net": [{"id": "N", "geometry": [[0, 0], [1, 1]], "age_group": "all", "tested_with": 500, "corner": "path"}],
     }
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("net.tested"))) as rule:
         assert not rule.all().gaps
-        on.change({"crs":"OGC:CRS84","corner": [{"id": "old", "part_of": 7}]})
+        on.change({"crs": "OGC:CRS84", "corner": [{"id": "old", "part_of": 7}]})
         gap = rule.all().gaps[0]
         assert (gap["subjects"][0], gap["about"]) == ("N", "old")
 
@@ -101,7 +102,7 @@ def test_known_location_rules_out_distant_searches() -> None:
         out = rule.all()
         assert [(g["subjects"][0], g["about"]) for g in out.gaps] == [("P@/%", "A@/%")]
         assert not out.findings
-        on.change({"crs":"OGC:CRS84","slide": [{"id": "A@/%", "posts": ["Q"]}]})
+        on.change({"crs": "OGC:CRS84", "slide": [{"id": "A@/%", "posts": ["Q"]}]})
         assert {g["subjects"][0] for g in rule.all().gaps} == {"P@/%", "Q"}
 
 
@@ -116,4 +117,4 @@ def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
             "post.near/A%40%2F%25/P%40%2F%25",
             "post.near/A%40%2F%25/Q",
         ]
-        assert all(g["reason"] == "bad_row" for g in gaps)
+        assert all(g["reason"] == "schema" and g["cause"] in {f["key"] for f in on.findings} for g in gaps)

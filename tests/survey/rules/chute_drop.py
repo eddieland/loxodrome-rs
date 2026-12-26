@@ -1,4 +1,5 @@
 from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+
 from tests.survey.kinds import Chute
 
 

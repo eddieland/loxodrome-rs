@@ -2,34 +2,34 @@
 // compiler could read a line otherwise than JavaScript does, so write one here for each that you find.
 
 /** On these things each of them is judged. Some values are not known, and some are none. */
-export const MAP = {
+export const MAP = { crs: "OGC:CRS84",
   units: { pit: { depth: "mm" }, net: { tested_with: "kg" } },
   corner: [{ id: "north", part_of: null }, { id: "sand", part_of: "north" }, { id: "lost" }],
   post: [
-    { id: "P1", at: [[0, 0]], heights_mm: [100], age_group: "all" },
-    { id: "P2", at: [[0, 20000]], age_group: "toddlers" },
-    { id: "P3", at: [[30000, 20000]], heights_mm: [-250], age_group: null },
-    { id: "P4", at: [[30000, 0]] },
+    { id: "P1", geometry: [0, 0], age_group: "all" },
+    { id: "P2", geometry: [20000, 0], age_group: "toddlers" },
+    { id: "P3", geometry: [20000, 30000], age_group: null },
+    { id: "P4", geometry: [0, 30000] },
   ],
   slide: [
-    { id: "S1", at: [[0, 0], [0, 20000], [15000, 20000]], heights_mm: [2000, 900, 0], posts: ["P1", "P2", "P3"], age_group: "all", corner: "sand" },
-    { id: "S2", at: [[30000, 0], [0, 0]], posts: ["P4"], age_group: null, corner: null },
-    { id: "S3", at: [[0, 100], [0, 200]], heights_mm: [10, 10], posts: ["P2", "P1"], corner: "lost" },
-    { id: "S4", at: [[0, 0], [5, 0]], age_group: "toddlers" },
+    { id: "S1", geometry: [[0, 0], [20000, 0], [20000, 15000]], posts: ["P1", "P2", "P3"], age_group: "all", corner: "sand" },
+    { id: "S2", geometry: [[0, 30000], [0, 0]], posts: ["P4"], age_group: null, corner: null },
+    { id: "S3", geometry: [[100, 0], [200, 0]], posts: ["P2", "P1"], corner: "lost" },
+    { id: "S4", geometry: [[0, 0], [0, 5]], age_group: "toddlers" },
   ],
   net: [
-    { id: "N1", at: [[0, 0], [30000, 20000]], posts: ["P3", "P1"], tested_with: 80, age_group: "toddlers", corner: "north" },
-    { id: "N2", at: [[0, 0], [0, 7]], posts: ["P2"], age_group: "all", corner: null },
+    { id: "N1", geometry: [[0, 0], [20000, 30000]], posts: ["P3", "P1"], tested_with: 80, age_group: "toddlers", corner: "north" },
+    { id: "N2", geometry: [[0, 0], [7, 0]], posts: ["P2"], age_group: "all", corner: null },
   ],
   pit: [
-    { id: "hard", at: [[0, 0], [0, 10000], [10000, 10000]], depth: null },
-    { id: "deep", at: [[0, 0], [0, 10000], [10000, 10000]], depth: 400 },
-    { id: "unseen", at: [[0, 0], [0, 10000], [10000, 10000]] },
+    { id: "hard", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]}, depth: null },
+    { id: "deep", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]}, depth: 400 },
+    { id: "unseen", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]} },
   ],
   chute: [
-    { id: "A", at: [[0, 0], [0, 20000], [0, 40000]], heights_mm: [2000, 1900, 0], into: "hard", is_wet: true },
-    { id: "B", at: [[0, 0], [0, 20000], [0, 40000]], heights_mm: [2000, 1900, 0], into: "deep", is_wet: false },
-    { id: "C", at: [[0, 0], [10000, 20000]], into: "unseen" },
+    { id: "A", geometry: [[0, 0, 2000], [20000, 0, 1900], [40000, 0, 0]], into: "hard", is_wet: true },
+    { id: "B", geometry: [[0, 0, 2000], [20000, 0, 1900], [40000, 0, 0]], into: "deep", is_wet: false },
+    { id: "C", geometry: [[0, 0, null], [20000, 10000, null]], into: "unseen" },
   ],
 };
 

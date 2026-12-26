@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { loadCore } from "../page/core.mjs";
-import { Measures, ask, openMap, problems, report, Rule, start } from "../page/rules.mjs";
+import { Measures, ask, openMap, report, Rule, start } from "../page/rules.mjs";
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, WHY, isRight } from "./measured.mjs";
 import { python, same } from "./same.mjs";
 
@@ -194,10 +194,10 @@ for (const [name, why] of [
 // Each map and each example gets a new start, and each example is judged twice in one.
 {
   const keeps = new Rule(core, park, readFileSync("target/post_keeps.rs.wasm"));
-  openMap(core, park, JSON.stringify({ post: [{ id: "P", at: [[0, 0]], age_group: "all" }, { id: "B 1", at: [[0, 0]] }] }));
+  openMap(core, park, JSON.stringify({ crs: "OGC:CRS84", post: [{ id: "P", geometry: [0, 0], age_group: "all" }, { id: "B 1", geometry: [0, 0] }] }));
   const said = keeps.check();
   if (said.length === 0 || said.some((text) => !text.startsWith("all"))) wrong.push(`post.keeps: ${JSON.stringify(said)}`);
-  if (problems(core).length !== 1) wrong.push("the examples took the place of the open map");
+  if (ask(core,"validation","").findings.length !== 1) wrong.push("the examples took the place of the open map");
   for (const time of ["first", "second"]) {
     if (keeps.all().findings.length !== 1) wrong.push(`post.keeps: another answer the ${time} time`);
   }
@@ -206,7 +206,7 @@ for (const [name, why] of [
 const fills = readFileSync("target/post_fills.ts.wasm");
 wrong.push(...new Rule(core, park, fills).check());
 for (const [text, group] of [["line 19: reason 3", "toddlers"], ["line 7: reason 4", "all"]]) {
-  openMap(core, park, JSON.stringify({ post: [{ id: "P", at: [[0, 0]], age_group: group }] }));
+  openMap(core, park, JSON.stringify({ crs: "OGC:CRS84", post: [{ id: "P", geometry: [0, 0], age_group: group }] }));
   const rules = [fills, readFileSync("target/post_keeps.rs.wasm")].map((bytes) => new Rule(core, park, bytes));
   refuses(text, () => rules[0].all());
   // One rule that stops does not take the answers of the other with it.

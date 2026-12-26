@@ -5,11 +5,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 // 60 slides of 40 positions with three posts each, and one of 3,000.
-const row = (id, count, y) => ({ id, age_group: "all", posts: [0, 1, 2].map((one) => `${id}-${one}`), at: Array.from({ length: count }, (_, x) => [x * 100, y]) });
+const row = (id, count, y) => ({ id, age_group: "all", posts: [0, 1, 2].map((one) => `${id}-${one}`), geometry: Array.from({ length: count }, (_, x) => [y,x*100]) });
 const slides = [...Array.from({ length: 60 }, (_, at) => row(`S${at}`, 40, at * 5000)), row("LONG", 3000, -5000)];
-const post = slides.flatMap(({ id, at, posts }) => posts.map((one, x) => ({ id: one, age_group: "all", at: [[at.at(x * -1)[0], at[0][1] + 300]] })));
+const post = slides.flatMap(({ id, geometry, posts }) => posts.map((one, x) => ({ id: one, age_group: "all", geometry: [geometry[0][0] + 300, geometry.at(x * -1)[1]] })));
 mkdirSync("target/profile", { recursive: true });
-writeFileSync("target/profile/park.json", JSON.stringify({ slide: slides, post }));
+writeFileSync("target/profile/park.json", JSON.stringify({ crs: "OGC:CRS84", slide: slides, post }));
 
 const wrong = [];
 const run = (rule, map = "park") =>
@@ -35,8 +35,8 @@ if (same.size !== 1) wrong.push(`three languages were asked different things: ${
 
 // A measurement of the schema has its own share, under its name, and is no question that the rule asks again.
 const heights = Array.from({ length: 200 }, (_, x) => 9000 - x * 40);
-const chute = Array.from({ length: 40 }, (_, at) => ({ id: `C${at}`, into: "P", at: heights.map((_, x) => [x * 100, at * 5000]), heights_mm: heights }));
-writeFileSync("target/profile/chutes.json", JSON.stringify({ units: { pit: { depth: "mm" } }, chute, pit: [{ id: "P", at: [[0, 0], [100, 0], [100, 100], [0, 100]], depth: 400 }] }));
+const chute = Array.from({ length: 40 }, (_, at) => ({ id: `C${at}`, into: "P", geometry: heights.map((z, x) => [at * 5000,x * 100,z]) }));
+writeFileSync("target/profile/chutes.json", JSON.stringify({ crs: "OGC:CRS84", units: { pit: { depth: "mm" } }, chute, pit: [{ id: "P", geometry: [[0, 0, null], [0, 100, null], [100, 100, null], [100, 0, null]], depth: 400 }] }));
 const drops = run("tests/park/rules/chute_drops.py", "chutes").rules[0];
 const most = Math.max(...drops.measurements.map(({ share }) => share));
 if (!(most > 0.2)) wrong.push(`measurements have ${JSON.stringify(drops.measurements)}`);

@@ -17,7 +17,7 @@ def chute_drops(chute: Chute) -> Measured:
 
 def chute(*heights: float) -> Drawn:
     """From the west into the pit."""
-    return draw(Chute, "C", geometry=[(2*i, 0, meters(z)) for i,z in enumerate(heights)], into="P")
+    return draw(Chute, "C", geometry=[(2 * i, 0, meters(z)) for i, z in enumerate(heights)], into="P")
 
 
 def pit(depth: Length | None) -> Drawn:

@@ -313,3 +313,15 @@ test-piece-controls: ## Remove each safeguard in a private copy and check the te
 test-package: page ## Pack the private npm module, check its types and compare its reports with Python
 	python3 .github/scripts/notices.py
 	node tests/package.mjs
+
+.PHONY: test-geometry
+test-geometry: page/engine.wasm types ## Check the park survey with all three compilers and hosts
+	cargo build -q --locked -p loxodrome-host
+	$(schema) layout tests/survey/schema.toml > target/survey.json
+	$(call module,tests/survey/rules/chute_drop.py,target/chute_drop.py.wasm)
+	$(call module,tests/survey/rules/chute_exit.py,target/chute_exit.py.wasm)
+	$(call rust,tests/survey,chute_drop,target/chute_drop.rs.wasm)
+	$(call rust,tests/survey,chute_exit,target/chute_exit.rs.wasm)
+	$(call script,tests/survey,chute_drop,target/chute_drop.ts.wasm)
+	$(call script,tests/survey,chute_exit,target/chute_exit.ts.wasm)
+	node tests/geometry.mjs
