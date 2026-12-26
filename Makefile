@@ -166,7 +166,6 @@ lint: types measures ## Check format, lints and types
 test: check measures ## Test distances, the engine, the compiler, and the example in Python
 	uv run lox check tests/park
 	cargo test -q --locked
-	cargo test -q --locked --manifest-path loxodrome-rs/Cargo.toml
 	uv run pytest -q
 
 .PHONY: library

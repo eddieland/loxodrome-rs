@@ -1,7 +1,10 @@
 [workspace]
-members = ["compiler", "digest", "engine", "example/playground", "host", "profile", "python", "rust", "schema", "tests/park", "tests/park/measures"]
-exclude = ["loxodrome-rs"]
+members = ["compiler", "digest", "engine", "example/playground", "host", "loxodrome-rs", "profile", "python", "rust", "schema", "tests/park", "tests/park/measures"]
 resolver = "3"
+
+[workspace.dependencies]
+# Both crates link the same Python library. Update them together.
+pyo3 = "=0.30.1"
 
 # They compile the modules of the native host. Without optimization the largest ones, from Rust, take them some seconds.
 [profile.dev.package]
