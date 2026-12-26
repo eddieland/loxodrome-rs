@@ -2,7 +2,7 @@
 
 name = "park"
 version = 2
-limits_by = ["corner", "age_group"]
+limits_by = ["corner", "age_group", "staffed", "has_rail"]
 
 [quantity.Weight]
 units = { g = 1, kg = 1000 }
@@ -87,6 +87,14 @@ about = "Where it leads."
 [kind.Chute.is_wet]
 holds = "yes or no"
 about = "Whether water runs down on it."
+
+[kind.Chute.staffed]
+holds = "yes or no"
+about = "An attendant helps riders down."
+
+[kind.Chute.has_rail]
+holds = "yes or no"
+about = "There is a handrail at the exit."
 
 [kind.Property]
 is = "none"

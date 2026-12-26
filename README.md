@@ -145,6 +145,21 @@ A rule in Rust belongs to a crate like [`example/playground`](example/playground
 
 A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`AGENTS.md`](AGENTS.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](Makefile) has the steps.
 
+### Several numbers in one rule
+
+A chute has a maximum platform height, a maximum exit height and a minimum
+run worth checking. Put the extra values, reasons and ranges in `[numbers]`
+in the same file. A reviewer can allow a higher exit when either flag is true
+by putting this line above that table.
+
+```toml
+except = [{ any = [{ staffed = true }, { has_rail = true }], max_end_mm = 450 }]
+```
+
+The rule reads the minimum run. The engine compares both heights and names
+the broken limit in a single finding. [Three reviews](docs/limits.md) ·
+[Write and test the rule in Python, Rust or TypeScript](docs/numbers.md).
+
 ### Limits for others, and rules on trial
 
 Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of the files beside them and needs no build:

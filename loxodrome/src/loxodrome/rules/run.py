@@ -15,7 +15,7 @@ from loxodrome.rules.errors import NoVerdict, SchemaError, told
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
-from loxodrome.rules.rule import Measured, _emitted_type
+from loxodrome.rules.rule import Measured, _emitted_type, _numbers
 from loxodrome.rules.schema import Schema, Thing, judged
 
 Said = dict[str, Any]
@@ -139,7 +139,9 @@ class Judge:
         self.kinds = schema.kinds
         self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
         try:
-            self.number = core.open_rule(schema.layout, rule.said(schema), "", profile)
+            self._layout = schema.layout
+            self._section = rule.said(schema)
+            self.number = core.open_rule(self._layout, self._section, "", profile)
             facts = json.loads(core.rule_facts(self.number))
         except ValueError as wrong:
             raise SchemaError(f"{rule.file}: {wrong}") from None
@@ -153,6 +155,21 @@ class Judge:
         """Free its memory."""
         core.drop_rule(self.number)
         self.asked.stop()
+
+    def remember(self, yes: bool = True) -> None:
+        """Keep readings on this map for later settings changes."""
+        core.judge_remember(self.number, yes)
+
+    def lay(self, *, file: str = "", profile: str = "") -> None:
+        """Replace settings, leaving examples on the original defaults."""
+        try:
+            new = core.open_rule(self._layout, self._section, file, profile)
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
+        core.judge_reuse(self.number, new)
+        core.drop_rule(self.number)
+        self.number = new
+        self.trial = json.loads(core.rule_facts(new))["trial"]
 
     def notes(self) -> list[str]:
         """What somebody should know who laid a profile on it. Ask after the whole map is judged."""
@@ -178,9 +195,11 @@ class Judge:
         """Judge some things. What comes of it waits for `said`."""
         with self.asked.here():
             token = _emitted_type.set(self.rule.rule.limit.of or int)
+            numbers = _numbers.set(self.rule.rule.numbers)
             try:
                 self._some(things)
             finally:
+                _numbers.reset(numbers)
                 _emitted_type.reset(token)
 
     def _some(self, things: Iterable[int]) -> None:
@@ -215,8 +234,11 @@ class Judge:
                 name = self.rule.judge.__name__
                 raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
             if measured.value is None:
-                if core.judge_emitted(self.number) < 0:
+                done = core.judge_emitted(self.number)
+                if done < 0:
                     self.said()
+                elif done == 0:
+                    core.judge_nothing(self.number)
                 return
             value, limit = measured.value, self.rule.rule.limit
             if type(value) is not (limit.of or int):

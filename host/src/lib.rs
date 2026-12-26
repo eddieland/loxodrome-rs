@@ -476,6 +476,12 @@ impl Rule {
     })
   }
 
+  /// Keep readings for later calls to `lay` and `all` on this map. False
+  /// releases them.
+  pub fn remember(&self, yes: bool) {
+    judge::judge_remember(self.number, i32::from(yes));
+  }
+
   /// Judge from now on with a newer file than the one that it was built with,
   /// and with a profile on top. Both are TOML, and empty if there is none. Its
   /// examples stay as they are.
@@ -484,6 +490,7 @@ impl Rule {
   /// Says what does not fit.
   pub fn lay(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), String> {
     let number = judge::open_rule(schema, &self.section, file, profile)?;
+    judge::judge_reuse(self.number, number);
     judge::drop_rule(std::mem::replace(&mut self.number, number));
     self.part.facts = judge::rule_facts(number)?;
     Ok(())
@@ -681,7 +688,7 @@ impl Rule {
         let done = judge::judge_emitted(number);
         self.asked.nothing += usize::from(done == 0);
         self.asked.no_verdict += done.saturating_sub(1).max(0) as usize;
-        taken(number, done)
+        taken(number, if done == 0 { judge::judge_nothing(number) } else { done })
       }
       NO_VERDICT => {
         self.asked.no_verdict += 1;

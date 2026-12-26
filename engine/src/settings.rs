@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
-use crate::rule::{Declared, Exception, Section, Severity, Unit};
+use crate::rule::{Declared, Exception, Number, Section, Severity, Unit, check_names};
 use crate::schema::Schema;
 
 /// Times at which a rule can run, the earliest first.
@@ -20,6 +20,7 @@ pub const TIMES: [&str; 4] = ["instant", "debounced", "on demand", "batch"];
 pub(crate) struct Settings {
   pub severity: Severity,
   pub limit: f64,
+  pub numbers: Vec<Number>,
   /// Of two for the same place the later one holds.
   pub exceptions: Vec<Exception>,
   /// The properties that an exception names, as the schema orders them.
@@ -49,11 +50,13 @@ struct Lines {
   trial: Option<bool>,
   when: Option<String>,
   except: Vec<Except>,
+  numbers: BTreeMap<String, i64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Except {
-  place: Place,
+  place: BTreeMap<String, Value>,
+  numbers: BTreeMap<String, i64>,
   limit: Option<i64>,
   off: Option<bool>,
   severity: Option<Severity>,
@@ -75,7 +78,40 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let of = text(&rule["limit"]["value"]["of"]);
   let of = if of.is_empty() { text(&rule["limit"]["of"]) } else { of };
   let unit = Unit::named(&schema, &name, &of)?;
-  let lines = Lines::read(&parsed(file)?, &name, false)?;
+  let mut numbers: Vec<Number> = rule
+    .get("numbers")
+    .map(|value| serde_json::from_value(value.clone()))
+    .transpose()
+    .map_err(|error| format!("numbers: {error}"))?
+    .unwrap_or_default();
+  check_names(&name, &numbers)?;
+  let file = parsed(file)?;
+  let lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
+  if !numbers.is_empty() {
+    let table = file.get_ref().get("numbers").and_then(|all| all.get_ref().as_table());
+    for number in &mut numbers {
+      let name = &number.name;
+      let entry = table
+        .and_then(|all| all.get(name.as_str()))
+        .and_then(|one| one.get_ref().as_table())
+        .ok_or_else(|| format!("add {name} = {{ value = …, why = … }} under [numbers]"))?;
+      for key in entry.keys() {
+        if !matches!(&**key.get_ref(), "why" | "value" | "range") {
+          return Err(format!("{name} has no `{}`. Use value, why and range", key.get_ref()));
+        }
+      }
+      let values = Lines::of(entry, "value", &[], false).map_err(|e| format!("{name}: {e}"))?;
+      number.value = values.limit;
+      number.why = values.why;
+      number.range = values.range;
+      number.check(&schema)?;
+    }
+    rule["numbers"] = json!(numbers);
+  }
+  for one in &lines.except {
+    schema.place(&one.place)?;
+    check_exception(&numbers, &one.numbers, false)?;
+  }
   let missing = |what: &str| format!("it needs `{what}`. The smallest file is\n{}", smallest(&name));
   let limit = lines.limit.ok_or_else(|| missing(&name))?;
   let severity = lines.severity.ok_or_else(|| missing("severity"))?;
@@ -97,10 +133,14 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   }
   rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "why": why });
   let exceptions = lines.except.iter().map(|one| {
-    json!({
+    let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
       "severity": one.severity.map(Severity::name), "why": one.why,
-    })
+    });
+    if !one.numbers.is_empty() {
+      data["numbers"] = json!(one.numbers);
+    }
+    data
   });
   rule["exceptions"] = exceptions.collect();
   rule["severity"] = severity.name().into();
@@ -144,12 +184,27 @@ pub fn smallest(limit: &str) -> String {
   format!("severity = \"warning\"\n{limit} = …\nwhy = \"where the number comes from\"")
 }
 
+fn check_exception(numbers: &[Number], overrides: &BTreeMap<String, i64>, profile: bool) -> Result<(), String> {
+  for (name, &value) in overrides {
+    let number = numbers
+      .iter()
+      .find(|n| n.name == *name && n.stricter != 0)
+      .ok_or_else(|| format!("{name} is not a limit of this rule"))?;
+    number.check_value(value, profile)?;
+  }
+  Ok(())
+}
+
 impl Settings {
   /// What a rule says about itself. `kinds` are those that it judges, on both
   /// ends of a link.
   pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
+    for one in &exceptions {
+      check_exception(&rule.numbers, &one.numbers, false)?;
+    }
     let mut all = Self {
+      numbers: rule.numbers.clone(),
       severity: rule.severity.unwrap_or_default(),
       limit: unit.count(schema, &rule.limit.value)?,
       laid: exceptions.len(),
@@ -205,7 +260,16 @@ impl Settings {
       return Ok(());
     };
     let lines = lines.get_ref().as_table().ok_or("the profile has no table for it")?;
-    let lines = Lines::of(lines, &rule.limit.name, true)?;
+    let lines = Lines::of(lines, &rule.limit.name, &self.numbers, true)?;
+    for number in &mut self.numbers {
+      if let Some(&value) = lines.numbers.get(&number.name) {
+        number.check_value(value, true)?;
+        number.value = Some(value);
+      }
+    }
+    for one in &lines.except {
+      check_exception(&self.numbers, &one.numbers, true)?;
+    }
     let name = &rule.limit.name;
     let mut limits = lines
       .limit
@@ -224,7 +288,12 @@ impl Settings {
       }
       None => {}
     }
-    let sets = lines.limit.is_some() || lines.except.iter().any(|one| one.limit.is_some());
+    let sets = !lines.numbers.is_empty()
+      || lines.limit.is_some()
+      || lines
+        .except
+        .iter()
+        .any(|one| one.limit.is_some() || !one.numbers.is_empty());
     match lines.version {
       None if sets => {
         return Err(format!(
@@ -246,6 +315,7 @@ impl Settings {
     let more = lines.except.iter().map(|one| {
       Ok(Exception {
         place: schema.place(&one.place)?,
+        numbers: one.numbers.clone(),
         limit: one.limit.map(|limit| limit as f64),
         off: one.off,
         severity: one.severity,
@@ -254,21 +324,44 @@ impl Settings {
     let more = more.collect::<Result<Vec<_>, String>>()?;
     self.exceptions.extend(more);
     self.order(schema, kinds)?;
-    self.meets(&lines, rule, unit)
-  }
-
-  /// Where a profile meets exceptions of the rule that it does not name. It
-  /// would loosen some of them without a word, leaves others that are looser
-  /// than it says, and does nothing where the rule is off.
-  fn meets(&mut self, lines: &Lines, rule: &Declared, unit: &Unit) -> Result<(), String> {
     let everywhere = Exception {
       place: Place::new(),
-      limit: lines.limit.map(|limit| limit as f64),
+      limit: lines.limit.map(|v| v as f64),
+      numbers: lines.numbers,
       off: None,
       severity: lines.severity,
     };
-    let is_looser = |one: f64, other: f64| (one - other) * f64::from(rule.limit.stricter) > 0.0;
-    let (limit, unit) = (&rule.limit.name, unit.name.as_str());
+    let mut notes = self.meets(&everywhere, &rule.limit.name, rule.limit.stricter, unit, true)?;
+    for number in self.numbers.iter().filter(|n| n.stricter != 0) {
+      for note in self.meets(&everywhere, &number.name, number.stricter, &number.unit, false)? {
+        if !notes.contains(&note) {
+          notes.push(note);
+        }
+      }
+    }
+    self.notes.extend(notes);
+    Ok(())
+  }
+
+  /// Apply the same overlap check independently to each deciding number.
+  /// The primary pass also checks the common severity and switch.
+  fn meets(
+    &self,
+    everywhere: &Exception,
+    limit: &str,
+    stricter: i8,
+    unit: &Unit,
+    primary: bool,
+  ) -> Result<Vec<String>, String> {
+    let value = |one: &Exception| {
+      if primary {
+        one.limit
+      } else {
+        one.numbers.get(limit).map(|&v| v as f64)
+      }
+    };
+    let is_looser = |one: f64, other: f64| (one - other) * f64::from(stricter) > 0.0;
+    let unit = unit.name.as_str();
     let number = |count: f64| format!("{limit} = {count}");
     let named = |severity: Severity| format!("severity = {:?}", severity.name());
     let refused = |what: String, here: &Place, there: &Place, has: String, both: &Place| {
@@ -293,7 +386,7 @@ impl Settings {
         ));
       }
     }
-    for line in [&everywhere].into_iter().chain(&self.exceptions[self.laid..]) {
+    for line in [everywhere].into_iter().chain(&self.exceptions[self.laid..]) {
       for (at, own) in self.exceptions[..self.laid].iter().enumerate() {
         // It names that place, or both never hold at once.
         let differs = |(name, is): (&String, &String)| line.place.get(name).is_some_and(|other| other != is);
@@ -303,7 +396,7 @@ impl Settings {
         let both: Place = line.place.clone().into_iter().chain(own.place.clone()).collect();
         // What holds there of each kind, without the profile and with it.
         // Nothing to say if this exception did not hold there before.
-        let of = |says: fn(&Exception) -> bool| {
+        let of = |says: &dyn Fn(&Exception) -> bool| {
           let before = self.last(self.laid, &both, says) == Some(at);
           let now = self.last(self.exceptions.len(), &both, says).filter(|_| before)?;
           let other = &self.exceptions[now];
@@ -312,10 +405,9 @@ impl Settings {
         // What the profile itself says for the place of the exception.
         let mut same = self.exceptions[self.laid..].iter().filter(|one| one.place == own.place);
         let (here, there) = (told(&line.place), told(&own.place));
-        let stays = |says| of(says).is_some_and(|(stays, _)| stays);
-        if own.off.is_some() && stays(|one| one.off.is_some()) {
+        if own.off.is_some() && of(&|one| one.off.is_some()).is_some_and(|(stays, _)| stays) {
           if own.off == Some(true) {
-            let what = line.limit.map(number).or(line.severity.map(named));
+            let what = value(line).map(number).or(line.severity.map(named));
             notes.extend(what.map(|what| format!("{what} for {here} leaves the rule off for {there}")));
           } else if line.off == Some(true) {
             notes.push(format!(
@@ -326,23 +418,26 @@ impl Settings {
         if own.off == Some(true) {
           continue;
         }
-        if let (Some(count), Some(has), Some((stays, other))) = (line.limit, own.limit, of(|one| one.limit.is_some())) {
+        if let (Some(count), Some(has), Some((stays, other))) =
+          (value(line), value(own), of(&|one| value(one).is_some()))
+        {
           if stays && is_looser(has, count) {
             notes.push(format!(
               "{} for {here} leaves {has} {unit} for {there}, as the rule has it",
               number(count)
             ));
           }
-          let instead = same.clone().find_map(|one| one.limit);
-          if let Some((other, count)) = other.and_then(|one| Some((one, one.limit?)))
+          let instead = same.clone().find_map(value);
+          if let Some((other, count)) = other.and_then(|one| Some((one, value(one)?)))
             && is_looser(count, instead.unwrap_or(has))
           {
             let has = instead.map_or(format!("the rule has {has}"), |has| format!("the profile has {has}"));
             return refused(number(count), &other.place, &own.place, has, &both);
           }
         }
-        if let (Some(severity), Some(has), Some((stays, other))) =
-          (line.severity, own.severity, of(|one| one.severity.is_some()))
+        if primary
+          && let (Some(severity), Some(has), Some((stays, other))) =
+            (line.severity, own.severity, of(&|one| one.severity.is_some()))
         {
           if stays && has < severity {
             notes.push(format!(
@@ -363,8 +458,7 @@ impl Settings {
         }
       }
     }
-    self.notes.append(&mut notes);
-    Ok(())
+    Ok(notes)
   }
 
   /// The one of the first `count` exceptions that has the last word at a
@@ -463,17 +557,18 @@ fn a_text(value: &DeValue<'_>) -> Option<String> {
 }
 
 impl Lines {
-  fn read(file: &toml::Spanned<Table<'_>>, limit: &str, is_profile: bool) -> Result<Self, String> {
-    Self::of(file.get_ref(), limit, is_profile)
-  }
-
-  fn of(table: &Table<'_>, limit: &str, is_profile: bool) -> Result<Self, String> {
+  fn of(table: &Table<'_>, limit: &str, numbers: &[Number], is_profile: bool) -> Result<Self, String> {
     let mut all = Self::default();
     let own: &[&str] = if is_profile { &["version"] } else { &["range", "when"] };
-    let known: Vec<&str> = [limit, "severity", "why", "trial", "except"]
+    let mut known: Vec<&str> = [limit, "severity", "why", "trial", "except"]
       .into_iter()
       .chain(own.iter().copied())
       .collect();
+    if is_profile {
+      known.extend(numbers.iter().map(|n| n.name.as_str()));
+    } else if !numbers.is_empty() {
+      known.push("numbers");
+    }
     for (name, value) in table {
       let (name, value) = (&**name.get_ref(), value.get_ref());
       let needs = |what: &str| format!("`{name}` is {what}");
@@ -506,6 +601,18 @@ impl Lines {
             }
           };
         }
+        "numbers" if name != limit => {
+          let entries = value.as_table().ok_or_else(|| needs("a table of named numbers"))?;
+          for key in entries.keys() {
+            if !numbers.iter().any(|n| n.name == **key.get_ref()) {
+              return Err(format!(
+                "no number `{}`. There are: {}",
+                key.get_ref(),
+                numbers.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", ")
+              ));
+            }
+          }
+        }
         "except" => {
           let list = value.as_array().ok_or_else(|| needs("a list"))?;
           for one in list {
@@ -513,14 +620,22 @@ impl Lines {
               .get_ref()
               .as_table()
               .ok_or_else(|| needs("a list of { where = … }"))?;
-            let one = Except::of(one, limit)?;
-            if all.except.iter().any(|other| other.place == one.place) {
-              return Err(format!("two exceptions for {}: make one of them", told(&one.place)));
+            for one in Except::of(one, limit, numbers)? {
+              if all.except.iter().any(|other| other.place == one.place) {
+                return Err(format!("two exceptions for {}: make one of them", describe(&one.place)));
+              }
+              all.except.push(one);
             }
-            all.except.push(one);
           }
         }
-        _ => all.limit = Some(whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?),
+        _ => {
+          let value = whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?;
+          if name == limit {
+            all.limit = Some(value);
+          } else {
+            all.numbers.insert(name.to_owned(), value);
+          }
+        }
       }
     }
     if is_profile && all.why.is_none() {
@@ -530,16 +645,46 @@ impl Lines {
   }
 }
 
+fn describe(place: &BTreeMap<String, Value>) -> String {
+  place
+    .iter()
+    .map(|(name, value)| format!("{name} = {value}"))
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn selector(value: &DeValue<'_>) -> Result<BTreeMap<String, Value>, String> {
+  let table = value
+    .as_table()
+    .filter(|table| !table.is_empty())
+    .ok_or("an exception needs a nonempty place, such as where = { region = \"AA\" }")?;
+  table
+    .iter()
+    .map(|(key, value)| {
+      let name = key.get_ref().to_string();
+      let v = value.get_ref();
+      let value = is_yes(v)
+        .map(Value::Bool)
+        .or_else(|| v.as_str().map(Value::from))
+        .ok_or_else(|| format!("{name} needs a text or true or false"))?;
+      Ok((name, value))
+    })
+    .collect()
+}
+
 impl Except {
-  fn of(table: &Table<'_>, limit: &str) -> Result<Self, String> {
+  fn of(table: &Table<'_>, limit: &str, numbers: &[Number]) -> Result<Vec<Self>, String> {
+    let mut places = Vec::new();
     let mut one = Self {
-      place: Place::new(),
+      place: BTreeMap::new(),
+      numbers: BTreeMap::new(),
       limit: None,
       off: None,
       severity: None,
       why: None,
     };
-    let known = ["where", limit, "off", "severity", "why"];
+    let mut known = vec!["where", "any", limit, "off", "severity", "why"];
+    known.extend(numbers.iter().filter(|n| n.stricter != 0).map(|n| n.name.as_str()));
     for (name, value) in table {
       let (name, value) = (&**name.get_ref(), value.get_ref());
       let needs = |what: &str| format!("`{name}` of an exception is {what}");
@@ -547,30 +692,44 @@ impl Except {
         return Err(format!("an exception has no `{name}`. There are: {}", known.join(", ")));
       }
       match name {
-        "where" => {
-          for (name, is) in value.as_table().into_iter().flatten() {
-            let is = is
-              .get_ref()
-              .as_str()
-              .ok_or_else(|| needs("a place, each with a text"))?;
-            one.place.insert(name.get_ref().to_string(), is.to_owned());
+        "where" | "any" => {
+          if !places.is_empty() {
+            return Err("use either where or any, never both".into());
+          }
+          if name == "where" {
+            places.push(selector(value)?);
+          } else {
+            let list = value
+              .as_array()
+              .filter(|list| !list.is_empty())
+              .ok_or_else(|| needs("a nonempty list of places"))?;
+            for item in list {
+              places.push(selector(item.get_ref())?);
+            }
           }
         }
         "severity" => one.severity = Some(Severity::read(value.as_str().unwrap_or_default())?),
         "why" => one.why = Some(a_text(value).ok_or_else(|| needs("a text"))?),
         "off" => one.off = Some(is_yes(value).ok_or_else(|| needs("true or false"))?),
-        _ => one.limit = Some(whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?),
+        _ => {
+          let value = whole(value).ok_or_else(|| needs("a whole number in the unit of its name"))?;
+          if name == limit {
+            one.limit = Some(value);
+          } else {
+            one.numbers.insert(name.to_owned(), value);
+          }
+        }
       }
     }
-    if one.place.is_empty() {
+    if places.is_empty() {
       return Err("an exception needs a place, such as where = { region = \"AA\" }".to_owned());
     }
-    if one.limit.is_none() && one.off.is_none() && one.severity.is_none() {
+    if one.numbers.is_empty() && one.limit.is_none() && one.off.is_none() && one.severity.is_none() {
       return Err(format!(
         "the exception for {} changes nothing: give it {limit}, severity or off = true",
-        told(&one.place)
+        describe(&places[0])
       ));
     }
-    Ok(one)
+    Ok(places.into_iter().map(|place| Self { place, ..one.clone() }).collect())
   }
 }

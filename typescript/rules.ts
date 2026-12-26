@@ -397,6 +397,36 @@ export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
   return { name, stricter: -1, ...(of && { of }) };
 }
 
+type NamedNumber = Omit<Limit<Value>, "stricter"> & { readonly stricter: 0 | 1 | -1 };
+
+/** A number the rule reads while measuring. */
+export function input(name: string, of?: Of<Value>): NamedNumber {
+  return { name, stricter: 0, ...(of && { of }) };
+}
+
+// Only the reference interpreter needs this. Compiled code uses checked slots.
+const active: (readonly NamedNumber[])[] = [];
+function slot(name: string, of: unknown, reading: boolean): number {
+  const numbers = active.at(-1) ?? [];
+  const index = numbers.findIndex((n) => n.name === name);
+  const n = numbers[index];
+  if (!n) throw new Error(`no number named ${name}. Declare it in numbers`);
+  if (n.of !== of || (n.stricter !== 0) !== reading) throw new Error(`wrong type or use of ${name}`);
+  return index;
+}
+
+export function setting(name: string): number;
+export function setting<T extends Quantity<string, never>>(name: string, of: Of<T>): T;
+export function setting(name: string, of?: Of<Value>): Value {
+  const value = core.rule_input(slot(name, of, false));
+  return of ? new of(value) : value;
+}
+
+export function also(name: string, value: Value): void {
+  const index = slot(name, typeof value === "number" ? undefined : value.constructor, true);
+  if (core.rule_also(index, Number(value)) < 0) throw new Error(`repeated measurement for ${name}`);
+}
+
 /** What a rule measured. The engine compares it with the limit. */
 export interface Measured<T extends Value> {
   readonly value: T;
@@ -425,6 +455,7 @@ interface Said<T extends Value> {
   readonly id: string;
   readonly version: number;
   readonly limit: Limit<T>;
+  readonly numbers?: readonly NamedNumber[];
   readonly shows?: readonly string[];
   /** How far it looks with `near`. Whoever judges only a part of a map needs that much around it. */
   readonly reach?: Length;
@@ -444,7 +475,16 @@ export type Rule = OnThing<Value, Thing> | OnLink<Value, Thing, Thing>;
 export function rule<T extends Value, A extends Thing, B extends Thing>(said: OnLink<T, A, B>): Rule;
 export function rule<T extends Value, A extends Thing>(said: OnThing<T, A>): Rule;
 export function rule(said: unknown): Rule {
-  return said as Rule;
+  const declaration = said as Rule;
+  if (!declaration.numbers) return declaration;
+  return { ...declaration, judge(...things: Thing[]) {
+    active.push(declaration.numbers ?? []);
+    try {
+      return (declaration.judge as (...args: Thing[]) => Judged<Value>)(...things);
+    } finally {
+      active.pop();
+    }
+  } };
 }
 
 // Examples.
@@ -468,6 +508,7 @@ export function draw<K extends Kind>(
 
 export interface Expected {
   readonly on: string;
+  readonly limit?: string;
   readonly value?: Value;
   readonly at?: Position;
   readonly shown?: Readonly<Record<string, Position>>;
@@ -488,8 +529,8 @@ export const example = (name: string, things: readonly Drawn[], ...expect: Expec
 export const northUp = (example: Example): Example => ({ ...example, north_up: true });
 
 /** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
-export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}): Expected =>
-  ({ on, value, at, shown });
+export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string): Expected =>
+  ({ on, value, at, shown, ...(limit && { limit }) });
 
 /** No verdict on this thing, and why. */
 export const noVerdict = (on: string, reason: Reason): Expected => ({ on, reason });
@@ -538,6 +579,7 @@ export function _said(rule: Rule, about: Files) {
       kind: from._table,
       link: link?.name ?? null,
       limit: { ...limit, of: limit.of?.name ?? null },
+      ...(rule.numbers?.length && { numbers: rule.numbers.map((n) => ({ ...n, of: n.of?.name ?? null })) }),
       ...(reach && { reach: plain(reach) }),
     },
     examples: examples.map(({ name, things, expect, north_up }) => ({

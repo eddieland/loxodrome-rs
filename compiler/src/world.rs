@@ -149,7 +149,10 @@ const TAKEN: [&str; 21] = [
   "_n",
 ];
 
-const LOX: [&str; 44] = [
+const LOX: [&str; 47] = [
+  "Input",
+  "setting",
+  "also",
   "nearest_gap",
   "paired_gap",
   "height_above",

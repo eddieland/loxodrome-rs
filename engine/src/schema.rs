@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::map::{self, Holds, Shape};
 
@@ -186,7 +187,7 @@ impl Schema {
   ///
   /// # Errors
   /// Says what `limits_by` has not got, or which values there are.
-  pub fn place(&self, said: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+  pub fn place(&self, said: &BTreeMap<String, Value>) -> Result<BTreeMap<String, String>, String> {
     let mut place = BTreeMap::new();
     for (name, value) in said {
       let now = self.properties.iter().find(|one| one.name == *name);
@@ -197,16 +198,28 @@ impl Schema {
           "an exception by {name}, and limits_by of the schema has not got it"
         ));
       }
+      let flag = self
+        .properties
+        .iter()
+        .any(|one| one.name == *now && one.holds == "bool");
+      let value = match (flag, value) {
+        (true, Value::Bool(b)) => b.to_string(),
+        (false, Value::String(text)) => text.clone(),
+        (true, _) => return Err(format!("{name} needs true or false, without quotes")),
+        (false, _) => return Err(format!("{name} needs a text")),
+      };
       let choices = self.properties.iter().filter(|one| one.name == *now);
       let choices: Option<Vec<&Vec<String>>> = choices.map(|one| one.choices.as_ref()).collect();
-      if let Some(choices) = choices.filter(|choices| !choices.iter().any(|some| some.contains(value))) {
+      if let Some(choices) = choices.filter(|choices| !choices.iter().any(|some| some.contains(&value))) {
         let known: Vec<&str> = choices.into_iter().flatten().map(String::as_str).collect();
         return Err(format!(
           "an exception for {name} {value:?}, which can only be: {}",
           known.join(", ")
         ));
       }
-      place.insert(now.clone(), value.clone());
+      if place.insert(now.clone(), value).is_some() {
+        return Err(format!("two values for {now} in one place"));
+      }
     }
     Ok(place)
   }

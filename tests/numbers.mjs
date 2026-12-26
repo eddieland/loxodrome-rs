@@ -1,0 +1,56 @@
+// Same park, rule, settings and report in Python, the page and the native host.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { loadCore } from "../page/core.mjs";
+import { Rule, openMap, report } from "../page/rules.mjs";
+
+const core = await loadCore(readFileSync("page/engine.wasm"));
+const layout = "target/park.json";
+const map = "tests/park/rides.json";
+const schema = readFileSync(layout, "utf8");
+const data = readFileSync(map, "utf8");
+openMap(core, schema, data);
+const count = JSON.parse(data).chute.length;
+const choices = [
+  ["", 1],
+  ["max_start_mm=2100", 1],
+  ["max_end_mm=280", 1],
+  ["except=[{any=[{staffed=true},{has_rail=true}], max_end_mm=300}]", 1],
+  ["min_run_mm=700", 2],
+  ["min_run_mm=700\nmax_end_mm=280", 2],
+];
+const profiles = choices.map(([change, runs]) => {
+  const profile = change && `["chute.run"]\nversion=1\nwhy="review"\n${change}`;
+  const expected = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_numbers"], { input: profile }));
+  assert.deepEqual(expected.stopped, []);
+  return { profile, runs, expected };
+});
+
+for (const language of ["py", "rs", "ts"]) {
+  const file = `target/chute_run.${language}.wasm`;
+  const rule = new Rule(core, schema, readFileSync(file));
+  rule.remember();
+  let calls = 0;
+  const one = rule.one.bind(rule);
+  rule.one = (...args) => {
+    calls++;
+    return one(...args);
+  };
+  for (const { profile, runs, expected } of profiles) {
+    rule.lay({ profile });
+    assert.deepEqual(report(core, [rule], profile), expected);
+    assert.equal(calls, count * runs);
+    writeFileSync("target/review.toml", profile);
+    const native = execFileSync("target/debug/lox-judge", ["--profile", "target/review.toml", layout, map, file]);
+    assert.deepEqual(JSON.parse(native), expected);
+  }
+  // The original examples keep their own values under both kinds of edit.
+  const original = readFileSync("tests/park/rules/chute_run.toml", "utf8");
+  rule.lay({ file: original.replace("value = 1000", "value = 700").replace("value = 300", "value = 280") });
+  assert.deepEqual(report(core, [rule]), profiles.at(-1).expected);
+  assert.equal(calls, count * 2);
+  assert.deepEqual(rule.check(), []);
+  rule.close();
+}
+console.log("Named numbers agree in every host and limit edits reuse readings");

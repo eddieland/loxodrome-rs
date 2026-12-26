@@ -417,6 +417,28 @@ impl Told {
       })
       .collect();
     let values = |failed: bool, most: usize| -> Vec<Value> {
+      // A forced failure against the first limit can never tell us
+      // which of several readings actually broke its own limit.
+      if failed && !list(&tried.section["rule"], "numbers").is_empty() {
+        return findings
+          .iter()
+          .map(|finding| {
+            let on = subject(finding);
+            let unit = text(&finding["unit"]);
+            let in_unit = |value: &Value| format!("{value} {unit}").trim_end().to_owned();
+            let limit = &finding["limit"];
+            let mut line = vec![
+              json!(on),
+              json!(in_unit(&finding["measured"])),
+              json!(format!("{} ({})", in_unit(&limit["value"]), text(&limit["name"]))),
+            ];
+            if let Some(names) = named.get(&on) {
+              line.push(json!(names));
+            }
+            Value::Array(line)
+          })
+          .collect();
+      }
       let some = measured
         .iter()
         .rev()

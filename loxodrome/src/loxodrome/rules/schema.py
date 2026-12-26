@@ -410,8 +410,10 @@ class Schema:
             some = [one for one in self.properties if one.name == name]
             if not some:
                 raise SchemaError(f"limits_by: no kind has a property {name}")
-            if not all(one.type is str or (one.links and not one.several) for one in some):
-                raise SchemaError(f"limits_by: {name} is neither a text nor a link to one thing")
+            if not all(one.type is bool for one in some) and not all(
+                one.type is str or (one.links and not one.several) for one in some
+            ):
+                raise SchemaError(f"limits_by: {name} must be a flag, text or single link on every kind that has it")
         return self
 
     def present_name(self, name: str) -> str:

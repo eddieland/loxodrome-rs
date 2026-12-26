@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::example::Example;
@@ -83,6 +83,8 @@ pub(crate) struct Declared {
   pub link: Option<String>,
   pub limit: Limit,
   #[serde(default)]
+  pub numbers: Vec<Number>,
+  #[serde(default)]
   exceptions: Vec<Except>,
   /// How far it looks for what is near, a length.
   reach: Option<Value>,
@@ -132,12 +134,70 @@ pub(crate) struct Limit {
   why: String,
 }
 
+/// An input (0) or another limit (+1 or -1). Counts are in the named unit.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Number {
+  pub name: String,
+  pub of: Option<String>,
+  pub stricter: i8,
+  pub value: Option<i64>,
+  pub why: Option<String>,
+  pub range: Option<[i64; 2]>,
+  #[serde(skip)]
+  pub unit: Unit,
+}
+
+impl Number {
+  pub fn check(&mut self, schema: &Schema) -> Result<(), String> {
+    let name = &self.name;
+    self.unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
+    if !(-1..=1).contains(&self.stricter) {
+      return Err(format!("{name}: stricter must be -1, 0 or 1"));
+    }
+    if self.why.as_deref().is_none_or(|why| why.trim().is_empty()) {
+      return Err(format!("{name} needs why"));
+    }
+    let value = self.value.ok_or_else(|| format!("{name} needs a value"))?;
+    self.check_value(value, false)
+  }
+
+  pub fn check_value(&self, value: i64, profile: bool) -> Result<(), String> {
+    let name = &self.name;
+    if (value as f64 * self.unit.factor).abs() >= crate::rows::TOO_LARGE {
+      return Err(format!("{name} is too large in its smallest unit"));
+    }
+    match self.range {
+      None if profile => Err(format!("nobody else may set {name}: its file has no range")),
+      Some([low, high]) if low >= high || !(low..=high).contains(&value) => {
+        Err(format!("{name} = {value}, and it can be {low} to {high}"))
+      }
+      _ => Ok(()),
+    }
+  }
+}
+
+pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), String> {
+  let mut used = std::collections::BTreeSet::from([
+    primary, "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
+  ]);
+  for number in numbers {
+    let name = &number.name;
+    if name.trim().is_empty() || !used.insert(name.as_str()) {
+      return Err(format!("empty, repeated or reserved number name {name:?}"));
+    }
+  }
+  Ok(())
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Except {
   #[serde(rename = "where")]
-  place: BTreeMap<String, String>,
+  place: BTreeMap<String, Value>,
   limit: Option<Value>,
+  #[serde(default)]
+  numbers: BTreeMap<String, i64>,
   off: Option<bool>,
   severity: Option<Severity>,
   /// For whoever reviews it.
@@ -151,6 +211,7 @@ pub(crate) struct Exception {
   /// With the names that properties have now.
   pub place: BTreeMap<String, String>,
   pub limit: Option<f64>,
+  pub numbers: BTreeMap<String, i64>,
   pub off: Option<bool>,
   pub severity: Option<Severity>,
 }
@@ -282,7 +343,7 @@ impl Section {
         mismatch(format, FORMAT)
       ));
     }
-    let section: Self = serde_json::from_str(text).map_err(wrong)?;
+    let mut section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
     if section.words_of_core != WORDS {
       return Err(format!(
@@ -328,6 +389,10 @@ impl Section {
     if ![-1, 1].contains(&section.rule.limit.stricter) {
       return Err(format!("{id}: `stricter` is 1 or -1"));
     }
+    check_names(&section.rule.limit.name, &section.rule.numbers)?;
+    for number in &mut section.rule.numbers {
+      number.check(schema)?;
+    }
     Ok(section)
   }
 }
@@ -357,6 +422,7 @@ impl Declared {
     let some = self.exceptions.iter().map(|one| {
       Ok(Exception {
         place: schema.place(&one.place)?,
+        numbers: one.numbers.clone(),
         limit: one.limit.as_ref().map(|value| unit.count(schema, value)).transpose()?,
         off: one.off,
         severity: one.severity,

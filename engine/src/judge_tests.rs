@@ -1113,6 +1113,150 @@ fn a_gap_can_give_empty_text() {
 }
 
 #[test]
+fn flags_and_alternatives_only_admit_possible_limits() {
+  let mut layout = on();
+  layout["limits_by"] = json!(["sort", "count"]);
+  for at in [1, 5] {
+    let property = &mut layout["kinds"][2]["properties"][at];
+    property["type"] = json!("bool");
+    property["optional"] = json!(false);
+    property["choices"] = Value::Null;
+  }
+  let schema = signed(layout);
+  let mut said = section();
+  said["schema"] = schema["digest"].clone();
+  said["rule"]["exceptions"] = json!([]);
+  let file = "severity='error'\nwhy='test'\nmin_width_mm=100\nrange=[1,120]\n";
+  let either = "except=[{any=[{sort=true},{count=true}],min_width_mm=50}]";
+  let open = |lines: &str| open_rule(&schema.to_string(), &said.to_string(), &format!("{file}{lines}"), "");
+  let rule = open(either).unwrap();
+  let mut data = Map::new(Schema::read(&schema.to_string()).unwrap()).unwrap();
+  edit(
+    &mut data,
+    &json!({"line":[{"id":"l","at":[[0,0],[0,9]]}],"thing":[
+      {"id":"a","sort":true},{"id":"b","count":true},{"id":"c","count":false},
+      {"id":"d","count":false,"sort":false},{"id":"e"},{"id":"f"}
+    ]})
+    .to_string(),
+  )
+  .unwrap();
+  with(|s| s.hold_map(data));
+  let run = |rule| {
+    for i in 1..=6 {
+      judge_at(rule, i, 0);
+      let value = match i {
+        5 => 49.,
+        6 => 100.,
+        _ => 75.,
+      };
+      judge_measured(rule, value * 1000., place_on(0, 0));
+    }
+    judge_said(rule).unwrap()
+  };
+  let result = run(rule);
+  assert_eq!(result["findings"].as_array().unwrap().len(), 2, "{result}");
+  assert_eq!(result["gaps"].as_array().unwrap().len(), 1);
+  assert_eq!(result["gaps"][0]["subject"], "c");
+  let both = open("except=[{where={sort=false},min_width_mm=60},{where={sort=true},min_width_mm=70}]").unwrap();
+  assert_eq!(run(both)["gaps"], json!([]));
+  for wrong in [
+    "any=[]",
+    "any=[{}]",
+    "where={sort='true'}",
+    "any=[{sort=false}],where={count=true}",
+  ] {
+    assert!(open(&format!("except=[{{{wrong},off=true}}]")).is_err(), "{wrong}");
+  }
+}
+
+const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
+
+fn numbered() -> Value {
+  let mut said = section();
+  said["rule"]["numbers"] = json!([
+    {"name":"ahead_mm","of":"Length","stricter":0},
+    {"name":"max_posts","stricter":1}
+  ]);
+  said
+}
+
+#[test]
+fn named_numbers_need_a_reason_range_and_version() {
+  let fill = |file: &str| crate::settings::fill(&on().to_string(), &numbered().to_string(), file);
+  let said: Value = serde_json::from_str(&fill(NUMBERS).unwrap()).unwrap();
+  for (from, to, what) in [
+    ("ahead_mm", "ahead_m", "ahead_m"),
+    ("80", "91", "ahead_mm"),
+    ("'room'", "''", "max_posts"),
+    ("value=2", "value=2.5", "max_posts"),
+  ] {
+    let error = fill(&NUMBERS.replace(from, to)).unwrap_err();
+    assert!(error.contains(what), "{error}");
+  }
+  let change = |line: &str| laid(&said, "", &format!("['thing.wide']\nwhy='crowd'\n{line}"));
+  assert!(change("ahead_mm=40").unwrap_err().contains("version"));
+  assert!(change("version=7\nmax_posts=6").unwrap_err().contains("max_posts"));
+  assert!(change("version=7\nmax_post=4").unwrap_err().contains("max_post"));
+  assert!(change("version=7\nmax_posts=4\nahead_mm=60").is_ok());
+}
+
+#[test]
+fn changing_an_input_is_different_from_changing_a_limit() {
+  let fill = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
+  let rule = open_rule(&on().to_string(), &fill, "", "").unwrap();
+  let facts = rule_facts(rule).unwrap();
+  assert_eq!(facts["rerun"], json!(["ahead_mm"]));
+}
+
+#[test]
+fn only_input_edits_need_another_measurement() {
+  use crate::judge::{judge_remember, judge_reuse};
+  use crate::session::{rule_also, rule_input};
+
+  let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
+  let open = |profile: &str| open_rule(&on().to_string(), &filled, "", profile).unwrap();
+  map(&json!({"line":[{"id":"L","at":[[1,2],[2,3]]}],"thing":[{"id":"A"}]}));
+  let mut rule = open("");
+  judge_remember(rule, 1);
+  let mut calls = 0;
+  for (choice, expected_calls, name, value) in [
+    ("", 1, "min_width_mm", 99),
+    ("min_width_mm=99", 1, "max_posts", 3),
+    ("min_width_mm=99\nmax_posts=3", 1, "", 0),
+    ("ahead_mm=40", 2, "min_width_mm", 59),
+    ("ahead_mm=40\nmin_width_mm=50", 2, "max_posts", 3),
+  ] {
+    let next = open(&format!("['thing.wide']\nwhy='review'\nversion=7\n{choice}"));
+    judge_reuse(rule, next);
+    drop_rule(rule);
+    rule = next;
+    assert_eq!(judge_begin(rule, 1), 1);
+    if judge_at(rule, 1, 0) == -1 {
+      calls += 1;
+      assert_eq!(rule_also(1, 3.), 0);
+      let reading = rule_input(0) + 19_000.;
+      let place = place_on(0, 1);
+      judge_shows(rule, 0, place);
+      judge_measured(rule, reading, place);
+    }
+    let said = judge_said(rule).unwrap();
+    assert_eq!(calls, expected_calls);
+    assert_eq!(said["gaps"], json!([]));
+    let findings = said["findings"].as_array().unwrap();
+    if name.is_empty() {
+      assert!(findings.is_empty());
+    } else {
+      assert_eq!(findings.len(), 1);
+      let found = &findings[0];
+      assert_eq!(found["limit"]["name"], name);
+      assert_eq!(found["measured"], value);
+      assert_eq!(found["unit"], if name == "max_posts" { "" } else { "mm" });
+      assert_eq!(found["shown"]["here"], found["at"]);
+    }
+  }
+}
+
+#[test]
 fn one_unknown_limit_compares_each_emission_on_its_own() {
   use crate::judge::judge_emitted;
   use crate::session::{emit, emit_show, name};
@@ -1195,5 +1339,34 @@ fn a_local_gap_does_not_hide_invalid_emissions() {
       }),
       "{error}"
     );
+  }
+}
+
+#[test]
+fn a_flag_that_can_be_empty_still_admits_the_default() {
+  let mut schema = on();
+  schema["limits_by"] = json!(["sort"]);
+  let sort = &mut schema["kinds"][2]["properties"][1];
+  sort["type"] = json!("bool");
+  sort["choices"] = Value::Null;
+  let schema = signed(schema);
+  let mut said = section();
+  said["schema"] = schema["digest"].clone();
+  said["rule"]["exceptions"] = json!([]);
+  let file =
+    "severity='error'\nwhy='access'\nmin_width_mm=100\nexcept=[{any=[{sort=false},{sort=true}],min_width_mm=50}]";
+  let rule = open_rule(&schema.to_string(), &said.to_string(), file, "").unwrap();
+  let mut data = Map::new(Schema::read(&schema.to_string()).unwrap()).unwrap();
+  edit(
+    &mut data,
+    &json!({"line":[{"id":"l","at":[[0,0],[0,9]]}],
+    "thing":[{"id":"empty","sort":null},{"id":"unknown"},{"id":"no","sort":false}]})
+    .to_string(),
+  )
+  .unwrap();
+  with(|s| s.hold_map(data));
+  for (subject, result) in [(1, 1), (2, 2), (3, 0)] {
+    judge_at(rule, subject, 0);
+    assert_eq!(judge_measured(rule, 75_000., place_on(0, 0)), result);
   }
 }

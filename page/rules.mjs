@@ -152,6 +152,8 @@ export class Rule {
     const [section] = WebAssembly.Module.customSections(this.module, "rule");
     if (!section) throw new Error("this module does not say which rule it is");
     const said = decoder.decode(section);
+    this.schema = schema;
+    this.said = said;
     try {
       this.number = ask(core, "open_rule", JSON.stringify([schema, said, file, profile]));
     } catch (wrong) {
@@ -178,6 +180,20 @@ export class Rule {
   /** Free it. */
   close() {
     this.core.drop_rule(this.number);
+  }
+
+  /** Keep readings on this map for later settings changes. */
+  remember(yes = true) {
+    this.core.judge_remember(this.number, Number(yes));
+  }
+
+  /** Replace settings, leaving examples on the original defaults. */
+  lay({ file = "", profile = "" } = {}) {
+    const next = ask(this.core, "open_rule", JSON.stringify([this.schema, this.said, file, profile]));
+    this.core.judge_reuse(this.number, next);
+    this.core.drop_rule(this.number);
+    this.number = next;
+    this.facts = ask(this.core, "rule_facts", "", next);
   }
 
   /** Judge the open map. */
@@ -276,7 +292,10 @@ export class Rule {
       }
       this.stopped(first, wrong.message, 0);
     }
-    if (code === NOTHING) return this.taken(core.judge_emitted(number));
+    if (code === NOTHING) {
+      const done = core.judge_emitted(number);
+      return this.taken(done === 0 ? core.judge_nothing(number) : done);
+    }
     // The memory of a module can grow, and then an older view is of nothing.
     const memory = new DataView(this.memory.buffer);
     const int = (at) => memory.getInt32(at, true);

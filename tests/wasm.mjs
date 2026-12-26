@@ -83,6 +83,7 @@ checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
+checked(park, "target/chute_run", 10);
 checked(park, "target/chute_steep", 5);
 checked(park, "target/pit_size", 3);
 checked(park, "target/pit_sides", 3);

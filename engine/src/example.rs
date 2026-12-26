@@ -63,6 +63,7 @@ enum Expected {
   Finding {
     on: String,
     value: Value,
+    limit: Option<String>,
     at: [f64; 2],
     #[serde(default)]
     shown: BTreeMap<String, [f64; 2]>,
@@ -84,6 +85,7 @@ pub fn example_count(rule: i32) -> Result<usize, String> {
     if all.is_empty() {
       return Err("there is no example. Write one that passes and one that fails".to_owned());
     }
+    rule.edges.clear();
     let mut expected = all.iter().flat_map(|one| &one.expect);
     if !expected.any(|one| matches!(one, Expected::Finding { .. })) {
       return Err("no example fails, so nothing shows that the rule finds anything".to_owned());
@@ -136,7 +138,23 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
   let said = crate::judge::judge_said(rule)?;
   on(rule, |rule| {
     let (example, home) = rule.example(number)?;
-    let differs = example.differs(rule, home, &said).err();
+    let mut differs = example.differs(rule, home, &said).err();
+    let declared = &rule.section.rule;
+    if differs.is_none() && !declared.numbers.is_empty() && number + 1 == rule.section.examples.len() * HOMES.len() {
+      let names = declared.numbers.iter().filter(|n| n.stricter != 0).map(|n| &n.name);
+      for name in std::iter::once(&declared.limit.name).chain(names) {
+        let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
+        if !at || !beyond {
+          let what = if at {
+            "a finding one unit beyond"
+          } else {
+            "a pass exactly at"
+          };
+          differs = Some(format!("add an example with {what} {name}"));
+          break;
+        }
+      }
+    }
     Ok(differs.map_or_else(String::new, |text| example.about(number, &text)))
   })
 }
@@ -260,13 +278,32 @@ impl Example {
             });
           gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
-        Expected::Finding { on, value, at, shown } => {
-          let count = rule.unit.count(&rule.schema, value)?;
+        Expected::Finding {
+          on,
+          value,
+          at,
+          shown,
+          limit,
+        } => {
           let key = format!("{}/{on}", rule.section.rule.id);
           let found = findings.iter().position(|one| one["key"] == *key);
           let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
+          let name = text(&found["limit"]["name"]);
+          if let Some(expected) = limit
+            && expected != name
+          {
+            return Err(format!("{on}: broke {name}, expected {expected}"));
+          }
+          let unit = rule
+            .section
+            .rule
+            .numbers
+            .iter()
+            .find(|n| n.name == name)
+            .map_or(&rule.unit, |n| &n.unit);
+          let count = unit.count(&rule.schema, value)?;
           if found["measured"].as_f64() != Some(count) {
-            let unit = &rule.unit.name;
+            let unit = &unit.name;
             return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
           }
           let places = shown.iter().map(|(name, at)| (name.as_str(), at));

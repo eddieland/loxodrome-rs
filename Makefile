@@ -200,6 +200,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
+	$(call module,tests/park/rules/chute_run.py,target/chute_run.py.wasm)
 	$(call module,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
 	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
@@ -207,6 +208,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call rust,tests/park,post_load,target/post_load.rs.wasm)
 	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
 	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
+	$(call rust,tests/park,chute_run,target/chute_run.rs.wasm)
 	$(call rust,tests/park,pit_size,target/pit_size.rs.wasm)
 	$(call module,tests/park/rules/pit_sides.py,target/pit_sides.py.wasm)
 	$(call rust,tests/park,pit_sides,target/pit_sides.rs.wasm)
@@ -232,6 +234,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call script,tests/park,post_load,target/post_load.ts.wasm)
 	$(call script,tests/park,chute_ends,target/chute_ends.ts.wasm)
 	$(call script,tests/park,chute_steep,target/chute_steep.ts.wasm)
+	$(call script,tests/park,chute_run,target/chute_run.ts.wasm)
 	$(call script,tests/park,pit_size,target/pit_size.ts.wasm)
 	$(call script,tests/park,pit_sides,target/pit_sides.ts.wasm)
 	$(call script,tests/park,chute_drops,target/chute_drops.ts.wasm)
@@ -261,6 +264,7 @@ test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modu
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
 	node tests/results.mjs
+	node tests/numbers.mjs
 	node tests/pieces.mjs
 
 .PHONY: test-page

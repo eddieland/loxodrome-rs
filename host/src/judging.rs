@@ -105,12 +105,13 @@ fn lines(report: &Value) -> String {
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       out += &format!(
-        "{}{on_trial}: {}: {}: {}{unit}, the limit is {}{unit}\n",
+        "{}{on_trial}: {}: {}: {}{unit}, the limit is {}{unit} ({})\n",
         text(&one["severity"]),
         text(&one["rule"]),
         subjects.join(", "),
         one["measured"],
         one["limit"]["value"],
+        text(&one["limit"]["name"]),
       );
     }
     for one in &gaps {

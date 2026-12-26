@@ -499,9 +499,14 @@ impl Layout {
       if there.peek().is_none() {
         return Err(format!("limits_by: no kind has a property {name}"));
       }
-      if there.any(|one| one.link == "several" || (one.link.is_empty() && one.holds != "str")) {
+      let flag = there.peek().is_some_and(|one| one.holds == "bool");
+      if there.any(|one| {
+        one.link == "several"
+          || (one.link.is_empty() && one.holds != "str" && one.holds != "bool")
+          || (one.holds == "bool") != flag
+      }) {
         return Err(format!(
-          "limits_by: {name} is no text and no link to one thing, so no limit can name it"
+          "limits_by: {name} is no text, flag or single link of consistent type"
         ));
       }
     }

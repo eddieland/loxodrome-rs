@@ -100,6 +100,7 @@ struct Shared<'a> {
   world: &'a World,
   /// Type of the limit.
   limit: Type,
+  numbers: &'a [crate::declare::Number],
   signatures: HashMap<usize, Signature>,
   /// Functions that are used, in the order in which they were first called.
   wanted: Vec<usize>,
@@ -180,10 +181,11 @@ const MOST_LOCALS: usize = 40_000;
 /// # Errors
 /// Returns the first [`Problem`]: a type that does not fit, a variable that may
 /// have no value, or something that Python has and a compiled rule has not.
-pub fn check(world: &World, limit: Type) -> Done<Code> {
+pub fn check(world: &World, limit: Type, numbers: &[crate::declare::Number]) -> Done<Code> {
   let mut shared = Shared {
     world,
     limit,
+    numbers,
     signatures: HashMap::new(),
     wanted: Vec::new(),
     calls: HashMap::new(),

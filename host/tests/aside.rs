@@ -95,7 +95,7 @@ fn a_report_for_people() {
     .args(["schema.json", "map.json", "0.wasm", "1.wasm"].map(|file| folder.join(file)))
     .output()
     .expect("it runs");
-  let one = |id: &str| format!("warning: post.sound: {id}: 1 mm, the limit is 5 mm\n");
+  let one = |id: &str| format!("warning: post.sound: {id}: 1 mm, the limit is 5 mm (min_mm)\n");
   let text = String::from_utf8_lossy(&said.stdout);
   let (stopped, rest) = text.split_at(text.find("warning").expect("it finds something"));
   assert!(stopped.starts_with("stopped: post.bad: "), "{text}");

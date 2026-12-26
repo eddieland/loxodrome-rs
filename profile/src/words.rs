@@ -33,6 +33,8 @@ const ALL: &[Word] = &[
   word("name", "says which things a finding names", &[Thing]),
   // The library of a language looks at it, and nobody can keep the answer.
   word("kind", "the kind of a thing", &[Thing]),
+  asks("rule_input", "reads a number used while measuring", &[Other]),
+  word("rule_also", "gives a reading for an additional limit", &[Other, Other]),
   asks(
     "number_of",
     "a number, a length or yes and no of a thing",

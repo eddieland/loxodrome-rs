@@ -60,6 +60,10 @@ impl<T> Shelf<T> {
 #[derive(Default)]
 pub struct Session {
   maps: Vec<Option<Map>>,
+  /// Inputs and additional readings, in declaration order and base units.
+  pub(crate) numbers: Vec<(bool, Option<f64>)>,
+  pub(crate) number_error: Option<i32>,
+  pub(crate) revision: u64,
   open: usize,
   /// What is judged comes first. Everything that a finding names follows.
   named: Vec<Thing>,
@@ -144,6 +148,7 @@ impl Session {
   }
   /// The selected map, to change it. What was measured on it is gone then.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
+    self.revision += 1;
     self.clear();
     self.maps.get_mut(self.open)?.as_mut()
   }
@@ -187,6 +192,8 @@ impl Session {
   }
 
   fn clear(&mut self) {
+    self.numbers.clear();
+    self.number_error = None;
     self.named.clear();
     self.names.clear();
     self.judged = 0;
@@ -258,6 +265,8 @@ macro_rules! each_word {
       emit(other: i32, value: f64, place: i32) -> i32;
       emit_show(label: i32, place: i32) -> i32;
       kind(thing: i32) -> i32;
+      rule_input(slot: i32) -> f64;
+      rule_also(slot: i32, value: f64) -> i32;
       number_of(thing: i32, property: i32) -> f64;
       text_of(thing: i32, property: i32) -> i32;
       link_count(thing: i32, property: i32) -> i32;
@@ -332,6 +341,9 @@ macro_rules! each_step {
       judge_emitted(rule: i32) -> i32;
       judge_measured(rule: i32, value: f64, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      judge_remember(rule: i32, yes: i32) -> i32;
+      judge_reuse(previous: i32, next: i32) -> i32;
+      judge_nothing(rule: i32) -> i32;
       judge_reads(rule: i32, yes: i32) -> i32;
     }
   };
@@ -489,6 +501,30 @@ pub fn has_column(property: i32) -> i32 {
         .copied()
         .unwrap_or_else(|| map.has_column(property))
     }))
+  })
+}
+
+/// A measurement input in base units. Limits are private to the engine.
+pub fn rule_input(slot: i32) -> f64 {
+  with(|session| {
+    if let Some((true, Some(value))) = session.numbers.get(slot as usize) {
+      return *value;
+    }
+    session.number_error = Some(slot);
+    f64::NAN
+  })
+}
+
+/// Supply one additional reading in base units. A duplicate invalidates the
+/// answer.
+pub fn rule_also(slot: i32, value: f64) -> i32 {
+  with(|session| {
+    if let Some((false, reading @ None)) = session.numbers.get_mut(slot as usize) {
+      *reading = Some(value);
+      return 0;
+    }
+    session.number_error = Some(slot);
+    -1
   })
 }
 

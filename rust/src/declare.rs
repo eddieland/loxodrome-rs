@@ -134,6 +134,13 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
       "of": T::NAME,
     },
   });
+  if !rule.numbers.is_empty() {
+    said["numbers"] = rule
+      .numbers
+      .iter()
+      .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
+      .collect();
+  }
   if let Some(reach) = rule.reach {
     said["reach"] = plain(reach);
   }
@@ -274,6 +281,17 @@ impl Example {
   /// points, in meters.
   pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
     self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
+  }
+  /// Require this particular limit in the finding.
+  ///
+  /// # Panics
+  /// No finding is expected before.
+  pub fn breaking(mut self, name: &str) -> Self {
+    self.0["expect"]
+      .as_array_mut()
+      .and_then(|all| all.last_mut())
+      .expect("say first what fails")["limit"] = json!(name);
+    self
   }
   /// Another place that the last finding shows.
   ///

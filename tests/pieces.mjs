@@ -16,7 +16,7 @@ why = "test"
 except = [{ where = {corner = "A"}, min_weight_kg = 190 }]`;
 const measure = "tests/park/measures/park-measures.wasm";
 const cases = [];
-const files = ["net_tested","post_near","post_clear","post_load","post_passage","pit_size","chute_drops","chute_ends","slide_total","chute_grade","post_room"];
+const files = ["net_tested","post_near","post_clear","post_load","post_passage","pit_size","chute_drops","chute_ends","slide_total","chute_grade","post_room","chute_run"];
 let seed = 454;
 const pick = (n) => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
 

@@ -37,12 +37,41 @@ pub const fn AtLeast<T: Value>(name: &'static str) -> Limit<T> {
   }
 }
 
+/// An additional typed number, in declaration order.
+#[derive(Debug, Clone, Copy)]
+pub struct Number {
+  pub(crate) name: &'static str,
+  pub(crate) of: &'static str,
+  pub(crate) stricter: i32,
+}
+
+/// A number the rule reads while measuring.
+pub const fn input<T: Value>(name: &'static str) -> Number {
+  Number {
+    name,
+    of: T::NAME,
+    stricter: 0,
+  }
+}
+
+impl<T: Value> Limit<T> {
+  /// Declare an additional deciding number.
+  pub const fn number(self) -> Number {
+    Number {
+      name: self.name,
+      of: T::NAME,
+      stricter: self.stricter,
+    }
+  }
+}
+
 /// The rule itself. Its meaning is the text at the top of its file.
 #[derive(Debug, Clone, Copy)]
 pub struct Rule<T: 'static> {
   pub(crate) id: &'static str,
   pub(crate) version: u32,
   pub(crate) limit: Limit<T>,
+  pub(crate) numbers: &'static [Number],
   pub(crate) link: Option<&'static str>,
   /// Numbers of the kinds that the link leads to.
   pub(crate) ends: &'static [i32],
@@ -57,12 +86,51 @@ impl<T: Value> Rule<T> {
       id,
       version,
       limit,
+      numbers: &[],
       link: None,
       ends: &[],
       shows: &[],
       reach: None,
     }
   }
+  /// Inputs and further limits, in tie-breaking order.
+  pub const fn numbers(mut self, numbers: &'static [Number]) -> Self {
+    self.numbers = numbers;
+    self
+  }
+
+  fn slot<U: Value>(&self, name: &str, reading: bool) -> i32 {
+    let Some((slot, n)) = self.numbers.iter().enumerate().find(|(_, n)| n.name == name) else {
+      panic!("no number named {name}. Declare it in numbers");
+    };
+    assert!(
+      n.of == U::NAME && (n.stricter != 0) == reading,
+      "wrong type or use of {name}"
+    );
+    slot as i32
+  }
+
+  /// Read one measurement input.
+  ///
+  /// # Panics
+  /// The name, type or role differs from the declaration.
+  pub fn setting<U: Value + crate::printed::Held>(&self, name: &str) -> U {
+    U::held(crate::core::rule_input(self.slot::<U>(name, false)))
+  }
+
+  /// Give one measurement for a second limit.
+  ///
+  /// # Panics
+  /// The name, type or role differs from the declaration, or this is a
+  /// duplicate.
+  pub fn also<U: Value>(&self, name: &str, value: U) {
+    assert_eq!(
+      crate::core::rule_also(self.slot::<U>(name, true), value.base()),
+      0,
+      "repeated measurement for {name}"
+    );
+  }
+
   /// Judge each link of this property. `judge` takes both ends.
   pub const fn each<L: Leads>(mut self, link: Property<L>) -> Self {
     self.link = Some(link.name);

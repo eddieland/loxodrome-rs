@@ -1,0 +1,180 @@
+# Write a rule with several numbers
+
+Read [the three reviews](limits.md) first. The settings for a rule live beside
+its source. All three languages share one TOML file. A **profile** is a
+separate file that chooses local values without changing the examples.
+
+## Change a number
+
+Here is the entire file `rules/chute_run.toml` in the invented park.
+
+```toml
+severity = "error"
+max_start_mm = 2000
+range = [1500, 2500]
+why = "Height of the platform"
+except = [{ any = [{ staffed = true }, { has_rail = true }], max_end_mm = 450 }]
+
+[numbers]
+min_run_mm = { value = 1000, range = [500, 1500], why = "Exclude short steps" }
+max_end_mm = { value = 300, range = [100, 500], why = "One step down" }
+```
+
+The first limit and its range and reason stay at the top. Put each further
+number under `[numbers]`. Every value is a whole number in the unit at the
+end of its name. A count needs no unit. A range includes both ends. Without
+a range only the author can set that number. To change an author default,
+edit its value and reason, update the edge examples and bump the rule version
+when verdicts change. Run `make try rule=tests/park/rules/chute_run.py`.
+
+To choose a different minimum run locally, save this as `short.toml`.
+
+```toml
+["chute.run"]
+version = 1
+min_run_mm = 700
+why = "Count the short rides too"
+```
+
+After `make try` above, judge just this rule on the park rides.
+
+```bash
+cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
+  --profile short.toml target/try/tests/park/schema.json \
+  tests/park/rides.json target/try/tests/park/chute_run.wasm
+```
+
+Ride `h` now counts and breaks `max_start_mm`.
+Use flat names in a profile. One reason and version cover all changes to that
+rule. A version mismatch raises a note. Match the rule version, independent of
+the schema version.
+
+## Add an exception
+
+In the park, a Chute is a line with two required yes-or-no properties
+`staffed` and `has_rail`. Each can still be missing from incomplete data.
+The schema lists both names at the top in `limits_by`. For another schema add
+the names there first. Here is an exception in a profile.
+
+```toml
+["chute.run"]
+version = 1
+why = "Keep the exit low without help"
+except = [{ where = { staffed = false, has_rail = false }, max_end_mm = 200 }]
+```
+
+Use `where` for all entries together. Use `any` for alternatives, each of
+which can itself require several entries. Give an exception exactly one of
+the two. Use bare booleans for flags and quoted text for choices and link
+ids. Put `except` **above** `[numbers]` in the rule file. You can change
+either limit, both, severity or `off`. Profile exceptions extend the rule's
+list. At the same place only fields the profile sets replace earlier ones.
+For example, setting the platform limit for staff leaves the exit exception
+in force. Inputs apply to the whole rule.
+An unknown flag gives no verdict only if it could change whether the
+measurement fails. An explicit null on an optional flag matches neither
+boolean. An earlier selector in `limits_by` takes precedence between two
+single-property matches. Naming both together takes precedence over either.
+
+## Write the code
+
+A rule returns the primary measurement. Declare additional inputs and limits
+in `numbers`. Read an input with `setting`. Give each additional limit its
+own measurement with `also`, once on every path that returns a measurement.
+The engine rounds each separately and compares them at the same place.
+A certain failure wins over an uncertain one. Of two certain failures, the
+higher severity wins, then declaration order, primary first.
+
+```python
+from loxodrome.rules import (
+    AtMost,
+    Drawn,
+    Example,
+    Input,
+    Length,
+    Measured,
+    also,
+    draw,
+    fails,
+    mm,
+    no_verdict,
+    rule,
+    setting,
+)
+from tests.park.kinds import Chute
+
+
+@rule(
+    "chute.run",
+    version=1,
+    limit=AtMost("max_start_mm", Length),
+    numbers=[Input("min_run_mm", Length), AtMost("max_end_mm", Length)],
+)
+def chute_run(chute: Chute) -> Measured:
+    """Both ends of a ride must be low enough."""
+    if mm(round(chute.length().count("mm"))) < setting("min_run_mm", Length):
+        return Measured.nothing()
+    also("max_end_mm", chute.end().height())
+    return Measured(chute.start().height())
+
+
+def ride(start: int, end: int, rail: bool = False) -> Drawn:
+    return draw(Chute, "C", [(0, 0), (2, 0)], heights=[mm(start), mm(end)], staffed=False, has_rail=rail)
+
+
+EXAMPLES = [
+    Example("At both limits", [ride(2000, 300)]),
+    Example("Platform", [ride(2001, 300)], fails("C", mm(2001), at=(0, 0)).breaking("max_start_mm")),
+    Example("Exit", [ride(1900, 301)], fails("C", mm(301), at=(0, 0)).breaking("max_end_mm")),
+    Example("Rail", [ride(1900, 450, True)]),
+    Example("Short step", [draw(Chute, "C", [(0, 0), (0.999, 0)])]),
+    Example("Just long enough", [draw(Chute, "C", [(0, 0), (1, 0)])], no_verdict("C", "missing_height")),
+]
+```
+
+Drawing coordinates are metres east and north. The last two drawings omit
+`heights`. The short one passes without needing heights. The next one needs
+them and expects an explicit gap. A drawing can move by a fraction of a
+millimetre when rotated. Here the rule counts the run to the nearest
+millimetre before applying the cutoff, so 1 m reliably counts.
+
+For each limit show a pass exactly at its default and a finding one unit
+beyond. Keep the other limits satisfied. One pass can demonstrate two edges.
+Test each exception, missing data, and the input's effect as well.
+`AtLeast` reverses the boundary. For counts omit `Length` in declarations
+and reads. A search with `near` still needs a fixed `reach` covering the
+largest permitted distance. See [the rule guide](../AGENTS.md) for drawings,
+missing values and commands.
+
+| Operation | Rust | TypeScript |
+| --- | --- | --- |
+| Declare | `.numbers(&[input::<Length>("min_run_mm"), AtMost::<Length>("max_end_mm").number()])` | `numbers: [input("min_run_mm", Length), atMost("max_end_mm", Length)]` |
+| Read | `RULE.setting::<Length>("min_run_mm")` | `setting("min_run_mm", Length)` |
+| Measure | `RULE.also("max_end_mm", chute.end().height()?);` | `also("max_end_mm", chute.end().height());` |
+| Expect | `.fails("C", mm(301.0), (0.0, 0.0)).breaking("max_end_mm")` | `fails("C", mm(301), [0, 0], {}, "max_end_mm")` |
+
+See the complete [Python](../tests/park/rules/chute_run.py),
+[Rust](../tests/park/rules/chute_run.rs) and
+[TypeScript](../tests/park/rules/chute_run.ts) versions.
+
+## When to run again
+
+For repeated review, keep the same whole map and the same loaded rule. Call
+`remember` once before the first pass. After each edit, give `lay` the whole
+replacement profile or settings text and judge again. An invalid edit leaves
+the last working settings in place.
+
+| What changed | Does the rule measure again? |
+| --- | --- |
+| Either height limit, including an exception | No. Compare the saved heights again. |
+| The minimum run, or another input such as a search distance | Yes. The rule may look at different things. |
+| Severity, trial or reason | No. A previously disabled subject needs a first call if enabled. |
+| Map or module | Yes. Discard the old readings. |
+
+In Python use `judge.remember()`, `judge.all()`, `judge.lay(profile=text)`,
+then `judge.all()`. On the page use `rule.remember()`, `rule.all()`,
+`rule.lay({ profile: text })`, then `rule.all()`. In Rust use
+`rule.remember(true)` before judging and `rule.lay(schema, "", profile)?`
+between passes. Retaining readings costs memory per subject. Pass false to
+`remember` to release them. A new command-line process starts fresh. For
+checked pieces, make a new plan after editing settings.

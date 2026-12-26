@@ -5,6 +5,8 @@ declare module "core" {
   export function label(name: string): number;
   export function name(thing: number): number;
   export function kind(thing: number): number;
+  export function rule_input(slot: number): number;
+  export function rule_also(slot: number, value: number): number;
   export function number_of(thing: number, property: number): number;
   export function text_of(thing: number, property: number): number;
   export function link_count(thing: number, property: number): number;

@@ -73,6 +73,52 @@ except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "w
 - **A profile is one file for many rules**: a table for each id, `["swing.room"]`, with the same names but `range` and `when`, and with `version`. `why` is asked for, and `version` if it sets a number. It is refused if a number is out of the range; if a number or a severity of it would loosen an exception of the rule that it does not name; and if one of its exceptions does nothing, because the rule is off there and it does not say `off = false`. `off = true` for a place means all of that place, also where the rule has other limits, but not where the rule itself says `off = false`; `rule_notes` has that.
 - **`rule_notes`** says after a map is judged what whoever wrote the profile should know: that it was written for another version, which of the rule's exceptions are looser than what it sets, and in which of its places nothing lay on that map, or the rule was off. Ask while the map is still open. `strangers` says which rules it names that are not there. For [checked pieces](#checked-pieces), merge the observations behind the notes. A piece with no matching thing cannot say whether the rule was off everywhere else.
 
+### Flags and additional numbers
+
+Each `except` has one nonempty `where` table (all entries) or one nonempty
+`any` list of such tables (any alternative). The reader expands alternatives
+in order. Use a TOML boolean for a flag, a string for a text or a single
+link id. The section carries the same types in `where`. The existing
+`limit.where` in a finding spells flag values as strings. A required flag
+can be true or false even when missing. An optional one can also be empty.
+Only possible matches enter the comparison. See [three files](docs/limits.md).
+
+The primary `limit` keeps its form. Optional `rule.numbers` is an ordered
+list. Each entry declares `name`, `of` (quantity or null for a count) and
+`stricter` (1 for a maximum, -1 for a minimum, 0 for an input). A name must
+be distinct from every other number and from the settings keys. The file's
+`[numbers]` table gives each name a table with whole `value`, nonempty
+`why` and optional inclusive `range`, in its named unit. The filled section
+has these fields on each entry. In a profile the names go directly beside
+`version` and `why`. A profile needs a version even for a choice made only
+in an exception. A mismatch gives a note. Every choice must have its own
+permitted range. Exceptions may change any limits by name. In the section
+additional overrides are a `numbers` object of names to whole values.
+Inputs hold throughout the rule.
+
+Slots count from zero in declaration order in `numbers`, excluding the
+primary limit. `rule_input(i32) -> f64` reads an input in base units.
+`rule_also(i32, f64) -> i32` gives an additional reading in base units,
+returning zero on success. Bad slots, wrong roles, duplicate readings and
+missing readings on a measured result are errors. The primary measurement
+keeps the original return convention. A certain breach wins over uncertainty,
+then higher severity wins, then declaration order, primary first. Emit one
+finding with the winning `limit.name`, value, unit and place. An expected
+failure may name its `limit`. For rules with additional numbers, examples
+must demonstrate a pass at each default limit and a finding for that limit
+one unit beyond.
+
+`rule_facts.rerun` lists the input names. On a whole map a host may call
+`judge_remember(rule, 1)`, then `judge_nothing(rule)` for a completed call
+with no measurement or gap. The other results are saved at their usual steps.
+After opening the same module with different settings, call
+`judge_reuse(previous, next)` before closing the old rule. This moves the
+cache and returns 1 for unchanged inputs, 0 for a fresh start, -1 for bad
+handles. Cached calls are handled in the engine when choosing what to judge.
+It rechecks selectors and limits, and asks for any readings it lacks.
+Map changes and input changes invalidate the readings. Examples and checked
+reads bypass the cache. `judge_remember(rule, 0)` releases it.
+
 ### What a digest is
 
 FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody who wants to deceive.

@@ -64,7 +64,7 @@ function draw() {
       return one;
     };
     put("line", { x1, y1, x2, y2, class: verdict });
-    const why = finding ? `${finding.measured} of ${finding.limit.value} ${finding.unit}` : gap ? gap.reason : stopped ? stopped.why : isOld ? said.rules[0].state : "passes";
+    const why = finding ? `${finding.measured} of ${finding.limit.value} ${finding.unit} (${finding.limit.name})` : gap ? gap.reason : stopped ? stopped.why : isOld ? said.rules[0].state : "passes";
     put("text", { x: x1, y: y1 - 8 }, `${swing.id}: ${why}`);
     const end = put("circle", { cx: x2, cy: y2, r: 6, "data-id": swing.id });
     end.onpointerdown = () => {
