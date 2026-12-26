@@ -137,9 +137,9 @@ It can also trap. Then the host refuses the rule too, and says why if the memory
 
 **A host starts the module anew for each map**, also for the same one after an edit, and for each example. The numbers of things and texts are those of one map, so what a module kept would mean something else on the next.
 
-A module must not keep anything from one call to the next on the same map either: a host may judge in any order, and again. No host here refuses that, since it takes a new start for each thing. They judge each example forwards and then backwards, which finds much of it and not all.
+A module must not keep anything from one call to the next on the same map either: a host may judge in any order, and again. **No host here prevents it.** Calls on one map share the started module and its memory, and what one call wrote there the next can read. A host can rule that out if it starts the rule and its measurement modules afresh for each call, also for each occurrence of a link that is judged: one first thing can take several calls. The hosts here judge each example forwards and then backwards, which finds much of it and not all.
 
-A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MB, gives them 32 MB of memory, and stops a call that takes too many steps, where each word counts for 5,000 of them. It does not limit how long a module takes to compile, or how long a word takes on a very large map: whoever judges with modules of strangers does it in a process that can be stopped. A page sets no limit of its own.
+A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MiB and gives them 32 MiB of memory. A rule has `STEPS`, and `STEPS_EACH` more for each first thing, for one pass over a map, or for each piece of its own in [pieces](#checked-pieces). Each call has the smaller of `STEPS` and what is left, and each word counts for 5,000 of them. A reason in `budgets.toml` raises both. It does not limit how long a module takes to compile, or how long a word takes on a very large map: whoever judges with modules of strangers does it in a process that can be stopped. A page sets no limit of its own.
 
 ## What a word gives
 
