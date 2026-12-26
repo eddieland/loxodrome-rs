@@ -836,7 +836,7 @@ impl Sums {
 pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Result<Value, String> {
   let map = match open_map(schema, rows) {
     Ok(map) => map,
-    Err(error) => return Ok(rows::fatal(&error)),
+    Err(error) => return Ok(rows::refused(schema, rows, &error)),
   };
   let said = report_open(rules, profile);
   session::drop_map(map);

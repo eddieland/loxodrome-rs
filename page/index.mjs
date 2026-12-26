@@ -43,7 +43,7 @@ export async function judge(layout, rows, modules, { profile = "", engine } = {}
   try {
     openMap(core, layout, rows);
   } catch (error) {
-    return ask(core, "fatal", error.message);
+    return ask(core, "fatal", JSON.stringify([layout, rows, error.message]));
   }
   return report(core, rules, profile, refused);
 }

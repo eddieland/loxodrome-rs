@@ -219,7 +219,7 @@ fn run(
   }
   let map = match open_map(&schema, &rows) {
     Ok(map) => map,
-    Err(error) => return Ok(fatal(&error)),
+    Err(error) => return Ok(loxodrome_engine::rows::refused(&schema, &rows, &error)),
   };
   let said = report_open(&mut all, profile);
   drop_map(map);

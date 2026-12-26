@@ -131,13 +131,18 @@ mod rules {
       .collect()
   }
 
-  /// The full report entries. The column adapter still uses the two strings
-  /// above.
   #[pyfunction]
-  fn fatal(message: &str) -> String {
-    rows::fatal(message).to_string()
+  #[pyo3(signature = (message, layout=None, data=None))]
+  fn fatal(message: &str, layout: Option<&str>, data: Option<&str>) -> String {
+    match (layout, data) {
+      (Some(layout), Some(data)) => rows::refused(layout, data, message),
+      _ => rows::fatal(message),
+    }
+    .to_string()
   }
 
+  /// The full report entries. The column adapter still uses the two strings
+  /// above.
   #[pyfunction]
   fn row_problems() -> String {
     serde_json::Value::Array(loxodrome_host::problems()).to_string()

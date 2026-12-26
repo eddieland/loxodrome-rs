@@ -9,14 +9,16 @@ use super::{Batch, Cells, Holds, Kind, Map, NOT_HERE, Thing};
 
 #[derive(Debug)]
 pub(crate) struct Defect {
+  pub code: &'static str,
   pub property: String,
   pub found: Value,
   pub expected: String,
 }
 
 impl Defect {
-  pub fn new(property: &str, found: impl Into<Value>, expected: impl Into<String>) -> Self {
+  pub fn new(code: &'static str, property: &str, found: impl Into<Value>, expected: impl Into<String>) -> Self {
     Self {
+      code,
       property: property.into(),
       found: found.into(),
       expected: expected.into(),
@@ -81,6 +83,7 @@ impl Omitted {
 
   fn describe(&mut self, kind: &Kind, row: usize, defect: Defect) {
     let Defect {
+      code,
       property,
       found,
       expected,
@@ -96,7 +99,23 @@ impl Omitted {
     } else {
       "has"
     };
+    // An ordinary id survives reordering. Only an anonymous or ambiguous
+    // occurrence needs its source row as well.
+    let rule = format!("schema.{code}");
+    let occurrence = anonymous || code == "duplicate_id" || self.id.is_empty();
+    let ordinal = occurrence.then(|| (row + 1).to_string());
+    let judged = id
+      .map(String::as_str)
+      .into_iter()
+      .chain(occurrence.then_some(kind.name.as_str()))
+      .chain(ordinal.as_deref());
+    let key = crate::judge::result_key(&rule, judged, [property.as_str()]);
+    let at = self
+      .at
+      .first()
+      .map(|[lat, lon]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
     self.problem = json!({
+      "code":code, "key":key, "at":at,
       "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
       "text":format!("{property} of {} {verb} {found}, expected {expected}",kind.name)
     });
@@ -196,6 +215,11 @@ impl Map {
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
               let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});
               let defect = Defect::new(
+                if there == NOT_HERE {
+                  "missing_target"
+                } else {
+                  "wrong_link_kind"
+                },
                 &property.name,
                 found,
                 format!("an id of an existing {}", expected.join(" or ")),

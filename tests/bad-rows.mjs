@@ -33,6 +33,12 @@ const cases = [
   [p => p.post[0] = 7, ["post.null.row","slide.S.posts"]],
   [null, null],
 ];
+const codes = [
+  [], ["invalid_choice"], ["wrong_link_kind"], ["missing_target"], ["invalid_position"],
+  ["invalid_boolean"], ["invalid_number"], ["unknown_property"], ["unknown_kind"],
+  ["missing_unit"], ["duplicate_id", "duplicate_id"], ["height_count"],
+  ["invalid_row", "missing_target"], ["invalid_json"]
+];
 const samples = cases.map(([change]) => {
   const data = structuredClone(park);
   if (!change) return "{";
@@ -51,12 +57,23 @@ for (const [i, text] of samples.entries()) {
   assert.deepEqual(await judge(read(layout), text, [rule]), report);
   assert.deepEqual(python[i], report);
   assert.deepEqual(report.stopped, []);
+  assert.deepEqual(report.problems.map(p => p.code), codes[i]);
+  assert.equal(new Set(report.problems.map(p => p.key)).size, report.problems.length);
+  for (const p of report.problems) {
+    assert.ok(p.key.startsWith("schema." + p.code));
+    assert.ok("kind" in p && "id" in p && "property" in p && "found" in p && p.expected && p.text);
+    if (p.fatal || p.code === "invalid_position" || p.code === "invalid_row") {
+      assert.equal(p.at, null);
+    } else {
+      const [lat_ndeg, lon_ndeg] = JSON.parse(text)[p.kind][p.row-1].at[0];
+      assert.deepEqual(p.at, {lat_ndeg, lon_ndeg});
+    }
+  }
   if (expected) {
     const { plan, rows } = pieces.cut(text, [[1], [1]]);
     const replies = plan.pieces.map((part, j) => pieces.work(part, rows[j]));
     assert.deepEqual(pieces.join(plan, replies.reverse()).report, report);
     assert.deepEqual(report.problems.map(p => [p.kind, String(p.id), p.property].join(".")), expected);
-    for (const problem of report.problems) assert.ok("found" in problem && problem.expected && problem.text);
     assert.ok(report.findings.some(f => f.key === "post.near/T/Q"));
   } else {
     assert.equal(report.problems.length, 1);
@@ -69,6 +86,17 @@ for (const [i, text] of samples.entries()) {
   }
 }
 
+// The property is the target of the diagnostic, even with reserved characters.
+// Its key must survive a change in row order.
+const special = structuredClone(park);
+special.slide[0].id = "A@/%";
+special.slide[0]["bad@/%"] = true;
+for (const rows of [special.slide, [...special.slide].reverse()]) {
+  const text = JSON.stringify({...special, slide: rows});
+  const said = await judge(read(layout), text, [rule]);
+  assert.equal(said.problems[0].key, "schema.unknown_property/A%40%2F%25@bad%40%2F%25");
+  assert.equal(said.gaps[0].key, "post.near/A%40%2F%25/P");
+}
 pieces.close();
 
 // A rule set aside takes priority even when another rule finds something.

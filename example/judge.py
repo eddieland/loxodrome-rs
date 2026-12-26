@@ -32,7 +32,9 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
     try:
         on = Map.of_rows(use.schema, rows)
     except SchemaError as error:
-        refused: dict[str, Any] = json.loads(core.fatal(str(error).removeprefix("the data does not fit: ")))
+        text = rows if isinstance(rows, str) else json.dumps(rows)
+        why = str(error).removeprefix("the data does not fit: ")
+        refused: dict[str, Any] = json.loads(core.fatal(why, use.schema.layout, text))
         return refused
     counts, tried = Lists(), Lists()
     notes = core.strangers(profile, [rule.rule.id for rule in use.rules])

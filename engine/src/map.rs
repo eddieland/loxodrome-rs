@@ -477,6 +477,7 @@ impl Map {
           {
             bad.entry(i).or_insert_with(|| {
               Defect::new(
+                "invalid_choice",
                 &self.schema.properties[*p].name,
                 *value,
                 format!("one of {}", allowed.join(", ")),
@@ -509,10 +510,10 @@ impl Map {
         .or_else(|| {
           geometry.err().map(|why| {
             let points: Vec<_> = shape.0.iter().zip(shape.1).map(|(lat, lon)| [lat, lon]).collect();
-            Defect::new("at", serde_json::json!(points), why)
+            Defect::new("invalid_position", "at", serde_json::json!(points), why)
           })
         })
-        .or_else(|| check_id(id).err().map(|why| Defect::new("id", *id, why)));
+        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
       if let Some(defect) = defect {
         let omission = Omitted::from_batch(batch, row, located, defect, &kind);
         let thing = self.thing(&omission.id);

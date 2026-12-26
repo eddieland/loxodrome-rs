@@ -10,8 +10,10 @@
 //! has its unit under `units`. `null` says that a thing has none. What a row
 //! does not name, nobody knows.
 
+mod refusal;
 use std::collections::{BTreeMap, HashSet};
 
+pub use refusal::{fatal, refused};
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map as Object, Value};
@@ -148,23 +150,34 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   for (i, row) in rows.iter().enumerate() {
     batch.ids.push(row.id.as_str().unwrap_or_default());
     if !row.id.is_string() && row.malformed.as_ref().is_none_or(|raw| raw.is_object()) {
-      bad.insert(i, Defect::new("id", row.id.clone(), "a text id"));
+      bad.insert(i, Defect::new("invalid_id", "id", row.id.clone(), "a text id"));
     } else if let Some(raw) = &row.malformed {
       let defect = if !raw.is_object() {
-        Defect::new("row", raw.as_ref().clone(), "an object with an id")
+        Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id")
       } else if let Some(given) = raw
         .get("heights_mm")
         .filter(|v| !v.is_null() && Vec::<i32>::deserialize(*v).is_err())
       {
-        Defect::new("heights_mm", given.clone(), "one whole millimeter height per position")
+        Defect::new(
+          "invalid_height",
+          "heights_mm",
+          given.clone(),
+          "one whole millimeter height per position",
+        )
       } else {
-        Defect::new("at", raw["at"].clone(), "a list of [latitude, longitude] integer pairs")
+        Defect::new(
+          "invalid_position",
+          "at",
+          raw["at"].clone(),
+          "a list of [latitude, longitude] integer pairs",
+        )
       };
       bad.insert(i, defect);
     }
     if positions(&mut batch, row).is_none() {
       bad.entry(i).or_insert_with(|| {
         Defect::new(
+          "height_count",
           "heights_mm",
           serde_json::json!(row.heights_mm),
           format!("{} heights, one per position", row.at.len()),
@@ -174,16 +187,19 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       batch.starts.push(batch.lat_ndeg.len() as u32);
     }
     for key in row.values.keys() {
-      let error = match property(schema, kind, key) {
-        Err(why) => why,
+      let (code, error) = match property(schema, kind, key) {
+        Err(why) => {
+          let known = schema.of(kind).any(|p| p.is_called(key));
+          (if known { "reverse_property" } else { "unknown_property" }, why)
+        }
         Ok(one) if row.values.keys().filter(|key| one.is_called(key)).count() > 1 => {
-          format!("{} under just one of its names", one.name)
+          ("repeated_property", format!("{} under just one of its names", one.name))
         }
         _ => continue,
       };
       bad
         .entry(i)
-        .or_insert_with(|| Defect::new(key, row.values[key].clone(), error));
+        .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), error));
     }
   }
   for key in units.keys() {
@@ -270,7 +286,7 @@ fn links<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) ->
         let Some(some) = some else {
           bad
             .entry(i)
-            .or_insert_with(|| Defect::new(&one.name, (*value).clone(), what));
+            .or_insert_with(|| Defect::new("invalid_link", &one.name, (*value).clone(), what));
           ranges.push(None);
           continue;
         };
@@ -296,7 +312,16 @@ fn texts<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) ->
           .choices
           .as_ref()
           .map_or_else(|| "text".into(), |c| format!("one of {}", c.join(", ")));
-        Defect::new(&one.name, (*value).clone(), expected)
+        Defect::new(
+          if one.choices.is_some() {
+            "invalid_choice"
+          } else {
+            "invalid_text"
+          },
+          &one.name,
+          (*value).clone(),
+          expected,
+        )
       });
       Text::Unknown
     }
@@ -336,7 +361,12 @@ fn numbers(
         q if unit.is_none() => format!("a {q} with a declared unit under units.{}", one.column()),
         q => format!("a {q} number with magnitude below 2^53 in base units"),
       };
-      Defect::new(&one.name, value.clone(), expected)
+      let code = match one.holds.as_str() {
+        "bool" => "invalid_boolean",
+        _ if is_quantity && unit.is_none() => "missing_unit",
+        _ => "invalid_number",
+      };
+      Defect::new(code, &one.name, value.clone(), expected)
     });
     UNKNOWN
   };
@@ -368,16 +398,6 @@ fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> 
 pub(crate) fn whole(count: f64) -> f64 {
   let near = count.trunc();
   near + f64::from(i8::from(count - near >= 0.5) - i8::from(count - near <= -0.5))
-}
-
-/// The usual report with no judgements, even for rules on trial.
-pub fn fatal(text: &str) -> Value {
-  let empty = serde_json::json!({"findings":[], "gaps":[], "not_in_data":{}, "stopped":[]});
-  let mut report = empty.clone();
-  report["tried"] = empty;
-  report["notes"] = Value::Array(Vec::new());
-  report["problems"] = serde_json::json!([{"fatal":true, "text":text}]);
-  report
 }
 
 /// Things that changed, and those that rows came for.
@@ -414,7 +434,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     for (batch, bad) in &mut tables {
       for (i, &id) in batch.ids.iter().enumerate() {
         if repeated.contains(id) && !id.is_empty() {
-          bad.insert(i, Defect::new("id", id, "a unique id across all kinds"));
+          bad.insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
         }
       }
     }
