@@ -263,9 +263,10 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	node tests/mistakes.mjs
 
 .PHONY: test-native
-test-native: test-wasm test-profile ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
+	node tests/pieces.mjs
 
 .PHONY: test-page
 test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
@@ -293,3 +294,12 @@ bench-along: page/engine.wasm ## Time one question and five on a stream, against
 	@for rule in bench/along/rules/*.py; do $(MAKE) -s --no-print-directory module rule=$$rule || exit 1; done
 	cargo build -q --locked --release -p loxodrome-host --example along
 	node bench/along/run.mjs
+
+.PHONY: page/pieces.wasm
+page/pieces.wasm: ## The page engine with the calls for cutting and joining
+	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
+	cp $(WASM)/loxodrome_engine.wasm $@
+
+
+.PHONY: whole
+whole: library test test-native ## Check the library, whole maps and checked pieces in all hosts

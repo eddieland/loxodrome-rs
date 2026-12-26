@@ -3,7 +3,7 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const HEADER = 8;
-const TEXTS = ["text_alloc", "text_free", "text_call", "text_measures"];
+const TEXTS = ["text_alloc", "text_free", "text_call", "text_measures", "text_inspect"];
 
 /**
  * Start the core from the bytes of its WebAssembly. Gives its functions, `call` for texts, and `measures` for the layout
@@ -33,5 +33,7 @@ export async function loadCore(bytes) {
   const measures = (schema, bytes) => ask(core.text_measures, encoder.encode(schema), new Uint8Array(bytes));
   // Words with nothing but numbers are the functions of the core themselves.
   const words = Object.entries(core).filter(([name, value]) => typeof value === "function" && !TEXTS.includes(name));
-  return { ...Object.fromEntries(words), call, measures };
+  const api = { ...Object.fromEntries(words), call, measures };
+  if (core.text_inspect) api.inspect = (bytes) => ask(core.text_inspect, new Uint8Array(), new Uint8Array(bytes));
+  return api;
 }

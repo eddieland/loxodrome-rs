@@ -146,6 +146,8 @@ unsafe extern "C" fn text_call(
     "example_count" => answer(example::example_count(number)),
     "example_open" => answer(two(&given).and_then(|(rule, at)| example::example_open(rule, at))),
     "example_differs" => answer(two(&given).and_then(|(rule, at)| example::example_differs(rule, at))),
+    #[cfg(feature = "pieces")]
+    other if other.starts_with("piece_") => piece_call(other, &given, number),
     _ => answer::<()>(Err(format!("there is no {name}"))),
   }
 }
@@ -180,4 +182,57 @@ fn two<T: serde::de::DeserializeOwned>(given: &str) -> Result<T, String> {
 /// Nothing if no map is open, as in the Python build.
 fn on_known<T: Default>(call: impl FnOnce(&Map) -> T) -> T {
   with(|session| session.map().map(call).unwrap_or_default())
+}
+
+#[cfg(feature = "pieces")]
+fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
+  use crate::pieces::{self, Cuts, Inputs, Job, Manifest, Module, Plan, Receipt};
+  match name {
+    "piece_check" => {
+      pieces::checking();
+      answer(Ok(()))
+    }
+    "piece_inputs" => answer(two(given).and_then(
+      |(module, measures, file, profile, times): (Module, Vec<Module>, String, String, u32)| {
+        pieces::inputs(number, &module, &measures, &file, &profile, times)
+      },
+    )),
+    "piece_cut" => answer(two(given).and_then(
+      |(layout, data, rules, cuts, max): (String, String, Vec<Inputs>, Cuts, usize)| {
+        pieces::cut(&layout, &data, &rules, &cuts, max)
+      },
+    )),
+    "piece_prepare" => answer(two(given).and_then(
+      |(layout, rules, piece, rows): (String, Vec<Inputs>, Manifest, Vec<String>)| {
+        pieces::prepare(&layout, &rules, &piece, &rows)
+      },
+    )),
+    "piece_begin" => answer(two(given).and_then(|rule| pieces::begin(number, &rule))),
+    "piece_finish" => answer(
+      two(given).map(|(rule, job, error): (Inputs, Job, Option<String>)| pieces::finish(number, &rule, &job, error)),
+    ),
+    "piece_merge" => answer(two(given).and_then(
+      |(numbers, rules, plan, replies): (Vec<i32>, Vec<Inputs>, Plan, Vec<Receipt>)| {
+        pieces::merge(&numbers, &rules, &plan, replies)
+      },
+    )),
+    _ => answer::<()>(Err(format!("there is no {name}"))),
+  }
+}
+
+#[cfg(feature = "pieces")]
+#[unsafe(no_mangle)]
+extern "C" fn piece_link(property: i32) {
+  crate::pieces::observe_link(property);
+}
+
+/// # Safety
+/// The module address must point at length initialized bytes.
+#[cfg(feature = "pieces")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn text_inspect(_: usize, _: usize, module: *const u8, length: usize) -> *mut u8 {
+  // SAFETY: the caller provides the complete module buffer.
+  answer(crate::pieces::inspect(unsafe {
+    std::slice::from_raw_parts(module, length)
+  }))
 }

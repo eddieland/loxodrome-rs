@@ -1,0 +1,138 @@
+// All maps are invented. Keep the ordinary report as the independent oracle.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { draw } from "../bench/maps.mjs";
+import { loadCore } from "../page/core.mjs";
+import { Measures, Rule, openMap, report } from "../page/rules.mjs";
+import { Pieces } from "../page/pieces.mjs";
+
+const core = await loadCore(readFileSync("page/pieces.wasm"));
+const schema = readFileSync("target/park.json","utf8");
+const profile = `["net.tested"]
+version = 1
+why = "test"
+except = [{ where = {corner = "A"}, min_weight_kg = 190 }]`;
+const measure = "tests/park/measures/park-measures.wasm";
+const cases = [];
+const files = ["net_tested","post_near","post_clear","post_load","post_passage","pit_size","chute_drops","chute_ends","slide_total"];
+let seed = 454;
+const pick = (n) => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
+
+function check(ruleSet, rules, data, cuts) {
+  const map = openMap(core,schema,data);
+  const whole = report(core,rules,profile);
+  assert.deepEqual(whole.stopped, []);
+  assert.deepEqual(whole.tried.stopped, []);
+  const {plan,rows}=ruleSet.cut(data,cuts);
+  const replies=plan.pieces.map((p,i)=>ruleSet.work(p,rows[i])).reverse();
+  assert.equal(core.selected(),map);
+  const result=ruleSet.join(plan,replies);
+  assert.equal(result.jobs.length,plan.pieces.flatMap(p=>p.jobs).length);
+  assert.equal(JSON.stringify(result.report),JSON.stringify(whole));
+  core.drop_map(map);
+  return {data,cuts,plan,rows,replies,report:result.report,profile};
+}
+
+for(const lang of ["py","rs","ts"]){
+  const modules = files.map(name=>"target/"+name+"."+lang+".wasm").concat(measure);
+  const bytes = modules.map(file=>readFileSync(file));
+  const own = new Measures(core,schema,bytes.at(-1));
+  const rules = bytes.slice(0,-1).map(b=>new Rule(core,schema,b,[own],{profile}));
+  const worker=new Pieces(core,schema,bytes,{profile});
+  assert.equal(worker.inputs[0].links.length,0);
+  assert.notEqual(worker.inputs[1].each,null);
+  assert.equal(worker.inputs[2].reach_um,2000000);
+  assert.ok(worker.inputs[4].links.length>0);
+  assert.ok(worker.inputs[6].links.length>0);
+  for(let i=0;i<36;i++){
+    const {rows}=draw(pick(1<<30), 2+pick(10));
+    const [y,x]=rows.post[0].at[0];
+    // Cut on corners, through areas and along lines. Sub-millimetre slivers.
+    const cuts=[[y-1,y,y+1,y+30000],[x,x+1,x+pick(400000)+2,x+2000000,x+5500000]];
+    if(i%2===0) rows.slide[0].posts.push(rows.post[0].id);
+    if(i%3===0) {
+      rows.corner=[{id:"old",part_of:null},{id:"A",part_of:"old"}];
+      rows.net[0].corner="A";
+    }
+    if(i%4===0) rows.slide[0].at=[[y,x-50000000],[y,x+50000000]];
+    const one=check(worker,rules,JSON.stringify(rows),cuts);
+    if(i===0) cases.push({...one,modules});
+    if(i===1) {
+      const damaged=structuredClone(one);
+      const [piece]=damaged.plan.pieces;
+      const [lost]=Object.keys(piece.expected);
+      const left=damaged.rows[0].filter(r=>JSON.parse(r)[1].id!==lost);
+      const result=worker.work(piece,left);
+      for(const job of piece.jobs.filter(j=>j.need.includes(lost))){
+        const a=result.answers.find(a=>a.ordinal===job.ordinal);
+        assert.equal(a.status,"no_verdict");
+        assert.deepEqual(a.missing,[lost]);
+      }
+      assert.throws(()=>worker.work(piece,[...left,left[0]??"invalid"]),/repeated|expected/);
+      assert.throws(()=>worker.join(one.plan,[one.replies[0],one.replies[0]]),/repeated/);
+      const lostPiece=worker.join(one.plan,one.replies.slice(1));
+      assert.ok(lostPiece.jobs.some(a=>a.reason==="missing_piece"));
+      const bad=structuredClone(piece);
+      bad.jobs[0].need=[];
+      assert.throws(()=>worker.work(bad,left),/manifest/);
+    }
+  }
+  const part=(id,posts,x)=>({id,at:[[0,x],[0,x+20000]],posts,corner:null,age_group:"all"});
+  // Identical keys from distinct pairs and repeated link occurrences.
+  const data=JSON.stringify({
+    post:[{id:"B/C",at:[[0,900000]]},{id:"C",at:[[0,-900000]]}],
+    slide:[part("A",["B/C","B/C"],500000),part("A/B",["C"],-500000)],
+    net:[],pit:[],chute:[],corner:[]
+  });
+  const overlap=check(worker,rules,data,[[],[0]]);
+  assert.equal(overlap.report.findings.filter(f=>f.key==="post.near/A/B/C").length,3);
+  const empty=check(worker,rules,"{}",[[],[]]);
+  assert.deepEqual(empty.replies,[]);
+  for(const rule of rules)rule.close();
+  own.close();
+  worker.close();
+  // Incorrect and absent reach. Keep the bytecode and the length of its section.
+  for(const reach of [0,1900000]){
+    const body=Buffer.from(bytes[2]);
+    const raw=Buffer.from(WebAssembly.Module.customSections(new WebAssembly.Module(body),"rule")[0]);
+    const meta=JSON.parse(raw);
+    if(reach)meta.rule.reach.count=reach;
+    else delete meta.rule.reach;
+    const offset=body.indexOf(raw);
+    const changed=Buffer.from(JSON.stringify(meta));
+    assert.ok(changed.length<=raw.length);
+    body.fill(32,offset,offset+raw.length);
+    changed.copy(body,offset);
+    assert.throws(()=>new Pieces(core,schema,[body]),/reach|reason 13/);
+  }
+}
+
+// A compiled rule runs out of steps on only one post. Preserve the stop,
+// discard partial findings and keep independent rules.
+{
+  const modules=["target/post_fills.ts.wasm","target/post_passage.ts.wasm"].map(f=>readFileSync(f));
+  const worker=new Pieces(core,schema,modules,{profile});
+  const rules=modules.map(b=>new Rule(core,schema,b,[],{profile}));
+  const data=JSON.stringify({post:[{id:"ok",at:[[0,-1]],age_group:null},{id:"slow",at:[[0,1]],age_group:"toddlers"}],net:[],slide:[]});
+  const map=openMap(core,schema,data);
+  const {plan,rows}=worker.cut(data,[[],[0]]);
+  const result=worker.join(plan,plan.pieces.map((p,i)=>worker.work(p,rows[i])));
+  assert.equal(result.jobs.length,4);
+  assert.equal(result.jobs[1].reason,"stopped");
+  assert.ok(result.jobs.slice(2).every(a=>a.status==="passed"));
+  assert.equal(result.report.stopped.length,1);
+  assert.equal(JSON.stringify(result.report),JSON.stringify(report(core,rules,profile)));
+  worker.close();
+  for(const rule of rules)rule.close();
+  core.drop_map(map);
+}
+
+const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
+for(const [index,line] of replies.trim().split("\n").entries()){
+  const sample=cases[index];
+  const reader=new Pieces(core,schema,sample.modules.map(f=>readFileSync(f)),{profile});
+  assert.deepEqual(reader.join(sample.plan,JSON.parse(line)).report,sample.report);
+  reader.close();
+}
+console.log("Pieces agree with whole reports in all three languages, native and WebAssembly");

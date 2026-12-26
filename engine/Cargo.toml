@@ -10,6 +10,10 @@ publish = false
 name = "loxodrome_engine"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Keep the usual page download small.
+pieces = []
+
 [dependencies]
 # The same sine and cosine in Python and in the browser.
 libm = "=0.2.16"
