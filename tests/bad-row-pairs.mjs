@@ -23,7 +23,7 @@ function check(rows, cuts) {
   const replies = plan.pieces.map((piece,i) => pieces.work(piece, parts[i])).reverse();
   const result = pieces.join(plan, replies);
   assert.deepEqual(whole.stopped, []);
-  assert.deepEqual(result.report, whole);
+  assert.equal(JSON.stringify(result.report), JSON.stringify(whole));
   return result;
 }
 

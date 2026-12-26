@@ -53,6 +53,16 @@ for(const lang of ["py","rs","ts"]){
   // findings from one call, in addition to the random maps.
   const answers=check(worker,rules,readFileSync("tests/park/results.json","utf8"),[[0],[100000]]);
   cases.push({...answers,modules});
+  // A rejected slide crosses the host boundary as signed evidence. Its
+  // reverse links and footprint must reach workers for both posts.
+  const damaged = readFileSync("tests/park/three.json", "utf8");
+  const rows = JSON.parse(damaged);
+  rows.slide[0].age_group = "misspelled";
+  const incomplete = check(worker, rules, JSON.stringify(rows), [[], [50000]]);
+  assert.equal(incomplete.report.problems[0].id, "A");
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subject === "Q" && g.about === "A"));
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subject === "P" && g.about === "A"));
+  cases.push({...incomplete,modules});
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
     const [y,x]=rows.post[0].at[0];

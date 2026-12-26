@@ -120,7 +120,13 @@ unsafe extern "C" fn text_call(
     "fatal" => answer(Ok(rows::fatal(&given))),
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
     "problems" => answer(Ok(on_known(|map| {
-      map.problems().into_iter().cloned().collect::<Vec<_>>()
+      let issues = map.problems().into_iter().cloned();
+      #[cfg(feature = "pieces")]
+      let issues = issues.map(|mut issue| {
+        issue.sort_all_objects();
+        issue
+      });
+      issues.collect::<Vec<_>>()
     }))),
     "subjects" => answer(on_map(|map| {
       Ok(map.subjects(&serde_json::from_str::<Vec<u8>>(&given).map_err(|e| e.to_string())?))
@@ -228,6 +234,9 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
         // Workers keep insertion order for a native merger. A page
         // orders JSON keys as in the ordinary page engine.
         let mut result = pieces::merge(&numbers, &rules, &plan, replies)?;
+        for problem in &mut result.problems {
+          problem.sort_all_objects();
+        }
         for one in &mut result.heard {
           one.said.sort_all_objects();
         }
