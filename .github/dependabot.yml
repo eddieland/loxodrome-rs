@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directories: ["/", "/loxodrome-rs"]
+    directory: /
     schedule:
       interval: weekly
     groups:
@@ -10,11 +10,14 @@ updates:
     ignore:
       # Pinned exactly: its sine and cosine decide what a rule measures.
       - dependency-name: libm
+      # Newer tree layouts change surface distances near the antimeridian.
+      - dependency-name: rstar
+        versions: [">=0.13"]
     cooldown:
       default-days: 7
 
   - package-ecosystem: uv
-    directories: ["/", "/loxodrome"]
+    directory: /
     schedule:
       interval: weekly
     groups:
