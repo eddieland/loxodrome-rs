@@ -385,3 +385,34 @@ fn a_list_lasts_until_the_next_judgement() {
   assert!(list_new() > other);
   assert_eq!((list_count(one), list_add(one, 1.0)), (-1, -1));
 }
+
+#[test]
+fn a_repeated_key_keeps_its_last_value_and_a_bad_position_refuses_the_whole_edit() {
+  let mut map = open();
+  let rows = r#"{"left":[{"id":"a","at":null,"at":[[1,2]],"heights_mm":[3]}]}"#;
+  edit(&mut map, rows).unwrap();
+  for (rows, says) in [
+    (
+      r#"{"left":[{"id":"a","at":[[3,4]]},{"id":"b","at":[[-0,1]]}]}"#,
+      "left b: `at`",
+    ),
+    (r#"{"left":[{"id":"a","at":[[3,4]],"at":null}]}"#, "left a: `at`"),
+    (
+      r#"{"left":[{"id":"a","at":[[3,4]],"heights_mm":[2147483648]}]}"#,
+      "left a: `at`",
+    ),
+    (r#"{"left":[{"id":3,"at":false}]}"#, "an id is a text, not 3"),
+    (
+      r#"{"left":[{"id":"a","malformed":true}]}"#,
+      r#"no property "malformed""#,
+    ),
+    (r#"{"left":[[]]}"#, "write a list of things"),
+    (r#"{"left":[{"id":"b","at":[[3,4]]}]} {}"#, "these are no rows"),
+  ] {
+    let error = edit(&mut map, rows).unwrap_err();
+    assert!(error.contains(says), "{error}");
+    assert_eq!(map.ids.count(), 1);
+    assert_eq!(map.position(0, 0).lat_ndeg, 1);
+    assert_eq!(map.height_mm(0, 0), Some(3));
+  }
+}

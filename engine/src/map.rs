@@ -1,7 +1,7 @@
 //! What a map holds: things of numbered kinds, their positions, columns and
 //! links.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::frame::{Ecef, chord_m, ecef};
 use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
 use crate::made::{self, Made};
+use crate::measure::Projected;
 use crate::nearby::Tree;
 use crate::schema::Schema;
 
@@ -212,6 +213,8 @@ pub struct Map {
   pub(crate) link_problems: Vec<(String, String)>,
   /// Where everything lies, once somebody asks.
   tree: OnceCell<Tree>,
+  /// The last long line searched for a nearest place.
+  pub(crate) projected: RefCell<Option<Projected>>,
   /// Lines that are not on it.
   pub(crate) made: Made,
 }
@@ -407,6 +410,7 @@ impl Map {
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
     self.fits(batch)?;
     self.tree.take();
+    self.projected.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
     let projected = project(&batch.lat_ndeg, &batch.lon_ndeg);
     let mut changed = Vec::with_capacity(batch.ids.len());
@@ -612,6 +616,7 @@ impl Map {
   /// Returns those that were there.
   pub fn remove(&mut self, ids: &[&str]) -> Vec<Thing> {
     self.tree.take();
+    self.projected.take();
     let mut gone: Vec<Thing> = ids.iter().filter_map(|id| self.ids.find(id)).collect();
     gone.retain(|&thing| {
       self.left_out.remove(&thing);

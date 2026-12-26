@@ -51,7 +51,7 @@ pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
 }
 
 /// Plane that touches the ellipsoid at one position.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocalFrame {
   origin: Ecef,
   east: [f64; 3],

@@ -801,9 +801,12 @@ impl Sums {
     self
       .gaps
       .sort_by_cached_key(by(&["rule", "subject", "reason", "about"]));
-    json!({
-      "findings": self.findings, "gaps": self.gaps, "stopped": self.stopped, "not_in_data": self.not_in_data,
-    })
+    let mut report = json!({});
+    report["findings"] = Value::Array(self.findings);
+    report["gaps"] = Value::Array(self.gaps);
+    report["stopped"] = Value::Array(self.stopped);
+    report["not_in_data"] = json!(self.not_in_data);
+    report
   }
 }
 

@@ -212,14 +212,152 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
     return None;
   }
   let frame = home.plane_from(from);
-  let (here, mut points) = (frame.project(from.ecef), frame.project_all(drawn));
-  if map.is_area(line) {
-    points.extend(points.first().copied());
+  let here = frame.project(from.ecef);
+  let project = || {
+    let mut points = frame.project_all(drawn);
+    if map.is_area(line) {
+      points.extend(points.first().copied());
+    }
+    points
+  };
+  // A made line can grow between two questions.
+  if drawn.len() < 2 * BLOCK || line >= crate::made::FIRST {
+    let points = project();
+    let best = points
+      .windows(2)
+      .enumerate()
+      .map(|(index, edge)| (index, nearest_on_segment(here, edge)))
+      .min_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    return Some(match best {
+      Some((index, (_, along, whole))) => Place::between(map, line, index, along, whole),
+      None => Place::drawn(map, line, 0),
+    });
   }
-  let near = |index: usize| (index, nearest_on_segment(here, &points[index..index + 2]));
-  let best = (0..points.len() - 1).map(near).min_by(|a, b| a.1.0.total_cmp(&b.1.0));
-  Some(match best {
-    Some((index, (_, along, whole))) => Place::between(map, line, index, along, whole),
-    None => Place::drawn(map, line, 0),
-  })
+  let mut saved = map.projected.borrow_mut();
+  saved.take_if(|old| old.line != line || old.frame != frame);
+  let projected = saved.get_or_insert_with(|| Projected::new(line, frame, project()));
+  let (index, along, whole) = projected.nearest(here);
+  Some(Place::between(map, line, index, along, whole))
+}
+
+/// Each box covers this many edges, including both ends.
+const BLOCK: usize = 8;
+
+/// One long line in one plane. A rule often asks about the same line
+/// from each position of another one.
+#[derive(Debug)]
+pub(crate) struct Projected {
+  line: Thing,
+  frame: LocalFrame,
+  points: Vec<PlanePoint>,
+  boxes: Vec<[PlanePoint; 2]>,
+  last: usize,
+}
+
+impl Projected {
+  fn new(line: Thing, frame: LocalFrame, points: Vec<PlanePoint>) -> Self {
+    let last = points.len() - 1;
+    let around = |start: usize| {
+      let mut low = points[start];
+      let mut high = low;
+      for point in &points[start + 1..=(start + BLOCK).min(last)] {
+        for axis in 0..2 {
+          low[axis] = low[axis].min(point[axis]);
+          high[axis] = high[axis].max(point[axis]);
+        }
+      }
+      [low, high]
+    };
+    let boxes = (0..last).step_by(BLOCK).map(around).collect();
+    Self {
+      line,
+      frame,
+      points,
+      boxes,
+      last: 0,
+    }
+  }
+
+  fn nearest(&mut self, point: PlanePoint) -> (usize, i128, i128) {
+    // Begin where the last search ended, but break ties in drawing order.
+    let near = |index: usize| nearest_on_segment(point, &self.points[index..]);
+    let previous = self.last;
+    let mut best = near(previous);
+    for (block, [low, high]) in self.boxes.iter().enumerate() {
+      // On either axis the gap to the box bounds every distance inside it.
+      if (0..2).any(|axis| (low[axis] - point[axis]).max(point[axis] - high[axis]) as f64 > best.0) {
+        continue;
+      }
+      let start = block * BLOCK;
+      for index in start..(start + BLOCK).min(self.points.len() - 1) {
+        if index == previous {
+          continue;
+        }
+        let candidate = near(index);
+        if (candidate.0, index) < (best.0, self.last) {
+          best = candidate;
+          self.last = index;
+        }
+      }
+    }
+    (self.last, best.1, best.2)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::tests::{draw, open};
+
+  #[test]
+  fn a_line_that_grows_has_a_new_nearest_place() {
+    let mut map = open();
+    let place = |x| drawn_at(10.0, 20.0, 0.0, [x, 0.0]).unwrap();
+    let line = map.make_line();
+    let from = place(100.0);
+    let home = Home::at(&from);
+    for i in 0..40 {
+      let next = place(f64::from(i));
+      map.lengthen(line, &next).unwrap().unwrap();
+      assert_eq!(nearest(&map, &home, line, &from).unwrap().position, next.position);
+    }
+  }
+
+  #[test]
+  fn boxes_choose_the_same_place_as_all_edges() {
+    let mut map = open();
+    let mut points: Vec<_> = (0..66).map(|i| [f64::from(i), f64::from(i * 17 % 19)]).collect();
+    points[8] = points[7];
+    points[63] = points[0];
+    points.push([-20.0, -10.0]);
+    let at = |xy| drawn_at(10.0, 20.0, 0.0, xy).unwrap();
+    let far = drawn_at(50.0, 20.0, 0.0, [0.0; 2]).unwrap();
+    for kind in ["line", "ring"] {
+      // The same id, with other positions after an edit.
+      draw(&mut map, kind, "a", &points);
+      for origin in [at([0.0; 2]), at([13_000.0, 0.0]), far, at([0.0; 2])] {
+        let home = Home::at(&origin);
+        for i in -22..80 {
+          let from = at([f64::from(i), f64::from(i * 5 % 17)]);
+          let frame = home.plane_from(&from);
+          let mut all = frame.project_all(map.ecef(0));
+          if kind == "ring" {
+            all.push(all[0]);
+          }
+          let here = frame.project(from.ecef);
+          let (index, (_, along, whole)) = all
+            .windows(2)
+            .enumerate()
+            .map(|(i, edge)| (i, nearest_on_segment(here, edge)))
+            .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
+            .unwrap();
+          let expected = Place::between(&map, 0, index, along, whole);
+          let found = nearest(&map, &home, 0, &from).unwrap();
+          let exact = |p: Place| (p.index, p.part.to_bits(), p.position);
+          assert_eq!(exact(found), exact(expected));
+        }
+      }
+      points.reverse();
+    }
+  }
 }

@@ -2,6 +2,22 @@
 
 `make profile rule=FILE map=FILE` says where a rule spends its time, by the functions and lines that its author wrote. It works the same for each language. How to use it is in [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#if-it-is-slow). This page is about `profile/`, and about its small counterpart in a page.
 
+## Measuring the engine
+
+`make bench` builds the native host in release mode, the engine that a page loads and six rules from the three languages. It checks their examples first. The two hosts get the same modules and JSON, drawn by [`maps.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/maps.mjs). Each pair of lines shares a post. One rule asks how far apart they are at every drawn position of one line. Their sizes double from 4 to 256 positions. Other rules look around a point, follow links, measure areas and slopes, and ask for properties that can be missing.
+
+Each run opens a fresh map including its schema, judges all six rules including the report, then moves one post. The third time is for the edit alone. A second full judgement checks its effect outside the clock. Making the map files, reading them, compiling rules and comparing reports take none of the three times.
+
+The first three runs warm up each host. The numbers are the median of the next eleven and the median absolute deviation from it. `RUNS=21 SEED=17 make bench` changes both. Raw samples in milliseconds lie in `target/bench/SIZE.HOST.json`, one triple per run in that order.
+
+Every run has to give the same two reports and the same lists of changes. Their SHA-256 covers the full native JSON, including the order, gaps, problems and shown places. The page must agree on every field. Seed 42 also has the digests of the original engine in [`run.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/run.mjs), in case both hosts change together.
+
+The [benchmark notes](https://github.com/eddieland/loxodrome-rs/blob/main/bench/README.md) show how to sample native and WebAssembly functions and what the first profiles found. For the calls and lines in a rule, use the same map again.
+
+```bash
+make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
+```
+
 ## One look at a time
 
 Whoever looks at a rule makes it slower. So [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/measure.rs) judges the map again for each question, and each look has a run of its own:
@@ -52,7 +68,7 @@ It also compares what the two say about the map. A rule that got faster and find
 
 ## A cost that is the same everywhere
 
-Milliseconds are another number each time. So `cost` in the JSON counts: steps of the module, questions to the engine, and positions that the engine went through for them, for each thing. These do not depend on the computer, so two editions of a rule can be compared by them. The first thing of a map is left out, because it also pays for the start. `ns` puts the three into one number with fixed weights. It is good for a comparison, and no time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
+Milliseconds are another number each time. So `cost` in the JSON counts: steps of the module, questions to the engine, and positions counted for those questions, for each thing. A nearest search counts the full line even when a box lets it skip edges. This keeps the cost comparable across engine versions. These do not depend on the computer, so two editions of a rule can be compared by them. The first thing of a map is left out, because it also pays for the start. `ns` puts the three into one number with fixed weights. It is good for a comparison, and no time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
 
 ## In a page
 

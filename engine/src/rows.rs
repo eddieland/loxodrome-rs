@@ -10,8 +10,10 @@
 //! has its unit under `units`. `null` says that a thing has none. What a row
 //! does not name, nobody knows.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map as Object, Value};
 
 use crate::map::{Batch, Cells, EMPTY, Map, Text, Thing, UNKNOWN};
@@ -22,13 +24,91 @@ pub(crate) const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
 
 type Row = Object<String, Value>;
 
+/// Read each position as two integers, without a JSON array of its own.
+#[derive(Default, Deserialize)]
+struct Drawn {
+  #[serde(default)]
+  id: Value,
+  #[serde(default)]
+  at: Vec<[i64; 2]>,
+  heights_mm: Option<Vec<i32>>,
+  #[serde(flatten)]
+  values: Row,
+  #[serde(skip)]
+  malformed: bool,
+}
+
+#[derive(Default)]
+struct Input {
+  header: Row,
+  // By name, so that the same things get the same numbers everywhere.
+  tables: BTreeMap<String, Option<Vec<Drawn>>>,
+}
+
+// Only the two names in the header are known before we read the map.
+impl<'de> Visitor<'de> for Input {
+  type Value = Self;
+  fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str("rows of each kind")
+  }
+  fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<Self, A::Error> {
+    while let Some(name) = map.next_key::<String>()? {
+      if matches!(name.as_str(), "units" | "removed") {
+        self.header.insert(name, map.next_value()?);
+      } else {
+        self.tables.insert(name, Some(map.next_value()?));
+      }
+    }
+    Ok(self)
+  }
+}
+
+fn decode(text: &str) -> Result<Input, String> {
+  let mut parser = serde_json::Deserializer::from_str(text);
+  if let Ok(input) = parser.deserialize_map(Input::default())
+    && parser.end().is_ok()
+  {
+    return Ok(input);
+  }
+  // Read malformed rows as ordinary JSON to report the same id and the
+  // first problem in schema order. Repeated keys take their last value.
+  let all: Row = serde_json::from_str(text).map_err(|error| format!("these are no rows: {error}"))?;
+  let mut input = Input::default();
+  for (name, value) in all {
+    if matches!(name.as_str(), "units" | "removed") {
+      input.header.insert(name, value);
+      continue;
+    }
+    let row = |mut value: Value| {
+      let id = value
+        .as_object_mut()?
+        .get_mut("id")
+        .map(Value::take)
+        .unwrap_or_default();
+      let mut row = serde_json::from_value(value).unwrap_or_else(|_| Drawn {
+        malformed: true,
+        ..Drawn::default()
+      });
+      row.id = id;
+      Some(row)
+    };
+    let table = match value {
+      Value::Array(rows) => rows.into_iter().map(row).collect(),
+      _ => None,
+    };
+    input.tables.insert(name, table);
+  }
+  Ok(input)
+}
+
 /// Rows of a map, with the numbers of the schema.
 struct Given<'a> {
   tables: Vec<Batch<'a>>,
   removed: Vec<&'a str>,
 }
 
-fn read<'a>(schema: &Schema, all: &'a Row) -> Result<Given<'a>, String> {
+fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
+  let all = &input.header;
   let nothing = Row::new();
   let units = all.get("units").map_or(Some(&nothing), Value::as_object);
   let units = units.ok_or("`units` has the units of each kind by its name")?;
@@ -39,29 +119,25 @@ fn read<'a>(schema: &Schema, all: &'a Row) -> Result<Given<'a>, String> {
     tables: Vec::new(),
     removed: removed.ok_or("`removed` is a list of ids, and an id is a text")?,
   };
-  // By name, so that the same things get the same numbers everywhere.
-  let mut names: Vec<&String> = all
+  for name in units
     .keys()
-    .filter(|name| !["units", "removed"].contains(&name.as_str()))
-    .collect();
-  names.sort_unstable();
-  for name in units.keys().filter(|name| !all.contains_key(*name)) {
+    .filter(|name| !all.contains_key(*name) && !input.tables.contains_key(*name))
+  {
     schema.kind(name)?;
   }
-  for name in names {
+  for (name, data) in &input.tables {
     let kind = schema.kind(name)?;
-    let rows: Option<Vec<&Row>> = all[name]
-      .as_array()
-      .and_then(|rows| rows.iter().map(Value::as_object).collect());
-    let rows = rows.ok_or_else(|| format!("{name}: write a list of things, each with its `id`"))?;
+    let rows = data
+      .as_deref()
+      .ok_or_else(|| format!("{name}: write a list of things, each with its `id`"))?;
     let of_kind = units.get(name).map_or(Some(&nothing), Value::as_object);
     let of_kind = of_kind.ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
-    given.tables.push(table(schema, kind, &rows, of_kind)?);
+    given.tables.push(table(schema, kind, rows, of_kind)?);
   }
   Ok(given)
 }
 
-fn table<'a>(schema: &Schema, kind: u8, rows: &[&'a Row], units: &Row) -> Result<Batch<'a>, String> {
+fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Result<Batch<'a>, String> {
   let name = schema.table(kind);
   let mut batch = Batch {
     kind,
@@ -69,18 +145,18 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &[&'a Row], units: &Row) -> Result
     ..Batch::default()
   };
   for row in rows {
-    let id = row.get("id").and_then(Value::as_str);
-    let id = id.ok_or_else(|| format!("{name}: an id is a text, not {}", row.get("id").unwrap_or(&Value::Null)))?;
+    let id = row
+      .id
+      .as_str()
+      .ok_or_else(|| format!("{name}: an id is a text, not {}", row.id))?;
     batch.ids.push(id);
     positions(&mut batch, row).ok_or_else(|| {
       format!(
         "{name} {id}: `at` is a list of positions, also for a point, each `[latitude, longitude]` in billionths of a degree, and `heights_mm` has a whole number for each"
       )
     })?;
-    for key in row
-      .keys()
-      .filter(|key| !["id", "at", "heights_mm"].contains(&key.as_str()))
-    {
+    let row = &row.values;
+    for key in row.keys() {
       let one = property(schema, kind, key)?;
       if row.keys().filter(|key| one.is_called(key)).count() > 1 {
         return Err(format!("{name} {id} has {} under two of its names", one.name));
@@ -94,7 +170,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &[&'a Row], units: &Row) -> Result
     }
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<Option<&Value>> = rows.iter().map(|row| named(row, one)).collect();
+    let values: Vec<Option<&Value>> = rows.iter().map(|row| named(&row.values, one)).collect();
     let cells = if !one.link.is_empty() {
       links(one, &values)?
     } else if one.holds == "str" {
@@ -111,26 +187,24 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &[&'a Row], units: &Row) -> Result
 }
 
 /// Take the positions of a row. Nothing if they do not fit together.
-fn positions(batch: &mut Batch<'_>, row: &Row) -> Option<()> {
-  if let Some(at) = row.get("at") {
-    for at in at.as_array()? {
-      let [lat, lon] = &at.as_array()?[..] else { return None };
-      batch.lat_ndeg.push(lat.as_i64()?);
-      batch.lon_ndeg.push(lon.as_i64()?);
-    }
+fn positions(batch: &mut Batch<'_>, row: &Drawn) -> Option<()> {
+  if row.malformed {
+    return None;
+  }
+  for &[lat, lon] in &row.at {
+    batch.lat_ndeg.push(lat);
+    batch.lon_ndeg.push(lon);
   }
   let count = batch.lat_ndeg.len();
-  let heights = row.get("heights_mm").filter(|heights| !heights.is_null());
-  batch.has_heights.push(heights.is_some());
-  if let Some(heights) = heights {
-    for height in heights.as_array()? {
-      batch.heights_mm.push(i32::try_from(height.as_i64()?).ok()?);
-    }
-    if batch.heights_mm.len() != count {
+  batch.has_heights.push(row.heights_mm.is_some());
+  if let Some(heights) = &row.heights_mm {
+    if heights.len() != row.at.len() {
       return None;
     }
+    batch.heights_mm.extend_from_slice(heights);
+  } else {
+    batch.heights_mm.resize(count, 0);
   }
-  batch.heights_mm.resize(count, 0);
   batch.starts.push(count as u32);
   Some(())
 }
@@ -279,7 +353,7 @@ pub type Changed = (Vec<Thing>, Vec<Thing>);
 /// # Errors
 /// Says what does not fit.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
-  let all: Row = serde_json::from_str(text).map_err(|error| format!("these are no rows: {error}"))?;
+  let all = decode(text)?;
   let Given { tables, removed } = read(&map.schema, &all)?;
   let mut edited = HashSet::new();
   if let Some(twice) = tables
