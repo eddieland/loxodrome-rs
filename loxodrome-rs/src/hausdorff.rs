@@ -1265,6 +1265,21 @@ mod tests {
   }
 
   #[test]
+  fn indexed_search_finds_the_nearer_point_across_the_antimeridian() {
+    let origin = Point::new(0.0, 179.99999).unwrap();
+    let mut candidates = vec![
+      Point::new(0.0, -179.99999).unwrap(),
+      Point::new(0.0, 179.99989).unwrap(),
+      Point::new(0.0, 179.99999 - 290.0 / 111_195.0).unwrap(),
+    ];
+    // Spread the points so the nearest lies in another branch.
+    candidates.extend((3..32).map(|i| Point::new(5.0, f64::from(i) * 360.0 / 32.0 - 180.0).unwrap()));
+    let expected = hausdorff_directed(&[origin], &candidates).unwrap();
+    assert_eq!(expected.candidate_index(), 0);
+    assert_eq!(hausdorff_directed(&[origin; 128], &candidates).unwrap(), expected);
+  }
+
+  #[test]
   fn indexed_search_breaks_ties_by_candidate_order() {
     let origins: Vec<Point> = (0..35).map(|_| Point::new(0.0, 0.0).unwrap()).collect();
     let mut candidates = vec![Point::new(0.0, 1.0).unwrap(), Point::new(0.0, -1.0).unwrap()];
