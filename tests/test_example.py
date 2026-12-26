@@ -86,18 +86,16 @@ def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
             live.change(edit)
         return [one["reason"] for one in live.outcome().gaps]
 
-    assert gaps(post) == ["missing_link"]
+    assert gaps(post) == ["missing_table"]
     # Slides hang between posts too, and nobody said anything of them.
-    assert gaps({"crs": "OGC:CRS84", **post, "net": []}) == ["missing_link"]
+    assert gaps({"crs": "OGC:CRS84", **post, "net": []}) == ["missing_table"]
     none: dict[str, Any] = {"crs": "OGC:CRS84", "net": [], "slide": []}
     assert gaps({**post, **none}) == []
     assert gaps(post, none) == []
     # Whoever takes the last one away knows that none is left.
     assert gaps({"crs": "OGC:CRS84", **post, "net": [net], "slide": []}, {"crs": "OGC:CRS84", "removed": ["N"]}) == []
     # In an edit it takes nothing away.
-    assert gaps({"crs": "OGC:CRS84", **post, "net": [{**net, "posts": None}]}, none) == gaps(
-        {"crs": "OGC:CRS84", **post, "net": [{**net, "posts": None}]}
-    )
+    assert gaps({"crs": "OGC:CRS84", **post, "net": [{**net, "posts": None}]}, none) == []
     # A net was there, and it was left out: nobody knows what it hung from.
     broken = {"crs": "OGC:CRS84", "net": [{"id": "N", "geometry": [[0, 0]]}]}
     assert gaps({"crs": "OGC:CRS84", **post, **broken, "slide": []}) == ["schema"]
@@ -107,13 +105,13 @@ def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
         == []
     )
     # Of a kind that nothing links from, it says nothing.
-    assert gaps({"crs": "OGC:CRS84", **post, "pit": []}) == ["missing_link"]
+    assert gaps({"crs": "OGC:CRS84", **post, "pit": []}) == ["missing_table"]
 
 
 def test_what_comes_near_after_an_edit_is_seen() -> None:
     """The post never read it before, so what it read does not say that it has to be judged again."""
     live = Live(
-        Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "post": [{"id": "P", "geometry": [0, 0]}]}),
+        Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "slide": [], "net": [], "post": [{"id": "P", "geometry": [0, 0]}]}),
         [PARK.rule("post.clear")],
     )
 

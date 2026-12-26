@@ -39,7 +39,8 @@ With complete evidence, well-behaved rules and successful execution in both mode
 | A worker never returned | Omit its receipt. Look for `missing_piece`. A source gap survives the loss. |
 | A row or answer was lost | `missing_rows` lists absent inputs. `missing_reply` signals a missing answer with inputs accounted for. |
 | A first row was rejected | Check `bad_row` or `missing_thing` and match the id to `report.problems`. |
-| Expansion could not finish | `missing_thing`, `unknown_incoming` or `input_budget`. Check `missing` for ids. A missing property can leave this list empty. |
+| Expansion could not finish | `missing_thing` or `input_budget`. Check `missing` for ids. |
+| The map lacks evidence | `missing_table` names the absent list. For `unknown_incoming`, the manifest identifies a source whose destinations are unknown even outside this piece. The worker checks when the rule reads the reverse list. |
 
 ## Five jobs that change the answer
 

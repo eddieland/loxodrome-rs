@@ -4,7 +4,7 @@
 mod lines;
 mod omitted;
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 pub(crate) use lines::ABSENT;
@@ -153,6 +153,16 @@ impl Names {
   }
 }
 
+/// Evidence about all possible sources of a reverse link. The first
+/// unknown source suffices, even when the worker never sees its row.
+#[derive(Clone, Debug, serde::Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) enum Incomplete {
+  Table(String),
+  Incoming(String),
+}
+
+pub(crate) type Coverage = BTreeMap<usize, Incomplete>;
+
 /// Rows of one kind, column by column.
 #[derive(Debug, Default)]
 pub struct Batch<'a> {
@@ -196,6 +206,7 @@ pub struct Map {
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
+  pub(crate) incomplete: Coverage,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
@@ -319,52 +330,28 @@ impl Map {
     })
   }
 
-  /// Whether each kind with this property came, even if nothing is left of it.
-  /// Then nothing links with it, which is not the same as that nobody knows. Of
-  /// a row that was left out and does not say where it leads, nobody does.
-  fn is_told_of(&self, property: usize, layout: &[Kind]) -> bool {
-    let has = |kind: &Kind| kind.properties.iter().any(|one| one.number == property);
-    let mut tables = layout.iter().zip(&self.tables);
-    tables.all(|(kind, table)| table.is_told || !has(kind))
+  pub(crate) fn missing_table(&self, kind: u8) -> Option<&str> {
+    let index = usize::from(kind);
+    (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
   }
 
   // Counting links reads the whole set, even if the rule never follows
   // one. A reverse list can also be incomplete at a perfectly sound post.
-  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, Thing)> {
+  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
+    if let Some(why) = self.incomplete.get(&p) {
+      return Some(match why {
+        Incomplete::Table(name) => ("missing_table", name.clone()),
+        Incomplete::Incoming(id) => ("unknown_incoming", id.clone()),
+      });
+    }
     if self.omitted.is_empty() {
       return None;
     }
-    if let Some(&missing) = self
-      .links(t, p)
-      .unwrap_or_default()
+    let missing = self
+      .links(t, p)?
       .iter()
-      .find(|&&target| self.kind(target) == NOT_HERE)
-    {
-      return Some(("missing_thing", missing));
-    }
-    self.unknown_incoming(t, p).map(|from| ("missing_link", from))
-  }
-
-  pub(crate) fn unknown_incoming(&self, t: Thing, p: usize) -> Option<Thing> {
-    if self.omitted.is_empty() {
-      return None;
-    }
-    let property = self
-      .layout
-      .get(self.kind(t) as usize)?
-      .properties
-      .iter()
-      .find(|one| one.number == p)?;
-    let Holds::Reverse(of) = property.holds else {
-      return None;
-    };
-    let o = self
-      .omitted
-      .iter()
-      .filter(|o| self.schema.of(o.kind).any(|one| one.number == of))
-      .filter(|o| !o.links.contains_key(&of) || o.bad_targets.contains(&of))
-      .min_by_key(|o| &o.id)?;
-    self.ids.find(&o.id)
+      .find(|&&target| self.kind(target) == NOT_HERE)?;
+    Some(("missing_thing", self.id(*missing).into()))
   }
 
   pub(crate) fn area_kind(&self, kind: u8) -> bool {
@@ -710,6 +697,7 @@ impl Map {
     let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
     self.check_targets(&layout, partial);
+    self.incomplete.clear();
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {
       self.thing(&o.id);
@@ -731,9 +719,23 @@ impl Map {
 
   fn turn_around(&mut self, kind: u8, property: usize, of: usize, layout: &[Kind]) -> Vec<Thing> {
     let mut pairs: Vec<(Thing, Thing)> = Vec::new();
-    for from in 0..self.tables.len() as u8 {
-      for thing in self.things(from) {
-        for &target in self.links(thing, of).unwrap_or_default() {
+    let mut missing = None;
+    let mut unknown: Option<&str> = None;
+    let mut doubt = |id| unknown = Some(unknown.map_or(id, |old| old.min(id)));
+    for (from, source) in layout.iter().enumerate() {
+      if !source.properties.iter().any(|p| p.number == of) {
+        continue;
+      }
+      if !self.tables[from].is_told {
+        missing.get_or_insert(&source.name);
+        continue;
+      }
+      for thing in self.things(from as u8) {
+        let Some(links) = self.links(thing, of) else {
+          doubt(self.id(thing));
+          continue;
+        };
+        for &target in links {
           if self.kind(target) == kind {
             pairs.push((target, thing));
           }
@@ -741,6 +743,11 @@ impl Map {
       }
     }
     for o in &self.omitted {
+      if layout[o.kind as usize].properties.iter().any(|p| p.number == of)
+        && (!o.links.contains_key(&of) || o.bad_targets.contains(&of))
+      {
+        doubt(&o.id);
+      }
       let Some(from) = self.ids.find(&o.id) else { continue };
       for id in o.links.get(&of).into_iter().flatten() {
         if let Some(to) = self.ids.find(id)
@@ -752,7 +759,12 @@ impl Map {
     }
     pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
     pairs.dedup();
-    let known = self.has_column(of) || self.is_told_of(of, layout);
+    if let Some(id) = unknown {
+      self.incomplete.insert(property, Incomplete::Incoming(id.into()));
+    } else if let Some(name) = missing {
+      self.incomplete.insert(property, Incomplete::Table(name.clone()));
+    }
+    let known = !self.incomplete.contains_key(&property);
     let rows = self.tables[usize::from(kind)].things.len();
     let mut links = Links {
       first: vec![0; rows],

@@ -190,6 +190,11 @@ impl Session {
       self.not_known(BEYOND_REACH, from.thing);
       return None;
     }
+    if let Some(name) = kinds.iter().find_map(|&k| map.missing_table(k as u8)) {
+      self.blocked.get_or_insert(("missing_table", name.to_owned()));
+      self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
+      return None;
+    }
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
     // A usable outline can rule out a distant omission. An unlocated
     // member of a requested kind can change even an empty answer.

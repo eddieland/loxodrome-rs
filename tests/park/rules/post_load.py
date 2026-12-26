@@ -29,7 +29,6 @@ def _slide(id: str, group: str | None) -> Drawn:
 POST = draw(Post, "P", [(2, 1)], age_group=None)
 
 EXAMPLES = [
-    Example("Without any frame, nobody knows", [POST], no_verdict("P", "missing_link")),
     Example("It carries nothing", [POST, draw(Slide, "S", [(0, 0), (4, 0)], age_group=None, posts=["Q"])]),
     Example("One of each", [POST, _slide("S", "toddlers"), _slide("T", "all")]),
     Example("Two for toddlers", [POST, _slide("S", "toddlers"), _slide("T", "toddlers")], fails("P", 2, at=(2, 1))),

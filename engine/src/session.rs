@@ -87,7 +87,7 @@ pub struct Session {
   reach: Option<f64>,
   /// Preserve the first missing dependency even if a module ignores the
   /// sentinel or finishes with no measurements.
-  pub(crate) blocked: Option<(&'static str, Thing)>,
+  pub(crate) blocked: Option<(&'static str, String)>,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
   /// How many numbers of lines that were made are used up.
@@ -252,14 +252,23 @@ impl Session {
     }
     self.emitted.clear();
     self.named.truncate(self.judged);
-    self.blocked.get_or_insert((reason, thing));
+    let id = self.map().expect("selected map").id(thing).to_owned();
+    self.blocked.get_or_insert((reason, id));
     self.touch(thing as i32);
   }
 
   fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
     let thing = self.touch(thing)?;
     if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
-      self.block(reason, target);
+      if let Some(t) = self.map()?.ids.find(&target)
+        && reason != "missing_table"
+      {
+        self.block(reason, t);
+      } else {
+        self.emitted.clear();
+        self.named.truncate(self.judged);
+        self.blocked.get_or_insert((reason, target));
+      }
       return None;
     }
     self.map()?.links(thing, property as usize)

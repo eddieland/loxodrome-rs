@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::judge::{globals, on};
-use crate::map::{Holds, Map, NOT_HERE, Omitted, Thing};
+use crate::map::{Coverage, Map, NOT_HERE, Omitted, Thing};
 use crate::rows;
 use crate::schema::Schema;
 
@@ -160,6 +160,7 @@ pub struct Manifest {
   // Only the source knows which missing rows could have been here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   omitted: Vec<Omitted>,
+  incomplete: Coverage,
   columns: Vec<bool>,
   texts: Vec<String>,
   rules: String,
@@ -175,6 +176,7 @@ impl Manifest {
       &self.expected,
       &self.header,
       &self.omitted,
+      &self.incomplete,
       &self.columns,
       &self.texts,
       &self.rules,
@@ -214,49 +216,8 @@ pub struct Cut {
   pub rows: Vec<Vec<String>>,
 }
 
-#[derive(Default)]
-struct Incoming {
-  unknown: Vec<String>,
-  // With a partially supplied family of tables a known empty reverse
-  // list can become unknown if the last row with the column disappears.
-  witness: Option<Thing>,
-}
-
-fn incoming(map: &Map, header: &Value) -> Result<BTreeMap<usize, Incoming>, String> {
-  let mut result = BTreeMap::new();
-  for kind in map.schema.columns()? {
-    for property in kind.properties {
-      let Holds::Reverse(of) = property.holds else { continue };
-      result.entry(property.number).or_insert_with(|| {
-        let mut evidence = Incoming::default();
-        let mut complete = true;
-        for table in map.schema.tables() {
-          let k = table.number.unwrap_or_default();
-          if !map.schema.of(k).any(|p| p.number == of) {
-            continue;
-          }
-          complete &= header.get(&table.name).is_some();
-          for t in map.things(k) {
-            evidence.witness.get_or_insert(t);
-            if map.links(t, of).is_none() {
-              evidence.unknown.push(map.id(t).to_owned());
-            }
-          }
-        }
-        evidence.unknown.sort_unstable();
-        if complete {
-          evidence.witness = None;
-        }
-        evidence
-      });
-    }
-  }
-  Ok(result)
-}
-
 struct Source<'a> {
   map: &'a Map,
-  incoming: BTreeMap<usize, Incoming>,
   budget: usize,
 }
 
@@ -326,25 +287,6 @@ impl Source<'_> {
           continue;
         }
         let targets = map.links(here, p.number).unwrap_or_default();
-        if let Some(evidence) = self.incoming.get(&p.number) {
-          if evidence.unknown.len() > self.budget {
-            return Err(Hole {
-              reason: "input_budget".into(),
-              missing: vec![evidence.unknown[0].clone()],
-            });
-          }
-          if !evidence.unknown.is_empty() {
-            return Err(Hole {
-              reason: "unknown_incoming".into(),
-              missing: evidence.unknown.clone(),
-            });
-          }
-          if targets.is_empty()
-            && let Some(t) = evidence.witness
-          {
-            take(t, rows)?;
-          }
-        }
         for &t in targets {
           take(t, rows)?;
         }
@@ -397,11 +339,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       raw[t as usize] = json!([kind, row]).to_string();
     }
   }
-  let source = Source {
-    map: &map,
-    incoming: incoming(&map, &header)?,
-    budget,
-  };
+  let source = Source { map: &map, budget };
   let setup = stamp(&rules);
   let run = stamp(&(&setup, digest(data), cuts, budget));
   let columns: Vec<_> = map.schema.properties.iter().map(|p| map.has_column(p.number)).collect();
@@ -435,6 +373,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         expected: Inventory::new(),
         header: header.to_string(),
         omitted: map.omitted.clone(),
+        incomplete: map.incomplete.clone(),
         columns: columns.clone(),
         texts: texts.clone(),
         rules: setup.clone(),

@@ -74,9 +74,12 @@ fn one_way_cycle_unknown_incoming_and_budget() {
   assert_eq!(hole.missing, ["c"]);
   assert!(small.pieces[1].jobs[0].blocked.is_none());
   let back = make(vec![3], 10);
-  let hole = back.pieces[0].jobs[0].blocked.as_ref().unwrap();
-  assert_eq!(hole.reason, "unknown_incoming");
-  assert_eq!(hole.missing, ["d"]);
+  // The worker consults this only if the judgement actually reads the list.
+  assert_eq!(
+    back.pieces[0].incomplete[&3],
+    crate::map::Incomplete::Incoming("d".into())
+  );
+  assert!(back.pieces[0].jobs[0].blocked.is_none());
 }
 
 #[test]
