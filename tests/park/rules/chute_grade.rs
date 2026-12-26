@@ -1,6 +1,6 @@
 //! Check the average fall of a chute. A wet surface needs a separate survey.
 
-use loxodrome_rules::{AtMost, Example, Judged, Line, NoVerdict, Reason, Rule, divide, example, measured, mm};
+use loxodrome_rules::{AtMost, Example, Judged, Line, NoVerdict, Reason, Rule, checked_round, divide, example, measured, mm};
 
 use crate::kinds::Chute;
 
@@ -12,7 +12,7 @@ pub fn judge(chute: Chute) -> Judged<i64> {
   }
   let fall = chute.start().height()? - chute.end().height()?;
   let grade = divide(fall.count("mm"), chute.length().count("m"), chute)?;
-  Ok(measured(grade.round() as i64))
+  Ok(measured(checked_round(grade, chute)?))
 }
 
 pub fn examples() -> Vec<Example> {

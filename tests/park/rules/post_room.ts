@@ -26,8 +26,8 @@ export default rule({
     example(
       "Two close frames and one at the limit",
       [post, draw(Post, "Q", [[9, 0]]), frame("A", 1), frame("B", -1.499), frame("C", 1.5)],
-      fails("P/A", mm(1000), [0, 1], { post: [0, 0] }),
-      fails("P/B", mm(1499), [0, -1.499], { post: [0, 0] }),
+      fails("P@A", mm(1000), [0, 1], { post: [0, 0] }),
+      fails("P@B", mm(1499), [0, -1.499], { post: [0, 0] }),
     ),
     example("Its own frame", [post, draw(Slide, "S", [[0, 0], [1, 0]], { posts: ["P"] })]),
   ],

@@ -263,7 +263,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
-	node tests/results.mjs
+	node --experimental-strip-types tests/results.mjs
 	node tests/numbers.mjs
 	node tests/pieces.mjs
 	node tests/bad-rows.mjs

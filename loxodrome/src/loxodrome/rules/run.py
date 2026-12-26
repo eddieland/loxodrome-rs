@@ -21,9 +21,9 @@ from loxodrome.rules.schema import Schema, Thing, judged
 Said = dict[str, Any]
 
 
-def _arithmetic(error: Exception) -> bool:
-    """Recognise a failed operation, even in a helper. A user-raised exception still stops the rule."""
-    if type(error) not in (ZeroDivisionError, ValueError):
+def _divided_by_zero(error: Exception) -> bool:
+    """Recognise division, including in a helper, without catching a user-raised exception."""
+    if type(error) is not ZeroDivisionError:
         return False
     frame = error.__traceback__
     if frame is None:
@@ -31,11 +31,7 @@ def _arithmetic(error: Exception) -> bool:
     while frame.tb_next is not None:
         frame = frame.tb_next
     code = frame.tb_frame.f_code
-    op = dis.opname[code.co_code[frame.tb_lasti]]
-    if type(error) is ZeroDivisionError:
-        return op.startswith(("BINARY_", "INPLACE_"))
-    # sqrt is the only math function in the rule language with a domain error.
-    return op.startswith("CALL") and error.args == ("math domain error",)
+    return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
 
 
 #: A map as rows. What a row does not name, nobody knows.
@@ -262,7 +258,7 @@ class Judge:
             self._forget()
             raise
         except Exception as wrong:
-            if _arithmetic(wrong):
+            if _divided_by_zero(wrong):
                 self._take(core.judge_gap_said, "arithmetic", things[0].id)
                 return
             # What lies in the frames that have ended is no use, and can belong to this thread.

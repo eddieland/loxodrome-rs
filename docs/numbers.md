@@ -182,19 +182,25 @@ checked pieces, make a new plan after editing settings.
 ### Three readings from one post
 
 On [this map](../tests/park/three.json), [post.room](../tests/park/rules/post_room.py)
-measures three frames from P. Its age group is unknown. The [first
+measures three frames from post `P@/%`. Its age group is unknown. The [first
 profile](../tests/park/room-unknown.toml) asks for 1500 mm of space, or
 800 mm for toddlers. Edit only the general minimum, then try the
 [busy profile](../tests/park/room.toml).
 
 | Target and distance | 1500 or 800 mm | 1800 or 800 mm | 1800 mm for everyone |
 | --- | --- | --- | --- |
-| A at 498 mm | Finding | Finding | Finding |
-| B at 995 mm | No verdict | No verdict | Finding |
-| C at 1659 mm | Pass | No verdict | Finding |
+| `A@/%` at 498 mm | Finding | Finding | Finding |
+| `B%40/@` at 995 mm | No verdict | No verdict | Finding |
+| `C/%2F@` at 1659 mm | Pass | No verdict | Finding |
 
-The same three keys follow the targets through these edits. A pass has
-no report row, but its reading is still needed. Each target keeps its own
-names, location, shown places and any extra measurements given with `also`.
+The gap for `B%40/@` becomes a finding with the same key,
+`post.room/P%40%2F%25@B%2540%2F%40`. The unescaped `@` separates the
+judged post from the target. The literal `%40` in the id becomes `%2540`.
+The [replay test](../tests/test_replay.py) checks the whole report against
+a fresh run after each edit.
+
+A pass has no report row, but its reading is still needed. Each target
+keeps its own names, location, shown places and any extra measurements
+given with `also`.
 A gap raised by the rule cancels that call's pending readings. In that case
 review reuses the gap itself until an input or the map changes.

@@ -29,6 +29,7 @@ pub const AS_SAID: i32 = 6;
 pub const WORDS: &[Word] = &[
   word("emit", &[I, F, I], I),
   word("emit_show", &[I, I], I),
+  word("natural_log", &[F], F),
   word("name", &[I], I),
   word("kind", &[I], I),
   word("rule_input", &[I], F),

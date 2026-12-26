@@ -59,9 +59,9 @@ for(const lang of ["py","rs","ts"]){
   const rows = JSON.parse(damaged);
   rows.slide[0].age_group = "misspelled";
   const incomplete = check(worker, rules, JSON.stringify(rows), [[], [50000]]);
-  assert.equal(incomplete.report.problems[0].id, "A");
-  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subject === "Q" && g.about === "A"));
-  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subject === "P" && g.about === "A"));
+  assert.equal(incomplete.report.problems[0].id, "A@/%");
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subject === "Q" && g.about === "A@/%"));
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subject === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
@@ -102,14 +102,17 @@ for(const lang of ["py","rs","ts"]){
     }
   }
   const part=(id,posts,x)=>({id,at:[[0,x],[0,x+20000]],posts,corner:null,age_group:"all"});
-  // Identical keys from distinct pairs and repeated link occurrences.
+  // Only repeated occurrences of the same pair share a key.
   const data=JSON.stringify({
     post:[{id:"B/C",at:[[0,900000]]},{id:"C",at:[[0,-900000]]}],
     slide:[part("A",["B/C","B/C"],500000),part("A/B",["C"],-500000)],
     net:[],pit:[],chute:[],corner:[]
   });
   const overlap=check(worker,rules,data,[[],[0]]);
-  assert.equal(overlap.report.findings.filter(f=>f.key==="post.near/A/B/C").length,3);
+  const links = report => report.findings.filter(f => f.rule === "post.near").map(f => f.key);
+  assert.deepEqual(links(overlap.report), ["post.near/A%2FB/C", "post.near/A/B%2FC", "post.near/A/B%2FC"]);
+  const absent = worker.join(overlap.plan, []).report.gaps.filter(g => g.rule === "post.near");
+  assert.deepEqual(absent.map(g => g.key), links(overlap.report));
   // A search with no hits can acquire a neighbour across a cut.
   const point=(id,x)=>({id,at:[[0,x]],age_group:null});
   const points={post:[point("here",-10)],net:[],slide:[]};
@@ -169,7 +172,7 @@ for(const lang of ["py","rs","ts"]){
   plain.drop_map(map);
 }
 
-// One remembered call on P emits A, B and C. The pass at C becomes a
+// One call on P@/% emits three targets. The pass at C/%2F@ becomes a
 // gap, then a finding. Compare with a new rule and a new plan at every edit.
 // The cases below also go through the native command and Python piece host.
 const data = readFileSync("tests/park/three.json", "utf8");
@@ -190,7 +193,7 @@ for (const language of ["py", "rs", "ts"]) {
   for (const { profile, fresh } of reviews) {
     rule.lay({ profile });
     assert.deepEqual(report(plain, [rule], profile), fresh);
-    assert.equal(calls, 2); // P and the distant support Q, just once each
+    assert.equal(calls, 2); // P@/% and the distant support Q, just once each
     assert.deepEqual(await judge(schema, data, bytes, { profile }), fresh);
     const worker = new Pieces(core, schema, bytes, { profile });
     const cuts = [[], [50000]];

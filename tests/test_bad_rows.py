@@ -41,7 +41,7 @@ def test_bad_edit_and_repair() -> None:
             assert len(on.problems) == 1
             outcome = live.outcome()
             assert {g["rule"] for g in outcome.gaps} >= {"post.room", "post.load", "post.near"}
-            assert not any(f["key"].startswith("post.room/P/") for f in outcome.findings)
+            assert not any(f["rule"] == "post.room" and f["subjects"][0] == "P@/%" for f in outcome.findings)
             live.change({"slide": [frame]})
             assert not on.problems
             assert vars(live.outcome()) == vars(first)
@@ -75,10 +75,10 @@ def test_neither_copy_wins(reverse: bool) -> None:
 
 def test_duplicate_in_another_kind_and_both_reverse_lists() -> None:
     data = json.loads(Path("tests/park/three.json").read_text())
-    data["net"] = [{**data["slide"][0], "posts": ["P"]}]
+    data["net"] = [{**data["slide"][0], "posts": ["P@/%"]}]
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.load"))) as rule:
-        assert {(p["kind"], p["id"]) for p in on.problems} == {("slide", "A"), ("net", "A")}
-        assert [(g["subject"], g["about"]) for g in rule.all().gaps] == [("P", "A"), ("Q", "A")]
+        assert {(p["kind"], p["id"]) for p in on.problems} == {("slide", "A@/%"), ("net", "A@/%")}
+        assert [(g["subject"], g["about"]) for g in rule.all().gaps] == [("P@/%", "A@/%"), ("Q", "A@/%")]
 
 
 def test_the_missing_parent_cannot_select_a_passing_limit() -> None:
@@ -99,17 +99,21 @@ def test_known_location_rules_out_distant_searches() -> None:
     data["slide"][0]["age_group"] = "unknown"
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.room"))) as rule:
         out = rule.all()
-        assert [(g["subject"], g["about"]) for g in out.gaps] == [("P", "A")]
+        assert [(g["subject"], g["about"]) for g in out.gaps] == [("P@/%", "A@/%")]
         assert not out.findings
-        on.change({"slide": [{"id": "A", "posts": ["Q"]}]})
-        assert {g["subject"] for g in rule.all().gaps} == {"P", "Q"}
+        on.change({"slide": [{"id": "A@/%", "posts": ["Q"]}]})
+        assert {g["subject"] for g in rule.all().gaps} == {"P@/%", "Q"}
 
 
 def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
     data = json.loads(Path("tests/park/three.json").read_text())
-    data["net"] = [{**data["slide"][0], "posts": ["P", "P"]}]
+    data["net"] = [{**data["slide"][0], "posts": ["P@/%", "P@/%"]}]
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.near"))) as rule:
         assert len(on.problems) == 2
-        gaps = [g for g in rule.all().gaps if g["subject"] == "A"]
-        assert sorted(g["key"] for g in gaps) == ["post.near/A/P", "post.near/A/P", "post.near/A/Q"]
+        gaps = [g for g in rule.all().gaps if g["subject"] == "A@/%"]
+        assert sorted(g["key"] for g in gaps) == [
+            "post.near/A%40%2F%25/P%40%2F%25",
+            "post.near/A%40%2F%25/P%40%2F%25",
+            "post.near/A%40%2F%25/Q",
+        ]
         assert all(g["reason"] == "bad_row" for g in gaps)

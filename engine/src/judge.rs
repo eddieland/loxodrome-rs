@@ -10,6 +10,7 @@
 pub mod pieces;
 mod reuse;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -653,7 +654,7 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
 fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: &[String]) -> Vec<Value> {
   let record = |subjects: &[&str]| {
     json!({
-      "rule":rule,"key":format!("{rule}/{}",subjects.join("/")),
+      "rule":rule,"key":result_key(rule, subjects.iter().copied(), []),
       "subjects":subjects,"subject":first,"reason":reason,
       "about":missing.join(", "),"missing":missing
     })
@@ -663,6 +664,32 @@ fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: 
   } else {
     ends.iter().map(|end| record(&[first, end])).collect()
   }
+}
+
+pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
+  if id.contains(['%', '/', '@']) {
+    Cow::Owned(id.replace('%', "%25").replace('/', "%2F").replace('@', "%40"))
+  } else {
+    Cow::Borrowed(id)
+  }
+}
+
+/// Separate judged ids from targets even when an id is empty.
+pub(crate) fn result_key<'a>(
+  rule: &str,
+  judged: impl IntoIterator<Item = &'a str>,
+  targets: impl IntoIterator<Item = &'a str>,
+) -> String {
+  let mut key = key_part(rule).into_owned();
+  for id in judged {
+    key.push('/');
+    key.push_str(&key_part(id));
+  }
+  for (i, id) in targets.into_iter().enumerate() {
+    key.push(if i == 0 { '@' } else { '/' });
+    key.push_str(&key_part(id));
+  }
+  key
 }
 
 fn id(thing: i32) -> String {
@@ -1003,17 +1030,12 @@ impl Rule {
   fn identity(&self, first: i32, second: i32, emitted: Option<Target<'_>>) -> (String, Vec<String>) {
     with(|session| {
       let name = |thing| session.map().map_or("", |map| map.id(thing));
-      let other = emitted.map(|(other, _)| other);
-      let mut key = self.section.rule.id.clone();
-      for thing in [first, second].into_iter().chain(other).filter(|&t| t >= 0) {
-        key.push('/');
-        let part = name(thing as Thing);
-        if other.is_some() && part.contains(['%', '/']) {
-          key.push_str(&part.replace('%', "%25").replace('/', "%2F"));
-        } else {
-          key.push_str(part);
-        }
-      }
+      let judged = [first, second]
+        .into_iter()
+        .filter(|&t| t >= 0)
+        .map(|t| name(t as Thing));
+      let target = emitted.map(|(other, _)| name(other as Thing));
+      let key = result_key(&self.section.rule.id, judged, target);
       let named = emitted.map_or(session.named(), |(_, named)| named);
       let subjects = named.iter().map(|&t| name(t).to_owned()).collect();
       (key, subjects)

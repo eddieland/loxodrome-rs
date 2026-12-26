@@ -1280,12 +1280,12 @@ fn one_unknown_limit_compares_each_emission_on_its_own() {
   let findings = said["findings"].as_array().unwrap();
   assert_eq!(findings.len(), 1);
   assert_eq!(findings[0]["subjects"], json!(["first", "a/b", "extra"]));
-  assert_eq!(findings[0]["key"], "thing.wide/first/a%2Fb");
+  assert_eq!(findings[0]["key"], "thing.wide/first@a%2Fb");
   assert_eq!(findings[0]["shown"]["here"], findings[0]["at"]);
   let gaps = said["gaps"].as_array().unwrap();
   assert_eq!(gaps.len(), 1);
   assert_eq!(gaps[0]["subjects"], json!(["first", "a%2Fb"]));
-  assert_eq!(gaps[0]["key"], "thing.wide/first/a%252Fb");
+  assert_eq!(gaps[0]["key"], "thing.wide/first@a%252Fb");
 }
 
 #[test]
@@ -1382,7 +1382,7 @@ fn replay_keeps_every_target_even_a_gap_and_a_pass() {
   declared["rule"]["range"] = json!([10, 200]);
   map(&json!({
     "line": [{"id":"home","at":[[0,0],[0,9]]}],
-    "thing": [{"id":"first","likes":[]},{"id":"A/B"},{"id":"A%2FB"},{"id":"C"},{"id":"extra"}]
+    "thing": [{"id":"first@/%","likes":[]},{"id":"A@/B"},{"id":"A%40%2FB"},{"id":"C"},{"id":"extra"}]
   }));
   let run = |rule, expected_call| {
     let asked = judge_at(rule, 1, 0) == -1;
@@ -1403,8 +1403,8 @@ fn replay_keeps_every_target_even_a_gap_and_a_pass() {
   let mut rule = open(&declared).unwrap();
   judge_remember(rule, 1);
   let initial = run(rule, true);
-  assert_eq!(initial["findings"][0]["key"], "thing.wide/first/A%2FB");
-  assert_eq!(initial["gaps"][0]["key"], "thing.wide/first/A%252FB");
+  assert_eq!(initial["findings"][0]["key"], "thing.wide/first%40%2F%25@A%40%2FB");
+  assert_eq!(initial["gaps"][0]["key"], "thing.wide/first%40%2F%25@A%2540%252FB");
   for (limit, special, failures, gaps) in [(120, 50, 1, 2), (120, 90, 2, 1), (120, 120, 3, 0), (100, 50, 1, 1)] {
     let profile = format!(
       "['thing.wide']\nversion=7\nwhy='test'\nmin_width_mm={limit}\nexcept=[{{where={{sort='x'}},min_width_mm={special}}}]"
@@ -1446,7 +1446,7 @@ fn each_emission_keeps_its_own_additional_reading() {
   assert_eq!(judge_at(next, 1, 0), -2);
   let said = judge_said(next).unwrap();
   assert_eq!(said["findings"].as_array().unwrap().len(), 1);
-  assert_eq!(said["findings"][0]["key"], "thing.wide/P/B");
+  assert_eq!(said["findings"][0]["key"], "thing.wide/P@B");
   assert_eq!(said["findings"][0]["limit"]["name"], "max_posts");
   assert_eq!(said["findings"][0]["measured"], 4);
 }
@@ -1456,7 +1456,7 @@ fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
   use crate::judge::judge_remember;
   use crate::session::{emit, name};
   let rule = open(&section()).unwrap();
-  map(&json!({"thing":[{"id":"P","likes":[]},{"id":"discarded"},{"id":"missing"}]}));
+  map(&json!({"thing":[{"id":"P@/%","likes":[]},{"id":"discarded"},{"id":"missing"}]}));
   judge_remember(rule, 1);
   assert_eq!(judge_at(rule, 0, 0), -1);
   emit(1, 20_000., -1);
@@ -1464,7 +1464,8 @@ fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
   judge_gap_said(rule, "cannot_measure", "missing").unwrap();
   let original = judge_said(rule).unwrap();
   assert_eq!(original["findings"], json!([]));
-  assert_eq!(original["gaps"][0]["subjects"], json!(["P", "missing"]));
+  assert_eq!(original["gaps"][0]["key"], "thing.wide/P%40%2F%25");
+  assert_eq!(original["gaps"][0]["subjects"], json!(["P@/%", "missing"]));
   assert_eq!(judge_at(rule, 0, 0), -2);
   assert_eq!(judge_said(rule).unwrap(), original);
 }
@@ -1488,4 +1489,46 @@ fn a_later_gap_cannot_hide_a_malformed_additional_reading() {
     assert_eq!(accepted, -1);
     assert!(judge_said(rule).unwrap_err().contains("additional reading"));
   }
+}
+
+#[test]
+fn a_key_recovers_the_rule_judged_ids_and_targets() {
+  use crate::judge::result_key;
+
+  let mut seed = 43_u32;
+  let mut pick = |n: usize| {
+    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    (seed >> 8) as usize % n
+  };
+  let parts = ["a", "b", "/", "@", "%", "%2F", "%40", "%25", "é"];
+  let decode = |id: &str| id.replace("%2F", "/").replace("%40", "@").replace("%25", "%");
+  for _ in 0..1000 {
+    let ids: Vec<String> = (0..2 + pick(6))
+      .map(|_| (0..pick(8)).map(|_| parts[pick(parts.len())]).collect())
+      .collect();
+    let (rule, rest) = ids.split_first().unwrap();
+    for split in 1..=rest.len() {
+      let (judged, targets) = rest.split_at(split);
+      let key = result_key(
+        rule,
+        judged.iter().map(String::as_str),
+        targets.iter().map(String::as_str),
+      );
+      let (left, right) = key.split_once('@').map_or((key.as_str(), None), |(l, r)| (l, Some(r)));
+      let mut fields = left.split('/').map(decode);
+      assert_eq!(fields.next().as_ref(), Some(rule));
+      assert!(fields.eq(judged.iter().cloned()));
+      assert!(
+        right
+          .into_iter()
+          .flat_map(|s| s.split('/'))
+          .map(decode)
+          .eq(targets.iter().cloned())
+      );
+    }
+  }
+  assert_eq!(result_key("post.near", ["P", "A"], []), "post.near/P/A");
+  assert_eq!(result_key("post.near", ["P"], ["A"]), "post.near/P@A");
+  assert_eq!(result_key("post.near", ["A", "B"], ["C"]), "post.near/A/B@C");
+  assert_eq!(result_key("post.near", ["A"], ["B", "C"]), "post.near/A@B/C");
 }
