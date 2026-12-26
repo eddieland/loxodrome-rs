@@ -68,7 +68,7 @@ It also compares what the two say about the map. A rule that got faster and find
 
 ## A cost that is the same everywhere
 
-Milliseconds are another number each time. So `cost` in the JSON counts: steps of the module, questions to the engine, and positions that the engine went through for them, for each thing. These do not depend on the computer, so two editions of a rule can be compared by them. The first thing of a map is left out, because it also pays for the start. `ns` puts the three into one number with fixed weights. It is good for a comparison, and no time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
+Milliseconds are another number each time. So `cost` in the JSON counts: steps of the module, questions to the engine, and positions counted for those questions, for each thing. A nearest search counts the full line even when a box lets it skip edges. This keeps the cost comparable across engine versions. These do not depend on the computer, so two editions of a rule can be compared by them. The first thing of a map is left out, because it also pays for the start. `ns` puts the three into one number with fixed weights. It is good for a comparison, and no time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
 
 ## In a page
 

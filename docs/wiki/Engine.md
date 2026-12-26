@@ -46,6 +46,12 @@ A measurement that cannot know says why with `unknown`. Words such as `crossings
 
 To add a word, write it into `each_word` and say in [`words.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/words.rs) of the profiler what it is for. A word that [`engine.toml`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/engine.toml) declares is printed for each language. Any other one needs a place in each library. If a word changes its meaning, `words_of_core` goes up, and every module that was built before is refused.
 
+## Nearest on a line
+
+When a rule asks from each position of one line about another, [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs) keeps the last long line in the plane that projected it. An edit clears it. A different plane needs a new projection, including when a place is too far from home. Short lines and lines made by a rule use the direct search. A made line can still grow.
+
+A box surrounds each group of eight edges. The last winning edge gives a first distance from the new place. A box farther than that on either axis cannot win. Every edge still in question is measured as before. At equal distances the first edge drawn wins, even if the search began elsewhere. The test `boxes_choose_the_same_place_as_all_edges` compares the position, edge and exact fraction with a full search.
+
 ## What is near
 
 [`nearby.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/nearby.rs) puts a box in space around each thing, and the boxes into a tree. The tree is built when somebody asks for the first time, and thrown away by each edit. It only says what could be near. How far that really is, a plane says.

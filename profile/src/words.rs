@@ -20,7 +20,7 @@ pub struct Word {
   pub takes: &'static [Takes],
   /// It gives a place, and which one follows from what it takes.
   pub gives_place: bool,
-  /// It looks at every position of the thing that it takes first.
+  /// Charge every position of the first thing, even if a search skips some.
   pub reads_all: bool,
   /// Asking again gives the same, so once would have been enough. Not so for
   /// what makes or fills a list.
