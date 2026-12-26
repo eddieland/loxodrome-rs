@@ -17,6 +17,7 @@ pub(super) struct Along {
   readings: Shelf<(i32, Reading)>,
   last: Option<(Field, Vec<Thing>, Vec<Thing>, i32)>,
   positions: usize,
+  nearest_pieces: usize,
   steps: i32,
 }
 
@@ -26,6 +27,7 @@ impl Along {
     self.readings.clear();
     self.last = None;
     self.positions = 0;
+    self.nearest_pieces = 0;
     self.steps = 0;
   }
 }
@@ -33,6 +35,7 @@ impl Along {
 impl Session {
   fn trouble(&mut self, error: Error) {
     let (reason, line) = match error {
+      Error::Limit => return,
       Error::Short(line) => (TOO_SHORT, line),
       Error::Height(line) => (MISSING_HEIGHT, line),
     };
@@ -88,9 +91,20 @@ impl Session {
       }
       self.along.steps += count as i32 * 128;
     }
-    let profile = Profile::new(self.map()?, field, &left, &right)
-      .map_err(|e| self.trouble(e))
-      .ok()?;
+    let mut steps = self.along.steps;
+    let profile = Profile::new(
+      self.map()?,
+      field,
+      &left,
+      &right,
+      &mut steps,
+      MOST - self.along.nearest_pieces,
+    );
+    self.along.steps = steps;
+    let profile = profile.map_err(|e| self.trouble(e)).ok()?;
+    if field == Field::Nearest {
+      self.along.nearest_pieces += profile.count();
+    }
     let number = self.along.profiles.put(profile);
     if stable {
       self.along.last = Some((field, left, right, number));
@@ -131,9 +145,10 @@ pub fn along_open(field: i32, left: i32, right: i32) -> i32 {
     s.why = None;
     s.along.steps = 0;
     let field = match field {
-      0 => Field::Gap,
+      0 => Field::Paired,
       1 => Field::Above,
       2 => Field::Height,
+      3 => Field::Nearest,
       _ => return None,
     };
     let left = s.side(left)?;
@@ -146,17 +161,18 @@ pub fn along_open(field: i32, left: i32, right: i32) -> i32 {
   }))
 }
 
-/// First, trimmed, or between two distances in µm.
+/// First, trimmed, between two distances or up to a distance in µm.
 pub fn along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32 {
   handle(with(|s| {
-    if !(0..=2).contains(&how) || !a.is_finite() || !b.is_finite() {
+    if !(0..=3).contains(&how) || !a.is_finite() || !b.is_finite() {
       s.why = None;
       return None;
     }
     let section = s.query(profile, Cost::Fixed, |p| match how {
       0 => p.section(0., a),
       1 => p.section(a, p.length() - a),
-      _ => p.section(a, b),
+      2 => p.section(a, b),
+      _ => p.section(0., a.min(p.length())),
     })?;
     Some(s.along.profiles.put(section))
   }))
@@ -297,6 +313,38 @@ mod tests {
     assert!(reading_length(min, 0).is_nan());
     assert_eq!(along_read(profile, 0, 0.), -1);
     assert_eq!(why(), -1);
+  }
+
+  #[test]
+  fn nearest_keeps_the_target_and_the_work_of_a_switch() {
+    let mut map = open();
+    draw(&mut map, "line", "a", &[[0., 0.], [10., 0.]]);
+    draw(&mut map, "line", "b", &[[0., 1.], [0., 8.], [10., 8.]]);
+    draw(&mut map, "line", "c", &[[10., 1.], [10., 8.]]);
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    let (left, right) = (side(&[0]), side(&[1, 2]));
+    let p = along_open(3, left, right);
+    assert!(along_steps() > 7 * 128 + 3 * 16);
+    let widest = along_read(p, 1, 0.);
+    assert!(along_steps() >= 320);
+    assert!((reading_length(widest, 0) - 26_f64.sqrt() * 1e6).abs() < 200.);
+    let after = reading_length(widest, 1);
+    assert!((after - 5e6).abs() < 200.);
+    let other = |reading| place_thing(reading_place(reading, 1));
+    assert_eq!(other(widest), 1);
+    assert_eq!(other(along_read(p, 2, after)), 1);
+    assert_eq!(other(along_read(p, 2, after + 1e6)), 2);
+    assert_eq!(along_open(3, left, right), p);
+    assert_eq!(along_steps(), 3 * 16);
+    assert!(along_stat(p, 0, 0.) > 1e6);
+    assert_eq!(along_steps(), 0);
+    assert_ne!(along_open(0, left, right), p);
+    assert!(along_stat(p, 4, 0.) > 9.9e6);
+    let clipped = along_slice(p, 3, 12e6, 0.);
+    assert_eq!(along_stat(clipped, 4, 0.), along_stat(p, 4, 0.));
+    assert_eq!(along_slice(p, 0, 12e6, 0.), -1);
+    assert!(why() >= 0);
   }
 
   #[test]

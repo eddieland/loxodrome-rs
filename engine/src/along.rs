@@ -1,7 +1,9 @@
-//! A value all along a chain of lines. Break only where either bank turns.
+//! A value all along a chain of lines. A piece ends at a turn
+//! or where the nearest feature on the other side changes.
 //! Keep the original edges so a finding still points at the right things.
 
 mod curve;
+mod nearest;
 
 use std::cell::OnceCell;
 use std::rc::Rc;
@@ -16,12 +18,14 @@ use crate::measure::Place;
 pub(crate) enum Error {
   Short(Thing),
   Height(Thing),
+  Limit,
 }
 type Answer<T> = Result<T, Error>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
-  Gap,
+  Paired,
+  Nearest,
   Above,
   Height,
 }
@@ -50,9 +54,8 @@ impl Edge {
     Ok(between(self.a, self.b, self.fraction(after)))
   }
 
-  fn place(&self, map: &Map, after: f64) -> Place {
+  fn place(&self, map: &Map, t: f64) -> Place {
     const PARTS: i128 = 1 << 48;
-    let t = self.fraction(after);
     let part = if self.backwards { 1. - t } else { t };
     Place::between(map, self.line, self.index, (part * PARTS as f64).round() as i128, PARTS)
   }
@@ -176,6 +179,7 @@ impl Piece {
 }
 
 struct Track {
+  nearest: bool,
   left: Vec<Edge>,
   right: Vec<Edge>,
   pieces: Vec<Piece>,
@@ -204,10 +208,17 @@ pub(crate) struct Profile {
 
 impl Profile {
   // Both lists have been checked for missing lines by the session.
-  pub fn new(map: &Map, field: Field, left: &[Thing], right: &[Thing]) -> Answer<Self> {
+  pub fn new(
+    map: &Map,
+    field: Field,
+    left: &[Thing],
+    right: &[Thing],
+    steps: &mut i32,
+    remaining: usize,
+  ) -> Answer<Self> {
     let a = chain(map, left)?;
     let [origin, end] = ends(map, &a);
-    let signed = field != Field::Gap;
+    let signed = matches!(field, Field::Above | Field::Height);
     let mut left = edges(map, &a, origin, signed)?;
     let mut right = if field == Field::Height {
       Vec::new()
@@ -231,6 +242,10 @@ impl Profile {
     for edge in &mut left {
       edge.start *= 1e6;
       edge.end *= 1e6;
+    }
+    if field == Field::Nearest {
+      let pieces = nearest::pieces(&left, &right, steps, remaining)?;
+      return Ok(Self::whole(left, right, pieces, true, length));
     }
     if let Some(last) = right.last() {
       let total = last.end;
@@ -279,12 +294,21 @@ impl Profile {
       }
       start = end;
     }
-    Ok(Self {
-      track: Rc::new(Track { left, right, pieces }),
+    Ok(Self::whole(left, right, pieces, false, length))
+  }
+
+  fn whole(left: Vec<Edge>, right: Vec<Edge>, pieces: Vec<Piece>, nearest: bool, end: f64) -> Self {
+    Self {
+      track: Rc::new(Track {
+        left,
+        right,
+        pieces,
+        nearest,
+      }),
       start: 0.,
-      end: length,
+      end,
       summary: OnceCell::new(),
-    })
+    }
   }
 
   fn short(&self) -> Error {
@@ -350,12 +374,25 @@ impl Profile {
 
   pub fn place(&self, map: &Map, reading: Reading, other: bool) -> Place {
     let p = &self.track.pieces[reading.piece];
-    let edge = if other && !self.track.right.is_empty() {
-      &self.track.right[p.right]
+    let left = &self.track.left[p.left];
+    let t = left.fraction(reading.after);
+    if !other || self.track.right.is_empty() {
+      return left.place(map, t);
+    }
+    // At a switch both targets are valid. Show the incoming one for
+    // both an extremum and a spot at precisely the same station.
+    let target = if self.track.nearest && reading.piece > 0 && reading.after == p.start {
+      self.track.pieces[reading.piece - 1].right
     } else {
-      &self.track.left[p.left]
+      p.right
     };
-    edge.place(map, reading.after)
+    let right = &self.track.right[target];
+    let u = if self.track.nearest {
+      nearest::projection(between(left.a, left.b, t), right)
+    } else {
+      right.fraction(reading.after)
+    };
+    right.place(map, u)
   }
 
   fn each(&self, mut visit: impl FnMut(usize, f64, f64, Curve)) -> Answer<()> {
@@ -392,8 +429,8 @@ impl Profile {
         }
       };
       see(lo, c.value(0.));
-      if let Some(t) = c.foot() {
-        see(lo + (hi - lo) * t, c.value(t));
+      if let Some((t, value)) = c.foot() {
+        see(lo + (hi - lo) * t, value);
       }
       see(hi, c.value(1.));
       area += c.mean() * (hi - lo);
@@ -442,9 +479,9 @@ impl Profile {
           piece,
         });
       }
-      if let Some(t) = c.foot() {
+      if let Some((t, value)) = c.foot() {
         result.push(Reading {
-          value: c.value(t),
+          value,
           after: lo + (hi - lo) * t,
           piece,
         });

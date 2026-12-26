@@ -3,7 +3,7 @@
 
 type Vector = [f64; 2];
 
-fn dot(a: Vector, b: Vector) -> f64 {
+pub(super) fn dot(a: Vector, b: Vector) -> f64 {
   a[0] * b[0] + a[1] * b[1]
 }
 
@@ -44,7 +44,7 @@ impl Curve {
   }
 
   // The only possible interior extremum is the foot from the origin.
-  pub fn foot(self) -> Option<f64> {
+  pub fn foot(self) -> Option<(f64, f64)> {
     if self.signed {
       return None;
     }
@@ -52,7 +52,15 @@ impl Curve {
     let along = -dot(self.a, d);
     let whole = dot(d, d);
     if along > 0.0 && along < whole {
-      Some(along / whole)
+      let t = along / whole;
+      // For a perpendicular distance the signed component crossed zero.
+      // Re-evaluating it at the rounded fraction can lose that zero.
+      let value = if self.a[1] == 0. && self.b[1] == 0. {
+        0.
+      } else {
+        self.value(t)
+      };
+      Some((t, value))
     } else {
       None
     }
@@ -141,7 +149,7 @@ mod tests {
       b: [3., 0.],
       signed: false,
     };
-    assert_eq!(cross.foot(), Some(0.25));
+    assert_eq!(cross.foot(), Some((0.25, 0.)));
     assert_eq!(cross.mean(), 1.25);
     assert_eq!(cross.share_below(1.), 0.5);
     let tangent = Curve {
