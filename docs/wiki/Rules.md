@@ -6,7 +6,7 @@ What the engine does around a rule. A rule only measures. Which things it is ask
 
 [`judge.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) has the steps, and each host goes through them in the order that the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists. `judge_at` clears the shelves of the engine, for each link anew. So nothing of one judgement is there in the next.
 
-**If one step goes wrong, there is no answer at all.** `judge_said` is an error then, and throws away what was there. Half a list of findings looks like a whole one.
+**If the rule is broken, it gives no report.** `judge_said` returns an error and throws away what was there. A checked arithmetic gap withholds only the current verdict. Half a list of findings looks like a whole one.
 
 Once the rule has finished, `judge_said` sorts the findings and gaps and hands the lists to the report. Both here and when the native host gathers several rules, the lists already contain JSON values. Moving them into the report saves a copy of each finding and its places.
 
