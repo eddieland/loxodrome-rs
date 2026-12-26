@@ -42,8 +42,8 @@ Without a unit reject each supplied quantity. A blank or null needs no conversio
 Give each rejected occurrence one problem with `kind`, `id`, one-based `row`, `property`,
 `found`, `expected`, `text`, a fixed [code and result key](results.md#schema-problems) and
 the first trusted place in `at`. Use null for an unreadable id or unavailable place. Reject **all** claimants to a repeated id across kinds. Order cannot establish identity.
-An absent or wrong-kind target rejects the source. A supplied but rejected target
-leaves the source available for independent checks. Links to the id stay unresolved.
+An absent or wrong-kind target rejects the source. If a rejected target has a permitted
+kind, the source stays available for independent checks and the link stays unresolved.
 
 ## What could have been read
 

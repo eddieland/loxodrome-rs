@@ -282,6 +282,35 @@ fn a_dangling_link_leaves_other_reverse_lists_certain() {
 }
 
 #[test]
+fn a_bad_target_stays_uncertain_when_either_row_is_rejected() {
+  for reject_target in [false, true] {
+    for source_sort in ["x", "invalid"] {
+      let mut map = open();
+      let rows = json!({
+        "left": [{"id":"wrong-kind", "at":[[0, 0]]}],
+        "thing": [{"id":"from", "likes":["intended"], "sort":"x"}, {"id":"intended"}],
+      });
+      edit(&mut map, &rows.to_string()).unwrap();
+      let from = map.ids.find("from").unwrap();
+      let intended = map.ids.find("intended").unwrap();
+      assert_eq!(map.links(intended, 3), Some([from].as_slice()));
+      let wrong = if reject_target {
+        json!({"id":"wrong-kind", "at":[[91_000_000_000_i64, 0]]})
+      } else {
+        rows["left"][0].clone()
+      };
+      let damaged = json!({
+        "left": [wrong],
+        "thing": [{"id":"from", "likes":["wrong-kind"], "sort":source_sort}],
+      });
+      edit(&mut map, &damaged.to_string()).unwrap();
+      assert_eq!(map.kind(from), NOT_HERE, "{damaged}");
+      assert_eq!(map.blocked_link(intended, 3), Some(("missing_link", from)), "{damaged}");
+    }
+  }
+}
+
+#[test]
 fn half_a_step_goes_away_from_zero() {
   let whole = [0.5, 1.5, -0.5, 0.499_999_999_999_999_94, -2.4].map(crate::rows::whole);
   assert!(

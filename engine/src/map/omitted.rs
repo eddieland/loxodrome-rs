@@ -176,6 +176,23 @@ impl Map {
     });
   }
 
+  // Keep a known wrong kind visible to the link checker even when its row
+  // was rejected. For an ambiguous id, prefer a claimant of an allowed kind.
+  fn target_kind(&self, target: Thing, to: &[u8]) -> u8 {
+    let there = self.kind(target);
+    if there != NOT_HERE {
+      return there;
+    }
+    let id = self.ids.name(target);
+    let mut kinds = self.omitted.iter().filter(|o| o.id == id).map(|o| o.kind);
+    let first = kinds.next().unwrap_or(NOT_HERE);
+    if to.contains(&first) {
+      first
+    } else {
+      kinds.find(|kind| to.contains(kind)).unwrap_or(first)
+    }
+  }
+
   /// Decide against the same set of destinations for every source. Hiding
   /// them as we go would make a chain depend on table order.
   pub(super) fn check_targets(&mut self, layout: &[Kind], partial: bool) {
@@ -185,8 +202,8 @@ impl Map {
         let Holds::Links(to) = &property.holds else { continue };
         for thing in self.things(k as u8) {
           for &target in self.links(thing, property.number).unwrap_or_default() {
-            let there = self.kind(target);
-            if to.contains(&there) || there == NOT_HERE && (partial || self.omission(target).is_some()) {
+            let there = self.target_kind(target, to);
+            if to.contains(&there) || there == NOT_HERE && partial {
               continue;
             }
             let id = self.ids.name(target);
@@ -237,9 +254,6 @@ impl Map {
               o
             });
             omitted.missing.push(id.into());
-            if omitted.bad_targets.last() != Some(&property.number) {
-              omitted.bad_targets.push(property.number);
-            }
           }
         }
       }
@@ -247,6 +261,34 @@ impl Map {
     for (thing, omitted) in bad {
       self.kinds[thing as usize] = NOT_HERE;
       self.omitted.push(omitted);
+    }
+    if !partial {
+      // A source can already have a diagnostic for another cell. Its link
+      // can still point to the wrong kind or to an id that is not on the map.
+      let bad_targets: Vec<Vec<usize>> = self
+        .omitted
+        .iter()
+        .map(|o| {
+          layout[o.kind as usize]
+            .properties
+            .iter()
+            .filter_map(|p| {
+              let Holds::Links(to) = &p.holds else { return None };
+              let targets = o.links.get(&p.number)?;
+              targets
+                .iter()
+                .any(|id| {
+                  let there = self.ids.find(id).map_or(NOT_HERE, |t| self.target_kind(t, to));
+                  !to.contains(&there)
+                })
+                .then_some(p.number)
+            })
+            .collect()
+        })
+        .collect();
+      for (o, targets) in self.omitted.iter_mut().zip(bad_targets) {
+        o.bad_targets = targets;
+      }
     }
   }
 }
