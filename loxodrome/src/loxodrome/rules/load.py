@@ -71,7 +71,7 @@ class Use:
 
 def files(folder: Path) -> list[Path]:
     """The Python files of a folder, by name."""
-    return sorted(folder.glob("*.py"))
+    return sorted(file for file in folder.glob("*.py") if file.name != "__init__.py")
 
 
 def schema_at(folder: Path) -> Schema:

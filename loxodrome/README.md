@@ -3,7 +3,7 @@
 Distances on the Earth, and rules on a map of your own, computed in Rust, for Python.
 
 ```bash
-pip install loxodrome
+pip install loxodrome==0.1.0
 ```
 
 ```python
@@ -63,25 +63,119 @@ back = from_shapely(there)
 
 It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geometry raises `TypeError`. A line with heights and a polygon that is no rectangle raise `InvalidGeometryError`.
 
+For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points.
+
 ## Rules on a map of your own
 
-`loxodrome.rules` checks a map. You say in a TOML file what there is on it, a rule measures something, and the answer is a finding, nothing, or "no verdict" with the reason.
+The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
+Start in an empty directory. `uv init` gives `uv add` a project to write to.
 
-```python
-from loxodrome.rules import AtLeast, Length, Measured, rule
-from playground.kinds import Swing
+**Installing a local wheel** instead of using the registry? Replace `loxodrome==0.1.0` with the path to the file.
+Match its filename to your system. `cp310-cp310` is for CPython 3.10 only. `cp311-abi3` covers 3.11–3.14.
+A local build can require a newer system than the release wheels. For example, `manylinux_2_35_x86_64`
+requires x86-64 Linux with glibc 2.35 or newer. Add `--python 3.12` to `uv add` to select that interpreter.
 
-
-@rule("swing.room", version=1, limit=AtLeast("min_room_mm", Length))
-def swing_room(swing: Swing) -> Measured:
-    """Seats of a swing hang far enough apart."""
-    return Measured(swing.length() / swing.seats)
+```bash
+uv init --bare
+uv add loxodrome==0.1.0
+mkdir rules data
 ```
 
-`Swing` is printed from your TOML file, so an editor knows what a swing has, and a type checker finds a wrong unit. `lox check FOLDER` prints it, and tries each rule on the examples below it. How to begin, and rules in Rust and TypeScript: [the repository](https://github.com/eddieland/loxodrome-rs#readme).
+Write these four files. One kind of thing, one rule and a map are enough. Only build Python files you trust.
+The commands import your code and can reformat it and fix lints.
 
-For two banks of a stream, `nearest_gap(left, right).min()` from `loxodrome.rules` gives the least distance between them, with both places. Use `paired_gap` to compare places the same fraction of the way along each bank. See [a walk along a stream](https://github.com/eddieland/loxodrome-rs#a-value-all-along-a-line).
+`schema.toml`
+
+```toml
+name = "orchard"
+version = 1
+
+[kind.Tree]
+is = "point"
+about = "One planted tree."
+
+[kind.Tree.apples]
+holds = "whole number"
+about = "Apples on this tree."
+```
+
+`rules/tree_load.py`
+
+```python
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, no_verdict, rule
+
+from kinds import Tree
+
+
+@rule("tree.load", version=1, limit=AtMost("max_apples"))
+def tree_load(tree: Tree) -> Measured:
+    """A young tree should carry at most three apples."""
+    return Measured(tree.apples)
+
+
+EXAMPLES = [
+    Example("Enough", [draw(Tree, "A", [(0, 0)], apples=3)]),
+    Example("Too many", [draw(Tree, "B", [(0, 0)], apples=4)], fails("B", 4, at=(0, 0))),
+    Example("Unknown", [draw(Tree, "C", [(0, 0)])], no_verdict("C", "missing_value")),
+]
+```
+
+`rules/tree_load.toml`
+
+```toml
+severity = "warning"
+trial = true
+max_apples = 3
+why = "Protect young branches."
+```
+
+`data/rows.json`
+
+```json
+{"tree":[{"id":"A","at":[[0,0]],"apples":3},{"id":"B","at":[[0,10000]],"apples":4},{"id":"C","at":[[0,20000]]}]}
+```
+
+Run from this directory. `kinds.py` is generated beside the schema before the first import.
+No Rust, Node, make or source checkout is needed.
+
+```bash
+uv run lox try rules/tree_load.py
+uv run lox judge . --json
+uv run lox compile rules/tree_load.py
+uv run lox profile rules/tree_load.py --map data/rows.json
+```
+
+- `try` checks the types, formats and lints the source, compiles it, tests the examples and tries the map. Fix
+  `wrong` and consider `look`. Write examples by hand first. A finding needs `fails`, a pass needs no third argument.
+- `judge` runs every rule. A passes, B has 4 apples and C has no verdict (`missing_value`). See `tried.findings`
+  and `tried.gaps` while `trial = true`. Remove that line when ready to count the findings.
+  A finding is a result. A stopped rule appears under `stopped` and makes the command fail unless on trial.
+- `compile` writes `target/try/tree_load.wasm` and `target/try/schema.json`. Give both to the
+  [JavaScript package](https://github.com/eddieland/loxodrome-rs/tree/main/page) together with the map. Rebuild with matching packages
+  if a host refuses the rule's format, engine words or schema.
+- `profile` saves timings under `target/profile` and compares with the last run. Use a larger map to draw conclusions.
+  Pass `--against clean` to start afresh. `try`, `judge` and `profile` take `--map FILE` and `--json`.
+  The default map is the first JSON file by name in `data/`. `judge --profile FILE` applies TOML overrides.
+
+### Change the example
+
+- The map key is the lower-case name of the kind. Each id is unique. Give `at` a list of positions in
+  **latitude, longitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
+  Omit an unknown property. `null` means a known absence for properties with `may_be_none = true`.
+- Use `is = "line"` for a path with two or more positions. To test its length, import `Length` and `mm`
+  from `loxodrome.rules`, use `AtMost("max_length_mm", Length)`, `return Measured(path.length())` and
+  `fails("B", mm(1001), at=(0, 0))` for a 1.001 m example. In TOML write `max_length_mm = 1000`, a whole
+  number in the unit named by the limit. A finding points at the first vertex unless you set another place
+  with `.at(...)` on the measurement. Include a failing example one unit beyond the limit. A larger violation
+  alone could still fail if someone changed the limit by one.
+- Use `AtLeast` for a minimum. Give every rule a distinct id and a Python docstring. Each file defines one
+  rule and has a TOML file with the same stem. Keep a rule's version separate from the schema version.
+- `uv run lox check .` tests Python alone. The compiler accepts a subset of Python. Keep the measuring
+  function simple, without dictionaries, and put test data in `EXAMPLES`.
+  For a subfolder `yard` run `lox judge yard` from its parent and write `from yard.kinds import Tree`.
+- Building Rust and TypeScript sources, custom Rust measurements and the map viewer needs
+  [the checkout](https://github.com/eddieland/loxodrome-rs#readme). A compiled measurement goes in `measures/`.
 
 ## State
 
-The names here can change until version 1.0. The command `loxodrome` is for trying an installation, and needs the packages for development.
+The names here can change until version 1.0.

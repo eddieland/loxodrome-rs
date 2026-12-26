@@ -122,7 +122,7 @@ fn stamp(value: &impl Serialize) -> String {
   digest(serde_json::to_vec(value).expect("a serializable manifest"))
 }
 
-/// Sorted latitude and longitude boundaries in billionths of a degree.
+/// Sorted latitude and longitude boundaries in units of 10⁻⁹ degrees.
 pub type Cuts = [Vec<i64>; 2];
 type Owner = [usize; 2];
 type Inventory = BTreeMap<String, String>;

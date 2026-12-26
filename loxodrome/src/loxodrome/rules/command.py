@@ -1,12 +1,14 @@
-"""The command `lox`: check rules, and print what follows from a schema."""
+"""The command `lox`: build and judge rules on a map."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
+from loxodrome.rules import build
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
@@ -28,13 +30,18 @@ def main() -> int:
     command("types", "Print TypeScript types for the rows")
     command("layout", "Print the schema as JSON")
 
+    build.arguments(commands)
     given = parser.parse_args()
     try:
+        if given.command in ("try", "judge", "profile", "compile"):
+            return build.run(given)
         return int(globals()[f"_{given.command}"](given))
     except BrokenPipeError:  # Who reads the output has seen enough, such as `head`.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
-    except (SchemaError, FileNotFoundError) as wrong:
+    except subprocess.CalledProcessError as failed:
+        return failed.returncode
+    except (SchemaError, OSError) as wrong:
         print(f"lox: {wrong}", file=sys.stderr)
         return 2
 

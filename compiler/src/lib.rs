@@ -14,6 +14,7 @@
 mod ast;
 mod check;
 mod code;
+pub mod command;
 mod declare;
 mod helpers;
 mod lex;
@@ -138,7 +139,9 @@ pub fn compile_with_lines(files: &[(String, String)], said: &Value, times: u8) -
 }
 
 fn made(files: &[(String, String)], said: &Value, times: u8, lines: bool) -> Result<Vec<u8>, Problem> {
-  let words = files.iter().filter(|(name, _)| name.ends_with(".words"));
+  let words = files
+    .iter()
+    .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
   written(&read(files)?, said, Value::Object(words.collect()), times, lines)
 }

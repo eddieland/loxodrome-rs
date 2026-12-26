@@ -1,0 +1,59 @@
+// Install the actual tarball in an empty project. No workspace imports in the consumer.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { python } from "./same.mjs";
+
+const read = (file) => readFileSync(file, "utf8");
+const cwd = mkdtempSync(resolve(tmpdir(), "loxodrome-"));
+const packed = JSON.parse(execFileSync("npm", ["pack", "./page", "--ignore-scripts", "--json", "--pack-destination", "target"]));
+const [{ filename, files }] = packed;
+assert.deepEqual(files.map(({ path }) => path).sort(), [
+  "COPYRIGHT-library.html", "LICENSE", "README.md", "THIRD_PARTY.txt", "core.mjs", "engine.wasm", "index.d.mts", "index.mjs", "package.json", "rules.mjs",
+].sort());
+writeFileSync(resolve(cwd, "package.json"), '{"private":true,"type":"module"}');
+execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", resolve("target", filename)], { cwd });
+const pkg = JSON.parse(read(resolve(cwd, "node_modules/loxodrome/package.json")));
+assert.equal(pkg.private, true);
+assert.ok(!pkg.scripts && !pkg.dependencies);
+const consumer = resolve(cwd, "consumer.mjs");
+writeFileSync(consumer, 'export { judge } from "loxodrome";');
+writeFileSync(resolve(cwd, "consumer.mts"), `
+import { judge, type Report } from "loxodrome";
+const report: Report = await judge("{}", "{}", [new Uint8Array()], { profile: "" });
+const value: number | undefined = report.findings[0]?.limit.value;
+// @ts-expect-error The caller supplies module bytes.
+await judge("{}", "{}", ["a path"]);
+`);
+execFileSync(resolve("node_modules/.bin/tsc"), ["--strict", "--noEmit", "--target", "es2023", "--module", "nodenext", "consumer.mts"], { cwd, stdio: "inherit" });
+const { judge } = await import(pathToFileURL(consumer));
+const map = "example/data/playground.json";
+const profile = "example/data/busy.toml";
+const layout = read("page/schema.json");
+const rows = read(map);
+for (const end of ["py", "rs", "ts"]) {
+  const module = readFileSync(`page/swing_room.${end}.wasm`);
+  assert.deepEqual(await judge(layout, rows, [module]), python(map));
+  assert.deepEqual(await judge(layout, rows, [module], { profile: read(profile) }), python(map, profile));
+  const duplicate = await judge(layout, rows, [module, module]);
+  assert.match(duplicate.stopped[0].why, /another rule/);
+  const refused = await judge(layout, rows, [new Uint8Array(), module]);
+  assert.equal(refused.stopped.length, 1);
+  assert.deepEqual(refused.findings, python(map).findings);
+}
+// A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
+for (const [version, advice] of [[0, /Build it again/], [2, /Upgrade loxodrome/]]) {
+  const bytes = readFileSync("page/swing_room.py.wasm");
+  const field = Buffer.from('"words_of_core":1');
+  const start = bytes.indexOf(field);
+  assert.ok(start >= 0);
+  bytes[start + field.length - 1] = 48 + version;
+  const refused = await judge(layout, rows, [bytes]);
+  assert.equal(refused.findings.length, 0);
+  assert.match(refused.stopped[0].why, advice);
+}
+console.log(`${filename} matches Python with and without a profile`);

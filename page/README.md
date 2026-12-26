@@ -1,0 +1,37 @@
+# loxodrome
+
+Judge a map with compiled rules in Node or a browser. This prerelease is a local tarball.
+Install it with `npm install ./loxodrome-0.1.0.tgz`. It contains the engine, ES modules and TypeScript declarations.
+No install scripts or runtime dependencies are needed.
+
+Use the matching Python package to run `lox compile rules/tree_load.py`. It writes the layout and rule below.
+The map is the JSON you gave to `lox judge . --json`.
+
+```js
+import { readFile } from "node:fs/promises";
+import { judge } from "loxodrome";
+
+const report = await judge(
+  await readFile("target/try/schema.json", "utf8"),
+  await readFile("data/rows.json", "utf8"),
+  [await readFile("target/try/tree_load.wasm")]
+);
+console.log(report.findings, report.gaps, report.tried, report.stopped);
+```
+
+For a page, serve the package directory at `/loxodrome/`, including `engine.wasm`. In a module script use
+
+```js
+import { judge } from "/loxodrome/index.mjs";
+
+const layout = await (await fetch("/schema.json")).text();
+const map = await (await fetch("/rows.json")).text();
+const rule = await (await fetch("/tree_load.wasm")).arrayBuffer();
+const report = await judge(layout, map, [rule]);
+```
+
+Pass more rule and measurement modules in the same list. The fourth argument accepts `profile` (TOML text)
+and `engine` (bytes, if your bundler relocates the engine). Use trusted modules only. The browser and Node
+have no native fuel limit. Each call creates a fresh instance, checks the examples and judges the whole map.
+Check `stopped` for refused rules, including incompatible engine words or formats, `problems` for unreadable
+rows and `tried` for rules on trial. Invalid maps or layouts can reject the promise.

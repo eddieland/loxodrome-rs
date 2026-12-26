@@ -1,5 +1,21 @@
 # Write a rule
 
+**With the Python package** start with the [four files in the wheel README](loxodrome/README.md#rules-on-a-map-of-your-own).
+From a new directory run `uv init --bare`, then `uv add loxodrome==0.1.0` after release, or `uv add /path/to/the.whl`
+for a local build. From the folder with `schema.toml`, import the generated classes from `kinds`. The commands below
+have these equivalents without a checkout.
+
+```bash
+uv run lox try rules/tree_load.py
+uv run lox judge . --map data/rows.json --json
+uv run lox compile rules/tree_load.py --out out/tree_load.wasm
+uv run lox profile rules/tree_load.py --against clean
+```
+
+`compile` puts `schema.json` beside the module. `--profile FILE` sets overrides for `judge`. Pass `--map FILE` to choose
+a map. The wheel compiles Python rules. Use the checkout for Rust and TypeScript sources, building custom measurements
+and `make show`. Only run source commands on code that you trust. They import your rule and can reformat it.
+
 *To change the engine, a library or a tool of this repository, read [`CONTRIBUTING.md`](CONTRIBUTING.md) instead.*
 
 All that you need to write one rule, for a person or an agent. Read `schema.toml` of your folder, this page and the one example that is nearest to your rule. You need no source of the engine.

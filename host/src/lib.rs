@@ -4,8 +4,10 @@
 //! what it gives. Nothing here knows in which language it was written. The
 //! page has the same in `page/rules.mjs`.
 
+pub mod judging;
 pub mod pieces;
 mod running;
+pub mod trying;
 mod watch;
 
 use std::marker::PhantomData;

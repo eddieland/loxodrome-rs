@@ -1,6 +1,8 @@
 //! The one native module of the package `loxodrome`: distances, and in `rules`
 //! the engine, the reader of schemas and the native host.
 
+mod columns;
+
 use pyo3::prelude::*;
 
 #[pymodule]
@@ -50,6 +52,18 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// Run the same commands as the standalone tools, with their exit codes.
+  #[pyfunction]
+  fn command(name: &str, args: Vec<String>) -> PyResult<u8> {
+    Ok(match name {
+      "compile" => rule_compiler::command::command(args),
+      "try" => loxodrome_host::trying::command(args),
+      "judge" => loxodrome_host::judging::command(args),
+      "profile" => loxodrome_profile::command::command(args),
+      _ => return Err(PyValueError::new_err(format!("no such command: {name}"))),
+    })
+  }
+
   /// A schema that is written as TOML, as `python` or as `layout`.
   #[pyfunction]
   fn print_schema(what: &str, file: &str) -> PyResult<String> {
@@ -77,6 +91,25 @@ mod rules {
   fn open_map(schema: &str) -> PyResult<i32> {
     let map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
     Ok(with(|session| session.hold_map(map)))
+  }
+
+  /// Fill a fresh map, then connect links once all kinds are present.
+  #[pyfunction]
+  fn load_tables(py: Python<'_>, mut tables: Vec<super::columns::Columns>) -> PyResult<()> {
+    on_map(|map| {
+      if map.ids.count() != 0 {
+        return Err("load_tables needs a fresh map".into());
+      }
+      Ok(())
+    })?;
+    for table in &mut tables {
+      let batch = table.batch(py)?;
+      on_map(|map| map.add(&batch).map(|_| ()))?;
+    }
+    on_map(|map| {
+      map.connect();
+      Ok(())
+    })
   }
 
   /// Add, replace and take away things. Gives those that changed, and those
