@@ -1021,10 +1021,21 @@ impl Rule {
     }
     let second = self.now.map_or(NOTHING, |now| now.1);
     let (key, subjects) = self.identity(thing, second, emitted);
-    let gap = json!({
+    let mut gap = json!({
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
       "subject": subjects.first(), "reason": reason, "about": about,
     });
+    let cause = with(|s| {
+      s.cause().or_else(|| {
+        let m = s.map()?;
+        let t = m.ids.find(&about)?;
+        Some(m.omission(t)?.problem["key"].as_str()?.to_owned())
+      })
+    });
+    if let Some(cause) = cause {
+      gap["cause"] = cause.into();
+      gap["reason"] = "schema".into();
+    }
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
     if emitted.is_some() || !self.gaps[self.gap_start..].contains(&gap) {

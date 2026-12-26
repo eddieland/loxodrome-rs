@@ -8,6 +8,12 @@ declare module "core" {
   export function kind(thing: number): number;
   export function rule_input(slot: number): number;
   export function rule_also(slot: number, value: number): number;
+  export function geometry_of(thing: number, property: number, survey: number): number;
+  export function geometry_length(line: number): number;
+  export function geometry_vertex(line: number, index: number): number;
+  export function vertex_height(vertex: number, survey: number): number;
+  export function geometry_holds(area: number, place: number): number;
+  export function geometry_size(area: number): number;
   export function number_of(thing: number, property: number): number;
   export function text_of(thing: number, property: number): number;
   export function link_count(thing: number, property: number): number;

@@ -5,6 +5,8 @@
 //! next judgement begins, and Python holds its number. -1, or a value that is
 //! no number, means that there is no answer.
 
+mod views;
+pub use views::*;
 mod along;
 mod geometry;
 
@@ -65,6 +67,7 @@ pub struct Session {
   pub(crate) number_error: Option<i32>,
   pub(crate) revision: u64,
   open: usize,
+  views: views::Views,
   /// What is judged comes first. Everything that a finding names follows.
   named: Vec<Thing>,
   /// The same, to find one.
@@ -172,6 +175,9 @@ impl Session {
   pub fn map(&self) -> Option<&Map> {
     self.maps.get(self.open)?.as_ref()
   }
+  pub(crate) fn cause(&self) -> Option<String> {
+    self.views.cause.clone()
+  }
   /// Whether the current call has staged measurements, before it returns.
   pub fn has_emissions(&self) -> bool {
     !self.emitted.is_empty()
@@ -205,6 +211,7 @@ impl Session {
   }
 
   fn clear(&mut self) {
+    self.views.clear();
     self.numbers.clear();
     self.number_error = None;
     self.named.clear();
@@ -232,6 +239,13 @@ impl Session {
     self.reasons.get(number).copied()
   }
   fn block(&mut self, reason: &'static str, thing: Thing) {
+    if self.blocked.is_none() && self.views.cause.is_none() {
+      self.views.cause = self
+        .map()
+        .and_then(|m| m.omission(thing)?.problem["key"].as_str().map(str::to_owned));
+    }
+    self.emitted.clear();
+    self.named.truncate(self.judged);
     self.blocked.get_or_insert((reason, thing));
     self.touch(thing as i32);
   }
@@ -307,6 +321,12 @@ macro_rules! each_word {
       kind(thing: i32) -> i32;
       rule_input(slot: i32) -> f64;
       rule_also(slot: i32, value: f64) -> i32;
+      geometry_of(thing: i32, property: i32, survey: i32) -> i32;
+      geometry_length(ticket: i32) -> f64;
+      geometry_vertex(ticket: i32, position: i32) -> i32;
+      vertex_height(place: i32, survey: i32) -> f64;
+      geometry_size(ticket: i32) -> f64;
+      geometry_holds(ticket: i32, place: i32) -> i32;
       number_of(thing: i32, property: i32) -> f64;
       text_of(thing: i32, property: i32) -> i32;
       link_count(thing: i32, property: i32) -> i32;
@@ -357,6 +377,7 @@ macro_rules! each_word {
 macro_rules! each_call {
   ($with:ident) => {
     $with! {
+      read_status() -> i32;
       select(map: i32) -> i32;
       selected() -> i32;
       drop_map(map: i32) -> i32;
@@ -601,6 +622,7 @@ pub fn rule_also(slot: i32, value: f64) -> i32 {
 pub fn number_of(thing: i32, property: i32) -> f64 {
   with(|session| {
     let thing = session.touch(thing)?;
+    session.check_promise(thing, property as usize)?;
     Some(session.map()?.number(thing, property as usize))
   })
   .unwrap_or(f64::NAN)
@@ -667,7 +689,11 @@ pub fn place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_
 
 /// In micrometers. No number without heights.
 pub fn place_height(place: i32) -> f64 {
-  number(with(|session| session.place(place)?.height_um(session.map()?)))
+  number(with(|session| {
+    let point = session.place(place)?;
+    session.check_survey(point.thing)?;
+    point.height_um(session.map()?)
+  }))
 }
 
 /// Seen from above, in micrometers.
@@ -742,6 +768,7 @@ pub fn line_add(line: i32, place: i32) -> i32 {
   handle(with(|session| {
     let place = session.place(place)?;
     let line = Thing::try_from(line).ok()?;
+    session.check_survey(place.thing)?;
     let count = session.open_map()?.lengthen(line, &place)?;
     session.known(count).map(|count| count as i32)
   }))

@@ -671,6 +671,15 @@ impl Rule {
       asked.first = running.steps - running.words * running::WORD;
     }
     asked.judged += 1;
+    if loxodrome_engine::session::read_status() == 1 {
+      asked.no_verdict += 1;
+      taken(number, judge::judge_nothing(number))?;
+      // A trapped guest has not restored its stack or its allocator.
+      let budget = running.budget();
+      self.start()?;
+      self.running.restore_budget(budget);
+      return Ok(());
+    }
     let code = match answer {
       Ok(code) => code,
       Err(error) => {

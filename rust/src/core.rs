@@ -28,7 +28,13 @@ imports! {
     kind(thing: i32) -> i32;
     rule_input(slot: i32) -> f64;
     rule_also(slot: i32, value:f64) -> i32;
-    number_of(thing: i32, property: i32) -> f64;
+    geometry_of(thing: i32, property: i32, survey: i32) -> i32;
+      geometry_length(ticket: i32) -> f64;
+      geometry_vertex(ticket: i32, position: i32) -> i32;
+      vertex_height(place: i32, survey: i32) -> f64;
+      geometry_size(ticket: i32) -> f64;
+      geometry_holds(ticket: i32, place: i32) -> i32;
+      number_of(thing: i32, property: i32) -> f64;
     text_of(thing: i32, property: i32) -> i32;
     link_count(thing: i32, property: i32) -> i32;
     link_at(thing: i32, property: i32, at: i32) -> i32;

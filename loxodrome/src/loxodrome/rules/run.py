@@ -233,6 +233,11 @@ class Judge:
                 measured = self.rule.judge(*things)
             finally:
                 raise_fault()
+            if core.read_status() == 1:
+                core.judge_nothing(self.number)
+                return
+            if core.read_status() == 2:
+                raise self._wrong("invalid or expired geometry view")
             if not isinstance(measured, Measured):
                 name = self.rule.judge.__name__
                 raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
@@ -255,9 +260,15 @@ class Judge:
             self._take(core.judge_gap_said, gap.reason, about)
             return
         except SchemaError:
+            if core.read_status() == 1:
+                core.judge_nothing(self.number)
+                return
             self._forget()
             raise
         except Exception as wrong:
+            if core.read_status() == 1:
+                core.judge_nothing(self.number)
+                return
             if _divided_by_zero(wrong):
                 self._take(core.judge_gap_said, "arithmetic", things[0].id)
                 return

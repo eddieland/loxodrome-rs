@@ -90,6 +90,9 @@ impl Session {
       return Some(*number);
     }
     for &line in left.iter().chain(&right) {
+      if matches!(field, Field::Height | Field::Above) {
+        self.check_survey(line)?;
+      }
       let count = self.map()?.ecef(line).len();
       if count < 2 || self.map()?.is_area(line) {
         self.trouble(Error::Short(line));

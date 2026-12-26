@@ -356,8 +356,16 @@ mod numbers {
     ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
       $(
         #[pyfunction]
-        pub fn $name($($value: $kind),*) -> $gives {
-          loxodrome_engine::session::$name($($value),*)
+        pub fn $name($($value: $kind),*) -> PyResult<$gives> {
+          let result=loxodrome_engine::session::$name($($value),*);
+          if loxodrome_engine::session::WORDS.contains(&stringify!($name)) {
+            match loxodrome_engine::session::read_status() {
+              1=>return Err(pyo3::exceptions::PyValueError::new_err("blocked map read")),
+              2=>return Err(pyo3::exceptions::PyValueError::new_err("invalid or expired geometry view")),
+              _=>{}
+            }
+          }
+          Ok(result)
         }
       )*
     };

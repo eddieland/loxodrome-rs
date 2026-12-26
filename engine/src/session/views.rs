@@ -1,0 +1,174 @@
+//! A rule can only use a view issued by this session during this call.
+//! Negative tickets cannot alias thing, made-line, place or list numbers.
+//! Never wrap the generation counter, even when a map is dropped.
+use super::{NOTHING, Session, with};
+use crate::map::{Shape, Thing};
+use crate::measure::{Place, holds, size_m2};
+
+#[derive(Clone, Copy)]
+struct View {
+  owner: Thing,
+  column: usize,
+  survey: i32,
+  shape: Shape,
+}
+
+#[derive(Default)]
+pub(super) struct Views {
+  issued: Vec<View>,
+  before: usize,
+  // Only original vertices can be read as exact observations.
+  vertices: std::collections::HashMap<i32, View>,
+  invalid: bool,
+  pub(super) cause: Option<String>,
+}
+
+impl Views {
+  pub(super) fn clear(&mut self) {
+    self.before += self.issued.len();
+    self.issued.clear();
+    self.vertices.clear();
+    self.invalid = false;
+    self.cause = None;
+  }
+}
+
+impl Session {
+  fn issue(&mut self, thing: i32, property: i32, survey: i32) -> Option<i32> {
+    let owner = self.touch(thing)?;
+    let column = usize::try_from(property).ok()?;
+    let map = self.map()?;
+    let p = map.schema.properties.get(column)?;
+    if !p.geometry() || p.survey() != survey || !map.schema.of(map.kind(owner)).any(|one| one.number == column) {
+      return None;
+    }
+    if map.geometry(owner, column).is_none() {
+      return (!p.required).then_some(NOTHING);
+    }
+    let shape = match p.holds.as_str() {
+      "point" => Shape::Point,
+      "polygon" => Shape::Area,
+      _ => Shape::Line,
+    };
+    let ticket = i32::try_from(self.views.before + self.views.issued.len() + 2).ok()?;
+    self.views.issued.push(View {
+      owner,
+      column,
+      survey,
+      shape,
+    });
+    Some(-ticket)
+  }
+
+  fn view(&self, ticket: i32) -> Option<View> {
+    let index = usize::try_from(ticket.checked_neg()?)
+      .ok()?
+      .checked_sub(self.views.before + 2)?;
+    let v = *self.views.issued.get(index)?;
+    self.map()?.geometry(v.owner, v.column)?;
+    Some(v)
+  }
+
+  pub(super) fn check_survey(&mut self, t: Thing) -> Option<()> {
+    if let Some(p) = self.map()?.geometry_property(t) {
+      self.check_promise(t, p)?;
+    }
+    Some(())
+  }
+
+  pub(super) fn check_promise(&mut self, t: Thing, p: usize) -> Option<()> {
+    let Some(key) = self.map()?.failure(t, p).map(str::to_owned) else {
+      return Some(());
+    };
+    self.views.cause.get_or_insert(key);
+    self.block("schema", t);
+    None
+  }
+}
+
+// No failed result passes the host import wrapper. An invalid ticket is a
+// module fault, never a gap. Only an explicitly absent sample gives NaN.
+fn checked<T>(failed: T, f: impl FnOnce(&mut Session) -> Option<T>) -> T {
+  with(|s| match f(s) {
+    Some(value) => value,
+    None => {
+      if s.blocked.is_none() {
+        s.views.invalid = true;
+      }
+      failed
+    }
+  })
+}
+
+/// Host-only status after an import. One unwinds this judgement, two stops the
+/// rule.
+pub fn read_status() -> i32 {
+  with(|s| {
+    if s.views.invalid {
+      2
+    } else {
+      i32::from(s.blocked.is_some())
+    }
+  })
+}
+
+pub fn geometry_of(thing: i32, property: i32, survey: i32) -> i32 {
+  checked(NOTHING, |s| s.issue(thing, property, survey))
+}
+
+pub fn geometry_length(ticket: i32) -> f64 {
+  checked(f64::NAN, |s| {
+    let v = s.view(ticket)?;
+    (v.shape == Shape::Line).then_some(())?;
+    Some(s.map()?.geometry(v.owner, v.column)?.length_um())
+  })
+}
+
+pub fn geometry_vertex(ticket: i32, position: i32) -> i32 {
+  checked(NOTHING, |s| {
+    let v = s.view(ticket)?;
+    let map = s.map()?;
+    let n = map.ecef(v.owner).len();
+    let index = if position == -1 {
+      n - 1
+    } else {
+      usize::try_from(position).ok()?
+    };
+    if index >= n {
+      return None;
+    }
+    let point = Place::drawn(map, v.owner, index);
+    let handle = s.hold_place(Some(point));
+    s.views.vertices.insert(handle, v);
+    Some(handle)
+  })
+}
+
+pub fn vertex_height(place: i32, survey: i32) -> f64 {
+  checked(f64::NAN, |s| {
+    let v = *s.views.vertices.get(&place)?;
+    let point = s.place(place)?;
+    if point.thing != v.owner || !matches!(survey, 1 | 2) || survey != v.survey {
+      return None;
+    }
+    s.check_promise(v.owner, v.column)?;
+    let h = s.map()?.geometry(v.owner, v.column)?.height(point.index);
+    h.map(|n| n as f64).or_else(|| (survey == 2).then_some(f64::NAN))
+  })
+}
+
+pub fn geometry_size(ticket: i32) -> f64 {
+  checked(f64::NAN, |s| {
+    let v = s.view(ticket)?;
+    (v.shape == Shape::Area).then_some(())?;
+    size_m2(s.map()?, v.owner)
+  })
+}
+
+pub fn geometry_holds(ticket: i32, place: i32) -> i32 {
+  checked(NOTHING, |s| {
+    let v = s.view(ticket)?;
+    (v.shape == Shape::Area).then_some(())?;
+    Some(i32::from(holds(s.map()?, v.owner, &s.place(place)?)))
+  })
+}
