@@ -150,6 +150,54 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   assert_eq!(said["gaps"], json!([gap]));
 }
 
+fn by_sort(link: bool, optional: bool, choices: &[&str], error_limit: i32) -> i32 {
+  let mut schema = on();
+  let sort = &mut schema["kinds"][2]["properties"][1];
+  sort["optional"] = json!(optional);
+  sort["choices"] = json!(choices);
+  let schema = signed(schema);
+  let mut section = section();
+  section["schema"] = schema["digest"].clone();
+  let rule = &mut section["rule"];
+  if link {
+    rule["link"] = json!("likes");
+  }
+  rule["limit"] = json!({"name": "max_count", "value": 2, "stricter": 1, "why": "two"});
+  rule["exceptions"] = json!([
+    {"where": {"sort": "x"}, "limit": 0, "off": null},
+    {"where": {"sort": "y"}, "limit": error_limit, "off": null, "severity": "error"}
+  ]);
+  let text = schema.to_string();
+  let mut map = Schema::read(&text).and_then(Map::new).unwrap();
+  let rows = json!({
+    "line": [{"id": "l", "at": [[0,0],[0,1]]}],
+    "thing": [{"id": "a", "sort": "x", "likes": ["b"]}, {"id": "b", "likes": []}]
+  });
+  edit(&mut map, &rows.to_string()).unwrap();
+  with(|session| session.hold_map(map));
+  open_rule(&text, &section.to_string(), "", "").unwrap()
+}
+
+#[test]
+fn only_an_available_choice_can_select_the_default() {
+  for (optional, choices, certain) in [
+    (false, &["x", "y"][..], true),
+    (true, &["x", "y"], false),
+    (false, &["x", "y", "z"], false),
+  ] {
+    let rule = by_sort(false, optional, choices, 0);
+    assert_eq!((judge_begin(rule, 2), judge_at(rule, 2, 0)), (1, -1));
+    judge_measured(rule, 1.0, place_on(0, 0));
+    let said = judge_said(rule).unwrap();
+    if certain {
+      assert_eq!(said["findings"][0]["measured"], 1, "{said}");
+      assert_eq!(said["gaps"], json!([]));
+    } else {
+      assert_eq!(said["gaps"][0]["reason"], "missing_value");
+    }
+  }
+}
+
 #[test]
 fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
   let mut section = section();
@@ -321,6 +369,19 @@ fn the_same_gap_twice_in_a_row_is_one() {
     judge_gap_said(rule, "too_short", "by hand").unwrap();
   }
   assert_eq!(judge_said(rule).unwrap()["gaps"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_certain_finding_takes_the_worst_possible_severity_of_either_end() {
+  for (error_limit, severity) in [(0, "error"), (1, "warning")] {
+    let rule = by_sort(true, false, &["x", "y", "z"], error_limit);
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+    judge_measured(rule, 1.0, place_on(0, 0));
+    let said = judge_said(rule).unwrap();
+    let finding = &said["findings"][0];
+    assert_eq!(finding["severity"], severity, "{said}");
+    assert_eq!(finding["limit"]["where"], json!({"sort": "x"}));
+  }
 }
 
 #[test]

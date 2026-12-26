@@ -7,6 +7,7 @@
 //! measuring, which is all that a rule does itself, in whatever language.
 
 pub mod example;
+mod fill;
 pub mod frame;
 pub mod geometry;
 #[cfg(test)]

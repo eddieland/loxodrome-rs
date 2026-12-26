@@ -14,15 +14,20 @@ Sine, cosine and arc tangent come from the crate `libm` at one pinned version, a
 
 [`frame.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs) turns each position into a point in space, on the ellipsoid of WGS84. From there on no longitude is left. So neither a pole nor the line where the date changes is a special case for what measures. Only the check of a row, the drawing of an example and the way back to latitude and longitude ask for them.
 
-To measure, the engine lays a plane on the ellipsoid and puts the points on it, in whole micrometers. Distances, crossings and what is near share one plane in a judgement. It touches at the first position of what is judged, or at the first place asked about if that has none. If something lies more than 20 km from there, it gets a plane of its own. If two places are more than 20 km apart, their distance is the straight line through the Earth. A length adds up straight lines in space, and a size and a direction take a plane of their own.
+To measure, the engine lays a plane on the ellipsoid and puts the points on it, in whole micrometers. Distances, crossings and what is near share one plane in a judgement. It touches at the first position of what is judged, or at the first place asked about if that has none. If something lies more than 20 km from there, it gets a plane of its own. If two places are more than 20 km apart, their distance is the straight line through the Earth. A length adds up straight lines in space, and a direction takes a plane of its own. Membership and size both use the plane at the first position of the area.
 
 - **A plane shortens a length** by a few parts in a million at 20 km from where it touches. That is why no thing on a map may reach farther than 20 km from its first position. A row that does is left out, and stands in `problems`.
-- **Heights do not count** in a distance, a length or an area. All of these are as seen from above.
+- **Heights do not count** in a distance, a length or an area. All of these are as seen from above. A line drawn straight up can touch another line or a border at its one position. The contact on the upright line has its first height.
 - **A place between two positions** is worked out on the straight line in space, and then put on the ellipsoid. To take the middle of two latitudes and longitudes instead would be off by meters on a long line, and by more near a pole.
+
+`place_along` adds the lengths from the start in the same order as `line_length` and `length_before`. Feeding the length back finds the end even after many trips over the same ground. An exact accumulated length takes precedence over the one-micrometer tolerance, even when two drawn positions are closer than that.
 
 The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short distances with [[Distances]]. `stays_on_the_chord_everywhere` looks at the places between.
 
-Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. But the positions themselves lie on a grid: a line that is meant to end on another one can miss it by 0.1 mm.
+Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. For membership and size, the engine uses the **even-odd rule**. Crossing an edge changes inside to outside or outside to inside. Two loops drawn in opposite directions can both add to the size. Drawing the same loop twice leaves only the border.
+
+For a simple ring the engine sums signed triangle areas in whole square micrometers before dividing. It recognizes convex rings by their turns and how many times their direction goes round. For other long rings, groups of successive edges share boxes so the crossing search can skip distant groups. If the outline touches or crosses itself, it cuts the plane into horizontal bands at every corner and crossing. A cut considers only the edges that reach its band. Within a band, each filled interval widens or narrows at a constant rate. The engine keeps the band levels and cut positions as exact fractions, so coincident edges cancel even when one has extra drawn positions. It multiplies each interval’s middle width by the band height to get its area.
+The positions themselves lie on a grid. A line that is meant to end on another one can miss it by 0.1 mm.
 
 ## A map is tables of numbers
 
@@ -59,6 +64,8 @@ A box surrounds each group of eight edges. The last winning edge gives a first d
 [`nearby.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/nearby.rs) puts a box in space around each thing, and the boxes into a tree. The tree is built when somebody asks for the first time, and thrown away by each edit. It only says what could be near. How far that really is, a plane says.
 
 A rule says with `reach` how far it looks, up to 20 km, and the engine stops it if it looks farther. That is not for the search, which would find the thing anyway. It is for edits: after a post was moved, the engine can say which things could have seen it, and only those are judged again. Without a promise it would have to be all of them. So the reach counts from what is judged, and from a thing that a link leads to only the rest is left. The test `how_far_a_rule_looks_counts_from_what_is_judged` shows both.
+
+A search from a linked area must fit around its whole inside. A hole in what is judged can touch that area’s border at all its corners. Between each pair of successive heights of corners and crossings, the edges stay in order. A horizontal cut there shows which intervals lie inside each area by the even-odd rule. The engine also checks the drawn border, including edges drawn twice. If it cannot establish coverage within the remaining reach, it gives `beyond_reach`.
 
 ## Lines that are not on the map
 

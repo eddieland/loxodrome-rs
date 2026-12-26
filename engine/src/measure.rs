@@ -138,26 +138,24 @@ impl Home {
     let frame = self.plane_from(one);
     plane_distance_um(frame.project(one.ecef), frame.project(other.ecef))
   }
-  /// The ring of an area, seen from a place.
-  fn ring(&self, map: &Map, area: Thing, from: &Place) -> (PlanePoint, Vec<PlanePoint>) {
-    let frame = self.plane_from(from);
-    (frame.project(from.ecef), frame.project_all(map.ecef(area)))
-  }
 }
 
 /// Whether an area holds a place. Its border belongs to it.
-pub fn holds(map: &Map, home: &Home, area: Thing, place: &Place) -> bool {
+pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
+  let Some(&first) = map.ecef(area).first() else {
+    return false;
+  };
   // No position of an area is farther from its first one. What is lies outside,
   // or even on the other side of the Earth, which a plane does not show.
-  if map
-    .ecef(area)
-    .first()
-    .is_none_or(|&first| chord_m(first, place.ecef) > MAX_EXTENT_M)
-  {
+  if chord_m(first, place.ecef) > MAX_EXTENT_M {
     return false;
   }
-  let (point, ring) = home.ring(map, area, place);
-  in_ring(&ring, point)
+  let frame = area_frame(map, area);
+  in_ring(&frame.project_all(map.ecef(area)), frame.project(place.ecef))
+}
+
+fn area_frame(map: &Map, area: Thing) -> LocalFrame {
+  LocalFrame::at(Place::drawn(map, area, 0).position)
 }
 
 /// Whether a closed ring holds a point. Its border belongs to it.
@@ -182,14 +180,8 @@ pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
   if map.ecef(area).is_empty() {
     return None;
   }
-  let first = Place::drawn(map, area, 0);
-  let (_, ring) = Home::at(&first).ring(map, area, &first);
-  let mut twice = 0_i128;
-  for (index, &[ax, ay]) in ring.iter().enumerate() {
-    let [bx, by] = ring[(index + 1) % ring.len()];
-    twice += i128::from(ax) * i128::from(by) - i128::from(bx) * i128::from(ay);
-  }
-  Some((twice as f64 / 2e12).abs())
+  let ring = area_frame(map, area).project_all(map.ecef(area));
+  Some(crate::fill::size_m2(&ring))
 }
 
 /// Length of a line in micrometers. `None` if it has no positions.

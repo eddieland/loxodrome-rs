@@ -112,9 +112,76 @@ fn a_ring_holds_what_is_in_it_and_knows_its_size() {
   draw(&mut map, "ring", "ring", &corners);
   for (at, inside) in [([5.0, 0.0], true), ([15.0, 0.0], false), ([5.0, 5.1], false)] {
     let place = drawn_at(10.0, 20.0, 0.0, at).unwrap();
-    assert_eq!(holds(&map, &Home::at(&place), 0, &place), inside, "{at:?}");
+    assert_eq!(holds(&map, 0, &place), inside, "{at:?}");
   }
   assert!(near(size_m2(&map, 0).unwrap(), 100.0));
+}
+
+#[test]
+fn size_counts_the_same_inside_as_membership() {
+  let mut map = open();
+  let (o, e, n, w, s) = ([0, 0], [0, 100_000], [100_000, 0], [0, -100_000], [-100_000, 0]);
+  let rings = json!({"ring": [
+    {"id": "opposite", "at": [o,e,n,o,s,w]},
+    {"id": "same", "at": [o,e,n,o,w,s]},
+    {"id": "twice", "at": [o,e,n,o,e,n]}
+  ]});
+  edit(&mut map, &rings.to_string()).unwrap();
+  // The east and north axes in the plane at the equator are 11.131949 and
+  // 11.057428 m. Each triangle takes half their product.
+  for ring in [0, 1] {
+    assert_eq!(size_m2(&map, ring), Some(123.090724567172));
+  }
+  assert_eq!(size_m2(&map, 2), Some(0.0));
+}
+
+#[test]
+fn membership_uses_the_area_plane_in_every_judgement() {
+  // The query is close enough to an edge that changing the plane can
+  // move it across the edge. Include a crossing of the date line and a
+  // triangle just below the north pole.
+  for (ring, origin, query, expected) in [
+    (
+      [
+        [0_i64, 179_990_000_000],
+        [27_463_789, -179_962_499_853],
+        [12_500_000, 179_920_000_000],
+      ],
+      [-50_000_000_i64, 179_920_000_000],
+      [9_532_805_i64, -179_993_512_487],
+      0,
+    ),
+    (
+      [
+        [89_950_000_000, 179_990_000_000],
+        [89_930_036_211, -129_470_567_743],
+        [89_941_250_000, 119_990_000_000],
+      ],
+      [89_985_000_000, 119_990_000_000],
+      [89_941_834_338, -142_934_496_027],
+      1,
+    ),
+  ] {
+    let mut map = open();
+    let rows = json!({"ring": [{"id": "area", "at": ring}], "left": [
+      {"id": "other", "at": [origin]}, {"id": "probe", "at": [query]}
+    ]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    let area = map.ids.find("area").unwrap();
+    let [other, probe] = ["other", "probe"].map(|id| map.ids.find(id).unwrap() as i32);
+    assert!(size_m2(&map, area).unwrap() > 0.0, "{:?}", map.problems());
+    let area = area as i32;
+    with(|session| session.hold_map(map));
+    for first in [area, other, probe] {
+      begin(first, -1);
+      let place = crate::session::place_on(probe, 0);
+      assert_eq!(
+        crate::session::area_holds(area, place),
+        expected,
+        "{query:?}, judged {first}"
+      );
+    }
+  }
 }
 
 #[test]
@@ -129,6 +196,27 @@ fn empty_and_not_known_are_two_things() {
     map.number(2, 0).is_nan() && map.number(2, 5).is_nan(),
     "a count may not be empty"
   );
+}
+
+#[test]
+fn rows_round_the_binary_product_at_a_half_step() {
+  let mut layout = schema();
+  layout["quantities"]["Length"]["m"] = json!(1_000_000);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  // The same decimal half step can land on either side after scaling.
+  // A whole count in the smallest unit preserves the intended rounding.
+  for (unit, width, expected) in [
+    ("um", 500.5, 501.0),
+    ("mm", 0.5005, 500.0),
+    ("m", 0.0005005, 500.0),
+    ("um", 501.0, 501.0),
+  ] {
+    for sign in [-1.0, 1.0] {
+      let rows = json!({"units": {"thing": {"width": unit}}, "thing": [{"id": "a", "width": sign * width}]});
+      edit(&mut map, &rows.to_string()).unwrap();
+      assert_eq!(map.number(0, 4), sign * expected, "{rows}");
+    }
+  }
 }
 
 #[test]
@@ -325,7 +413,7 @@ fn an_area_does_not_hold_the_other_side_of_the_earth() {
   let mut map = open();
   draw(&mut map, "ring", "ring", &[[-9.0, -9.0], [9.0, -9.0], [0.0, 9.0]]);
   let there = drawn_at(-10.0, -160.0, 0.0, [0.0, 0.0]).unwrap();
-  assert!(!holds(&map, &Home::at(&there), 0, &there));
+  assert!(!holds(&map, 0, &there));
 }
 
 #[test]

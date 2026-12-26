@@ -6,7 +6,7 @@ use crate::frame::{PlanePoint, nearest_on_segment};
 /// Edges in one box, so that far ones are passed over together.
 const BLOCK: usize = 16;
 
-/// A part of a thing between two drawn positions that do not lie on each other.
+/// A part of a thing between two drawn positions, or its only point.
 #[derive(Debug, Clone, Copy)]
 struct Edge {
   /// Its first position.
@@ -27,7 +27,13 @@ fn edges(points: &[PlanePoint], is_closed: bool) -> Vec<Edge> {
     index,
     ends: [points[index], points[(index + 1) % points.len()]],
   };
-  (0..count).map(edge).filter(|one| one.ends[0] != one.ends[1]).collect()
+  let mut all: Vec<_> = (0..count).map(edge).filter(|one| one.ends[0] != one.ends[1]).collect();
+  // A run of equal positions belongs to its adjacent edges. If there
+  // are none, the first position can still touch another line.
+  if all.is_empty() && !points.is_empty() {
+    all.push(edge(0));
+  }
+  all
 }
 
 fn box_of(edges: &[Edge]) -> Box {
@@ -44,17 +50,49 @@ fn is_apart(one: &Box, other: &Box) -> bool {
   (0..2).any(|axis| one[axis][1] < other[axis][0] || other[axis][1] < one[axis][0])
 }
 
+fn overlapping_blocks(tree: &[Box], at: usize, want: &Box, each: &mut impl FnMut(usize)) {
+  if is_apart(want, &tree[at]) {
+    return;
+  }
+  let leaves = tree.len() / 2;
+  if at >= leaves {
+    each(at - leaves);
+  } else {
+    overlapping_blocks(tree, at * 2, want, each);
+    overlapping_blocks(tree, at * 2 + 1, want, each);
+  }
+}
+
 /// Every pair of edges whose boxes overlap, by number.
 fn near(one: &[Edge], other: &[Edge], mut each: impl FnMut(usize, usize)) {
   let blocks: Vec<Box> = other.chunks(BLOCK).map(box_of).collect();
+  // On a long border most groups are far from the edge in question.
+  // Keep groups in drawn order so overlapping pairs are visited as before.
+  let tree = (blocks.len() > 4).then(|| {
+    let leaves = blocks.len().next_power_of_two();
+    let mut tree = vec![box_of(&[]); leaves * 2];
+    tree[leaves..leaves + blocks.len()].copy_from_slice(&blocks);
+    for at in (1..leaves).rev() {
+      let (left, right) = (tree[at * 2], tree[at * 2 + 1]);
+      tree[at] = [0, 1].map(|axis| [left[axis][0].min(right[axis][0]), left[axis][1].max(right[axis][1])]);
+    }
+    tree
+  });
   for (first, edge) in one.iter().enumerate() {
     let own = box_of(std::slice::from_ref(edge));
-    for (number, _) in blocks.iter().enumerate().filter(|(_, block)| !is_apart(&own, block)) {
+    let mut visit = |number| {
       let start = number * BLOCK;
       for second in start..other.len().min(start + BLOCK) {
         if !is_apart(&own, &box_of(&other[second..=second])) {
           each(first, second);
         }
+      }
+    };
+    if let Some(tree) = &tree {
+      overlapping_blocks(tree, 1, &own, &mut visit);
+    } else {
+      for (number, _) in blocks.iter().enumerate().filter(|(_, block)| !is_apart(&own, block)) {
+        visit(number);
       }
     }
   }
@@ -109,6 +147,9 @@ pub fn meet(one: (&[PlanePoint], bool), other: (&[PlanePoint], bool)) -> Vec<At>
 /// If the line ends where it starts, its first edge follows the last one.
 pub fn meet_itself(points: &[PlanePoint], is_closed: bool) -> Vec<At> {
   let all = edges(points, is_closed);
+  if is_closed && turns_once(&all) {
+    return Vec::new();
+  }
   let is_ring = is_closed || points.first() == points.last();
   let mut found = Vec::new();
   near(&all, &all, |first, second| {
@@ -126,6 +167,31 @@ pub fn meet_itself(points: &[PlanePoint], is_closed: bool) -> Vec<At> {
     }
   });
   found
+}
+
+/// A closed border is convex if all its turns have the same sign and its
+/// edge directions go round exactly once. A star can turn the same way at
+/// each corner too, so count crossings of the horizontal axis.
+fn turns_once(all: &[Edge]) -> bool {
+  let way = |edge: &Edge| [0, 1].map(|axis| i128::from(edge.ends[1][axis] - edge.ends[0][axis]));
+  let upper = |[x, y]: [i128; 2]| y > 0 || (y == 0 && x > 0);
+  let mut turn = 0;
+  let mut changes = 0;
+  for (one, other) in all.iter().zip(all.iter().cycle().skip(1)) {
+    let ([ax, ay], [bx, by]) = (way(one), way(other));
+    let cross = (ax * by - ay * bx).signum();
+    if cross == 0 {
+      if ax * bx + ay * by <= 0 {
+        return false;
+      }
+    } else if turn == 0 {
+      turn = cross;
+    } else if turn != cross {
+      return false;
+    }
+    changes += usize::from(upper([ax, ay]) != upper([bx, by]));
+  }
+  changes == 2
 }
 
 /// Whether an edge goes back over the one before it.
@@ -200,6 +266,17 @@ mod tests {
     assert_eq!(meets(&[], true), []);
   }
 
+  #[test]
+  fn a_star_turns_the_same_way_but_goes_round_twice() {
+    let ring = [[0, 10], [6, -8], [-10, 3], [10, 3], [-6, -8]];
+    assert!(!turns_once(&edges(&ring, true)));
+    assert_eq!(meet_itself(&ring, true).len(), 5);
+    let square = [[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]];
+    assert!(turns_once(&edges(&square, true)));
+    let reversed: Vec<_> = square.into_iter().rev().collect();
+    assert!(turns_once(&edges(&reversed, true)));
+  }
+
   /// Every pair, without a look at boxes.
   fn slowly(one: &[Edge], other: &[Edge]) -> Vec<At> {
     let mut found = Vec::new();
@@ -222,7 +299,7 @@ mod tests {
     let mut met = 0;
     for _ in 0..300 {
       let mut line = |count: usize| -> Vec<PlanePoint> { (0..count).map(|_| [next(40), next(40)]).collect() };
-      let (one, other) = (line(12), line(45));
+      let (one, other) = (line(12), line(145));
       let found = sorted(meet((&one, false), (&other, true)));
       assert_eq!(found, sorted(slowly(&edges(&one, false), &edges(&other, true))));
       met += found.len();

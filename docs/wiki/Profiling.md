@@ -72,7 +72,7 @@ Milliseconds are another number each time. So `cost` in the JSON counts: steps o
 
 ## In a page
 
-[`profile.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/profile.mjs) does what a page allows. The clock of a browser can have steps that are longer than most judgements. So it repeats a thing until the time is long enough, and says how coarse the clock was in `clock_ms`. It says how many things there is time for in one picture. It knows no functions and no lines. Those are in the tools of the browser, where each look leaves a mark.
+[`profile.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/profile.mjs) does what a page allows. The clock of a browser can have steps that are longer than most judgements. When timing a thing on its own, it repeats the judgement until the shortest of three batches spans enough clock ticks. The first batch may also pay to project a line into the plane. The report gives the clock step in `clock_ms` and says how many things there is time for in one picture. It knows no functions and no lines. Those are in the tools of the browser, where each look leaves a mark.
 
 ## If you change it
 

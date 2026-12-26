@@ -417,21 +417,25 @@ impl Bill {
   }
 }
 
-/// A name that stands in several places of a target, `_` aside.
-fn twice(all: &[Expr]) -> Option<String> {
+/// We unpack tuples from the top of the stack, in reverse order. If a name
+/// occurs twice, the first value would win where Python keeps the last.
+fn distinct_names(all: &[Expr], at: Span) -> Done {
   let mut seen = HashSet::new();
   let mut found = None;
   all.iter().for_each(|target| {
     target.walk(&mut |part| {
       if let Kind::Name(name) = &part.kind
-        && name != "_"
         && !seen.insert(name.clone())
       {
         found = Some(name.clone());
       }
     });
   });
-  found
+  if let Some(name) = found {
+    let text = format!("`{name}` is there twice. Give each value a different name");
+    return Err(Problem::new(at, text));
+  }
+  Ok(())
 }
 
 impl<'s, 'a> Body<'s, 'a> {
@@ -1059,9 +1063,7 @@ impl<'s, 'a> Body<'s, 'a> {
             ),
           ));
         }
-        if let Some(name) = twice(targets) {
-          return Err(Problem::new(target.at, format!("`{name}` is there twice")));
-        }
+        distinct_names(targets, target.at)?;
         for (target, kind) in targets.iter().zip(kinds).rev() {
           self.unpack(target, kind, out)?;
         }
@@ -1083,9 +1085,7 @@ impl<'s, 'a> Body<'s, 'a> {
   /// `first, *rest, last = links`: a list with at least so many values. Python
   /// makes a new list of the rest.
   fn spread(&mut self, targets: &[Expr], of: &Type, at: Span, out: &mut Vec<Op>) -> Done {
-    if let Some(name) = twice(targets) {
-      return Err(Problem::new(at, format!("`{name}` is there twice")));
-    }
+    distinct_names(targets, at)?;
     let stars: Vec<usize> = (0..targets.len())
       .filter(|&at| matches!(targets[at].kind, Kind::Star(_)))
       .collect();
@@ -1108,9 +1108,6 @@ impl<'s, 'a> Body<'s, 'a> {
     for (number, target) in targets.iter().enumerate() {
       let behind = star.is_some_and(|star| number > star);
       if let Kind::Star(rest) = &target.kind {
-        if matches!(&rest.kind, Kind::Name(name) if name == "_") && !self.names.contains_key("_") {
-          continue;
-        }
         out.extend([
           get(list),
           Op::W(W::I64Const(number as i64)),
@@ -1141,11 +1138,6 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// Store what lies on the stack in a variable.
   fn put(&mut self, name: &str, at: Span, kind: &Type, out: &mut Vec<Op>) -> Done {
-    // Nobody reads it, unless a parameter has this name.
-    if name == "_" && !self.names.contains_key(name) {
-      kind.slots().iter().for_each(|_| out.push(Op::W(W::Drop)));
-      return Ok(());
-    }
     let variable = match self.names.get(name) {
       Some(variable) => variable.clone(),
       None => self.declare(name, kind, at.line),

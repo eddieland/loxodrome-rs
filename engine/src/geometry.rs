@@ -14,9 +14,8 @@ pub struct TooShort(pub Thing);
 
 pub type Known<T> = Result<T, TooShort>;
 
-/// So near to a drawn position, in meters, a length ends at that position:
-/// adding up in another order gives another last digit.
-const ROUNDING_M: f64 = 1e-6;
+/// So near to a drawn position, in micrometers, a length ends there.
+const ROUNDING_UM: f64 = 1.0;
 /// Parts of the way between two positions.
 const PARTS: i128 = 1 << 40;
 
@@ -30,21 +29,36 @@ fn lengths_m(map: &Map, line: Thing) -> impl Iterator<Item = f64> {
 /// none.
 pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>> {
   let last = map.ecef(line).len().checked_sub(1).ok_or(TooShort(line))?;
-  let mut left = after_um / 1e6;
-  if left < -ROUNDING_M {
+  if after_um < -ROUNDING_UM {
     return Ok(None);
   }
+  // Sum the same prefixes as length_before and length_um. Subtracting
+  // the edges from the total can miss even the last drawn position.
+  let mut before_m = 0.0;
+  let mut snapped = None;
   for (index, length) in lengths_m(map, line).enumerate() {
-    if left <= ROUNDING_M {
+    let left_um = after_um - before_m * 1e6;
+    if left_um == 0.0 {
       return Ok(Some(Place::drawn(map, line, index)));
     }
-    if left < length - ROUNDING_M {
-      let along = (left / length * PARTS as f64).round() as i128;
+    if left_um.abs() <= ROUNDING_UM {
+      snapped.get_or_insert(index);
+    }
+    before_m += length;
+    if before_m * 1e6 - after_um > ROUNDING_UM {
+      if let Some(index) = snapped {
+        return Ok(Some(Place::drawn(map, line, index)));
+      }
+      let along = (left_um / (length * 1e6) * PARTS as f64).round() as i128;
       return Ok(Some(Place::between(map, line, index, along, PARTS)));
     }
-    left -= length;
   }
-  Ok((left <= ROUNDING_M).then(|| Place::drawn(map, line, last)))
+  let left_um = after_um - before_m * 1e6;
+  if left_um == 0.0 {
+    return Ok(Some(Place::drawn(map, line, last)));
+  }
+  let index = snapped.or_else(|| (left_um <= ROUNDING_UM).then_some(last));
+  Ok(index.map(|index| Place::drawn(map, line, index)))
 }
 
 /// The place itself if it lies on the line, or the nearest one of the line.

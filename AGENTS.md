@@ -77,13 +77,15 @@ It says which lines take the time, which things on the map are the slow ones, wh
 
 More is measured by functions that you import from `kinds`: `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
-**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
+**A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
 
 **`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
 
 A distance is from one place to another. For the one between two lines, ask `crossings` first: if there is one, it is 0. If not, take the smallest from each position of one to the other, both ways.
 
 **All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
+
+**Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
 
 **Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
 
@@ -109,6 +111,7 @@ A rule is compiled, in each language. A line means what the language says, or th
 
 ## What goes wrong most
 
+- **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **Do not catch or replace what nobody knows.** Read the value: if it is missing, the rule ends there and says "no verdict", on the thing that is judged and with its reason (`missing_value`, `missing_link`, `missing_thing`, `missing_height`). What a row leaves out is not known. `null` is an answer, "it has none", and only that you compare.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.

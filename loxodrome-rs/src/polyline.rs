@@ -7,7 +7,7 @@
 use std::f64::consts::PI;
 
 use crate::constants::EARTH_RADIUS_METERS;
-use crate::distance::geodesic_distance;
+use crate::distance::{great_circle_angle_rad, initial_direction};
 use crate::{GeodistError, Point, VertexValidationError};
 
 /// Options controlling polyline densification.
@@ -324,31 +324,31 @@ impl GreatCircleGeometry {
   fn interpolate_segment(start: Point, end: Point, central_angle_rad: f64, split_count: usize) -> Vec<Point> {
     let mut points = Vec::with_capacity(split_count);
 
-    // Prevent divide-by-zero in degenerate cases; zero-length segments are
-    // filtered earlier so this represents extremely short arcs.
-    let sin_delta = central_angle_rad.sin();
-    if sin_delta == 0.0 {
+    if split_count == 1 {
       points.push(end);
       return points;
     }
 
-    let (lat1, lon1) = (start.lat.to_radians(), start.lon.to_radians());
-    let (lat2, lon2) = (end.lat.to_radians(), end.lon.to_radians());
-
-    for step in 1..=split_count {
+    // Rotate from the start along the initial tangent. Weighting the
+    // endpoints by 1 / sin(angle) is unstable near a half turn.
+    let (sin_lat, cos_lat) = start.lat.to_radians().sin_cos();
+    let (east, north) = initial_direction(start, end, central_angle_rad);
+    let norm = east.hypot(north);
+    let (east, north) = (east / norm, north / norm);
+    for step in 1..split_count {
       let fraction = step as f64 / split_count as f64;
-      let a = ((1.0 - fraction) * central_angle_rad).sin() / sin_delta;
-      let b = (fraction * central_angle_rad).sin() / sin_delta;
-
-      let x = a * lat1.cos() * lon1.cos() + b * lat2.cos() * lon2.cos();
-      let y = a * lat1.cos() * lon1.sin() + b * lat2.cos() * lon2.sin();
-      let z = a * lat1.sin() + b * lat2.sin();
-
-      let lat = z.atan2((x * x + y * y).sqrt());
-      let lon = y.atan2(x);
-
-      points.push(Point::new_unchecked(lat.to_degrees(), lon.to_degrees()));
+      let (sin_arc, cos_arc) = (fraction * central_angle_rad).sin_cos();
+      let x = cos_lat * cos_arc - sin_lat * north * sin_arc;
+      let y = east * sin_arc;
+      let z = sin_lat * cos_arc + cos_lat * north * sin_arc;
+      let lat = z.atan2(x.hypot(y)).to_degrees();
+      let mut lon = start.lon + y.atan2(x).to_degrees();
+      if lon.abs() > 180.0 {
+        lon -= 360_f64.copysign(lon);
+      }
+      points.push(Point::new_unchecked(lat, lon));
     }
+    points.push(end);
 
     points
   }
@@ -364,14 +364,14 @@ impl SegmentGeometry for GreatCircleGeometry {
     options: &DensificationOptions,
     start_index: usize,
   ) -> Result<Option<SegmentDescriptor<Self::SegmentData>>, GeodistError> {
-    let distance = geodesic_distance(start, end)?.meters();
+    let central_angle_rad = great_circle_angle_rad(start, end);
+    let distance = EARTH_RADIUS_METERS * central_angle_rad;
 
     // Skip zero-length segments while preserving ordering.
     if distance == 0.0 {
       return Ok(None);
     }
 
-    let central_angle_rad = distance / EARTH_RADIUS_METERS;
     let split_count = Self::segment_split_count(distance, central_angle_rad, options);
 
     Ok(Some(SegmentDescriptor {
@@ -467,7 +467,38 @@ impl VertexValidator {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::Point;
+  use crate::{Point, geodesic_distance};
+
+  #[test]
+  fn samples_the_shorter_arc_near_the_antipode() {
+    let options = DensificationOptions {
+      max_segment_length_m: None,
+      max_segment_angle_deg: Some(61.0),
+      sample_cap: 10,
+    };
+    let origin = Point::new(0.0, 0.0).unwrap();
+    for lon in [179.999_999, -179.999_999] {
+      let end = Point::new(0.0, lon).unwrap();
+      let samples = densify_polyline(&[origin, end], options).unwrap();
+      assert_eq!(samples.len(), 4);
+      for (i, p) in samples.iter().enumerate() {
+        assert!(
+          p.lat.abs() < 1e-10 && (p.lon - lon * i as f64 / 3.0).abs() < 1e-10,
+          "{samples:?}"
+        );
+      }
+    }
+    // Just short of the antipode along a meridian, and exactly opposite.
+    for end in [Point::new(1e-10, 180.0).unwrap(), Point::new(0.0, 180.0).unwrap()] {
+      let samples = densify_polyline(&[origin, end], options).unwrap();
+      assert_eq!(samples.len(), 4);
+      for pair in samples.windows(2) {
+        let gap_m = geodesic_distance(pair[0], pair[1]).unwrap().meters();
+        assert!(gap_m <= EARTH_RADIUS_METERS * 61_f64.to_radians(), "{samples:?}");
+      }
+      assert!((samples[1].lat - 60.0).abs() < 1e-9);
+    }
+  }
 
   #[test]
   fn rejects_missing_knobs() {

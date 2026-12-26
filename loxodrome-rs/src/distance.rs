@@ -271,11 +271,83 @@ fn geodesic_with_bearings_inner(radius_meters: f64, p1: Point, p2: Point) -> Res
   })
 }
 
-/// Compute the forward azimuth from one latitude to another in degrees.
-pub fn initial_bearing_from_radians(lat1: f64, lat2: f64, delta_lon: f64) -> f64 {
-  let y = delta_lon.sin() * lat2.cos();
-  let x = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * delta_lon.cos();
-  normalize_bearing(y.atan2(x).to_degrees())
+/// Angle in radians between two validated positions on the sphere.
+/// For a long arc, measure the small angle to the antipode separately.
+/// Subtracting the haversine from one can lose that angle altogether.
+pub fn great_circle_angle_rad(start: Point, end: Point) -> f64 {
+  // Compare the coordinates themselves. A tiny separation can be real,
+  // and a difference rounded to 360° need not be a whole turn.
+  if start.lat == end.lat && (start.lat.abs() == 90.0 || (start.lon.abs() == 180.0 && end.lon.abs() == 180.0)) {
+    return 0.0;
+  }
+  let cos_product = start.lat.to_radians().cos() * end.lat.to_radians().cos();
+  let haversine = |lat_deg: f64, lon_deg: f64| {
+    let lat = (lat_deg.to_radians() / 2.0).sin();
+    let lon = (lon_deg.to_radians() / 2.0).sin();
+    lat * lat + cos_product * lon * lon
+  };
+  let a = haversine(end.lat - start.lat, longitude_gap_deg(start, end));
+  let b = if a > 0.5 {
+    haversine(start.lat + end.lat, opposite_meridian_gap_deg(start, end))
+  } else {
+    1.0 - a
+  };
+  2.0 * a.sqrt().atan2(b.sqrt())
+}
+
+fn longitude_gap_deg(start: Point, end: Point) -> f64 {
+  let gap = end.lon - start.lon;
+  if gap.abs() <= 180.0 {
+    return gap;
+  }
+  // Measure each side of the seam separately so the subtraction cannot
+  // round two distinct positions to a full turn.
+  let seam = 180_f64.copysign(gap);
+  (end.lon - seam) - (start.lon + seam)
+}
+
+// Subtract 180° from the larger longitude first so even a tiny
+// displacement from the opposite meridian keeps its sign.
+fn opposite_meridian_gap_deg(start: Point, end: Point) -> f64 {
+  let half_turn = 180_f64.copysign(end.lon - start.lon);
+  if start.lon.abs() > end.lon.abs() {
+    (half_turn + start.lon) - end.lon
+  } else {
+    (half_turn - end.lon) + start.lon
+  }
+}
+
+/// East and north components of the direction to the end of a spherical
+/// arc, before normalization. The two points must be valid.
+pub fn initial_direction(start: Point, end: Point, angle_rad: f64) -> (f64, f64) {
+  let lat1 = start.lat.to_radians();
+  if angle_rad > std::f64::consts::FRAC_PI_2 {
+    // Resolve the tangent in the local east and north directions, using
+    // sin(lat1 + lat2) to avoid cancellation near the antipode.
+    let gap = opposite_meridian_gap_deg(start, end).to_radians();
+    let cos_lat2 = (90.0 - end.lat.abs()).to_radians().sin();
+    let east = if gap.abs() == std::f64::consts::PI {
+      0.0
+    } else {
+      gap.sin() * cos_lat2
+    };
+    let north = (start.lat + end.lat).to_radians().sin() - lat1.sin() * cos_lat2 * 2.0 * (gap / 2.0).sin().powi(2);
+    // Exact antipodes admit any bearing. Start due north.
+    if east == 0.0 && north == 0.0 {
+      return (0.0, 1.0);
+    }
+    return (east, north);
+  }
+
+  let lat2 = end.lat.to_radians();
+  let delta_lon = longitude_gap_deg(start, end).to_radians();
+  let east = delta_lon.sin() * lat2.cos();
+  let north = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * delta_lon.cos();
+  // Distinct latitudes can round to the same value in radians.
+  if east == 0.0 && north == 0.0 {
+    return (0.0, (end.lat - start.lat).signum());
+  }
+  (east, north)
 }
 
 /// Normalize a bearing in degrees to the `[0, 360)` range.
@@ -299,26 +371,21 @@ pub fn spherical_distance_and_bearings_with_radius(
   lat2_deg: f64,
   lon2_deg: f64,
 ) -> (f64, f64, f64) {
-  let lat1_rad = lat1_deg.to_radians();
-  let lat2_rad = lat2_deg.to_radians();
-  let delta_lat = (lat2_deg - lat1_deg).to_radians();
-  let delta_lon = (lon2_deg - lon1_deg).to_radians();
-
-  let sin_lat = (delta_lat / 2.0).sin();
-  let sin_lon = (delta_lon / 2.0).sin();
-
-  let a = sin_lat * sin_lat + lat1_rad.cos() * lat2_rad.cos() * sin_lon * sin_lon;
-  let normalized_a = a.clamp(0.0, 1.0);
-  let c = 2.0 * normalized_a.sqrt().atan2((1.0 - normalized_a).sqrt());
-
-  let meters = radius_meters * c;
+  let start = Point::new_unchecked(lat1_deg, lon1_deg);
+  let end = Point::new_unchecked(lat2_deg, lon2_deg);
+  let angle = great_circle_angle_rad(start, end);
+  let meters = radius_meters * angle;
 
   if meters == 0.0 {
     return (0.0, 0.0, 0.0);
   }
 
-  let initial = initial_bearing_from_radians(lat1_rad, lat2_rad, delta_lon);
-  let reverse = initial_bearing_from_radians(lat2_rad, lat1_rad, -delta_lon);
+  let bearing = |from, to| {
+    let (east, north) = initial_direction(from, to, angle);
+    normalize_bearing(east.atan2(north).to_degrees())
+  };
+  let initial = bearing(start, end);
+  let reverse = bearing(end, start);
   let final_bearing = normalize_bearing(reverse + 180.0);
 
   (meters, initial, final_bearing)
@@ -368,6 +435,16 @@ mod tests {
   use super::*;
 
   #[test]
+  fn resolves_a_small_angle_from_the_antipode() {
+    let start = Point::new(0.0, 0.0).unwrap();
+    let end = Point::new(0.0, 179.999_999).unwrap();
+    let expected = EARTH_RADIUS_METERS * end.lon.to_radians();
+    let distance = geodesic_distance(start, end).unwrap();
+    assert!((distance.meters() - expected).abs() < 1e-6, "{distance:?}");
+    assert_eq!(geodesic_with_bearings(start, end).unwrap().distance(), distance);
+  }
+
+  #[test]
   fn computes_equatorial_degree() {
     let origin = Point::new(0.0, 0.0).unwrap();
     let east = Point::new(0.0, 1.0).unwrap();
@@ -395,6 +472,40 @@ mod tests {
     let meters = geodesic_distance(new_york, london).unwrap().meters();
     let expected = 5_570_229.873_656_523;
     assert!((meters - expected).abs() < 1e-6);
+  }
+
+  #[test]
+  fn different_coordinates_of_one_point_are_zero() {
+    for (lat, lon1, lon2) in [(90.0, 0.0, 90.0), (-90.0, 125.0, -70.0), (0.0, 180.0, -180.0)] {
+      let start = Point::new(lat, lon1).unwrap();
+      let end = Point::new(lat, lon2).unwrap();
+      assert_eq!(geodesic_distance(start, end).unwrap().meters(), 0.0);
+      let solution = geodesic_with_bearings(start, end).unwrap();
+      assert_eq!(solution.distance().meters(), 0.0);
+      assert_eq!(solution.initial_bearing_deg(), 0.0);
+      assert_eq!(solution.final_bearing_deg(), 0.0);
+    }
+    // A small distance alone does not make two points equal.
+    let start = Point::new(0.0, 0.0).unwrap();
+    let end = Point::new(0.0, 1e-15).unwrap();
+    let solution = geodesic_with_bearings(start, end).unwrap();
+    assert!(solution.distance().meters() > 0.0);
+    assert_eq!(solution.initial_bearing_deg(), 90.0);
+  }
+
+  #[test]
+  fn a_separation_next_to_the_date_line_keeps_its_size_and_direction() {
+    let seam = Point::new(0.0, 180.0).unwrap();
+    let lon = (-180.0_f64).next_up();
+    let east = Point::new(0.0, lon).unwrap();
+    let want = EARTH_RADIUS_METERS * (lon + 180.0).to_radians();
+    assert_eq!(geodesic_distances(&[(seam, east), (east, seam)]).unwrap(), [want; 2]);
+    for (from, to, heading) in [(seam, east, 90.0), (east, seam, 270.0)] {
+      let measured = geodesic_with_bearings(from, to).unwrap();
+      assert_eq!(measured.distance().meters(), want);
+      assert_eq!(measured.initial_bearing_deg(), heading);
+      assert_eq!(measured.final_bearing_deg(), heading);
+    }
   }
 
   #[test]

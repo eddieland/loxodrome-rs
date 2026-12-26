@@ -815,23 +815,26 @@ impl Rule {
     let is_broken = |held: &Held| self.beyond(count, held.limit) > 0.0;
     let mut told: Option<Held> = None;
     let mut unsure = None;
+    let mut possible = Severity::Info;
     for end in &self.ends {
-      let broken = end.can.iter().flatten().filter(|held| is_broken(held)).count();
-      if broken == 0 {
+      let broken = end.can.iter().flatten().filter(|held| is_broken(held));
+      let Some(severity) = broken.clone().map(|held| held.severity).max() else {
         continue;
-      }
-      if broken < end.can.len() {
+      };
+      if broken.count() < end.can.len() {
+        // The other end can make the finding certain. This end can
+        // then raise its severity, but cannot supply a certain limit.
+        possible = possible.max(severity);
         unsure = unsure.or(end.unknown.as_ref());
         continue;
       }
-      let severity = end.can.iter().flatten().map(|held| held.severity).max();
       // Of all that can hold it breaks also the loosest.
       let loosest = end.can.iter().flatten().min_by(|one, other| {
         self
           .beyond(count, one.limit)
           .total_cmp(&self.beyond(count, other.limit))
       });
-      let Some((held, severity)) = loosest.zip(severity) else {
+      let Some(held) = loosest else {
         continue;
       };
       let held = Held { severity, ..*held };
@@ -841,7 +844,10 @@ impl Rule {
     }
     match (told, unsure) {
       (None, Some(gap)) => Err(gap.clone()),
-      _ => Ok(told),
+      _ => Ok(told.map(|held| Held {
+        severity: held.severity.max(possible),
+        ..held
+      })),
     }
   }
 
@@ -874,15 +880,26 @@ impl Rule {
     // these if nobody knows a property.
     let mut places: Vec<Vec<Vec<Option<String>>>> = vec![Vec::new()];
     for name in &holds.limits_by {
-      let (known, gap) = self.values(thing, name, judged);
+      let kind = u8::try_from(session::kind(thing)).unwrap_or(crate::map::NOT_HERE);
+      let property = self.schema.of(kind).find(|one| one.name == *name);
+      let (known, gap) = self.values(thing, property, judged);
       // What nobody knows can be any place that an exception names. It goes
       // behind the inner ones, which are known.
       let mut can = vec![[&[None], &known[..]].concat()];
-      if let Some(gap) = gap {
+      if let Some((gap, property)) = gap.zip(property) {
         unknown.get_or_insert(gap);
         let named = holds.exceptions.iter().filter_map(|one| one.place.get(name));
-        let named: BTreeSet<Option<String>> = named.cloned().map(Some).collect();
-        let named = named.into_iter().filter(|one| !known.contains(one));
+        let mut named: BTreeSet<&String> = named.collect();
+        // Kinds can have different choices under the same name. An
+        // unnamed choice or an explicit null can still take the default.
+        if let Some(choices) = &property.choices {
+          named.retain(|value| choices.contains(value));
+          if !property.optional && choices.iter().all(|value| named.contains(value)) {
+            can.clear();
+          }
+        }
+        let named = named.into_iter().cloned().map(Some);
+        let named = named.filter(|one| !known.contains(one));
         can.extend(named.map(|one| [&[None, one], &known[..]].concat()));
       }
       let with = |before: &Vec<_>, one: &Vec<_>| [&before[..], std::slice::from_ref(one)].concat();
@@ -901,9 +918,8 @@ impl Rule {
 
   /// What an exception can name for a property of a thing, the innermost last.
   /// And why nobody knows all of it: what is missing lies around the rest.
-  fn values(&self, thing: i32, name: &str, judged: i32) -> (Vec<Option<String>>, Option<Gap>) {
-    let kind = u8::try_from(session::kind(thing)).unwrap_or(crate::map::NOT_HERE);
-    let Some(one) = self.schema.of(kind).find(|one| one.name == *name) else {
+  fn values(&self, thing: i32, property: Option<&Property>, judged: i32) -> (Vec<Option<String>>, Option<Gap>) {
+    let Some(one) = property else {
       return (Vec::new(), None);
     };
     if one.link.is_empty() {

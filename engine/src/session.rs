@@ -463,8 +463,7 @@ pub fn place_thing(place: i32) -> i32 {
 pub fn area_holds(area: i32, place: i32) -> i32 {
   handle(with(|session| {
     let (area, place) = (session.touch(area)?, session.place(place)?);
-    let home = session.home(&place);
-    Some(i32::from(holds(session.map()?, &home, area, &place)))
+    Some(i32::from(holds(session.map()?, area, &place)))
   }))
 }
 

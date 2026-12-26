@@ -71,6 +71,41 @@ fn a_place_lies_so_far_along_a_line() {
 }
 
 #[test]
+fn an_exact_length_finds_the_end_of_a_submicrometer_edge() {
+  let mut map = open();
+  let rows = json!({"line": [{
+    "id": "near-pole",
+    "at": [[89_999_898_000_i64, 0], [89_999_900_000_i64, 0], [89_999_900_000_i64, 1]],
+    "heights_mm": [0, 100, 200]
+  }]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  let before = length_before(0, place_on(0, 1));
+  let full = line_length(0);
+  assert!(full > before && full - before < 1.0);
+  assert_eq!(place_height(place_along(0, before)), 100_000.0);
+  assert_eq!(place_height(place_along(0, full)), 200_000.0);
+}
+
+#[test]
+fn short_edges_after_many_long_ones_still_reach_the_drawn_end() {
+  let mut map = open();
+  let mut at = vec![[0, 0]];
+  at.extend((0..422).map(|i| [0, if i % 2 == 0 { 179_000_000 } else { -179_000_000 }]));
+  at.extend((0..560).map(|i| [0, 46 * (i % 2)]));
+  edit(&mut map, &json!({"line": [{"id": "a", "at": at}]}).to_string()).unwrap();
+  judge(map);
+  let length = line_length(0);
+  assert_eq!(length, length_before(0, place_on(0, -1)));
+  for at in [800, 981, 982] {
+    let bend = place_on(0, at);
+    let found = place_along(0, length_before(0, bend));
+    assert_eq!(place_distance(found, bend), 0.0);
+  }
+  assert_eq!(place_along(0, length + 2.0), -2);
+}
+
+#[test]
 fn it_goes_there_and_back() {
   let zigzag: Vec<[f64; 2]> = (0..50)
     .map(|at| [f64::from(at) * 7.3, f64::from(at % 3) * 2.1])
@@ -207,6 +242,32 @@ fn who_shares_an_end_touches_there() {
   };
   assert_eq!(place_distance(touches, place_on(0, -1)), 0.0);
   assert_eq!(place_distance(touches, place_on(1, 0)), 0.0);
+}
+
+#[test]
+fn an_upright_line_touches_once_at_its_first_height() {
+  let mut map = open();
+  let rows = json!({"line": [
+    {"id": "a", "at": [[0, 0], [0, 0]], "heights_mm": [100, 200]},
+    {"id": "b", "at": [[0, 0], [0, 100_000]]},
+    {"id": "c", "at": [[0, -100_000], [0, 100_000]]},
+    {"id": "d", "at": [[0, 0], [0, 0]]},
+    {"id": "e", "at": [[0, 1], [0, 1]]}
+  ]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  for other in [1, 2, 3] {
+    for (a, b) in [(0, other), (other, 0)] {
+      let found = all(crossings(a, b));
+      assert_eq!(found.len(), 1);
+      assert_eq!(place_distance(found[0], place_on(0, 0)), 0.0);
+      if a == 0 {
+        assert_eq!(place_height(found[0]), 100_000.0);
+      }
+    }
+  }
+  assert_eq!(list_count(crossings(0, 4)), 0);
+  assert_eq!(list_count(own_crossings(0)), 0);
 }
 
 #[test]
@@ -369,6 +430,31 @@ fn how_far_a_rule_looks_counts_from_what_is_judged() {
   begin(2, -1);
   may_look(5.0);
   assert_eq!(all(near_place(place_on(1, 0), kinds(&[0]), 5.0 * M)), [1, 0]);
+}
+
+#[test]
+fn reach_covers_the_whole_linked_area_even_where_a_hole_touches_its_border() {
+  let square = [[0, 0], [0, 100_000], [100_000, 100_000], [100_000, 0]];
+  let mut outline = square.to_vec();
+  outline.extend([[0, 0], [100_000, 50_000], [50_000, 100_000]]);
+  for full in [true, false] {
+    let mut map = open();
+    let rings = json!({"ring": [{"id": "A", "at": outline}, {"id": "B", "at": square}]});
+    edit(&mut map, &rings.to_string()).unwrap();
+    let points = if full {
+      json!([{"id": "P", "at": [[50_000, 50_000]]}])
+    } else {
+      json!([])
+    };
+    edit(&mut map, &json!({"left": points}).to_string()).unwrap();
+    judge(map);
+    may_look(1.0);
+    // The middle of the hole can be left out even with a meter to spare.
+    assert_eq!((near_thing(1, kinds(&[3]), M), reason()), (-1, Some((BEYOND_REACH, 1))));
+    begin(1, -1);
+    may_look(1.0);
+    assert_eq!(list_count(near_thing(0, kinds(&[3]), M)), 0);
+  }
 }
 
 /// A place on another thing lies on the grid of the map, and so a hair beside

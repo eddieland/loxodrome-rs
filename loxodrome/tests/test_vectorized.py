@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from math import nextafter
+
 import numpy as np
 import pytest
 
-from loxodrome import InvalidGeometryError, ops
+from loxodrome import Ellipsoid, InvalidGeometryError, ops
 from loxodrome import vectorized as vz
 from loxodrome.geometry import Point
 
@@ -127,6 +129,17 @@ def test_polygons_reject_non_monotonic_offsets() -> None:
         vz.polygons_from_coords(coords, [0, 2, 1], [0, 1])
 
 
+@pytest.mark.parametrize("ellipsoid", [None, Ellipsoid.wgs84()])
+def test_equal_points_in_a_batch_have_zero_bearings(ellipsoid: Ellipsoid | None) -> None:
+    origins = vz.points_from_coords([(0.0, 0.0), (90.0, 0.0), (0.0, 180.0), (0.0, 0.0)])
+    destinations = vz.points_from_coords([(0.0, 0.0), (90.0, 90.0), (0.0, -180.0), (0.0, 1e-9)])
+
+    distances, initial, final = vz.geodesic_with_bearings_batch(origins, destinations, ellipsoid=ellipsoid).to_python()
+    assert initial == final == [0.0, 0.0, 0.0, 90.0]
+    assert distances[:3] == [0.0, 0.0, 0.0]
+    assert distances[3] > 0.0
+
+
 def test_geodesic_with_bearings_batch_matches_scalar() -> None:
     origins = vz.points_from_coords([(0.0, 0.0), (0.0, 0.0)])
     destinations = vz.points_from_coords([(0.0, 1.0), (1.0, 0.0)])
@@ -140,6 +153,16 @@ def test_geodesic_with_bearings_batch_matches_scalar() -> None:
         result.initial_bearing_deg, [expected_a.initial_bearing_deg, expected_b.initial_bearing_deg]
     )
     np.testing.assert_allclose(result.final_bearing_deg, [expected_a.final_bearing_deg, expected_b.final_bearing_deg])
+
+
+def test_spherical_batch_keeps_a_small_separation_across_the_date_line() -> None:
+    west = (0.0, 180.0)
+    east = (0.0, nextafter(-180.0, 0.0))
+    origins = vz.points_from_coords([west, east])
+    destinations = vz.points_from_coords([east, west])
+    distances, initial, final = vz.geodesic_with_bearings_batch(origins, destinations).to_python()
+    assert initial == final == [90.0, 270.0]
+    assert distances[0] == distances[1] == pytest.approx(3.1603542604879317e-9, rel=1e-12, abs=0.0)
 
 
 def test_distance_result_list_path() -> None:

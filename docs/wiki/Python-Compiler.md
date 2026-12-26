@@ -28,6 +28,7 @@ The compiler has no kind of the playground in it, and no quantity but the length
 
 There is a message for each case, with what to write instead. They stand in the code beside the test for the case. The groups are:
 
+- **A name used twice in one unpacking**. Python keeps the last value, but the compiler takes a tuple off the stack in reverse order. Write `first, last = pair`. Even `_` is an ordinary name, also inside a loop, a comprehension or a `lambda`.
 - **What keeps something**: `global`, or a function that changes a value at the top of the file. A module can be asked in any order, so nothing may be kept.
 - **What hides a missing value**: `try`. A value that nobody knows ends the rule by itself. Whoever catches that makes a pass of it.
 - **What is true or false only by custom**: a quantity or a list as a condition. Whether zero counts as missing, the author has to write.
