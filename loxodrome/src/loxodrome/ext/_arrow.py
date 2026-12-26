@@ -16,7 +16,7 @@ from .tables import Table
 try:
     import numpy as np
 
-    from ._positions import SHAPES, Positions, positions, wkb_positions
+    from ._positions import SHAPES, Positions, conversion_hint, positions, wkb_positions
 
     pa = import_module("pyarrow")
 except ModuleNotFoundError as e:
@@ -75,7 +75,14 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
 
 def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     """Read geometric meaning from field and schema metadata before looking at storage."""
-    where = f"{kind.table}.{table.geometry}"
+    encoding, array = _storage(data, kind.table, table, SHAPES[kind.shape])
+    if encoding == "wkb":
+        return wkb_positions((v.as_py() for v in array), kind, table)
+    return _native(array.combine_chunks(), kind, table)
+
+
+def _storage(data: Any, name: str, table: Table, shape: str) -> tuple[str, Any]:
+    where = f"{name}.{table.geometry}"
     field = data.schema.field(table.geometry)
     array = data[table.geometry]
     meta = field.metadata or {}
@@ -101,10 +108,10 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
             if not parquet["version"].startswith("1."):
                 raise ValueError("expected GeoParquet 1.x")
             encoding = spec["encoding"].lower()
-            if encoding not in ("wkb", SHAPES[kind.shape].lower()):
+            if encoding not in ("wkb", shape.lower()):
                 raise ValueError(f"unexpected GeoParquet encoding {encoding}")
             declared.append(encoding)
-            expected = SHAPES[kind.shape] + (" Z" if table.z is not None else "")
+            expected = shape + (" Z" if table.z is not None else "")
             types = spec["geometry_types"]
             if not isinstance(types, list) or any(t != expected for t in types):
                 raise ValueError(f"expected {expected} in geometry_types, got {types}, check Z")
@@ -128,10 +135,61 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     if encoding == "wkb":
         if not (pa.types.is_binary(array.type) or pa.types.is_large_binary(array.type)):
             raise SchemaError(f"{where}: expected binary WKB or declared GeoArrow coordinates")
-        return wkb_positions((v.as_py() for v in array), kind, table)
-    if encoding != SHAPES[kind.shape].lower():
-        raise SchemaError(f"{where}: expected {SHAPES[kind.shape]}, got {encoding}")
-    return _native(array.combine_chunks(), kind, table)
+    elif encoding != shape.lower():
+        raise SchemaError(f"{where}: expected {shape}, got {encoding}")
+    return encoding, array
+
+
+def drawing_parts(data: Any, name: str, table: Table, polygon: bool) -> list[Any]:
+    """Preserve both list levels on the way to the engine's XY geometry cells."""
+    encoding, array = _storage(data, name, table, "Polygon" if polygon else "MultiLineString")
+    if encoding == "wkb":
+        try:
+            return [_parts_wkb(v.as_py(), polygon) for v in array]
+        except (ValueError, TypeError, struct.error) as exc:
+            raise SchemaError(f"{name}.{table.geometry}: invalid WKB: {exc}") from None
+    a = array.combine_chunks()
+    for _ in range(2):
+        if a.null_count or not (pa.types.is_list(a.type) or pa.types.is_large_list(a.type)):
+            raise SchemaError("expected non-null lists of parts and vertices")
+        a = a.flatten()
+    xy = pa.struct([("x", pa.float64()), ("y", pa.float64())])
+    if a.null_count or a.type != xy or any(col.null_count for col in a.flatten()):
+        raise SchemaError("expected GeoArrow struct vertices with non-null x and y doubles")
+    return [[[[p["x"], p["y"]] for p in part] for part in row] for row in array.to_pylist()]
+
+
+def _parts_wkb(raw: bytes, polygon: bool) -> list[Any]:
+    offset = 0
+
+    def header(want: int) -> str:
+        nonlocal offset
+        flag = struct.unpack_from("B", raw, offset)[0]
+        order = "<" if flag else ">"
+        if flag > 1 or struct.unpack_from(order + "I", raw, offset + 1)[0] != want:
+            raise ValueError("expected XY polygon or multipart line without M, Z or SRID")
+        offset += 5
+        return order
+
+    def count(order: str) -> int:
+        nonlocal offset
+        n = int(struct.unpack_from(order + "I", raw, offset)[0])
+        offset += 4
+        return n
+
+    order = header(3 if polygon else 5)
+    parts = []
+    for _ in range(count(order)):
+        local = order if polygon else header(2)
+        n = count(local)
+        end = offset + n * 16
+        if end > len(raw):
+            raise ValueError("short part")
+        parts.append(list(struct.iter_unpack(local + "dd", memoryview(raw)[offset:end])))
+        offset = end
+    if offset != len(raw):
+        raise ValueError("trailing bytes")
+    return parts
 
 
 def _crs(value: Any) -> None:
@@ -140,6 +198,8 @@ def _crs(value: Any) -> None:
     proj = import_module("pyproj")
     try:
         crs = proj.CRS.from_user_input(value)
+        if crs.is_projected:
+            raise ValueError(conversion_hint(f"crs {crs.to_string()}"))
         if crs.equals(proj.CRS("OGC:CRS84"), ignore_axis_order=True):
             return
     except proj.exceptions.CRSError:

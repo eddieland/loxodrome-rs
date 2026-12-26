@@ -118,9 +118,14 @@ unsafe extern "C" fn text_call(
       answer(map.map(|map| with(|session| session.hold_map(map))))
     }
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
+    "geometry_layout" => answer(Ok(on_known(|map| map.schema.format == crate::schema::SKETCH))),
+    "validation" => answer(on_map(|map| map.validation(&given))),
     "problems" => answer(Ok(on_known(|map| {
       map.problems().into_iter().cloned().collect::<Vec<_>>()
     }))),
+    "subjects" => answer(two(&given).and_then(|kinds: Vec<u8>| {
+      with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| "no map is open".to_owned())
+    })),
     "things" => answer(
       with(|session| Some(session.map()?.things(number as u8).collect::<Vec<_>>()))
         .ok_or_else(|| "no map is open".to_owned()),

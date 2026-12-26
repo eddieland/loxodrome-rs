@@ -30,7 +30,15 @@ def judge(use: Use, rows: dict[str, Any], profile: str = "") -> dict[str, Any]:
     """
     on = Map.of_rows(use.schema, rows)
     counts, tried = Lists(), Lists()
-    notes = core.strangers(profile, [rule.rule.id for rule in use.rules])
+    ids = [rule.rule.id for rule in use.rules]
+    if json.loads(use.schema.layout)["format"] == 2026:
+        ids.extend(("schema.height", "schema.geometry", "schema.required", "schema.id"))
+        try:
+            counts.out.findings = json.loads(core.validation(profile))
+        except ValueError:
+            on.close()
+            raise
+    notes = core.strangers(profile, ids)
     for rule in use.rules:
         # The rule before may have been stopped while an example was the open map.
         on.use()

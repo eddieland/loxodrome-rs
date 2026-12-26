@@ -1,8 +1,19 @@
 """Everything that a schema or a rule needs."""
 
 from loxodrome.rules.along import Profile, Reading, height_above, heights, nearest_gap, paired_gap
+from loxodrome.rules.drawing import (
+    GeoLine,
+    GeoLineMaybeZ,
+    GeoLineZ,
+    GeoMultiLine,
+    GeoPoint,
+    GeoPointZ,
+    GeoPolygon,
+    MaybeSurveyed,
+    Surveyed,
+)
 from loxodrome.rules.errors import NoVerdict, SchemaError
-from loxodrome.rules.measure import Place, position
+from loxodrome.rules.measure import Ground, Place, position
 from loxodrome.rules.measurement import engine_word, measurement, near
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
@@ -27,6 +38,16 @@ __all__ = [
     "AtMost",
     "Drawn",
     "Example",
+    "GeoLine",
+    "GeoLineMaybeZ",
+    "MaybeSurveyed",
+    "GeoLineZ",
+    "GeoMultiLine",
+    "GeoPoint",
+    "GeoPointZ",
+    "GeoPolygon",
+    "Ground",
+    "Surveyed",
     "Length",
     "Line",
     "Links",

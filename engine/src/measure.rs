@@ -57,7 +57,12 @@ impl Place {
 
   /// Height above zero in micrometers, in proportion between two positions.
   pub fn height_um(&self, map: &Map) -> Option<f64> {
-    let um = |index: usize| Some(f64::from(map.height_mm(self.thing, index)?) * 1e3);
+    let um = |index: usize| {
+      if let Some(drawing) = map.drawing(self.thing) {
+        return Some(drawing.heights_um.get(index)?.as_ref().copied()? as f64);
+      }
+      Some(f64::from(map.height_mm(self.thing, index)?) * 1e3)
+    };
     let here = um(self.index)?;
     let climbed = if self.part > 0.0 {
       (um((self.index + 1) % map.ecef(self.thing).len())? - here) * self.part
@@ -142,6 +147,9 @@ impl Home {
 
 /// Whether an area holds a place. Its border belongs to it.
 pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
+  if let Some(drawing) = map.drawing(area) {
+    return drawing.holds(place.ecef);
+  }
   let Some(&first) = map.ecef(area).first() else {
     return false;
   };
@@ -177,6 +185,9 @@ pub(crate) fn in_ring(ring: &[PlanePoint], [x, y]: PlanePoint) -> bool {
 
 /// Size of an area in square meters. `None` if it has no positions.
 pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
+  if let Some(drawing) = map.drawing(area) {
+    return Some(drawing.size_m2());
+  }
   if map.ecef(area).is_empty() {
     return None;
   }
@@ -186,6 +197,9 @@ pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
 
 /// Length of a line in micrometers. `None` if it has no positions.
 pub fn length_um(map: &Map, line: Thing) -> Option<f64> {
+  if let Some(drawing) = map.drawing(line) {
+    return Some(drawing.length_um());
+  }
   let drawn = map.ecef(line);
   // Edges are chords, so their lengths add up in space without a plane.
   let meters: f64 = drawn.windows(2).map(|edge| chord_m(edge[0], edge[1])).sum();

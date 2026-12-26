@@ -13,7 +13,7 @@ from typing import Any, TypeVar
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError
-from loxodrome.rules.measure import Place
+from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
@@ -184,20 +184,20 @@ class Measured:
 
     def __init__(self, value: Value | None) -> None:
         self.value = value
-        self.place: Place | None = None
-        self.shown: dict[str, Place] = {}
+        self.place: Ground | None = None
+        self.shown: dict[str, Ground] = {}
 
     @classmethod
     def nothing(cls) -> Measured:
         """There is nothing to measure here, so it passes, whatever the limit is."""
         return cls(None)
 
-    def at(self, place: Place) -> Measured:
+    def at(self, place: Ground) -> Measured:
         """Where a finding points. Without it, at the first position of what is judged."""
         self.place = _place(place)
         return self
 
-    def show(self, **places: Place) -> Measured:
+    def show(self, **places: Ground) -> Measured:
         """Other places that a finding shows."""
         for name, place in places.items():
             self.shown[name] = _place(place)
@@ -240,8 +240,8 @@ def emit(other: Thing, measured: Measured) -> None:
             raise SchemaError(f"emit shows no place at {name}")
 
 
-def _place(given: Place) -> Place:
-    if not isinstance(given, Place):
+def _place(given: Ground) -> Ground:
+    if not isinstance(given, Ground):
         raise SchemaError(f"a finding points at a place, such as `slide.start()`, not at {given!r}")
     return given
 

@@ -180,7 +180,7 @@ pub trait Said {
 macro_rules! said {
   ($($kind:ty),*) => { $(impl Said for $kind { fn said(self) -> Json { json!(self) } })* };
 }
-said!(i64, f64, bool, String);
+said!(i64, f64, bool, String, Json);
 
 impl<T: Said> Said for Option<T> {
   fn said(self) -> Json {

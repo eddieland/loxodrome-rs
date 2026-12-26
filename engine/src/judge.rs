@@ -772,6 +772,19 @@ impl Rule {
       self.wrong.get_or_insert_with(|| wrong.to_owned());
       return -1;
     }
+    // Source gaps for rejected subjects, as on judge/bad-rows. Even a
+    // plan-only rule needs a readable shape. Never call its module here.
+    if self.schema.format == crate::schema::SKETCH
+      && let Some(key) = with(|s| {
+        let map = s.map()?;
+        let t = thing as Thing;
+        (map.kind(t) == crate::map::NOT_HERE).then(|| map.cause(t, None))?
+      })
+    {
+      self.turn(thing, NOTHING);
+      self.note(thing, ("schema".to_owned(), key), None);
+      return 0;
+    }
     let Some((number, at_least)) = self.link.as_ref().map(|link| (link.number, link.at_least)) else {
       return 1;
     };
@@ -796,13 +809,32 @@ impl Rule {
       let fits = u8::try_from(there).is_ok_and(|kind| self.link.as_ref().is_some_and(|link| link.to.contains(&kind)));
       if !fits {
         self.turn(thing, other);
-        self.unless_off(thing, (MISSING_THING.to_owned(), id(other)));
+        let cause = with(|s| s.map()?.cause(other as Thing, None));
+        self.unless_off(
+          thing,
+          cause.map_or_else(|| (MISSING_THING.to_owned(), id(other)), |key| ("schema".into(), key)),
+        );
         return NEXT;
       }
     }
     self.turn(thing, other);
     self.look_up(&[thing, other], thing);
-    if self.is_off() { NEXT } else { other }
+    if self.is_off() {
+      return NEXT;
+    }
+    if self.schema.format == crate::schema::SKETCH {
+      let cause = with(|session| {
+        let map = session.map()?;
+        map
+          .cause(thing as Thing, self.section.rule.needs.as_deref())
+          .or_else(|| map.cause(other as Thing, None))
+      });
+      if let Some(key) = cause {
+        self.note(thing, ("schema".into(), key), None);
+        return NEXT;
+      }
+    }
+    other
   }
 
   /// What holds for these things, for the measurement that comes.
@@ -854,10 +886,13 @@ impl Rule {
     }
     let second = self.now.map_or(NOTHING, |now| now.1);
     let (key, subjects) = self.identity(thing, second, emitted);
-    let gap = json!({
+    let mut gap = json!({
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
       "subject": subjects.first(), "reason": reason, "about": about,
     });
+    if reason == "schema" {
+      gap["cause"] = about.into();
+    }
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
     if emitted.is_some() || !self.gaps[self.gap_start..].contains(&gap) {

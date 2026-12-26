@@ -234,6 +234,7 @@ impl Session {
     let first = self.named.first().copied();
     let first = first.and_then(|thing| {
       let map = self.map()?;
+      let thing = map.primary(thing);
       (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0))
     });
     *self.home.insert(Home::at(first.as_ref().unwrap_or(place)))
@@ -553,6 +554,7 @@ pub fn place_on(thing: i32, position: i32) -> i32 {
   with(|session| {
     let place = session.touch(thing).and_then(|thing| {
       let map = session.map()?;
+      let thing = map.primary(thing);
       let count = map.ecef(thing).len() as i32;
       let index = if position < 0 { count + position } else { position };
       (0..count)

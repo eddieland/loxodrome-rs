@@ -1,0 +1,35 @@
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.WaterSlide]
+is = "none"
+about = "A water slide ending at the splash pool."
+
+[kind.WaterSlide.geometry]
+holds = "line_z"
+required = true
+datum = "park-bench-1"
+unit = "mm"
+severity = "error"
+about = "The slide from launch to landing. Zero is the park survey datum."
+
+[kind.CreekWalk]
+is = "none"
+about = "A walking route along the creek."
+
+[kind.CreekWalk.geometry]
+holds = "line_maybe_z"
+required = true
+datum = "park-bench-1"
+unit = "mm"
+about = "The path centreline with heights where surveyed. Zero is the park survey datum."
+
+[kind.FenceLine]
+is = "none"
+about = "A fence around the picnic lawn."
+
+[kind.FenceLine.geometry]
+holds = "line"
+required = true
+about = "The course of the fence in plan."

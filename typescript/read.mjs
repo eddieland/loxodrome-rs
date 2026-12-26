@@ -28,6 +28,7 @@ const NONE = TypeFlags.Null | TypeFlags.Undefined | TypeFlags.Void;
 const SHAPES = ["Thing", "Point", "Line", "Area"];
 /** What is a sign in the tree. */
 const QUANTITY = { plus: "+", minus: "-", times: "*", dividedBy: "/" };
+const GEOMETRIES = ["GeoLineMaybeZ","MaybeSurveyed","GeoLine","GeoLineZ","GeoMultiLine","GeoPoint","GeoPointZ","GeoPolygon","Ground","Surveyed"];
 const OF_THINGS = ["nameInFinding", "place", "start", "end", "places", "length", "nearest", "distanceTo", "holds", "squareMeters"];
 const OF_PLACES = ["distanceTo", "height"];
 const SIGNS = new Map([
@@ -387,6 +388,7 @@ class Body {
         }
         if (called.kind !== Is.PropertyAccessExpression) return false;
         const name = called.name.text;
+        if (name === "heightUm" && ["Surveyed", "MaybeSurveyed"].includes(this.sortOf(called.expression))) return true;
         if (this.isBuiltIn(called.expression, "Math")) {
           if (["floor", "ceil", "trunc", "round"].includes(name)) return true;
           return ["max", "min", "abs"].includes(name)
@@ -654,7 +656,7 @@ class Body {
     if (sort === "truth") return name("bool");
     // Which texts it can be is TypeScript's to check.
     if (sort === "text") return name("str");
-    if (["Place", "Profile", "Reading"].includes(sort) || this.quantities.has(sort) || this.isThing(sort)) return this.lox(node, sort);
+    if (GEOMETRIES.includes(sort) || ["Place", "Profile", "Reading"].includes(sort) || this.quantities.has(sort) || this.isThing(sort)) return this.lox(node, sort);
     if (rest.length === 1 && this.checker.isTupleType(rest[0])) {
       const all = this.checker.getTypeArguments(rest[0]).map((one) => this.type(one, node, false));
       return this.make(node, "index", name("tuple"), this.make(node, "tuple", all));
@@ -1369,7 +1371,7 @@ class Body {
     if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
       return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
     }
-    const isKnown = sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
+    const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
     if (!isKnown) throw new Refused(called.name, `a compiled rule cannot ask ${sort === "?" ? "this" : `a ${sort}`} for \`${name}\``);
     return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
   }

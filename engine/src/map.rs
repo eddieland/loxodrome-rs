@@ -51,6 +51,7 @@ pub enum Shape {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Holds {
   Number,
+  Geometry,
   /// A text, and if only some are allowed, which.
   Text(Option<Vec<String>>),
   /// Links to things of these kinds.
@@ -167,6 +168,8 @@ pub struct Batch<'a> {
 /// One column.
 #[derive(Debug)]
 pub enum Cells<'a> {
+  /// Required geometry. A bad cell refuses its row before the map is changed.
+  Geometry(Vec<Result<Arc<crate::drawing::Drawing>, String>>),
   /// With [`UNKNOWN`] and [`EMPTY`].
   Numbers(Vec<f64>),
   Texts(Vec<Text<'a>>),
@@ -211,7 +214,7 @@ pub struct Map {
   /// knows, which is not the same as none.
   left_out: HashMap<Thing, Vec<(usize, Thing)>>,
   /// The kind of each row that was left out.
-  refused: HashMap<Thing, u8>,
+  pub(crate) refused: HashMap<Thing, u8>,
   /// What is wrong with single rows: id, and a text.
   pub(crate) problems: Vec<(String, String)>,
   /// The same for links between them.
@@ -222,6 +225,9 @@ pub struct Map {
   pub(crate) projected: RefCell<Option<Projected>>,
   /// Lines that are not on it.
   pub(crate) made: Made,
+  pub(crate) unidentified: Vec<(String, usize)>,
+  pub(crate) failures: HashMap<Thing, Vec<crate::validation::Failure>>,
+  pub(crate) drawings: Vec<(Thing, Arc<crate::drawing::Drawing>)>,
 }
 
 impl Map {
@@ -278,6 +284,9 @@ impl Map {
 
   /// Positions of a thing in space, in meters. None if it is not on the map.
   pub fn ecef(&self, thing: Thing) -> &[Ecef] {
+    if let Some(drawing) = self.drawing(thing) {
+      return &drawing.space;
+    }
     if thing >= made::FIRST {
       return self.made.get(thing).map_or(&[], |line| &line.ecef);
     }
@@ -289,6 +298,9 @@ impl Map {
   /// # Panics
   /// If it does not have so many: see [`Map::ecef`].
   pub fn position(&self, thing: Thing, index: usize) -> GridPosition {
+    if let Some(drawing) = self.drawing(thing) {
+      return drawing.positions[index];
+    }
     if let Some(line) = self.made.get(thing) {
       return line.positions[index];
     }
@@ -426,6 +438,16 @@ impl Map {
     self.tree.take();
     self.projected.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
+    let required = if self.schema.format == crate::schema::SKETCH {
+      self
+        .schema
+        .of(batch.kind)
+        .filter(|p| p.required)
+        .map(|p| (p.clone(), batch.cells.iter().find(|c| c.0 == p.number).map(|c| &c.1)))
+        .collect::<Vec<_>>()
+    } else {
+      Vec::new()
+    };
     let projected = project(&batch.lat_ndeg, &batch.lon_ndeg);
     let mut changed = Vec::with_capacity(batch.ids.len());
     // Where each row went, `None` if it was left out.
@@ -435,11 +457,25 @@ impl Map {
       let shape = (&batch.lat_ndeg[range.clone()], &batch.lon_ndeg[range.clone()]);
       let problem = check_shape(kind.shape, shape, &projected[range.clone()]).and_then(|()| check_id(id));
       let thing = self.thing(id);
+      let mut unreadable = false;
+      if self.schema.format == crate::schema::SKETCH {
+        self.failures.remove(&thing);
+        for (p, column) in &required {
+          if let Some(failure) = p.check(id, row, *column) {
+            if failure.finding["rule"] == "schema.geometry" {
+              unreadable = true;
+            }
+            self.failures.entry(thing).or_default().push(failure);
+          }
+        }
+      }
       self.left_out.remove(&thing);
       self.refused.remove(&thing);
-      if let Err(problem) = problem {
+      if unreadable || problem.is_err() {
         self.refused.insert(thing, batch.kind);
-        self.problems.push(((*id).to_owned(), problem));
+        if let Err(problem) = problem {
+          self.problems.push(((*id).to_owned(), problem));
+        }
         placed.push(None);
         if self.take_away(thing) {
           changed.push(thing);
@@ -506,6 +542,19 @@ impl Map {
     {
       return Err(format!("{}: the position columns differ in length", kind.name));
     }
+    if self.schema.format == crate::schema::SKETCH {
+      let n = batch.cells.iter().filter(|c| matches!(c.1, Cells::Geometry(_))).count();
+      if self.drawings.len().saturating_add(n.saturating_mul(count))
+        > (i32::MAX as u32 - crate::drawing::FIRST) as usize
+      {
+        return Err("too many geometries".into());
+      }
+      for p in self.schema.of(batch.kind).filter(|p| p.geometry()) {
+        if !batch.cells.iter().any(|c| c.0 == p.number) {
+          return Err(format!("{}: missing geometry column", p.column()));
+        }
+      }
+    }
     let mut new = HashSet::with_capacity(count);
     for id in &batch.ids {
       if !new.insert(id) {
@@ -517,6 +566,7 @@ impl Map {
       let property = property.ok_or_else(|| format!("{} has no property {number}", kind.name))?;
       let name = format!("{}.{}", kind.name, property.name);
       let length = match (cells, &property.holds) {
+        (Cells::Geometry(all), Holds::Geometry) => all.len(),
         (Cells::Numbers(all), Holds::Number) => {
           if let Some(wrong) = all.iter().find(|&&value| value != EMPTY && value.abs() >= TOO_LARGE) {
             return Err(format!("{name}: {wrong} is too large"));
@@ -554,12 +604,20 @@ impl Map {
       table.columns.resize_with(property + 1, || None);
     }
     let mut column = table.columns[property].take().unwrap_or_else(|| match cells {
-      Cells::Numbers(_) => Column::Numbers(Vec::new()),
+      Cells::Numbers(_) | Cells::Geometry(_) => Column::Numbers(Vec::new()),
       Cells::Texts(_) => Column::Texts(Vec::new()),
       Cells::Links(..) => Column::Links(Links::default()),
     });
     column.reach(table.things.len());
     match (&mut column, cells) {
+      (Column::Numbers(all), Cells::Geometry(new)) => {
+        for (row, value) in placed.iter().zip(new) {
+          if let (Some(row), Ok(drawing)) = (row, value) {
+            all[*row] = f64::from(crate::drawing::FIRST + self.drawings.len() as u32);
+            self.drawings.push((table.things[*row], Arc::clone(drawing)));
+          }
+        }
+      }
       (Column::Numbers(all), Cells::Numbers(new)) => {
         for (row, &value) in placed.iter().zip(new) {
           if let Some(row) = *row {
@@ -633,6 +691,7 @@ impl Map {
     self.projected.take();
     let mut gone: Vec<Thing> = ids.iter().filter_map(|id| self.ids.find(id)).collect();
     gone.retain(|&thing| {
+      self.failures.remove(&thing);
       self.left_out.remove(&thing);
       self.refused.remove(&thing);
       self.take_away(thing)
@@ -775,7 +834,7 @@ fn project(lat: &[i64], lon: &[i64]) -> Vec<Ecef> {
   })
 }
 
-fn check_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_id(id: &str) -> Result<(), String> {
   let fits = !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_graphic());
   if fits {
     Ok(())
@@ -784,7 +843,7 @@ fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
-fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
+pub(crate) fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
   let (fits, needs) = match shape {
     Shape::None => (lat.is_empty(), "no position"),
     Shape::Point => (lat.len() == 1, "one position"),

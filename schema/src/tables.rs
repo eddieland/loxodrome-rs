@@ -8,9 +8,13 @@ use toml::de::{DeTable, DeValue};
 
 use crate::layout::{BUILT_IN, Held, Kind, Layout, Measure, PLAIN, Property, Units, built_in, list, table};
 
-const TOP: [&str; 6] = ["name", "version", "limits_by", "quantity", "kind", "measure"];
+const TOP: [&str; 7] = ["crs", "name", "version", "limits_by", "quantity", "kind", "measure"];
 const OF_KIND: [&str; 3] = ["is", "about", "was"];
-const OF_PROPERTY: [&str; 10] = [
+const OF_PROPERTY: [&str; 14] = [
+  "datum",
+  "severity",
+  "primary",
+  "required",
   "holds",
   "unit",
   "choice",
@@ -56,6 +60,7 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
     version: file
       .whole(top, "version")?
       .ok_or_else(|| format!("{name}: `version = 1` is missing"))?,
+    crs: file.text(top, "crs")?,
     limits_by: file.texts(top, "limits_by")?,
     ..Layout::default()
   };
@@ -175,6 +180,10 @@ impl File<'_> {
     let mut one = Property {
       of: of.to_owned(),
       unit: self.text(said, "unit")?,
+      datum: self.text(said, "datum")?,
+      severity: self.text(said, "severity")?,
+      primary: self.yes(said, "primary")?,
+      required: self.yes(said, "required")?,
       optional: self.yes(said, "may_be_none")?,
       old_names: self.texts(said, "was")?,
       at_least: self.whole(said, "at_least")?.unwrap_or(0),

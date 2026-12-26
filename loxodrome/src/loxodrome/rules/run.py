@@ -160,8 +160,7 @@ class Judge:
             core.rule_texts(self.number)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
-        for kind in self.judges:
-            self.some(core.things(kind))
+        self.some(core.subjects(self.judges))
         return self.said()[0]
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:

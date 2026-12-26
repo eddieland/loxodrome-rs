@@ -1,0 +1,4 @@
+severity = "warning"
+max_height_um = 900000
+why = "A low handle for the park shed"
+needs = ["handle.z", "sill_um"]

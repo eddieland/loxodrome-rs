@@ -42,7 +42,7 @@ def test_separated_coordinates_across_slices() -> None:
         a, b = (core.place_on(i, 0) for i in (0, 1))
         assert (core.place_lat_ndeg(a), core.place_lon_ndeg(a)) == (-2, -180_000_000_000)
         assert (core.place_lat_ndeg(b), core.place_lon_ndeg(b)) == (90_000_000_000, 0)
-    with pytest.raises(SchemaError, match="post.geometry.*3857"):
+    with pytest.raises(SchemaError, match=r"post.geometry.*3857.*OGC:CRS84.*PROJ on import.*local frame for meters"):
         open_map(schema, post=Table(_native("point", points, crs="EPSG:3857"), crs=4326))
     with pytest.raises(SchemaError, match="post.geometry.*edges"):
         open_map(schema, post=_native("point", points, edges="spherical"))

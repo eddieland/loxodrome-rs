@@ -109,6 +109,14 @@ fn same_schema(layout: &Layout, said: &Value) -> Result<(), String> {
 fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<Vec<u8>, String> {
   let mut said: Value = serde_json::from_str(said).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
+  if said["rule"]["needs"].as_array().is_some_and(Vec::is_empty)
+    && loxodrome_digest::module::imports(module, "core")
+      .ok_or(CUT)?
+      .iter()
+      .any(|name| name == "place_height")
+  {
+    return Err("a rule with needs = [] reads a height".into());
+  }
   let stamp = said.as_object_mut().and_then(|said| said.remove("stamp"));
   let wanted = stamp.map(|stamp| stamp.as_u64().unwrap_or(0).to_le_bytes());
   said["properties"] = layout

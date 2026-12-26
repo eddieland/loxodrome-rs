@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from loxodrome.rules.schema import Area
 
 
-class Place:
+class Ground:
     """A place on a thing: a drawn position, or one between two of them."""
 
     __slots__ = ("_n",)
@@ -20,9 +20,15 @@ class Place:
     def __init__(self, number: int) -> None:
         self._n = number
 
-    def distance_to(self, other: Place) -> Length:
+    def distance_to(self, other: Ground) -> Length:
         """Straight from here to there, seen from above."""
         return Length.of_base(core.place_distance(self._n, other._n))
+
+
+class Place(Ground):
+    """A place on a legacy shape with potentially unknown heights."""
+
+    __slots__ = ()
 
     def height(self) -> Length:
         """Height above zero. Between two positions it is in proportion."""

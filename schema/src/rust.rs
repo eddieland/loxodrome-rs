@@ -194,11 +194,15 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     } else {
       "printed::Several"
     };
-    let drawn = match (one.link.as_str(), one.optional) {
-      ("", false) => holds.clone(),
-      ("", true) => format!("Option<{holds}>"),
-      (_, false) => format!("{said}<{holds}>"),
-      (_, true) => format!("Option<{said}<{holds}>>"),
+    let drawn = if one.geometry().is_some() {
+      "loxodrome_rules::Json".into()
+    } else {
+      match (one.link.as_str(), one.optional) {
+        ("", false) => holds.clone(),
+        ("", true) => format!("Option<{holds}>"),
+        (_, false) => format!("{said}<{holds}>"),
+        (_, true) => format!("Option<{said}<{holds}>>"),
+      }
     };
     let upper = name.to_uppercase();
     let _ = write!(
@@ -208,6 +212,15 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     );
     if !free {
       let (gives, read) = read(layout, name, one, &holds);
+      if one.required {
+        let number = layout.number(name, one).0;
+        let _ = write!(
+          out,
+          "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    printed::required(self.0, {number})\n  }}\n",
+          one.about
+        );
+        continue;
+      }
       let _ = write!(
         out,
         "\n  /// {}\n  ///\n  /// # Errors\n  /// Nobody knows.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
@@ -220,6 +233,9 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
 
 /// The type of a property, or of the things that it leads to.
 fn holds(layout: &Layout, name: &str, one: &Property) -> String {
+  if let Some(geometry) = one.geometry() {
+    return format!("loxodrome_rules::{geometry}");
+  }
   if !one.link.is_empty() {
     return layout.kinds[&one.holds].class.clone();
   }

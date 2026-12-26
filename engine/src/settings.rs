@@ -41,6 +41,7 @@ type Place = BTreeMap<String, String>;
 /// limit.
 #[derive(Debug, Default)]
 struct Lines {
+  needs: Option<Vec<String>>,
   version: Option<i64>,
   severity: Option<Severity>,
   limit: Option<i64>,
@@ -76,6 +77,12 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let of = if of.is_empty() { text(&rule["limit"]["of"]) } else { of };
   let unit = Unit::named(&schema, &name, &of)?;
   let lines = Lines::read(&parsed(file)?, &name, false)?;
+  if let Some(needs) = &lines.needs {
+    if schema.format != crate::schema::SKETCH {
+      return Err("needs requires the experimental layout".into());
+    }
+    rule["needs"] = json!(needs);
+  }
   let missing = |what: &str| format!("it needs `{what}`. The smallest file is\n{}", smallest(&name));
   let limit = lines.limit.ok_or_else(|| missing(&name))?;
   let severity = lines.severity.ok_or_else(|| missing("severity"))?;
@@ -469,7 +476,11 @@ impl Lines {
 
   fn of(table: &Table<'_>, limit: &str, is_profile: bool) -> Result<Self, String> {
     let mut all = Self::default();
-    let own: &[&str] = if is_profile { &["version"] } else { &["range", "when"] };
+    let own: &[&str] = if is_profile {
+      &["version"]
+    } else {
+      &["range", "when", "needs"]
+    };
     let known: Vec<&str> = [limit, "severity", "why", "trial", "except"]
       .into_iter()
       .chain(own.iter().copied())
@@ -481,6 +492,16 @@ impl Lines {
         return Err(format!("there is no `{name}` here. There are: {}", known.join(", ")));
       }
       match name {
+        // A v1 rule can already have a primary limit called needs.
+        "needs" if name != limit && !is_profile => {
+          let names = value.as_array().ok_or_else(|| needs("a list of property names"))?;
+          all.needs = Some(
+            names
+              .iter()
+              .map(|n| a_text(n.get_ref()).ok_or_else(|| needs("a list of property names")))
+              .collect::<Result<_, _>>()?,
+          );
+        }
         "severity" => all.severity = Some(Severity::read(value.as_str().unwrap_or_default())?),
         "why" => all.why = Some(a_text(value).ok_or_else(|| needs("a text, for whoever reviews it"))?),
         "trial" => all.trial = Some(is_yes(value).ok_or_else(|| needs("true or false"))?),

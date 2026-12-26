@@ -625,10 +625,13 @@ impl Rule {
   }
 
   fn each(&mut self, backwards: bool) -> Result<(), String> {
-    let kinds = whole_numbers(&self.part.facts["kinds"]);
+    let kinds: Vec<_> = whole_numbers(&self.part.facts["kinds"])
+      .into_iter()
+      .map(|k| k as u8)
+      .collect();
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
-      Some(kinds.iter().flat_map(|&kind| map.things(kind as u8)).collect())
+      Some(map.subjects(&kinds))
     })
     .ok_or("no map is open")?;
     if backwards {
@@ -840,7 +843,16 @@ pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Re
 pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
   let problems = problems();
   let (mut counts, mut tried) = (Sums::default(), Sums::default());
-  let ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  let mut ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  counts.findings = with(|session| {
+    let Some(map) = session.map() else {
+      return Ok(Vec::new());
+    };
+    if map.schema.format == loxodrome_engine::schema::SKETCH {
+      ids.extend(loxodrome_engine::validation::CHECKS.map(str::to_owned));
+    }
+    map.validation(profile)
+  })?;
   let mut notes = loxodrome_engine::settings::strangers(profile, &ids)?;
   for rule in rules.iter_mut() {
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };

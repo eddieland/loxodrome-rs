@@ -96,6 +96,10 @@ export function together(core, all, silent, profile = "", issues = problems(core
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
   const out = { problems: issues, ...lists(), tried: lists() };
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
+  if (ask(core, "geometry_layout")) {
+    ids.push("schema.height", "schema.required", "schema.geometry", "schema.id");
+    out.findings = ask(core, "validation", profile);
+  }
   const notes = ask(core, "strangers", JSON.stringify([profile, ids]));
   for (const { id, trial, said: one, why, notes: own } of all) {
     const said = trial ? out.tried : out;
@@ -248,7 +252,7 @@ export class Rule {
 
   each(backwards) {
     const { core, number } = this;
-    const things = this.facts.kinds.flatMap((kind) => ask(core, "things", "", kind));
+    const things = ask(core, "subjects", JSON.stringify(this.facts.kinds));
     for (const thing of backwards ? things.reverse() : things) {
       const count = core.judge_begin(number, thing);
       for (let at = 0; at < count; at += 1) {

@@ -7,6 +7,7 @@
 //! measuring, which is all that a rule does itself, in whatever language.
 
 mod along;
+pub mod drawing;
 pub mod example;
 mod fill;
 pub mod frame;
@@ -31,5 +32,6 @@ pub mod session;
 pub mod settings;
 #[cfg(test)]
 mod tests;
+pub mod validation;
 #[cfg(target_arch = "wasm32")]
 mod web;

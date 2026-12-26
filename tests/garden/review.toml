@@ -1,0 +1,8 @@
+["schema.height"]
+severity = "warning"
+why = "Survey the slides again before the park opens."
+
+[["schema.height".except]]
+id = "old/@"
+severity = "info"
+why = "Fenced off until the new survey."

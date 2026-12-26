@@ -11,6 +11,8 @@ use crate::map::{self, Holds, Shape};
 
 /// The form of the text that this reads. Another one is refused.
 pub const FORMAT: u32 = 1;
+/// Experimental layout. Older readers must refuse these properties.
+pub const SKETCH: u32 = 2026;
 
 /// Most kinds with things of their own: one number is for what is not there.
 const KINDS: usize = crate::map::NOT_HERE as usize;
@@ -19,6 +21,7 @@ const KINDS: usize = crate::map::NOT_HERE as usize;
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Schema {
   pub format: u32,
+  pub crs: Option<String>,
   pub name: String,
   pub version: u32,
   /// Stands for everything here that a rule can depend on.
@@ -77,6 +80,11 @@ pub struct Property {
   pub holds: String,
   pub unit: Option<String>,
   pub optional: bool,
+  #[serde(default)]
+  pub required: bool,
+  #[serde(default)]
+  pub primary: bool,
+  pub severity: Option<String>,
   pub choices: Option<Vec<String>>,
   /// Empty, `one` or `several`.
   pub link: String,
@@ -89,6 +97,14 @@ pub struct Property {
 }
 
 impl Property {
+  pub(crate) fn geometry(&self) -> bool {
+    self.link.is_empty()
+      && matches!(
+        self.holds.as_str(),
+        "point" | "line" | "point_z" | "line_z" | "line_maybe_z" | "polygon" | "multi_line"
+      )
+  }
+
   /// Kind and name, as in the data.
   pub fn column(&self) -> String {
     format!("{}.{}", self.of, self.name)
@@ -111,7 +127,7 @@ impl Schema {
     }
     let wrong = |error: serde_json::Error| format!("this is no schema: {error}");
     let Form { format } = serde_json::from_str(text).map_err(wrong)?;
-    if format != FORMAT {
+    if format != FORMAT && format != SKETCH {
       return Err(format!("this schema has the form {format}, and only {FORMAT} is known"));
     }
     let mut schema: Self = serde_json::from_str(text).map_err(wrong)?;
@@ -151,6 +167,12 @@ impl Schema {
           ..one.clone()
         });
       }
+    }
+    if properties.iter().any(|p| p.required || p.geometry()) != (format == SKETCH) {
+      return Err("wrong layout format for required properties".into());
+    }
+    if format == SKETCH && schema.crs.as_deref() != Some("OGC:CRS84") {
+      return Err("geometry sketch needs OGC:CRS84".into());
     }
     schema.properties = properties;
     Ok(schema)
@@ -269,6 +291,7 @@ impl Schema {
               .number,
           )
         }
+        (None, "") if one.geometry() => Holds::Geometry,
         (None, "") if one.holds == "str" => Holds::Text(one.choices.clone()),
         (None, "") => Holds::Number,
         (None, _) => Holds::Links(one.to.clone()),

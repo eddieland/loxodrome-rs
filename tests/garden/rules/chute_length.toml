@@ -1,0 +1,4 @@
+severity = "info"
+min_length_mm = 2000
+why = "Two meters in plan for a gentle ride"
+needs = []

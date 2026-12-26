@@ -1,0 +1,252 @@
+{
+    "problems": [],
+    "findings": [
+        {
+            "key": "bed.size/lily",
+            "rule": "bed.size",
+            "version": 1,
+            "subjects": [
+                "lily"
+            ],
+            "at": {
+                "lat_ndeg": 0,
+                "lon_ndeg": 0
+            },
+            "measured": 1196,
+            "unit": "",
+            "severity": "warning",
+            "limit": {
+                "name": "min_size_dm2",
+                "value": 1400,
+                "where": {}
+            },
+            "shown": {}
+        },
+        {
+            "key": "chute.drop/bank",
+            "rule": "chute.drop",
+            "version": 1,
+            "subjects": [
+                "bank"
+            ],
+            "at": {
+                "lat_ndeg": 60000,
+                "lon_ndeg": 15000
+            },
+            "measured": 900000,
+            "unit": "",
+            "severity": "error",
+            "limit": {
+                "name": "max_drop_um",
+                "value": 800000,
+                "where": {}
+            },
+            "shown": {}
+        },
+        {
+            "key": "chute.length/bank",
+            "rule": "chute.length",
+            "version": 1,
+            "subjects": [
+                "bank"
+            ],
+            "at": {
+                "lat_ndeg": 60000,
+                "lon_ndeg": 0
+            },
+            "measured": 1670,
+            "unit": "mm",
+            "severity": "info",
+            "limit": {
+                "name": "min_length_mm",
+                "value": 2000,
+                "where": {}
+            },
+            "shown": {}
+        },
+        {
+            "key": "chute.length/old%2F%40",
+            "rule": "chute.length",
+            "version": 1,
+            "subjects": [
+                "old/@"
+            ],
+            "at": {
+                "lat_ndeg": 70000,
+                "lon_ndeg": 0
+            },
+            "measured": 1670,
+            "unit": "mm",
+            "severity": "info",
+            "limit": {
+                "name": "min_length_mm",
+                "value": 2000,
+                "where": {}
+            },
+            "shown": {}
+        },
+        {
+            "key": "door.height/shed",
+            "rule": "door.height",
+            "version": 1,
+            "subjects": [
+                "shed"
+            ],
+            "at": {
+                "lat_ndeg": 1000,
+                "lon_ndeg": 60000
+            },
+            "measured": 900001,
+            "unit": "",
+            "severity": "warning",
+            "limit": {
+                "name": "max_height_um",
+                "value": 900000,
+                "where": {}
+            },
+            "shown": {}
+        },
+        {
+            "key": "schema.geometry/spur@geometry",
+            "rule": "schema.geometry",
+            "version": 1,
+            "subjects": [
+                "spur"
+            ],
+            "kind": "walk",
+            "property": "geometry",
+            "found": 0,
+            "expected": 1,
+            "measured": 0,
+            "unit": "values",
+            "limit": {
+                "name": "required",
+                "value": 1,
+                "where": {}
+            },
+            "at": null,
+            "severity": "error",
+            "shown": {},
+            "detail": "part 0, needs at least 2 positions"
+        },
+        {
+            "key": "schema.height/old%2F%40@geometry",
+            "rule": "schema.height",
+            "version": 1,
+            "subjects": [
+                "old/@"
+            ],
+            "kind": "chute",
+            "property": "geometry",
+            "found": 1,
+            "expected": 2,
+            "measured": 1,
+            "unit": "vertices",
+            "limit": {
+                "name": "required",
+                "value": 2,
+                "where": {}
+            },
+            "at": {
+                "lat_ndeg": 70000,
+                "lon_ndeg": 15000
+            },
+            "severity": "info",
+            "shown": {},
+            "detail": "vertex 1 needs a whole height in range in mm",
+            "original_severity": "error",
+            "why": "Fenced off until the new survey."
+        },
+        {
+            "key": "schema.required/hut@sill_um",
+            "rule": "schema.required",
+            "version": 1,
+            "subjects": [
+                "hut"
+            ],
+            "kind": "door",
+            "property": "sill_um",
+            "found": 0,
+            "expected": 1,
+            "measured": 0,
+            "unit": "values",
+            "limit": {
+                "name": "required",
+                "value": 1,
+                "where": {}
+            },
+            "at": {
+                "lat_ndeg": 0,
+                "lon_ndeg": 70000
+            },
+            "severity": "error",
+            "shown": {},
+            "detail": "required whole number is absent"
+        },
+        {
+            "key": "walk.length/pond",
+            "rule": "walk.length",
+            "version": 1,
+            "subjects": [
+                "pond"
+            ],
+            "at": {
+                "lat_ndeg": 0,
+                "lon_ndeg": 40000
+            },
+            "measured": 2226,
+            "unit": "mm",
+            "severity": "warning",
+            "limit": {
+                "name": "min_length_mm",
+                "value": 3000,
+                "where": {}
+            },
+            "shown": {}
+        }
+    ],
+    "gaps": [
+        {
+            "rule": "chute.drop",
+            "key": "chute.drop/old%2F%40",
+            "subjects": [
+                "old/@"
+            ],
+            "subject": "old/@",
+            "reason": "schema",
+            "about": "schema.height/old%2F%40@geometry",
+            "cause": "schema.height/old%2F%40@geometry"
+        },
+        {
+            "rule": "door.height",
+            "key": "door.height/hut",
+            "subjects": [
+                "hut"
+            ],
+            "subject": "hut",
+            "reason": "schema",
+            "about": "schema.required/hut@sill_um",
+            "cause": "schema.required/hut@sill_um"
+        },
+        {
+            "rule": "walk.length",
+            "key": "walk.length/spur",
+            "subjects": [
+                "spur"
+            ],
+            "subject": "spur",
+            "reason": "schema",
+            "about": "schema.geometry/spur@geometry",
+            "cause": "schema.geometry/spur@geometry"
+        }
+    ],
+    "stopped": [],
+    "not_in_data": {},
+    "tried": {
+        "findings": [],
+        "gaps": [],
+        "stopped": [],
+        "not_in_data": {}
+    },
+    "notes": []
+}

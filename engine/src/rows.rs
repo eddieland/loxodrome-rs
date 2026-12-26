@@ -63,28 +63,47 @@ impl<'de> Visitor<'de> for Input {
   }
 }
 
-fn decode(text: &str) -> Result<Input, String> {
+fn decode(schema: &Schema, text: &str) -> Result<Input, String> {
   let mut parser = serde_json::Deserializer::from_str(text);
-  if let Ok(input) = parser.deserialize_map(Input::default())
+  if schema.format != crate::schema::SKETCH
+    && let Ok(input) = parser.deserialize_map(Input::default())
     && parser.end().is_ok()
   {
     return Ok(input);
   }
   // Read malformed rows as ordinary JSON to report the same id and the
   // first problem in schema order. Repeated keys take their last value.
-  let all: Row = serde_json::from_str(text).map_err(|error| format!("these are no rows: {error}"))?;
+  let mut all: Row = serde_json::from_str(text).map_err(|error| format!("these are no rows: {error}"))?;
+  if let Some(expected) = &schema.crs {
+    let supplied = all.remove("crs").unwrap_or_default();
+    if supplied != expected.as_str() {
+      let found = supplied.as_str().unwrap_or("no readable crs");
+      return Err(format!(
+        "The map gives {found} and the schema requires {expected} (longitude then latitude)."
+      ));
+    }
+  }
   let mut input = Input::default();
   for (name, value) in all {
     if matches!(name.as_str(), "units" | "removed") {
       input.header.insert(name, value);
       continue;
     }
+    let named = schema.format == crate::schema::SKETCH && schema.of(schema.kind(&name)?).any(Property::geometry);
     let row = |mut value: Value| {
       let id = value
         .as_object_mut()?
         .get_mut("id")
         .map(Value::take)
         .unwrap_or_default();
+      if named {
+        value.as_object_mut()?.remove("id");
+        return Some(Drawn {
+          id,
+          values: std::mem::take(value.as_object_mut()?),
+          ..Drawn::default()
+        });
+      }
       let mut row = serde_json::from_value(value).unwrap_or_else(|_| Drawn {
         malformed: true,
         ..Drawn::default()
@@ -171,7 +190,37 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
     let values: Vec<Option<&Value>> = rows.iter().map(|row| named(&row.values, one)).collect();
-    let cells = if !one.link.is_empty() {
+    let cells = if one.required {
+      if named(units, one).is_some() {
+        return Err(format!("{}: unit belongs in the schema", one.column()));
+      }
+      if one.geometry() {
+        Cells::Geometry(
+          values
+            .iter()
+            .map(|value| {
+              let value = value
+                .filter(|v| !v.is_null())
+                .ok_or_else(|| format!("a {} is required", one.holds))?;
+              crate::drawing::Drawing::read(one, value).map(std::sync::Arc::new)
+            })
+            .collect(),
+        )
+      } else {
+        Cells::Numbers(
+          values
+            .iter()
+            .map(|value| {
+              value
+                .and_then(Value::as_i64)
+                .map(|n| n as f64)
+                .filter(|v| v.abs() < TOO_LARGE)
+                .unwrap_or(if value.is_none() { UNKNOWN } else { EMPTY })
+            })
+            .collect(),
+        )
+      }
+    } else if !one.link.is_empty() {
       links(one, &values)?
     } else if one.holds == "str" {
       if let Some(unit) = named(units, one) {
@@ -353,7 +402,23 @@ pub type Changed = (Vec<Thing>, Vec<Thing>);
 /// # Errors
 /// Says what does not fit.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
-  let all = decode(text)?;
+  let mut all = decode(&map.schema, text)?;
+  let mut unidentified = Vec::new();
+  if map.schema.format == crate::schema::SKETCH {
+    for (name, table) in &mut all.tables {
+      let mut index = 0;
+      if let Some(rows) = table {
+        rows.retain(|row| {
+          let valid = row.id.as_str().is_some_and(|id| crate::map::check_id(id).is_ok());
+          if !valid {
+            unidentified.push((name.clone(), index));
+          }
+          index += 1;
+          valid
+        });
+      }
+    }
+  }
   let Given { tables, removed } = read(&map.schema, &all)?;
   let mut edited = HashSet::new();
   if let Some(twice) = tables
@@ -367,6 +432,7 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
     map.fits(table)?;
   }
   // From here on nothing is refused.
+  map.unidentified = unidentified;
   edited.extend(&removed);
   let mut changed = map.remove(&removed);
   let mut came = Vec::new();

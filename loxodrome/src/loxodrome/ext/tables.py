@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable, Mapping, Set
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, Literal
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
+from loxodrome.rules.drawing import GeoMultiLine, GeoPolygon
 from loxodrome.rules.measurement import edited
 from loxodrome.rules.quantities import whole
 from loxodrome.rules.run import Map, Outcome
@@ -96,6 +97,7 @@ class _Batch:
     positions: Positions | None
     number: int
     names: dict[str, str] = field(default_factory=dict)
+    drawings: list[tuple[int, bool, list[Any]]] = field(default_factory=list)
     numbers: list[tuple[int, list[float]]] = field(default_factory=list)
     texts: list[tuple[int, list[str | None], set[int]]] = field(default_factory=list)
     links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
@@ -136,7 +138,8 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
     for key in set(table.nulls) | set(table.units):
         if key not in names or key in required:
             raise SchemaError(f"{name}.{key}: give units and nulls only for property columns that are present")
-    if not spatial and (table.z is not None or table.crs is not None):
+    named = arrow and any(prop.type in (GeoPolygon, GeoMultiLine) for prop in schema.of(kind))
+    if not spatial and (table.z is not None or (table.crs is not None and not named)):
         raise SchemaError(f"{name}: this kind has no geometry")
     points = None
     if arrow:
@@ -172,6 +175,13 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
         if prop.name in batch.names:
             raise SchemaError(f"{where}: already supplied as {batch.names[prop.name]}")
         batch.names[prop.name] = key
+        if arrow and prop.type in (GeoPolygon, GeoMultiLine):
+            from ._arrow import drawing_parts
+
+            polygon = prop.type is GeoPolygon
+            parts = drawing_parts(data, name, replace(table, geometry=key), polygon)
+            batch.drawings.append((prop.number, polygon, parts))
+            continue
         values, meta = column(data, name, key, prop) if arrow else (data[key], None)
         units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
         factor = 1.0

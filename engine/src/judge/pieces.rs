@@ -351,6 +351,9 @@ impl Source<'_> {
 /// Refuses invalid rows, cuts, duplicate rule ids or a different schema.
 pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usize) -> Result<Cut, String> {
   let mut map = Map::new(Schema::read(layout)?)?;
+  if map.schema.format == crate::schema::SKETCH {
+    return Err("geometry sketch requires a whole map".into());
+  }
   rows::edit(&mut map, data)?;
   let mut unique = BTreeSet::new();
   for rule in rules {

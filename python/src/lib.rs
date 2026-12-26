@@ -121,8 +121,22 @@ mod rules {
 
   /// What is wrong with single things: id, and a text.
   #[pyfunction]
+  fn validation(profile: &str) -> PyResult<String> {
+    on_map(|map| {
+      map
+        .validation(profile)
+        .map(|all| serde_json::Value::Array(all).to_string())
+    })
+  }
+
+  #[pyfunction]
   fn problems() -> Vec<(String, String)> {
     with(|session| session.map().map(|map| map.problems().into_iter().cloned().collect())).unwrap_or_default()
+  }
+
+  #[pyfunction]
+  fn subjects(kinds: Vec<u8>) -> PyResult<Vec<Thing>> {
+    with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| PyValueError::new_err("no map is open"))
   }
 
   #[pyfunction]

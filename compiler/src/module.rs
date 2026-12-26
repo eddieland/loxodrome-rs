@@ -48,6 +48,11 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
     helpers.into_iter().collect(),
     own.into_iter().collect(),
   );
+  if needs["rule"]["needs"].as_array().is_some_and(Vec::is_empty)
+    && words.iter().any(|&word| WORDS[word].name == "place_height")
+  {
+    return Err("a rule with needs = [] reads a height".into());
+  }
   let first_helper = words.len() + code.measures.len();
   let first_own = first_helper + helpers.len();
   let first = first_own + own.len();

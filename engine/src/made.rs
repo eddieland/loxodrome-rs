@@ -88,6 +88,9 @@ impl Map {
   /// The thing on which a place of such a line lay: that of the position before
   /// it. `None` if the place is on no such line.
   pub fn owner(&self, place: &Place) -> Option<Thing> {
+    if let Some(i) = place.thing.checked_sub(crate::drawing::FIRST) {
+      return Some(self.drawings.get(i as usize)?.0);
+    }
     self.made.get(place.thing)?.things.get(place.index).copied()
   }
 

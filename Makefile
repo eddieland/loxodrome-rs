@@ -306,3 +306,15 @@ test-piece-controls: ## Remove each safeguard in a private copy and check the te
 test-package: page ## Pack the private npm module, check its types and compare its reports with Python
 	python3 .github/scripts/notices.py
 	node tests/package.mjs
+
+.PHONY: test-geometry
+test-geometry: page/engine.wasm node_modules/.package-lock.json ## Try the experimental layout on a garden in the park
+	cargo build -q --locked -p loxodrome-host
+	$(schema) typescript tests/garden/schema.toml > tests/garden/kinds.ts
+	$(schema) layout tests/garden/schema.toml > target/garden.json
+	$(call script,tests/garden,walk_length,target/walk_length.ts.wasm)
+	$(call rust,tests/garden,door_height,target/door_height.rs.wasm)
+	$(call module,tests/garden/rules/bed_size.py,target/bed_size.py.wasm)
+	$(call module,tests/garden/rules/chute_length.py,target/chute_length.py.wasm)
+	$(call module,tests/garden/rules/chute_drop.py,target/chute_drop.py.wasm)
+	node tests/geometry.mjs

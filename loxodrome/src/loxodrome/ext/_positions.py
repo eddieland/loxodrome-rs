@@ -27,11 +27,21 @@ class Positions:
     heights: Any
 
 
+def conversion_hint(source: str) -> str:
+    """How to normalize a table before it reaches the engine."""
+    return (
+        f"Convert {source} to OGC:CRS84 (longitude, latitude) with PROJ on import "
+        "and use the local frame for meters in rules."
+    )
+
+
 def shapely_positions(values: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
     """Read the coordinate sequences, avoiding operations that flatten a shape."""
     shapely = import_module("shapely")
     where = f"{kind.table}.{table.geometry}"
     if table.crs not in ("OGC:CRS84", "EPSG:4326", 4326):
+        if table.crs is not None:
+            raise SchemaError(f"{where}: {conversion_hint(f'crs {table.crs}')}")
         raise SchemaError(f"{where}: declare crs='OGC:CRS84' or 'EPSG:4326', got {table.crs!r}")
 
     def shapes() -> Iterable[Any]:
@@ -44,7 +54,7 @@ def shapely_positions(values: Sequence[Any], kind: type[Thing], table: Table) ->
             if getattr(g, "has_m", False):
                 raise SchemaError(f"{at}: M is not a height")
             if (srid := shapely.get_srid(g)) not in (0, 4326):
-                raise SchemaError(f"{at}: unexpected SRID {srid}")
+                raise SchemaError(f"{at}: {conversion_hint(f'SRID {srid}')}")
             if kind.shape == "area":
                 if g.interiors:
                     raise SchemaError(f"{at}: a ring with a hole needs another representation")

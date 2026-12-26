@@ -58,6 +58,12 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
       "readings",
     ],
     Type::Place => vec!["distance_to", "height"],
+    Type::Geometry("GeoPoint" | "GeoPointZ") => vec!["place"],
+    Type::Geometry("GeoLine" | "GeoLineZ" | "GeoLineMaybeZ") => vec!["start", "end", "length"],
+    Type::Geometry("GeoMultiLine") => vec!["length"],
+    Type::Geometry("GeoPolygon") => vec!["holds", "square_meters"],
+    Type::Ground => vec!["distance_to"],
+    Type::Surveyed | Type::MaybeSurveyed => vec!["distance_to", "height_um"],
     Type::Measured => vec!["at", "show"],
     Type::List(_) => vec!["append", "sort"],
     _ => vec![],
@@ -697,10 +703,10 @@ impl Body<'_, '_> {
       _ => {}
     }
     let takes: &[Type] = match (&kind, name) {
-      (Type::Thing(_), "nearest" | "distance_to")
-      | (Type::Place, "distance_to")
+      (Type::Thing(_), "nearest" | "distance_to") | (Type::Thing(_), "holds") => &[Type::Place],
+      (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to")
       | (Type::Measured, "at")
-      | (Type::Thing(_), "holds") => &[Type::Place],
+      | (Type::Geometry(_), "holds") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
       (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
@@ -762,6 +768,28 @@ impl Body<'_, '_> {
         out.push(Op::W(W::Drop));
         return Ok(Type::Nothing);
       }
+      (Type::Geometry(geometry), "start" | "place" | "end") => {
+        out.push(number(if name == "end" { -1 } else { 0 }));
+        Self::word("place_on", out);
+        return Ok(if *geometry == "GeoLineMaybeZ" {
+          Type::MaybeSurveyed
+        } else if geometry.ends_with('Z') {
+          Type::Surveyed
+        } else {
+          Type::Ground
+        });
+      }
+      (Type::MaybeSurveyed, "height_um") => {
+        Self::word("place_height", out);
+        let h = self.local(ValType::F64);
+        out.extend([tee(h), get(h), Op::W(W::F64Eq), get(h), Op::W(W::I64TruncSatF64S)]);
+        return Ok(Type::Int.maybe());
+      }
+      (Type::Surveyed, "height_um") => {
+        Self::word("place_height", out);
+        out.push(Op::W(W::I64TruncF64S));
+        return Ok(Type::Int);
+      }
       (Type::Thing(_), "place" | "start") => {
         out.push(number(0));
         Self::word("place_on", out);
@@ -779,7 +807,7 @@ impl Body<'_, '_> {
         out.push(get(list));
         return Ok(Type::List(Box::new(Type::Place)));
       }
-      (Type::Thing(_), "length") => {
+      (Type::Thing(_) | Type::Geometry(_), "length") => {
         let line = self.keep(kind, out)[0];
         out.push(get(line));
         Self::word("line_length", out);
@@ -799,16 +827,16 @@ impl Body<'_, '_> {
         Self::word("place_distance", out);
         return Ok(Type::length());
       }
-      (Type::Thing(_), "holds") => {
+      (Type::Thing(_) | Type::Geometry(_), "holds") => {
         Self::word("area_holds", out);
         out.extend([number(1), Op::W(W::I32Eq)]);
         return Ok(Type::Bool);
       }
-      (Type::Thing(_), "square_meters") => {
+      (Type::Thing(_) | Type::Geometry(_), "square_meters") => {
         Self::word("area_size", out);
         return Ok(Type::Float);
       }
-      (Type::Place, "distance_to") => {
+      (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to") => {
         Self::word("place_distance", out);
         return Ok(Type::length());
       }
@@ -885,7 +913,7 @@ impl Body<'_, '_> {
     // Python works out all places before the call.
     let mut places = Vec::new();
     for (name, value) in named {
-      self.fitting(value, &Type::Place, "`show` takes", out)?;
+      self.fitting(value, &Type::Ground, "`show` takes", out)?;
       places.push((name, self.keep(&Type::Place, out)[0]));
     }
     let pair = Type::Tuple(vec![Type::Place, Type::Place]);

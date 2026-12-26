@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeAlias, TypeVar, Union
 
 from loxodrome.rules import core
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Place, area_holds
 from loxodrome.rules.quantities import Length, Quantity
@@ -164,7 +165,7 @@ class Property:
             if not all(isinstance(choice, str) for choice in self.choices):
                 raise SchemaError(f"{where}: a Literal has texts only. Use an int for a number")
             one = str
-        if not isinstance(one, type) or not (issubclass(one, Quantity) or one in (float, int, bool, str)):
+        if not isinstance(one, type) or not (issubclass(one, (Quantity, Geometry)) or one in (float, int, bool, str)):
             raise SchemaError(f"{where}: a value is a quantity, a float, an int, a bool, a str or a Literal, not {one}")
         self.type = kind = one
         if issubclass(one, Quantity):
@@ -390,7 +391,9 @@ class Schema:
                     one.about = texts.get((kind.__name__, name), "")
                     if not one.about:
                         raise SchemaError(f"{where} does not say what it means: write a text below it")
-                    if any(hasattr(base, name) for base in _BASES if issubclass(kind, base)) or name in _TAKEN:
+                    if any(hasattr(base, name) for base in _BASES if issubclass(kind, base)) or (
+                        name in _TAKEN and kind.shape != "none"
+                    ):
                         raise SchemaError(f"{where}: this name is taken. Choose another")
                     for base in kind.__mro__[1:]:
                         if isinstance(vars(base).get(name), Property):

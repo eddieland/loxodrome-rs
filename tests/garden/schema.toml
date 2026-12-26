@@ -1,0 +1,55 @@
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Bed]
+is = "none"
+about = "A flower bed with a pond cut out."
+
+[kind.Bed.soil]
+holds = "polygon"
+required = true
+about = "Where the gardener can plant."
+
+[kind.Walk]
+is = "none"
+about = "Two stretches of the garden walk."
+
+[kind.Walk.geometry]
+holds = "multi_line"
+required = true
+about = "The stretches that need gravel."
+
+[kind.Door]
+is = "none"
+about = "A shed door."
+
+[kind.Door.handle]
+holds = "point_z"
+datum = "park-bench-1"
+unit = "um"
+required = true
+about = "Handle centre above the park datum."
+
+[kind.Door.outline]
+holds = "polygon"
+primary = true
+required = true
+about = "Footprint of the closed door."
+
+[kind.Door.sill_um]
+holds = "whole number"
+required = true
+about = "Sill above the same park datum in micrometers."
+
+[kind.Chute]
+is = "none"
+about = "Slide into the park."
+
+[kind.Chute.geometry]
+holds = "line_z"
+datum = "park-bench-1"
+unit = "mm"
+required = true
+severity = "error"
+about = "Downhill with heights above the park datum."

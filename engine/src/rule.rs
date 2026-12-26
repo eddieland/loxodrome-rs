@@ -81,6 +81,8 @@ pub(crate) struct Declared {
   pub kind: String,
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
+  /// Required values accessed by this rule on its subject. Absent means all.
+  pub needs: Option<Vec<String>>,
   pub limit: Limit,
   #[serde(default)]
   exceptions: Vec<Except>,
@@ -284,6 +286,20 @@ impl Section {
     }
     let section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
+    if schema.format == crate::schema::SKETCH {
+      if id.starts_with("schema.") {
+        return Err("schema.* is for built-in checks".into());
+      }
+      if let Some(names) = &section.rule.needs {
+        for kind in schema.below(&section.rule.kind)? {
+          for name in names {
+            if !schema.of(kind).any(|p| p.required && p.need() == *name) {
+              return Err(format!("{id}: unknown requirement {name}"));
+            }
+          }
+        }
+      }
+    }
     if section.words_of_core != WORDS {
       return Err(format!(
         "{id} was built for a core with other words ({}, and here they are {WORDS}). {}",
@@ -339,6 +355,9 @@ impl Declared {
   /// Says that this is no such length.
   pub fn reach(&self, schema: &Schema) -> Result<Option<f64>, String> {
     let Some(reach) = &self.reach else { return Ok(None) };
+    if schema.format == crate::schema::SKETCH {
+      return Err("geometry sketch does not index named shapes yet".into());
+    }
     match quantity(schema, reach)? {
       Some((um, of)) if of == "Length" && um > 0.0 && um <= MAX_EXTENT_M * 1e6 => Ok(Some(um)),
       _ => Err(format!(

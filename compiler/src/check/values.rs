@@ -956,6 +956,7 @@ impl Body<'_, '_> {
     }
     out.push(get(value));
     match wanted {
+      Type::Geometry(_) => out.push(Op::W(W::I32TruncF64U)),
       Type::Int => out.push(Op::W(W::I64TruncSatF64S)),
       Type::Bool => out.extend([float(0.0), Op::W(W::F64Ne)]),
       _ => {}

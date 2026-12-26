@@ -126,6 +126,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   );
   for (name, one) in kind.properties.iter().filter(|(_, one)| one.reverse_of.is_none()) {
     let said = match one.link.as_str() {
+      "" if one.geometry().is_some() => "unknown".into(),
       "" => holds(one),
       "one" => "string".to_owned(),
       _ => "readonly string[]".to_owned(),
@@ -175,6 +176,9 @@ fn or_null(one: &Property) -> &str {
 
 /// The type of a value.
 fn holds(one: &Property) -> String {
+  if let Some(geometry) = one.geometry() {
+    return format!("lox.{geometry}");
+  }
   if let Some(choices) = &one.choices {
     return choices
       .iter()

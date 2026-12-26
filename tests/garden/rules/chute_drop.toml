@@ -1,0 +1,4 @@
+severity = "error"
+max_drop_um = 800000
+why = "A small drop into the soft landing"
+needs = ["geometry.z"]

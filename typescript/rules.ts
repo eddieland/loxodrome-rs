@@ -98,16 +98,60 @@ export const noVerdictOn = (reason: Exclude<Reason, "beyond_reach">, thing: Thin
 // Things on a map, and what can be measured on them. The core does it.
 
 /** A place on a thing: a drawn position, or one between two of them. */
-export class Place {
+export class Ground {
   readonly _number: number;
 
   constructor(number: number) {
     this._number = number;
   }
   /** Straight from here to there, seen from above. */
-  distanceTo(other: Place): Length {
+  distanceTo(other: Ground): Length {
     return new Length(core.place_distance(this._number, other._number));
   }
+}
+
+export class Surveyed extends Ground {
+  heightUm(): number { return core.place_height(this._number); }
+}
+
+class Geometry {
+  readonly _number: number;
+  constructor(number: number) { this._number = number; }
+}
+export class GeoPoint extends Geometry {
+  place(): Ground { return new Ground(core.place_on(this._number, 0)); }
+}
+export class GeoPointZ extends GeoPoint {
+  override place(): Surveyed { return new Surveyed(core.place_on(this._number, 0)); }
+}
+export class GeoLine extends Geometry {
+  start(): Ground { return new Ground(core.place_on(this._number, 0)); }
+  end(): Ground { return new Ground(core.place_on(this._number, -1)); }
+  length(): Length { return new Length(core.line_length(this._number)); }
+}
+export class GeoLineZ extends GeoLine {
+  override start(): Surveyed { return new Surveyed(core.place_on(this._number, 0)); }
+  override end(): Surveyed { return new Surveyed(core.place_on(this._number, -1)); }
+}
+export class MaybeSurveyed extends Ground {
+  heightUm(): number | null {
+    const h = core.place_height(this._number);
+    return Number.isNaN(h) ? null : h;
+  }
+}
+export class GeoLineMaybeZ extends GeoLine {
+  override start(): MaybeSurveyed { return new MaybeSurveyed(core.place_on(this._number, 0)); }
+  override end(): MaybeSurveyed { return new MaybeSurveyed(core.place_on(this._number, -1)); }
+}
+export class GeoMultiLine extends Geometry {
+  length(): Length { return new Length(core.line_length(this._number)); }
+}
+export class GeoPolygon extends Geometry {
+  holds(point: Ground): boolean { return core.area_holds(this._number, point._number) === 1; }
+  squareMeters(): number { return core.area_size(this._number); }
+}
+
+export class Place extends Ground {
   /** Height above zero. Between two positions it is in proportion. */
   height(): Length {
     const height = core.place_height(this._number);
@@ -401,9 +445,9 @@ export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
 export interface Measured<T extends Value> {
   readonly value: T;
   /** Where a finding points. Without it, at the first position of what is judged. */
-  readonly at?: Place;
+  readonly at?: Ground;
   /** Other places that a finding shows. Their names stand in `shows` of the rule. */
-  readonly show?: Readonly<Record<string, Place>>;
+  readonly show?: Readonly<Record<string, Ground>>;
 }
 
 /** Give one measurement per other thing. Finish with null. */

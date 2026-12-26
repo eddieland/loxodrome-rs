@@ -16,6 +16,7 @@ struct Positions {
   heights: Option<PyBuffer<i32>>,
 }
 
+type DrawingColumn = (usize, bool, Vec<Vec<Vec<[f64; 2]>>>);
 type TextColumn = (usize, Vec<Option<String>>, HashSet<usize>);
 type LinkColumn = (usize, Vec<Option<Vec<String>>>);
 
@@ -24,6 +25,7 @@ pub(crate) struct Columns {
   number: u8,
   ids: Vec<String>,
   positions: Option<Positions>,
+  drawings: Vec<DrawingColumn>,
   numbers: Vec<(usize, Vec<f64>)>,
   texts: Vec<TextColumn>,
   links: Vec<LinkColumn>,
@@ -51,6 +53,13 @@ impl Columns {
     if batch.has_heights.is_empty() {
       batch.heights_mm.resize(batch.lat_ndeg.len(), 0);
       batch.has_heights.resize(n, false);
+    }
+    for (number, polygon, drawings) in self.drawings.drain(..) {
+      let values = drawings
+        .iter()
+        .map(|parts| loxodrome_engine::drawing::Drawing::from_xy(parts, polygon).map(std::sync::Arc::new))
+        .collect();
+      batch.cells.push((number, Cells::Geometry(values)));
     }
     for (number, values) in self.numbers.drain(..) {
       batch.cells.push((number, Cells::Numbers(values)));

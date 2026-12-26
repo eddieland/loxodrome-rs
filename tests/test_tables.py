@@ -49,7 +49,11 @@ def test_xy_heights_and_order() -> None:
         ("pit", table(s.MultiPolygon([s.Polygon(ring)])), "MultiPolygon"),
         ("post", table(s.set_srid(s.Point(1, 2), 3857)), "3857"),
         ("post", Table({"id": [1], "geometry": [s.Point(1, 2)]}), "crs"),
-        ("post", Table({"id": [1], "geometry": [s.Point(1, 2)]}, crs="EPSG:3857"), "3857"),
+        (
+            "post",
+            Table({"id": [1], "geometry": [s.Point(1, 2)]}, crs="EPSG:3857"),
+            "3857.*PROJ on import.*local frame for meters",
+        ),
     ],
 )
 def test_do_not_guess(kind: str, data: Table, message: str) -> None:

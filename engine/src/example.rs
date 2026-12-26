@@ -152,6 +152,32 @@ impl crate::judge::Rule {
   }
 }
 
+// Examples keep the same rings and parts. Only the two ground axes
+// change from east and north in meters to longitude and latitude.
+fn on_grid(value: &mut Value, home: [f64; 3]) -> Result<(), String> {
+  match value {
+    Value::Array(items) if items.len() >= 2 && items[0].is_number() => {
+      let [lat, lon, turned] = home;
+      let xy = [items[0].as_f64().ok_or("east")?, items[1].as_f64().ok_or("north")?];
+      let position = drawn_at(lat, lon, turned, xy).ok_or("a position is no place")?.position;
+      items[0] = position.lon_ndeg.into();
+      items[1] = position.lat_ndeg.into();
+    }
+    Value::Array(parts) => {
+      for part in parts {
+        on_grid(part, home)?;
+      }
+    }
+    Value::Object(rings) => {
+      for ring in rings.values_mut() {
+        on_grid(ring, home)?;
+      }
+    }
+    _ => return Err("expected a geometry".into()),
+  }
+  Ok(())
+}
+
 impl Example {
   /// A text about it, with where it was drawn if it holds at the first place.
   fn about(&self, number: usize, text: &str) -> String {
@@ -168,6 +194,9 @@ impl Example {
   /// The example as rows, each quantity in its smallest unit.
   fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
     let mut all = json!({ "units": {} });
+    if let Some(crs) = &schema.crs {
+      all["crs"] = json!(crs);
+    }
     for one in &self.things {
       let kind = schema.kind(&one.kind)?;
       let mut row = Object::new();
@@ -182,6 +211,12 @@ impl Example {
       }
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
+        if schema.of(kind).any(|p| p.geometry() && p.is_called(name)) {
+          let mut value = value.clone();
+          on_grid(&mut value, [lat, lon, turned]).map_err(of)?;
+          row.insert(name.clone(), value);
+          continue;
+        }
         if name == "heights" {
           let heights = value
             .as_array()
