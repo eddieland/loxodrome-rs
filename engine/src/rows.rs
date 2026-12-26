@@ -15,6 +15,22 @@ use crate::schema::{Property, Schema};
 /// Whole numbers from here on are not kept exactly.
 pub(crate) const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
 
+/// Keep the decimal digits of rejected integers that a browser cannot read as
+/// numbers.
+pub(crate) fn preserve_diagnostic_integers(value: &mut Value) {
+  match value {
+    Value::Number(n) => {
+      let magnitude = n.as_i64().map(i64::unsigned_abs).or_else(|| n.as_u64());
+      if magnitude.is_some_and(|n| n >= 1 << 53) {
+        *value = Value::String(n.to_string());
+      }
+    }
+    Value::Array(all) => all.iter_mut().for_each(preserve_diagnostic_integers),
+    Value::Object(all) => all.values_mut().for_each(preserve_diagnostic_integers),
+    _ => {}
+  }
+}
+
 type Row = Object<String, Value>;
 
 #[derive(Default)]
@@ -85,20 +101,41 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       );
     }
     named::plan(schema, row, i, &mut batch, &mut bad);
-    for key in row.values.keys() {
-      let (code, error) = match property(schema, kind, key) {
-        Err(why) => {
-          let known = schema.of(kind).any(|p| p.is_called(key));
-          (if known { "reverse_property" } else { "unknown_property" }, why)
+    let invalid = row.values.keys().filter_map(|key| {
+      let (code, expected) = match property(schema, kind, key) {
+        Err(_) => {
+          let turned = schema
+            .of(kind)
+            .find(|p| p.is_called(key))
+            .and_then(|p| p.reverse_of.as_ref());
+          if let Some(from) = turned {
+            (
+              "reverse_property",
+              format!("{key} to be omitted because it follows from {from}"),
+            )
+          } else {
+            let known: Vec<_> = schema
+              .of(kind)
+              .filter(|p| p.reverse_of.is_none())
+              .map(|p| p.name.as_str())
+              .collect();
+            (
+              "unknown_property",
+              format!("one of the declared property names ({})", known.join(", ")),
+            )
+          }
         }
         Ok(one) if row.values.keys().filter(|key| one.is_called(key)).count() > 1 => {
           ("repeated_property", format!("{} under just one of its names", one.name))
         }
-        _ => continue,
+        _ => return None,
       };
+      Some((key, code, expected))
+    });
+    if let Some((key, code, expected)) = invalid.min_by_key(|(key, _, _)| *key) {
       bad
         .entry(i)
-        .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), error));
+        .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), expected));
     }
   }
   for key in units.keys() {
@@ -108,7 +145,19 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     }
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<Option<&Value>> = rows.iter().map(|row| named(&row.values, one)).collect();
+    let values: Vec<Option<&Value>> = rows
+      .iter()
+      .map(|row| {
+        if !one.link.is_empty()
+          && !one.old_names.is_empty()
+          && row.values.keys().filter(|key| one.is_called(key)).count() > 1
+        {
+          // Neither spelling establishes the outgoing list of a rejected row.
+          return None;
+        }
+        named(&row.values, one)
+      })
+      .collect();
     if one.geometry() {
       if named(units, one).is_some() {
         return Err(format!("{} takes its height unit from the schema", one.column()));
@@ -309,11 +358,13 @@ pub(crate) fn partial(map: &mut Map, text: &str) -> Result<Changed, String> {
 }
 
 fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
-  let all;
+  let mut all;
   let given = if let Some(simple) = named::simple(&map.schema, text) {
     simple
   } else {
     all = named::decode(text)?;
+    all.header.sort_keys();
+    all.header.values_mut().for_each(Value::sort_all_objects);
     read(&map.schema, &all)?
   };
   let Given { mut tables, removed } = given;

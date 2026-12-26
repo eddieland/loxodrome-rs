@@ -104,7 +104,7 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
 
-Both `findings` and `gaps` now have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. The old `subject` on a gap stays for one release. Read [what changes for report readers](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Both `findings` and `gaps` now have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. Read [what changes for report readers](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 

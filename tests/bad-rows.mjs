@@ -31,19 +31,21 @@ const cases = [
   [p => p.post.push({ id: "P", at: [[0,0]] }), ["post.P.id","post.P.id"]],
   [p => p.chute[0].heights_mm = [1], ["chute.C.heights_mm"]],
   [p => p.post[0] = 7, ["post.null.row","slide.S.posts"]],
+  [p => p.pit[0].depth = "large-integer", ["pit.B.depth"]],
+  [p => Object.assign(p.pit[0], { zzz: 0, aaa: { z: 1, a: 2 } }), ["pit.B.aaa"]],
   [null, null],
 ];
 const codes = [
   [], ["invalid_choice"], ["wrong_link_kind"], ["missing_target"], ["invalid_position"],
   ["invalid_boolean"], ["invalid_number"], ["unknown_property"], ["unknown_kind"],
   ["missing_unit"], ["duplicate_id", "duplicate_id"], ["height_count"],
-  ["invalid_row", "missing_target"], ["invalid_json"]
+  ["invalid_row", "missing_target"], ["invalid_number"], ["unknown_property"], ["invalid_json"]
 ];
 const samples = cases.map(([change]) => {
   const data = structuredClone(park);
   if (!change) return "{";
   change(data);
-  return JSON.stringify(data);
+  return JSON.stringify(data).replace('"large-integer"', "9007199254740993");
 });
 const python = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows"], { input: JSON.stringify(samples) }));
 for (const [i, text] of samples.entries()) {
@@ -58,6 +60,9 @@ for (const [i, text] of samples.entries()) {
   assert.deepEqual(python[i], report);
   assert.deepEqual(report.stopped, []);
   assert.deepEqual(report.problems.map(p => p.code), codes[i]);
+  if (text.includes("9007199254740993")) {
+    assert.equal(report.problems[0].found, "9007199254740993");
+  }
   assert.equal(new Set(report.problems.map(p => p.key)).size, report.problems.length);
   for (const p of report.problems) {
     assert.ok(p.key.startsWith("schema." + p.code));
@@ -116,4 +121,4 @@ writeFileSync(file, "{");
 const fatal = run("--text", layout, file, path);
 assert.equal(fatal.status, 3);
 assert.deepEqual(JSON.parse(fatal.stdout), python.at(-1));
-console.log("13 defects, three identical reports and five distinct exit codes");
+console.log(`${cases.length - 1} damaged maps, three matching reports and five distinct exit codes`);

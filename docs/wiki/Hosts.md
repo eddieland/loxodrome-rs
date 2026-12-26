@@ -24,7 +24,7 @@ Python can open one Arrow or Shapely table per kind. The reader checks the sourc
 
 **A rule on trial counts for nothing.** What it says stands in `tried`. That part never makes a command fail. See `a_rule_on_trial_is_seen_and_blocks_nobody` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs).
 
-For both findings and gaps, use `key` and `subjects`. A gap on a link keeps its first end in `subject` for one release. The same fields reach the Arrow table for both statuses. The engine records each link target in the piece plan so even a missing reply can name the links. Rebuild plans before exchanging work with updated workers.
+For both findings and gaps, use `key` and `subjects`. The same fields reach the Arrow table for both statuses. The engine records each link target in the piece plan so even a missing reply can name the links. Rebuild plans before exchanging work with updated workers.
 
 ## Checked pieces
 

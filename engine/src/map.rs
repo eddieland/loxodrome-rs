@@ -313,49 +313,6 @@ impl Map {
     Some((column, self.rows[thing as usize] as usize))
   }
 
-  /// How many links lead to things that are not on the map, and the first of
-  /// them: the property, whose it is, and where it leads. On a part of a map
-  /// that is as it should be; on a whole one an id is mistyped, and the thing
-  /// at the other end does not know of it.
-  pub fn lost_links(&self) -> (usize, Option<(String, &str, &str)>) {
-    let (mut count, mut first) = (0, None);
-    for (number, kind) in (0..).zip(&self.layout) {
-      for property in kind
-        .properties
-        .iter()
-        .filter(|one| matches!(one.holds, Holds::Links(_)))
-      {
-        for thing in self.things(number) {
-          let to = self.links(thing, property.number).unwrap_or_default();
-          for &to in to.iter().filter(|&&to| self.kind(to) == NOT_HERE) {
-            count += 1;
-            first.get_or_insert_with(|| {
-              let column = format!("{}.{}", kind.name, property.name);
-              (column, self.ids.name(thing), self.ids.name(to))
-            });
-          }
-        }
-      }
-    }
-    // Dangling links hide their source. The diagnostic for `try` still
-    // counts them, without putting those rows back in a live table.
-    for o in &self.omitted {
-      let kind = &self.layout[o.kind as usize];
-      for (number, targets) in &o.links {
-        for target in targets {
-          if o.missing.contains(target) && self.ids.find(target).is_some_and(|t| self.kind(t) == NOT_HERE) {
-            count += 1;
-            first.get_or_insert_with(|| {
-              let column = format!("{}.{}", kind.name, self.schema.properties[*number].name);
-              (column, o.id.as_str(), target.as_str())
-            });
-          }
-        }
-      }
-    }
-    (count, first)
-  }
-
   /// Whether something on the map has this column at all.
   pub fn has_column(&self, property: usize) -> bool {
     let mut tables = (0..).zip(&self.tables);
@@ -407,7 +364,7 @@ impl Map {
       .omitted
       .iter()
       .filter(|o| self.schema.of(o.kind).any(|one| one.number == of))
-      .filter(|o| !o.links.contains_key(&of) || !o.missing.is_empty())
+      .filter(|o| !o.links.contains_key(&of) || o.bad_targets.contains(&of))
       .min_by_key(|o| &o.id)?;
     self.ids.find(&o.id)
   }
@@ -870,21 +827,21 @@ fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Res
     Shape::Area => (lat.len() >= 3, "three positions or more"),
   };
   if !fits {
-    return Err(format!("it has {} positions and needs {needs}", lat.len()));
+    return Err(needs.into());
   }
   for (&lat, &lon) in lat.iter().zip(lon) {
     if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-      return Err(format!("latitude {lat} is outside [-90e9, 90e9]"));
+      return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
     }
     if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-      return Err(format!("longitude {lon} is outside [-180e9, 180e9)"));
+      return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
     }
     if lat.abs() == 90 * NDEG && lon != 0 {
-      return Err("longitude at a pole must be 0".into());
+      return Err("longitude 0 at a pole".into());
     }
   }
   if ecef.iter().any(|&point| chord_m(ecef[0], point) > MAX_EXTENT_M) {
-    return Err(format!("it reaches more than {MAX_EXTENT_M} m from its first position"));
+    return Err(format!("every position within {MAX_EXTENT_M} m of the first"));
   }
   Ok(())
 }

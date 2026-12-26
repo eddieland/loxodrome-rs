@@ -234,6 +234,6 @@ def test_flag_choices_survive_a_table_import_and_export() -> None:
     table = Table(data, crs=4326, z="mm", nulls={"staffed": "unknown", "has_rail": "unknown"})
     with closing(open_map(schema, chute=table)), closing(Judge(schema, park.rule("chute.run"))) as judge:
         outcome = judge.all().sorted()
-        assert [gap["subject"] for gap in outcome.gaps] == ["unknown"]
+        assert [gap["subjects"][0] for gap in outcome.gaps] == ["unknown"]
         rows = [row for row in to_arrow(outcome).to_pylist() if row["limit_name"]]
         assert [(row["limit_name"], row["limit_value"]) for row in rows] == [("max_end_mm", 300), ("max_end_mm", 450)]

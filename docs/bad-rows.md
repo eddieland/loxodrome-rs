@@ -42,8 +42,8 @@ Without a unit reject each supplied quantity. A blank or null needs no conversio
 Give each rejected occurrence one problem with `kind`, `id`, one-based `row`, `property`,
 `found`, `expected`, `text`, a fixed [code and result key](results.md#schema-problems) and
 the first trusted place in `at`. Use null for an unreadable id or unavailable place. Reject **all** claimants to a repeated id across kinds. Order cannot establish identity.
-An absent or wrong-kind target rejects the source. A supplied but rejected target
-leaves the source available for independent checks. Links to the id stay unresolved.
+An absent or wrong-kind target rejects the source. If a rejected target has a permitted
+kind, the source stays available for independent checks and the link stays unresolved.
 
 ## What could have been read
 
@@ -51,7 +51,8 @@ A bad cell currently invalidates the row. Keeping its siblings would require tra
 invalid cells through reads, settings, replay and piece manifests.
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.
-An unreadable destination can affect every reverse list for that property. Test the
+An unreadable destination can affect every reverse list for that property. Other
+link properties on the same row retain the destinations they name. Test the
 requested kinds and distance, even for empty searches. Without a usable location
 every search for that kind is uncertain. Bind the evidence to each piece's manifest.
 

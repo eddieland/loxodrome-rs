@@ -32,7 +32,7 @@ def test_the_first_certain_limit_wins() -> None:
         (["c"], "max_end_mm", 301),
         (["g"], "max_end_mm", 451),
     ]
-    assert [(g["subject"], g["reason"]) for g in said["gaps"]] == [("f", "missing_value"), ("i", "missing_height")]
+    assert [(g["subjects"][0], g["reason"]) for g in said["gaps"]] == [("f", "missing_value"), ("i", "missing_height")]
 
 
 @pytest.mark.parametrize("limit", ["max_start_mm", "max_end_mm"])
@@ -78,6 +78,10 @@ def repeat_exit() -> None:
         (lambda: setting("max_end_mm", Length), "also"),
         (lambda: also("min_run_mm", mm(1)), "setting"),
         (lambda: also("max_end_mm", 500), "Length"),
+        (
+            lambda: also("max_end_mm", Length.of_base(float("nan"))),
+            "Supply a finite number for the additional reading max_end_mm",
+        ),
         (repeat_exit, "repeated"),
     ],
 )

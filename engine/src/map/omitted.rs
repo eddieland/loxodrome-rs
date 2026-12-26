@@ -38,6 +38,8 @@ pub(crate) struct Omitted {
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub bad_targets: Vec<usize>,
   pub problem: Value,
 }
 
@@ -66,6 +68,7 @@ impl Omitted {
       at,
       links,
       missing: Vec::new(),
+      bad_targets: Vec::new(),
       problem: Value::Null,
     };
     omitted.describe(kind, row, defect);
@@ -84,20 +87,12 @@ impl Omitted {
     let Defect {
       code,
       property,
-      found,
+      mut found,
       expected,
     } = defect;
     let anonymous = self.id.is_empty() && !(property == "id" && found.is_string());
     let id = (!anonymous).then_some(&self.id);
-    let verb = if kind
-      .properties
-      .iter()
-      .any(|p| p.name == property && matches!(p.holds, Holds::Links(_)))
-    {
-      "leads to"
-    } else {
-      "has"
-    };
+    let label = id.map_or_else(String::new, |id| format!(" (id {})", json!(id)));
     // An ordinary id survives reordering. Only an anonymous or ambiguous
     // occurrence needs its source row as well.
     let rule = format!("schema.{code}");
@@ -113,10 +108,17 @@ impl Omitted {
       .at
       .first()
       .map(|[lat, lon]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
+    found.sort_all_objects();
+    let text = format!(
+      "{} row {}{label} was left out. It has {found} for {property}. Expected {expected}.",
+      kind.name,
+      row + 1
+    );
+    crate::rows::preserve_diagnostic_integers(&mut found);
     self.problem = json!({
       "code":code, "key":key, "at":at,
       "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
-      "text":format!("{property} of {} {verb} {found}, expected {expected}",kind.name)
+      "text":text,
     });
     if anonymous {
       // A legal id cannot contain a space.
@@ -173,6 +175,23 @@ impl Map {
     });
   }
 
+  // Keep a known wrong kind visible to the link checker even when its row
+  // was rejected. For an ambiguous id, prefer a claimant of an allowed kind.
+  fn target_kind(&self, target: Thing, to: &[u8]) -> u8 {
+    let there = self.kind(target);
+    if there != NOT_HERE {
+      return there;
+    }
+    let id = self.ids.name(target);
+    let mut kinds = self.omitted.iter().filter(|o| o.id == id).map(|o| o.kind);
+    let first = kinds.next().unwrap_or(NOT_HERE);
+    if to.contains(&first) {
+      first
+    } else {
+      kinds.find(|kind| to.contains(kind)).unwrap_or(first)
+    }
+  }
+
   /// Decide against the same set of destinations for every source. Hiding
   /// them as we go would make a chain depend on table order.
   pub(super) fn check_targets(&mut self, layout: &[Kind], partial: bool) {
@@ -182,8 +201,8 @@ impl Map {
         let Holds::Links(to) = &property.holds else { continue };
         for thing in self.things(k as u8) {
           for &target in self.links(thing, property.number).unwrap_or_default() {
-            let there = self.kind(target);
-            if to.contains(&there) || there == NOT_HERE && (partial || self.omission(target).is_some()) {
+            let there = self.target_kind(target, to);
+            if to.contains(&there) || there == NOT_HERE && partial {
               continue;
             }
             let id = self.ids.name(target);
@@ -210,6 +229,7 @@ impl Map {
                   .map(|i| [self.lat_ndeg[i], self.lon_ndeg[i]])
                   .collect(),
                 missing: Vec::new(),
+                bad_targets: Vec::new(),
                 problem: Value::Null,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
@@ -240,6 +260,34 @@ impl Map {
     for (thing, omitted) in bad {
       self.kinds[thing as usize] = NOT_HERE;
       self.omitted.push(omitted);
+    }
+    if !partial {
+      // A source can already have a diagnostic for another cell. Its link
+      // can still point to the wrong kind or to an id that is not on the map.
+      let bad_targets: Vec<Vec<usize>> = self
+        .omitted
+        .iter()
+        .map(|o| {
+          layout[o.kind as usize]
+            .properties
+            .iter()
+            .filter_map(|p| {
+              let Holds::Links(to) = &p.holds else { return None };
+              let targets = o.links.get(&p.number)?;
+              targets
+                .iter()
+                .any(|id| {
+                  let there = self.ids.find(id).map_or(NOT_HERE, |t| self.target_kind(t, to));
+                  !to.contains(&there)
+                })
+                .then_some(p.number)
+            })
+            .collect()
+        })
+        .collect();
+      for (o, targets) in self.omitted.iter_mut().zip(bad_targets) {
+        o.bad_targets = targets;
+      }
     }
   }
 }

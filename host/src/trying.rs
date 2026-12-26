@@ -16,7 +16,7 @@ use std::fs;
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
 
-use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, lost_links, open_map, problems, says};
+use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, problems, says};
 
 /// How many findings the text lists. As JSON, all are there.
 const LISTED: usize = 20;
@@ -363,15 +363,12 @@ impl Told {
   fn look_at_map(&mut self, tried: &Tried<'_>, rule: &mut Rule) -> Result<(), String> {
     let left_out = problems();
     if let Some(first) = left_out.first() {
-      self.look(format!(
-        "{} rows of the map have something that the engine left out, such as {}: {}",
-        left_out.len(),
-        text(&first["id"]),
-        text(&first["text"])
-      ));
-    }
-    if let Some(text) = lost_links() {
-      self.look(text);
+      let example = text(&first["text"]);
+      if left_out.len() == 1 {
+        self.look(example);
+      } else {
+        self.look(format!("{} rows were left out. {example}", left_out.len()));
+      }
     }
     let said = rule.all()?;
     let asked = rule.asked();
@@ -418,7 +415,7 @@ impl Told {
       .collect();
     // Forcing the primary limit can produce a reading for a subject
     // whose real verdict still depends on an unknown flag.
-    let undecided: HashSet<_> = gaps.iter().map(|gap| text(&gap["subject"])).collect();
+    let undecided: HashSet<_> = gaps.iter().map(|gap| text(&gap["subjects"][0])).collect();
     let values = |failed: bool, most: usize| -> Vec<Value> {
       // A forced failure against the first limit can never tell us
       // which of several readings actually broke its own limit.

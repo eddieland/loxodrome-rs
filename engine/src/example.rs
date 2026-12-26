@@ -108,7 +108,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     let wrong: Vec<String> = map
       .problems()
       .iter()
-      .map(|p| format!("{}: {}", p["id"], p["text"]))
+      .filter_map(|p| p["text"].as_str().map(str::to_owned))
       .collect();
     if !wrong.is_empty() {
       return Err(example.about(
@@ -284,13 +284,7 @@ impl Example {
           let key = format!("{prefix}/{on}");
           let found = gaps
             .iter()
-            .position(|one| one["key"] == key && one["reason"] == **reason)
-            // Older modules gave only the first end. Consume one occurrence.
-            .or_else(|| {
-              gaps
-                .iter()
-                .position(|one| one["subjects"][0] == **on && one["reason"] == **reason)
-            });
+            .position(|one| one["key"] == key && one["reason"] == **reason);
           gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
         Expected::Finding {

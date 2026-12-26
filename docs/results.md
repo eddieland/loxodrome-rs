@@ -3,10 +3,10 @@
 In the [invented park](../tests/park/results.json), slide L stands on R and T. Its age group is unknown. The two distances could break the limit for toddlers. The first gap reads
 
 ```json
-{"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"subject":"L","reason":"missing_value","about":"age_group"}
+{"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"reason":"missing_value","about":"age_group"}
 ```
 
-The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. A gap retains `subject` as an alias of `subjects[0]` for one release. On older reports fall back to `[subject]`. The other end cannot be recovered. Closed schemas must allow both new fields. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
+The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
 ## One call, several measurements
 
@@ -34,10 +34,12 @@ The engine writes a problem once in `problems`. It can cause several gaps.
 A problem does not add a rule finding or change the findings exit code.
 
 ```json
-{"code":"invalid_choice","key":"schema.invalid_choice/S@age_group","kind":"slide","id":"S","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"text":"age_group of slide has \"big\", expected one of toddlers, all"}
+{"code":"invalid_choice","key":"schema.invalid_choice/S@age_group","kind":"slide","id":"S","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"text":"slide row 1 (id \"S\") was left out. It has \"big\" for age_group. Expected one of toddlers, all."}
 ```
 
-Use the code for a decision and the text for a person. The engine uses the result key
+Use the code for a decision and the text for a person. In `found`, integers with
+magnitude at least 2^53 use decimal strings so browsers can display their exact digits.
+The engine uses the result key
 builder above, with `schema.` followed by the code, the judged id and the property as
 target. The key survives reordering of ordinary rows. When the id is missing or
 ambiguous, append the kind and one-based row number to the available judged parts.

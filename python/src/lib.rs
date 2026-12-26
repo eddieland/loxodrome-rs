@@ -119,18 +119,6 @@ mod rules {
     on_map(|map| rows::edit(map, rows))
   }
 
-  /// What is wrong with single things: id, and a text.
-  #[pyfunction]
-  fn problems() -> Vec<(String, String)> {
-    loxodrome_host::problems()
-      .iter()
-      .map(|p| {
-        let text = |key: &str| p[key].as_str().unwrap_or_default().to_owned();
-        (text("id"), text("text"))
-      })
-      .collect()
-  }
-
   #[pyfunction]
   #[pyo3(signature = (message, layout=None, data=None))]
   fn fatal(message: &str, layout: Option<&str>, data: Option<&str>) -> String {
@@ -141,8 +129,7 @@ mod rules {
     .to_string()
   }
 
-  /// The full report entries. The column adapter still uses the two strings
-  /// above.
+  /// What is wrong with individual rows of the open map.
   #[pyfunction]
   fn validation(profile: &str) -> PyResult<String> {
     let result = loxodrome_engine::session::validation(profile).map_err(PyValueError::new_err)?;

@@ -8,7 +8,7 @@ import types
 import typing
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
-from math import log, sqrt
+from math import isfinite, log, sqrt
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
@@ -96,7 +96,9 @@ def also(name: str, value: Value) -> None:
     of = type(value) if isinstance(value, Quantity) else None
     slot = _slot(name, of, True)
     if of is None and type(value) is not int:
-        raise SchemaError(f"{name} needs a whole number")
+        raise SchemaError(f"Supply a whole number for the additional reading {name}")
+    if isinstance(value, Quantity) and not isfinite(value._base):
+        raise SchemaError(f"Supply a finite number for the additional reading {name}")
     if core.rule_also(slot, value._base if isinstance(value, Quantity) else value) < 0:
         raise SchemaError(f"invalid or repeated measurement for {name}")
 

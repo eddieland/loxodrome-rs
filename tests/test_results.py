@@ -4,7 +4,6 @@ import json
 import math
 import sys
 from copy import copy
-from hashlib import sha256
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -62,20 +61,21 @@ def test_read_every_key_back() -> None:
         assert (rule, judged, targets) == (answer["rule"], subjects[:split], subjects[split:])
 
 
-def test_single_finding_report_has_the_bytes_from_main() -> None:
+def test_single_link_has_a_finding() -> None:
     use = copy(USE)
     use.rules = [use.rule("post.near")]
-    old = "a0f35b9c8d5d3f490ccd5a17869018b74b367b74736a0811e2d6fd4310bfc3c3"
     said = judge(use, json.loads((PARK / "single.json").read_text()))
-    assert sha256(json.dumps(said).encode()).hexdigest() == old
+    assert [finding["key"] for finding in said["findings"]] == ["post.near/S/P"]
+    assert not (said["gaps"] or said["problems"] or said["stopped"])
 
 
 def test_both_ends_survive_the_same_uncertainty() -> None:
     gaps = [gap for gap in report()["gaps"] if gap["rule"] == "post.near"]
-    assert [(g["key"], g["subjects"], g["subject"], g["reason"]) for g in gaps] == [
-        ("post.near/L/R", ["L", "R"], "L", "missing_value"),
-        ("post.near/L/T", ["L", "T"], "L", "missing_value"),
+    assert [(g["key"], g["subjects"], g["reason"]) for g in gaps] == [
+        ("post.near/L/R", ["L", "R"], "missing_value"),
+        ("post.near/L/T", ["L", "T"], "missing_value"),
     ]
+    assert all("subject" not in g for g in gaps)
 
 
 def test_one_call_can_give_two_findings_and_replace_them_on_edit() -> None:

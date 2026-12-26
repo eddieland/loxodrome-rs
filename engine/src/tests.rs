@@ -274,6 +274,73 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
 }
 
 #[test]
+fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["old_names"] = json!(["liked"]);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  things(&mut map, &json!([{"id":"a", "liked":["b"]}, {"id":"b"}])).unwrap();
+  let a = map.ids.find("a").unwrap();
+  let b = map.ids.find("b").unwrap();
+  assert_eq!(map.links(b, 3), Some([a].as_slice()));
+  things(&mut map, &json!([{"id":"a", "likes":[], "liked":["b"]}])).unwrap();
+  assert_eq!(map.problems()[0]["code"], "repeated_property");
+  assert_eq!(map.blocked_link(b, 3), Some(("missing_link", a)));
+}
+
+#[test]
+fn a_dangling_link_leaves_other_reverse_lists_certain() {
+  let mut layout = schema();
+  let properties = layout["kinds"][2]["properties"].as_array_mut().unwrap();
+  let mut another = properties[2].clone();
+  another["number"] = json!(6);
+  another["name"] = json!("elsewhere");
+  properties.push(another);
+  layout["kinds"][3]["properties"][0]["number"] = json!(7);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  things(
+    &mut map,
+    &json!([{"id":"a", "likes":["b"], "elsewhere":["gone"]}, {"id":"b"}, {"id":"c"}]),
+  )
+  .unwrap();
+  let a = map.ids.find("a").unwrap();
+  let b = map.ids.find("b").unwrap();
+  let c = map.ids.find("c").unwrap();
+  assert_eq!(map.problems()[0]["property"], "elsewhere");
+  assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", a)));
+  assert_eq!(map.links(c, 3), Some([].as_slice()));
+  assert_eq!(map.blocked_link(c, 3), None);
+}
+
+#[test]
+fn a_bad_target_stays_uncertain_when_either_row_is_rejected() {
+  for reject_target in [false, true] {
+    for source_sort in ["x", "invalid"] {
+      let mut map = open();
+      let rows = json!({
+        "left": [{"id":"wrong-kind", "at":[[0, 0]]}],
+        "thing": [{"id":"from", "likes":["intended"], "sort":"x"}, {"id":"intended"}],
+      });
+      edit(&mut map, &rows.to_string()).unwrap();
+      let from = map.ids.find("from").unwrap();
+      let intended = map.ids.find("intended").unwrap();
+      assert_eq!(map.links(intended, 3), Some([from].as_slice()));
+      let wrong = if reject_target {
+        json!({"id":"wrong-kind", "at":[[91_000_000_000_i64, 0]]})
+      } else {
+        rows["left"][0].clone()
+      };
+      let damaged = json!({
+        "left": [wrong],
+        "thing": [{"id":"from", "likes":["wrong-kind"], "sort":source_sort}],
+      });
+      edit(&mut map, &damaged.to_string()).unwrap();
+      assert_eq!(map.kind(from), NOT_HERE, "{damaged}");
+      assert_eq!(map.blocked_link(intended, 3), Some(("missing_link", from)), "{damaged}");
+    }
+  }
+}
+
+#[test]
 fn half_a_step_goes_away_from_zero() {
   let whole = [0.5, 1.5, -0.5, 0.499_999_999_999_999_94, -2.4].map(crate::rows::whole);
   assert!(
@@ -354,7 +421,6 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
   for (key, value) in [
     ("size", json!("text")),
     ("size", json!(true)),
-    ("size", json!(9_007_199_254_740_993_i64)),
     ("count", json!(1.5)),
     ("sort", json!(1)),
     ("sort", json!("z")),
@@ -380,6 +446,57 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
     assert_eq!(good.len(), 1);
     assert!(near(map.number(good[0], 0), 1.0));
   }
+}
+
+#[test]
+fn integer_diagnostics_cross_json_without_rounding() {
+  let mut map = open();
+  let numbers = json!([
+    9_007_199_254_740_991_i64,
+    9_007_199_254_740_993_i64,
+    -9_007_199_254_740_993_i64,
+    u64::MAX
+  ]);
+  things(&mut map, &json!([{"id":"A", "count":numbers}])).unwrap();
+  let problems = map.problems();
+  assert_eq!(
+    problems[0]["found"],
+    json!([
+      9_007_199_254_740_991_i64,
+      "9007199254740993",
+      "-9007199254740993",
+      "18446744073709551615"
+    ])
+  );
+  assert!(problems[0]["text"].as_str().unwrap().contains(&numbers.to_string()));
+}
+
+#[test]
+fn a_diagnostic_uses_the_same_property_order_in_every_host() {
+  let mut map = open();
+  edit(&mut map, r#"{"thing":[{"id":"A","zzz":0,"aaa":{"z":1,"a":2}}]}"#).unwrap();
+  let problems = map.problems();
+  assert_eq!(problems[0]["property"], "aaa");
+  assert!(problems[0]["text"].as_str().unwrap().contains(r#"{"a":2,"z":1}"#));
+}
+
+#[test]
+fn the_diagnostic_text_identifies_the_row_on_its_own() {
+  let mut map = open();
+  things(
+    &mut map,
+    &json!([{"id":"A", "count":1}, {"id":"B", "count":1.5}, {"count":2}]),
+  )
+  .unwrap();
+  let problems = map.problems();
+  assert_eq!(
+    problems[0]["text"],
+    "thing row 2 (id \"B\") was left out. It has 1.5 for count. Expected a whole number with magnitude below 2^53."
+  );
+  assert_eq!(
+    problems[1]["text"],
+    "thing row 3 was left out. It has null for id. Expected a text id."
+  );
 }
 
 #[test]

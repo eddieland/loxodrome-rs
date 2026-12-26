@@ -108,7 +108,7 @@ impl End {
 /// each the one that had switched the rule off, if it was off wherever it held.
 #[derive(Default)]
 struct Met {
-  map: i32,
+  map: (i32, u64),
   all: MetThere,
 }
 
@@ -174,6 +174,7 @@ pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, Strin
 /// also to a host that does not look at what this gives.
 fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
   on(number, |rule| {
+    rule.collect_number_error();
     let said = call(rule);
     if let Err(wrong) = &said {
       rule.wrong.get_or_insert_with(|| wrong.clone());
@@ -317,7 +318,7 @@ fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, Stri
   on(number, |rule| {
     let mut notes = rule.settings.notes.clone();
     let laid = rule.settings.laid..rule.settings.exceptions.len();
-    let is_here = rule.met.map == with(|session| session.selected());
+    let is_here = rule.met.map == with(|s| s.map_stamp());
     let place = |at: usize| &rule.settings.exceptions[at].place;
     for at in laid {
       let what = match merged
@@ -656,7 +657,7 @@ fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: 
   let record = |subjects: &[&str]| {
     json!({
       "rule":rule,"key":result_key(rule, subjects.iter().copied(), []),
-      "subjects":subjects,"subject":first,"reason":reason,
+      "subjects":subjects,"reason":reason,
       "about":missing.join(", "),"missing":missing
     })
   };
@@ -805,18 +806,24 @@ impl Rule {
     if self.is_drawn() { &self.own } else { &self.settings }
   }
 
+  fn collect_number_error(&mut self) {
+    if let Some((slot, problem)) = with(|s| s.number_error) {
+      let name = self.section.rule.numbers.get(slot as usize);
+      self.wrong.get_or_insert_with(|| {
+        let name = name.map_or_else(|| format!("slot {slot}"), |n| n.name.clone());
+        format!("{problem} for the additional reading {name}")
+      });
+    }
+  }
+
   /// Keep what was read, and whether it looked too far, before the next
   /// judgement forgets it.
   fn collect(&mut self) {
     if self.now.is_none() {
       return;
     }
+    self.collect_number_error();
     with(|session| {
-      if let Some(slot) = session.number_error {
-        self
-          .wrong
-          .get_or_insert_with(|| format!("invalid or repeated rule number at slot {slot}"));
-      }
       if let Some(wrong) = session.wrong_look() {
         self.wrong.get_or_insert_with(|| wrong.to_owned());
       }
@@ -989,7 +996,7 @@ impl Rule {
     if self.is_drawn() {
       return;
     }
-    let map = with(|session| session.selected());
+    let map = with(|s| s.map_stamp());
     if self.met.map != map {
       self.met = Met {
         map,
@@ -1024,7 +1031,7 @@ impl Rule {
     let (key, subjects) = self.identity(thing, second, emitted);
     let mut gap = json!({
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
-      "subject": subjects.first(), "reason": reason, "about": about,
+      "reason": reason, "about": about,
     });
     let cause = with(|s| {
       s.cause().or_else(|| {

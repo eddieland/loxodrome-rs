@@ -83,7 +83,7 @@ impl Rule {
     let (Some(cache), Some(key)) = (&mut self.cache, self.now) else {
       return false;
     };
-    let map = with(|s| (s.selected(), s.revision));
+    let map = with(|s| s.map_stamp());
     if cache.map != map {
       cache.readings.clear();
       cache.map = map;

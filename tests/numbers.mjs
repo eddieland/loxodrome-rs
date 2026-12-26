@@ -6,6 +6,16 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { judge } from "../page/index.mjs";
 import { loadCore } from "../page/core.mjs";
 import { Rule, openMap, report } from "../page/rules.mjs";
+import { scripts } from "../typescript/scripts-in-node.mjs";
+
+const { also, atMost, Length, rule: interpreted } = await import(scripts("export const rule_also = () => -1;"));
+for (const [declaration, value, need] of [
+  [atMost("max_exit_mm", Length), new Length(NaN), "finite"],
+  [atMost("max_posts"), 1.5, "whole"],
+]) {
+  const bad = interpreted({ numbers: [declaration], judge: () => also(declaration.name, value) });
+  assert.throws(() => bad.judge(), { message: `Supply a ${need} number for the additional reading ${declaration.name}` });
+}
 
 const core = await loadCore(readFileSync("page/engine.wasm"));
 const layout = "target/park.json";
@@ -59,4 +69,17 @@ for (const language of ["py", "rs", "ts"]) {
   assert.deepEqual(rule.check(), []);
   rule.close();
 }
+
+// A core from before replay can still finish calls with no readings.
+const { judge_nothing: _rememberNothing, ...olderCore } = core;
+const emitted = readFileSync("target/post_room.py.wasm");
+const olderMap = openMap(olderCore, schema, readFileSync("tests/park/three.json", "utf8"));
+const oldRule = new Rule(olderCore, schema, emitted);
+const newRule = new Rule(core, schema, emitted);
+const expected = report(core, [newRule]);
+assert.deepEqual(expected.stopped, []);
+assert.equal(JSON.stringify(report(olderCore, [oldRule])), JSON.stringify(expected));
+oldRule.close();
+newRule.close();
+core.drop_map(olderMap);
 console.log("Named numbers agree in every host and limit edits reuse readings");

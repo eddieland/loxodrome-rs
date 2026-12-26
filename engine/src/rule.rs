@@ -182,13 +182,22 @@ impl Number {
 }
 
 pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), String> {
-  let mut used = std::collections::BTreeSet::from([
-    primary, "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
-  ]);
+  let reserved = [
+    "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
+  ];
+  let mut used = std::collections::BTreeSet::from([primary]);
   for number in numbers {
-    let name = &number.name;
-    if name.trim().is_empty() || !used.insert(name.as_str()) {
-      return Err(format!("empty, repeated or reserved number name {name:?}"));
+    let name = number.name.as_str();
+    if name.trim().is_empty() {
+      return Err("Give each number a name in the rule and in [numbers]".into());
+    }
+    if reserved.contains(&name) {
+      return Err(format!(
+        "Rename `{name}` in the rule and in [numbers] because it is reserved"
+      ));
+    }
+    if !used.insert(name) {
+      return Err(format!("Declare `{name}` only once in the rule"));
     }
   }
   Ok(())

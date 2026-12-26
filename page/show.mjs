@@ -73,9 +73,8 @@ function draw({ kinds }, rows, said) {
     for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what}`]);
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);
   }
-  for (const { id, kind, row, text } of said.problems) {
-    look(id, "unknown");
-    lines.push([`left out: ${id ?? kind + " row " + row}: ${text}`, begins.get(id)]);
+  for (const { at, text } of said.problems) {
+    lines.push([text, at ? [at.lat_ndeg, at.lon_ndeg] : undefined]);
   }
   for (const { rule, text } of said.notes) lines.push([`note: ${rule}: ${text}`]);
   counts.textContent = `${sums.join(" ")} Left out: ${said.problems.length}.`;

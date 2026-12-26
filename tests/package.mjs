@@ -30,7 +30,8 @@ for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
   const subjects: string[] = answer.subjects;
 }
-const legacy: string | undefined = report.gaps[0]?.subject;
+// @ts-expect-error Read the first id from subjects.
+const legacy = report.gaps[0]?.subject;
 // @ts-expect-error The caller supplies module bytes.
 await judge("{}", "{}", ["a path"]);
 `);
