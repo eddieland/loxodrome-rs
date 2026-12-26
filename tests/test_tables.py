@@ -135,3 +135,36 @@ def test_findings_gaps_and_missing_columns(tmp_path: Path) -> None:
     assert s.from_wkb(finding["geometry"]) == s.Point(120, 4)
     assert gap["geometry"] is None and gap["reason"] == "missing_height"
     assert count["count"] == 3 and count["about"] == "pit.depth" and count["geometry"] is None
+
+
+def test_a_null_list_and_a_list_of_no_ids() -> None:
+    pa = pytest.importorskip("pyarrow")
+    data = pa.table({"id": [1, 2], "kinds": [None, []]})
+    links = schema.module.Property.kinds.number
+    with pytest.raises(SchemaError, match="property.kinds row 0.*null"):
+        open_map(schema, property=data)
+    with closing(open_map(schema, property=Table(data, nulls={"kinds": "unknown"}))):
+        assert [core.link_count(i, links) for i in range(2)] == [-1, 0]
+    with closing(open_map(schema, property=Table(data, nulls={"kinds": "none"}))):
+        assert [core.link_count(i, links) for i in range(2)] == [0, 0]
+
+
+def test_omitted_and_empty_tables_control_reverse_links() -> None:
+    post = table(s.Point(1, 2))
+    with closing(open_map(schema, post=post)) as on:
+        [gap] = judge(on, "post.load").gaps
+        assert gap["reason"] == "missing_link"
+    empty = Table({"id": [], "geometry": []}, crs=4326)
+    with closing(open_map(schema, post=post, net=empty, slide=empty)) as on:
+        assert judge(on, "post.load").gaps == []
+
+
+def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
+    pa = pytest.importorskip("pyarrow")
+    data = pa.table({"id": [1], "geometry": [line.wkb], "tested_g": [0]})
+    with closing(open_map(schema, net=Table(data, crs=4326, z="m"))):
+        assert core.number_of(0, schema.module.Net.tested_with.number) == 0
+    with pytest.raises(SchemaError, match="tested_with_kg.*already"):
+        open_map(schema, net=Table(data.append_column("tested_with_kg", pa.array([1])), crs=4326, z="m"))
+    with pytest.raises(SchemaError, match="tested_g.*unit"):
+        open_map(schema, net=Table(data, crs=4326, z="m", units={"tested_g": "kg"}))

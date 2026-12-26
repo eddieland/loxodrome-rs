@@ -156,3 +156,18 @@ def test_random_maps(lat: float, lon: float) -> None:
                     units=units.get(name, {}),
                 )
             assert _report(open_map(schema, **tables)) == reference
+
+
+def test_maps_stay_selected_when_an_import_fails() -> None:
+    s = pytest.importorskip("shapely")
+    with closing(open_map(schema, corner={"id": ["before"]})) as before:
+        with pytest.raises(SchemaError, match="chute.geometry row 0"):
+            open_map(schema, chute=Table({"id": [1], "geometry": [s.LineString([(0, 0), (0, 1)])]}, crs=4326))
+        assert core.selected() == before.number and core.id_of(0) == "before"
+
+
+def test_columns_have_values_even_when_they_look_like_one_id() -> None:
+    with pytest.raises(SchemaError, match="corner.id"):
+        open_map(schema, corner={"id": "abc"})
+    with pytest.raises(SchemaError, match="corner.part_of"):
+        open_map(schema, corner={"id": [1], "part_of": "4"})

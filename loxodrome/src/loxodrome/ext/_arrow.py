@@ -7,16 +7,17 @@ import struct
 from importlib import import_module
 from typing import Any
 
-import numpy as np
-
 from loxodrome.rules import SchemaError, Thing
 from loxodrome.rules.run import Outcome
 from loxodrome.rules.schema import Property
 
-from ._positions import SHAPES, Positions, positions, wkb_positions
 from .tables import Table
 
 try:
+    import numpy as np
+
+    from ._positions import SHAPES, Positions, positions, wkb_positions
+
     pa = import_module("pyarrow")
 except ModuleNotFoundError as e:
     raise ImportError("Install loxodrome[arrow] to read or write Arrow tables") from e

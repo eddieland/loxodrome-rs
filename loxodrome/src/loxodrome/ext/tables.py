@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -30,6 +30,7 @@ class Table:
     """
 
     data: Any
+    _: KW_ONLY
     id: str = "id"
     geometry: str = "geometry"
     crs: str | int | None = None
@@ -52,6 +53,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
         batches.append(_read(schema, kinds[name], table, seen))
+    previous = core.selected()
     on = Map(schema)
     try:
         edited()
@@ -69,6 +71,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
         return on
     except BaseException:
         on.close()
+        core.select(previous)
         raise
 
 
@@ -102,15 +105,29 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
     data = table.data
     arrow = not isinstance(data, Mapping)
     if arrow:
-        from ._arrow import as_table
+        from ._arrow import as_table, column, geometry
 
-        data = as_table(data)
+        try:
+            data = as_table(data)
+        except (TypeError, ValueError) as e:
+            raise SchemaError(f"{name}: cannot read an Arrow table: {e}") from None
         names = data.column_names
     else:
         names = list(data)
+        for key, values in data.items():
+            if (
+                not isinstance(key, str)
+                or isinstance(values, (str, bytes, Mapping, set))
+                or not hasattr(values, "__len__")
+                or not hasattr(values, "__iter__")
+            ):
+                raise SchemaError(f"{name}.{key}: expected a named column of values")
     required = [table.id, table.geometry] if spatial else [table.id]
-    if len(set(names)) != len(names) or len(set(required)) != len(required):
-        raise SchemaError(f"{name}: column names must be distinct")
+    if len(set(required)) != len(required):
+        raise SchemaError(f"{name}.{table.id}: id and geometry need different columns")
+    if len(set(names)) != len(names):
+        duplicate = next(k for k in names if names.count(k) > 1)
+        raise SchemaError(f"{name}.{duplicate}: duplicate column")
     for key in required:
         if key not in names:
             raise SchemaError(f"{name}.{key}: missing column")
@@ -121,16 +138,17 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
         raise SchemaError(f"{name}: this kind has no geometry")
     points = None
     if arrow:
-        from ._arrow import column, geometry
-
         raw, _ = column(data, name, table.id, None)
         points = geometry(data, kind, table) if spatial else None
     else:
         raw = data[table.id]
         if spatial:
-            from ._positions import shapely_positions
+            try:
+                from ._positions import shapely_positions
 
-            points = shapely_positions(data[table.geometry], kind, table)
+                points = shapely_positions(data[table.geometry], kind, table)
+            except ModuleNotFoundError as e:
+                raise ImportError("Install loxodrome[shapely] to read Shapely objects") from e
     ids = []
     for i, value in enumerate(raw):
         key = _id(value, f"{name}.{table.id} row {i}")
@@ -248,7 +266,7 @@ def _cells(values: Sequence[Any], where: str, prop: Property, policy: str | None
             or not math.isfinite(value)
             or abs(value * factor) >= 2**53
         ):
-            raise SchemaError(f"{where} row {i}: invalid {prop.type.__name__} value {value!r}")
+            raise SchemaError(f"{where} row {i}: expected a finite {prop.type.__name__} within the exact numeric range")
         elif prop.unit:
             value = whole(value * factor)
         result.append(value)
