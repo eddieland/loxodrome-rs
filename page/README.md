@@ -41,6 +41,7 @@ have no native fuel limit. Each call creates a fresh instance, checks the exampl
 Check `stopped` for refused rules, including incompatible engine words or formats, `problems` for unreadable
 rows and `tried` for rules on trial. A refused map resolves to a report.
 
-A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
+Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
 Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
-A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty.
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.

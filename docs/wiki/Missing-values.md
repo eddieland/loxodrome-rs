@@ -36,7 +36,7 @@ In that [swing rule](https://github.com/eddieland/loxodrome-rs/blob/main/example
 
 ## A row was rejected
 
-Suppose slide S links to post P and has an invalid age group. Find S in `problems`. A judgement on S gets `bad_row`. Counting frames at P or following a link to S gets `missing_thing`. A damaged list of posts can affect any reverse list for that property, giving `missing_link`. Each known pair on a sound list keeps its own judgement.
+Suppose slide S links to post P and has an invalid age group. Find S in `problems` by its key `schema.invalid_choice/S@age_group`. A rule on S loses the whole row, even if it would have used only another field. A judgement on S gets `bad_row`. Counting frames at P or following a link to S gets `missing_thing`. A damaged list of posts can affect any reverse list for that property, giving `missing_link`. Each known pair on a sound list keeps its own judgement.
 
 A search that could include S gets `missing_thing`, even if the remaining list is empty. Its outline can rule out a distant search. Without a usable location every search for its kind is uncertain. The same checks apply to links followed while choosing a limit. Repairing the row restores those judgements.
 

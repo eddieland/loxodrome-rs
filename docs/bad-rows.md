@@ -1,6 +1,6 @@
 # Judge what the park can tell us
 
-Start at `4a21294` with `tests/park/single.json`. Add a second pair T/Q, chute C and pit B.
+Measure `4a21294` with `tests/park/single.json`. Add a second pair T/Q, chute C and pit B.
 Change one thing at a time. Both S/P and the control T/Q normally break `post.near`.
 The command, Python's `example.judge` and the page in Node and Chromium agree on the outcomes.
 
@@ -40,13 +40,15 @@ A misspelled field has a smaller boundary. Reject the row and honour declared al
 Without a unit reject each supplied quantity. A blank or null needs no conversion.
 
 Give each rejected occurrence one problem with `kind`, `id`, one-based `row`, `property`,
-`found`, `expected` and readable `text`. Use a null id if unreadable. Reject **all**
-claimants to a repeated id across kinds. Order cannot establish identity.
+`found`, `expected`, `text`, a fixed [code and result key](results.md#schema-problems) and
+the first trusted place in `at`. Use null for an unreadable id or unavailable place. Reject **all** claimants to a repeated id across kinds. Order cannot establish identity.
 An absent or wrong-kind target rejects the source. A supplied but rejected target
 leaves the source available for independent checks. Links to the id stay unresolved.
 
 ## What could have been read
 
+A bad cell currently invalidates the row. Keeping its siblings would require tracking
+invalid cells through reads, settings, replay and piece manifests.
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.
 An unreadable destination can affect every reverse list for that property. Test the

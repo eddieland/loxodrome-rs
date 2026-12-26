@@ -163,9 +163,10 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
 Read the report on stdout with `--json`. A refused map always prints JSON.
 
-A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
+Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
 Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
-A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty.
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
 For one release a gap also gives `subject`, the first id. Keep repeated link occurrences.

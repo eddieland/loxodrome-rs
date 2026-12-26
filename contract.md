@@ -258,9 +258,10 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 6. `judge_said` returns findings with severities, gaps and counts for absent columns. Read `problems` once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
 
-A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
+Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
 Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
-A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty.
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.

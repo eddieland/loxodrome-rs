@@ -297,9 +297,10 @@ target/debug/lox-judge page/schema.json example/data/playground.json page/swing_
 Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.
 
-A rejected row has one entry in `problems` with `kind`, `id`, one-based `row`, `property`, `found`, `expected` and `text`.
+A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
+Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
 Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
-A refused map has one problem with `fatal: true` and `text`. All verdict lists are empty. See the [park comparison](docs/bad-rows.md).
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty. See the [park comparison](docs/bad-rows.md).
 
 With `--cost` it also says how often each rule called each measurement, and what that took.
 
