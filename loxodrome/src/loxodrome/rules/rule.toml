@@ -1,0 +1,18 @@
+line-length = 120
+target-version = "py310"
+# `kinds.py` is printed.
+extend-exclude = ["target", "kinds.py"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "ANN", "D1"]
+# B008: a quantity never changes, so it can be a default. B905: lengths are checked before.
+ignore = ["ANN401", "B008", "B905", "D105", "D107"]
+
+[lint.isort]
+# It is installed. The folder of that name is where it comes from.
+known-third-party = ["loxodrome"]
+# Their `kinds.py` is printed, so ruff does not find them in a fresh checkout.
+known-first-party = ["bench", "example", "tests"]
+
+[lint.per-file-ignores]
+"**/rules/*" = ["D100"]

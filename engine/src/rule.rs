@@ -255,6 +255,15 @@ impl Unit {
   }
 }
 
+/// Both directions of an incompatible change need an actionable diagnosis.
+pub(crate) fn mismatch(needed: u32, here: u32) -> &'static str {
+  if needed > here {
+    "Upgrade loxodrome to match the compiler, or build it again with this version"
+  } else {
+    "Build it again with this version, or use the older loxodrome that built it"
+  }
+}
+
 impl Section {
   /// Read what a rule says, and see whether it was built for this schema.
   ///
@@ -268,14 +277,18 @@ impl Section {
     let wrong = |error: serde_json::Error| format!("this does not say what a rule is: {error}");
     let Form { format } = serde_json::from_str(text).map_err(wrong)?;
     if format != FORMAT {
-      return Err(format!("this rule has the form {format}, and only {FORMAT} is known"));
+      return Err(format!(
+        "this rule has the form {format}, and only {FORMAT} is known. {}",
+        mismatch(format, FORMAT)
+      ));
     }
     let section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
     if section.words_of_core != WORDS {
       return Err(format!(
-        "{id} was built for a core with other words ({}, and here they are {WORDS}). Build it again",
-        section.words_of_core
+        "{id} was built for a core with other words ({}, and here they are {WORDS}). {}",
+        section.words_of_core,
+        mismatch(section.words_of_core, WORDS)
       ));
     }
     if section.schema != schema.digest {

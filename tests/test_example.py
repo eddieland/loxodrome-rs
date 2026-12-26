@@ -56,7 +56,7 @@ def test_a_wrong_example_is_told_once() -> None:
 
 def test_the_small_map() -> None:
     said = judge(USE, json.loads(Path("example/data/playground.json").read_text()))
-    # A beam of 22211 billionths of a degree of longitude at 10 degrees north is 2.435 m long.
+    # A beam spanning 0.000022211 degrees of longitude at 10 degrees north is 2.435 m long.
     found = {one["key"]: (one["measured"], one["limit"]["value"]) for one in said["findings"]}
     assert found == {"swing.room/by-the-gate": (812, 1200)}
     assert [(one["subject"], one["reason"]) for one in said["gaps"]] == [("new-one", "missing_value")]
@@ -114,7 +114,7 @@ def test_what_comes_near_after_an_edit_is_seen() -> None:
         return [(one["subjects"], one["measured"]) for one in live.outcome().findings]
 
     def net(meters: float) -> dict[str, Any]:
-        # On the equator, a billionth of a degree is 0.111 mm.
+        # On the equator, 10⁻⁹ degrees is 0.111 mm.
         east = round(meters / 0.00011132)
         return {"net": [{"id": "N", "at": [[-9000, east], [9000, east]], "posts": []}]}
 

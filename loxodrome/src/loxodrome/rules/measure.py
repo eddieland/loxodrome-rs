@@ -36,7 +36,7 @@ class Place:
 
 
 def position(lat_deg: float, lon_deg: float, east: Length, north: Length) -> tuple[int, int]:
-    """Latitude and longitude, in billionths of a degree, of a place near another one: for a plan in meters."""
+    """Latitude and longitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
     place = core.place_at(lat_deg, lon_deg, 0, east.count("m"), north.count("m"))
     if place < 0:
         raise SchemaError(f"{lat_deg}, {lon_deg} is no place, or beyond 89 degrees north or south")

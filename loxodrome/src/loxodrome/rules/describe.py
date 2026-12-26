@@ -55,7 +55,7 @@ def typescript(schema: Schema) -> str:
     """TypeScript types for the rows of this schema."""
     lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
     lines += [
-        "/** Latitude and longitude in billionths of a degree. */",
+        "/** Latitude and longitude in units of 10⁻⁹ degrees. */",
         "export type Position = [number, number];",
         "",
     ]
