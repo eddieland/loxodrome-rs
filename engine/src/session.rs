@@ -68,6 +68,8 @@ pub struct Session {
   judged: usize,
   pub(crate) emitted: Vec<Emission>,
   others: HashSet<Thing>,
+  whole_emissions: bool,
+  emission_labels: usize,
   /// Everything that was read, also what is not on the map.
   touched: Vec<Thing>,
   home: Option<Home>,
@@ -175,6 +177,10 @@ impl Session {
   pub(crate) fn look(&mut self, reach: Option<f64>) {
     self.reach = reach;
   }
+  pub(crate) fn emission_format(&mut self, whole: bool, labels: usize) {
+    self.whole_emissions = whole;
+    self.emission_labels = labels;
+  }
   /// Misuse of a search or an emission.
   pub(crate) fn wrong_look(&self) -> Option<&'static str> {
     self.wrong_look
@@ -186,6 +192,7 @@ impl Session {
     self.judged = 0;
     self.emitted.clear();
     self.others.clear();
+    self.emission_format(false, 0);
     self.touched.clear();
     self.home = None;
     self.reach = None;
@@ -400,6 +407,10 @@ pub fn emit(other: i32, value: f64, place: i32) -> i32 {
       s.wrong_look = Some("invalid thing, value or place in emit");
       return -1;
     }
+    if s.whole_emissions && value.fract() != 0.0 {
+      s.wrong_look = Some("emit needs a whole number for this limit");
+      return -1;
+    }
     if !s.others.insert(thing) {
       s.wrong_look = Some("emit names the same thing twice in one call");
       return -1;
@@ -438,6 +449,12 @@ pub fn emit_show_said(label: String, place: i32) -> i32 {
 
 fn show_on_last(label: Label, place: i32) -> i32 {
   with(|s| {
+    if let Label::Index(index) = &label
+      && *index as usize >= s.emission_labels
+    {
+      s.wrong_look = Some("unknown label in emit");
+      return -1;
+    }
     if s.place(place).is_some()
       && let Some(one) = s.emitted.last_mut()
     {

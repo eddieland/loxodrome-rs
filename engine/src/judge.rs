@@ -692,9 +692,6 @@ impl Rule {
   }
 
   fn compare(&mut self, mut one: Emission) -> Result<i32, String> {
-    if self.unit.of.is_empty() && one.value.fract() != 0.0 {
-      return Err("emit needs a whole number for this limit".into());
-    }
     self.shown.clear();
     for (label, place) in one.shown.drain(..) {
       let name = match label {
@@ -719,7 +716,10 @@ impl Rule {
     self.now = Some((first, second));
     self.ends.clear();
     session::begin(first, second);
-    with(|session| session.look(self.reach));
+    with(|session| {
+      session.look(self.reach);
+      session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
+    });
   }
 
   /// Whether the open map is one for this rule.

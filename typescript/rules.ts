@@ -412,7 +412,9 @@ export function emit<T extends Value>(other: Thing, measured: Measured<T>): void
     throw new TypeError("invalid or repeated measurement in emit");
   }
   for (const [name, place] of Object.entries(measured.show ?? {})) {
-    core.emit_show(core.label(name), place._number);
+    if (core.emit_show(core.label(name), place._number) < 0) {
+      throw new TypeError(`invalid shown place in emit: ${name}`);
+    }
   }
 }
 

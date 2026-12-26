@@ -1127,3 +1127,39 @@ fn emissions_belong_to_one_judgement_on_one_map() {
   judge_emitted(rule);
   assert!(judge_said(rule).unwrap_err().contains("same thing twice"));
 }
+
+#[test]
+fn a_local_gap_does_not_hide_invalid_emissions() {
+  use crate::session::{emit, emit_show};
+
+  let mut count = section();
+  count["rule"]["limit"] = json!({"name": "max_count", "value": 2, "stricter": 1, "why": "two"});
+  count["rule"]["exceptions"] = json!([]);
+  let rule = open(&count).unwrap();
+  map(&json!({
+    "line": [{"id": "b", "at": [[0, 0], [0, 9]]}],
+    "thing": [{"id": "a", "likes": []}],
+  }));
+
+  for bad_label in [false, true] {
+    assert_eq!(judge_at(rule, 1, 0), -1);
+    let accepted = if bad_label {
+      let place = place_on(0, 0);
+      assert_eq!(emit(0, 1.0, place), 0);
+      emit_show(1, place)
+    } else {
+      emit(0, 1.5, -1)
+    };
+    assert_eq!(judge_gap(rule, 9, 1, 1, 0), 0);
+    assert_eq!(accepted, -1);
+    let error = judge_said(rule).unwrap_err();
+    assert!(
+      error.contains(if bad_label {
+        "unknown label in emit"
+      } else {
+        "whole number"
+      }),
+      "{error}"
+    );
+  }
+}
