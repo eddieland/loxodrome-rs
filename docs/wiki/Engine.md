@@ -37,6 +37,8 @@ Each thing has a number. Each kind has a table with a column for each property (
 
 Rows come in through one door, `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. What a changed row does not say is not known from then on: the old value does not stay. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
 
+The reader takes each position straight from JSON as a pair of integers, and each height as an integer too. The schema decides what the other values mean. If the shape of the input gets in the way, it reads the original JSON again to name the same first problem and let the last of two repeated keys stand.
+
 **A row whose form is wrong refuses the whole edit**: a property that is not in the schema, a quantity without a unit, an id that is there twice. A row whose positions cannot be is left out, and a text that the schema does not know counts as not known. Both stand in `problems`. A link to a thing that was left out stays, so that the rule gets `missing_thing` and does not take the link for none.
 
 **A link that is turned around** is not in the data. The engine works it out after each edit. Here is a gap that you should know: if a frame does not say which posts carry it, nobody can count it at the posts. So the list of what a post carries is too short, and nothing says so.
@@ -50,6 +52,12 @@ Places, lists and reasons lie on shelves in the engine, and a rule has their num
 A measurement that cannot know says why with `unknown`. Words such as `crossings` leave a reason by themselves, and `why` gives its number. A word that reads a property gives only NaN or -1. So a reason can go through a measurement and a rule and arrive in the report as it was.
 
 To add a word, write it into `each_word` and say in [`words.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/words.rs) of the profiler what it is for. A word that [`engine.toml`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/engine.toml) declares is printed for each language. Any other one needs a place in each library. If a word changes its meaning, `words_of_core` goes up, and every module that was built before is refused.
+
+## Nearest on a line
+
+When a rule asks from each position of one line about another, [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs) keeps the last long line in the plane that projected it. An edit clears it. A different plane needs a new projection, including when a place is too far from home. Short lines and lines made by a rule use the direct search. A made line can still grow.
+
+A box surrounds each group of eight edges. The last winning edge gives a first distance from the new place. A box farther than that on either axis cannot win. Every edge still in question is measured as before. At equal distances the first edge drawn wins, even if the search began elsewhere. The test `boxes_choose_the_same_place_as_all_edges` compares the position, edge and exact fraction with a full search.
 
 ## What is near
 

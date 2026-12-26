@@ -1,6 +1,6 @@
 # Distances
 
-The crate `loxodrome-rs/`: distances between points on the Earth, and between sets of points and lines. The package `loxodrome/` has the same for Python, and beside it `loxodrome.rules` for [[Rules]] in Python. Each has a lock file of its own, and the crate also builds alone. The [[Engine]] does not use it to judge. A test of the engine compares its own distances with it.
+The crate `loxodrome-rs/`: distances between points on the Earth, and between sets of points and lines. The package `loxodrome/` has the same for Python, and beside it `loxodrome.rules` for [[Rules]] in Python. The crate uses the root Cargo lockfile and can also be built on its own. The Python package and the examples share the root uv lockfile. The [[Engine]] does not use it to judge. A test of the engine compares its own distances with it.
 
 Points are latitude and longitude in degrees, as `f64`. Distances are meters. A point is checked before anything is measured, so NaN or a latitude of 95 is an error and no number.
 
@@ -33,6 +33,8 @@ There are two ways to search. With fewer than 32 points in one set, or at most 4
 
 - Nearly every box looks nearer than any point, so nearly every pair is still measured. The tree saves nothing.
 - Across the line where the date changes, a box looks 360 degrees away. If another point is only some hundred meters away, the search can stop before it opens that box, and the distance comes out too large. With all pairs it is right.
+
+A change to the tree layout can change which box is missed. Before updating `rstar`, compare the indexed answer with all pairs, as in `indexed_search_finds_the_nearer_point_across_the_antimeridian`.
 
 To mend it, put the points into the tree by their place in space, as the search with heights does. On a sphere the nearest in space is also the nearest on the surface. On an ellipsoid that is almost so, so it needs a margin. [`chamfer.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/chamfer.rs) has the same tree, and the same fault.
 

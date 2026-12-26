@@ -230,6 +230,10 @@ make show use=example/playground    # the same in a page of its own, with the ma
 ```
 
 ```bash
+make bench       # open, judge and edit three invented maps in the native host and in Node
+```
+
+```bash
 make check       # the rule on its examples, and the small map
 ```
 

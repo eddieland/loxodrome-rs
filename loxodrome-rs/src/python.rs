@@ -7,7 +7,7 @@
 use geographiclib_rs::{
   Geodesic as GeographicGeodesic, InverseGeodesic, PolygonArea as GeographicPolygonArea, Winding,
 };
-use pyo3::buffer::{PyBuffer, ReadOnlyCell};
+use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
@@ -1057,10 +1057,7 @@ struct LatLonBuffers {
   lon: Vec<f64>,
 }
 
-fn extract_float_buffer<'py, T>(py: Python<'py>, obj: &Bound<'py, PyAny>, name: &str) -> PyResult<Option<Vec<f64>>>
-where
-  T: pyo3::buffer::Element + Copy + Into<f64>,
-{
+fn extract_float_buffer<T: Element>(py: Python<'_>, obj: &Bound<'_, PyAny>, name: &str) -> PyResult<Option<Vec<T>>> {
   if let Ok(buffer) = PyBuffer::<T>::get(obj) {
     if buffer.dimensions() > 1 || !buffer.is_c_contiguous() {
       return Err(PyValueError::new_err(format!(
@@ -1069,12 +1066,7 @@ where
       )));
     }
 
-    if let Some(slice) = buffer.as_slice(py) {
-      let values: Vec<f64> = slice.iter().map(ReadOnlyCell::get).map(Into::into).collect();
-      return Ok(Some(values));
-    }
-
-    return Err(PyValueError::new_err(format!("{name} must expose a readable buffer")));
+    return buffer.to_vec(py).map(Some);
   }
 
   Ok(None)
@@ -1097,7 +1089,7 @@ fn extract_f64_vector(py: Python<'_>, obj: &Bound<'_, PyAny>, name: &str) -> PyR
   }
 
   if let Some(values) = extract_float_buffer::<f32>(py, obj, name)? {
-    return Ok(values);
+    return Ok(values.into_iter().map(f64::from).collect());
   }
 
   obj.extract::<Vec<f64>>()
@@ -1385,7 +1377,7 @@ fn geodesic_distance_to_many(
 
 /// Extract a monotonic offset vector from Python buffers or sequences.
 ///
-/// Supports `usize`/`i64` contiguous buffers to avoid copies, falling back
+/// Supports `usize`/`i64` contiguous buffers, falling back
 /// to sequence extraction. Negative values are rejected for signed buffers.
 fn extract_offsets(py: Python<'_>, obj: &Bound<'_, PyAny>, name: &str) -> PyResult<Vec<usize>> {
   if let Ok(buffer) = PyBuffer::<usize>::get(obj) {
@@ -1396,11 +1388,7 @@ fn extract_offsets(py: Python<'_>, obj: &Bound<'_, PyAny>, name: &str) -> PyResu
       )));
     }
 
-    if let Some(slice) = buffer.as_slice(py) {
-      return Ok(slice.iter().map(ReadOnlyCell::get).collect());
-    }
-
-    return Err(PyValueError::new_err(format!("{name} must expose a readable buffer")));
+    return buffer.to_vec(py);
   }
 
   if let Ok(buffer) = PyBuffer::<i64>::get(obj) {
@@ -1411,21 +1399,18 @@ fn extract_offsets(py: Python<'_>, obj: &Bound<'_, PyAny>, name: &str) -> PyResu
       )));
     }
 
-    if let Some(slice) = buffer.as_slice(py) {
-      let mut out = Vec::with_capacity(slice.len());
-      for value in slice {
-        let value = value.get();
+    return buffer
+      .to_vec(py)?
+      .into_iter()
+      .map(|value| {
         if value < 0 {
           return Err(InvalidGeometryError::new_err(format!(
             "{name} must be non-negative, got {value}"
           )));
         }
-        out.push(value as usize);
-      }
-      return Ok(out);
-    }
-
-    return Err(PyValueError::new_err(format!("{name} must expose a readable buffer")));
+        Ok(value as usize)
+      })
+      .collect();
   }
 
   obj.extract::<Vec<usize>>()
@@ -1475,76 +1460,41 @@ fn validate_offsets(offsets: &[usize], name: &str, expected_final: usize) -> PyR
 /// buffer is not readable/contiguous or when the shape is incompatible.
 fn extract_ring_coords(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Vec<(f64, f64)>> {
   if let Ok(buffer) = PyBuffer::<f64>::get(obj) {
-    if !buffer.is_c_contiguous() {
-      return Err(PyValueError::new_err("coords must be contiguous"));
-    }
-
-    let dimensions = buffer.dimensions();
-    if dimensions < 2 {
-      return Err(PyValueError::new_err(
-        "coords must be at least 2-D with trailing dimension 2 or 3",
-      ));
-    }
-    let shape = buffer.shape();
-    let last_dim = *shape.last().unwrap_or(&0);
-
-    if last_dim < 2 {
-      return Err(PyValueError::new_err(
-        "coords trailing dimension must be at least length 2",
-      ));
-    }
-
-    let rows = buffer.item_count() / last_dim;
-    let slice = buffer
-      .as_slice(py)
-      .ok_or_else(|| PyValueError::new_err("coords must be a readable, contiguous buffer"))?;
-
-    let mut coords = Vec::with_capacity(rows);
-    for row in 0..rows {
-      let base = row * last_dim;
-      let lat = slice[base].get();
-      let lon = slice[base + 1].get();
-      coords.push((lat, lon));
-    }
-    return Ok(coords);
+    return ring_coords_from_buffer(py, &buffer);
   }
 
   if let Ok(buffer) = PyBuffer::<f32>::get(obj) {
-    if !buffer.is_c_contiguous() {
-      return Err(PyValueError::new_err("coords must be contiguous"));
-    }
-
-    let dimensions = buffer.dimensions();
-    if dimensions < 2 {
-      return Err(PyValueError::new_err(
-        "coords must be at least 2-D with trailing dimension 2 or 3",
-      ));
-    }
-    let shape = buffer.shape();
-    let last_dim = *shape.last().unwrap_or(&0);
-
-    if last_dim < 2 {
-      return Err(PyValueError::new_err(
-        "coords trailing dimension must be at least length 2",
-      ));
-    }
-
-    let rows = buffer.item_count() / last_dim;
-    let slice = buffer
-      .as_slice(py)
-      .ok_or_else(|| PyValueError::new_err("coords must be a readable, contiguous buffer"))?;
-
-    let mut coords = Vec::with_capacity(rows);
-    for row in 0..rows {
-      let base = row * last_dim;
-      let lat = slice[base].get() as f64;
-      let lon = slice[base + 1].get() as f64;
-      coords.push((lat, lon));
-    }
-    return Ok(coords);
+    return ring_coords_from_buffer(py, &buffer);
   }
 
   obj.extract::<Vec<(f64, f64)>>()
+}
+
+fn ring_coords_from_buffer<T: Element + Into<f64>>(py: Python<'_>, buffer: &PyBuffer<T>) -> PyResult<Vec<(f64, f64)>> {
+  if !buffer.is_c_contiguous() {
+    return Err(PyValueError::new_err("coords must be contiguous"));
+  }
+
+  if buffer.dimensions() < 2 {
+    return Err(PyValueError::new_err(
+      "coords must be at least 2-D with trailing dimension 2 or 3",
+    ));
+  }
+
+  let last_dim = buffer.shape().last().copied().unwrap_or(0);
+  if last_dim < 2 {
+    return Err(PyValueError::new_err(
+      "coords trailing dimension must be at least length 2",
+    ));
+  }
+
+  Ok(
+    buffer
+      .to_vec(py)?
+      .chunks_exact(last_dim)
+      .map(|row| (row[0].into(), row[1].into()))
+      .collect(),
+  )
 }
 
 /// Compute area of a ring slice using a GeographicLib accumulator.

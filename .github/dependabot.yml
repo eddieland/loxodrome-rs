@@ -1,10 +1,13 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directories: ["/", "/loxodrome-rs"]
+    directory: /
     schedule:
       interval: weekly
     groups:
+      # Check surface distances separately when the tree layout changes.
+      spatial-index:
+        patterns: ["rstar"]
       cargo-updates:
         patterns: ["*"]
     ignore:
@@ -14,7 +17,7 @@ updates:
       default-days: 7
 
   - package-ecosystem: uv
-    directories: ["/", "/loxodrome"]
+    directory: /
     schedule:
       interval: weekly
     groups:

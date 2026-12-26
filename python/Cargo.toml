@@ -17,4 +17,4 @@ loxodrome-engine = { path = "../engine" }
 loxodrome-host = { path = "../host" }
 loxodrome-rs = { path = "../loxodrome-rs", features = ["bindings"] }
 loxodrome-schema = { path = "../schema" }
-pyo3 = { version = "=0.29.3", features = ["extension-module"] }
+pyo3 = { version = "=0.30.1", features = ["extension-module"] }
