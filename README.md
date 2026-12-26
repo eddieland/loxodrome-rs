@@ -2,6 +2,11 @@
 
 Distances on the Earth, and rules on a map of your own.
 
+**Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
+It builds a Python rule, checks its examples, judges a map and writes WebAssembly for another host.
+For Node or a browser, the [private JavaScript tarball](page/README.md) runs the same modules.
+[Package contents, sizes and platforms](docs/packages.md) and [release instructions](docs/publishing.md).
+
 **To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
 
 **To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**
