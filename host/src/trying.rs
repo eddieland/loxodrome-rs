@@ -176,7 +176,7 @@ impl Told {
       Err(error) => self.wrong(error),
     }
     if rows.trim() == "{}" {
-      self.look("no map was given, so only the examples were tried. Add map=FILE");
+      self.look("no map was given, so only the examples were tried. Add --map FILE");
       return Ok(());
     }
     open_map(&schema, &rows)?;

@@ -10,6 +10,7 @@ def test_make_and_lox_agree() -> None:
     use = "example/playground"
     profile = "example/data/busy.toml"
     for direct, via_make in [
+        (["try", rule], ["try", f"rule={rule}"]),
         (["try", rule, "--json"], ["try", f"rule={rule}", "json=1"]),
         (["judge", use], ["judge", f"use={use}"]),
         (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
@@ -34,6 +35,7 @@ def test_build_in_the_schema_directory(tmp_path: Path) -> None:
     tried = json.loads(subprocess.check_output([lox, "try", rule, "--json"], cwd=tmp_path))
     assert tried["budget"]["times"] == 2
     assert "wrong" not in tried
+    assert any("--map FILE" in hint for hint in tried["look"])
     module = (tmp_path / "target/try/swing_room.wasm").read_bytes()
     assert b"words.py" in module and str(tmp_path).encode() not in module
     failed = subprocess.run([lox, "judge"], cwd=tmp_path, capture_output=True, text=True)
