@@ -157,6 +157,18 @@ uv run lox profile rules/tree_load.py --map data/rows.json
   Pass `--against clean` to start afresh. `try`, `judge` and `profile` take `--map FILE` and `--json`.
   The default map is the first JSON file by name in `data/`. `judge --profile FILE` applies TOML overrides.
 
+### Read and write results
+
+Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
+For one release a gap also gives `subject`, the first id. Keep repeated link occurrences.
+A checked zero divisor or negative square root gives an `arithmetic` gap on this judgement.
+To decline a measurement explicitly, import `NoVerdict` and raise `NoVerdict("cannot_measure", tree)`.
+Expect `no_verdict("B", "cannot_measure")` in an example. A gap never counts as a pass.
+
+When checking several neighbours, import `emit` and call `emit(other, Measured(value).at(place))` once per
+other thing. Finish with `return Measured.nothing()`. Each value meets the same limit independently.
+See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
+
 ### Change the example
 
 - The map key is the lower-case name of the kind. Each id is unique. Give `at` a list of positions in

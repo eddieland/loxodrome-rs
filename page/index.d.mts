@@ -3,11 +3,13 @@ export interface Place {
   lat_ndeg: number;
   lon_ndeg: number;
 }
-export interface Finding {
+export interface Result {
   key: string;
   rule: string;
-  version: number;
   subjects: string[];
+}
+export interface Finding extends Result {
+  version: number;
   at: Place;
   measured: number;
   unit: string;
@@ -15,9 +17,11 @@ export interface Finding {
   limit: { name: string; value: number; where: Record<string, unknown> };
   shown: Record<string, Place>;
 }
-export interface Gap {
-  rule: string;
+export interface Gap extends Result {
+  /** @deprecated Use subjects[0]. Kept for one release. */
   subject: string;
+  /** Missing rows when a checked piece could not answer. */
+  missing?: string[];
   reason: string;
   about: string | null;
 }

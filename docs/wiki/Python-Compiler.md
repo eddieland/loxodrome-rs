@@ -39,7 +39,7 @@ A mistake of the author gets the same care. If a name is not there, the message 
 
 ## What a module does while it runs
 
-Each step that can go wrong has a test before it: a place in a list, a division, a root, a whole number above 64 bits. If the test fails, the call ends with a number for the reason and with the line. So a module does not trap where Python would have thrown, and it does not go on where Python would have used a larger number.
+The compiler checks indices, division, roots and whole numbers. A zero divisor or negative square root ends the current call with an `arithmetic` gap. Only the compiler knows which operations its fault codes describe, so it makes this decision inside the module. A host still treats a negative return, bad index, overflow or trap as a stopped rule. Both `arithmetic` and an explicit `cannot_measure` discard the current call's pending measurements.
 
 `judge` begins each time with empty memory and a full budget. Memory is only handed out and never given back during one call. That is simple, and no rule of a sound size comes near the end of it. What came before cannot leave anything behind.
 

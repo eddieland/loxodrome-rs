@@ -416,7 +416,7 @@ export function emit<T extends Value>(other: Thing, measured: Measured<T>): void
   }
 }
 
-/** A value alone, or with places; `null` if there is nothing to measure, so that it passes whatever the limit is. */
+/** A value with optional places. Return `null` after emissions or when there is nothing to measure. */
 export type Judged<T extends Value> = T | Measured<T> | null;
 
 interface Said<T extends Value> {
