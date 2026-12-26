@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { judge } from "../page/index.mjs";
 import { loadCore } from "../page/core.mjs";
 import { Rule, openMap, report } from "../page/rules.mjs";
 
@@ -40,15 +41,19 @@ for (const language of ["py", "rs", "ts"]) {
   for (const { profile, runs, expected } of profiles) {
     rule.lay({ profile });
     assert.deepEqual(report(core, [rule], profile), expected);
+    assert.deepEqual(await judge(schema, data, [readFileSync(file)], { profile }), expected);
     assert.equal(calls, count * runs);
     writeFileSync("target/review.toml", profile);
     const native = execFileSync("target/debug/lox-judge", ["--profile", "target/review.toml", layout, map, file]);
     assert.deepEqual(JSON.parse(native), expected);
   }
+  assert.throws(() => rule.lay({ profile: profiles.at(-1).profile.replace("max_end_mm", "max_edn_mm") }), /max_edn_mm/);
+  assert.deepEqual(report(core, [rule]), profiles.at(-1).expected);
   // The original examples keep their own values under both kinds of edit.
   const original = readFileSync("tests/park/rules/chute_run.toml", "utf8");
   rule.lay({ file: original.replace("value = 1000", "value = 700").replace("value = 300", "value = 280") });
-  assert.deepEqual(report(core, [rule]), profiles.at(-1).expected);
+  // Only profiles get warnings when the default leaves a local exception in force.
+  assert.deepEqual(report(core, [rule]), { ...profiles.at(-1).expected, notes: [] });
   assert.equal(calls, count * 2);
   assert.deepEqual(rule.check(), []);
   rule.close();

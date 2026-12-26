@@ -94,7 +94,9 @@ def also(name: str, value: Value) -> None:
     """Measure once against an additional limit, at the same place."""
     of = type(value) if isinstance(value, Quantity) else None
     slot = _slot(name, of, True)
-    if type(value) is bool or core.rule_also(slot, value._base if isinstance(value, Quantity) else value) < 0:
+    if of is None and type(value) is not int:
+        raise SchemaError(f"{name} needs a whole number")
+    if core.rule_also(slot, value._base if isinstance(value, Quantity) else value) < 0:
         raise SchemaError(f"invalid or repeated measurement for {name}")
 
 

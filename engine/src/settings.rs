@@ -331,9 +331,9 @@ impl Settings {
       off: None,
       severity: lines.severity,
     };
-    let mut notes = self.meets(&everywhere, &rule.limit.name, rule.limit.stricter, unit, true)?;
+    let mut notes = self.meets(schema, &everywhere, &rule.limit.name, rule.limit.stricter, unit, true)?;
     for number in self.numbers.iter().filter(|n| n.stricter != 0) {
-      for note in self.meets(&everywhere, &number.name, number.stricter, &number.unit, false)? {
+      for note in self.meets(schema, &everywhere, &number.name, number.stricter, &number.unit, false)? {
         if !notes.contains(&note) {
           notes.push(note);
         }
@@ -347,12 +347,14 @@ impl Settings {
   /// The primary pass also checks the common severity and switch.
   fn meets(
     &self,
+    schema: &Schema,
     everywhere: &Exception,
     limit: &str,
     stricter: i8,
     unit: &Unit,
     primary: bool,
   ) -> Result<Vec<String>, String> {
+    let told = |place: &Place| told(schema, place);
     let value = |one: &Exception| {
       if primary {
         one.limit
@@ -481,11 +483,22 @@ fn is_in(one: &Place, other: &Place) -> bool {
 }
 
 /// A place for people: `corner = "old", age_group = "all"`.
-pub(crate) fn told(place: &Place) -> String {
+pub(crate) fn told(schema: &Schema, place: &Place) -> String {
   if place.is_empty() {
     return "everywhere".to_owned();
   }
-  let all: Vec<_> = place.iter().map(|(name, is)| format!("{name} = {is:?}")).collect();
+  // Keep a diagnostic usable as TOML, even for a text that happens to
+  // spell "true". The finding still carries only strings in its place.
+  let all: Vec<_> = place
+    .iter()
+    .map(|(name, is)| {
+      if schema.properties.iter().any(|p| p.name == *name && p.holds == "bool") {
+        format!("{name} = {is}")
+      } else {
+        format!("{name} = {is:?}")
+      }
+    })
+    .collect();
   all.join(", ")
 }
 

@@ -234,3 +234,32 @@ fn a_map_keeps_its_place() {
   let said: Value = rule.all().expect("the map is still the selected one");
   assert_eq!(said["findings"].as_array().map(Vec::len), Some(1), "{said}");
 }
+
+#[test]
+fn a_native_review_only_calls_the_module_again_for_an_input() -> Result<(), String> {
+  let schema = layout();
+  let bytes = judge("(i32.const 0)");
+  let mut section: Value = serde_json::from_str(&loxodrome_host::says(&bytes)?).unwrap();
+  section["rule"]["range"] = json!([1, 10]);
+  // Even a path that didn't ask for the input must run again after an edit.
+  section["rule"]["numbers"] = json!([
+    {"name":"ahead_mm","of":"Length","stricter":0,"value":50,"range":[1,100],"why":"Search"}
+  ]);
+  let mut rule = load(&bytes)?.again(&schema, &section.to_string())?;
+  open_map(&schema, r#"{"post":[{"id":"P","at":[[0,0]]}]}"#)?;
+  rule.remember(true);
+  for (choice, calls, findings) in [
+    ("", 1, 1),
+    ("min_mm=1", 0, 0),
+    ("min_mm=2", 0, 1),
+    ("ahead_mm=60", 1, 1),
+    ("ahead_mm=60\nmin_mm=1", 0, 0),
+  ] {
+    let profile = format!("['post.some']\nversion=1\nwhy='review'\n{choice}");
+    rule.lay(&schema, "", &profile)?;
+    let report = rule.all()?;
+    assert_eq!(report["findings"].as_array().unwrap().len(), findings);
+    assert_eq!(rule.asked().judged, calls);
+  }
+  Ok(())
+}

@@ -324,15 +324,15 @@ fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, Stri
           both.extend(place(at).clone());
           format!(
             "all that lies there is where the rule is off, for {}. To have it judged, say `off = false` for {}",
-            settings::told(place(off)),
-            settings::told(&both)
+            settings::told(&rule.schema, place(off)),
+            settings::told(&rule.schema, &both)
           )
         }
         Some(None) => continue,
       };
       notes.push(format!(
         "the profile has an exception for {}, and {what}",
-        settings::told(place(at))
+        settings::told(&rule.schema, place(at))
       ));
     }
     Ok(notes)
@@ -531,27 +531,35 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Stri
     severity: holds.severity,
   };
   let mut off = None;
-  // Every choice of one value each, the last property fastest.
-  for index in 0..places.iter().map(Vec::len).product() {
-    let mut rest: usize = index;
-    let mut here = Vec::with_capacity(places.len());
-    for (values, name) in places.iter().zip(&holds.limits_by).rev() {
-      here.push((name, &values[rest % values.len()]));
-      rest /= values.len();
+  // Sort just the exceptions that match. Enumerating subsets of all the
+  // known flags doubles the work with every flag in an `any` line. Earlier
+  // selectors take precedence, then inner links, then later declarations.
+  let mut matches = Vec::new();
+  for (at, one) in holds.exceptions.iter().enumerate() {
+    let rank: Option<Vec<_>> = places
+      .iter()
+      .zip(&holds.limits_by)
+      .map(|(values, name)| {
+        let wanted = one.place.get(name);
+        values.iter().position(|value| value.as_ref() == wanted)
+      })
+      .collect();
+    if let Some(rank) = rank {
+      matches.push((rank, at));
     }
-    for (at, one) in holds.exceptions.iter().enumerate() {
-      if here.iter().all(|(name, value)| one.place.get(*name) == value.as_ref()) {
-        met.insert(at, None);
-        off = one.off.map_or(off, |off| off.then_some(at));
-        held.severity = one.severity.unwrap_or(held.severity);
-        let limit = match number {
-          None => one.limit,
-          Some(n) => one.numbers.get(&n.name).map(|&v| v as f64),
-        };
-        if let Some(limit) = limit {
-          (held.limit, held.by) = (limit, Some(at));
-        }
-      }
+  }
+  matches.sort_unstable();
+  for (_, at) in matches {
+    let one = &holds.exceptions[at];
+    met.insert(at, None);
+    off = one.off.map_or(off, |off| off.then_some(at));
+    held.severity = one.severity.unwrap_or(held.severity);
+    let limit = match number {
+      None => one.limit,
+      Some(n) => one.numbers.get(&n.name).map(|&v| v as f64),
+    };
+    if let Some(limit) = limit {
+      (held.limit, held.by) = (limit, Some(at));
     }
   }
   for (at, by) in &mut met {

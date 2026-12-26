@@ -99,7 +99,7 @@ The hosts judge each example forwards and then backwards. A rule that keeps some
 
 A rule needs at least one example with a finding, or the engine refuses it. A rule that never finds anything would hold in all others.
 
-**That the examples hold does not say that the rule is right.** It says that the code does what its author worked out by hand. So `make try` goes further ([`lox-try.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/bin/lox-try.rs)): it changes the limit a little, or takes a value away, and looks whether an example notices. For that it changes what the rule says about itself and never its code. So it works for each language.
+**That the examples hold does not say that the rule is right.** It says that the code does what its author worked out by hand. So `make try` goes further ([`trying.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/trying.rs)): it changes the limit a little, or takes a value away, and looks whether an example notices. For that it changes what the rule says about itself and never its code. So it works for each language.
 
 ## What would break it
 

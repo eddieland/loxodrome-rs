@@ -112,7 +112,7 @@ from tests.park.kinds import Chute
 )
 def chute_run(chute: Chute) -> Measured:
     """Both ends of a ride must be low enough."""
-    if mm(round(chute.length().count("mm"))) < setting("min_run_mm", Length):
+    if chute.length().rounded("mm") < setting("min_run_mm", Length):
         return Measured.nothing()
     also("max_end_mm", chute.end().height())
     return Measured(chute.start().height())
