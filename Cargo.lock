@@ -836,6 +836,7 @@ dependencies = [
  "loxodrome-rs",
  "loxodrome-schema",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]

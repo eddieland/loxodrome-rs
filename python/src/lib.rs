@@ -189,6 +189,47 @@ mod rules {
   /// Such a module, started for the map that was open then.
   #[pyclass(unsendable)]
   struct Started(loxodrome_host::Started);
+  /// Compiled rules shared by the source, workers and merger.
+  #[pyclass(unsendable)]
+  struct Pieces(loxodrome_host::pieces::Pieces);
+
+  fn invalid(e: serde_json::Error) -> PyErr {
+    PyValueError::new_err(e.to_string())
+  }
+
+  #[pymethods]
+  impl Pieces {
+    #[new]
+    fn new(schema: &str, modules: Vec<Vec<u8>>, profile: &str, settings: &str) -> PyResult<Self> {
+      let (files, times) = serde_json::from_str(settings).map_err(invalid)?;
+      let bytes: Vec<_> = modules.iter().map(Vec::as_slice).collect();
+      loxodrome_host::pieces::Pieces::new(schema, &bytes, profile, &files, &times)
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
+    fn inputs(&self) -> PyResult<String> {
+      serde_json::to_string(self.0.inputs()).map_err(invalid)
+    }
+
+    fn cut(&self, data: &str, cuts: [Vec<i64>; 2], budget: usize) -> PyResult<String> {
+      let cut = self.0.cut(data, &cuts, budget).map_err(PyValueError::new_err)?;
+      serde_json::to_string(&cut).map_err(invalid)
+    }
+
+    fn work(&mut self, manifest: &str, rows: Vec<String>) -> PyResult<String> {
+      let piece = serde_json::from_str(manifest).map_err(invalid)?;
+      let reply = self.0.work(&piece, &rows).map_err(PyValueError::new_err)?;
+      serde_json::to_string(&reply).map_err(invalid)
+    }
+
+    fn join(&self, plan: &str, replies: &str) -> PyResult<String> {
+      let plan = serde_json::from_str(plan).map_err(invalid)?;
+      let replies = serde_json::from_str(replies).map_err(invalid)?;
+      let all = self.0.join(&plan, replies).map_err(PyValueError::new_err)?;
+      serde_json::to_string(&(all.jobs, all.report)).map_err(invalid)
+    }
+  }
 
   #[pymethods]
   impl Measures {
