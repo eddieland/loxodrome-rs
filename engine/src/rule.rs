@@ -4,7 +4,7 @@
 //! judges without a module hands over the same text.
 //!
 //! ```json
-//! {"format": 1, "words_of_core": 1,
+//! {"format": 2, "words_of_core": 2,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
 //!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
@@ -27,10 +27,10 @@ use crate::rows::whole;
 use crate::schema::Schema;
 
 /// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// Goes up when a word in [`each_word`](crate::each_word) goes or means
 /// something else, but not for a new one.
-pub const WORDS: u32 = 1;
+pub const WORDS: u32 = 2;
 
 /// Everything that a rule says. A name that is not here is refused, and not
 /// passed over: it would change a verdict, or mean a newer engine.
@@ -316,15 +316,6 @@ impl Unit {
   }
 }
 
-/// Both directions of an incompatible change need an actionable diagnosis.
-pub(crate) fn mismatch(needed: u32, here: u32) -> &'static str {
-  if needed > here {
-    "Upgrade loxodrome to match the compiler, or build it again with this version"
-  } else {
-    "Build it again with this version, or use the older loxodrome that built it"
-  }
-}
-
 impl Section {
   /// Read what a rule says, and see whether it was built for this schema.
   ///
@@ -339,18 +330,16 @@ impl Section {
     let Form { format } = serde_json::from_str(text).map_err(wrong)?;
     if format != FORMAT {
       return Err(format!(
-        "this rule has the form {format}, and only {FORMAT} is known. {}",
-        mismatch(format, FORMAT)
+        "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
     }
     let mut section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
+    if id.starts_with("schema.") {
+      return Err("Rule names beginning with schema. belong to the engine.".into());
+    }
     if section.words_of_core != WORDS {
-      return Err(format!(
-        "{id} was built for a core with other words ({}, and here they are {WORDS}). {}",
-        section.words_of_core,
-        mismatch(section.words_of_core, WORDS)
-      ));
+      return Err(format!("{id} requires other core words, rebuild for revision {WORDS}."));
     }
     if section.schema != schema.digest {
       return Err(format!(

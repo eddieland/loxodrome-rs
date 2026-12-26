@@ -549,7 +549,7 @@ export const noVerdict = (on: string, reason: Reason): Expected => ({ on, reason
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [1, 1];
+const [FORMAT, WORDS_OF_CORE] = [2, 2];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;

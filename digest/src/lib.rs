@@ -29,7 +29,7 @@ pub fn of_layout(layout: &Value) -> String {
 /// have more names, and the digest of a schema that does not use them stays.
 fn meaning(layout: &Value) -> String {
   let mut layout = layout.clone();
-  leave_out(&mut layout, &["format", "digest", "words", "measures", "version"]);
+  leave_out(&mut layout, &["digest", "words", "measures", "version"]);
   for kind in all(&mut layout, "kinds") {
     leave_out(kind, &["class", "about"]);
     for one in all(kind, "properties") {

@@ -374,7 +374,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     """What a rule says about itself, without the file beside it."""
     limit = rule.limit
     said: dict[str, Any] = {
-        "format": 1,
+        "format": 2,
         "words_of_core": core.WORDS_OF_CORE,
         "schema": json.loads(schema.layout)["digest"],
         "rule": {
