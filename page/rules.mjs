@@ -26,11 +26,19 @@ export const ask = (core, name, text = "", number = 0) => answer(core.call(name,
 /** The numbers of the texts of a module while there is no map. */
 const absent = ({ texts }) => Array.from({ length: texts }, (_, at) => ABSENT - at);
 
+// The engine's public words are the same for every map. A profiler that
+// wraps the engine to count calls has a table of its own.
+const publicWords = new WeakMap();
+
 /** Start a module with what its facts and the open map say. */
 export function start(core, module, facts, texts, more = {}) {
   const numbered = (all) => Object.fromEntries(all.map((one, at) => [at, one]));
   // Only what a module may ask: the rest of the core is not for it.
-  const words = Object.fromEntries(ask(core, "words").map((name) => [name, core[name]]));
+  let words = publicWords.get(core);
+  if (!words) {
+    words = Object.fromEntries(ask(core, "words").map((name) => [name, core[name]]));
+    publicWords.set(core, words);
+  }
   const { exports } = new WebAssembly.Instance(module, {
     core: words,
     property: numbered(facts.properties),
