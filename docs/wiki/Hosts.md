@@ -4,7 +4,7 @@ A host runs a rule and collects its answers. Use the native host for a command o
 
 [[Three hosts]] explains what must agree. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists the calls. The engine owns limits and severity. Keep those decisions in [[Rules]].
 
-Python can open one Arrow or Shapely table per kind. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. Rules see the same kinds, places, and values as they do from JSON rows. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
+Python can open one Arrow or Shapely table per kind. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. The strict table adapter raises `SchemaError` if any row would be lost, including a source with a dangling link. Use the JSON reader for partial recovery. On sound maps rules see the same kinds, places and values. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
 
 | | Native host | Page | Python |
 | --- | --- | --- | --- |

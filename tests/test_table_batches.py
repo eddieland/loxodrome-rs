@@ -79,6 +79,15 @@ def test_invalid_rows_never_reach_judgement() -> None:
                 {"id": [3, 4], "geometry": [s.LineString([(0, 0), (0, 0.001)])] * 2, "posts": [[], [2]]}, crs=4326
             ),
         )
+    # Unlike a JSON report this adapter promises to return a map only
+    # when every row could be imported.
+    with pytest.raises(SchemaError, match="slide.posts row 0.*missing"):
+        open_map(
+            schema,
+            slide=Table(
+                {"id": ["S"], "geometry": [s.LineString([(0, 0), (0, 0.001)])], "posts": [["missing"]]}, crs=4326
+            ),
+        )
     with pytest.raises(SchemaError, match="chute.path row 0.*20000"):
         open_map(
             schema, chute=Table({"id": ["A"], "path": [s.LineString([(0, 0), (0, 1)])]}, crs=4326, geometry="path")
@@ -126,7 +135,7 @@ def test_random_maps(lat: float, lon: float) -> None:
                 dict(
                     id=f"N{i}",
                     at=way,
-                    posts=[f"P{rng.randrange(5)}" for j in range(i)],
+                    posts=[f"P{rng.randrange(4)}" for j in range(i)],
                     corner=None,
                     age_group="all",
                     tested_with=rng.randint(0, 300),
