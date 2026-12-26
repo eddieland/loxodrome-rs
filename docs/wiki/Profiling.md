@@ -12,7 +12,7 @@ The first three runs warm up each host. The numbers are the median of the next e
 
 Every run has to give the same two reports and the same lists of changes. Their SHA-256 covers the full native JSON, including the order, gaps, problems and shown places. The page must agree on every field. Seed 42 also has the digests of the original engine in [`run.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/run.mjs), in case both hosts change together.
 
-For the calls and lines behind a time, use the same map again.
+The [benchmark notes](https://github.com/eddieland/loxodrome-rs/blob/main/bench/README.md) show how to sample native and WebAssembly functions and what the first profiles found. For the calls and lines in a rule, use the same map again.
 
 ```bash
 make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json

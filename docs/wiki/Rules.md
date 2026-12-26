@@ -8,6 +8,8 @@ What the engine does around a rule. A rule only measures. Which things it is ask
 
 **If one step goes wrong, there is no answer at all.** `judge_said` is an error then, and throws away what was there. Half a list of findings looks like a whole one.
 
+Once the rule has finished, `judge_said` sorts the findings and gaps and hands the lists to the report. Both here and when the native host gathers several rules, the lists already contain JSON values. Moving them into the report saves a copy of each finding and its places.
+
 ## The limit
 
 A rule says only the name of its limit and what it is. The number stands in the file beside it. The name ends in a unit, and the value is rounded to that unit before the two are compared. So a report never says that 1200 is less than 1200. The price is that the unit has to be small enough. `make try` looks for that.

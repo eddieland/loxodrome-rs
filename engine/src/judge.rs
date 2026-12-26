@@ -495,7 +495,10 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
     let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
     findings.sort_by_cached_key(|one| text(one, "key"));
     gaps.sort_by_cached_key(|one| ["subject", "reason", "about"].map(|name| text(one, name)));
-    let mut said = json!({ "findings": findings, "gaps": gaps, "not_in_data": not_in_data });
+    let mut said = json!({});
+    said["findings"] = Value::Array(findings);
+    said["gaps"] = Value::Array(gaps);
+    said["not_in_data"] = json!(not_in_data);
     if let Some(reads) = reads {
       said["reads"] = json!(reads);
     }
