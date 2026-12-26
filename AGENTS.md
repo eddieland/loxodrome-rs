@@ -111,6 +111,7 @@ A rule is compiled, in each language. A line means what the language says, or th
 
 ## What goes wrong most
 
+- **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **Do not catch or replace what nobody knows.** Read the value: if it is missing, the rule ends there and says "no verdict", on the thing that is judged and with its reason (`missing_value`, `missing_link`, `missing_thing`, `missing_height`). What a row leaves out is not known. `null` is an answer, "it has none", and only that you compare.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.

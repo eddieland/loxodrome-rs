@@ -66,6 +66,7 @@ A map is JSON: rows of each kind, with the names and the units that you have.
 
 - `at` has latitude and longitude in billionths of a degree, and `heights_mm` beside it may have a height for each.
   From a plan in meters, `position(lat_deg, lon_deg, meters(3), meters(4))` of `loxodrome.rules` gives them, for 3 m east and 4 m north of a place.
+- If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.

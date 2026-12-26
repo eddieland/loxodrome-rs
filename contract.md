@@ -117,6 +117,8 @@ A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MB, gives t
 
 A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.
 
+For a quantity in a map row, the engine multiplies the number and unit factor as `f64` and rounds that product to the nearest whole base unit, with exact halves away from zero. A half in decimal can fall just to one side in binary. To preserve decimal rounding, supply a whole count in the base unit.
+
 ## Measurements in a module of their own
 
 A schema can declare measurements that the engine does not have, such as `sag`, and rules in every language call the same module:

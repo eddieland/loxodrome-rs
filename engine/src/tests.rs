@@ -150,6 +150,27 @@ fn empty_and_not_known_are_two_things() {
 }
 
 #[test]
+fn rows_round_the_binary_product_at_a_half_step() {
+  let mut layout = schema();
+  layout["quantities"]["Length"]["m"] = json!(1_000_000);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  // The same decimal half step can land on either side after scaling.
+  // A whole count in the smallest unit preserves the intended rounding.
+  for (unit, width, expected) in [
+    ("um", 500.5, 501.0),
+    ("mm", 0.5005, 500.0),
+    ("m", 0.0005005, 500.0),
+    ("um", 501.0, 501.0),
+  ] {
+    for sign in [-1.0, 1.0] {
+      let rows = json!({"units": {"thing": {"width": unit}}, "thing": [{"id": "a", "width": sign * width}]});
+      edit(&mut map, &rows.to_string()).unwrap();
+      assert_eq!(map.number(0, 4), sign * expected, "{rows}");
+    }
+  }
+}
+
+#[test]
 fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
   let mut map = open();
   let given = json!({"units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
