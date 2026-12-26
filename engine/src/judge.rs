@@ -288,13 +288,20 @@ pub const ABSENT: i32 = -3;
 /// # Errors
 /// Says that the rule is not open.
 pub fn rule_notes(number: i32) -> Result<Vec<String>, String> {
+  notes_for(number, None)
+}
+
+fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, String> {
   on(number, |rule| {
     let mut notes = rule.settings.notes.clone();
     let laid = rule.settings.laid..rule.settings.exceptions.len();
     let is_here = rule.met.map == with(|session| session.selected());
     let place = |at: usize| &rule.settings.exceptions[at].place;
     for at in laid {
-      let what = match rule.met.all.get(&at).filter(|_| is_here) {
+      let what = match merged
+        .or_else(|| is_here.then_some(&rule.met.all))
+        .and_then(|all| all.get(&at))
+      {
         None => "nothing that was judged lies there".to_owned(),
         Some(&Some(off)) => {
           let mut both = place(off).clone();

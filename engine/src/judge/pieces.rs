@@ -158,6 +158,17 @@ pub struct Plan {
   pub rules: Vec<Inputs>,
   pub pieces: Vec<Manifest>,
   problems: Vec<Value>,
+  tag: String,
+}
+
+impl Plan {
+  fn signature(&self) -> String {
+    stamp(&(
+      &self.rules,
+      self.pieces.iter().map(|p| &p.tag).collect::<Vec<_>>(),
+      &self.problems,
+    ))
+  }
 }
 
 /// Each list in `rows` is parallel to one manifest in `plan.pieces`.
@@ -396,15 +407,18 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
     .into_iter()
     .map(|(id, text)| json!({"id":id,"text":text}))
     .collect();
-  Ok(Cut {
-    plan: Plan {
-      rules: rules.to_vec(),
-      pieces,
-      problems,
-    },
-    rows,
-  })
+  let mut plan = Plan {
+    rules: rules.to_vec(),
+    pieces,
+    problems,
+    tag: String::new(),
+  };
+  plan.tag = plan.signature();
+  Ok(Cut { plan, rows })
 }
 
 #[cfg(test)]
 mod tests;
+
+mod replies;
+pub use replies::*;
