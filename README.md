@@ -70,6 +70,7 @@ A map is JSON: rows of each kind, with the names and the units that you have.
 - **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
 - A link is an id, or a list of ids. `make try` and `lox-judge` say if one leads to nothing on the map: to the thing that was meant, it looks as if nobody linked to it.
+- An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
 - An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An empty list takes nothing away: it says that there are no others, so leave out a kind of which you know nothing new.
 

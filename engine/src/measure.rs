@@ -184,12 +184,7 @@ pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
   }
   let first = Place::drawn(map, area, 0);
   let (_, ring) = Home::at(&first).ring(map, area, &first);
-  let mut twice = 0_i128;
-  for (index, &[ax, ay]) in ring.iter().enumerate() {
-    let [bx, by] = ring[(index + 1) % ring.len()];
-    twice += i128::from(ax) * i128::from(by) - i128::from(bx) * i128::from(ay);
-  }
-  Some((twice as f64 / 2e12).abs())
+  Some(crate::fill::size_m2(&ring))
 }
 
 /// Length of a line in micrometers. `None` if it has no positions.

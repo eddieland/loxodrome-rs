@@ -329,7 +329,7 @@ class Area(Thing):
         return area_holds(self, place)
 
     def square_meters(self) -> float:
-        """Its size, seen from above."""
+        """Its size in square meters, with the same even-odd interior as holds."""
         return core.area_size(self._n)
 
 

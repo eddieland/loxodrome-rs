@@ -85,6 +85,8 @@ A distance is from one place to another. For the one between two lines, ask `cro
 
 **All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
 
+**Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
+
 **Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
 
 ## Where the languages differ

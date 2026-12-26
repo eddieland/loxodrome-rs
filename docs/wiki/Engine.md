@@ -22,7 +22,10 @@ To measure, the engine lays a plane on the ellipsoid and puts the points on it, 
 
 The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short distances with [[Distances]]. `stays_on_the_chord_everywhere` looks at the places between.
 
-Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. But the positions themselves lie on a grid: a line that is meant to end on another one can miss it by 0.1 mm.
+Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. For membership and size, the engine uses the **even-odd rule**. Crossing an edge changes inside to outside or outside to inside. Two loops drawn in opposite directions can both add to the size. Drawing the same loop twice leaves only the border.
+
+For a simple ring the engine sums signed triangle areas in whole square micrometers before dividing. If the outline touches or crosses itself, it cuts the plane into horizontal bands at every corner and crossing. Within a band, each filled interval widens or narrows at a constant rate. Its width halfway up times the height of the band gives its area.
+The positions themselves lie on a grid. A line that is meant to end on another one can miss it by 0.1 mm.
 
 ## A map is tables of numbers
 

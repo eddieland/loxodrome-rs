@@ -118,6 +118,24 @@ fn a_ring_holds_what_is_in_it_and_knows_its_size() {
 }
 
 #[test]
+fn size_counts_the_same_inside_as_membership() {
+  let mut map = open();
+  let (o, e, n, w, s) = ([0, 0], [0, 100_000], [100_000, 0], [0, -100_000], [-100_000, 0]);
+  let rings = json!({"ring": [
+    {"id": "opposite", "at": [o,e,n,o,s,w]},
+    {"id": "same", "at": [o,e,n,o,w,s]},
+    {"id": "twice", "at": [o,e,n,o,e,n]}
+  ]});
+  edit(&mut map, &rings.to_string()).unwrap();
+  // The east and north axes in the plane at the equator are 11.131949 and
+  // 11.057428 m. Each triangle takes half their product.
+  for ring in [0, 1] {
+    assert_eq!(size_m2(&map, ring), Some(123.090724567172));
+  }
+  assert_eq!(size_m2(&map, 2), Some(0.0));
+}
+
+#[test]
 fn empty_and_not_known_are_two_things() {
   let mut map = open();
   let given = json!([{"id": "a", "size": 1.5}, {"id": "b", "size": null}, {"id": "c", "count": null}]);
