@@ -1,0 +1,41 @@
+# Unknown, none and zero
+
+Is a chute safe to judge if nobody recorded the depth of the sand? Filling every blank with zero would give a confident answer to a question the map cannot settle.
+
+## Follow the last drop
+
+Look at [chutes.json](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/chutes.json) and `chute.drops` in [Python](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_drops.py), [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_drops.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_drops.ts). The rule subtracts the depth of sand from the biggest drop. The [maximum](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_drops.toml) is 1500 mm.
+
+| Chute | What the map says | What follows |
+| --- | --- | --- |
+| A | `hard` has `"depth": null`. The schema allows none. | No sand. The full 1900 mm counts. Finding. |
+| B | `sand` has `"depth": 400` in mm. | 1900 − 400 = 1500 mm. At the limit, so it passes. |
+| C | No heights. | `missing_height` before the rule can choose a drop. |
+| D | `unseen` has no `depth` field. | `missing_value` when the rule asks about the pit. The pit exists. |
+
+**Zero is a reading.** In the [playground rule](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/rules/swing_room.py), `seats = 0` deliberately skips division. The example “The seats are gone” passes. Leave out `seats` and “Nobody counted the seats” gets no verdict. The helper that draws a swing omits that key when passed Python `None`. Look at the row when in doubt.
+
+## Which part is missing?
+
+- A missing required input ends that measurement. The rule reports a **gap** on what it judged. Read `reason` and `about` together. A missing link list differs from a known link to a missing thing.
+- An optional value with explicit `null` reaches the author as `None` in Python, `null` in TypeScript or `Option::None` in Rust. The rule decides what to do. In Rust `?` propagates an unknown separately.
+- An absent kind can matter even before you read a property. If a post is the only row, who carries what? For a known empty set of frames give **both** `"net": []` and `"slide": []`. In an edit, an empty list does not delete existing rows.
+- Sometimes only the **choice of limit** is unknown. The engine can still prove an answer. Follow the possible limits before calling it a gap.
+
+```mermaid
+flowchart TD
+  A["1000 mm per seat · age omitted"] --> B["Toddlers need 900 mm"]
+  A --> C["Others need 1200 mm"]
+  B --> D[Pass]
+  C --> E[Fail]
+  D --> F[No verdict]
+  E --> F
+```
+
+In that [swing rule](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/rules/swing_room.toml), explicit `age_group: null` selects the general minimum. At 1000 mm it gives a finding. With the field omitted, 800 mm fails either way and 1300 mm passes either way. If a possible exception switches the rule off, it can prevent a certain finding. See [[Rules]] for two ends of a link.
+
+## What this costs
+
+The map keeps separate states. The engine has to consider several possible settings. Even that cannot recover a missing incoming link. A known list on one frame can hide a missing list on another when the engine builds the reverse view. [[Judging in pieces]] checks incoming evidence conservatively and can block a job that a whole run would finish.
+
+Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py) and `only_an_available_choice_can_select_the_default` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs). To investigate the actual report, follow [[Debug a rule]].

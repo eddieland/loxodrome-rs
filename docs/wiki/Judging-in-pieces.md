@@ -1,0 +1,51 @@
+# Judging in pieces
+
+Cut the [[tour map|A tour]] just north of P. If each worker sees only its own side, the south loses N. It could report T at 1.4 m instead. Even the right number of findings can hide a wrong answer.
+
+![The job for P belongs to the south. Its search reaches N across the cut. S extends beyond the margin but travels whole.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/pieces.svg)
+
+Giving both workers the border rows helps. Now both might judge P. Removing duplicate keys afterwards would lose real findings. In [post.near](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_near.py), “Twice linked” expects **two** findings with the same key.
+
+## Give the job one owner
+
+A job is one rule and one first id. All occurrences of its judged link belong together. The **first drawn position** picks the owner, even for a long line. A position on a cut goes north or east. A row without positions goes to piece (0, 0). Another piece can read that row without owning the job.
+
+```mermaid
+flowchart LR
+  S[Snapshot] --> C[cut]
+  C -->|Keep plan| J[join]
+  C -->|Piece and rows| W[work]
+  W -->|Receipt| J
+  J --> A[Jobs and report]
+```
+
+Start with a complete snapshot and the **compiled** rules, even in Python. [[Hosts]] gives the three APIs. Workers and source must agree on layout, modules, settings and budgets. These are trusted participants. No receipt can show that the source knew about every row.
+
+1. **Cut.** [The planner](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) asks the spatial index for candidates around the whole shape within the declared reach plus 1 mm. The search can return extras. That margin affects delivery only. P still asks for 2 m. Keep all of S, even the far end.
+2. **Follow the links.** A nearby thing can lead outside the margin. Follow the links the rule or a measurement could use until there are no new ids. Include parents needed for exceptions. For a list with no position, search around reachable shapes. Check the forward lists that establish reverse links. This can require rows even on a branch the rule never takes.
+3. **Work.** Keep the plan at the source. Send each manifest (its jobs and expected inputs) with its own row strings. The worker checks revisions and reads. It returns a receipt, including evidence for notes.
+4. **Join.** Send back one receipt per owner, in any order. [The merger](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces/replies.rs) checks the plan and receipts, restores source order even for equal keys, and merges observations before writing profile notes. Repeated or stale deliveries are errors. After an edit cut again, even if the old search was empty.
+
+## Read both answers
+
+With complete evidence, well-behaved rules and successful execution in both modes, expect the same report bytes in that host. Read `jobs` too. A job can be `passed`, `findings` or `no_verdict`. A gap on one occurrence wins over a finding on another in the job status. `said` keeps that finding. A stopped rule loses its partial findings across workers in the report.
+
+| What happened | What to inspect |
+| --- | --- |
+| A worker never returned | Omit its receipt. Look for `missing_piece`. A source gap survives the loss. |
+| A row or answer was lost | `missing_rows` lists absent inputs. `missing_reply` signals a missing answer with inputs accounted for. |
+| Expansion could not finish | `missing_thing`, `unknown_incoming` or `input_budget`. Check `missing` for ids. A missing property can leave this list empty. |
+
+## Five jobs that change the answer
+
+Native fuel counts steps. One whole run shares an allowance across the rule's jobs. **Each piece gets a fresh aggregate allowance.** In the [budget probe](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/piece_search.rs) the whole run stops and suppresses all findings. Five separate pieces can report all five. The per-call cap still applies. Run whole when the map-wide stop matters.
+
+```bash
+cargo test -p loxodrome-host --test piece_search -- --ignored --nocapture
+```
+
+This also runs a second counterexample. Treating a local handle as a value changes the answer when rows move. Keep handles opaque and rules independent of call order.
+
+Cutting pays for planning, copies, new indices and verification. A row cap per job cannot bound the whole plan. In the [measurements](https://github.com/eddieland/loxodrome-rs/blob/main/bench/pieces/README.md) a million rows for the point-search rule were faster whole. Four workers were faster for some maps with repeated walks.
+
+Tests to change first are `a_line_through_ten_pieces_meets_another_far_from_every_endpoint` in [planner tests](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces/tests.rs) and `walk_both_sides_and_keep_repeated_findings_in_order` in the budget probe's file. See also the [protocol](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#checked-pieces).

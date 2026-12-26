@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 324" width="780" height="324" role="img" aria-labelledby="title desc">
+  <title id="title">Which frame is nearest to post P?</title>
+  <desc id="desc">At scale, slide S starts at P. Net N is one metre north and slide T is 1.4 metres south. Post Q is nine metres west. A ring marks the two metre search from P.</desc>
+  <defs>
+    <pattern id="metres" width="52" height="52" patternUnits="userSpaceOnUse" x="8" y="11">
+      <path d="M52 0H0V52" fill="none" stroke="#cfdfdf" stroke-width="1.5"/>
+    </pattern>
+  </defs>
+  <rect width="780" height="324" rx="14" fill="#f5f9f8"/>
+  <rect x="18" y="15" width="744" height="290" rx="10" fill="url(#metres)"/>
+  <circle cx="528" cy="167" r="104" fill="#d3efea" fill-opacity=".65" stroke="#147469" stroke-width="2" stroke-dasharray="6 5"/>
+  <g stroke-linecap="round" stroke-width="7">
+    <path stroke="#126f68" d="M476 115H580M476 239.8H580"/>
+    <path stroke="#536484" d="M528 167H736"/>
+  </g>
+  <path d="M528 115V167" stroke="#b24513" stroke-width="3" stroke-dasharray="4 3"/>
+  <circle cx="528" cy="115" r="8" fill="#fff" stroke="#b24513" stroke-width="4"/>
+  <g fill="#152f47">
+    <circle cx="60" cy="167" r="9"/><circle cx="528" cy="167" r="9"/>
+  </g>
+  <path d="M60 189v8H528v-8M60 269v10m0-5h52m0-5v10" fill="none" stroke="#526879" stroke-width="2"/>
+  <g fill="#152f47" font-family="DejaVu Sans, sans-serif" font-size="17">
+    <g font-weight="bold">
+      <text x="50" y="147">Q</text><text x="503" y="188">P</text>
+      <text x="591" y="119">N</text><text x="586" y="232">T</text><text x="717" y="151">S</text>
+      <text x="40" y="48">Looking from P</text>
+    </g>
+    <text x="40" y="76">S hangs from P.</text>
+    <text x="40" y="101">N and T hang from Q.</text>
+    <text x="211" y="187">9 m east to P</text><text x="69" y="298">1 m</text>
+    <text x="542" y="147" fill="#933908" font-weight="bold">1 m</text>
+    <text x="542" y="215">1.4 m</text>
+    <text x="457" y="48" fill="#10635b">2 m search radius</text>
+  </g>
+</svg>

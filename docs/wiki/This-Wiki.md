@@ -1,10 +1,10 @@
 # This wiki
 
-**The source is the folder `docs/wiki` of the repository.** Change a page there, beside the code that it describes. A merge to `main` publishes the folder. The wiki is a copy of it: an edit in GitHub's own editor is gone after the next merge.
+**Edit `docs/wiki` in the repository.** Change a page beside the code it describes. A push to `main` that changes this folder starts the [wiki publication workflow](https://github.com/eddieland/loxodrome-rs/blob/main/.github/workflows/wiki.yml). The next publication overwrites edits made in GitHub's wiki editor.
 
 ## What belongs here
 
-A page says how a part works now, why it is so, what holds, and what would break it. It is for whoever changes that part.
+Write for someone reading this part of the code for the first time. Open with the question they came to answer. Explain how it works now, why, what holds and what would break it.
 
 | Stays elsewhere | Where |
 | --- | --- |
@@ -19,18 +19,18 @@ If something stands there already, link to it. The same thing in two places is s
 
 - One subject to a page, in the present tense. How it is now comes first.
 - Short sentences and plain words. Examples come from the playground and from `tests/park`.
-- Say what was tried and dropped only if it keeps somebody from trying it again.
+- Ground [[Roadmap]] in current code and tests. Label its ordering as an assumption.
 - Give a number only if it stands in the code, or if a command here prints it. Name the file or the command.
-- Name the test that would fail if a claim were no longer true. Then a reader can check it, and so can you.
+- Name the test that would fail if a claim were no longer true. Run the commands. Copy output from the run and say which part you kept.
 
-A link to a page is `[[Text|Page Name]]` or `[[Page Name]]`. The file of the page has `-` in place of each space. A link to a file is its whole address on GitHub, because a page of a wiki does not lie beside the code. Each page stands in `_Sidebar.md`. Every file in the folder is published, so nothing else lies there.
+A link to a page is `[[Text|Page Name]]` or `[[Page Name]]`. The file of the page has `-` in place of each space. A link to a file is its whole address on GitHub, because a page of a wiki does not lie beside the code. Add each page to `_Sidebar.md`. Every file in the folder is published.
+
+Use small Mermaid diagrams for a sequence of calls. Check the arrows and labels in both themes. Put geometry in `images/` as SVG and use a full raw file address like the one in [[A tour]]. Describe what matters in the alternative text. An image pointing at `main` appears there only after merge.
 
 ## How it is checked
 
-[eddieland/actions](https://github.com/eddieland/actions) has the check and the step that publishes. The check looks whether each link to a page, a heading or a file of this repository leads somewhere, and whether the sidebar has each page. It is one file in Python and needs nothing else, so you can run it before you push. From the root of the repository:
+[CI](https://github.com/eddieland/loxodrome-rs/blob/main/.github/workflows/ci.yml) runs the wiki check in the `ci-passed` job.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/eddieland/actions/main/check-wiki/check_wiki.py | python3 - docs/wiki
-```
+For a local check, resolve page names, headings and repository paths against the checkout. Compare the sidebar with every page. Check incoming links from the README and contract too. Keep any local check script outside this folder.
 
 **No check says whether a page is still true.** That is for whoever changes the code, and for whoever reviews the change.
