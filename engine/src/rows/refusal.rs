@@ -4,7 +4,15 @@ use serde_json::{Value, json};
 use crate::judge::result_key;
 use crate::schema::Schema;
 
-fn report(text: &str, code: &str, kind: Option<&str>, property: Option<&str>, found: Value, expected: &str) -> Value {
+fn report(
+  text: &str,
+  code: &str,
+  kind: Option<&str>,
+  property: Option<&str>,
+  mut found: Value,
+  expected: &str,
+) -> Value {
+  super::preserve_diagnostic_integers(&mut found);
   let empty = json!({"findings":[], "gaps":[], "not_in_data":{}, "stopped":[]});
   let mut report = empty.clone();
   report["tried"] = empty;
@@ -25,9 +33,10 @@ pub fn fatal(text: &str) -> Value {
 /// Classify a refusal at the report boundary. The ordinary edit interface
 /// still returns its original error. No second read on a successful open.
 pub fn refused(layout: &str, data: &str, text: &str) -> Value {
-  let Ok(value) = serde_json::from_str::<Value>(data) else {
+  let Ok(mut value) = serde_json::from_str::<Value>(data) else {
     return report(text, "invalid_json", None, None, json!(text), "a JSON object of rows");
   };
+  value.sort_all_objects();
   let Some(tables) = value.as_object() else {
     return report(text, "invalid_map", None, None, value, "an object of tables by kind");
   };

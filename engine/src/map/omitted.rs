@@ -88,7 +88,7 @@ impl Omitted {
     let Defect {
       code,
       property,
-      found,
+      mut found,
       expected,
     } = defect;
     let anonymous = self.id.is_empty() && !(property == "id" && found.is_string());
@@ -109,10 +109,17 @@ impl Omitted {
       .at
       .first()
       .map(|[lat, lon]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
+    found.sort_all_objects();
+    let text = format!(
+      "{} row {}{label} was left out. It has {found} for {property}. Expected {expected}.",
+      kind.name,
+      row + 1
+    );
+    crate::rows::preserve_diagnostic_integers(&mut found);
     self.problem = json!({
       "code":code, "key":key, "at":at,
       "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
-      "text":format!("{} row {}{label} was left out. It has {found} for {property}. Expected {expected}.", kind.name, row + 1)
+      "text":text,
     });
     if anonymous {
       // A legal id cannot contain a space.

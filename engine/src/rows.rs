@@ -24,6 +24,22 @@ use crate::schema::{Property, Schema};
 /// Whole numbers from here on are not kept exactly.
 pub(crate) const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
 
+/// Keep the decimal digits of rejected integers that a browser cannot read as
+/// numbers.
+pub(crate) fn preserve_diagnostic_integers(value: &mut Value) {
+  match value {
+    Value::Number(n) => {
+      let magnitude = n.as_i64().map(i64::unsigned_abs).or_else(|| n.as_u64());
+      if magnitude.is_some_and(|n| n >= 1 << 53) {
+        *value = Value::String(n.to_string());
+      }
+    }
+    Value::Array(all) => all.iter_mut().for_each(preserve_diagnostic_integers),
+    Value::Object(all) => all.values_mut().for_each(preserve_diagnostic_integers),
+    _ => {}
+  }
+}
+
 type Row = Object<String, Value>;
 
 /// Read each position as two integers, without a JSON array of its own.
@@ -186,20 +202,41 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       batch.heights_mm.resize(batch.lat_ndeg.len(), 0);
       batch.starts.push(batch.lat_ndeg.len() as u32);
     }
-    for key in row.values.keys() {
-      let (code, error) = match property(schema, kind, key) {
-        Err(why) => {
-          let known = schema.of(kind).any(|p| p.is_called(key));
-          (if known { "reverse_property" } else { "unknown_property" }, why)
+    let invalid = row.values.keys().filter_map(|key| {
+      let (code, expected) = match property(schema, kind, key) {
+        Err(_) => {
+          let turned = schema
+            .of(kind)
+            .find(|p| p.is_called(key))
+            .and_then(|p| p.reverse_of.as_ref());
+          if let Some(from) = turned {
+            (
+              "reverse_property",
+              format!("{key} to be omitted because it follows from {from}"),
+            )
+          } else {
+            let known: Vec<_> = schema
+              .of(kind)
+              .filter(|p| p.reverse_of.is_none())
+              .map(|p| p.name.as_str())
+              .collect();
+            (
+              "unknown_property",
+              format!("one of the declared property names ({})", known.join(", ")),
+            )
+          }
         }
         Ok(one) if row.values.keys().filter(|key| one.is_called(key)).count() > 1 => {
           ("repeated_property", format!("{} under just one of its names", one.name))
         }
-        _ => continue,
+        _ => return None,
       };
+      Some((key, code, expected))
+    });
+    if let Some((key, code, expected)) = invalid.min_by_key(|(key, _, _)| *key) {
       bad
         .entry(i)
-        .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), error));
+        .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), expected));
     }
   }
   for key in units.keys() {
@@ -431,7 +468,9 @@ pub(crate) fn partial(map: &mut Map, text: &str) -> Result<Changed, String> {
 }
 
 fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
-  let all = decode(text)?;
+  let mut all = decode(text)?;
+  all.header.sort_keys();
+  all.header.values_mut().for_each(Value::sort_all_objects);
   let Given { mut tables, removed } = read(&map.schema, &all)?;
   let mut edited = HashSet::with_capacity(tables.iter().map(|(t, _)| t.ids.len()).sum());
   let mut repeated = HashSet::new();

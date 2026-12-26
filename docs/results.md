@@ -37,7 +37,9 @@ A problem does not add a rule finding or change the findings exit code.
 {"code":"invalid_choice","key":"schema.invalid_choice/S@age_group","kind":"slide","id":"S","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"text":"slide row 1 (id \"S\") was left out. It has \"big\" for age_group. Expected one of toddlers, all."}
 ```
 
-Use the code for a decision and the text for a person. The engine uses the result key
+Use the code for a decision and the text for a person. In `found`, integers with
+magnitude at least 2^53 use decimal strings so browsers can display their exact digits.
+The engine uses the result key
 builder above, with `schema.` followed by the code, the judged id and the property as
 target. The key survives reordering of ordinary rows. When the id is missing or
 ambiguous, append the kind and one-based row number to the available judged parts.

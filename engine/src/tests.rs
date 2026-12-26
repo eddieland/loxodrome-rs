@@ -387,7 +387,6 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
   for (key, value) in [
     ("size", json!("text")),
     ("size", json!(true)),
-    ("size", json!(9_007_199_254_740_993_i64)),
     ("count", json!(1.5)),
     ("sort", json!(1)),
     ("sort", json!("z")),
@@ -413,6 +412,38 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
     assert_eq!(good.len(), 1);
     assert!(near(map.number(good[0], 0), 1.0));
   }
+}
+
+#[test]
+fn integer_diagnostics_cross_json_without_rounding() {
+  let mut map = open();
+  let numbers = json!([
+    9_007_199_254_740_991_i64,
+    9_007_199_254_740_993_i64,
+    -9_007_199_254_740_993_i64,
+    u64::MAX
+  ]);
+  things(&mut map, &json!([{"id":"A", "count":numbers}])).unwrap();
+  let problems = map.problems();
+  assert_eq!(
+    problems[0]["found"],
+    json!([
+      9_007_199_254_740_991_i64,
+      "9007199254740993",
+      "-9007199254740993",
+      "18446744073709551615"
+    ])
+  );
+  assert!(problems[0]["text"].as_str().unwrap().contains(&numbers.to_string()));
+}
+
+#[test]
+fn a_diagnostic_uses_the_same_property_order_in_every_host() {
+  let mut map = open();
+  edit(&mut map, r#"{"thing":[{"id":"A","zzz":0,"aaa":{"z":1,"a":2}}]}"#).unwrap();
+  let problems = map.problems();
+  assert_eq!(problems[0]["property"], "aaa");
+  assert!(problems[0]["text"].as_str().unwrap().contains(r#"{"a":2,"z":1}"#));
 }
 
 #[test]
