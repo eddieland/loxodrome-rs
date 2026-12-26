@@ -25,18 +25,11 @@ A bearing counts clockwise from north, from 0 up to 360. Between two equal point
 
 For each point of one set, take the nearest of the other. The largest of these is the directed distance. The larger one of the two directions is the distance ([`hausdorff.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/hausdorff.rs)). Each answer has a witness: which two points it comes from. If two candidates are equally near, the one that comes first counts, so the witness does not depend on the way it was searched.
 
-There are two ways to search. With fewer than 32 points in one set, or at most 4,000 pairs, all pairs are measured. Above that, the points of the other set go into an R-tree, and the search stops at the first one that is farther than the best.
+There are two ways to search. With fewer than 32 points in one set, or at most 4,000 pairs, all pairs are measured. Above that, the points of the other set go into an R-tree. With heights the tree uses straight distances in space, in meters.
 
-**In space the tree does its work.** Boxes and distances are both in meters.
+On the surface, Hausdorff and Chamfer put each latitude and longitude on a unit sphere. This keeps neighbors together across the 180th meridian. The tree gives points in order of straight distance through the sphere. For each one the chosen algorithm measures the actual surface distance.
 
-**On the surface it does not, and this is an open fault.** The boxes are in degrees and the distances to points are in meters, and the tree compares the two. That has two results:
-
-- Nearly every box looks nearer than any point, so nearly every pair is still measured. The tree saves nothing.
-- Across the line where the date changes, a box looks 360 degrees away. If another point is only some hundred meters away, the search can stop before it opens that box, and the distance comes out too large. With all pairs it is right.
-
-A change to the tree layout can change which box is missed. Before updating `rstar`, compare the indexed answer with all pairs, as in `indexed_search_finds_the_nearer_point_across_the_antimeridian`.
-
-To mend it, put the points into the tree by their place in space, as the search with heights does. On a sphere the nearest in space is also the nearest on the surface. On an ellipsoid that is almost so, so it needs a margin. [`chamfer.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/chamfer.rs) has the same tree, and the same fault.
+The straight distance times the smallest radius of curvature is a lower bound on the surface distance. On an ellipsoid with axes a and b, this radius is b²/a. The search stops only when that bound, with room for rounding, exceeds the best distance so far. This leaves room for ties and for the ellipsoid to give a different order from the sphere. A custom `GeodesicAlgorithm` can supply this bound through `minimum_radius_m`. The default is zero and skips no candidate.
 
 ## Lines
 

@@ -11,6 +11,7 @@ use crate::{Distance, Ellipsoid, GeodistError, Point};
 /// heavy lifting to Karney's formulation provided by the external crate.
 pub struct Geographiclib {
   geodesic: GeographicGeodesic,
+  minimum_radius_m: f64,
 }
 
 impl Geographiclib {
@@ -25,7 +26,13 @@ impl Geographiclib {
     let flattening = 1.0 - (ellipsoid.semi_minor_axis_m / ellipsoid.semi_major_axis_m);
     let geodesic = GeographicGeodesic::new(ellipsoid.semi_major_axis_m, flattening);
 
-    Ok(Self { geodesic })
+    // Both radii of curvature are at least the equatorial meridional radius
+    // b²/a.
+    let minimum_radius_m = ellipsoid.semi_minor_axis_m * (ellipsoid.semi_minor_axis_m / ellipsoid.semi_major_axis_m);
+    Ok(Self {
+      geodesic,
+      minimum_radius_m,
+    })
   }
 
   fn distance_m(&self, p1: Point, p2: Point) -> Result<f64, GeodistError> {
@@ -62,6 +69,10 @@ impl Geographiclib {
 }
 
 impl GeodesicAlgorithm for Geographiclib {
+  fn minimum_radius_m(&self) -> f64 {
+    self.minimum_radius_m
+  }
+
   fn geodesic_distance(&self, p1: Point, p2: Point) -> Result<Distance, GeodistError> {
     let meters = self.distance_m(p1, p2)?;
     Distance::from_meters(meters)

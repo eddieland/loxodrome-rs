@@ -54,6 +54,10 @@ impl Spherical {
 }
 
 impl GeodesicAlgorithm for Spherical {
+  fn minimum_radius_m(&self) -> f64 {
+    self.radius_meters
+  }
+
   fn geodesic_distance(&self, p1: Point, p2: Point) -> Result<Distance, GeodistError> {
     spherical_distance(self.radius_meters, p1, p2)
   }
