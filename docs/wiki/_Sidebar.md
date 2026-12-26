@@ -1,24 +1,36 @@
-**[[Home]]**
+**[[Home]]** · **[[A tour]]**
 
-**A map and its rules**
+- [[Debug a rule]]
+- [[Glossary]]
+- [[Decisions]]
+- [[Roadmap]]
 
-- [[Engine]]
+**Hard questions**
+
+- [[Exact positions]]
+- [[Unknown, none and zero|Missing values]]
+- [[Three hosts]]
+- [[Judging in pieces]]
+- [[Running a compiled rule]]
+- [[Old modules and new schemas]]
+
+**The map**
+
 - [[Schema]]
+- [[Engine]]
+- [[Along a line]]
 - [[Rules]]
 
-**From a rule to a module**
+**Building and running**
 
 - [[Modules]]
 - [[Python Compiler]]
 - [[Rust and TypeScript]]
-
-**Running rules**
-
 - [[Hosts]]
 - [[Profiling]]
 
-**On its own**
+**Library**
 
 - [[Distances]]
 
-**[[This Wiki]]**
+[[This Wiki]]
