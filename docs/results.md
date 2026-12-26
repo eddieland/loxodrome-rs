@@ -3,10 +3,10 @@
 In the [invented park](../tests/park/results.json), slide L stands on R and T. Its age group is unknown. The two distances could break the limit for toddlers. The first gap reads
 
 ```json
-{"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"subject":"L","reason":"missing_value","about":"age_group"}
+{"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"reason":"missing_value","about":"age_group"}
 ```
 
-The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. A gap retains `subject` as an alias of `subjects[0]` for one release. On older reports fall back to `[subject]`. The other end cannot be recovered. Closed schemas must allow both new fields. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
+The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
 ## One call, several measurements
 

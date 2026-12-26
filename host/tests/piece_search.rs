@@ -248,7 +248,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
         .as_array()
         .unwrap()
         .iter()
-        .filter(|f| f["subject"] == first && f["rule"] == format!("dot.walk{rule}"))
+        .filter(|f| f["subjects"][0] == first && f["rule"] == format!("dot.walk{rule}"))
         .cloned()
         .collect();
       assert_eq!(

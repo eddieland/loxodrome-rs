@@ -61,8 +61,8 @@ for(const lang of ["py","rs","ts"]){
   const incomplete = check(worker, rules, JSON.stringify(rows), [[], [50000]]);
   assert.equal(incomplete.report.problems[0].id, "A@/%");
   assert.equal(incomplete.report.problems[0].key, "schema.invalid_choice/A%40%2F%25@age_group");
-  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subject === "Q" && g.about === "A@/%"));
-  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subject === "P@/%" && g.about === "A@/%"));
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));

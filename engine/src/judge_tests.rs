@@ -148,7 +148,7 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   // What is in `off` is not in `z`: only one thing can hold another, and these
   // links are several.
   assert_eq!(json!(found), json!(expected));
-  let gap = json!({"rule": "thing.wide", "subject": "who-knows", "key":"thing.wide/who-knows", "subjects":["who-knows"], "reason": "missing_value", "about": "sort"});
+  let gap = json!({"rule": "thing.wide", "key":"thing.wide/who-knows", "subjects":["who-knows"], "reason": "missing_value", "about": "sort"});
   assert_eq!(said["gaps"], json!([gap]));
 }
 
@@ -219,13 +219,31 @@ fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
   let said = judge_said(rule).unwrap();
   assert_eq!((&said["findings"], &said["not_in_data"]), (&json!([]), &json!({})));
   let gaps = [
-    json!({"rule":"thing.wide","subject":"a","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"missing_thing","about":"gone"}),
-    json!({"rule":"thing.wide","subject":"c","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","about":"likes"}),
+    json!({"rule":"thing.wide","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"missing_thing","about":"gone"}),
+    json!({"rule":"thing.wide","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","about":"likes"}),
   ];
   assert_eq!(said["gaps"], json!(gaps));
   // Also what is not there: it can come.
   assert_eq!(said["reads"], json!([0, 1, 2, 3]));
   assert_eq!(judge_said(rule).unwrap()["reads"], json!([]));
+}
+
+#[test]
+fn an_example_gap_on_a_link_requires_both_known_ends() {
+  for (on, accepted) in [("a/b", true), ("a", false)] {
+    let mut section = section();
+    section["rule"]["link"] = json!("likes");
+    section["rule"]["exceptions"] = json!([]);
+    section["examples"] = json!([{
+      "name":"Missing other end",
+      "things":[{"kind":"thing","id":"a","values":{"likes":["b"]}}],
+      "expect":[{"on":on,"reason":"missing_thing"}]
+    }]);
+    let rule = open(&section).unwrap();
+    example_open(rule, 0).unwrap();
+    judge(rule, &[2], width);
+    assert_eq!(example_differs(rule, 0).unwrap().is_empty(), accepted, "{on}");
+  }
 }
 
 /// Passed over, each would lose a finding or make one.
@@ -1063,7 +1081,7 @@ fn gaps_identify_each_link_even_when_the_reason_is_the_same() {
   for (gap, target) in gaps.iter().zip(["b", "b", "c", "lost"]) {
     assert_eq!(gap["key"], format!("thing.wide/a/{target}"));
     assert_eq!(gap["subjects"], json!(["a", target]));
-    assert_eq!(gap["subject"], "a");
+    assert_eq!(gap["subjects"][0], "a");
   }
 }
 
@@ -1158,7 +1176,7 @@ fn flags_and_alternatives_only_admit_possible_limits() {
   let result = run(rule);
   assert_eq!(result["findings"].as_array().unwrap().len(), 2, "{result}");
   assert_eq!(result["gaps"].as_array().unwrap().len(), 1);
-  assert_eq!(result["gaps"][0]["subject"], "c");
+  assert_eq!(result["gaps"][0]["subjects"][0], "c");
   let both = open("except=[{where={sort=false},min_width_mm=60},{where={sort=true},min_width_mm=70}]").unwrap();
   assert_eq!(run(both)["gaps"], json!([]));
   for wrong in [

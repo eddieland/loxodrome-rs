@@ -18,7 +18,7 @@ def test_an_unnamed_frame_can_still_change_a_count() -> None:
     data["slide"].append(7)
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.load"))) as rule:
         assert on.problems[0]["row"] == 2
-        assert rule.all().gaps[0]["subject"] == "P"
+        assert rule.all().gaps[0]["subjects"][0] == "P"
 
 
 def test_bad_edit_and_repair() -> None:
@@ -78,7 +78,7 @@ def test_duplicate_in_another_kind_and_both_reverse_lists() -> None:
     data["net"] = [{**data["slide"][0], "posts": ["P@/%"]}]
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.load"))) as rule:
         assert {(p["kind"], p["id"]) for p in on.problems} == {("slide", "A@/%"), ("net", "A@/%")}
-        assert [(g["subject"], g["about"]) for g in rule.all().gaps] == [("P@/%", "A@/%"), ("Q", "A@/%")]
+        assert [(g["subjects"][0], g["about"]) for g in rule.all().gaps] == [("P@/%", "A@/%"), ("Q", "A@/%")]
 
 
 def test_the_missing_parent_cannot_select_a_passing_limit() -> None:
@@ -91,7 +91,7 @@ def test_the_missing_parent_cannot_select_a_passing_limit() -> None:
         assert not rule.all().gaps
         on.change({"corner": [{"id": "old", "part_of": 7}]})
         gap = rule.all().gaps[0]
-        assert (gap["subject"], gap["about"]) == ("N", "old")
+        assert (gap["subjects"][0], gap["about"]) == ("N", "old")
 
 
 def test_known_location_rules_out_distant_searches() -> None:
@@ -99,10 +99,10 @@ def test_known_location_rules_out_distant_searches() -> None:
     data["slide"][0]["age_group"] = "unknown"
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.room"))) as rule:
         out = rule.all()
-        assert [(g["subject"], g["about"]) for g in out.gaps] == [("P@/%", "A@/%")]
+        assert [(g["subjects"][0], g["about"]) for g in out.gaps] == [("P@/%", "A@/%")]
         assert not out.findings
         on.change({"slide": [{"id": "A@/%", "posts": ["Q"]}]})
-        assert {g["subject"] for g in rule.all().gaps} == {"P@/%", "Q"}
+        assert {g["subjects"][0] for g in rule.all().gaps} == {"P@/%", "Q"}
 
 
 def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
@@ -110,7 +110,7 @@ def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
     data["net"] = [{**data["slide"][0], "posts": ["P@/%", "P@/%"]}]
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.near"))) as rule:
         assert len(on.problems) == 2
-        gaps = [g for g in rule.all().gaps if g["subject"] == "A@/%"]
+        gaps = [g for g in rule.all().gaps if g["subjects"][0] == "A@/%"]
         assert sorted(g["key"] for g in gaps) == [
             "post.near/A%40%2F%25/P%40%2F%25",
             "post.near/A%40%2F%25/P%40%2F%25",

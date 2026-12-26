@@ -18,8 +18,6 @@ export interface Finding extends Result {
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {
-  /** @deprecated Use subjects[0]. Kept for one release. */
-  subject: string;
   /** Missing rows when a checked piece could not answer. */
   missing?: string[];
   reason: string;

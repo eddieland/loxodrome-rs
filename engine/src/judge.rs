@@ -655,7 +655,7 @@ fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: 
   let record = |subjects: &[&str]| {
     json!({
       "rule":rule,"key":result_key(rule, subjects.iter().copied(), []),
-      "subjects":subjects,"subject":first,"reason":reason,
+      "subjects":subjects,"reason":reason,
       "about":missing.join(", "),"missing":missing
     })
   };
@@ -1017,7 +1017,7 @@ impl Rule {
     let (key, subjects) = self.identity(thing, second, emitted);
     let gap = json!({
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
-      "subject": subjects.first(), "reason": reason, "about": about,
+      "reason": reason, "about": about,
     });
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.

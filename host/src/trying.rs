@@ -418,7 +418,7 @@ impl Told {
       .collect();
     // Forcing the primary limit can produce a reading for a subject
     // whose real verdict still depends on an unknown flag.
-    let undecided: HashSet<_> = gaps.iter().map(|gap| text(&gap["subject"])).collect();
+    let undecided: HashSet<_> = gaps.iter().map(|gap| text(&gap["subjects"][0])).collect();
     let values = |failed: bool, most: usize| -> Vec<Value> {
       // A forced failure against the first limit can never tell us
       // which of several readings actually broke its own limit.

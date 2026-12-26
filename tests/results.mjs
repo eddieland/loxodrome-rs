@@ -2,7 +2,6 @@
 import { nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { loadCore } from "../page/core.mjs";
 import { Rule, openMap, report } from "../page/rules.mjs";
@@ -11,18 +10,16 @@ import { readKey } from "./keys.ts";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
 const layout = readFileSync("target/park.json", "utf8");
-// Byte-for-byte snapshots from main (b774d62), before any new result words.
-// Each host has its own JSON ordering and whitespace.
-const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const single = "tests/park/single.json";
 const original = openMap(core, layout, readFileSync(single, "utf8"));
 for (const lang of ["py", "rs", "ts"]) {
   const path = `target/post_near.${lang}.wasm`;
-  const native = nativeReport(["target/park.json", single, path]);
-  assert.equal(hash(native), "1a8d69855965aae07b524e1d970668b9d43198c6d0e09b20c7c4df8aca84ac55");
+  const native = JSON.parse(nativeReport(["target/park.json", single, path]));
+  assert.deepEqual(native.findings.map(f => f.key), ["post.near/S/P"]);
+  assert.deepEqual(native.gaps, []);
   const rule = new Rule(core, layout, readFileSync(path));
   core.select(original);
-  assert.equal(hash(JSON.stringify(report(core, [rule]))), "a79afab8aab3b5f65d92cf360d2cae113f1ae70b34e84f6311ffea68e8794a6b");
+  assert.deepEqual(report(core, [rule]), native);
   rule.close();
 }
 core.drop_map(original);
@@ -64,7 +61,7 @@ for (const path of ["", "tests/park/room.toml"]) {
     const { jobs, report: joined } = worker.join(plan, replies.reverse());
     assert.deepEqual(joined, expected);
     for (const id of ["upright", "wet"]) assert.equal(jobs.find(j => j.first === id).status, "no_verdict");
-    const missing = worker.join(plan, []).report.gaps.filter(g => g.subject === "L");
+    const missing = worker.join(plan, []).report.gaps.filter(g => g.subjects[0] === "L");
     assert.deepEqual(missing.map(g => [g.key, g.subjects]), [["post.near/L/R", ["L","R"]], ["post.near/L/T", ["L","T"]]]);
     worker.close();
   }

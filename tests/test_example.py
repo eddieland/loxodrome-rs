@@ -59,7 +59,7 @@ def test_the_small_map() -> None:
     # A beam spanning 0.000022211 degrees of longitude at 10 degrees north is 2.435 m long.
     found = {one["key"]: (one["measured"], one["limit"]["value"]) for one in said["findings"]}
     assert found == {"swing.room/by-the-gate": (812, 1200)}
-    assert [(one["subject"], one["reason"]) for one in said["gaps"]] == [("new-one", "missing_value")]
+    assert [(one["subjects"][0], one["reason"]) for one in said["gaps"]] == [("new-one", "missing_value")]
 
 
 def test_a_number_that_is_none_is_refused_with_its_name() -> None:
