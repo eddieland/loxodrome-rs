@@ -127,7 +127,7 @@ fn a_rule_gets_what_was_measured_and_why_not() {
     // As if the rule had read it.
     assert_eq!(
       said["gaps"],
-      json!([{"rule": "post.around", "subject": "B", "reason": "missing_value", "about": "width"}])
+      json!([{"rule": "post.around", "subject": "B", "subjects":["B"],"key":"post.around/B", "reason": "missing_value", "about": "width"}])
     );
     let costs = rule.costs();
     let [cost] = costs.as_slice() else { panic!("{costs:?}") };

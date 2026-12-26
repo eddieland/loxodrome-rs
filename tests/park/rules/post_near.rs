@@ -50,13 +50,13 @@ pub fn examples() -> Vec<Example> {
         post(15_000.0),
       ],
     )
-    .no_verdict("S", "too_short"),
+    .no_verdict("S/P", "too_short"),
     example(
       "No post is given",
       [bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, [])],
     )
     .no_verdict("S", "missing_link"),
-    example("The post is not there", [slide()]).no_verdict("S", "missing_thing"),
-    example("Nobody knows for whom", [bare().with(Frame::POSTS, "P"), post(0.3)]).no_verdict("S", "missing_value"),
+    example("The post is not there", [slide()]).no_verdict("S/P", "missing_thing"),
+    example("Nobody knows for whom", [bare().with(Frame::POSTS, "P"), post(0.3)]).no_verdict("S/P", "missing_value"),
   ]
 }

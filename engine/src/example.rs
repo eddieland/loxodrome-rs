@@ -234,7 +234,7 @@ impl Example {
       .map(|one| one.trim_end().to_owned())
       .collect();
     for one in &gaps {
-      let (subject, reason, about) = (text(&one["subject"]), text(&one["reason"]), text(&one["about"]));
+      let (subject, reason, about) = (text(&one["key"]), text(&one["reason"]), text(&one["about"]));
       told.push(format!("{subject} no verdict, {reason} ({about})"));
     }
     for (column, count) in said["not_in_data"].as_object().into_iter().flatten() {
@@ -248,12 +248,17 @@ impl Example {
     for expected in &self.expect {
       match expected {
         Expected::Gap { on, reason } => {
+          let key = format!("{}/{on}", rule.section.rule.id);
           let found = gaps
             .iter()
-            .position(|one| one["subject"] == **on && one["reason"] == **reason);
-          let found = found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?;
-          let found = gaps.swap_remove(found);
-          gaps.retain(|one| one["subject"] != found["subject"] || one["reason"] != found["reason"]);
+            .position(|one| one["key"] == key && one["reason"] == **reason)
+            // Older modules gave only the first end. Consume one occurrence.
+            .or_else(|| {
+              gaps
+                .iter()
+                .position(|one| one["subjects"][0] == **on && one["reason"] == **reason)
+            });
+          gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
         Expected::Finding { on, value, at, shown } => {
           let count = rule.unit.count(&rule.schema, value)?;

@@ -7,6 +7,7 @@ import json
 import types
 import typing
 from collections.abc import Callable, Iterable
+from contextvars import ContextVar
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
@@ -202,6 +203,28 @@ class Measured:
         return self
 
 
+_emitted_type: ContextVar[type[Quantity] | type[int]] = ContextVar("emitted_type")
+
+
+def emit(other: Thing, measured: Measured) -> None:
+    """Give a separate measurement for this other thing. Finish with Measured.nothing().
+
+    Raises SchemaError if used outside a judgement or with the wrong type.
+    """
+    expected = _emitted_type.get(None)
+    if expected is None:
+        raise SchemaError("emit belongs inside a judgement")
+    value = measured.value
+    if value is None or type(value) is not expected:
+        raise SchemaError(f"emit needs a measurement of type {expected.__name__}")
+    base = value._base if isinstance(value, Quantity) else value
+    if core.emit(other._n, base, -1 if measured.place is None else measured.place._n) < 0:
+        raise SchemaError("invalid or repeated measurement in emit")
+    for name, place in measured.shown.items():
+        if core.emit_show_said(name, place._n) < 0:
+            raise SchemaError(f"emit shows no place at {name}")
+
+
 def _place(given: Place) -> Place:
     if not isinstance(given, Place):
         raise SchemaError(f"a finding points at a place, such as `slide.start()`, not at {given!r}")
@@ -351,6 +374,7 @@ __all__ = [
     "Rule",
     "Value",
     "draw",
+    "emit",
     "fails",
     "no_verdict",
     "rule",

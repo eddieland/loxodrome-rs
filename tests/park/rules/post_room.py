@@ -1,0 +1,34 @@
+from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, mm, near, rule
+
+from tests.park.kinds import Frame, Post, Slide
+
+
+@rule("post.room", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(2.1))
+def post_room(post: Post) -> Measured:
+    """Leave room between a post and every frame it does not carry."""
+    # Cover the full range of profiles. The engine tests each distance.
+    for frame in near(Frame, post, meters(2.1)):
+        if post not in frame.posts:
+            foot = frame.nearest(post.place())
+            emit(frame, Measured(foot.distance_to(post.place())).at(foot).show(post=post.place()))
+    return Measured.nothing()
+
+
+POST = draw(Post, "P", [(0, 0)])
+OTHER = draw(Post, "Q", [(9, 0)])
+
+EXAMPLES = [
+    Example(
+        "Two close frames and one at the limit",
+        [
+            POST,
+            OTHER,
+            draw(Slide, "A", [(-1, 1), (1, 1)], posts=["Q"]),
+            draw(Slide, "B", [(-1, -1.499), (1, -1.499)], posts=["Q"]),
+            draw(Slide, "C", [(-1, 1.5), (1, 1.5)], posts=["Q"]),
+        ],
+        fails("P/A", mm(1000), at=(0, 1), post=(0, 0)),
+        fails("P/B", mm(1499), at=(0, -1.499), post=(0, 0)),
+    ),
+    Example("Its own frame", [POST, draw(Slide, "S", [(0, 0), (1, 0)], posts=["P"])]),
+]

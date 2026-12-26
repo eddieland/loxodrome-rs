@@ -146,7 +146,7 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   // What is in `off` is not in `z`: only one thing can hold another, and these
   // links are several.
   assert_eq!(json!(found), json!(expected));
-  let gap = json!({"rule": "thing.wide", "subject": "who-knows", "reason": "missing_value", "about": "sort"});
+  let gap = json!({"rule": "thing.wide", "subject": "who-knows", "key":"thing.wide/who-knows", "subjects":["who-knows"], "reason": "missing_value", "about": "sort"});
   assert_eq!(said["gaps"], json!([gap]));
 }
 
@@ -216,8 +216,10 @@ fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
   assert_eq!(seen.into_inner(), [(0, 1), (0, 1)]);
   let said = judge_said(rule).unwrap();
   assert_eq!((&said["findings"], &said["not_in_data"]), (&json!([]), &json!({})));
-  let gap = |subject: &str, reason: &str, about: &str| json!({"rule": "thing.wide", "subject": subject, "reason": reason, "about": about});
-  let gaps = [gap("a", "missing_thing", "gone"), gap("c", "missing_link", "likes")];
+  let gaps = [
+    json!({"rule":"thing.wide","subject":"a","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"missing_thing","about":"gone"}),
+    json!({"rule":"thing.wide","subject":"c","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","about":"likes"}),
+  ];
   assert_eq!(said["gaps"], json!(gaps));
   // Also what is not there: it can come.
   assert_eq!(said["reads"], json!([0, 1, 2, 3]));
@@ -349,7 +351,7 @@ fn a_reason_goes_from_a_measurement_to_a_rule() {
   // The same as if the rule had read it, so twice the same is there once.
   assert_eq!(json!([["missing_value", "b"], ["too_short", "a"]]), json!(gaps));
   // A text, no such reason, and one that nobody gave.
-  for (reason, about, subject) in [(0, 0, -3), (8, 1, 0), (-1, 1, 0), (6, 0, 1 << 30)] {
+  for (reason, about, subject) in [(0, 0, -3), (10, 1, 0), (-1, 1, 0), (6, 0, 1 << 30)] {
     unknown(4, 1, 0, 0);
     assert_eq!((unknown(reason, about, subject, 0), why()), (-1, -1), "{reason}");
   }
@@ -1040,4 +1042,68 @@ fn a_rule_that_may_be_off_is_not_said_to_be() {
   let advice =
     "where the rule is off, for sort = \"x\". To have it judged, say `off = false` for likes = \"z\", sort = \"x\"";
   assert!(said.len() == 1 && said[0].contains(advice), "{said:?}");
+}
+
+#[test]
+fn gaps_identify_each_link_even_when_the_reason_is_the_same() {
+  let mut section = section();
+  section["rule"]["link"] = json!("likes");
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({"thing":[{"id":"a","likes":["c","b","b","lost"]},{"id":"b","likes":[]},{"id":"c","likes":[]}]}));
+  judge(rule, &[2], |first, _| {
+    assert_eq!(judge_gap(rule, 3, 1, first, 0), 0);
+    None
+  });
+  let said = judge_said(rule).unwrap();
+  let gaps = said["gaps"].as_array().unwrap();
+  assert_eq!(gaps.len(), 4);
+  for (gap, target) in gaps.iter().zip(["b", "b", "c", "lost"]) {
+    assert_eq!(gap["key"], format!("thing.wide/a/{target}"));
+    assert_eq!(gap["subjects"], json!(["a", target]));
+    assert_eq!(gap["subject"], "a");
+  }
+}
+
+#[test]
+fn local_failures_are_gaps_with_distinct_reasons() {
+  let rule = open(&section()).unwrap();
+  map(&json!({"thing":[{"id":"a","likes":[]}]}));
+  for (code, reason) in [(8, "arithmetic"), (9, "cannot_measure")] {
+    judge_at(rule, 0, 0);
+    assert_eq!(judge_gap(rule, code, 1, 0, 0), 0);
+    let said = judge_said(rule).unwrap();
+    assert_eq!(said["gaps"][0]["reason"], reason);
+    assert_eq!(said["gaps"][0]["about"], "a");
+  }
+}
+
+#[test]
+fn one_unknown_limit_compares_each_emission_on_its_own() {
+  use crate::judge::judge_emitted;
+  use crate::session::{emit, emit_show, name};
+
+  let rule = open(&section()).unwrap();
+  map(&json!({
+    "line": [{"id": "a/b", "at": [[0, 0], [0, 9]]}, {"id": "a%2Fb", "at": [[0, 0], [0, 9]]}],
+    "thing": [{"id": "first", "likes": []}, {"id": "extra"}, {"id": "passes"}],
+  }));
+  assert_eq!(judge_at(rule, 2, 0), -1);
+  let at = place_on(0, 0);
+  name(3);
+  assert_eq!(emit(0, 49_000.0, at), 0);
+  assert_eq!(emit_show(0, at), 0);
+  assert_eq!(emit(1, 70_000.0, at), 0);
+  assert_eq!(emit(4, 100_000.0, at), 0);
+  assert_eq!(judge_emitted(rule), 2);
+  let said = judge_said(rule).unwrap();
+  let findings = said["findings"].as_array().unwrap();
+  assert_eq!(findings.len(), 1);
+  assert_eq!(findings[0]["subjects"], json!(["first", "a/b", "extra"]));
+  assert_eq!(findings[0]["key"], "thing.wide/first/a%2Fb");
+  assert_eq!(findings[0]["shown"]["here"], findings[0]["at"]);
+  let gaps = said["gaps"].as_array().unwrap();
+  assert_eq!(gaps.len(), 1);
+  assert_eq!(gaps[0]["subjects"], json!(["first", "a%2Fb"]));
+  assert_eq!(gaps[0]["key"], "thing.wide/first/a%252Fb");
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dis
 import json
 import math
 import traceback
@@ -14,10 +15,29 @@ from loxodrome.rules.errors import NoVerdict, SchemaError, told
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
-from loxodrome.rules.rule import Measured
+from loxodrome.rules.rule import Measured, _emitted_type
 from loxodrome.rules.schema import Schema, Thing, judged
 
 Said = dict[str, Any]
+
+
+def _arithmetic(error: Exception) -> bool:
+    """Recognise a failed operation, even in a helper. A user-raised exception still stops the rule."""
+    if type(error) not in (ZeroDivisionError, ValueError):
+        return False
+    frame = error.__traceback__
+    if frame is None:
+        return False
+    while frame.tb_next is not None:
+        frame = frame.tb_next
+    code = frame.tb_frame.f_code
+    op = dis.opname[code.co_code[frame.tb_lasti]]
+    if type(error) is ZeroDivisionError:
+        return op.startswith(("BINARY_", "INPLACE_"))
+    # sqrt is the only math function in the rule language with a domain error.
+    return op.startswith("CALL") and error.args == ("math domain error",)
+
+
 #: A map as rows. What a row does not name, nobody knows.
 #: `{"units": {"slide": {"height": "m"}}, "slide": [{"id": "A", "at": [[lat, lon], …], "height": 2}]}`
 Rows = Mapping[str, Any]
@@ -28,7 +48,7 @@ class Outcome:
 
     def __init__(self) -> None:
         self.findings: list[Said] = []
-        #: No verdict, for one thing each.
+        #: No verdict. Like findings, these carry a key and ordered subjects.
         self.gaps: list[Said] = []
         #: Rule and property that the data does not have, with the number of
         #: things that got no verdict for it.
@@ -44,7 +64,7 @@ class Outcome:
     def sorted(self) -> Outcome:
         """The same in the order of ids."""
         self.findings.sort(key=lambda one: str(one["key"]))
-        self.gaps.sort(key=lambda one: (one["rule"], one["subject"], one["reason"], one["about"]))
+        self.gaps.sort(key=lambda one: (one["rule"], one["key"], one["reason"], one["about"]))
         return self
 
 
@@ -157,7 +177,11 @@ class Judge:
     def some(self, things: Iterable[int]) -> None:
         """Judge some things. What comes of it waits for `said`."""
         with self.asked.here():
-            self._some(things)
+            token = _emitted_type.set(self.rule.rule.limit.of or int)
+            try:
+                self._some(things)
+            finally:
+                _emitted_type.reset(token)
 
     def _some(self, things: Iterable[int]) -> None:
         rule, kinds = self.number, self.kinds
@@ -191,6 +215,8 @@ class Judge:
                 name = self.rule.judge.__name__
                 raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
             if measured.value is None:
+                if core.judge_emitted(self.number) < 0:
+                    self.said()
                 return
             value, limit = measured.value, self.rule.rule.limit
             if type(value) is not (limit.of or int):
@@ -207,6 +233,9 @@ class Judge:
             self._forget()
             raise
         except Exception as wrong:
+            if _arithmetic(wrong):
+                self._take(core.judge_gap_said, "arithmetic", things[0].id)
+                return
             # What lies in the frames that have ended is no use, and can belong to this thread.
             traceback.clear_frames(wrong.__traceback__)
             on = " and ".join(repr(thing) for thing in things)

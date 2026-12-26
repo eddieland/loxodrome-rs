@@ -303,7 +303,7 @@ impl Rules {
       for one in times.all {
         let known = each.entry(one.judged).or_insert_with(|| thing(one.judged, map));
         known.time = known.time.min(one.time);
-        known.is_nothing = one.code == Some(NOTHING);
+        known.is_nothing = one.code == Some(NOTHING) && !one.emitted;
       }
     }
     // A computer is not always as fast as it was a moment ago.

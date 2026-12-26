@@ -27,6 +27,8 @@ pub const AS_SAID: i32 = 6;
 
 #[rustfmt::skip]
 pub const WORDS: &[Word] = &[
+  word("emit", &[I, F, I], I),
+  word("emit_show", &[I, I], I),
   word("name", &[I], I),
   word("kind", &[I], I),
   word("number_of", &[I, I], F),
@@ -61,13 +63,15 @@ pub const WORDS: &[Word] = &[
 ];
 
 /// Reasons that a rule may give. The order is that of `NoVerdict.REASONS`.
-pub const REASONS: [&str; 6] = [
+pub const REASONS: [&str; 8] = [
   "missing_value",
   "missing_link",
   "missing_thing",
   "missing_height",
   "too_short",
   "not_in_data",
+  "arithmetic",
+  "cannot_measure",
 ];
 
 pub fn number(name: &str) -> usize {
@@ -77,5 +81,7 @@ pub fn number(name: &str) -> usize {
 }
 
 pub fn reason(name: &str) -> i32 {
-  REASONS.iter().position(|one| *one == name).unwrap_or_default() as i32
+  let at = REASONS.iter().position(|one| *one == name).unwrap_or_default() as i32;
+  // The two intervening reasons are reserved for the engine.
+  if at >= AS_SAID { at + 2 } else { at }
 }

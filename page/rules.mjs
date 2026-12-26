@@ -115,7 +115,7 @@ export function together(core, all, silent, profile = "", issues = problems(core
   };
   for (const said of [out, out.tried]) {
     said.findings.sort(by("key"));
-    said.gaps.sort(by("rule", "subject", "reason", "about"));
+    said.gaps.sort(by("rule", "key", "reason", "about"));
   }
   return { ...out, notes: notes.map(([rule, text]) => ({ rule, text })).sort(by("rule", "text")) };
 }
@@ -276,7 +276,7 @@ export class Rule {
       }
       this.stopped(first, wrong.message, 0);
     }
-    if (code === NOTHING) return;
+    if (code === NOTHING) return this.taken(core.judge_emitted(number));
     // The memory of a module can grow, and then an older view is of nothing.
     const memory = new DataView(this.memory.buffer);
     const int = (at) => memory.getInt32(at, true);

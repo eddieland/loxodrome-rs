@@ -86,6 +86,9 @@ pub struct Measure {
 
 /// A fault that is none: something is missing.
 pub const MISSING: i32 = Fault::Missing as i32;
+/// Operations whose domain depends on this input. Keep overflow, precision
+/// loss and faulty measurements loud.
+pub const ARITHMETIC: [i32; 2] = [Fault::Zero as i32, Fault::Root as i32];
 
 #[derive(Clone)]
 struct Signature {

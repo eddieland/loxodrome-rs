@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use crate::map::{Known, Place, Thing};
+use crate::map::{Known, NoVerdict, Place, Reason, Thing};
 use crate::quantity::Value;
 use crate::rule::Rule;
 
@@ -51,6 +51,56 @@ impl<T> Measured<T> {
     self.shown.push((name, place));
     self
   }
+}
+
+impl<T: Value> Rule<T> {
+  /// Give one measurement per other thing. Finish with [`nothing`].
+  ///
+  /// # Panics
+  /// If a measurement is empty, repeats a thing, or shows an undeclared label.
+  pub fn emit(&self, other: impl Thing, one: Measured<T>) {
+    let value = one.value.expect("emit needs a measurement");
+    let place = one.place.map_or(-1, Place::number);
+    assert_eq!(
+      crate::core::emit(other.number(), value.base(), place),
+      0,
+      "invalid or repeated measurement in emit"
+    );
+    for (name, place) in one.shown {
+      let label = self
+        .shows
+        .iter()
+        .position(|&label| label == name)
+        .expect("list the name in shows");
+      assert_eq!(
+        crate::core::emit_show(label as i32, place.number()),
+        0,
+        "invalid place in emit"
+      );
+    }
+  }
+}
+
+/// Divide two numbers for a judgement before rounding the result.
+///
+/// # Errors
+/// A zero denominator gives an arithmetic gap on `thing`.
+pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64> {
+  if denominator == 0.0 {
+    return Err(NoVerdict::on(Reason::Arithmetic, thing));
+  }
+  Ok(numerator / denominator)
+}
+
+/// Take a square root for a judgement.
+///
+/// # Errors
+/// A negative number gives an arithmetic gap on `thing`.
+pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
+  if value < 0.0 {
+    return Err(NoVerdict::on(Reason::Arithmetic, thing));
+  }
+  Ok(value.sqrt())
 }
 
 /// A function that judges a thing, or both ends of a link.

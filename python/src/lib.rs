@@ -179,6 +179,12 @@ mod rules {
     judge::rule_texts(rule).map_err(PyValueError::new_err)
   }
 
+  /// A named place in a measurement from Python.
+  #[pyfunction]
+  fn emit_show_said(label: String, place: i32) -> i32 {
+    loxodrome_engine::session::emit_show_said(label, place)
+  }
+
   /// A finding shows this place as well, under this name.
   #[pyfunction]
   fn judge_shows_said(rule: i32, label: &str, place: i32) -> PyResult<()> {

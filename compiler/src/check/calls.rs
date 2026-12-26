@@ -81,6 +81,12 @@ impl Body<'_, '_> {
       Some(Item::Quantity(number)) => return self.quantity(number, values, named, at, out),
       Some(Item::Strange(problem)) => return Err(problem),
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
+      Some(Item::Known("emit")) => {
+        let ([other, measured], []) = (values, named) else {
+          return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
+        };
+        return self.emit(other, measured, at, out);
+      }
       Some(Item::Known("Measured")) => {
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, "`Measured` takes one value"));
@@ -408,6 +414,73 @@ impl Body<'_, '_> {
     ]);
     self.fail_if(code(Fault::Whole, at), out);
     out.push(get(kept));
+  }
+
+  /// Stage the same value and shown places that a single return would give.
+  fn emit(&mut self, other: &Expr, measured: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let kind = self.value(other, out)?;
+    if !matches!(kind, Type::Thing(_)) {
+      return Err(Problem::new(
+        other.at,
+        "emit needs a thing to identify this measurement",
+      ));
+    }
+    self.fitting(measured, &Type::Measured, "emit takes", out)?;
+    let address = self.keep(&Type::Measured, out)[0];
+    out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.push(get(address));
+    if self.shared.limit == Type::Int {
+      out.extend([Op::W(W::I64Load(offset(VALUE, 3))), Op::W(W::F64ConvertI64S)]);
+    } else {
+      out.push(Op::W(W::F64Load(offset(VALUE, 3))));
+    }
+    out.extend([get(address), Op::W(W::I32Load(offset(AT, 2)))]);
+    Self::word("emit", out);
+    self.fail_if(code(Fault::Measured, at), out);
+
+    let list = self.local(ValType::I32);
+    let next = self.local(ValType::I32);
+    let left = self.local(ValType::I32);
+    out.extend([
+      get(address),
+      Op::W(W::I32Load(offset(SHOWN, 2))),
+      tee(list),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.pay_for(list, at, out);
+    out.extend([
+      get(list),
+      Op::W(W::I32Load(offset(COUNT, 2))),
+      set(left),
+      get(list),
+      Op::W(W::I32Load(offset(crate::code::VALUES, 2))),
+      set(next),
+      Op::W(W::Loop(BlockType::Empty)),
+      get(left),
+      Op::W(W::I32Eqz),
+      Op::W(W::BrIf(1)),
+      get(next),
+      Op::W(W::I32Load(offset(0, 2))),
+      get(next),
+      Op::W(W::I32Load(offset(8, 2))),
+    ]);
+    Self::word("emit_show", out);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.extend([
+      get(next),
+      Op::W(W::I32Const(16)),
+      Op::W(W::I32Add),
+      set(next),
+      get(left),
+      Op::W(W::I32Const(1)),
+      Op::W(W::I32Sub),
+      set(left),
+      Op::W(W::Br(0)),
+      Op::W(W::End),
+      Op::W(W::End),
+    ]);
+    Ok(Type::Nothing)
   }
 
   /// `Measured(value)`, of the type of the limit.

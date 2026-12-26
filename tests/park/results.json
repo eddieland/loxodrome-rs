@@ -1,0 +1,20 @@
+{
+  "post": [
+    {"id":"P","at":[[0,0]],"age_group":null},
+    {"id":"Q","at":[[0,90000]],"age_group":null},
+    {"id":"R","at":[[3000,200000]],"age_group":null},
+    {"id":"T","at":[[3000,210000]],"age_group":null}
+  ],
+  "slide": [
+    {"id":"A","at":[[4500,-10000],[4500,10000]],"posts":["Q"],"age_group":null},
+    {"id":"B","at":[[-9000,-10000],[-9000,10000]],"posts":["Q"],"age_group":null},
+    {"id":"C","at":[[15000,-10000],[15000,10000]],"posts":["Q"],"age_group":null},
+    {"id":"L","at":[[0,190000],[0,220000]],"posts":["T","R"]}
+  ],
+  "chute": [
+    {"id":"upright","at":[[0,0],[0,0]],"heights_mm":[500,0],"is_wet":false},
+    {"id":"wet","at":[[0,0],[0,9000]],"is_wet":true},
+    {"id":"steep","at":[[0,0],[0,9000]],"heights_mm":[800,0],"is_wet":false},
+    {"id":"flat","at":[[0,0],[0,9000]],"heights_mm":[0,0],"is_wet":false}
+  ]
+}

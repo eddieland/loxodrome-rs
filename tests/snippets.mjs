@@ -203,6 +203,7 @@ export const SAME = [
   size("Slide", "return it.places().map((place) => place.distanceTo(it.end())).toSorted((a, b) => a.count(\"mm\") - b.count(\"mm\"))[1]!;"),
   size("Slide", "const all = it.places(); let [worst, at] = [mm(0), it.start()]; for (const place of all) { const apart = place.distanceTo(it.start()); if (apart > worst) [worst, at] = [apart, place]; } return { value: worst, at, show: { first: it.start() } };"),
   size("Slide", "const nearest = it.posts.reduce((a, b) => b.place().distanceTo(it.end()) < a.place().distanceTo(it.end()) ? b : a); return { value: nearest.place().distanceTo(it.end()), at: nearest.place() };"),
+  size("Slide", "for (const post of it.posts) emit(post, { value: mm(1), at: post.place(), show: { first: it.start() } }); return null;"),
   size("Slide", "it.posts[0]!.nameInFinding(); return mm(1);"),
   size("Slide", "for (const post of it.posts) post.nameInFinding(); return mm(1);"),
   size("Slide", "return it.distanceTo(it.posts[0]!.place());"),

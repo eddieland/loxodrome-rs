@@ -23,6 +23,8 @@ macro_rules! imports {
 imports! {
   "core" {
     name(thing: i32) -> i32;
+      emit(other: i32, value: f64, place: i32) -> i32;
+      emit_show(label: i32, place: i32) -> i32;
     kind(thing: i32) -> i32;
     number_of(thing: i32, property: i32) -> f64;
     text_of(thing: i32, property: i32) -> i32;

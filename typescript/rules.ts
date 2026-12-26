@@ -78,6 +78,7 @@ export const meters = (count: number): Length => new Length(count, "m");
 /** By their numbers. What a measurement said is handed on as `as_said`. */
 const REASONS = [
   "missing_value", "missing_link", "missing_thing", "missing_height", "too_short", "not_in_data", "as_said", "beyond_reach",
+  "arithmetic", "cannot_measure",
 ] as const;
 export type Reason = Exclude<(typeof REASONS)[number], "as_said">;
 
@@ -403,6 +404,16 @@ export interface Measured<T extends Value> {
   readonly at?: Place;
   /** Other places that a finding shows. Their names stand in `shows` of the rule. */
   readonly show?: Readonly<Record<string, Place>>;
+}
+
+/** Give one measurement per other thing. Finish with null. */
+export function emit<T extends Value>(other: Thing, measured: Measured<T>): void {
+  if (core.emit(other._number, Number(measured.value), measured.at?._number ?? -1) < 0) {
+    throw new TypeError("invalid or repeated measurement in emit");
+  }
+  for (const [name, place] of Object.entries(measured.show ?? {})) {
+    core.emit_show(core.label(name), place._number);
+  }
 }
 
 /** A value alone, or with places; `null` if there is nothing to measure, so that it passes whatever the limit is. */

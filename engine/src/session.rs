@@ -65,12 +65,15 @@ pub struct Session {
   named: Vec<Thing>,
   /// The same, to find one.
   names: HashSet<Thing>,
+  judged: usize,
+  pub(crate) emitted: Vec<Emission>,
+  others: HashSet<Thing>,
   /// Everything that was read, also what is not on the map.
   touched: Vec<Thing>,
   home: Option<Home>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
-  /// It looked where it may not, and how.
+  /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
   /// How many numbers of lines that were made are used up.
   made: Thing,
@@ -80,6 +83,20 @@ pub struct Session {
   reasons: Shelf<Unknown>,
   /// The last of them that nobody asked for yet.
   why: Option<i32>,
+}
+
+/// One candidate, pending until the rule completes this call.
+pub(crate) struct Emission {
+  pub other: i32,
+  pub value: f64,
+  pub place: i32,
+  pub named: Vec<Thing>,
+  pub shown: Vec<(Label, i32)>,
+}
+
+pub(crate) enum Label {
+  Index(i32),
+  Said(String),
 }
 
 /// Why something could not be measured, as [`judge_gap`](crate::judge::judge_gap)
@@ -135,6 +152,14 @@ impl Session {
   pub fn map(&self) -> Option<&Map> {
     self.maps.get(self.open)?.as_ref()
   }
+  /// Whether the current call has staged measurements, before it returns.
+  pub fn has_emissions(&self) -> bool {
+    !self.emitted.is_empty()
+  }
+  pub(crate) fn take_emissions(&mut self) -> Vec<Emission> {
+    self.others.clear();
+    std::mem::take(&mut self.emitted)
+  }
   /// What the finding of this judgement names, the judged things first.
   pub fn named(&self) -> &[Thing] {
     &self.named
@@ -150,7 +175,7 @@ impl Session {
   pub(crate) fn look(&mut self, reach: Option<f64>) {
     self.reach = reach;
   }
-  /// What is wrong if it looked where it may not.
+  /// Misuse of a search or an emission.
   pub(crate) fn wrong_look(&self) -> Option<&'static str> {
     self.wrong_look
   }
@@ -158,6 +183,8 @@ impl Session {
   fn clear(&mut self) {
     self.named.clear();
     self.names.clear();
+    self.emitted.clear();
+    self.others.clear();
     self.touched.clear();
     self.home = None;
     self.reach = None;
@@ -220,6 +247,8 @@ macro_rules! each_word {
   ($with:ident) => {
     $with! {
       name(thing: i32) -> i32;
+      emit(other: i32, value: f64, place: i32) -> i32;
+      emit_show(label: i32, place: i32) -> i32;
       kind(thing: i32) -> i32;
       number_of(thing: i32, property: i32) -> f64;
       text_of(thing: i32, property: i32) -> i32;
@@ -292,6 +321,7 @@ macro_rules! each_step {
       judge_begin(rule: i32, thing: i32) -> i32;
       judge_at(rule: i32, thing: i32, at: i32) -> i32;
       judge_shows(rule: i32, label: i32, place: i32) -> i32;
+      judge_emitted(rule: i32) -> i32;
       judge_measured(rule: i32, value: f64, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
       judge_reads(rule: i32, yes: i32) -> i32;
@@ -337,6 +367,7 @@ pub fn begin(first: i32, second: i32) -> i32 {
         session.names.insert(thing);
       }
     }
+    session.judged = session.named.len();
     0
   })
 }
@@ -351,6 +382,69 @@ pub fn name(thing: i32) -> i32 {
       session.named.push(thing);
     }
     0
+  })
+}
+
+/// Stage a measurement for another thing, in base units. Names since the
+/// previous emission belong to this one. Any misuse invalidates the rule.
+pub fn emit(other: i32, value: f64, place: i32) -> i32 {
+  with(|s| {
+    let thing = other as Thing;
+    if s.judged == 0
+      || !s.map().is_some_and(|m| m.kind(thing) != crate::map::NOT_HERE)
+      || !value.is_finite()
+      || place < -1
+      || place >= 0 && s.place(place).is_none()
+    {
+      s.wrong_look = Some("invalid thing, value or place in emit");
+      return -1;
+    }
+    if !s.others.insert(thing) {
+      s.wrong_look = Some("emit names the same thing twice in one call");
+      return -1;
+    }
+    s.touch(other);
+    let mut named = s.named[..s.judged].to_vec();
+    if !named.contains(&thing) {
+      named.push(thing);
+    }
+    for extra in s.named.drain(s.judged..) {
+      s.names.remove(&extra);
+      if extra != thing {
+        named.push(extra);
+      }
+    }
+    s.emitted.push(Emission {
+      other,
+      value,
+      place,
+      named,
+      shown: Vec::new(),
+    });
+    0
+  })
+}
+
+/// Show a place on the last emission, by the index of its label.
+pub fn emit_show(label: i32, place: i32) -> i32 {
+  show_on_last(Label::Index(label), place)
+}
+
+/// Show a place on the last emission, by name in an interpreted rule.
+pub fn emit_show_said(label: String, place: i32) -> i32 {
+  show_on_last(Label::Said(label), place)
+}
+
+fn show_on_last(label: Label, place: i32) -> i32 {
+  with(|s| {
+    if s.place(place).is_some()
+      && let Some(one) = s.emitted.last_mut()
+    {
+      one.shown.push((label, place));
+      return 0;
+    }
+    s.wrong_look = Some("emit_show needs a measurement and a place");
+    -1
   })
 }
 

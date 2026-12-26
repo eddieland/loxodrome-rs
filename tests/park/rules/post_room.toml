@@ -1,0 +1,4 @@
+severity = "warning"
+min_room_mm = 1500
+range = [500, 2000]
+why = "Leave room around each post for a person to pass"

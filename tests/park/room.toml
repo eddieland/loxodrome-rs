@@ -1,0 +1,4 @@
+["post.room"]
+version = 1
+min_room_mm = 1800
+why = "Leave more room for a busy day"

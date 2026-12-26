@@ -37,7 +37,11 @@ A profile is checked against the rule on which it lies. It is refused if it woul
 
 A finding has the rule and its version, the ids of what is judged, a key made of these, the place, the value, the limit with the place where it comes from, the severity, and the places that the rule shows. The key stays the same if the value changes, so a program can tell an old finding from a new one.
 
-A gap says that there is no verdict, and why. The reasons are `missing_value`, `missing_link`, `missing_thing`, `missing_height`, `too_short`, `not_in_data` and `beyond_reach`. `not_in_data` is for a property of a kind of which there is nothing on the map. The report counts those by property and does not list each thing. If there are things of that kind and none says the property, each one gets `missing_value`.
+Read `subjects` and `key` in both arrays. A link with no verdict names both ends when known. Keep every occurrence. For one release `subject` on a gap also names its first end.
+
+Each `emit` adds an id to the key. The engine snapshots the names and places for that measurement. The host finishes all of them with `judge_emitted`. An uncertain limit affects just that comparison. A no-verdict return discards the pending batch. A rule measuring distances should cover its entire permitted range. Giving it a limit would make its measurements and dependencies vary with a profile. Start fresh for a new profile. On a map edit replace the whole set for a first thing that read a change.
+
+A gap says that there is no verdict, and why. The reasons are `missing_value`, `missing_link`, `missing_thing`, `missing_height`, `too_short`, `not_in_data`, `beyond_reach`, `arithmetic` and `cannot_measure`. `not_in_data` is for a property of a kind of which there is nothing on the map. The report counts those by property and does not list each thing. If there are things of that kind and none says the property, each one gets `missing_value`.
 
 ## Examples
 

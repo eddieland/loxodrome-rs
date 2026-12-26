@@ -678,8 +678,10 @@ impl Rule {
     };
     match code {
       NOTHING => {
-        self.asked.nothing += 1;
-        Ok(())
+        let done = judge::judge_emitted(number);
+        self.asked.nothing += usize::from(done == 0);
+        self.asked.no_verdict += done.saturating_sub(1).max(0) as usize;
+        taken(number, done)
       }
       NO_VERDICT => {
         self.asked.no_verdict += 1;
@@ -801,9 +803,7 @@ impl Sums {
       }
     };
     self.findings.sort_by_cached_key(by(&["key"]));
-    self
-      .gaps
-      .sort_by_cached_key(by(&["rule", "subject", "reason", "about"]));
+    self.gaps.sort_by_cached_key(by(&["rule", "key", "reason", "about"]));
     let mut report = json!({});
     report["findings"] = Value::Array(self.findings);
     report["gaps"] = Value::Array(self.gaps);

@@ -5,7 +5,7 @@ from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Place, position
 from loxodrome.rules.measurement import engine_word, measurement, near
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
-from loxodrome.rules.rule import AtLeast, AtMost, Drawn, Example, Measured, draw, fails, no_verdict, rule
+from loxodrome.rules.rule import AtLeast, AtMost, Drawn, Example, Measured, draw, emit, fails, no_verdict, rule
 from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, renamed, reverse, value
 
 __all__ = [
@@ -28,6 +28,7 @@ __all__ = [
     "SchemaError",
     "Thing",
     "draw",
+    "emit",
     "engine_word",
     "fails",
     "height_above",

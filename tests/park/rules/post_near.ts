@@ -31,14 +31,14 @@ export default rule({
     example(
       "Far away",
       [draw(Slide, "S", [[0, -15_000], [4, -15_000]], { ageGroup: null, posts: ["P"] }), post(15_000)],
-      noVerdict("S", "too_short"),
+      noVerdict("S/P", "too_short"),
     ),
     example("No post is given", [slide({ posts: [] })], noVerdict("S", "missing_link")),
-    example("The post is not there", [slide()], noVerdict("S", "missing_thing")),
+    example("The post is not there", [slide()], noVerdict("S/P", "missing_thing")),
     example(
       "Nobody knows for whom",
       [draw(Slide, "S", [[0, 0], [4, 0]], { posts: ["P"] }), post(0.3)],
-      noVerdict("S", "missing_value"),
+      noVerdict("S/P", "missing_value"),
     ),
   ],
 });

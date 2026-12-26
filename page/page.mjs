@@ -51,7 +51,7 @@ function draw() {
   drawing.replaceChildren();
   for (const swing of rows.swing) {
     const finding = said.findings.find(({ key }) => key === `swing.room/${swing.id}`);
-    const gap = said.gaps.find(({ subject }) => subject === swing.id);
+    const gap = said.gaps.find(({ subjects }) => subjects.includes(swing.id));
     const [stopped] = said.stopped;
     const isOld = said.rules[0].state !== "up to date";
     const verdict = isOld ? "unknown" : finding ? "fails" : gap || stopped ? "unknown" : "passes";

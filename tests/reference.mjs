@@ -28,7 +28,9 @@ export async function reference(core, layout, said, file, measures) {
     properties: layout.kinds.flatMap((kind) => kind.properties.map((one) => [kind.name, one.name])),
     texts: layout.kinds.flatMap((kind) => kind.properties.flatMap((one) => one.choices ?? [])),
   };
-  return new (inNode((...given) => judge(rule, _Unknown, ...given)))(core, JSON.stringify(layout), onlySaid(every), measures);
+  const ref = new (inNode((...given) => judge(rule, _Unknown, ...given)))(core, JSON.stringify(layout), onlySaid(every), measures);
+  ref.labels = labels;
+  return ref;
 }
 
 // Where a module leaves its answer: `contract.md`.
@@ -84,6 +86,7 @@ const inNode = (run) => class extends Rule {
       link_count: (thing, at) => core.link_count(thing, facts.properties[at]),
       link_at: (thing, at, one) => core.link_at(thing, facts.properties[at], one),
       text_number: (at) => texts[at],
+      label: (name) => this.labels.indexOf(name),
       measure: (name, ...given) => {
         const [from, own] = name.split(".");
         return from === "core" ? core[own](...given) : parts.find(({ exports }) => exports[own]).exports[own](...given);

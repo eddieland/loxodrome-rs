@@ -282,7 +282,7 @@ pub struct Heard {
 }
 
 impl Heard {
-  fn add(&mut self, answer: &Answer) {
+  fn add(&mut self, answer: &Answer, ends: &[String]) {
     if let Some(why) = &answer.stopped {
       self.why.get_or_insert_with(|| why.clone());
     }
@@ -303,7 +303,20 @@ impl Heard {
     } else if let Some(reason) = &answer.reason
       && let Some(gaps) = self.said["gaps"].as_array_mut()
     {
-      gaps.push(json!({"rule":self.id,"subject":answer.first,"reason":reason,"about":answer.missing.join(", "),"missing":answer.missing}));
+      let mut record = |subjects: &[&str]| {
+        gaps.push(json!({
+          "rule":self.id, "key":format!("{}/{}",self.id,subjects.join("/")),
+          "subjects":subjects, "subject":answer.first, "reason":reason,
+          "about":answer.missing.join(", "), "missing":answer.missing
+        }));
+      };
+      if ends.is_empty() {
+        record(&[&answer.first]);
+      } else {
+        for end in ends {
+          record(&[&answer.first, end]);
+        }
+      }
     }
   }
 }
@@ -397,11 +410,15 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
       ..Heard::default()
     })
     .collect();
+  let mut ends = vec![&[][..]; jobs.len()];
+  for job in plan.pieces.iter().flat_map(|piece| &piece.jobs) {
+    *ends.get_mut(job.ordinal).ok_or("wrong job order")? = &job.ends;
+  }
   for (i, a) in jobs.iter().enumerate() {
     if a.ordinal != i {
       return Err("wrong job order".into());
     }
-    heard.get_mut(a.rule).ok_or("unknown rule")?.add(a);
+    heard.get_mut(a.rule).ok_or("unknown rule")?.add(a, ends[i]);
   }
   for (one, &number) in heard.iter_mut().zip(numbers) {
     one.notes = judge::notes_for(number, Some(&one.met))?;

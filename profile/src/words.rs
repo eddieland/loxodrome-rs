@@ -28,6 +28,8 @@ pub struct Word {
 }
 
 const ALL: &[Word] = &[
+  word("emit", "measures for one other thing", &[Thing, Other, Place]),
+  word("emit_show", "shows another place on that measurement", &[Other, Place]),
   word("name", "says which things a finding names", &[Thing]),
   // The library of a language looks at it, and nobody can keep the answer.
   word("kind", "the kind of a thing", &[Thing]),

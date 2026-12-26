@@ -22,8 +22,8 @@ All that you need to write one rule, for a person or an agent. Read `schema.toml
 
 1. Copy the example with the shape of your rule into `rules/` of your folder, and change it. One rule to a file, and one limit to a rule: at least and at most are two rules.
 2. Copy the `.toml` of the same name with it. **The code has only the name of the limit and what it is**, `AtMost("max_gap_mm", Length)`, or `AtMost("max_posts")` for a count. The file has the number, `severity` (`error`, `warning` or `info`) and `why` the number is this one. Add `trial = true`: what a new rule finds is seen and counts for nothing until somebody takes that out. Add `range = [100, 500]` if somebody else may want another number.
-3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at the limit, one beyond it by one unit of its name, one for each exception, and one where nobody knows the value. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
-4. Run it, which takes 2 to 5 seconds. It looks at types and lints (and sets the format, in Python), builds the module, checks the examples, and judges your map:
+3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at the limit, one beyond it by one unit of its name, one for each exception, and one where nobody knows the value if a read can be unknown. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
+4. Run it. A warm build takes a few seconds. A first build can spend several minutes compiling dependencies without printing anything. It looks at types and lints (and sets the format, in Python), builds the module, checks the examples, and judges your map:
 
 ```bash
 make try rule=example/playground/rules/swing_room.py
@@ -31,6 +31,8 @@ make try rule=example/playground/rules/swing_room.py
 
 5. Correct what stands behind `wrong`. Think about what stands behind `look`, and about the numbers above: does it find what you see on the map?
 6. Say in your answer what you decided for whoever asked, and what the map does not know.
+
+For a folder `tests/park`, Python imports the generated kinds from `tests.park.kinds`. Replace the slashes of your folder with dots. TypeScript uses `../kinds.ts`. Import `Length`, `mm` and the rule helpers from `loxodrome.rules` in Python or `loxodrome/rules` in TypeScript. Use a quantity like `mm(299)` in `fails` for a length and a bare number for a count. Draw an area with one position per corner. The engine closes it. The default finding points at the first position.
 
 An ending `.rs` or `.ts` works the same, and `map=FILE` takes another map, of the form of [`chutes.json`](tests/park/chutes.json): what no example can say, such as the names in a finding, is seen there. A Rust file also needs its name in `loxodrome_rules::rules!(…)` of `lib.rs`, and a new folder with rules in Rust its name in `members` of `Cargo.toml`. You need none of the other commands, and no script of your own.
 
@@ -67,6 +69,8 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | The corners and sides of an area | [`pit_sides`](tests/park/rules/pit_sides.py) |
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
+| A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| Cannot measure here, or a division that may fail | [`chute_grade`](tests/park/rules/chute_grade.py) |
 | What lies near, linked or not | [`post_clear`](tests/park/rules/post_clear.py) |
 | A direction, or a turn between two | [`chute_shade`](tests/park/rules/chute_shade.py) |
 
@@ -88,6 +92,8 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | The limit, in the unit of its name | `AtMost("max_gap_mm", Length)`, `AtLeast(…)` | `atMost("max_gap_mm", Length)`, `atLeast(…)` | `Rule<Length>` and `AtMost("max_gap_mm")`, `AtLeast(…)` |
 | Not for this rule | `return Measured.nothing()` | `return null` | `return nothing()` |
 | The answer | `Measured(value).at(place)` | `{ value, at: place }` | `Ok(measured(value).at(place))` |
+| One answer for each other thing | `emit(other, Measured(value).at(place))` | `emit(other, { value, at: place })` | `RULE.emit(other, measured(value).at(place))` |
+| Cannot measure here | `raise NoVerdict("cannot_measure", post)` | `throw noVerdictOn("cannot_measure", post)` | `return Err(NoVerdict::on(Reason::CannotMeasure, post));` |
 | Name another thing in the finding | `post.name_in_finding()` | `post.nameInFinding()` | `post.name_in_finding()` |
 | Show another place | `.show(next=place)` | `{ value, at, show: { next: place } }`, and `shows: ["next"]` in the rule | `.show("next", place)`, and `.shows(&["next"])` on the rule |
 | In an example | `fails("N", 501, at=(0, 0), next=(8, 0))` | `fails("N", 501, [0, 0], { next: [8, 0] })` | `.fails("N", 501, (0.0, 0.0)).showing("next", (8.0, 0.0))` |
@@ -107,6 +113,16 @@ For the distance from one place to a line, use `place.distance_to(line.nearest(p
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
 
 **Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
+
+## More than one answer
+
+Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. A call with no emissions and an empty return passes.
+
+The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P/A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P/B", …)` for B. For a rule on a link, use `S/P` for either a finding or a gap on that link, and `S/P/A` for an emission about A. The key follows those ids even when the search order changes. In examples of emissions write `%25` for a percent sign and `%2F` for a slash inside an id.
+
+**Give every candidate.** A rule cannot ask which limit holds. The engine compares each measurement, even where the limit depends on something unknown. Search far enough for the highest distance in the range of profiles. See [`post_room`](tests/park/rules/post_room.py) on [this map](tests/park/results.json) with [another limit](tests/park/room.toml).
+
+**A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. This cancels all emissions from this call. Leave missing data to the engine. Division by zero and a negative square root give `arithmetic` in compiled Python and TypeScript. In Rust import `divide` and `square_root` and use `divide(a, b, post)?` and `square_root(a, post)?` with `f64` values. A panic, bad index or broken rule still stops the rule everywhere.
 
 ## Room all along a strip
 
@@ -130,7 +146,7 @@ A rule is compiled, in each language. A line means what the language says, or th
 | A half, rounded | To the even one: `round(2.5)` is 2 | Up: `Math.round(2.5)` is 3, of -2.5 it is -2 | Away from zero: 3, and -3 |
 | The rest of -7 by 3 | `-7 % 3` is 2 | Refused: write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
 | Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
-| Divided by zero | Stops the rule | Stops the rule: there is no `Infinity` and no `NaN` | Stops for whole numbers, and `inf` for others |
+| Divided by zero | No verdict | No verdict in a compiled rule | `divide(a, b, post)?` gives no verdict. Plain integer division panics and floating point can give infinity or NaN |
 | A place that a list has not | Stops the rule | `list[0]` is `undefined`, and `list[0]!` stops the rule | Stops the rule, `.first()` gives an `Option` |
 | "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
 | The same length, the same thing | `==` | `a.equals(b)`; `===` is refused | `==` |
