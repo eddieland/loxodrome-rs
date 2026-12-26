@@ -128,8 +128,9 @@ unsafe extern "C" fn text_call(
       });
       issues.collect::<Vec<_>>()
     }))),
-    "subjects" => answer(on_map(|map| {
-      Ok(map.subjects(&serde_json::from_str::<Vec<u8>>(&given).map_err(|e| e.to_string())?))
+    // Enumerating subjects must not advance the revision used by replay.
+    "subjects" => answer(two(&given).and_then(|kinds: Vec<u8>| {
+      with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| "no map is open".to_owned())
     })),
     "things" => answer(
       with(|session| Some(session.map()?.things(number as u8).collect::<Vec<_>>()))
