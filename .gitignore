@@ -10,3 +10,8 @@ page/schema.json
 */*/kinds.py
 */*/kinds.ts
 */*/measures/*.wasm
+# Generated from the locked crates and Rust distribution at packaging time.
+page/LICENSE
+page/THIRD_PARTY.txt
+page/COPYRIGHT-library.html
+loxodrome/COPYRIGHT-library.html
