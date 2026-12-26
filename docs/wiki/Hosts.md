@@ -1,8 +1,8 @@
 # Hosts
 
-A host opens a map in the engine, runs rules on it, and puts together a report. There are three: a command and library in Rust (`host/`), a page (`page/`), and plain Python (`loxodrome/src/loxodrome/rules/`). The steps are in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does). They give the same report for the same map, and `make test-native` and `make test-page` compare them with Python.
+A host runs a rule and collects its answers. Use the native host for a command or Rust program, the page for interactive edits, or plain Python to step through a rule. In the **checked pieces** API all three use compiled rules.
 
-A host decides nothing about a rule. If you are about to write a condition on a limit or a severity in one of them, it belongs into the engine: see [[Rules]].
+[[Three hosts]] explains what must agree. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists the calls. The engine owns limits and severity. Keep those decisions in [[Rules]].
 
 Python can open one Arrow or Shapely table per kind. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. Rules see the same kinds, places, and values as they do from JSON rows. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
 
@@ -22,11 +22,11 @@ Python can open one Arrow or Shapely table per kind. The reader checks the sourc
 
 **The examples come before a map, and the caller sees to it.** `lox-judge`, `example/judge.py` and the page do. Whoever uses a library calls `check` first.
 
-**A rule on trial counts for nothing.** What it says stands in `tried`. That part never makes a command fail.
+**A rule on trial counts for nothing.** What it says stands in `tried`. That part never makes a command fail. See `a_rule_on_trial_is_seen_and_blocks_nobody` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs).
 
 ## Checked pieces
 
-The [engine](https://github.com/eddieland/loxodrome-rs/tree/main/engine/src/judge/pieces.rs) can plan one JSON snapshot for several workers. Every host here runs the **compiled** modules, including Python. Use matching checked-host versions and open the same layout, modules in report order (measurements included), profile, newer files and budget multipliers at source, worker and merger. Use a separate instance per thread. Opening runs the examples in both orders. No new rule syntax.
+Read [[Judging in pieces]] first for ownership, missing rows and the native fuel limit. The [engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) plans one complete JSON snapshot. Use matching checked-host versions and open the same layout, modules in report order (measurements included), profile, newer files and budget multipliers at source, worker and merger. Use a separate instance per thread. Opening runs the examples in both orders. The rule source stays the same.
 
 | Host | Open | See the requirements |
 | --- | --- | --- |
@@ -49,13 +49,13 @@ See [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/host/examples/pie
 
 ## Native host
 
-[`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) runs modules with wasmtime. Its limits stand in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does). Each instruction takes from a budget, and each word of the engine takes many steps at once, or a rule could keep the engine busy for long with hardly any steps of its own. The budget for a whole map is there from the beginning, so the order of the things does not matter.
+[`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) runs modules with wasmtime. Its limits stand in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has). Each instruction draws on a budget. Each engine word costs many steps. Otherwise a small rule could keep the engine busy while spending very little. The whole-map allowance is available from the start. The order can affect which call runs out first. See `the_order_of_the_map_does_not_matter` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs) for a case that fits overall.
 
 When starting a module, the host links only the words it imports. A rule that never asks for a profile pays no cost to link those words.
 
 A call on a profile can walk both banks. The native host and profiler give it their remaining fuel before the call and debit the work afterwards. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#profiles-along-lines) gives the cost. A module from Python or TypeScript has its own budget as well, including in a page.
 
-**Two things have no limit**: how long a module takes to compile, and how long one word takes, such as the search for crossings of two lines with very many positions. So whoever runs modules of strangers does that in a process that can be stopped. The host cannot do it for you.
+**Fuel cannot bound compilation time or the duration of a single engine call.** A search for crossings between two long lines can take time. Run unfamiliar modules in a process you can stop yourself.
 
 `lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.
 
@@ -67,19 +67,19 @@ A program that wants to look on while a rule runs, such as the profiler, gives t
 
 The table of public words belongs to the engine. A page reuses that table across maps and rules. An engine wrapped to count calls has its own table.
 
-Only texts need a way through memory: the schema, the rows, a report. They all go through one function, `call`.
+The schema, rows and report cross the boundary as text through one function, `call`.
 
 **A page cannot stop a rule that runs.** The modules from Python and TypeScript stop themselves. One from Rust does not.
 
 ### Rounds
 
-[`when.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/when.mjs) runs each rule at its time while somebody drags a swing. How to use it, and how long the rules of a time may take, is in the [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#when-a-rule-runs). Why it does what it does:
+[`when.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/when.mjs) runs each rule at its time while somebody drags a swing. For the timing targets and API see the [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#when-a-rule-runs).
 
-- **It measures in the page itself.** An author cannot know how large your map is, or how fast your computer. So `when` is the first time that makes sense, and not a promise.
+- **Measure in the page.** Map size and hardware affect the cost. The rule's `when` is the earliest time it can run.
 - **The middle of five rounds counts.** One slow round is mostly something else that the browser did.
-- **Only one rule moves**, the dearest, and then both times are measured from the beginning. All rules of a time share its budget, so without that one the others may well fit.
-- **A rule that moved stays there** until `opened()`. If it came back by itself, it would go back and forth.
-- **Each rule says whether its answer is of this map**: up to date, out of date, not judged yet, or not judged here. The page has to show that. A swing without a finding is not clean if no rule has looked at it since it was moved.
+- **Move only the slowest rule** to the next group. Start measuring both groups again. The remaining rules may now fit their shared budget.
+- **Keep that change** until `opened()` so the rule cannot bounce between groups.
+- **Show the state of each answer.** It can be `up to date`, `out of date`, `not judged yet` or `not judged here`. An empty list tells you little if the swing has moved since the last check.
 
 [`tests/when.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/when.mjs) gives it a clock of its own, so nothing there depends on how fast a computer is.
 
@@ -87,7 +87,7 @@ Only texts need a way through memory: the schema, the rows, a report. They all g
 
 [`run.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/run.py) goes through the same steps and calls the rule as a function. It is there to try a rule and to look at values with the tools of Python, and as the one with which the others are compared.
 
-**`Live` judges again after an edit.** For each judgement the engine writes down which things were read. After an edit, `Live` asks again:
+**`Live` judges again after an edit.** For each judgement the engine writes down which things were read. After an edit, `Live` reruns three groups.
 
 1. each judgement that read a thing that changed,
 2. each that looked with `near` to where something is now, which it could not have read before,
@@ -95,8 +95,8 @@ Only texts need a way through memory: the schema, the rows, a report. They all g
 
 The second one is easy to forget. A post that is put beside a frame was read by nobody. So the engine is asked with `judge_near`, and that works only because a rule says its `reach`. The test `test_any_edit_is_judged_like_a_new_map` makes edits at random and compares with a new map.
 
-**A clock takes the place of a budget**, since nobody counts steps in Python: 10 seconds for the examples of a rule ([`check.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/check.py)), and 60 in the example for a whole map ([`judge.py`](https://github.com/eddieland/loxodrome-rs/blob/main/example/judge.py)). It uses an alarm of the system ([`limit.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/limit.py)). Only the main thread has that, and Windows has none. Elsewhere a loop that does not end goes on.
+**Plain Python uses a clock.** The default is 10 seconds for the examples of a rule ([`check.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/check.py)) and 60 seconds per rule in the example for a whole map ([`judge.py`](https://github.com/eddieland/loxodrome-rs/blob/main/example/judge.py)). It uses an alarm of the system ([`limit.py`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/src/loxodrome/rules/limit.py)). This works only on the main thread on systems with alarms. On Windows or another thread it cannot interrupt an endless loop.
 
 ## Threads
 
-What the engine hands out lies on the shelves of one thread. So a rule in the native host belongs to the thread that opened it, and its type does not let it go to another one. To judge on several threads, open the map and the rules on each.
+The engine stores maps and temporary values on one thread. So a rule in the native host belongs to the thread that opened it, and its type does not let it go to another one. To judge on several threads, open the map and the rules on each.

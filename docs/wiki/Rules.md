@@ -1,24 +1,55 @@
 # Rules
 
-What the engine does around a rule. A rule only measures. Which things it is asked about, which limit holds, what a finding says, and whether its examples hold, is in `engine/`. So it is the same for each language and in each host. How to write a rule is in [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md).
+A rule measures one thing or one link. The engine decides whether the result breaks a limit and writes the finding. Start with [[A tour]] to see one run, or [[Debug a rule]] if the result surprised you. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md) covers writing the rule.
+
+## Where does a finding get its position?
+
+The rule can point anywhere it has a valid place. In `post.clear` it chooses the closest point on the net. In `swing.room` it makes no choice.
+
+| Field | Source |
+| --- | --- |
+| `at` | The place returned with the measurement. Use `.at(place)` in Python or Rust, or `at: place` in TypeScript. With no explicit place, the engine uses the **first drawn position of the first thing judged**, also for a link. If that thing has no position, supply a place or the finding fails. |
+| `shown` | Extra labelled places from `show`. [post.near](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_near.py) points at a post and shows the near point on its frame. |
+| `subjects` | Judged ids and any other things the rule names. Adding a name leaves the pin alone. |
+| `limit.where` | The exception that supplied the limit. An empty object means the general limit. |
+
+[Rule::measured](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) turns a place into `lat_ndeg` and `lon_ndeg`. A compiled rule leaves a place handle at byte 24. A negative value requests the default. Test `an_example_says_where_a_finding_points_and_what_it_shows` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs).
+
+In the “A little more” example for `post.near`, slide S runs from (0, 0) to (4, 0) and links to post P at (2, 0.6), in metres east and north. The rule judges the link from S to P, then explicitly points at P.
+
+```python
+near = frame.nearest(post.place())
+return Measured(near.distance_to(post.place())).at(post.place()).show(near=near)
+```
+
+The 600 mm gap exceeds the 500 mm maximum. In the equatorial run, these are the finding's fields for the pin and the additional place. Without the explicit `.at(post.place())`, the pin would go to the start of S, the first thing judged.
+
+```json
+{
+  "key": "post.near/S/P",
+  "subjects": ["S", "P"],
+  "at": {"lat_ndeg": 5426, "lon_ndeg": 17966},
+  "shown": {"near": {"lat_ndeg": 0, "lon_ndeg": 17966}}
+}
+```
 
 ## One judgement
 
-[`judge.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) has the steps, and each host goes through them in the order that the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists. `judge_at` clears the shelves of the engine, for each link anew. So nothing of one judgement is there in the next.
+The host asks `judge_begin` how many times to judge a row. A link can occur more than once. `judge_at` prepares each occurrence and clears temporary storage. It can skip a judgement, for example if the rule is off. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists the calls.
 
-**If one step goes wrong, there is no answer at all.** `judge_said` is an error then, and throws away what was there. Half a list of findings looks like a whole one.
+**If the rule stops, it loses its partial report.** `judge_said` returns an error. Half a list of findings could look like a complete one. A gap is different. It records a completed attempt without a verdict.
 
 Once the rule has finished, `judge_said` sorts the findings and gaps and hands the lists to the report. Both here and when the native host gathers several rules, the lists already contain JSON values. Moving them into the report saves a copy of each finding and its places.
 
 ## The limit
 
-A rule says only the name of its limit and what it is. The number stands in the file beside it. The name ends in a unit, and the value is rounded to that unit before the two are compared. So a report never says that 1200 is less than 1200. The price is that the unit has to be small enough. `make try` looks for that.
+The rule declares the name and type of its limit. Its settings file supplies the number. A quantity limit has a unit suffix, such as `_mm`. The engine rounds the measured value to that unit before comparing. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
-An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. A property that leads on to its own kind is followed: in `tests/park` a corner can lie in another corner.
+An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
 
-**If nobody knows what an exception goes by, the engine still tries.** Take a swing without an age group, with 1200 mm for all and 900 mm for toddlers. With 800 mm it breaks both, so it is a finding. With 1300 mm it breaks neither, so it passes. With 1000 mm nobody can say, and there is no verdict. To give up each time would hide findings that are certain. To take the general limit would report some that are wrong. For a choice the engine tries only values allowed on that kind. If the choice is required and every value has an exception, there is no extra case for the general limit. An optional choice can also be empty.
+With a missing selector, the engine considers all possible limits. [[Missing values]] walks through a swing whose age group is missing. For a required choice with an exception for every possible value there is no extra general case. An optional choice can also be empty.
 
-A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. A link that is turned around cannot be judged, since the data does not have it: judge the link behind it.
+A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. Judge a forward link. A computed reverse link cannot be the link the rule judges.
 
 ## Settings
 
@@ -27,21 +58,30 @@ A rule on a link holds each end against its own limit. If both are broken, the o
 - **`fill`** puts the file into what a rule says about itself, when a module is built. So a module is a whole rule and needs no other file.
 - **`open_rule`** takes a newer file and a profile on top, when a map is judged.
 
-A rule then has two sets of settings: what it was built with, for its examples, and what holds now, for maps. The engine knows which maps it drew itself. Without that, a profile with another limit would make sound examples fail.
+Examples keep the settings from the build. Live maps use the current settings. The engine knows which maps it drew itself. Without that, a profile with another limit would make sound examples fail.
 
-A profile is checked against the rule on which it lies. It is refused if it would loosen an exception without naming it, or if a part of it does nothing. Both are mistakes that no report would show. What is odd and still allowed comes back in `rule_notes`.
+A profile is checked against its rule. It cannot silently loosen an exception. An override for a place where the rule is off may need `off = false` to take effect. Otherwise the engine can refuse it as ineffective. The engine's `rule_notes` provides messages that the host puts in the report's top-level `notes`.
 
-`trial` and `when` only go through the engine. The host acts on them: see [[Hosts]].
+`trial` and `when` only go through the engine. See [[Hosts]] for how the host acts on them.
 
 ## Findings and gaps
 
-A finding has the rule and its version, the ids of what is judged, a key made of these, the place, the value, the limit with the place where it comes from, the severity, and the places that the rule shows. The key stays the same if the value changes, so a program can tell an old finding from a new one.
+A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. A change of value or version leaves that key alone. It need not be unique. [[Judging in pieces]] explains why repeated keys matter.
 
-A gap says that there is no verdict, and why. The reasons are `missing_value`, `missing_link`, `missing_thing`, `missing_height`, `too_short`, `not_in_data` and `beyond_reach`. `not_in_data` is for a property of a kind of which there is nothing on the map. The report counts those by property and does not list each thing. If there are things of that kind and none says the property, each one gets `missing_value`.
+A **gap** means no verdict. Read `subject` for the thing under judgement and `about` for what was missing.
+
+| Reason | Inspect |
+| --- | --- |
+| `missing_value` or `missing_height` | An unknown property or a missing height needed for this reading |
+| `missing_link` | An unknown list or too few links |
+| `missing_thing` | A link whose target is absent, rejected or the wrong kind |
+| `too_short` | The requested place or stretch could not be made |
+| `beyond_reach` | A search from a linked shape extends beyond the allowance |
+| `not_in_data` | A forward property with no live column. The report counts these by property. When rows exist but omit an ordinary value, expect individual `missing_value` gaps. |
 
 ## Examples
 
-An example is a small map in meters and what the rule says about it. [`example.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) draws each at four places on the Earth: at the equator, in the middle of the north, near the line where the date changes, and far north. At three of them it is also turned. So a rule that compares latitudes, or takes a degree for a length, fails at one of them, although it looked right at the first. An example that says `north_up` is moved and not turned.
+An example is a small map in meters and what the rule says about it. [`example.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) draws each at four places on the Earth: at the equator, in the middle of the north, near the line where the date changes, and far north. At three of them it is also turned. This can expose a rule that mistakes degrees for lengths. An example that says `north_up` is moved and not turned.
 
 A place in a finding counts as the expected one within 2 mm, since a position lies on a grid. A value has to be exactly the expected one, in the unit of the limit.
 
@@ -54,5 +94,5 @@ A rule needs at least one example with a finding, or the engine refuses it. A ru
 ## What would break it
 
 - **A limit that a rule compares by itself.** Then no exception, no profile and no "not known" works for it.
-- **A host that reads the settings, or passes over a step.** The tests in [`judge_tests.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs) hold the engine, and `make test-native` compares the hosts.
+- **A host that reads the settings, or passes over a step.** Tests in [`judge_tests.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs) hold the engine, and `make test-native` compares the hosts.
 - **A new name in the TOML that an engine from before passes over.** Every name that is not known is refused, and that has to stay so.

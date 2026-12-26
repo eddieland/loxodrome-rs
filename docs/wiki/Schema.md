@@ -1,45 +1,133 @@
 # Schema
 
-The crate `schema/`. It reads a `schema.toml` and prints what the engine and each language need. How to write one is in the [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#what-there-is-on-a-map).
+What does `post.carries` mean, and why can a rule read it when the JSON never mentions it? In [the park](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml), `Frame.posts` names the posts. `Post.carries` declares the reverse link. The schema gives the rule both directions. Only the forward one goes in the data.
 
-```text
-schema.toml -> layout -> JSON for the engine
-                      -> kinds.py, kinds.rs, kinds.ts
+## How do I add a word?
+
+First decide who needs to know it. Start in the folder with `schema.toml`.
+
+| What you mean | What to edit |
+| --- | --- |
+| A fact stored on the map | Add a property to `schema.toml`. Copy [`kind.Swing.seats`](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/schema.toml) for a whole number. Give the name, `holds` and `about`. For a quantity add `unit`. Use `choice` for allowed texts or `link` for one id. Supply the new data or expect gaps when it is read. |
+| A helper for rules in one language | Put a function beside the schema. Follow `room` in [words.py](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/words.py), [words.rs](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/words.rs) or [words.ts](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/words.ts). Import it from the rule. Rust also declares `mod words` in [lib.rs](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/lib.rs) and tracks it in [build.rs](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/build.rs). |
+| A measurement for all three languages in one schema | Declare it as in the sand example below. Implement it in the measurement module, register it, then rebuild the callers. |
+| An operation every schema should have | Read **Words** in [[Engine]]. This changes the interface available to modules. |
+
+### Add a property and use it in a helper
+
+Here is the complete property from the playground's `schema.toml`. The name comes from the last part of the heading.
+
+```toml
+[kind.Swing.seats]
+holds = "whole number"
+about = "How many seats hang from the beam."
 ```
+
+A swing row can now say `"seats": 2`. Regenerate the kinds using the `make try` command below. Read the field in the rule as `swing.seats` in Python or TypeScript and as `swing.seats()?` in Rust, including when calling a helper. The helper `room` divides the length of the beam by this count. Choose one of the definitions below. Each uses types already imported in the playground's words file.
+
+**Rust** in `words.rs`. Import `room` from `crate::words` in the rule and use `room(swing)?`.
+
+```rust
+pub fn room(swing: Swing) -> Known<Length> {
+  Ok(swing.length() / swing.seats()?)
+}
+```
+
+**Python** in `words.py`. Import `room` from `example.playground.words` and call `room(swing)`.
+
+```python
+def room(swing: Swing) -> Length:
+    """The part of the beam that each seat has."""
+    return swing.length() / swing.seats
+```
+
+**TypeScript** in `words.ts`. Import `room` from `"../words.ts"` and call `room(swing)`.
+
+```typescript
+export function room(swing: Swing): Length {
+  return swing.length().dividedBy(swing.seats);
+}
+```
+
+In Python the rule body in `rules/swing_room.py` uses the property in a guard and then calls the helper. The first read of an omitted count ends the judgement with a gap.
+
+```python
+def swing_room(swing: Swing) -> Measured:
+    if swing.seats == 0:
+        return Measured.nothing()
+    return Measured(room(swing))
+```
+
+Add a gap case to the rule's examples when you add a property it reads. In this case `draw_swing` leaves the `seats` field out when its third argument is `None`.
+
+```python
+Example("Nobody counted the seats", [draw_swing("A", meters(1), None)], no_verdict("A", "missing_value"))
+```
+
+The playground already has this property, rule and example. From the repository root run the line for your language to see the result.
+
+```bash
+make try rule=example/playground/rules/swing_room.rs map=example/data/playground.json
+make try rule=example/playground/rules/swing_room.py map=example/data/playground.json
+make try rule=example/playground/rules/swing_room.ts map=example/data/playground.json
+```
+
+Look for the failure at `by-the-gate` and `1 times missing_value (seats)`. In [the input](https://github.com/eddieland/loxodrome-rs/blob/main/example/data/playground.json), `new-one` is the swing without a seat count. See `test_the_small_map` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py). [[Missing values]] explains why zero gives a different answer.
+
+To try adding a property, use a disposable checkout and make these edits to the Python playground:
+
+1. Copy the `[kind.Swing.seats]` table in `example/playground/schema.toml` to a new table named `[kind.Swing.seats_in_use]`, with its own `about` text.
+2. In `example/playground/words.py`, divide by `swing.seats_in_use` in `room` and write `values["seats_in_use"]` in `draw_swing`. In `rules/swing_room.py`, change the zero check to read `swing.seats_in_use`. In its `EXAMPLES` list, change the explicit `seats=5` on the bent beam to `seats_in_use=5`. The examples that call `draw_swing` use the new field through that helper, including the case that omits it.
+3. In `example/data/playground.json`, add `"seats_in_use": 3` to `by-the-oak` and `"seats_in_use": 2` to `by-the-gate` and `small-one`. Leave it out of `new-one`.
+4. Run the Python `make try` line again. The failure moves to `by-the-oak`, and the summary reports `1 times missing_value (seats_in_use)`.
+
+### Add one measurement for all languages
+
+Here is the [park declaration](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml) for sand depth.
+
+```toml
+[measure.sand]
+about = "How deep the sand is into which a chute leads. None if there is no sand."
+takes = { chute = "Chute" }
+gives = "Length"
+may_be_none = true
+```
+
+[measures/lib.rs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) lists `sand` in `kinds::make!` and defines `pub fn sand(chute: Chute) -> Known<Option<Length>>`. It reads `chute.into()?.depth()`. From the repository root run `make measures` to build the park measurements, then rebuild the rules. Each language gets a typed `sand` in its generated kinds. See [[Modules]] for the edition check.
+
+After a change, run the `make try` line for your rule and language as in [[A tour]]. It regenerates the kinds it needs, builds the module and checks examples. For a new property add an example with it missing. Do not edit generated files. The [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#what-there-is-on-a-map) lists other declarations.
 
 ## The layout
 
-[`tables.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/tables.rs) reads the TOML, and [`layout.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/layout.rs) makes the layout from it: every kind with its number, every property with those that it has from the kinds above it, and every quantity with its units. All printers read the layout, and none reads the TOML. A new language is one more printer.
+The layout is the resolved schema. [tables.rs](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/tables.rs) reads the TOML and [layout.rs](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/layout.rs) assigns numbers, resolves inheritance and collects units. The language printers use this layout. The engine reads its JSON. To inspect one, run this from the root.
 
-Kinds and properties are lists and not tables, because their order gives them their numbers. A module has those numbers in it. So to change the order of two properties is a change of the schema, even if it means the same to a reader.
+```bash
+cargo run -q --locked -p loxodrome-schema -- layout example/playground/schema.toml
+```
 
-A kind that others are a sort of has no table and no number. In [`tests/park`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml) a net and a slide are each a frame. A rule on frames is then a rule on both.
+In the layout, kinds and properties are lists. Their order assigns the numbers that can appear in a module. Swapping two properties can therefore change the schema even when the names and types stay the same.
 
-**The check of the schema is stricter than any one language.** A name must work in all three, so it refuses a word that is taken in one of them, and two names that would be the same in camel case. It also asks for `about` everywhere: that text becomes the comment above the type, which is all that most people who write a rule will read. Each quantity has exactly one unit that counts 1, the smallest. Values are kept in that one.
+A parent kind has no row table or kind number. In [`tests/park`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml) a net and a slide are each a frame. A rule on frames is then a rule on both.
+
+**The check of the schema is stricter than any one language.** Names must work in all three languages. Reserved words and names that collide in camel case are refused. The `about` text becomes the comment above the generated type. Each quantity has exactly one unit that counts 1, the smallest. Values are kept in that one.
 
 **A decimal half step can move when the unit changes.** The engine reads a row number as a binary floating-point value, multiplies by the unit factor and rounds to the nearest whole base unit. An exact half goes away from zero. For example, `500.5 um` gives 501 µm. Both `0.5005 mm` and `0.0005005 m` give a product just below 500.5 and round to 500 µm. The same happens with the opposite sign. If the decimal tie must be exact, round once in decimal before writing the row and supply `501` in `um`.
 
 ## The digest
 
-A rule is built for one schema. If the schema changes, a module can ask for property 3 and get another one. The digest stops that. It is a short name for the schema, a module has it, and the engine refuses a module with another one.
-
-**It leaves out what a rule cannot see**: texts, the version, and the names of classes. So a better `about` makes no module old. A new property does, also if a rule does not read it, because it can move the numbers of the others. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-digest-is) says exactly what goes in, and [`digest/`](https://github.com/eddieland/loxodrome-rs/blob/main/digest/src/lib.rs) is the one place that works it out. The engine does that itself for each schema that it opens. It does not believe the one that stands there.
-
-The digest finds mistakes and not attacks. Anybody can make a module with the right digest and other code.
-
-Files with the name `words` and modules in the folder `measures` have digests of their own, of their bytes. So a change in `words.py` makes the rules in Python old, and those in Rust not.
+A digest is a short name for the meaning of the layout. The engine computes it again when it opens the JSON. An old rule could otherwise read the wrong property by number. For changes to `about`, `words.py` or the bytes of a measurement, see [[Old modules and new schemas]].
 
 ## What is printed
 
 | File | Printed by | When |
 | --- | --- | --- |
 | `kinds.py` | [`python.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/python.rs) | When `loxodrome.rules` loads the schema, if it differs |
-| `kinds.rs` | [`rust.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/rust.rs) | By `build.rs` of the crate with the rules, in each build |
-| `kinds.ts` | [`typescript.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/typescript.rs) | By `make types` |
+| `kinds.rs` | [`rust.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/rust.rs) | When Cargo runs the build script of the crate with the rules |
+| `kinds.ts` | [`typescript.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/typescript.rs) | By `make types` or when `make try` builds a TypeScript rule |
 
 None of them is in git. A printed file that is committed is soon an old one, and nobody sees that by looking at it.
 
-In each language a kind is a class of its own, and a quantity is a type of its own. So a weight does not go where a length belongs, and a post does not go where a swing belongs. That is found before the rule runs, by mypy, by the compiler of Rust, or by the check of TypeScript.
+Each language gives kinds and quantities distinct types. A weight cannot stand in for a length. The Python, Rust and TypeScript checks catch that before judgement. See `test_the_printed_classes_say_what_the_layout_says` and `test_a_layout_says_which_words_lie_beside_it` in [test_schema.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_schema.py).
 
 **A value that nobody knows is no value in the types.** To read it ends the rule, with an exception in Python and TypeScript and with `?` in Rust. A value that can be none is in the type, as `None`, `null` or an `Option`. So the author has to say what none means, and does not have to think of what is not known.
 

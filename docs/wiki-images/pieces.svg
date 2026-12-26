@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" width="760" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">One owner, with evidence across the cut</title>
+  <desc id="desc">A cut runs between P and N. The job belongs to the south piece because it judges P. Its margin includes net N in the north. All of slide S is kept even where it extends beyond the margin.</desc>
+  <rect width="760" height="340" rx="14" fill="#f5f9f8"/>
+  <path d="M18 16H742V148H18Z" fill="#dce9f4"/>
+  <path d="M18 148H742V322H18Z" fill="#ecf0ef"/>
+  <circle cx="227" cy="178" r="109" fill="#ade3d4" fill-opacity=".65" stroke="#117166" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <path d="M18 148H742" stroke="#304768" stroke-width="2" stroke-dasharray="14 6"/>
+  <g stroke-linecap="round" stroke-width="7">
+    <path stroke="#126f68" d="M173 124H281M173 254H281"/>
+    <path stroke="#536484" d="M227 178H443"/>
+  </g>
+  <circle cx="227" cy="178" r="9" fill="#152f47"/>
+  <path d="M300 99 371 59H423M281 124H404M443 178l32 41h23" stroke="#526879" stroke-width="1.8" fill="none"/>
+  <g fill="#15334b" font-size="17" font-family="DejaVu Sans, sans-serif">
+    <g font-weight="bold">
+      <text x="38" y="45">North</text><text x="38" y="309">South</text>
+      <text x="150" y="130">N</text><text x="203" y="201">P</text><text x="165" y="243">T</text>
+      <text x="454" y="180">S</text>
+    </g>
+    <text x="435" y="64" fill="#10645c">Reach + 1 mm around P</text>
+    <text x="417" y="129">Copy the whole net.</text>
+    <text x="682" y="138" font-style="italic">cut</text>
+    <text x="509" y="225">Keep both ends of S.</text>
+    <text x="389" y="287" font-weight="bold">Only the south judges P.</text>
+  </g>
+</svg>

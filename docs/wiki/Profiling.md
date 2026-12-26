@@ -1,6 +1,14 @@
 # Profiling
 
-`make profile rule=FILE map=FILE` says where a rule spends its time, by the functions and lines that its author wrote. It works the same for each language. How to use it is in [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#if-it-is-slow). This page is about `profile/`, and about its small counterpart in a page.
+A correct rule can still take too long. Start by asking which line accounts for the time. The profiler works for Rust, Python and TypeScript. To investigate a wrong answer, [[Debug a rule]] first. A settings profile belongs on [[Rules]].
+
+For a first run from the repository root, use `make bench` to create a map and check the hosts. Then profile one rule on that map.
+
+```bash
+make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
+```
+
+Read the largest costs first. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#if-it-is-slow) shows how to act on them. The rest of this page explains where those numbers come from.
 
 ## Measuring the engine
 
@@ -12,28 +20,24 @@ The first three runs warm up each host. The numbers are the median of the next e
 
 Every run has to give the same two reports and the same lists of changes. Their SHA-256 covers the full native JSON, including the order, gaps, problems and shown places. The page must agree on every field. Seed 42 also has the digests of the original engine in [`run.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/run.mjs), in case both hosts change together.
 
-The [benchmark notes](https://github.com/eddieland/loxodrome-rs/blob/main/bench/README.md) show how to sample native and WebAssembly functions and what the first profiles found. For the calls and lines in a rule, use the same map again.
-
-```bash
-make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
-```
+The [benchmark notes](https://github.com/eddieland/loxodrome-rs/blob/main/bench/README.md) show how to sample native and WebAssembly functions and what the first profiles found.
 
 ## One look at a time
 
-Whoever looks at a rule makes it slower. So [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/measure.rs) judges the map again for each question, and each look has a run of its own:
+Timing every call would slow the rule down. Instead, [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/measure.rs) judges the map again for each question.
 
-1. **How long is the whole map?** Runs without any look, at least five. All that is said in milliseconds comes from these.
+1. **How long for the whole map?** At least five runs without instrumentation provide the baseline.
 2. **How long is each thing?** A clock around each judgement, in both orders, because whatever comes first pays for the start. The shortest time counts.
 3. **Which function runs?** A clock ticks about every 200 microseconds, and at each tick the calls are written down. Its steps are uneven, so that they do not fall in with a loop of the rule.
 4. **What is asked how often?** Each word is counted. For the ten slowest things it is also noted from which line.
 
-The shares of the third run are then spread over the time of the first. So a line gets the time that it takes when nobody looks.
+Multiply a line's share of samples by the baseline time. This estimates what the line costs in an ordinary run.
 
-The report says apart what the author can do something about: the engine, measurements, the own code, the start, and what the engine does around the rule. To make machine code of the module happens once in a process, and is a number of its own.
+The report separates rule code, measurements, engine calls, startup and overhead around the rule. Compiling the module to machine code happens once per process and has its own time.
 
 ## Back to the lines
 
-The module for a profile is built with lines in it. How they get there differs:
+The module for a profile is built with lines in it. The source depends on the language.
 
 | Language | Where the lines come from |
 | --- | --- |
@@ -42,9 +46,9 @@ The module for a profile is built with lines in it. How they get there differs:
 
 [`lines.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lines.rs) reads DWARF.
 
-A function that the author did not write counts for the line that called it. The report names it as a part of the language.
+Time in a library function counts towards the source line that called it. The report identifies the language support code.
 
-Such a module is never for a host. For Python and TypeScript the code is the same with lines and without. For Rust the lines need a build of their own, in the folder `target/lines`, or each change between the two would build everything anew.
+Use a normal build for deployment. For Python and TypeScript the code is the same with lines and without. For Rust the lines need a build of their own, in the folder `target/lines`, or each change between the two would build everything anew.
 
 ## The same question again
 
@@ -54,21 +58,23 @@ The most common mistake is to ask the engine in a loop for something that does n
 
 ## Growth
 
-A rule can be quick on this map and very slow on one with longer lines. [`growth.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/growth.rs) puts the things into groups, each with twice as many positions as the last, and looks how the time grows. If twice as many take three times as long or more, and that fits well, the report says that each is compared with each. It says nothing if the map has too few sizes. So a map with lines of only one length shows no growth, and that is no proof that there is none.
+A rule can be quick on this map and very slow on one with longer lines. [`growth.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/growth.rs) groups judgements by doubling ranges of positions read, things read or positions on the judged shape. It reports a fit only when enough sizes are represented. A fit of at least 0.8 and a slowdown of at least threefold when the size doubles trigger a hint to look for repeated comparisons.
 
 ## Hints
 
-[`hints.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/hints.rs) writes `Try next`. A hint needs a number behind it, and at least 15 % of the time that it is about. What explains another one comes first: a loop that asks for a whole line each time also grows steeply, and to ask once mends both.
+[`hints.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/hints.rs) writes `Try next`. A hint needs a number behind it, and at least 15 % of the time that it is about. A hint that explains another comes first. Asking for the whole line on every iteration can also explain steep growth. Moving the call outside the loop fixes both.
 
 ## What changed
 
-Each run keeps its module and its report, and the next one compares itself with them. The two modules run in turns, so whatever else the computer does meets both. A difference counts only if it is larger than 5 %, larger than the noise, and has the same sign in each turn. With a report from another day there are no turns, so it has to be larger.
+Each run keeps its module and report for the next comparison. When the modules run in turns, the time ratio must exceed 1 plus the larger of 5% and twice the measured noise, with no reversal in which module is faster. Comparing with a saved report uses 15% and three times the noise. See [compare.rs](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/compare.rs).
 
-It also compares what the two say about the map. A rule that got faster and finds something else has not got faster.
+It also compares what the two say about the map. A faster run with a different verdict needs investigation.
 
 ## A cost that is the same everywhere
 
-Milliseconds are another number each time. So `cost` in the JSON counts: steps of the module, questions to the engine, and positions counted for those questions, for each thing. A nearest search counts the full line even when a box lets it skip edges. This keeps the cost comparable across engine versions. These do not depend on the computer, so two editions of a rule can be compared by them. The first thing of a map is left out, because it also pays for the start. `ns` puts the three into one number with fixed weights. It is good for a comparison, and no time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
+Wall time varies between runs. The JSON `cost` gives three repeatable counts per thing. It counts module steps, questions to the engine and positions charged for those questions. A nearest search counts the full line even when a box lets it skip edges. This keeps comparisons meaningful across engine versions.
+
+The first thing pays for startup and is left out. `ns` combines the three counts with fixed weights. Use it to compare editions of a rule. It is not elapsed time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
 
 The profiler charges the same extra steps as the native host for the positions and pieces of a profile. Look in the step count for that work. The positions column only knows about words given a thing or place directly. [Time one question and five](https://github.com/eddieland/loxodrome-rs/tree/main/bench/along) with `make bench-along`.
 
@@ -78,4 +84,4 @@ The profiler charges the same extra steps as the native host for the positions a
 
 ## If you change it
 
-`make test-profile` profiles one rule in each language and looks for the names of its author. [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs) has the cases with small modules. If a name in the JSON gets another meaning, `FORMAT` in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lib.rs) goes up.
+`make test-profile` checks function names and source lines for `post.near` in all three languages. It also profiles a Python rule that calls a shared measurement. [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs) has cases with small modules. If a name in the JSON gets another meaning, `FORMAT` in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lib.rs) goes up.

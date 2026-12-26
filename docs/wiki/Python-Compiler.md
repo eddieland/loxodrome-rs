@@ -1,12 +1,12 @@
 # Python compiler
 
-The crate `compiler/` with the program `lox-compile`. It makes a module from the same file that also runs as plain Python. The file does not change for that. Rules in TypeScript go through it too, after a reader of their own, and Rust has a compiler of others: see [[Rust and TypeScript]].
+A Python rule can pass its examples in Python and still fail to build. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
 
 ## Why there is one
 
-A module needs a language that can become WebAssembly without a runtime of many megabytes. Python has none, and most of Python is not needed to measure a swing. So the compiler knows a part of the language that is large enough for rules, and refuses the rest with the line and with what to write instead.
+The same source file must work as plain Python for inspection and as a small [[module|Modules]] in a browser. Bundling a full Python runtime with a rule would make the second route expensive. The compiler reads the file directly. TypeScript has a separate reader and uses the same code generator. See [[Rust and TypeScript]].
 
-**It gives what Python gives, or it stops.** That is the one promise, and the rest follows from it. Where the two could come to another value, the compiler refuses the code. An example is `sum` over floats: some versions of Python add them in another way than others and get other last digits. So the compiler asks for a loop.
+The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python versions can add the numbers in different ways and disagree in the last digits. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the judgement.
 
 ## The way of a file
 
@@ -18,32 +18,32 @@ A module needs a language that can become WebAssembly without a runtime of many 
 | Types and code | [`check.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check.rs) | A type for each expression, and its instructions |
 | Bytes | [`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) | The module, with its imports and its section |
 
-Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. So a word that the rule does not call can have a mistake in its types and stops nobody. The same holds for a function that it cannot read. But what Python runs while it loads the file has to be readable: a `try` at the top is refused.
+Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. An unused helper can have a type error or an unsupported body. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
 
 The compiler has no kind of the playground in it, and no quantity but the length. It reads `kinds.py` like any other file. A schema of your own needs no change here.
 
-**The compiler never runs Python.** But one thing has to be the same in both: what the rule says about itself. So `lox said` loads the file as Python and writes that down, and the compiler gets the text beside the source. It reads id, version, kind, link, limit and reach once more from the source, and refuses the rule if they differ. That finds a rule that works out its version while it is loaded, and an old text beside a new file if one of these six changed. It does not notice old examples, so run `lox said` first, as `make` does.
+**The compiler never runs Python.** A separate step, `lox said`, loads the file as Python and records what the rule says about itself. The compiler reads id, version, kind, link, limit and reach again from the source. If the six fields disagree, it refuses the rule. That check cannot detect old examples. Use the `make try` command in [[A tour]] to run both steps in order.
 
 ## What it refuses
 
-There is a message for each case, with what to write instead. They stand in the code beside the test for the case. The groups are:
+Each refusal suggests a way to rewrite the code. Try the first case with `an_underscore_cannot_be_assigned_twice_in_one_target` in [lib.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/lib.rs).
 
 - **A name used twice in one unpacking**. Python keeps the last value, but the compiler takes a tuple off the stack in reverse order. Write `first, last = pair`. Even `_` is an ordinary name, also inside a loop, a comprehension or a `lambda`.
-- **What keeps something**: `global`, or a function that changes a value at the top of the file. A module can be asked in any order, so nothing may be kept.
-- **What hides a missing value**: `try`. A value that nobody knows ends the rule by itself. Whoever catches that makes a pass of it.
-- **What is true or false only by custom**: a quantity or a list as a condition. Whether zero counts as missing, the author has to write.
-- **What has no order**: a set, or one thing that is smaller than another.
-- **What a rule does not need**: dictionaries, powers, decorators, functions in functions, files, imports with a star.
+- **Shared state.** A `global` assignment could make the answer depend on call order.
+- **Catching an unknown.** A `try` could hide a missing value and turn a gap into a pass.
+- **Implicit conditions.** Say what zero means. Use an explicit test on a quantity or a list.
+- **Unordered values.** Avoid sets and ordering comparisons between things.
+- **Unsupported constructs.** These include dictionaries, powers, user-defined decorators, nested functions, files and wildcard imports.
 
 A mistake of the author gets the same care. If a name is not there, the message names the nearest one that is. A quantity that is added to a plain number gets the unit to write.
 
 ## What a module does while it runs
 
-Each step that can go wrong has a test before it: a place in a list, a division, a root, a whole number above 64 bits. If the test fails, the call ends with a number for the reason and with the line. So a module does not trap where Python would have thrown, and it does not go on where Python would have used a larger number.
+The compiler checks indices, division, roots and signed 64-bit arithmetic. On failure the call returns a reason code and source line. An integer operation can stop where Python would have switched to a larger number.
 
-`judge` begins each time with empty memory and a full budget. Memory is only handed out and never given back during one call. That is simple, and no rule of a sound size comes near the end of it. What came before cannot leave anything behind.
+Each call to `judge` resets the allocation pointer, fault and step counter in [module.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs). The host can reuse the instance across judgements of one map. Earlier allocations can be reused, and bytes a later call leaves untouched retain their contents. See [[Running a compiled rule]].
 
-A profile and a reading each occupy one integer, like a place. [`along.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/measures/along.rs) checks that a side is a line or a sequence of lines and that each distance is a length. It supplies the remaining budget before work that can grow, then debits `along_steps()` and checks the result for a reason. Only a rule that walks the readings needs a list of them.
+A profile and a reading in [[Along a line]] each occupy one integer, like a place. [`along.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/measures/along.rs) checks that a side is a line or a sequence of lines and that each distance is a length. It supplies the remaining budget before work that can grow, then debits `along_steps()` and checks the result for a reason. Only a rule that walks the readings needs a list of them.
 
 The choice of `nearest_gap` or `paired_gap` sets a selector at compile time. The compiler can check for a length such as `mm(850)`. Only the engine can tell whether the walk is long enough for `first`. Use `up_to` to accept a shorter walk.
 

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" width="760" height="316" role="img" aria-labelledby="title desc">
+  <title id="title">One local plane on the WGS84 ellipsoid</title>
+  <desc id="desc">Side view, with curvature exaggerated. The plane touches at A. B projects along the normal to the plane at B prime. The straight segment AB runs inside the Earth.</desc>
+  <rect width="760" height="316" rx="14" fill="#f5f9f8"/>
+  <path d="M30 156Q350 6 730 217L730 284H30Z" fill="#dbebf1"/>
+  <path d="M30 156Q350 6 730 217" fill="none" stroke="#285877" stroke-width="3"/>
+  <path d="M36 93.67H720" stroke="#12766d" stroke-width="3"/>
+  <path d="M306.3 93.67 628.5 165.25" stroke="#a64215" stroke-width="3"/>
+  <path d="M628.5 165.25V96" stroke="#12766d" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <path d="M614.5 94v14h14" fill="none" stroke="#12766d" stroke-width="2"/>
+  <path d="M306.3 45v12m0-6h322.2m0-6v12" fill="none" stroke="#12766d" stroke-width="2"/>
+  <g fill="#15334b">
+    <circle cx="306.3" cy="93.67" r="6"/><circle cx="628.5" cy="165.25" r="6"/>
+    <circle cx="628.5" cy="93.67" r="5" fill="#12766d"/>
+  </g>
+  <g fill="#15334b" font-family="DejaVu Sans, sans-serif" font-size="17">
+    <g font-weight="bold">
+      <text x="297" y="79">A</text><text x="619" y="79">B′</text><text x="619" y="194">B</text>
+      <text x="37" y="79" fill="#10645c">Local plane</text>
+      <text x="37" y="260">WGS84 ellipsoid</text>
+    </g>
+    <text x="467" y="35" text-anchor="middle" fill="#10645c">Plan distance</text>
+    <text x="395" y="172" fill="#953c12" transform="rotate(12.5 395 172)">Chord length</text>
+    <path d="M457 164 464 135" stroke="#a64215" stroke-width="2"/>
+    <text x="704" y="260" text-anchor="end">Side view · curvature exaggerated</text>
+  </g>
+</svg>
