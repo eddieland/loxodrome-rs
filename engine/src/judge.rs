@@ -7,6 +7,8 @@
 //! finding or the "no verdict" of it. Nothing here can tell from which language
 //! a rule came.
 
+pub mod pieces;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -280,19 +282,26 @@ pub const ABSENT: i32 = -3;
 
 /// What somebody should know who laid a profile on a rule: that it was written
 /// for another version, that a limit of the rule stays, and which of its places
-/// nothing lay in that was judged so far. Ask at the end. Whoever judges a map
-/// in pieces keeps what all of them say.
+/// nothing lay in that was judged so far. Ask at the end. Checked pieces
+/// combine observations across jobs before wording the notes.
 ///
 /// # Errors
 /// Says that the rule is not open.
 pub fn rule_notes(number: i32) -> Result<Vec<String>, String> {
+  notes_for(number, None)
+}
+
+fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, String> {
   on(number, |rule| {
     let mut notes = rule.settings.notes.clone();
     let laid = rule.settings.laid..rule.settings.exceptions.len();
     let is_here = rule.met.map == with(|session| session.selected());
     let place = |at: usize| &rule.settings.exceptions[at].place;
     for at in laid {
-      let what = match rule.met.all.get(&at).filter(|_| is_here) {
+      let what = match merged
+        .or_else(|| is_here.then_some(&rule.met.all))
+        .and_then(|all| all.get(&at))
+      {
         None => "nothing that was judged lies there".to_owned(),
         Some(&Some(off)) => {
           let mut both = place(off).clone();

@@ -1,0 +1,417 @@
+//! A pass is a reply too. A vanishing job must never look like one.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
+use loxodrome_digest::digest;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Hole, Inputs, Inventory, Job, Manifest, Owner, Plan, stamp};
+use crate::judge::{self, MetThere, on};
+use crate::map::Map;
+use crate::schema::Schema;
+use crate::{rows, session};
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+  Findings,
+  Passed,
+  NoVerdict,
+}
+
+/// One answer per first thing. A job with several links may have both
+/// findings and engine gaps. In that case keep both under `said`.
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Answer {
+  pub ordinal: usize,
+  pub rule: usize,
+  pub first: String,
+  pub status: Status,
+  pub reason: Option<String>,
+  pub missing: Vec<String>,
+  pub said: Option<Value>,
+  stopped: Option<String>,
+  met: MetThere,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  check: Option<String>,
+}
+
+impl Answer {
+  /// The error that stopped this rule on the worker, if there was one.
+  pub fn stopped(&self) -> Option<&str> {
+    self.stopped.as_deref()
+  }
+
+  fn signature(&self, tag: &str) -> String {
+    stamp(&(
+      tag,
+      self.ordinal,
+      self.rule,
+      &self.first,
+      &self.status,
+      &self.reason,
+      &self.missing,
+      &self.said,
+      &self.stopped,
+      &self.met,
+    ))
+  }
+
+  pub(super) fn seal(mut self, tag: &str) -> Self {
+    self.check = Some(self.signature(tag));
+    self
+  }
+}
+
+impl Job {
+  fn answer(&self, status: Status) -> Answer {
+    Answer {
+      ordinal: self.ordinal,
+      rule: self.rule,
+      first: self.first.clone(),
+      status,
+      reason: None,
+      missing: Vec::new(),
+      said: None,
+      stopped: None,
+      met: MetThere::new(),
+      check: None,
+    }
+  }
+
+  fn gap(&self, reason: &str, missing: Vec<String>) -> Answer {
+    let mut answer = self.answer(Status::NoVerdict);
+    answer.reason = Some(reason.to_owned());
+    answer.missing = missing;
+    answer
+  }
+
+  fn short(&self, have: &Inventory) -> Option<Answer> {
+    if let Some(Hole { reason, missing }) = &self.blocked {
+      return Some(self.gap(reason, missing.clone()));
+    }
+    let missing: Vec<_> = self.need.iter().filter(|id| !have.contains_key(*id)).cloned().collect();
+    (!missing.is_empty()).then(|| self.gap("missing_rows", missing))
+  }
+}
+
+/// Evidence and all answers of one worker.
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Receipt {
+  pub run: String,
+  pub owner: Owner,
+  pub have: Inventory,
+  pub answers: Vec<Answer>,
+  tag: String,
+}
+
+/// The worker judges only the pairs in `todo` (manifest job index, local
+/// thing). Append each answer to the receipt and drop the selected map.
+#[derive(Serialize, Debug)]
+pub struct Work {
+  pub map: i32,
+  pub todo: Vec<(usize, i32)>,
+  pub receipt: Receipt,
+}
+
+/// Validate before opening the piece. A missing owner is itself a job.
+///
+/// # Errors
+/// Rejects unplanned, repeated, stale or unreadable rows and a changed plan.
+pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]) -> Result<Work, String> {
+  if piece.rules != stamp(&rules) || piece.tag != piece.signature() {
+    return Err("changed manifest or rules".into());
+  }
+  let mut data: Value = serde_json::from_str(&piece.header).map_err(|e| e.to_string())?;
+  let mut have = Inventory::new();
+  for raw in rows {
+    let (table, row): (String, Value) = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let id = row["id"].as_str().ok_or("missing row id")?;
+    let revision = digest(raw);
+    if piece.expected.get(id) != Some(&revision) {
+      return Err(format!("unexpected or stale row {id}"));
+    }
+    // rows::edit below rejects duplicate ids across all tables.
+    have.insert(id.into(), revision);
+    data[&table].as_array_mut().ok_or("unplanned table")?.push(row);
+  }
+  let mut map = Map::new(Schema::read(layout)?)?;
+  if rules.iter().any(|r| r.schema != map.schema.digest) {
+    return Err("wrong schema".into());
+  }
+  rows::edit(&mut map, &data.to_string())?;
+  map.piece_columns.clone_from(&piece.columns);
+  for text in &piece.texts {
+    map.texts.number(text);
+  }
+  let mut todo = Vec::new();
+  let mut answers = Vec::new();
+  for (at, job) in piece.jobs.iter().enumerate() {
+    if let Some(gap) = job.short(&have) {
+      answers.push(gap.seal(&piece.tag));
+    } else {
+      let first = map.ids.find(&job.first).ok_or("absent owner")?;
+      todo.push((at, first as i32));
+    }
+  }
+  let receipt = Receipt {
+    run: piece.run.clone(),
+    owner: piece.owner,
+    tag: piece.tag.clone(),
+    have,
+    answers,
+  };
+  Ok(Work {
+    map: session::with(|s| s.hold_map(map)),
+    todo,
+    receipt,
+  })
+}
+
+thread_local! {
+  static LINKS: RefCell<BTreeSet<usize>> = const {RefCell::new(BTreeSet::new())};
+}
+
+/// Piece hosts wrap both link words, also in measurement modules. Even
+/// counting an empty reverse list has to be covered.
+pub fn observe_link(property: i32) {
+  LINKS.with_borrow_mut(|all| all.insert(property as usize));
+}
+
+/// Discard observations from an earlier, possibly aborted module check.
+pub fn checking() {
+  LINKS.take();
+}
+
+/// Begin a checked run for one rule on the selected piece.
+///
+/// # Errors
+/// Refuses a module that read a link it didn't describe on the examples.
+pub fn begin(number: i32, rule: &Inputs) -> Result<(), String> {
+  check_links(rule)?;
+  judge::judge_reads(number, 1);
+  on(number, |r| {
+    r.met.all.clear();
+    Ok(())
+  })
+}
+
+fn check_links(rule: &Inputs) -> Result<(), String> {
+  for p in LINKS.take() {
+    if !rule.links.contains(&p) {
+      return Err(format!("{} read unplanned link {p}", rule.id));
+    }
+  }
+  Ok(())
+}
+
+/// Drain a single job, including evidence used to write profile notes.
+/// A stopped job contributes no partial measurements.
+pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<String>) -> Answer {
+  finish_job(number, rule, job, error).seal(tag)
+}
+
+fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> Answer {
+  let said = judge::judge_said(number);
+  let met = on(number, |r| Ok(std::mem::take(&mut r.met.all))).unwrap_or_default();
+  let checked = check_links(rule).and(said);
+  let mut said = match (error, checked) {
+    (None, Ok(said)) => said,
+    (Some(why), _) | (_, Err(why)) => {
+      let mut a = job.gap("stopped", vec![]);
+      a.stopped = Some(why);
+      return a;
+    }
+  };
+  let reads = said.as_object_mut().and_then(|o| o.remove("reads"));
+  let Some(reads) = reads.as_ref().and_then(Value::as_array) else {
+    return job.gap("unchecked_reads", vec![]);
+  };
+  let outside = session::with(|s| {
+    let map = s.map()?;
+    let index = (job.need.len() > 16).then(|| job.need.iter().map(String::as_str).collect::<BTreeSet<_>>());
+    let contains = |id: &str| match &index {
+      Some(ids) => ids.contains(id),
+      None => job.need.iter().any(|one| one == id),
+    };
+    reads
+      .iter()
+      .map(|n| map.id(n.as_u64().unwrap_or(u64::MAX) as u32))
+      .find(|id| !contains(id))
+      .map(str::to_owned)
+  });
+  if let Some(id) = outside {
+    return job.gap("unplanned_read", vec![id]);
+  }
+  let mut answer = if let Some(reason) = said["gaps"][0]["reason"].as_str() {
+    let missing = said["gaps"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter(|gap| gap["reason"] == "missing_thing")
+      .filter_map(|gap| gap["about"].as_str().map(str::to_owned))
+      .collect();
+    job.gap(reason, missing)
+  } else if said["not_in_data"].as_object().is_some_and(|o| !o.is_empty()) {
+    job.gap("not_in_data", vec![])
+  } else if !said["findings"][0].is_null() {
+    job.answer(Status::Findings)
+  } else {
+    job.answer(Status::Passed)
+  };
+  if answer.status != Status::Passed {
+    answer.said = Some(said);
+  }
+  answer.met = met;
+  answer
+}
+
+/// What a whole-map host would hear from one rule.
+#[derive(Default, Serialize)]
+pub struct Heard {
+  pub id: String,
+  pub trial: bool,
+  pub said: Value,
+  pub notes: Vec<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub why: Option<String>,
+  #[serde(skip)]
+  met: MetThere,
+}
+
+impl Heard {
+  fn add(&mut self, answer: &Answer) {
+    if let Some(why) = &answer.stopped {
+      self.why.get_or_insert_with(|| why.clone());
+    }
+    for (&at, &off) in &answer.met {
+      let before = self.met.entry(at).or_insert(off);
+      *before = before.and(off);
+    }
+    if let Some(said) = &answer.said {
+      for key in ["findings", "gaps"] {
+        if let Some(rows) = self.said[key].as_array_mut() {
+          rows.extend(said[key].as_array().into_iter().flatten().cloned());
+        }
+      }
+      for (key, n) in said["not_in_data"].as_object().into_iter().flatten() {
+        let cell = &mut self.said["not_in_data"][key];
+        *cell = json!(cell.as_u64().unwrap_or_default() + n.as_u64().unwrap_or_default());
+      }
+    } else if let Some(reason) = &answer.reason
+      && let Some(gaps) = self.said["gaps"].as_array_mut()
+    {
+      gaps.push(json!({"rule":self.id,"subject":answer.first,"reason":reason,"about":answer.missing.join(", "),"missing":answer.missing}));
+    }
+  }
+}
+
+/// All answers, and inputs to the host's usual report assembly.
+#[derive(Serialize)]
+pub struct Merged {
+  pub jobs: Vec<Answer>,
+  pub heard: Vec<Heard>,
+  pub problems: Vec<Value>,
+}
+
+/// Check replies against the original plan. Retain the original order of
+/// occurrences with equal keys, regardless of delivery order.
+///
+/// # Errors
+/// Rejects stale, duplicate and misplaced evidence, including for passes.
+pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receipt>) -> Result<Merged, String> {
+  if plan.tag != plan.signature() || plan.rules != rules || rules.len() != numbers.len() {
+    return Err("another set of rules".into());
+  }
+  let mut by_owner = BTreeMap::new();
+  for receipt in replies {
+    if by_owner.insert(receipt.owner, receipt).is_some() {
+      return Err("repeated piece".into());
+    }
+  }
+  let setup = stamp(&rules);
+  let mut jobs = Vec::new();
+  for piece in &plan.pieces {
+    if piece.rules != setup || piece.tag != piece.signature() {
+      return Err("changed manifest".into());
+    }
+    let Some(receipt) = by_owner.remove(&piece.owner) else {
+      jobs.extend(piece.jobs.iter().map(|j| {
+        if let Some(hole) = &j.blocked {
+          j.gap(&hole.reason, hole.missing.clone())
+        } else {
+          j.gap("missing_piece", j.need.clone())
+        }
+      }));
+      continue;
+    };
+    if receipt.run != piece.run || receipt.tag != piece.tag {
+      return Err("stale piece".into());
+    }
+    if receipt.have.iter().any(|(id, v)| piece.expected.get(id) != Some(v)) {
+      return Err("unexpected or stale row".into());
+    }
+    let mut answers = BTreeMap::new();
+    for answer in receipt.answers {
+      if answers.insert(answer.ordinal, answer).is_some() {
+        return Err("repeated answer".into());
+      }
+    }
+    for job in &piece.jobs {
+      let answer = answers.remove(&job.ordinal);
+      if answer
+        .as_ref()
+        .is_some_and(|a| a.first != job.first || a.rule != job.rule)
+      {
+        return Err("wrong job".into());
+      }
+      if answer
+        .as_ref()
+        .is_some_and(|a| a.check.as_deref() != Some(&a.signature(&piece.tag)))
+      {
+        return Err("changed answer".into());
+      }
+      jobs.push(
+        job
+          .short(&receipt.have)
+          .or(answer)
+          .unwrap_or_else(|| job.gap("missing_reply", vec![])),
+      );
+    }
+    if !answers.is_empty() {
+      return Err("wrong owner".into());
+    }
+  }
+  if !by_owner.is_empty() {
+    return Err("unexpected piece".into());
+  }
+  jobs.sort_unstable_by_key(|a| a.ordinal);
+  let mut heard: Vec<_> = rules
+    .iter()
+    .map(|r| Heard {
+      id: r.id.clone(),
+      trial: r.trial,
+      said: json!({"findings":[],"gaps":[],"not_in_data":{}}),
+      ..Heard::default()
+    })
+    .collect();
+  for (i, a) in jobs.iter().enumerate() {
+    if a.ordinal != i {
+      return Err("wrong job order".into());
+    }
+    heard.get_mut(a.rule).ok_or("unknown rule")?.add(a);
+  }
+  for (one, &number) in heard.iter_mut().zip(numbers) {
+    one.notes = judge::notes_for(number, Some(&one.met))?;
+    if one.why.is_some() {
+      one.said = Value::Null;
+    }
+  }
+  Ok(Merged {
+    jobs,
+    heard,
+    problems: plan.problems.clone(),
+  })
+}

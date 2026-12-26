@@ -15,6 +15,7 @@ pub mod geometry;
 mod geometry_tests;
 pub mod grid;
 pub mod judge;
+pub use judge::pieces;
 #[cfg(test)]
 mod judge_tests;
 pub mod made;

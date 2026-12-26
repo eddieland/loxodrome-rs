@@ -22,6 +22,29 @@ A host decides nothing about a rule. If you are about to write a condition on a 
 
 **A rule on trial counts for nothing.** What it says stands in `tried`. That part never makes a command fail.
 
+## Checked pieces
+
+The [engine](https://github.com/eddieland/loxodrome-rs/tree/main/engine/src/judge/pieces.rs) can plan one JSON snapshot for several workers. Every host here runs the **compiled** modules, including Python. Use matching checked-host versions and open the same layout, modules in report order (measurements included), profile, newer files and budget multipliers at source, worker and merger. Use a separate instance per thread. Opening runs the examples in both orders. No new rule syntax.
+
+| Host | Open | See the requirements |
+| --- | --- | --- |
+| Rust | `loxodrome_host::pieces::Pieces::new(layout, &modules, profile, &files, &times)?` | `host.inputs()` |
+| Python | `from loxodrome.rules.pieces import Pieces` then `Pieces(layout, modules, profile, files=files, times=times)` | `host.inputs` |
+| TypeScript | `import { Pieces } from "./page/pieces.mjs"` then `new Pieces(core, layout, modules, {profile, files, times})` | `host.inputs` |
+
+Use layout and profile **text**, module **bytes**, and files and multipliers keyed by rule id. For the page build `make page/pieces.wasm` and use `loadCore` from `page/core.mjs` with those engine bytes. Call `host.close()` afterwards.
+
+1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, latitude then longitude in billionths of a degree. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096.
+2. Keep `plan`. Send `plan.pieces[i]` and `rows[i]` together to one worker. Preserve all fields and keep each row as the original string. A worker needs neither the whole map nor another piece.
+3. Call `work(piece, rows)` and return the receipt intact. Rust borrows both arguments. Deliver receipts in any order.
+4. Call `join(plan, receipts)` at the source. Rust borrows the plan. Read `jobs` for individual verdicts and `report` for the ordinary report. The host sets deadlines and chooses when to retry. Submit one receipt per owner. Leave the receipt out when a worker dies. Cut again after an edit, even if a search used to find nothing.
+
+The TypeScript host uses the WebAssembly engine and WebAssembly modules. A host that embeds WebAssembly directly needs to run the examples, wrap both link words and drive each job and its receipt. The ordinary page engine omits the piece calls.
+
+Native workers have their own aggregate fuel allowance. Run whole if the host needs the same decision about when a rule runs out of fuel. Use whole for cheap rules unless timings on the host's maps show a gain.
+
+See [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/host/examples/pieces.rs), [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/pieces.ts) and [Python](https://github.com/eddieland/loxodrome-rs/blob/main/tests/pieces.py) for calls. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#checked-pieces) says what is checked. The [measurements](https://github.com/eddieland/loxodrome-rs/blob/main/bench/pieces/README.md) include the source and workers together.
+
 ## Native host
 
 [`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) runs modules with wasmtime. Its limits stand in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does). Each instruction takes from a budget, and each word of the engine takes many steps at once, or a rule could keep the engine busy for long with hardly any steps of its own. The budget for a whole map is there from the beginning, so the order of the things does not matter.

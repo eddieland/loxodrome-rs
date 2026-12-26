@@ -188,6 +188,8 @@ pub struct Map {
   pub ids: Names,
   /// Texts of all columns.
   pub texts: Names,
+  /// Source answers to map-wide column queries, for a checked piece.
+  pub(crate) piece_columns: Vec<bool>,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
@@ -358,6 +360,15 @@ impl Map {
       has(&layout[usize::from(kind)]) && !said.into_iter().any(|one| one.0 == property)
     };
     tables.all(|(kind, table)| table.is_told || !has(kind)) && !self.refused.iter().any(is_silent)
+  }
+
+  // A piece cannot prove an empty reverse list by silently dropping
+  // refused rows that could have linked here.
+  pub(crate) fn silent(&self, kind: u8, property: usize) -> impl Iterator<Item = Thing> + '_ {
+    self.refused.iter().filter_map(move |(&t, &k)| {
+      let said = self.left_out.get(&t).into_iter().flatten();
+      (k == kind && !said.into_iter().any(|one| one.0 == property)).then_some(t)
+    })
   }
 
   /// A number, [`UNKNOWN`] or [`EMPTY`].

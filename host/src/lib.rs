@@ -4,6 +4,7 @@
 //! what it gives. Nothing here knows in which language it was written. The
 //! page has the same in `page/rules.mjs`.
 
+pub mod pieces;
 mod running;
 mod watch;
 

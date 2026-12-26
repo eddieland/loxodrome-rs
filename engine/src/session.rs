@@ -368,7 +368,16 @@ pub fn kind(thing: i32) -> i32 {
 }
 
 pub fn has_column(property: i32) -> i32 {
-  with(|session| i32::from(session.map().is_some_and(|map| map.has_column(property as usize))))
+  with(|session| {
+    let property = property as usize;
+    i32::from(session.map().is_some_and(|map| {
+      map
+        .piece_columns
+        .get(property)
+        .copied()
+        .unwrap_or_else(|| map.has_column(property))
+    }))
+  })
 }
 
 /// No number if the data does not have it, infinite if it says that there is

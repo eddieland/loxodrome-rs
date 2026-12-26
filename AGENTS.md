@@ -82,6 +82,8 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 **`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
 
+**On [pieces](contract.md#checked-pieces) the same rule file works.** Give `make try` a small example that exercises the farthest search. The engine checks `reach` there and again on the real map. It works out which links to follow from the compiled rule and its measurements. A search around a list member can need rows far from the first member. The native host checks aggregate fuel separately on each piece.
+
 For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
 
 **All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.

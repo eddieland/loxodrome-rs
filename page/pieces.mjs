@@ -1,0 +1,108 @@
+// Compiled rules from any language, with page/pieces.wasm. All state needed
+// by another process is ordinary JSON. The row strings must stay intact.
+import { Measures, Rule, ask, together } from "./rules.mjs";
+
+export class Pieces {
+  #inputs = [];
+  get inputs() { return structuredClone(this.#inputs); }
+
+  constructor(core, layout, modules, { profile = "", files = {}, times = {} } = {}) {
+    if (!core.inspect) throw new Error("load page/pieces.wasm for this host");
+    const link = (word) => (thing, property, ...rest) => {
+      core.piece_link(property);
+      return word(thing, property, ...rest);
+    };
+    this.core = { ...core, link_count: link(core.link_count), link_at: link(core.link_at) };
+    this.layout = layout;
+    this.profile = profile;
+    this.measures = [];
+    this.rules = [];
+    const inspect = (bytes) => {
+      const [ok, info] = JSON.parse(core.inspect(bytes));
+      if (!ok) throw new Error(info);
+      return info;
+    };
+    const parts = [], rules = [];
+    try {
+      for (const bytes of modules) {
+        const mod = new WebAssembly.Module(bytes);
+        if (WebAssembly.Module.customSections(mod, "measures").length) {
+          this.measures.push(new Measures(this.core, layout, bytes));
+          parts.push(inspect(bytes));
+        } else {
+          const [section] = WebAssembly.Module.customSections(mod, "rule");
+          if (!section) throw new Error("expected a rule or measurements");
+          rules.push([bytes, JSON.parse(new TextDecoder().decode(section)).rule.id]);
+        }
+      }
+      for (const [bytes, id] of rules) {
+        this.call("check");
+        const file = files[id] ?? "";
+        const rule = new Rule(this.core, layout, bytes, this.measures, { profile, file });
+        this.rules.push(rule);
+        const inputs = this.call("inputs", [inspect(bytes), parts, file, profile, times[id] ?? 1], rule);
+        const wrong = rule.check();
+        if (wrong.length) throw new Error(wrong.join("\n"));
+        this.call("begin", inputs, rule);
+        this.#inputs.push(inputs);
+      }
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  call(operation, args = null, rule) {
+    return ask(this.core, "piece_" + operation, JSON.stringify(args), rule?.number);
+  }
+
+  cut(rows, cuts, maxRows = 4096) {
+    return this.call("cut", [this.layout, rows, this.#inputs, cuts, maxRows]);
+  }
+
+  work(piece, rows) {
+    const before = this.core.selected();
+    const { map, todo, receipt } = this.call("prepare", [this.layout, this.#inputs, piece, rows]);
+    try {
+      let current, stopped;
+      for (const [i, first] of todo) {
+        const job = piece.jobs[i];
+        const rule = this.rules[job.rule], inputs = this.#inputs[job.rule];
+        try {
+          if (current !== rule) {
+            current = rule;
+            stopped = null;
+            this.call("begin", inputs, rule);
+            rule.start();
+          }
+          if (!stopped) {
+            const count = this.core.judge_begin(rule.number, first);
+            for (let at = 0; at < count; at++) {
+              const other = this.core.judge_at(rule.number, first, at);
+              if (other !== -2) rule.one(first, other);
+            }
+          }
+        } catch (error) {
+          stopped = error.message || String(error);
+        }
+        const answer = this.call("finish", [inputs, job, piece.tag, stopped], rule);
+        stopped = answer.stopped;
+        receipt.answers.push(answer);
+      }
+      return receipt;
+    } finally {
+      this.core.drop_map(map);
+      this.core.select(before);
+    }
+  }
+
+  join(plan, replies) {
+    const numbers = this.rules.map((rule) => rule.number);
+    const { jobs, heard, problems } = this.call("merge", [numbers, this.#inputs, plan, replies]);
+    return { jobs, report: together(this.core, heard, [], this.profile, problems) };
+  }
+
+  close() {
+    for (const part of [...this.rules.splice(0), ...this.measures.splice(0)]) part.close();
+  }
+}

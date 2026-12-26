@@ -7,7 +7,7 @@ Keep this stub in sync with `loxodrome-rs/src/python.rs`.
 from types import ModuleType
 from typing import Final, Literal
 
-# The engine. `rules/core.pyi` says what it has.
+# The engine, including compiled Pieces. `rules/core.pyi` describes this submodule.
 rules: ModuleType
 
 EARTH_RADIUS_METERS: Final[float]

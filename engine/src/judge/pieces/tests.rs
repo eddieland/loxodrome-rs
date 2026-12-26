@@ -1,0 +1,348 @@
+use super::*;
+use crate::tests::{schema, signed};
+
+fn spec(layout: &Value, links: Vec<usize>, reach_um: Option<u64>) -> Inputs {
+  Inputs {
+    id: "line.ends".into(),
+    version: 1,
+    kinds: vec![0],
+    each: None,
+    links,
+    limits_by: vec![],
+    reach_um,
+    trial: false,
+    schema: layout["digest"].as_str().unwrap().into(),
+    edition: "test".into(),
+    texts: vec![],
+  }
+}
+
+#[test]
+fn a_line_through_ten_pieces_meets_another_far_from_every_endpoint() {
+  let layout = schema();
+  let mut lines = vec![json!({"id":"long","at":[[0,0],[0,9900000]]})];
+  for i in 0..10 {
+    let x = i * 1_000_000 + 500_000;
+    lines.push(json!({"id":format!("cross{i}"),"at":[[-400000,x],[400000,x]]}));
+  }
+  let data = json!({"line":lines});
+  let cuts = [vec![], (1..10).map(|i| i * 1_000_000).collect()];
+  let plan = cut(
+    &layout.to_string(),
+    &data.to_string(),
+    &[spec(&layout, vec![], Some(0))],
+    &cuts,
+    100,
+  )
+  .unwrap()
+  .plan;
+  assert_eq!(plan.pieces.len(), 10);
+  let long = &plan.pieces[0].jobs[0];
+  assert_eq!(long.need.len(), 11);
+  assert!(long.need.contains(&"cross9".to_owned()));
+  assert_eq!(plan.pieces[9].jobs[0].first, "cross9");
+}
+
+fn with_points() -> Value {
+  let mut layout = schema();
+  layout["kinds"][2]["shape"] = json!("point");
+  signed(layout)
+}
+
+#[test]
+fn one_way_cycle_unknown_incoming_and_budget() {
+  let layout = with_points();
+  let data = json!({"thing":[
+    {"id":"a","at":[[0,-100000]],"likes":["b"]},
+    {"id":"b","at":[[0,0]],"likes":["c"]},
+    {"id":"c","at":[[0,100000]],"likes":["b"]},
+    {"id":"d","at":[[0,100001]]}
+  ]});
+  let make = |links, cap| {
+    let mut rule = spec(&layout, links, None);
+    rule.kinds = vec![2];
+    cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![0]], cap)
+      .unwrap()
+      .plan
+  };
+  let plan = make(vec![2], 3);
+  assert_eq!(plan.pieces[0].jobs[0].need, ["a", "b", "c"]);
+  assert_eq!(plan.pieces[1].jobs[0].need, ["b", "c"]);
+  let small = make(vec![2], 2);
+  let hole = small.pieces[0].jobs[0].blocked.as_ref().unwrap();
+  assert_eq!(hole.reason, "input_budget");
+  assert_eq!(hole.missing, ["c"]);
+  assert!(small.pieces[1].jobs[0].blocked.is_none());
+  let back = make(vec![3], 10);
+  let hole = back.pieces[0].jobs[0].blocked.as_ref().unwrap();
+  assert_eq!(hole.reason, "unknown_incoming");
+  assert_eq!(hole.missing, ["d"]);
+}
+
+#[test]
+fn a_list_with_an_unknown_member_never_shrinks() {
+  let layout = schema();
+  let data = json!({"thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":[]}]});
+  let mut rule = spec(&layout, vec![], None);
+  rule.kinds = vec![2];
+  rule.each = Some(2);
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["lost"]);
+}
+
+fn line_rule(layout: &Value) -> (i32, Inputs) {
+  let section = json!({"format":1, "words_of_core":1, "schema":layout["digest"],
+    "rule":{"id":"line.cross","version":1,"kind":"line","text":"Every crossing matters.",
+    "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep lines apart"},
+    "reach":{"count":1000,"unit":"um","of":"Length"}}});
+  let number = crate::judge::open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+  let module = Module {
+    links: false,
+    search: true,
+    edition: "x".into(),
+    texts: vec![],
+  };
+  let spec = inputs(number, &module, &[], "", "", 1).unwrap();
+  (number, spec)
+}
+
+fn worker(layout: &str, number: i32, rule: &Inputs, manifest: &Manifest, data: &[String]) -> Receipt {
+  use crate::{judge, session};
+  let mut work = prepare(layout, std::slice::from_ref(rule), manifest, data).unwrap();
+  begin(number, rule).unwrap();
+  for (index, first) in work.todo {
+    let count = judge::judge_begin(number, first);
+    assert_eq!(count, 1);
+    assert_eq!(judge::judge_at(number, first, 0), -1);
+    let kinds = session::list_new();
+    session::list_add(kinds, 0.);
+    let hits = session::near_thing(first, kinds, 1000.);
+    assert!(judge::judge_measured(number, session::list_count(hits).into(), -1) >= 0);
+    work
+      .receipt
+      .answers
+      .push(finish(number, rule, &manifest.jobs[index], manifest.tag(), None));
+  }
+  session::drop_map(work.map);
+  work.receipt
+}
+
+#[test]
+fn damaged_pieces_never_erase_a_job() {
+  let layout = schema();
+  let (number, rule) = line_rule(&layout);
+  let rules = std::slice::from_ref(&rule);
+  let layout = layout.to_string();
+  let data = json!({"line":[
+    {"id":"east","at":[[0,-900000],[0,900000]]},
+    {"id":"north","at":[[-500000,800000],[500000,800000]]},
+    {"id":"alone","at":[[800000,-900000],[900000,-900000]]}
+  ]});
+  let mut cut = cut(&layout, &data.to_string(), rules, &[vec![], vec![0]], 100).unwrap();
+  let pieces = &cut.plan.pieces;
+  let all = || {
+    pieces
+      .iter()
+      .zip(&cut.rows)
+      .map(|(p, r)| worker(&layout, number, &rule, p, r))
+      .collect::<Vec<_>>()
+  };
+  let parts = all();
+  let joined = |parts| merge(&[number], rules, &cut.plan, parts);
+  let jobs = joined(parts).unwrap().jobs;
+  assert_eq!(jobs.len(), 3);
+  assert_eq!(jobs[0].status, Status::Findings);
+  assert_eq!(jobs[2].status, Status::Passed);
+  let mut data = cut.rows[0].clone();
+  data.push(data[0].clone());
+  assert!(prepare(&layout, rules, &pieces[0], &data).is_err());
+  data.pop();
+  data.retain(|row| !row.contains("north"));
+  let r = worker(&layout, number, &rule, &pieces[0], &data);
+  assert_eq!(r.answers[0].reason.as_deref(), Some("missing_rows"));
+  assert_eq!(r.answers[0].missing, ["north"]);
+  let jobs = joined(vec![r]).unwrap().jobs;
+  assert_eq!(jobs[0].missing, ["north"]);
+  assert_eq!(jobs[1].reason.as_deref(), Some("missing_piece"));
+  assert_eq!(jobs[2].status, Status::Passed);
+  data[0] = data[0].replace("900000", "900001");
+  assert!(prepare(&layout, rules, &pieces[0], &data).is_err());
+  let mut receipts = all();
+  receipts[0].have.insert("north".into(), "older".into());
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  let mut answer = receipts[0].answers.remove(0);
+  answer.first.push('x');
+  receipts[0].answers.push(answer.seal(cut.plan.pieces[0].tag()));
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  receipts[0].answers.push(all().remove(0).answers.remove(0));
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  receipts[0].have.remove("north");
+  assert_eq!(joined(receipts).unwrap().jobs[0].missing, ["north"]);
+  let mut receipts = all();
+  receipts[0].answers.pop();
+  assert_eq!(
+    joined(receipts).unwrap().jobs[2].reason.as_deref(),
+    Some("missing_reply")
+  );
+  let mut receipts = all();
+  receipts.push(all().remove(0));
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  receipts[0].run.push('x');
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  let wrong = receipts[0].answers.pop().unwrap();
+  receipts[1].answers.push(wrong);
+  assert!(joined(receipts).is_err());
+  let mut new_rules = rule.clone();
+  new_rules.edition.push('x');
+  assert!(prepare(&layout, &[new_rules], &pieces[0], &cut.rows[0]).is_err());
+  cut.plan.pieces[0].jobs[0].need.clear();
+  assert!(prepare(&layout, rules, &cut.plan.pieces[0], &cut.rows[0]).is_err());
+  assert!(merge(&[number], rules, &cut.plan, vec![]).is_err());
+  cut.plan.pieces.clear();
+  assert!(merge(&[number], rules, &cut.plan, vec![]).is_err());
+}
+
+#[test]
+fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["number"] = json!(0);
+  layout["kinds"][2]["properties"][0]["number"] = json!(1);
+  layout["kinds"][2]["properties"][1]["number"] = json!(2);
+  layout["kinds"][0]["properties"] = json!([layout["kinds"][2]["properties"][2]]);
+  layout["kinds"][2]["properties"].as_array_mut().unwrap().remove(2);
+  layout["kinds"][2]["properties"][2]["type"] = json!("line");
+  let layout = signed(layout);
+  let mut rule = spec(&layout, vec![3], None);
+  rule.kinds = vec![2];
+  let data = json!({"thing":[{"id":"a"}],"line":[{"id":"bad","at":[[0,0]]}]});
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.problems.len(), 1);
+  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["bad"]);
+}
+
+#[test]
+fn checking_and_execution_both_catch_unplanned_reads() {
+  use crate::{judge, session};
+  let layout = schema();
+  let (number, rule) = line_rule(&layout);
+  observe_link(99);
+  assert!(begin(number, &rule).is_err());
+  let data = json!({"line":[{"id":"a","at":[[0,0],[0,300000]]},{"id":"b","at":[[1,0],[1,300000]]}]});
+  let rules = std::slice::from_ref(&rule);
+  let layout = layout.to_string();
+  let cut = cut(&layout, &data.to_string(), rules, &[vec![], vec![]], 8).unwrap();
+  let piece = &cut.plan.pieces[0];
+  let work = prepare(&layout, rules, piece, &cut.rows[0]).unwrap();
+  begin(number, &rule).unwrap();
+  let (_, first) = work.todo[0];
+  judge::judge_begin(number, first);
+  judge::judge_at(number, first, 0);
+  let kinds = session::list_new();
+  session::list_add(kinds, 0.);
+  let hits = session::near_thing(first, kinds, 1000.);
+  assert_eq!(session::list_count(hits), 1);
+  judge::judge_measured(number, 1., -1);
+  // A neighbouring job brought b. That does not make a's plan sound.
+  let mut job = serde_json::from_value::<Job>(json!(piece.jobs[0])).unwrap();
+  job.need.retain(|id| id != "b");
+  let gap = finish(number, &rule, &job, piece.tag(), None);
+  assert_eq!(gap.reason.as_deref(), Some("unplanned_read"));
+  assert_eq!(gap.missing, ["b"]);
+  session::drop_map(work.map);
+}
+
+#[test]
+fn search_results_can_lead_out_of_the_margin() {
+  let layout = with_points();
+  let data = json!({"thing":[
+    {"id":"a","at":[[0,0]],"likes":[]},
+    {"id":"b","at":[[0,1000]],"likes":["far"]},
+    {"id":"far","at":[[0,9000000]],"likes":[]}
+  ]});
+  let mut rule = spec(&layout, vec![2], Some(200000));
+  rule.kinds = vec![2];
+  let plan = cut(
+    &layout.to_string(),
+    &data.to_string(),
+    &[rule],
+    &[vec![0], vec![0, 1]],
+    4,
+  )
+  .unwrap()
+  .plan;
+  assert_eq!(plan.pieces[0].owner, [1, 1]);
+  assert_eq!(plan.pieces[0].jobs[0].need, ["a", "b", "far"]);
+}
+
+#[test]
+fn a_list_searches_around_each_member_and_follows_parents() {
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["type"] = json!("line");
+  layout["kinds"][2]["properties"].as_array_mut().unwrap().remove(3);
+  layout["kinds"][2]["properties"][3]["number"] = json!(3);
+  layout["kinds"][2]["properties"][4]["number"] = json!(4);
+  layout["kinds"][3]["properties"][0]["number"] = json!(5);
+  let layout = signed(layout);
+  let mut rule = spec(&layout, vec![2], Some(500000));
+  rule.kinds = vec![2];
+  let data = json!({"thing":[{"id":"list","likes":["a","b"]}],"line":[
+    {"id":"a", "at":[[0,0],[0,10000]]},
+    {"id":"b", "at":[[0,30000000],[0,30010000]]},
+    {"id":"c", "at":[[1000,30000000],[1000,30010000]]}
+  ]});
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![0], vec![0]], 4)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.pieces[0].owner, [0, 0]);
+  assert_eq!(plan.pieces[0].jobs[0].need, ["list", "a", "b", "c"]);
+
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["link"] = json!("one");
+  let layout = signed(layout);
+  let mut rule = spec(&layout, vec![], None);
+  rule.kinds = vec![2];
+  rule.limits_by = vec!["likes".into()];
+  let data = json!({"thing":[{"id":"a","likes":"b"},{"id":"b","likes":"c"},{"id":"c","likes":"a"}]});
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 3)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.pieces[0].jobs[0].need, ["a", "b", "c"]);
+}
+
+#[test]
+fn a_measurement_cannot_hide_a_search() {
+  let layout = schema();
+  let (number, _) = line_rule(&layout);
+  on(number, |r| {
+    r.section.measures.insert("depth".into(), "deep".into());
+    r.reach = None;
+    Ok(())
+  })
+  .unwrap();
+  let module = Module {
+    edition: "direct".into(),
+    links: false,
+    search: false,
+    texts: vec![],
+  };
+  let indirect = Module {
+    edition: "deep".into(),
+    links: false,
+    search: true,
+    texts: vec![],
+  };
+  assert!(
+    inputs(number, &module, &[indirect], "", "", 1)
+      .unwrap_err()
+      .contains("reach")
+  );
+}

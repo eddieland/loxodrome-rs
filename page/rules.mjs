@@ -92,9 +92,9 @@ export function report(core, rules, profile = "", refused = []) {
 export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule, trial, why: message });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
-export function together(core, all, silent, profile = "") {
+export function together(core, all, silent, profile = "", issues = problems(core)) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
-  const out = { problems: problems(core), ...lists(), tried: lists() };
+  const out = { problems: issues, ...lists(), tried: lists() };
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
   const notes = ask(core, "strangers", JSON.stringify([profile, ids]));
   for (const { id, trial, said: one, why, notes: own } of all) {
