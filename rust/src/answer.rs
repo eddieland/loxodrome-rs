@@ -103,6 +103,17 @@ pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
   Ok(value.sqrt())
 }
 
+/// Take the natural logarithm for a judgement.
+///
+/// # Errors
+/// A nonpositive number gives an arithmetic gap on `thing`.
+pub fn logarithm(value: f64, thing: impl Thing) -> Known<f64> {
+  if value <= 0.0 {
+    return Err(NoVerdict::on(Reason::Arithmetic, thing));
+  }
+  Ok(value.ln())
+}
+
 /// A function that judges a thing, or both ends of a link.
 pub trait Judge<T, Taken> {
   /// The kind that it takes first.

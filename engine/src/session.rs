@@ -257,6 +257,7 @@ macro_rules! each_word {
       name(thing: i32) -> i32;
       emit(other: i32, value: f64, place: i32) -> i32;
       emit_show(label: i32, place: i32) -> i32;
+      natural_log(value: f64) -> f64;
       kind(thing: i32) -> i32;
       number_of(thing: i32, property: i32) -> f64;
       text_of(thing: i32, property: i32) -> i32;
@@ -445,6 +446,11 @@ pub fn emit_show(label: i32, place: i32) -> i32 {
 /// Show a place on the last emission, by name in an interpreted rule.
 pub fn emit_show_said(label: String, place: i32) -> i32 {
   show_on_last(Label::Said(label), place)
+}
+
+/// The natural logarithm. The rule checks the operation's domain.
+pub fn natural_log(value: f64) -> f64 {
+  value.ln()
 }
 
 fn show_on_last(label: Label, place: i32) -> i32 {

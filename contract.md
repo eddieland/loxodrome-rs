@@ -145,8 +145,9 @@ A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MiB and giv
 
 A rule can call the imported word `emit(other: i32, value: f64, place: i32) -> i32` once for each distinct other thing in a call. Give a finite value in the smallest unit, a whole number for counts, and a place or -1 for the default. The engine saves the judged subjects, the other thing and any names added since the previous emission. Then `emit_show(label: i32, place: i32) -> i32` adds a shown place to the latest measurement, with the index in `labels`. Both give 0 on success. A bad argument or a repeated target gives -1 and invalidates the rule even if ignored. Finish with 1. A return of 0 after emitting is an error. A return of 2 discards the pending measurements for this call.
 
-A checked zero divisor or negative square root can give reason 8, with the judged thing as the subject. Use 9 when the author knows this particular measurement cannot be made. Only the compiler or author who knows the operation can say this. Hosts must still refuse a trap, a negative return, a bad index or an invalid result. Rebuild old modules to get the new handling of arithmetic.
+A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result. Rebuild old modules to get the new handling of arithmetic.
 
+A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 

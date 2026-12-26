@@ -15,7 +15,7 @@ mod quantity;
 mod rule;
 
 pub use along::{Profile, Reading, Side, height_above, heights, nearest_gap, paired_gap};
-pub use answer::{Judge, Judged, Measured, divide, measured, nothing, run, square_root};
+pub use answer::{Judge, Judged, Measured, divide, logarithm, measured, nothing, run, square_root};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, near};

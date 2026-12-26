@@ -421,6 +421,18 @@ export function emit<T extends Value>(other: Thing, measured: Measured<T>): void
 /** A value with optional places. Return `null` after emissions or when there is nothing to measure. */
 export type Judged<T extends Value> = T | Measured<T> | null;
 
+/** Take the square root. A negative argument gives an arithmetic gap on this thing. */
+export function squareRoot(value: number, thing: Thing): number {
+  if (value < 0) throw noVerdictOn("arithmetic", thing);
+  return Math.sqrt(value);
+}
+
+/** Take the natural logarithm. A nonpositive argument gives an arithmetic gap on this thing. */
+export function logarithm(value: number, thing: Thing): number {
+  if (value <= 0) throw noVerdictOn("arithmetic", thing);
+  return Math.log(value);
+}
+
 interface Said<T extends Value> {
   readonly id: string;
   readonly version: number;

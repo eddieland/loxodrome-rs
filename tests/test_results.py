@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules import Measured, NoVerdict, SchemaError, emit, mm
+from loxodrome.rules import Measured, NoVerdict, SchemaError, emit, logarithm, meters, mm, near, square_root
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Live, Map
 
 from example.judge import judge
-from tests.park.kinds import Post
+from tests.park.kinds import Frame, Post
 
 PARK = Path("tests/park")
 USE = Use(PARK)
@@ -80,12 +80,34 @@ def test_profile_changes_comparison_and_keeps_measurements() -> None:
 
 
 @pytest.mark.parametrize(
-    "problem", ["domain", "declined", "broken", "fake_domain", "fake_zero", "twice", "mixed", "wrong_type"]
+    "problem",
+    [
+        "domain",
+        "log",
+        "divide",
+        "bare_root",
+        "declined",
+        "broken",
+        "fake_domain",
+        "fake_zero",
+        "twice",
+        "mixed",
+        "wrong_type",
+    ],
 )
 def test_a_partial_answer_never_survives(problem: str) -> None:
     def partial(post: Post) -> Measured:
-        emit(post, Measured(mm(1)))
+        first, second = near(Frame, post, meters(2.1))
+        emit(first, Measured(mm(1)))
+        emit(second, Measured(mm(2)))
         if problem == "domain":
+            return Measured(mm(square_root(-1, post)))
+        if problem == "log":
+            return Measured(mm(logarithm(-0.0, post)))
+        if problem == "divide":
+            divisor = 0.0
+            return Measured(mm(1.0 / divisor))
+        if problem == "bare_root":
             return Measured(mm(math.sqrt(-1)))
         if problem == "declined":
             raise NoVerdict("cannot_measure", post)
@@ -96,19 +118,21 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
         if problem == "fake_domain":
             raise ValueError("math domain error")
         if problem == "twice":
-            emit(post, Measured(mm(2)))
+            emit(first, Measured(mm(2)))
         if problem == "wrong_type":
             emit(post, Measured(2))
         return Measured(mm(2))
 
     rule = copy(USE.rule("post.room"))
     rule.judge = partial
-    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1]})
+    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1], "slide": ROWS["slide"][:2]})
     one = Judge(USE.schema, rule)
-    if problem in {"domain", "declined"}:
+    if problem in {"domain", "log", "divide", "declined"}:
         out = one.all()
         assert not out.findings
-        assert [g["reason"] for g in out.gaps] == ["arithmetic" if problem == "domain" else "cannot_measure"]
+        assert [(g["key"], g["reason"], g["about"]) for g in out.gaps] == [
+            ("post.room/P", "cannot_measure" if problem == "declined" else "arithmetic", "P")
+        ]
     else:
         with pytest.raises(SchemaError):
             one.all()

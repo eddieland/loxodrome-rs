@@ -16,7 +16,7 @@ Two alternatives lose information. A list of bare values cannot say which thing 
 
 ## When measurement fails
 
-A checked zero divisor or negative square root gives an `arithmetic` gap. The author can give `cannot_measure` for another local reason. Both mean no verdict. Only the operation knows its domain. Rust authors use checked helpers. Rebuild compiled rules for the new handling. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps can signal a broken program. They still invalidate the entire rule.
+A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use the checked helpers described in the [rule guide](../AGENTS.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Rebuild compiled rules for the new handling. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
 
 ## Keep the limit in the engine
 

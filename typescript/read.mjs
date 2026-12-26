@@ -1385,7 +1385,7 @@ class Body {
     if (this.isLox(called, "mm", "meters")) {
       return this.make(node, "call", this.lox(called, called.text === "mm" || this.symbolOf(called).name === "mm" ? "mm" : "meters"), [this.expr(given[0])], []);
     }
-    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights")) {
+    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
       return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
     }
     if (this.isLox(called, "emit")) {

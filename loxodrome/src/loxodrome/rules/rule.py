@@ -8,6 +8,7 @@ import types
 import typing
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
+from math import log, sqrt
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
@@ -203,6 +204,20 @@ class Measured:
         return self
 
 
+def logarithm(value: float, thing: Thing) -> float:
+    """Take the natural logarithm. A nonpositive argument gives an arithmetic gap on this thing."""
+    if value <= 0.0:
+        raise NoVerdict("arithmetic", thing)
+    return log(value)
+
+
+def square_root(value: float, thing: Thing) -> float:
+    """Take the square root. A negative argument gives an arithmetic gap on this thing."""
+    if value < 0.0:
+        raise NoVerdict("arithmetic", thing)
+    return sqrt(value)
+
+
 _emitted_type: ContextVar[type[Quantity] | type[int]] = ContextVar("emitted_type")
 
 
@@ -376,8 +391,10 @@ __all__ = [
     "draw",
     "emit",
     "fails",
+    "logarithm",
     "no_verdict",
     "rule",
     "rules_in",
     "section",
+    "square_root",
 ]

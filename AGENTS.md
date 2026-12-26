@@ -122,7 +122,9 @@ The engine names the judged thing, both ends for a link, and the other thing. An
 
 **Give every candidate.** A rule cannot ask which limit holds. The engine compares each measurement, even where the limit depends on something unknown. Search far enough for the highest distance in the range of profiles. See [`post_room`](tests/park/rules/post_room.py) on [this map](tests/park/results.json) with [another limit](tests/park/room.toml).
 
-**A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. This cancels all emissions from this call. Leave missing data to the engine. Division by zero and a negative square root give `arithmetic` in compiled Python and TypeScript. In Rust import `divide` and `square_root` and use `divide(a, b, post)?` and `square_root(a, post)?` with `f64` values. A panic, bad index or broken rule still stops the rule everywhere.
+**A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. This cancels all emissions from this call. Leave missing data to the engine.
+
+Use `square_root(value, post)` and `logarithm(value, post)` for a root and natural logarithm. TypeScript spells the first `squareRoot`. In Rust use the Python names with `?` and `f64` values. These helpers give `arithmetic` for a negative root input or a nonpositive logarithm input. A bare Python `ValueError` stops the interpreted rule, including one raised by `math.sqrt` or `math.log`. Division by zero gives `arithmetic` in Python and compiled TypeScript. In Rust use `divide(a, b, post)?` to request the same gap. A panic or bad index still stops the rule.
 
 ## Room all along a strip
 
