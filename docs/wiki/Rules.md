@@ -16,7 +16,7 @@ An exception sets another limit for some things, by a property that the schema l
 
 **If nobody knows what an exception goes by, the engine still tries.** Take a swing without an age group, with 1200 mm for all and 900 mm for toddlers. With 800 mm it breaks both, so it is a finding. With 1300 mm it breaks neither, so it passes. With 1000 mm nobody can say, and there is no verdict. To give up each time would hide findings that are certain. To take the general limit would report some that are wrong. For a choice the engine tries only values allowed on that kind. If the choice is required and every value has an exception, there is no extra case for the general limit. An optional choice can also be empty.
 
-A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. A link that is turned around cannot be judged, since the data does not have it: judge the link behind it.
+A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. A link that is turned around cannot be judged, since the data does not have it: judge the link behind it.
 
 ## Settings
 

@@ -812,23 +812,26 @@ impl Rule {
     let is_broken = |held: &Held| self.beyond(count, held.limit) > 0.0;
     let mut told: Option<Held> = None;
     let mut unsure = None;
+    let mut possible = Severity::Info;
     for end in &self.ends {
-      let broken = end.can.iter().flatten().filter(|held| is_broken(held)).count();
-      if broken == 0 {
+      let broken = end.can.iter().flatten().filter(|held| is_broken(held));
+      let Some(severity) = broken.clone().map(|held| held.severity).max() else {
         continue;
-      }
-      if broken < end.can.len() {
+      };
+      if broken.count() < end.can.len() {
+        // The other end can make the finding certain. This end can
+        // then raise its severity, but cannot supply a certain limit.
+        possible = possible.max(severity);
         unsure = unsure.or(end.unknown.as_ref());
         continue;
       }
-      let severity = end.can.iter().flatten().map(|held| held.severity).max();
       // Of all that can hold it breaks also the loosest.
       let loosest = end.can.iter().flatten().min_by(|one, other| {
         self
           .beyond(count, one.limit)
           .total_cmp(&self.beyond(count, other.limit))
       });
-      let Some((held, severity)) = loosest.zip(severity) else {
+      let Some(held) = loosest else {
         continue;
       };
       let held = Held { severity, ..*held };
@@ -838,7 +841,10 @@ impl Rule {
     }
     match (told, unsure) {
       (None, Some(gap)) => Err(gap.clone()),
-      _ => Ok(told),
+      _ => Ok(told.map(|held| Held {
+        severity: held.severity.max(possible),
+        ..held
+      })),
     }
   }
 

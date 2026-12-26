@@ -150,7 +150,7 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   assert_eq!(said["gaps"], json!([gap]));
 }
 
-fn by_sort(link: bool, optional: bool, choices: &[&str]) -> i32 {
+fn by_sort(link: bool, optional: bool, choices: &[&str], error_limit: i32) -> i32 {
   let mut schema = on();
   let sort = &mut schema["kinds"][2]["properties"][1];
   sort["optional"] = json!(optional);
@@ -165,7 +165,7 @@ fn by_sort(link: bool, optional: bool, choices: &[&str]) -> i32 {
   rule["limit"] = json!({"name": "max_count", "value": 2, "stricter": 1, "why": "two"});
   rule["exceptions"] = json!([
     {"where": {"sort": "x"}, "limit": 0, "off": null},
-    {"where": {"sort": "y"}, "limit": 0, "off": null, "severity": "error"}
+    {"where": {"sort": "y"}, "limit": error_limit, "off": null, "severity": "error"}
   ]);
   let text = schema.to_string();
   let mut map = Schema::read(&text).and_then(Map::new).unwrap();
@@ -185,7 +185,7 @@ fn only_an_available_choice_can_select_the_default() {
     (true, &["x", "y"], false),
     (false, &["x", "y", "z"], false),
   ] {
-    let rule = by_sort(false, optional, choices);
+    let rule = by_sort(false, optional, choices, 0);
     assert_eq!((judge_begin(rule, 2), judge_at(rule, 2, 0)), (1, -1));
     judge_measured(rule, 1.0, place_on(0, 0));
     let said = judge_said(rule).unwrap();
@@ -369,6 +369,19 @@ fn the_same_gap_twice_in_a_row_is_one() {
     judge_gap_said(rule, "too_short", "by hand").unwrap();
   }
   assert_eq!(judge_said(rule).unwrap()["gaps"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_certain_finding_takes_the_worst_possible_severity_of_either_end() {
+  for (error_limit, severity) in [(0, "error"), (1, "warning")] {
+    let rule = by_sort(true, false, &["x", "y", "z"], error_limit);
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+    judge_measured(rule, 1.0, place_on(0, 0));
+    let said = judge_said(rule).unwrap();
+    let finding = &said["findings"][0];
+    assert_eq!(finding["severity"], severity, "{said}");
+    assert_eq!(finding["limit"]["where"], json!({"sort": "x"}));
+  }
 }
 
 #[test]
