@@ -1,0 +1,4 @@
+severity = "info"
+trial = true
+max_total_mm = 0
+why = "Keep the answer in the report so that the two hosts can compare it."
