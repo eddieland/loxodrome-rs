@@ -16,7 +16,8 @@ for version in "$@"; do
     name=$(basename "$wheel")
     release=${name#loxodrome-}
     printf '\n[tool.uv.sources]\nloxodrome = { path = "../%s" }\n' "$name" >>pyproject.toml
-    uv add --python "$version" "loxodrome==${release%%-*}"
+    # A missing platform wheel for a dependency must fail the release here.
+    uv add --no-build --python "$version" "loxodrome==${release%%-*}"
     .venv/bin/python -I ../wheel.py "$version"
   )
 done

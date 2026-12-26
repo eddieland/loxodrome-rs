@@ -13,7 +13,8 @@ A push of a release tag rehearses the build. A manual run on a branch cannot pub
    have [separate versions](../contract.md#package-and-engine-versions).
 2. Open **Actions → Release Publishing → Run workflow**, choose the release branch, leave
    **Upload to PyPI, only on a tag** clear and click **Run workflow**. Check the tests, the private npm tarball
-   and all six wheel jobs. Each job installs its wheel in a temporary uv project and runs the packaged README.
+   and all six wheel jobs. Each job installs its wheel in a temporary uv project
+   with source builds disabled and runs the packaged README.
 3. In the run summary under **Artifacts**, download the wheels for your computer. Unzip them and check
    the version, platform, license texts, included Rust notices and size. Try the [package README](../loxodrome/README.md)
    in an empty folder with the wheel path. Compare the report with the example. There is no source archive.
