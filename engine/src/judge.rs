@@ -282,8 +282,8 @@ pub const ABSENT: i32 = -3;
 
 /// What somebody should know who laid a profile on a rule: that it was written
 /// for another version, that a limit of the rule stays, and which of its places
-/// nothing lay in that was judged so far. Ask at the end. Whoever judges a map
-/// in pieces keeps what all of them say.
+/// nothing lay in that was judged so far. Ask at the end. Checked pieces
+/// combine observations across jobs before wording the notes.
 ///
 /// # Errors
 /// Says that the rule is not open.

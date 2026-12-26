@@ -77,6 +77,22 @@ A map is JSON: rows of each kind, with the names and the units that you have.
 
 `lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
 
+## Judge a map in pieces
+
+A host with a complete snapshot can send work to several workers. Each job gets findings, a pass, or a reason for no verdict and the ids of any missing rows. A worker that lost the far end of a linked line cannot pass it. Rule files stay the same.
+
+```python
+from loxodrome.rules.pieces import Pieces
+
+host = Pieces(layout_text, module_bytes)  # a list of compiled rules and measurements
+cut = host.cut(map_text, [[0], [0]])
+plan = cut["plan"]
+replies = [host.work(piece, rows) for piece, rows in zip(plan["pieces"], cut["rows"])]
+result = host.join(plan, replies)
+```
+
+Keep the plan at the source. Each call of `work` can run elsewhere with the same modules and settings. Read `result["jobs"]` as well as `result["report"]`. [Host calls in Rust, Python and TypeScript](docs/wiki/Hosts.md#checked-pieces) · [What is checked](contract.md#checked-pieces) · [When cutting pays](bench/pieces/README.md).
+
 ## Rules
 
 A rule measures something and compares it with a limit. It answers with a finding, with nothing, or with "no verdict" and the reason.
