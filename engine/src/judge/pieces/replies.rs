@@ -100,9 +100,11 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
     let (table, row): (String, Value) = serde_json::from_str(raw).map_err(|e| e.to_string())?;
     let id = row["id"].as_str().ok_or("missing row id")?;
     let revision = digest(raw);
-    if piece.expected.get(id) != Some(&revision) || have.insert(id.into(), revision).is_some() {
-      return Err(format!("unexpected, stale or repeated row {id}"));
+    if piece.expected.get(id) != Some(&revision) {
+      return Err(format!("unexpected or stale row {id}"));
     }
+    // rows::edit below rejects duplicate ids across all tables.
+    have.insert(id.into(), revision);
     data[&table].as_array_mut().ok_or("unplanned table")?.push(row);
   }
   let mut map = Map::new(Schema::read(layout)?)?;

@@ -45,6 +45,10 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
   let walk = r#"
     (local.set $t (local.get $first))
     (block $done (loop $again
+      ;; A silent module on a bare fragment. Only the source knows
+      ;; that the missing link should have been present.
+      (if (i32.lt_s (call $count (local.get $t)(global.get $p)) (i32.const 0))
+        (then (return (i32.const 1))))
       (br_if $done (i32.le_s (call $count (local.get $t)(global.get $p)) (i32.const 0)))
       (local.set $t (call $link (local.get $t)(global.get $p)(i32.const 0)))
       (local.set $n (i32.add (local.get $n)(i32.const 1)))
@@ -109,6 +113,14 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
   for cycle in [false, true] {
     let data = line(cycle).to_string();
     let expected = report(&schema, &data, &mut whole, "").unwrap();
+    if !cycle {
+      let mut fragment = line(false);
+      fragment["track"].as_array_mut().unwrap().pop();
+      let bare = report(&schema, &fragment.to_string(), &mut whole[..1], "").unwrap();
+      assert_eq!(bare["findings"], json!([]));
+      assert_eq!(bare["gaps"], json!([]));
+      assert_eq!(bare["stopped"], json!([]));
+    }
     let mut cut = worker.cut(&data, &cuts, 32).unwrap();
     assert_eq!(cut.plan.pieces.len(), 10);
     let work = |w: &mut Pieces, rows: &[Vec<String>]| {
@@ -137,7 +149,9 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       if cycle { 20 } else { 18 }
     );
     cut.rows[0].retain(|r| !r.contains("\"id\":\"t9\""));
-    let replies = work(&mut worker, &cut.rows);
+    let replies: Vec<_> = work(&mut worker, &cut.rows);
+    let lost = replies.last().unwrap().answers.iter().find(|a| a.ordinal == 0).unwrap();
+    assert_eq!(lost.missing, ["t9"]);
     let damaged = worker.join(&cut.plan, replies).unwrap();
     assert_eq!(damaged.jobs[0].status, Status::NoVerdict);
     assert_eq!(damaged.jobs[0].missing, ["t9"]);

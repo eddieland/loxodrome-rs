@@ -12,7 +12,8 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # Keep the usual page download small.
-pieces = []
+# Keep native field order in replies even when a page does the work.
+pieces = ["serde_json/preserve_order"]
 
 [dependencies]
 # The same sine and cosine in Python and in the browser.

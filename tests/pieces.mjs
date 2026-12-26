@@ -8,6 +8,7 @@ import { Measures, Rule, openMap, report } from "../page/rules.mjs";
 import { Pieces } from "../page/pieces.mjs";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
+const plain = await loadCore(readFileSync("page/engine.wasm"));
 const schema = readFileSync("target/park.json","utf8");
 const profile = `["net.tested"]
 version = 1
@@ -20,25 +21,27 @@ let seed = 454;
 const pick = (n) => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
 
 function check(ruleSet, rules, data, cuts) {
-  const map = openMap(core,schema,data);
-  const whole = report(core,rules,profile);
+  const map = openMap(plain,schema,data);
+  const whole = report(plain,rules,profile);
   assert.deepEqual(whole.stopped, []);
   assert.deepEqual(whole.tried.stopped, []);
+  const before=core.selected();
   const {plan,rows}=ruleSet.cut(data,cuts);
   const replies=plan.pieces.map((p,i)=>ruleSet.work(p,rows[i])).reverse();
-  assert.equal(core.selected(),map);
+  assert.equal(core.selected(),before);
+  assert.equal(plain.selected(),map);
   const result=ruleSet.join(plan,replies);
   assert.equal(result.jobs.length,plan.pieces.flatMap(p=>p.jobs).length);
   assert.equal(JSON.stringify(result.report),JSON.stringify(whole));
-  core.drop_map(map);
+  plain.drop_map(map);
   return {data,cuts,plan,rows,replies,report:result.report,profile};
 }
 
 for(const lang of ["py","rs","ts"]){
   const modules = files.map(name=>"target/"+name+"."+lang+".wasm").concat(measure);
   const bytes = modules.map(file=>readFileSync(file));
-  const own = new Measures(core,schema,bytes.at(-1));
-  const rules = bytes.slice(0,-1).map(b=>new Rule(core,schema,b,[own],{profile}));
+  const own = new Measures(plain,schema,bytes.at(-1));
+  const rules = bytes.slice(0,-1).map(b=>new Rule(plain,schema,b,[own],{profile}));
   const worker=new Pieces(core,schema,bytes,{profile});
   assert.equal(worker.inputs[0].links.length,0);
   assert.notEqual(worker.inputs[1].each,null);
@@ -69,7 +72,7 @@ for(const lang of ["py","rs","ts"]){
         assert.equal(a.status,"no_verdict");
         assert.deepEqual(a.missing,[lost]);
       }
-      assert.throws(()=>worker.work(piece,[...left,left[0]??"invalid"]),/repeated|expected/);
+      assert.throws(()=>worker.work(piece,[...left,left[0]??"invalid"]),/twice|expected/);
       assert.throws(()=>worker.join(one.plan,[one.replies[0],one.replies[0]]),/repeated/);
       const lostPiece=worker.join(one.plan,one.replies.slice(1));
       assert.ok(lostPiece.jobs.some(a=>a.reason==="missing_piece"));
@@ -113,26 +116,26 @@ for(const lang of ["py","rs","ts"]){
 {
   const modules=["target/post_fills.ts.wasm","target/post_passage.ts.wasm"].map(f=>readFileSync(f));
   const worker=new Pieces(core,schema,modules,{profile});
-  const rules=modules.map(b=>new Rule(core,schema,b,[],{profile}));
+  const rules=modules.map(b=>new Rule(plain,schema,b,[],{profile}));
   const data=JSON.stringify({post:[{id:"ok",at:[[0,-1]],age_group:null},{id:"slow",at:[[0,1]],age_group:"toddlers"}],net:[],slide:[]});
-  const map=openMap(core,schema,data);
+  const map=openMap(plain,schema,data);
   const {plan,rows}=worker.cut(data,[[],[0]]);
   const result=worker.join(plan,plan.pieces.map((p,i)=>worker.work(p,rows[i])));
   assert.equal(result.jobs.length,4);
   assert.equal(result.jobs[1].reason,"stopped");
   assert.ok(result.jobs.slice(2).every(a=>a.status==="passed"));
   assert.equal(result.report.stopped.length,1);
-  assert.equal(JSON.stringify(result.report),JSON.stringify(report(core,rules,profile)));
+  assert.equal(JSON.stringify(result.report),JSON.stringify(report(plain,rules,profile)));
   worker.close();
   for(const rule of rules)rule.close();
-  core.drop_map(map);
+  plain.drop_map(map);
 }
 
 const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
 for(const [index,line] of replies.trim().split("\n").entries()){
   const sample=cases[index];
   const reader=new Pieces(core,schema,sample.modules.map(f=>readFileSync(f)),{profile});
-  assert.deepEqual(reader.join(sample.plan,JSON.parse(line)).report,sample.report);
+  assert.equal(JSON.stringify(reader.join(sample.plan,JSON.parse(line)).report),JSON.stringify(sample.report));
   reader.close();
 }
 console.log("Pieces agree with whole reports in all three languages, native and WebAssembly");

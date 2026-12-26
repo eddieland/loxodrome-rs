@@ -14,6 +14,26 @@ def run() -> None:
     root = Path("target")
     layout = root / "park.json"
     cases: list[dict[str, Any]] = json.load(sys.stdin)
+    budget = Pieces(
+        layout.read_text(), [(root / f"{name}.ts.wasm").read_bytes() for name in ("post_fills", "post_passage")]
+    )
+    map_text = json.dumps(
+        {
+            "post": [
+                {"id": "slow", "at": [[0, -1]], "age_group": "toddlers"},
+                {"id": "fine", "at": [[0, 1]], "age_group": None},
+            ],
+            "net": [],
+            "slide": [],
+        }
+    )
+    two = budget.cut(map_text, [[], [0]])
+    receipts = [budget.work(piece, rows) for piece, rows in zip(two["plan"]["pieces"], two["rows"])]
+    joined = budget.join(two["plan"], receipts)
+    assert joined["report"]["stopped"][0]["rule"] == "post.fills"
+    assert joined["report"]["findings"] == []
+    assert [job["status"] for job in joined["jobs"]] == ["no_verdict", "findings", "passed", "passed"]
+    assert joined["jobs"][0]["reason"] == "stopped"
     with TemporaryDirectory() as temp:
         data = Path(temp) / "map.json"
         profile = Path(temp) / "profile.toml"
@@ -35,7 +55,7 @@ def run() -> None:
             # Cross the host boundary with the original tickets and encoded rows.
             plan = case["plan"]
             mixed = [worker.work(m, rows) for m, rows in zip(plan["pieces"], case["rows"])]
-            assert worker.join(plan, case["replies"])["report"] == whole
+            assert json.dumps(worker.join(plan, case["replies"])["report"]) == json.dumps(whole)
             print(json.dumps(mixed))
 
 

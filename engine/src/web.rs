@@ -142,7 +142,13 @@ unsafe extern "C" fn text_call(
     "measures_texts" => answer(measures::measures_texts(number)),
     "drop_measures" => answer(Ok(measures::drop_measures(number))),
     "judge_near" => answer(two(&given).and_then(|(rule, thing)| judge::judge_near(rule, thing))),
+    #[cfg(not(feature = "pieces"))]
     "judge_said" => answer(judge::judge_said(number)),
+    #[cfg(feature = "pieces")]
+    "judge_said" => answer(judge::judge_said(number).map(|mut said| {
+      said.sort_all_objects();
+      said
+    })),
     "example_count" => answer(example::example_count(number)),
     "example_open" => answer(two(&given).and_then(|(rule, at)| example::example_open(rule, at))),
     "example_differs" => answer(two(&given).and_then(|(rule, at)| example::example_differs(rule, at))),
@@ -213,7 +219,13 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
     ),
     "piece_merge" => answer(two(given).and_then(
       |(numbers, rules, plan, replies): (Vec<i32>, Vec<Inputs>, Plan, Vec<Receipt>)| {
-        pieces::merge(&numbers, &rules, &plan, replies)
+        // Workers keep insertion order for a native merger. A page
+        // orders JSON keys as in the ordinary page engine.
+        let mut result = pieces::merge(&numbers, &rules, &plan, replies)?;
+        for one in &mut result.heard {
+          one.said.sort_all_objects();
+        }
+        Ok(result)
       },
     )),
     _ => answer::<()>(Err(format!("there is no {name}"))),
