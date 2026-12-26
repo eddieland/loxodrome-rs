@@ -56,7 +56,7 @@ These are the boundaries to look for in a review. The alternatives are ways to t
 **Chosen** — Check the layout digest and the dependencies a module names.<br>
 **Instead of** — Trusting a version string alone.<br>
 **Because** — A property number can change meaning. See [what_a_rule_cannot_see_does_not_count](https://github.com/eddieland/loxodrome-rs/blob/main/digest/src/lib.rs).<br>
-**Revisit if** — A more selective [[compatibility check|Old modules and new schemas]] covers embedded numbers and imported ones alike.
+**Revisit if** — A more selective [[build check|Module checks]] covers embedded numbers and imported ones alike.
 
 ## 9 · What survives a stop
 

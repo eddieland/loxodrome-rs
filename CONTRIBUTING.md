@@ -52,7 +52,7 @@ cd loxodrome && uv run maturin develop && uv run pytest -q tests/test_ops.py
 - **No language of rules is built in.** The engine and its hosts see numbers and the data of [`contract.md`](contract.md), and need neither Python nor a compiler. A rule in any language gives the same answers in each host.
 - **Easy to read comes before fast,** in rules above all.
 - What nobody knows is never guessed. A rule that lacks a value says so.
-- A module names the words of the engine that it was built with, so change a word or the contract with care: `format` and `words_of_core` say what an old module still gets.
+- Keep one contract across all hosts. Change `format` when the data changes meaning and `words_of_core` when an engine word changes meaning. Refuse a mismatch with one sentence explaining what to rebuild.
 
 ## Conventions
 

@@ -115,7 +115,7 @@ Here is the only entry in `findings`.
   "measured": 1000,
   "unit": "mm",
   "severity": "error",
-  "limit": {"name": "min_room_mm", "value": 1500, "where": {}},
+  "limit": {"name": "min_room_mm", "value": 1500, "where": {}, "certain": true, "alternatives": []},
   "shown": {}
 }
 ```

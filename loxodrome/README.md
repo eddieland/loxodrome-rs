@@ -160,7 +160,8 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 ### Read and write results
 
 Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
-For one release a gap also gives `subject`, the first id. Keep repeated link occurrences.
+Keep repeated link occurrences. In a finding, `limit.certain` says whether that limit always fails.
+`limit.alternatives` lists the other limits that could break.
 An emitted target follows `@` in the key. Split at `@` and then `/` before applying `urllib.parse.unquote` to each part.
 A zero divisor gives an `arithmetic` gap on this judgement. Use `square_root(value, thing)` or `logarithm(value, thing)` for checked math. A bare `ValueError` stops the interpreted rule.
 To decline a measurement explicitly, import `NoVerdict` and raise `NoVerdict("cannot_measure", tree)`.

@@ -67,7 +67,7 @@ pub fn open_measures(layout: &str, module: &[u8]) -> Result<i32, String> {
   let said: Value = serde_json::from_slice(text).map_err(wrong)?;
   if said["format"] != FORMAT {
     return Err(format!(
-      "these measurements have the form {}, and only {FORMAT} is known",
+      "Rebuild the measurements in format {FORMAT} because the engine cannot read format {}.",
       said["format"]
     ));
   }
@@ -75,7 +75,7 @@ pub fn open_measures(layout: &str, module: &[u8]) -> Result<i32, String> {
   let names = section.measures.keys().cloned().collect::<Vec<_>>().join(", ");
   if section.format != FORMAT || section.words_of_core != WORDS {
     return Err(format!(
-      "{names} was built for a core with other words ({}, and here they are {WORDS}). Build it again",
+      "Rebuild {names} for core words {WORDS} because it requires version {}.",
       section.words_of_core
     ));
   }

@@ -4,12 +4,12 @@
 //! judges without a module hands over the same text.
 //!
 //! ```json
-//! {"format": 1, "words_of_core": 1,
+//! {"format": 2, "words_of_core": 1,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
 //!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
 //!           "limit": {"name": "min_room_mm", "value": {"count": 1200, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "…"},
-//!           "reach": {"count": 5, "unit": "m", "of": "Length"},
+//!           "numbers": [], "reach": {"count": 5, "unit": "m", "of": "Length"},
 //!           "exceptions": [{"where": {"age_group": "toddlers"}, "limit": {"count": 900, "unit": "mm", "of": "Length"}, "off": null}]},
 //!  "examples": [{"name": "…", "things": [{"kind": "swing", "id": "A", "at": [[0, 0], [2, 0]], "values": {"seats": 2}}],
 //!                "expect": [{"on": "A", "value": {"count": 1, "unit": "m", "of": "Length"}, "at": [0, 0], "shown": {}},
@@ -27,7 +27,7 @@ use crate::rows::whole;
 use crate::schema::Schema;
 
 /// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// Goes up when a word in [`each_word`](crate::each_word) goes or means
 /// something else, but not for a new one.
 pub const WORDS: u32 = 1;
@@ -82,7 +82,6 @@ pub(crate) struct Declared {
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
   pub limit: Limit,
-  #[serde(default)]
   pub numbers: Vec<Number>,
   #[serde(default)]
   exceptions: Vec<Except>,
@@ -181,6 +180,11 @@ pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), Strin
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
+  if reserved.contains(&primary) || primary.trim().is_empty() {
+    return Err(format!(
+      "Rename the primary limit `{primary}` because its name is empty or reserved."
+    ));
+  }
   let mut used = std::collections::BTreeSet::from([primary]);
   for number in numbers {
     let name = number.name.as_str();
@@ -217,7 +221,7 @@ struct Except {
 /// Another limit somewhere, in the unit of the limit.
 #[derive(Debug, Clone)]
 pub(crate) struct Exception {
-  /// With the names that properties have now.
+  /// The selectors named by this exception.
   pub place: BTreeMap<String, String>,
   pub limit: Option<f64>,
   pub numbers: BTreeMap<String, i64>,
@@ -325,15 +329,6 @@ impl Unit {
   }
 }
 
-/// Both directions of an incompatible change need an actionable diagnosis.
-pub(crate) fn mismatch(needed: u32, here: u32) -> &'static str {
-  if needed > here {
-    "Upgrade loxodrome to match the compiler, or build it again with this version"
-  } else {
-    "Build it again with this version, or use the older loxodrome that built it"
-  }
-}
-
 impl Section {
   /// Read what a rule says, and see whether it was built for this schema.
   ///
@@ -348,22 +343,20 @@ impl Section {
     let Form { format } = serde_json::from_str(text).map_err(wrong)?;
     if format != FORMAT {
       return Err(format!(
-        "this rule has the form {format}, and only {FORMAT} is known. {}",
-        mismatch(format, FORMAT)
+        "Rebuild the rule in format {FORMAT} because the engine cannot read format {format}."
       ));
     }
     let mut section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
     if section.words_of_core != WORDS {
       return Err(format!(
-        "{id} was built for a core with other words ({}, and here they are {WORDS}). {}",
-        section.words_of_core,
-        mismatch(section.words_of_core, WORDS)
+        "Rebuild {id} for core words {WORDS} because it requires version {}.",
+        section.words_of_core
       ));
     }
     if section.schema != schema.digest {
       return Err(format!(
-        "{id} was built for another schema than {}, version {}, as it is now. Build it again",
+        "{id} was built for another schema than {}, version {}, as it is now, so rebuild it.",
         schema.name, schema.version
       ));
     }
@@ -373,7 +366,7 @@ impl Section {
       .find(|(file, was)| schema.words.get(*file) != Some(was))
     {
       return Err(format!(
-        "{id} was built with other words than {file} has now. Build it again"
+        "{id} was built with other words than {file} has now, so rebuild it."
       ));
     }
     for (name, was) in &section.measures {
@@ -383,7 +376,7 @@ impl Section {
         .ok_or_else(|| format!("{id} asks for {name}, which this schema does not measure"))?;
       if now.edition.as_ref() != Some(was) {
         return Err(format!(
-          "{id} was built with another edition of the measurement {name}. Build it again"
+          "{id} was built with another edition of the measurement {name}, so rebuild it."
         ));
       }
     }

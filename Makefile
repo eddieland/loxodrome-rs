@@ -265,8 +265,10 @@ test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modu
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs
 	node tests/numbers.mjs
+	.venv/bin/python -m tests.test_combinations > target/combinations.json
+	node tests/combinations.mjs
 	node tests/pieces.mjs
-	cargo test -q --locked -p loxodrome-host --test pieces replay_three -- --ignored
+	cargo test -q --locked -p loxodrome-host --test pieces replay_ -- --ignored
 
 .PHONY: test-page
 test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally

@@ -26,9 +26,9 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 1, "words_of_core": 1, "schema": on()["digest"], "words": {},
+    "format": 2, "words_of_core": 1, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
       "limit": {"name": "min_width_mm", "value": mm(100), "stricter": -1, "why": "so"},
       "exceptions": [
@@ -146,7 +146,7 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   // What is in `off` is not in `z`: only one thing can hold another, and these
   // links are several.
   assert_eq!(json!(found), json!(expected));
-  let gap = json!({"rule": "thing.wide", "subject": "who-knows", "key":"thing.wide/who-knows", "subjects":["who-knows"], "reason": "missing_value", "about": "sort"});
+  let gap = json!({"rule": "thing.wide", "key":"thing.wide/who-knows", "subjects":["who-knows"], "reason": "missing_value", "about": "sort"});
   assert_eq!(said["gaps"], json!([gap]));
 }
 
@@ -217,8 +217,8 @@ fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
   let said = judge_said(rule).unwrap();
   assert_eq!((&said["findings"], &said["not_in_data"]), (&json!([]), &json!({})));
   let gaps = [
-    json!({"rule":"thing.wide","subject":"a","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"missing_thing","about":"gone"}),
-    json!({"rule":"thing.wide","subject":"c","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","about":"likes"}),
+    json!({"rule":"thing.wide","subjects":["a","gone"],"key":"thing.wide/a/gone","reason":"missing_thing","about":"gone"}),
+    json!({"rule":"thing.wide","subjects":["c"],"key":"thing.wide/c","reason":"missing_link","about":"likes"}),
   ];
   assert_eq!(said["gaps"], json!(gaps));
   // Also what is not there: it can come.
@@ -439,10 +439,10 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(2), "Upgrade loxodrome"),
-    ("/format", json!(0), "Build it again"),
-    ("/words_of_core", json!(9), "Upgrade loxodrome"),
-    ("/words_of_core", json!(0), "Build it again"),
+    ("/format", json!(1), "cannot read format 1"),
+    ("/format", json!(0), "Rebuild"),
+    ("/words_of_core", json!(9), "Rebuild"),
+    ("/words_of_core", json!(0), "Rebuild"),
     ("/schema", json!("e"), "another schema"),
     ("/words", json!({"words.rs": "e"}), "other words than words.rs has now"),
     ("/rule/text", json!(" "), "does not say what it measures"),
@@ -683,7 +683,7 @@ const FILE: &str = "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [1
 
 #[test]
 fn a_file_and_a_profile_change_the_limit_and_no_example() {
-  let profile = "['thing.wide']\nversion = 6\nmin_width_mm = 50\nseverity = 'error'\nwhy = 'p'\n\
+  let profile = "['thing.wide']\nversion = 7\nmin_width_mm = 50\nseverity = 'error'\nwhy = 'p'\n\
     except = [{ where = { sort = 'x' }, off = true }, { where = { sort = 'y' }, severity = 'info' }]\n\
     ['thing.other']\nwhy = 'not here'";
   let rule = laid(&section(), FILE, profile).unwrap();
@@ -715,10 +715,7 @@ fn a_file_and_a_profile_change_the_limit_and_no_example() {
   );
   assert_eq!(
     rule_notes(rule).unwrap(),
-    [
-      "the profile was written for version 6, and this is version 7: look whether its numbers still fit",
-      "the profile has an exception for sort = \"y\", and nothing that was judged lies there",
-    ]
+    ["the profile has an exception for sort = \"y\", and nothing that was judged lies there",]
   );
 }
 
@@ -1061,7 +1058,7 @@ fn gaps_identify_each_link_even_when_the_reason_is_the_same() {
   for (gap, target) in gaps.iter().zip(["b", "b", "c", "lost"]) {
     assert_eq!(gap["key"], format!("thing.wide/a/{target}"));
     assert_eq!(gap["subjects"], json!(["a", target]));
-    assert_eq!(gap["subject"], "a");
+    assert_eq!(gap["subjects"][0], "a");
   }
 }
 
@@ -1156,7 +1153,7 @@ fn flags_and_alternatives_only_admit_possible_limits() {
   let result = run(rule);
   assert_eq!(result["findings"].as_array().unwrap().len(), 2, "{result}");
   assert_eq!(result["gaps"].as_array().unwrap().len(), 1);
-  assert_eq!(result["gaps"][0]["subject"], "c");
+  assert_eq!(result["gaps"][0]["subjects"][0], "c");
   let both = open("except=[{where={sort=false},min_width_mm=60},{where={sort=true},min_width_mm=70}]").unwrap();
   assert_eq!(run(both)["gaps"], json!([]));
   for wrong in [
@@ -1172,14 +1169,26 @@ fn flags_and_alternatives_only_admit_possible_limits() {
 const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
 
 #[test]
-fn any_can_still_be_the_name_of_a_legacy_count_limit() {
+fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
+  let mut old = section();
+  old["rule"].as_object_mut().unwrap().remove("numbers");
+  old["format"] = json!(1);
+  assert_eq!(
+    laid(&old, FILE, "").unwrap_err(),
+    "Rebuild the rule in format 2 because the engine cannot read format 1."
+  );
+  old["format"] = json!(2);
+  assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
+}
+
+#[test]
+fn any_is_reserved_for_selectors() {
   let mut said = section();
   said["rule"]["limit"] = json!({"name":"any","value":2,"stricter":1,"why":"space"});
   said["rule"]["exceptions"] = json!([]);
   let file = "severity='warning'\nany=2\nwhy='space'\nexcept=[{where={sort='x'},any=4}]";
-  let filled = crate::settings::fill(&on().to_string(), &said.to_string(), file).unwrap();
-  let filled: Value = serde_json::from_str(&filled).unwrap();
-  assert_eq!(filled["rule"]["exceptions"][0]["limit"], 4);
+  let error = crate::settings::fill(&on().to_string(), &said.to_string(), file).unwrap_err();
+  assert!(error.contains("`any`") && error.contains("reserved"), "{error}");
 }
 
 fn numbered() -> Value {
@@ -1617,4 +1626,57 @@ fn a_key_recovers_the_rule_judged_ids_and_targets() {
   assert_eq!(result_key("post.near", ["P"], ["A"]), "post.near/P@A");
   assert_eq!(result_key("post.near", ["A", "B"], ["C"]), "post.near/A/B@C");
   assert_eq!(result_key("post.near", ["A"], ["B", "C"]), "post.near/A@B/C");
+}
+
+fn judge_unknown_flags(exceptions: &str, width: f64) -> Value {
+  let mut layout = on();
+  layout["limits_by"] = json!(["sort", "count"]);
+  for at in [1, 5] {
+    let property = &mut layout["kinds"][2]["properties"][at];
+    property["type"] = json!("bool");
+    property["optional"] = json!(false);
+    property["choices"] = Value::Null;
+  }
+  let layout = signed(layout);
+  let mut declaration = numbered();
+  declaration["schema"] = layout["digest"].clone();
+  let file = NUMBERS.replace("[numbers]", &format!("except=[{exceptions}]\n[numbers]"));
+  let schema = layout.to_string();
+  let filled = crate::settings::fill(&schema, &declaration.to_string(), &file).unwrap();
+  let rule = open_rule(&schema, &filled, "", "").unwrap();
+  let mut data = Map::new(Schema::read(&schema).unwrap()).unwrap();
+  edit(
+    &mut data,
+    &json!({"line":[{"id":"L","at":[[0,0],[0,9]]}],"thing":[{"id":"P"}]}).to_string(),
+  )
+  .unwrap();
+  with(|s| s.hold_map(data));
+  assert_eq!(judge_at(rule, 1, 0), -1);
+  crate::session::rule_also(1, 3.);
+  judge_measured(rule, width, place_on(0, 0));
+  judge_said(rule).unwrap()
+}
+
+#[test]
+fn joint_failure_can_switch_between_a_length_and_a_count() {
+  let report = judge_unknown_flags(
+    "{where={sort=true},min_width_mm=80,severity='error'}, {where={sort=false},max_posts=4}",
+    90000.,
+  );
+  assert_eq!(report["gaps"], json!([]));
+  let finding = &report["findings"][0];
+  assert_eq!(finding["limit"]["name"], "min_width_mm");
+  assert_eq!(finding["limit"]["alternatives"], json!(["max_posts"]));
+  assert_eq!(finding["limit"]["certain"], false);
+  assert_eq!(finding["severity"], "error");
+  assert_eq!(finding["measured"], 90);
+}
+
+#[test]
+fn joint_gap_ignores_a_flag_that_only_changes_severity() {
+  let report = judge_unknown_flags(
+    "{where={sort=true},severity='info'}, {where={count=true},max_posts=4}",
+    120000.,
+  );
+  assert_eq!(report["gaps"][0]["about"], "count");
 }

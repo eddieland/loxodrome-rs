@@ -270,13 +270,7 @@ impl Example {
           let key = format!("{prefix}/{on}");
           let found = gaps
             .iter()
-            .position(|one| one["key"] == key && one["reason"] == **reason)
-            // Older modules gave only the first end. Consume one occurrence.
-            .or_else(|| {
-              gaps
-                .iter()
-                .position(|one| one["subjects"][0] == **on && one["reason"] == **reason)
-            });
+            .position(|one| one["key"] == key && one["reason"] == **reason);
           gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
         }
         Expected::Finding {

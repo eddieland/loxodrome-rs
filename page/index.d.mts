@@ -14,12 +14,10 @@ export interface Finding extends Result {
   measured: number;
   unit: string;
   severity: "info" | "warning" | "error";
-  limit: { name: string; value: number; where: Record<string, unknown> };
+  limit: { name: string; value: number; where: Record<string, unknown>; certain: boolean; alternatives: string[] };
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {
-  /** @deprecated Use subjects[0]. Kept for one release. */
-  subject: string;
   /** Missing rows when a checked piece could not answer. */
   missing?: string[];
   reason: string;

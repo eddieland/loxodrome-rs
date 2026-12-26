@@ -306,7 +306,7 @@ impl Heard {
       let mut record = |subjects: &[&str]| {
         gaps.push(json!({
           "rule":self.id, "key":judge::result_key(&self.id, subjects.iter().copied(), []),
-          "subjects":subjects, "subject":answer.first, "reason":reason,
+          "subjects":subjects, "reason":reason,
           "about":answer.missing.join(", "), "missing":answer.missing
         }));
       };

@@ -82,8 +82,21 @@ pub fn command(mut given: Vec<String>) -> u8 {
   }
 }
 
-/// The report as a line for each finding, each thing without a verdict, and
-/// whatever else it says.
+/// Name the limit shown and identify other possible breaches.
+pub(crate) fn limit_label(limit: &Value) -> String {
+  let name = limit["name"].as_str().unwrap_or_default();
+  let others = limit["alternatives"].as_array().expect("a list of limits");
+  if others.is_empty() {
+    return name.to_owned();
+  }
+  let names: Vec<_> = others.iter().filter_map(Value::as_str).collect();
+  if limit["certain"] == true {
+    format!("{name}, possibly also {}", names.join(", "))
+  } else {
+    format!("one of {name}, {}", names.join(", "))
+  }
+}
+
 fn lines(report: &Value) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
@@ -105,13 +118,18 @@ fn lines(report: &Value) -> String {
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       out += &format!(
-        "{}{on_trial}: {}: {}: {}{unit}, the limit is {}{unit} ({})\n",
+        "{}{on_trial}: {}: {}: {}{unit}, {} {}{unit} ({})\n",
         text(&one["severity"]),
         text(&one["rule"]),
         subjects.join(", "),
         one["measured"],
+        if one["limit"]["certain"] == true {
+          "the limit is"
+        } else {
+          "a possible limit is"
+        },
         one["limit"]["value"],
-        text(&one["limit"]["name"]),
+        limit_label(&one["limit"]),
       );
     }
     for one in &gaps {

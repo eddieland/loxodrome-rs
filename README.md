@@ -103,7 +103,7 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
 
-Both `findings` and `gaps` now have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. The old `subject` on a gap stays for one release. Read [what changes for report readers](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 
@@ -176,7 +176,7 @@ why = "In winter they wear thick coats. First we want to see what it finds"
 ```
 
 - **`range`** in the file of the rule says what others may set. Without it, nobody else may set the limit.
-- **`version`** is that of the rule for which the number was chosen. If the rule has another one now, the report says so in `notes`.
+- **`version`** is that of the rule for which the number was chosen. The engine refuses a profile for another version.
 - **`except`** works as beside the rule: another limit or severity by one of the `limits_by` of the schema, or `off = true`. A profile that would loosen an exception of the rule without naming it is refused, with what to write.
 - **`trial = true`**, here or beside the rule: its findings stand in `tried` in the report, and count for nothing. A new rule begins so.
 - **To try a new version beside the old one**, give it a file and an id of its own, `swing.room-next`, on trial.

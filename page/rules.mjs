@@ -147,6 +147,7 @@ export class Measures {
  */
 export class Rule {
   constructor(core, schema, bytes, measures = [], { file = "", profile = "" } = {}) {
+    if (typeof core.judge_nothing !== "function") throw new Error("Update the engine to finish calls without readings.");
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
     const [section] = WebAssembly.Module.customSections(this.module, "rule");
@@ -294,7 +295,7 @@ export class Rule {
     }
     if (code === NOTHING) {
       const done = core.judge_emitted(number);
-      return this.taken(done === 0 ? (core.judge_nothing?.(number) ?? 0) : done);
+      return this.taken(done === 0 ? core.judge_nothing(number) : done);
     }
     // The memory of a module can grow, and then an older view is of nothing.
     const memory = new DataView(this.memory.buffer);

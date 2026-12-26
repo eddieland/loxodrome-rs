@@ -1,6 +1,6 @@
 # Modules
 
-A `.wasm` file carries one compiled rule or a set of shared measurements. A rule file contains its examples and settings. A host can read that description before running the code. For why WebAssembly and what a rule may ask, see [[Running a compiled rule]]. For a rejected build, start with [[Old modules and new schemas]].
+A `.wasm` file carries one compiled rule or a set of shared measurements. A rule file contains its examples and settings. A host can read that description before running the code. For why WebAssembly and what a rule may ask, see [[Running a compiled rule]]. For a rejected build, start with [[Module checks]].
 
 ## Small on purpose
 
@@ -48,7 +48,7 @@ A schema can declare a measurement that the engine does not have, and a module m
 
 **The host links the function directly into the rule.** No list of names is looked up during a judgement. Only a host that counts puts a function of its own between the two.
 
-**A rule is tied to the edition of what it calls.** The edition is the digest of the bytes of the module. The examples of a rule hold for the measurement with which they were tried. After a change, rebuild callers and check the examples again. Both `make try` and `lox-judge` check examples before judging a map. Even a change that leaves every value the same can invalidate the old rules.
+**A rule is tied to the edition of what it calls.** The edition is the digest of the bytes of the module. The examples of a rule hold for the measurement with which they were tried. After a change, rebuild callers and check the examples again. Both `make try` and `lox-judge` check examples before judging a map. The edition depends on the bytes even when measured values stay the same.
 
 **A measurement gets only what is known.** So no author of one has to ask whether a value is there. If it does not know the answer itself, it leaves a reason in the engine. The rule hands on the number of the reason without reading it, and the report says what was missing on which thing.
 

@@ -10,7 +10,7 @@ use crate::quantity::{Length, Value};
 use crate::rule::Rule;
 
 /// The form of the data, and the edition of the words in `core.rs`.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const WORDS_OF_CORE: u32 = 1;
 
 /// A rule, to say what it is.
@@ -134,13 +134,11 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
       "of": T::NAME,
     },
   });
-  if !rule.numbers.is_empty() {
-    said["numbers"] = rule
-      .numbers
-      .iter()
-      .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
-      .collect();
-  }
+  said["numbers"] = rule
+    .numbers
+    .iter()
+    .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
+    .collect();
   if let Some(reach) = rule.reach {
     said["reach"] = plain(reach);
   }

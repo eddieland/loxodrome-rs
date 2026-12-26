@@ -553,7 +553,7 @@ export const noVerdict = (on: string, reason: Reason): Expected => ({ on, reason
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [1, 1];
+const [FORMAT, WORDS_OF_CORE] = [2, 1];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;
@@ -595,7 +595,7 @@ export function _said(rule: Rule, about: Files) {
       kind: from._table,
       link: link?.name ?? null,
       limit: { ...limit, of: limit.of?.name ?? null },
-      ...(rule.numbers?.length && { numbers: rule.numbers.map((n) => ({ ...n, of: n.of?.name ?? null })) }),
+      numbers: (rule.numbers ?? []).map((n) => ({ ...n, of: n.of?.name ?? null })),
       ...(reach && { reach: plain(reach) }),
     },
     examples: examples.map(({ name, things, expect, north_up }) => ({
