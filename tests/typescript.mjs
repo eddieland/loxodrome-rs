@@ -118,7 +118,7 @@ for (const one of all) {
     continue;
   }
   const rule = new Rule(core, JSON.stringify(layout), readFileSync(`${base}.wasm`), measures);
-  const by = await reference(core, layout, JSON.parse(readFileSync(`${base}.json`, "utf8")), one.file, measures);
+  const by = await reference(core, layout, JSON.parse(readFileSync(`${base}.json`, "utf8")), one.file, measures, one.arithmetic);
   const [is, wanted] = [says(rule), says(by)];
   if (Boolean(is.stopped) !== Boolean(wanted.stopped) || !same(is.said ?? null, wanted.said ?? null)) {
     const short = (said) => said.stopped ?? JSON.stringify([said.said.findings.map(({ subjects, measured, at, shown }) => [subjects, measured, at, shown]), said.said.gaps, said.said.not_in_data]);

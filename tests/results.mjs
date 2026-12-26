@@ -1,6 +1,7 @@
 // All three compilers, both WebAssembly hosts, Python and the piece reader.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { loadCore } from "../page/core.mjs";
 import { Rule, openMap, report } from "../page/rules.mjs";
@@ -8,6 +9,22 @@ import { Pieces } from "../page/pieces.mjs";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
 const layout = readFileSync("target/park.json", "utf8");
+// Byte-for-byte snapshots from main (b774d62), before any new result words.
+// Each host has its own JSON ordering and whitespace.
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+const single = "tests/park/single.json";
+const original = openMap(core, layout, readFileSync(single, "utf8"));
+for (const lang of ["py", "rs", "ts"]) {
+  const path = `target/post_near.${lang}.wasm`;
+  const native = execFileSync("target/debug/lox-judge", ["target/park.json", single, path]);
+  assert.equal(hash(native), "1a8d69855965aae07b524e1d970668b9d43198c6d0e09b20c7c4df8aca84ac55");
+  const rule = new Rule(core, layout, readFileSync(path));
+  core.select(original);
+  assert.equal(hash(JSON.stringify(report(core, [rule]))), "a79afab8aab3b5f65d92cf360d2cae113f1ae70b34e84f6311ffea68e8794a6b");
+  rule.close();
+}
+core.drop_map(original);
+
 const file = "tests/park/results.json";
 const rows = readFileSync(file, "utf8");
 const map = openMap(core, layout, rows);
@@ -23,6 +40,7 @@ for (const path of ["", "tests/park/room.toml"]) {
     const args = [...(path ? ["--profile", path] : []), "target/park.json", file, ...files];
     assert.deepEqual(JSON.parse(execFileSync("target/debug/lox-judge", args)), expected);
     const rules = modules.map(bytes => new Rule(core, layout, bytes, [], { profile }));
+    core.select(map);
     assert.deepEqual(report(core, rules, profile), expected);
     assert.deepEqual(report(core, rules, profile), expected);
     for (const rule of rules) rule.close();

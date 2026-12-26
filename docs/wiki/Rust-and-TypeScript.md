@@ -26,7 +26,7 @@ A rule in TypeScript goes through the compiler for rules in Python, and no inter
 4. `lox-schema fill` puts in what stands beside the rule, such as the number of the limit.
 5. `lox-compile` reads the tree with [`tree.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/tree.rs) and writes the module.
 
-**A line gives what JavaScript gives, or stops the rule with its line, or is refused when it is built.** That is the promise of `read.mjs`, and a refusal says what to write instead. Two things differ on purpose. Whole numbers stay exact beyond 2⁵³, and stop the rule beyond 2⁶³. What would be `Infinity` or `NaN` stops it too.
+**The compiler checks arithmetic.** Whole numbers stay exact beyond 2⁵³, and stop the rule beyond 2⁶³. A zero divisor or a negative argument to `Math.sqrt` gives the current judgement an `arithmetic` gap. An invalid result such as an unexplained `Infinity` or `NaN` still stops the rule. In Rust use `divide(a, b, thing)?` and `square_root(a, thing)?` for checked arithmetic. A panic still stops the rule. See [answers and examples](../../AGENTS.md).
 
 [`tests/typescript.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/typescript.mjs) holds that promise: it judges each piece of code in [`snippets.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/snippets.mjs) as a module and in Node, with the same engine, and compares. A new word needs a piece there, and so does a new refusal.
 

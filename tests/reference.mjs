@@ -19,7 +19,7 @@ const names = [...readFileSync("typescript/core.d.ts", "utf8").matchAll(/export 
 const lox = scripts(names.map((name) => `export const ${name} = (...given) => globalThis.core.${name}(...given);`).join("\n"));
 
 /** Make it from the file of the rule and from what `lox-schema fill` says about it. `layout` is the schema as data. */
-export async function reference(core, layout, said, file, measures) {
+export async function reference(core, layout, said, file, measures, arithmetic) {
   const { _Unknown } = await import(lox);
   const { default: rule } = await import(pathToFileURL(file).href);
   const labels = rule.shows ?? [];
@@ -28,7 +28,7 @@ export async function reference(core, layout, said, file, measures) {
     properties: layout.kinds.flatMap((kind) => kind.properties.map((one) => [kind.name, one.name])),
     texts: layout.kinds.flatMap((kind) => kind.properties.flatMap((one) => one.choices ?? [])),
   };
-  const ref = new (inNode((...given) => judge(rule, _Unknown, ...given)))(core, JSON.stringify(layout), onlySaid(every), measures);
+  const ref = new (inNode((...given) => judge(rule, _Unknown, arithmetic, ...given)))(core, JSON.stringify(layout), onlySaid(every), measures);
   ref.labels = labels;
   return ref;
 }
@@ -37,13 +37,15 @@ export async function reference(core, layout, said, file, measures) {
 const [VALUE, PLACE, SHOWN, REASON, LIST, ENTRIES] = [16, 24, 28, 32, 64, 128];
 
 /** Judge as a module does, and leave the answer in `view`. */
-function judge(rule, Unknown, view, first, second) {
+function judge(rule, Unknown, arithmetic, view, first, second) {
   const put = (at, value) => view.setInt32(at, value, true);
   const link = "from" in rule.each ? rule.each : null;
   const from = link ? link.from : rule.each;
   let said;
   try {
-    said = link ? rule.judge(new from(first), new (link.to())(second)) : rule.judge(new from(first));
+    const it = new from(first);
+    if (arithmetic?.(it)) throw new Unknown("arithmetic", first);
+    said = link ? rule.judge(it, new (link.to())(second)) : rule.judge(it);
   } catch (why) {
     if (!(why instanceof Unknown)) throw why;
     why.numbers.forEach((one, at) => put(REASON + 4 * at, one));

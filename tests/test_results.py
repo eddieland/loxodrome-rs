@@ -4,6 +4,7 @@ import json
 import math
 import sys
 from copy import copy
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,14 @@ PROFILE = (PARK / "room.toml").read_text()
 
 def report(profile: str = "") -> dict[str, Any]:
     return judge(USE, ROWS, profile)
+
+
+def test_single_finding_report_has_the_bytes_from_main() -> None:
+    use = copy(USE)
+    use.rules = [use.rule("post.near")]
+    old = "a0f35b9c8d5d3f490ccd5a17869018b74b367b74736a0811e2d6fd4310bfc3c3"
+    said = judge(use, json.loads((PARK / "single.json").read_text()))
+    assert sha256(json.dumps(said).encode()).hexdigest() == old
 
 
 def test_both_ends_survive_the_same_uncertainty() -> None:
