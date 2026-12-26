@@ -160,7 +160,11 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
 
     rule = copy(USE.rule("post.room"))
     rule.judge = partial
-    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1], "slide": ROWS["slide"][:2]})
+    # Keep one judged post. Both frames must still be readable by the search
+    # so the test reaches the failure after the second emission.
+    slides = [{**row, "posts": ["P"]} for row in ROWS["slide"][:2]]
+    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1], "slide": slides})
+    assert not on.problems
     one = Judge(USE.schema, rule)
     if problem in {"domain", "log", "divide", "declined"}:
         out = one.all()
