@@ -70,3 +70,20 @@ A search from a linked area must fit around its whole inside. A hole in what is 
 ## Lines that are not on the map
 
 A measurement can put places together to a line ([`made.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/made.rs)). Its number begins at 2^30, where no thing has one, so each word can tell the two apart. Such a line is gone at the next judgement, and `near` does not look around it. A place on it belongs to the thing that it was taken from, so a finding still names something with an id.
+
+## Values along a line
+
+[`along.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/along.rs) walks two chains of lines together. A chain is in the given order. Adjacent ends must have the same map position. Try the first line as drawn and then reversed, turning each later line to meet it. A single first bank starts as drawn. Turn the whole second chain if that lowers the sum of the two end chords. At a tie pair the smaller ends in latitude then longitude order.
+
+Add the chord lengths of each bank separately. At distance *s* out of *L* along the first, take the same fraction *s/L* along the second. Use one plane at the start of the first bank, with all positions within 20 km of it. Each projected coordinate rounds to a micrometer. Between positions interpolate in this plane. The measured gap uses these coordinates directly. Only the two places to show go back onto the map grid. Measuring again between those rounded places can give a slightly different distance.
+
+Merge the two sets of distances in order. Between consecutive breaks the displacement is **a + t d** for *t* from 0 to 1. This gives the entire curve, including when the banks cross.
+
+* Its length is convex. The maximum is at an end. Also test the minimum at **−(a · d)/(d · d)** if inside. Compare the unrounded values in order, keeping the first at equality. There is no sampling error. Arithmetic uses binary64 and rounding the two projected vertices on each bank contributes at most √2 µm to the gap at a given fraction.
+* To find how much is below a limit, intersect the displacement segment with the open disk of that radius. A constant part at the limit counts for nothing. Weight each fraction by its length on the first bank.
+* In axes along and across **d**, integrate **√(x² + h²)** at constant offset *h*. [`curve.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/along/curve.rs) uses the sum of the two radii to avoid subtracting near-equal primitives. The inverse hyperbolic tangent comes from pinned `libm`. The derivative increases on each piece, so both end slopes suffice for its greatest magnitude.
+* Heights and signed height differences are affine. The mean on a piece is the average of its ends. A vertical jump gives no single height. A missing height matters only on a piece the question needs. A slope looks ahead at a bend and back at the end of a stretch.
+
+A profile belongs to one judgement. All input lines count as reads for edits. Sections share the same edges, retaining the line, index and direction for each witness. Building costs linear time and space in the positions. A spot uses binary search. One walk gives the extremes, mean and largest absolute rate. Later questions use that summary. A new threshold or a request for all readings walks the selected pieces again. Only the last whole profile on unchanged map lines is reused automatically. Keep the profile to reuse it across other calls. A line made by a measurement can grow, so asking anew always rebuilds it.
+
+Run `make bench-along` for [the comparison with the vertex loop](https://github.com/eddieland/loxodrome-rs/tree/main/bench/along).

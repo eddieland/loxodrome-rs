@@ -467,6 +467,20 @@ pub fn asked(caller: &mut Caller<'_, State>) -> wasmtime::Result<()> {
   Ok(())
 }
 
+/// Charge for the number of positions and stretches a profile operation
+/// actually visited. The ordinary cost of a word covers constant work.
+///
+/// # Errors
+/// The rule ran out of fuel.
+#[inline]
+pub fn charge_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::Result<()> {
+  if matches!(name, "along_open" | "along_read" | "along_stat" | "along_walk") {
+    let steps = session::along_steps() as u64;
+    caller.set_fuel(caller.get_fuel()?.checked_sub(steps).ok_or(Trap::OutOfFuel)?)?;
+  }
+  Ok(())
+}
+
 /// What a module may ask, and the numbers that it takes: the rest of the core
 /// is not for it.
 fn link(engine: &Engine, store: &mut Store<State>, part: &Part, texts: Vec<i32>) -> Result<Linker<State>, String> {
@@ -480,7 +494,9 @@ fn link(engine: &Engine, store: &mut Store<State>, part: &Part, texts: Vec<i32>)
             stringify!($name),
             |mut caller: Caller<'_, State>, $($value: $kind),*| -> wasmtime::Result<$gives> {
               asked(&mut caller)?;
-              Ok(session::$name($($value),*))
+              let result = session::$name($($value),*);
+              charge_profile(&mut caller, stringify!($name))?;
+              Ok(result)
             },
           )
           .map_err(said)?;

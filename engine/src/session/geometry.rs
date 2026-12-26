@@ -27,7 +27,7 @@ impl Session {
   }
 
   /// Say why nobody can know what was asked, by a thing.
-  fn not_known(&mut self, reason: i32, thing: Thing) {
+  pub(super) fn not_known(&mut self, reason: i32, thing: Thing) {
     self.why = Some(self.reasons.put(super::Unknown {
       reason,
       about: A_THING,

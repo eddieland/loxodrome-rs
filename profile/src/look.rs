@@ -299,6 +299,7 @@ fn link(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Resul
             asked(&mut caller)?;
             look(|look| look.before(&mut caller));
             let given = session::$name($($value),*);
+            loxodrome_host::charge_profile(&mut caller, stringify!($name))?;
             look(|look| look.after(&mut caller, WORD, &[$(Number::from($value)),*], Number::from(given)));
             Ok(given)
           },
