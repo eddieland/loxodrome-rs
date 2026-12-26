@@ -1,0 +1,218 @@
+"""Ownership of coordinates and nulls through Arrow, with and without extension registration."""
+
+import json
+import math
+import re
+import struct
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+from loxodrome.ext.tables import Table, open_map, to_arrow
+from loxodrome.rules import SchemaError, core
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Judge, Map
+
+pa = pytest.importorskip("pyarrow")
+park = Use(Path("tests/park"))
+schema = park.schema
+point = struct.pack(">BIdd", 0, 1, 120, 4)
+
+
+def _native(kind: str, data: Any, **metadata: Any) -> Any:
+    field = pa.field(
+        "geometry",
+        data.type,
+        metadata={
+            "ARROW:extension:name": f"geoarrow.{kind}",
+            "ARROW:extension:metadata": json.dumps({"crs": "EPSG:4326", **metadata}),
+        },
+    )
+    return pa.table({"id": range(len(data))}).append_column(field, data)
+
+
+def test_separated_coordinates_across_slices() -> None:
+    xy = pa.struct([pa.field(name, pa.float64(), nullable=False) for name in "xy"])
+    points = pa.array([(0, 0), (180.0, -1.5e-9), (-179.5, 90.0)], type=xy)
+    data = _native("point", pa.chunked_array([points.slice(1, 1), points.slice(0, 0), points.slice(2)]))
+    with closing(open_map(schema, post=data)):
+        a, b = (core.place_on(i, 0) for i in (0, 1))
+        assert (core.place_lat_ndeg(a), core.place_lon_ndeg(a)) == (-2, -180_000_000_000)
+        assert (core.place_lat_ndeg(b), core.place_lon_ndeg(b)) == (90_000_000_000, 0)
+    with pytest.raises(SchemaError, match="post.geometry.*3857"):
+        open_map(schema, post=Table(_native("point", points, crs="EPSG:3857"), crs=4326))
+    with pytest.raises(SchemaError, match="post.geometry.*edges"):
+        open_map(schema, post=_native("point", points, edges="spherical"))
+
+
+def test_interleaved_and_big_endian_heights() -> None:
+    xyz = pa.list_(pa.field("xyz", pa.float64(), nullable=False), 3)
+    coords = [(1.0, 1.0, -0.0005), (1.000001, 1.0, 0.0005)]
+    lines = pa.array([coords], type=pa.list_(pa.field("vertices", xyz, nullable=False)))
+    wkb = struct.pack(">BII6d", 0, 1002, 2, *coords[0], *coords[1])
+    for data in [
+        _native("linestring", lines),
+        pa.table({"id": [0], "geometry": pa.array([wkb], type=pa.large_binary())}),
+    ]:
+        with closing(open_map(schema, chute=Table(data, crs=4326, z="m"))):
+            assert [core.place_height(core.place_on(0, i)) for i in (0, 1)] == [-1000, 1000]
+    bad = pa.array([coords, [coords[0], (1.0, 1.0, None)]], type=lines.type)
+    with pytest.raises(SchemaError, match="chute.geometry row 2.*height"):
+        open_map(schema, chute=Table(_native("linestring", pa.chunked_array([lines, bad])), z="m"))
+
+
+def test_sliced_lines_match_json_after_releasing_source() -> None:
+    rows: dict[str, Any] = {
+        "chute": [
+            {"id": "3", "at": [[0, 0], [0, 10_000]], "heights_mm": [0, 2000], "is_wet": False},
+            {"id": "8", "at": [[1000, 0], [1000, 10_000], [1000, 20_000]], "heights_mm": [0, 1, -2000]},
+        ]
+    }
+
+    def snapshot() -> tuple[Any, ...]:
+        wet = schema.module.Chute.is_wet.number
+        assert core.number_of(0, wet) == 0 and math.isnan(core.number_of(1, wet))
+        assert [core.position_count(i) for i in (0, 1)] == [2, 3]
+        with closing(Judge(schema, park.rule("chute.steep"))) as judge:
+            outcome = judge.all().sorted()
+            return outcome.findings, outcome.gaps, outcome.not_in_data, to_arrow(outcome, geometry=True).to_pylist()
+
+    with closing(Map.of_rows(schema, rows)):
+        expected = snapshot()
+        assert len(expected[0]) == 2
+
+    digits = [999.0, 999.0, 999.0]  # An invalid vertex outside the slice.
+    for row in rows["chute"]:
+        for (lat, lon), height in zip(row["at"], row["heights_mm"]):
+            digits.extend((lon / 1e9, lat / 1e9, float(height)))
+    raw = bytearray(struct.pack(f"<{len(digits)}d", *digits))
+    child = pa.Array.from_buffers(pa.float64(), len(digits), [None, pa.py_buffer(raw)])
+    xyz = pa.list_(pa.field("xyz", pa.float64(), nullable=False), 3)
+    vertices = pa.FixedSizeListArray.from_arrays(child, type=xyz)
+    lines = pa.LargeListArray.from_arrays([0, 1, 3, 6], vertices)
+    data = _native("linestring", pa.chunked_array([lines.slice(1, 1), lines.slice(0, 0), lines.slice(2)]))
+    data = data.set_column(0, "id", pa.array([3, 8])).append_column("is_wet", pa.array([False, None]))
+    with closing(open_map(schema, chute=Table(data, z="mm", nulls={"is_wet": "unknown"}))):
+        del data, lines, vertices, child
+        raw[:] = b"\0" * len(raw)
+        del raw
+        assert snapshot() == expected
+
+
+def test_geoparquet_default_crs_differs_from_null() -> None:
+    def data(**spec: Any) -> Any:
+        geo = {
+            "version": "1.1.0",
+            "primary_column": "loc",
+            "columns": {"loc": {"encoding": "WKB", "geometry_types": ["Point"], **spec}},
+        }
+        return pa.table({"code": [1], "loc": [point]}).replace_schema_metadata({"geo": json.dumps(geo)})
+
+    with closing(open_map(schema, post=Table(data(), id="code", geometry="loc"))):
+        assert core.place_lon_ndeg(core.place_on(0, 0)) == 120_000_000_000
+    with pytest.raises(SchemaError, match="post.loc.*crs"):
+        open_map(schema, post=Table(data(crs=None), id="code", geometry="loc"))
+    with pytest.raises(SchemaError, match="post.loc.*encoding"):
+        open_map(schema, post=Table(data(encoding="polygon"), id="code", geometry="loc"))
+
+
+@pytest.mark.parametrize("bad", [None, b"", point[:-1], point + b"!", struct.pack("<BIddd", 1, 2001, 1, 2, 3)])
+def test_invalid_wkb(bad: bytes | None) -> None:
+    with pytest.raises(SchemaError, match="post.geometry row 1.*WKB"):
+        open_map(schema, post=Table(pa.table({"id": [1, 2], "geometry": [point, bad]}), crs=4326))
+
+
+def test_check_empty_types_and_link_lists() -> None:
+    with pytest.raises(SchemaError, match="corner.id.*type"):
+        open_map(schema, corner=pa.table({"id": pa.array([], type=pa.float64())}))
+    with pytest.raises(SchemaError, match="property.kinds row 1 link 1"):
+        open_map(schema, property=pa.table({"id": [1, 2], "kinds": [[], [1, None]]}))
+    with pytest.raises(SchemaError, match="post.carries.*reverse"):
+        open_map(schema, post=Table(pa.table({"id": [1], "geometry": [point], "carries": [[]]}), crs=4326))
+    with pytest.raises(SchemaError, match="post.age_group row 1"):
+        open_map(
+            schema,
+            post=Table(pa.table({"id": [1, 2], "geometry": [point, point], "age_group": ["all", "bogus"]}), crs=4326),
+        )
+
+
+def test_geopandas_round_trip(tmp_path: Path) -> None:
+    gp = pytest.importorskip("geopandas")
+    pq = pytest.importorskip("pyarrow.parquet")
+    s = pytest.importorskip("shapely")
+    path = tmp_path / "points.parquet"
+    frame = gp.GeoDataFrame({"id": [1, 2]}, geometry=[s.Point(120, 4), s.Point(120.000001, 4)], crs=4326)
+    frame.to_parquet(path, index=False, geometry_encoding="geoarrow")
+    for points in (frame, pq.read_table(path), pa.table(frame.to_arrow(index=False, geometry_encoding="geoarrow"))):
+        with closing(open_map(schema, post=points)), closing(Judge(schema, park.rule("post.clear"))) as judge:
+            report = to_arrow(judge.all(), geometry=True)
+        pq.write_table(report, path)
+        for saved in (gp.GeoDataFrame.from_arrow(report), gp.read_parquet(path)):
+            assert saved.crs.equals(frame.crs, ignore_axis_order=True)
+            assert list(saved.geometry) == list(frame.geometry)
+
+
+def test_registered_extension() -> None:
+    ga = pytest.importorskip("geoarrow.pyarrow")
+    geometry = ga.with_crs(ga.as_geoarrow(["POINT (120 4)"]), "EPSG:4326")
+    with closing(open_map(schema, post=pa.table({"id": [1], "geometry": geometry}))):
+        assert core.place_lat_ndeg(core.place_on(0, 0)) == 4_000_000_000
+
+
+def test_registered_extension_cannot_hide_projected_field_metadata() -> None:
+    class PointType(pa.ExtensionType):  # type: ignore[name-defined, misc]
+        def __init__(self) -> None:
+            super().__init__(pa.struct([("x", pa.float64()), ("y", pa.float64())]), "geoarrow.point")
+
+        def __arrow_ext_serialize__(self) -> bytes:
+            return b'{"crs":"EPSG:4326"}'
+
+    point_type = PointType()
+    points = pa.ExtensionArray.from_storage(point_type, pa.array([(120, 4)], type=point_type.storage_type))
+    field = pa.field("geometry", points.type, metadata={"ARROW:extension:metadata": '{"crs":"EPSG:3857"}'})
+    data = pa.table([pa.array([1]), points], schema=pa.schema([pa.field("id", pa.int64()), field]))
+    with pytest.raises(SchemaError, match="post.geometry.*3857"):
+        with closing(open_map(schema, post=data)):
+            pass
+
+
+def test_signed_arrow_ids_include_the_lowest_int64() -> None:
+    lowest = -(2**63)
+    data = pa.table({"id": pa.array([lowest, 1], type=pa.int64()), "kinds": [[1], [lowest]]})
+    with closing(open_map(schema, property=data)):
+        links = schema.module.Property.kinds.number
+        assert core.id_of(0) == str(lowest)
+        assert core.id_of(core.link_at(1, links, 0)) == str(lowest)
+
+
+def test_polars_through_arrow() -> None:
+    pl = pytest.importorskip("polars")
+    data = pl.DataFrame({"id": [1], "geometry": [point]})
+    with closing(open_map(schema, post=Table(data, crs=4326))):
+        assert core.place_lat_ndeg(core.place_on(0, 0)) == 4_000_000_000
+
+
+def test_guide_runs_outside_the_checkout(tmp_path: Path) -> None:
+    pytest.importorskip("shapely")
+    guide = Path("docs/tables.md").read_text(encoding="utf-8")
+    for name, text in re.findall(r"^`([^`]+\.(?:toml|py))`\n\n```\w+\n(.*?)```", guide, re.MULTILINE | re.DOTALL):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    posts = guide.split("## Two posts\n", 1)[1].split("\n## ", 1)[0]
+    chute = guide.split("## A line with heights\n", 1)[1].split("\n## ", 1)[0]
+    post_code = re.findall(r"```python\n(.*?)```", posts, re.DOTALL)
+    [chute_code] = re.findall(r"```python\n(.*?)```", chute, re.DOTALL)
+    program = "\n".join(
+        [
+            *post_code[:2],
+            'assert [(r["measured"], r["limit_value"]) for r in report.to_pylist()] == [(0, 1500)] * 2',
+            chute_code,
+            "[finding] = report.to_pylist()",
+            'assert (finding["measured"], finding["limit_value"]) == (1801, 700)',
+        ]
+    )
+    subprocess.run([sys.executable, "-c", program], check=True, cwd=tmp_path)

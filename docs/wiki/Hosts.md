@@ -4,6 +4,8 @@ A host opens a map in the engine, runs rules on it, and puts together a report. 
 
 A host decides nothing about a rule. If you are about to write a condition on a limit or a severity in one of them, it belongs into the engine: see [[Rules]].
 
+Python can open one Arrow or Shapely table per kind. The reader checks the source columns and passes typed batches to the engine, which owns its data once the map opens. Rules see the same kinds, places, and values as they do from JSON rows. See the [table guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md).
+
 | | Native host | Page | Python |
 | --- | --- | --- | --- |
 | Runs | modules | modules | the rule as a function |

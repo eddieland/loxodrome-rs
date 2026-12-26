@@ -1,0 +1,206 @@
+"""The column loader must give the row engine the same map, including unknown cells."""
+
+import random
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Literal
+
+import pytest
+from loxodrome.ext.tables import Table, open_map
+from loxodrome.rules import SchemaError, core
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Judge, Map
+
+park = Use(Path("tests/park"))
+schema = park.schema
+
+
+def test_imports_are_optional() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+import loxodrome.rules
+import loxodrome.ext.tables
+assert not {'shapely','pyarrow','pyproj','geopandas','polars'} & sys.modules.keys()
+""",
+        ],
+        check=True,
+    )
+
+
+def test_column_load_and_row_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_rows(*args: Any) -> None:
+        pytest.fail("the column loader called edit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "edit", no_rows)
+        on = open_map(
+            schema,
+            property=Table(
+                {
+                    "id": [1, 2, 3],
+                    "fields": [None, "ok", None],
+                    "number": [None, None, "self"],
+                    "kinds": [[3, 2], None, []],
+                },
+                nulls={"fields": "none", "number": "unknown", "kinds": "unknown"},
+            ),
+        )
+    with closing(on):
+        prop = schema.module.Property
+        assert core.text_of(0, prop.fields.number) == -2
+        assert core.text_of(0, prop.number.number) == -1
+        assert core.text(core.text_of(1, prop.fields.number)) == "ok"
+        assert core.link_count(1, prop.kinds.number) == -1
+        assert core.link_count(2, prop.kinds.number) == 0
+        assert [core.link_at(0, prop.kinds.number, i) for i in (0, 1)] == [2, 1]
+        with pytest.raises(ValueError, match="fresh"):
+            core.load_tables([])
+        on.change({"property": [{"id": "1", "kinds": []}]})
+        assert core.link_count(0, prop.kinds.number) == 0
+        assert core.text_of(0, prop.fields.number) == -1
+
+
+def test_invalid_rows_never_reach_judgement() -> None:
+    s = pytest.importorskip("shapely")
+    with pytest.raises(SchemaError, match="post.id row 0.*twice"):
+        open_map(schema, corner={"id": ["2"]}, post=Table({"id": [2], "geometry": [s.Point(0, 0)]}, crs=4326))
+    with pytest.raises(SchemaError, match="slide.posts row 1.*leads"):
+        open_map(
+            schema,
+            corner={"id": ["2"]},
+            slide=Table(
+                {"id": [3, 4], "geometry": [s.LineString([(0, 0), (0, 0.001)])] * 2, "posts": [[], [2]]}, crs=4326
+            ),
+        )
+    with pytest.raises(SchemaError, match="chute.path row 0.*20000"):
+        open_map(
+            schema, chute=Table({"id": ["A"], "path": [s.LineString([(0, 0), (0, 1)])]}, crs=4326, geometry="path")
+        )
+
+
+def _report(on: Map) -> list[Any]:
+    with closing(on):
+        assert not on.problems
+        answer = []
+        for name in ("chute.steep", "chute.ends", "pit.size", "post.near", "post.clear", "post.load", "net.tested"):
+            with closing(Judge(schema, park.rule(name))) as j:
+                answer.append(vars(j.all().sorted()))
+        return answer
+
+
+@pytest.mark.parametrize(("lat", "lon"), [(4, 120), (0, 179.99999), (89.9999, -179.99999), (-89.9999, 0)])
+def test_random_maps(lat: float, lon: float) -> None:
+    s = pytest.importorskip("shapely")
+    pa = pytest.importorskip("pyarrow")
+    rng = random.Random(731)
+
+    def position(dy: int, dx: int) -> list[int]:
+        return [round(lat * 1e9) + dy, (round(lon * 1e9) + dx + 180_000_000_000) % 360_000_000_000 - 180_000_000_000]
+
+    for _ in range(10):
+        rows: dict[str, Any] = {"post": [], "chute": [], "pit": [], "net": []}
+        for i in range(4):
+            way = [position(rng.randint(-20000, 20000), x) for x in [-30000, 0, 30000]]
+            if rng.randrange(2):
+                way.reverse()
+            rows["post"].append(dict(id=f"P{i}", at=[way[0]], age_group=rng.choice(["toddlers", None, "all"])))
+            rows["chute"].append(
+                dict(
+                    id=f"C{i}",
+                    at=way,
+                    heights_mm=[rng.randint(-500, 3000) for p in way],
+                    is_wet=bool(i % 2),
+                    into=f"A{i}",
+                )
+            )
+            pit = [position(y, x) for y, x in [(-40000, -40000), (-40000, 40000), (40000, 40000), (40000, -40000)]]
+            rows["pit"].append(dict(id=f"A{i}", at=pit, depth=rng.choice([None, 0, 1.25])))
+            rows["net"].append(
+                dict(
+                    id=f"N{i}",
+                    at=way,
+                    posts=[f"P{rng.randrange(5)}" for j in range(i)],
+                    corner=None,
+                    age_group="all",
+                    tested_with=rng.randint(0, 300),
+                )
+            )
+        units = {"net": {"tested_with": "kg"}, "pit": {"depth": "m"}}
+        reference = _report(Map.of_rows(schema, dict(rows, units=units)))
+        assert any(r["findings"] for r in reference)
+        for arrow in [False, True]:
+            tables = {}
+            for name, items in rows.items():
+                data = {key: [row[key] for row in items] for key in items[0] if key not in ("at", "heights_mm")}
+                shapes = []
+                for row in items:
+                    coords = [(x / 1e9, y / 1e9) for y, x in row["at"]]
+                    if "heights_mm" in row:
+                        coords = [(*p, h / 1000) for p, h in zip(coords, row["heights_mm"])]
+                    make = {"post": s.Point, "chute": s.LineString, "pit": s.Polygon, "net": s.LineString}[name]
+                    g = make(coords)
+                    shapes.append(g.wkb if arrow else g)
+                policies: dict[str, Literal["none"]] = {k: "none" for k, v in data.items() if None in v}
+                data["geometry"] = shapes
+                tables[name] = Table(
+                    pa.table(data) if arrow else data,
+                    crs=4326,
+                    z="m" if name == "chute" else None,
+                    nulls=policies,
+                    units=units.get(name, {}),
+                )
+            assert _report(open_map(schema, **tables)) == reference
+
+
+def test_maps_stay_selected_when_an_import_fails() -> None:
+    s = pytest.importorskip("shapely")
+    with closing(open_map(schema, corner={"id": ["before"]})) as before:
+        with pytest.raises(SchemaError, match="chute.geometry row 0"):
+            open_map(schema, chute=Table({"id": [1], "geometry": [s.LineString([(0, 0), (0, 1)])]}, crs=4326))
+        assert core.selected() == before.number and core.id_of(0) == "before"
+
+
+def test_columns_have_values_even_when_they_look_like_one_id() -> None:
+    with pytest.raises(SchemaError, match="corner.id"):
+        open_map(schema, corner={"id": "abc"})
+    with pytest.raises(SchemaError, match="corner.part_of"):
+        open_map(schema, corner={"id": [1], "part_of": "4"})
+
+
+class _SinglePass:
+    def __init__(self, *values: object, size: int) -> None:
+        self.values = iter(values)
+        self.size = size
+
+    def __iter__(self) -> Iterator[object]:
+        return self.values
+
+    def __len__(self) -> int:
+        return self.size
+
+
+def test_reject_short_id_column() -> None:
+    with pytest.raises(SchemaError, match="corner.id.*length"):
+        with closing(open_map(schema, corner={"id": _SinglePass("one", size=2)})):
+            pass
+
+
+def test_reject_unordered_id_column() -> None:
+    with pytest.raises(SchemaError, match="corner.id"):
+        with closing(open_map(schema, corner={"id": frozenset(("one", "two"))})):
+            pass
+
+
+def test_text_null_keeps_its_policy_when_read_once() -> None:
+    data = {"id": ["one", "two"], "fields": _SinglePass(None, "ok", size=2)}
+    fields = schema.module.Property.fields.number
+    with closing(open_map(schema, property=Table(data, nulls={"fields": "none"}))):
+        assert core.text_of(0, fields) == -2
+        assert core.text(core.text_of(1, fields)) == "ok"
