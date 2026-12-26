@@ -1,7 +1,7 @@
 [package]
 name = "loxodrome-python"
 description = "Distances, the engine, the reader of schemas and the native host as one module for Python."
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -12,7 +12,13 @@ crate-type = ["cdylib"]
 doctest = false
 test = false
 
+[features]
+# PyBuffer is part of the stable ABI from 3.11. Keep a full-API wheel for 3.10.
+abi3 = ["pyo3/abi3-py311"]
+
 [dependencies]
+loxodrome-compiler = { path = "../compiler" }
+loxodrome-profile = { path = "../profile" }
 loxodrome-engine = { path = "../engine" }
 loxodrome-host = { path = "../host" }
 loxodrome-rs = { path = "../loxodrome-rs", features = ["bindings"] }

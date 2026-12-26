@@ -50,6 +50,18 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// Run the same commands as the standalone tools, with their exit codes.
+  #[pyfunction]
+  fn command(name: &str, args: Vec<String>) -> PyResult<u8> {
+    Ok(match name {
+      "compile" => rule_compiler::command::command(args),
+      "try" => loxodrome_host::trying::command(args),
+      "judge" => loxodrome_host::judging::command(args),
+      "profile" => loxodrome_profile::command::command(args),
+      _ => return Err(PyValueError::new_err(format!("no such command: {name}"))),
+    })
+  }
+
   /// A schema that is written as TOML, as `python` or as `layout`.
   #[pyfunction]
   fn print_schema(what: &str, file: &str) -> PyResult<String> {

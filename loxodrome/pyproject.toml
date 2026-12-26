@@ -6,28 +6,32 @@ authors = [
 ]
 readme = "README.md"
 license = "MIT"
-version = "0.0.1"
+license-files = ["LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-*.html"]
+version = "0.1.0"
 requires-python = ">=3.10,<4.0"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "Operating System :: OS Independent",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS :: MacOS X",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
 
 dependencies = [
     "typing-extensions>=4.12.2",
+    "mypy==2.5.0",
+    "ruff==0.17.8",
 ]
 
 [project.scripts]
 lox = "loxodrome.rules.command:main"
-loxodrome = "loxodrome.cli:app"
 
 [project.urls]
 Repository = "https://github.com/eddieland/loxodrome-rs"
@@ -71,6 +75,9 @@ cache-keys = [
     { file = "../rust-toolchain.toml" },
     { file = "../Cargo.lock" },
     { file = "../*/Cargo.toml" },
+    { file = "../compiler/src/**/*.rs" },
+    { file = "../profile/src/**/*.rs" },
+    { file = "src/**/*.toml" },
     { file = "../digest/src/**/*.rs" },
     { file = "../engine/src/**/*.rs" },
     { file = "../host/src/**/*.rs" },

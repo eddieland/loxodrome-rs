@@ -1,4 +1,4 @@
-"""The version of a release, which stands in two manifests and in the lock files.
+"""One release version for the public packages, native bindings and lock files.
 
 python .github/scripts/version.py set 1.2.3      write it into all of them
 python .github/scripts/version.py check v1.2.3   fail unless all have it
@@ -10,13 +10,19 @@ import re
 import sys
 from pathlib import Path
 
-#: Each file, and the line before the version in it: a lock file has many.
-FILES = {
-    "loxodrome-rs/Cargo.toml": 'name = "loxodrome-rs"\n',
-    "loxodrome/pyproject.toml": "",
-    "Cargo.lock": 'name = "loxodrome-rs"\n',
-    "uv.lock": 'name = "loxodrome"\n',
-}
+# Only the release packages share a version. Test crates have their own.
+FILES = [
+    ("loxodrome/pyproject.toml", r'^version = "([^"]+)"'),
+    ("uv.lock", r'^name = "loxodrome"\nversion = "([^"]+)"'),
+    ("page/package.json", r'^  "version": "([^"]+)"'),
+]
+for folder, crate in [("python", "loxodrome-python"), ("loxodrome-rs", "loxodrome-rs")]:
+    FILES.extend(
+        [
+            (f"{folder}/Cargo.toml", r'^version = "([^"]+)"'),
+            ("Cargo.lock", rf'^name = "{crate}"\nversion = "([^"]+)"'),
+        ]
+    )
 
 
 def main(what: str, version: str) -> int:
@@ -25,10 +31,10 @@ def main(what: str, version: str) -> int:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         sys.exit(f"{version!r} is no version such as 1.2.3")
     wrong = 0
-    for name, before in FILES.items():
+    for name, pattern in FILES:
         file = Path(name)
         text = file.read_text(encoding="utf-8")
-        found = re.search(rf'^{re.escape(before)}version = "(.*)"$', text, re.MULTILINE)
+        found = re.search(pattern, text, re.MULTILINE)
         if not found:
             sys.exit(f"{name} has no line with a version")
         if what == "set":
