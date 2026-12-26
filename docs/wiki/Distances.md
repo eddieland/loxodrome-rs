@@ -34,6 +34,8 @@ There are two ways to search. With fewer than 32 points in one set, or at most 4
 - Nearly every box looks nearer than any point, so nearly every pair is still measured. The tree saves nothing.
 - Across the line where the date changes, a box looks 360 degrees away. If another point is only some hundred meters away, the search can stop before it opens that box, and the distance comes out too large. With all pairs it is right.
 
+A change to the tree layout can change which box is missed. Before updating `rstar`, compare the indexed answer with all pairs, as in `indexed_search_finds_the_nearer_point_across_the_antimeridian`.
+
 To mend it, put the points into the tree by their place in space, as the search with heights does. On a sphere the nearest in space is also the nearest on the surface. On an ellipsoid that is almost so, so it needs a margin. [`chamfer.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/chamfer.rs) has the same tree, and the same fault.
 
 ## Lines
