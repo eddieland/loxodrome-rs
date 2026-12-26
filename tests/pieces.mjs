@@ -49,7 +49,7 @@ for(const lang of ["py","rs","ts"]){
   assert.ok(worker.inputs[4].links.length>0);
   assert.ok(worker.inputs[6].links.length>0);
   for(let i=0;i<36;i++){
-    const {rows}=draw(pick(1<<30), 2+pick(10));
+    const {rows,edit}=draw(pick(1<<30), 2+pick(10));
     const [y,x]=rows.post[0].at[0];
     // Cut on corners, through areas and along lines. Sub-millimetre slivers.
     const cuts=[[y-1,y,y+1,y+30000],[x,x+1,x+pick(400000)+2,x+2000000,x+5500000]];
@@ -61,6 +61,11 @@ for(const lang of ["py","rs","ts"]){
     if(i%4===0) rows.slide[0].at=[[y,x-50000000],[y,x+50000000]];
     const one=check(worker,rules,JSON.stringify(rows),cuts);
     if(i===0) cases.push({...one,modules});
+    if(i%5===0) {
+      rows.post[0]=edit.post[0];
+      const changed=check(worker,rules,JSON.stringify(rows),cuts);
+      assert.throws(()=>worker.join(changed.plan,one.replies),/stale|unexpected/);
+    }
     if(i===1) {
       const damaged=structuredClone(one);
       const [piece]=damaged.plan.pieces;
@@ -90,6 +95,24 @@ for(const lang of ["py","rs","ts"]){
   });
   const overlap=check(worker,rules,data,[[],[0]]);
   assert.equal(overlap.report.findings.filter(f=>f.key==="post.near/A/B/C").length,3);
+  // A search with no hits can acquire a neighbour across a cut.
+  const point=(id,x)=>({id,at:[[0,x]],age_group:null});
+  const points={post:[point("here",-10)],net:[],slide:[]};
+  const lonely=check(worker,rules,JSON.stringify(points),[[],[0]]);
+  const clear=(result)=>result.report.findings.filter(f=>f.rule==="post.clear");
+  assert.equal(clear(lonely).length,0);
+  points.post.push(point("new",10));
+  const pair=check(worker,rules,JSON.stringify(points),[[],[0]]);
+  assert.equal(clear(pair).length,2);
+  assert.throws(()=>worker.join(pair.plan,lonely.replies),/stale/);
+  const changed=new Pieces(core,schema,bytes);
+  assert.throws(()=>changed.work(pair.plan.pieces[0],pair.rows[0]),/rules/);
+  changed.close();
+  const doubtful=worker.cut(JSON.stringify({...points,slide:[part("unknown",undefined,1)]}),[[],[0]]);
+  const receipts=doubtful.plan.pieces.map((piece,i)=>worker.work(piece,doubtful.rows[i]));
+  const unsure=worker.join(doubtful.plan,receipts).jobs.find(j=>j.rule===3 && j.first==="here");
+  assert.equal(unsure.reason,"unknown_incoming");
+  assert.deepEqual(unsure.missing,["unknown"]);
   const empty=check(worker,rules,"{}",[[],[]]);
   assert.deepEqual(empty.replies,[]);
   for(const rule of rules)rule.close();

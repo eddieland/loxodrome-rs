@@ -154,6 +154,9 @@ fn damaged_pieces_never_erase_a_job() {
   assert_eq!(jobs[0].status, Status::Findings);
   assert_eq!(jobs[2].status, Status::Passed);
   let mut data = cut.rows[0].clone();
+  data.push(data[0].clone());
+  assert!(prepare(&layout, rules, &pieces[0], &data).is_err());
+  data.pop();
   data.retain(|row| !row.contains("north"));
   let r = worker(&layout, number, &rule, &pieces[0], &data);
   assert_eq!(r.answers[0].reason.as_deref(), Some("missing_rows"));
@@ -198,7 +201,7 @@ fn damaged_pieces_never_erase_a_job() {
   cut.plan.pieces[0].jobs[0].need.clear();
   assert!(prepare(&layout, rules, &cut.plan.pieces[0], &cut.rows[0]).is_err());
   assert!(merge(&[number], rules, &cut.plan, vec![]).is_err());
-  cut.plan.pieces.pop();
+  cut.plan.pieces.clear();
   assert!(merge(&[number], rules, &cut.plan, vec![]).is_err());
 }
 
@@ -274,4 +277,66 @@ fn search_results_can_lead_out_of_the_margin() {
   .plan;
   assert_eq!(plan.pieces[0].owner, [1, 1]);
   assert_eq!(plan.pieces[0].jobs[0].need, ["a", "b", "far"]);
+}
+
+#[test]
+fn a_list_searches_around_each_member_and_follows_parents() {
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["type"] = json!("line");
+  layout["kinds"][2]["properties"].as_array_mut().unwrap().remove(3);
+  layout["kinds"][2]["properties"][3]["number"] = json!(3);
+  layout["kinds"][2]["properties"][4]["number"] = json!(4);
+  layout["kinds"][3]["properties"][0]["number"] = json!(5);
+  let layout = signed(layout);
+  let mut rule = spec(&layout, vec![2], Some(500000));
+  rule.kinds = vec![2];
+  let data = json!({"thing":[{"id":"list","likes":["a","b"]}],"line":[
+    {"id":"a", "at":[[0,0],[0,10000]]},
+    {"id":"b", "at":[[0,30000000],[0,30010000]]},
+    {"id":"c", "at":[[1000,30000000],[1000,30010000]]}
+  ]});
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![0], vec![0]], 4)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.pieces[0].owner, [0, 0]);
+  assert_eq!(plan.pieces[0].jobs[0].need, ["list", "a", "b", "c"]);
+
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["link"] = json!("one");
+  let layout = signed(layout);
+  let mut rule = spec(&layout, vec![], None);
+  rule.kinds = vec![2];
+  rule.limits_by = vec!["likes".into()];
+  let data = json!({"thing":[{"id":"a","likes":"b"},{"id":"b","likes":"c"},{"id":"c","likes":"a"}]});
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 3)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.pieces[0].jobs[0].need, ["a", "b", "c"]);
+}
+
+#[test]
+fn a_measurement_cannot_hide_a_search() {
+  let layout = schema();
+  let (number, _) = line_rule(&layout);
+  on(number, |r| {
+    r.section.measures.insert("depth".into(), "deep".into());
+    r.reach = None;
+    Ok(())
+  })
+  .unwrap();
+  let module = Module {
+    edition: "direct".into(),
+    links: false,
+    search: false,
+  };
+  let indirect = Module {
+    edition: "deep".into(),
+    links: false,
+    search: true,
+  };
+  assert!(
+    inputs(number, &module, &[indirect], "", "", 1)
+      .unwrap_err()
+      .contains("reach")
+  );
 }

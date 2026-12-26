@@ -300,6 +300,9 @@ page/pieces.wasm: ## The page engine with the calls for cutting and joining
 	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	cp $(WASM)/loxodrome_engine.wasm $@
 
-
 .PHONY: whole
 whole: library test test-native ## Check the library, whole maps and checked pieces in all hosts
+
+.PHONY: test-piece-controls
+test-piece-controls: ## Remove each safeguard in a private copy and check the test that fails
+	uv run --no-sync python tests/piece_controls.py
