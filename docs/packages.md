@@ -43,6 +43,8 @@ wins, followed by the sibling `data/FOLDER.json` convention. Use `--map` to sele
 `--json` prints the machine report, including `tried`. A finding alone is success.
 The native commands return 1 for a failed check or a stopped active rule, 2 for usage or compiler errors.
 Tool failures propagate their own status. GNU make itself returns 2 for a failed recipe.
+Both entry points now give the installed spellings in three hints, `--map FILE` for a missing map,
+`--json` for a long list and `lox profile FILE --map FILE` for timing.
 `profile` saves both the previous module and report after success and accepts `--against FILE` or `--against clean`.
 The ordinary module from `compile` is for distribution. Profile modules have source lines and stay local.
 
@@ -85,12 +87,12 @@ Sizes vary with the platform and toolchain.
 | File | Download bytes | Unpacked bytes |
 | --- | ---: | ---: |
 | Checkout before packaging, CPython 3.12 | 6,174,178 | 21,206,916 |
-| 0.1.0, CPython 3.10 | 7,705,110 | 27,572,415 |
-| 0.1.0, CPython 3.11 stable ABI | 7,700,304 | 27,563,046 |
+| 0.1.0, CPython 3.10 | 7,705,104 | 27,572,415 |
+| 0.1.0, CPython 3.11 stable ABI | 7,700,309 | 27,563,046 |
 | 0.1.0, private npm tarball | 529,596 | 3,775,492 |
 
-The shared wheel adds 1,526,126 bytes (1.46 MiB) to the checkout wheel. This is the net difference,
-including the ABI change. The compressed native extension accounts for 1,277,350 bytes of the increase
+The shared wheel adds 1,526,131 bytes (1.46 MiB) to the checkout wheel. This is the net difference,
+including the ABI change. The compressed native extension accounts for 1,277,355 bytes of the increase
 and the extra license and copyright files for 242,633. Wasmtime was already in the baseline.
 On Linux x86-64 with CPython 3.12 the separate dependency wheels total about 27 MiB, mostly mypy and Ruff.
 These checkers run under the installed interpreter without a development group or a separate install.
