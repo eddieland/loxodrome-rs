@@ -258,6 +258,30 @@ fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
 }
 
 #[test]
+fn a_dangling_link_leaves_other_reverse_lists_certain() {
+  let mut layout = schema();
+  let properties = layout["kinds"][2]["properties"].as_array_mut().unwrap();
+  let mut another = properties[2].clone();
+  another["number"] = json!(6);
+  another["name"] = json!("elsewhere");
+  properties.push(another);
+  layout["kinds"][3]["properties"][0]["number"] = json!(7);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  things(
+    &mut map,
+    &json!([{"id":"a", "likes":["b"], "elsewhere":["gone"]}, {"id":"b"}, {"id":"c"}]),
+  )
+  .unwrap();
+  let a = map.ids.find("a").unwrap();
+  let b = map.ids.find("b").unwrap();
+  let c = map.ids.find("c").unwrap();
+  assert_eq!(map.problems()[0]["property"], "elsewhere");
+  assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", a)));
+  assert_eq!(map.links(c, 3), Some([].as_slice()));
+  assert_eq!(map.blocked_link(c, 3), None);
+}
+
+#[test]
 fn half_a_step_goes_away_from_zero() {
   let whole = [0.5, 1.5, -0.5, 0.499_999_999_999_999_94, -2.4].map(crate::rows::whole);
   assert!(

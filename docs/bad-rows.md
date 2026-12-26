@@ -51,7 +51,8 @@ A bad cell currently invalidates the row. Keeping its siblings would require tra
 invalid cells through reads, settings, replay and piece manifests.
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.
-An unreadable destination can affect every reverse list for that property. Test the
+An unreadable destination can affect every reverse list for that property. Other
+link properties on the same row retain the destinations they name. Test the
 requested kinds and distance, even for empty searches. Without a usable location
 every search for that kind is uncertain. Bind the evidence to each piece's manifest.
 

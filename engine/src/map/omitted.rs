@@ -38,6 +38,8 @@ pub(crate) struct Omitted {
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub bad_targets: Vec<usize>,
   #[serde(skip)]
   pub problem: Value,
 }
@@ -67,6 +69,7 @@ impl Omitted {
       at,
       links,
       missing: Vec::new(),
+      bad_targets: Vec::new(),
       problem: Value::Null,
     };
     omitted.describe(kind, row, defect);
@@ -210,6 +213,7 @@ impl Map {
                   .map(|i| [self.lat_ndeg[i], self.lon_ndeg[i]])
                   .collect(),
                 missing: Vec::new(),
+                bad_targets: Vec::new(),
                 problem: Value::Null,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
@@ -233,6 +237,9 @@ impl Map {
               o
             });
             omitted.missing.push(id.into());
+            if omitted.bad_targets.last() != Some(&property.number) {
+              omitted.bad_targets.push(property.number);
+            }
           }
         }
       }

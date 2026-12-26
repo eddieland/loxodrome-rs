@@ -408,7 +408,7 @@ impl Map {
       .omitted
       .iter()
       .filter(|o| self.schema.of(o.kind).any(|one| one.number == of))
-      .filter(|o| !o.links.contains_key(&of) || !o.missing.is_empty())
+      .filter(|o| !o.links.contains_key(&of) || o.bad_targets.contains(&of))
       .min_by_key(|o| &o.id)?;
     self.ids.find(&o.id)
   }
