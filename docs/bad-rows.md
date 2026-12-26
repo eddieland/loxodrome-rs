@@ -51,6 +51,7 @@ A bad cell currently invalidates the row. Keeping its siblings would require tra
 invalid cells through reads, settings, replay and piece manifests.
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.
+A supplied table, even an empty one, covers only its own kind. Name an absent table in `missing_table` on searches, incoming counts and links to absent targets. Rule examples draw a complete population.
 An unreadable destination can affect every reverse list for that property. Other
 link properties on the same row retain the destinations they name. Test the
 requested kinds and distance, even for empty searches. Without a usable location

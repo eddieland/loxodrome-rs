@@ -147,6 +147,7 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
     map.omitted.clone_from(&piece.omitted);
     map.connect_rows(true);
   }
+  map.incomplete.clone_from(&piece.incomplete);
   map.piece_columns.clone_from(&piece.columns);
   for text in &piece.texts {
     map.texts.number(text);
@@ -257,7 +258,12 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
       .as_array()
       .into_iter()
       .flatten()
-      .filter(|gap| gap["reason"] == "missing_thing")
+      .filter(|gap| {
+        matches!(
+          gap["reason"].as_str(),
+          Some("missing_thing" | "unknown_incoming" | "missing_table")
+        )
+      })
       .filter_map(|gap| gap["about"].as_str().map(str::to_owned))
       .collect();
     job.gap(reason, missing)

@@ -31,6 +31,5 @@ pub fn examples() -> Vec<Example> {
       Slide::draw("B", &[(0., 2.), (2., 2.), (2., 8.), (4., 8.), (4., 2.), (9., 0.5), (12., 2.)]).with(Frame::POSTS, "P"),
     ]).fails("P", mm(500.), (9., 0.)).showing("beside", (9., 0.5)),
     example("One frame", [post(), left()]),
-    example("Nobody knows what it carries", [post()]).no_verdict("P", "missing_link"),
   ]
 }

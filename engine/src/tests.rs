@@ -248,13 +248,13 @@ fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
   let mut layout = schema();
   layout["kinds"][2]["properties"][2]["old_names"] = json!(["liked"]);
   let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
-  things(&mut map, &json!([{"id":"a", "liked":["b"]}, {"id":"b"}])).unwrap();
+  things(&mut map, &json!([{"id":"a", "liked":["b"]}, {"id":"b","likes":[]}])).unwrap();
   let a = map.ids.find("a").unwrap();
   let b = map.ids.find("b").unwrap();
   assert_eq!(map.links(b, 3), Some([a].as_slice()));
   things(&mut map, &json!([{"id":"a", "likes":[], "liked":["b"]}])).unwrap();
   assert_eq!(map.problems()[0]["code"], "repeated_property");
-  assert_eq!(map.blocked_link(b, 3), Some(("missing_link", a)));
+  assert_eq!(map.blocked_link(b, 3), Some(("unknown_incoming", "a".into())));
 }
 
 #[test]
@@ -269,14 +269,13 @@ fn a_dangling_link_leaves_other_reverse_lists_certain() {
   let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
   things(
     &mut map,
-    &json!([{"id":"a", "likes":["b"], "elsewhere":["gone"]}, {"id":"b"}, {"id":"c"}]),
+    &json!([{"id":"a", "likes":["b"], "elsewhere":["gone"]}, {"id":"b","likes":[]}, {"id":"c","likes":[]}]),
   )
   .unwrap();
-  let a = map.ids.find("a").unwrap();
   let b = map.ids.find("b").unwrap();
   let c = map.ids.find("c").unwrap();
   assert_eq!(map.problems()[0]["property"], "elsewhere");
-  assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", a)));
+  assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", "a".into())));
   assert_eq!(map.links(c, 3), Some([].as_slice()));
   assert_eq!(map.blocked_link(c, 3), None);
 }
@@ -288,7 +287,7 @@ fn a_bad_target_stays_uncertain_when_either_row_is_rejected() {
       let mut map = open();
       let rows = json!({
         "left": [{"id":"wrong-kind", "at":[[0, 0]]}],
-        "thing": [{"id":"from", "likes":["intended"], "sort":"x"}, {"id":"intended"}],
+        "thing": [{"id":"from", "likes":["intended"], "sort":"x"}, {"id":"intended","likes":[]}],
       });
       edit(&mut map, &rows.to_string()).unwrap();
       let from = map.ids.find("from").unwrap();
@@ -305,7 +304,11 @@ fn a_bad_target_stays_uncertain_when_either_row_is_rejected() {
       });
       edit(&mut map, &damaged.to_string()).unwrap();
       assert_eq!(map.kind(from), NOT_HERE, "{damaged}");
-      assert_eq!(map.blocked_link(intended, 3), Some(("missing_link", from)), "{damaged}");
+      assert_eq!(
+        map.blocked_link(intended, 3),
+        Some(("unknown_incoming", "from".into())),
+        "{damaged}"
+      );
     }
   }
 }

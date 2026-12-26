@@ -491,6 +491,8 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     }
   }
   // Nothing can fail after this point.
+  let first_table = map.ids.count() > 0 && tables.iter().any(|(batch, _)| map.missing_table(batch.kind).is_some());
+  let previous = std::mem::take(&mut map.incomplete);
   let was_incomplete = !map.omitted.is_empty();
   map.restore_sources();
   edited.extend(&removed);
@@ -504,7 +506,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   changed.extend(map.connect_rows(partial));
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.
-  if was_incomplete || !map.omitted.is_empty() {
+  if first_table || previous != map.incomplete || was_incomplete || !map.omitted.is_empty() {
     changed.extend(0..map.ids.count() as Thing);
     came.extend(0..map.ids.count() as Thing);
   }

@@ -19,7 +19,7 @@ Look at [chutes.json](https://github.com/eddieland/loxodrome-rs/blob/main/tests/
 
 - A missing required input ends that measurement. The rule reports a **gap** on what it judged. Read `reason` and `about` together. A missing link list differs from a known link to a missing thing.
 - An optional value with explicit `null` reaches the author as `None` in Python, `null` in TypeScript or `Option::None` in Rust. The rule decides what to do. In Rust `?` propagates an unknown separately.
-- An absent kind can matter even before you read a property. If a post is the only row, who carries what? For a known empty set of frames give **both** `"net": []` and `"slide": []`. In an edit, an empty list does not delete existing rows.
+- An absent kind can matter even before you read a property. If a post is the only row, who carries what? For a known empty set of frames give **both** `"net": []` and `"slide": []`. If only one table arrives, a frame search and a count of frames carried by a post both give `missing_table` and name the other table. A missing `posts` field on a slide gives `unknown_incoming` on reverse reads, even on a distant post. In an edit, an empty list does not delete existing rows.
 - Sometimes only the **choice of limit** is unknown. The engine can still prove an answer. Follow the possible limits before calling it a gap.
 
 ```mermaid
@@ -36,7 +36,7 @@ In that [swing rule](https://github.com/eddieland/loxodrome-rs/blob/main/example
 
 ## A row was rejected
 
-Suppose slide S links to post P and has an invalid age group. Find S in `problems` by its key `schema.invalid_choice/S@age_group`. A rule on S loses the whole row, even if it would have used only another field. A judgement on S gets `bad_row`. Counting frames at P or following a link to S gets `missing_thing`. A damaged list of posts can affect any reverse list for that property, giving `missing_link`. Each known pair on a sound list keeps its own judgement.
+Suppose slide S links to post P and has an invalid age group. Find S in `problems` by its key `schema.invalid_choice/S@age_group`. A rule on S loses the whole row, even if it would have used only another field. A judgement on S gets `bad_row`. Counting frames at P or following a link to S gets `missing_thing`. A damaged list of posts can affect any reverse list for that property, giving `unknown_incoming`. Each known pair on a sound list keeps its own judgement.
 
 A search that could include S gets `missing_thing`, even if the remaining list is empty. Its outline can rule out a distant search. Without a usable location every search for its kind is uncertain. The same checks apply to links followed while choosing a limit. Repairing the row restores those judgements.
 

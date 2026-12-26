@@ -185,7 +185,11 @@ impl Example {
 
   /// The example as rows, each quantity in its smallest unit.
   fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
+    // An example draws the entire population, including zero of a kind.
     let mut all = json!({ "units": {} });
+    for table in schema.tables() {
+      all[&table.name] = json!([]);
+    }
     for one in &self.things {
       let kind = schema.kind(&one.kind)?;
       let mut row = Object::new();

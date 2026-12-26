@@ -87,3 +87,33 @@ for (let seed = 1; seed <= 120; seed++) {
 }
 assert.equal(total.size,names.length);
 console.log("120 pairs of sound and damaged parks, whole and in pieces");
+
+// A table with no rows supplies evidence. An absent table supplies none.
+// Cut the unknown source away from the post to exercise the manifest.
+{
+  const cuts = [[], [1]];
+  const slide = id => ({id, at:[[0,90000],[0,120000]], posts:["P"], age_group:"toddlers"});
+  const rows = {post:[{id:"P",at:[[0,0]],age_group:null}], slide:[slide("A"),slide("B")], net:[]};
+  const load = data => check(data, cuts).jobs.find(j => j.rule === 1);
+  assert.equal(load(rows).status, "findings");
+  const lost = structuredClone(rows);
+  delete lost.slide[1].posts;
+  const unsure = load(lost);
+  assert.equal(unsure.reason, "unknown_incoming");
+  assert.deepEqual(unsure.missing, ["B"]);
+  assert.equal(load({...rows,slide:[]}).status, "passed");
+  for (const name of ["net","slide","post"]) {
+    const partial = structuredClone(rows);
+    delete partial[name];
+    const {jobs, report} = check(partial, cuts);
+    for (const rule of name === "post" ? [0] : [1,2,3]) {
+      const affected = jobs.filter(j => j.rule === rule);
+      assert.ok(affected.length);
+      for (const j of affected) {
+        assert.equal(j.reason, "missing_table");
+        assert.deepEqual(j.missing, [name]);
+        assert.ok(report.gaps.some(g => g.subjects[0] === j.first && g.about === name));
+      }
+    }
+  }
+}

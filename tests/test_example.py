@@ -86,28 +86,28 @@ def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
             live.change(edit)
         return [one["reason"] for one in live.outcome().gaps]
 
-    assert gaps(post) == ["missing_link"]
+    assert gaps(post) == ["missing_table"]
     # Slides hang between posts too, and nobody said anything of them.
-    assert gaps({**post, "net": []}) == ["missing_link"]
+    assert gaps({**post, "net": []}) == ["missing_table"]
     none: dict[str, Any] = {"net": [], "slide": []}
     assert gaps({**post, **none}) == []
     assert gaps(post, none) == []
     # Whoever takes the last one away knows that none is left.
     assert gaps({**post, "net": [net], "slide": []}, {"removed": ["N"]}) == []
     # In an edit it takes nothing away.
-    assert gaps({**post, "net": [{**net, "posts": None}]}, none) == gaps({**post, "net": [{**net, "posts": None}]})
+    assert gaps({**post, "net": [{**net, "posts": None}]}, none) == []
     # A net was there, and it was left out: nobody knows what it hung from.
     broken = {"net": [{"id": "N", "at": [[0, 0]]}]}
-    assert gaps({**post, **broken, "slide": []}) == ["missing_link"]
-    assert gaps({**post, "net": [net], "slide": []}, broken) == ["missing_link"]
+    assert gaps({**post, **broken, "slide": []}) == ["unknown_incoming"]
+    assert gaps({**post, "net": [net], "slide": []}, broken) == ["unknown_incoming"]
     assert gaps({**post, "net": [net], "slide": []}, broken, {"removed": ["N"]}) == []
     # Of a kind that nothing links from, it says nothing.
-    assert gaps({**post, "pit": []}) == ["missing_link"]
+    assert gaps({**post, "pit": []}) == ["missing_table"]
 
 
 def test_what_comes_near_after_an_edit_is_seen() -> None:
     """The post never read it before, so what it read does not say that it has to be judged again."""
-    live = Live(Map.of_rows(PARK.schema, {"post": [{"id": "P", "at": [[0, 0]]}]}), [PARK.rule("post.clear")])
+    live = Live(Map.of_rows(PARK.schema, {"slide": [], "post": [{"id": "P", "at": [[0, 0]]}]}), [PARK.rule("post.clear")])
 
     def after(edit: dict[str, Any]) -> list[Any]:
         live.change(edit)

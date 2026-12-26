@@ -38,6 +38,7 @@ pub(crate) struct Omitted {
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
+  pub missing_tables: Vec<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
   #[serde(skip)]
@@ -69,6 +70,7 @@ impl Omitted {
       at,
       links,
       missing: Vec::new(),
+      missing_tables: Vec::new(),
       bad_targets: Vec::new(),
       problem: Value::Null,
     };
@@ -77,7 +79,9 @@ impl Omitted {
   }
 
   pub(crate) fn reason(&self) -> (&'static str, Vec<String>) {
-    if self.missing.is_empty() {
+    if !self.missing_tables.is_empty() {
+      ("missing_table", self.missing_tables.clone())
+    } else if self.missing.is_empty() {
       ("bad_row", vec![self.id.clone()])
     } else {
       ("missing_thing", self.missing.clone())
@@ -229,6 +233,7 @@ impl Map {
                   .map(|i| [self.lat_ndeg[i], self.lon_ndeg[i]])
                   .collect(),
                 missing: Vec::new(),
+                missing_tables: Vec::new(),
                 bad_targets: Vec::new(),
                 problem: Value::Null,
               };
@@ -252,6 +257,14 @@ impl Map {
               o.describe(kind, row, defect);
               o
             });
+            if there == NOT_HERE {
+              for &k in to {
+                let name = &layout[k as usize].name;
+                if !self.tables[k as usize].is_told && !omitted.missing_tables.contains(name) {
+                  omitted.missing_tables.push(name.clone());
+                }
+              }
+            }
             omitted.missing.push(id.into());
           }
         }

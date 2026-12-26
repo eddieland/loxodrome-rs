@@ -1,4 +1,4 @@
-from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, nearest_gap, no_verdict, rule
+from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, nearest_gap, rule
 
 from tests.park.kinds import Post, Slide
 
@@ -38,5 +38,4 @@ EXAMPLES = [
         fails("P", mm(500), at=(9, 0), beside=(9, 0.5)),
     ),
     Example("One frame", [POST, LEFT]),
-    Example("Nobody knows what it carries", [POST], no_verdict("P", "missing_link")),
 ]
