@@ -439,6 +439,46 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
     Ok(measures.as_object().unwrap().keys().cloned().collect())
   }
 
+  fn binding(helper: &str, input: i32) -> Result<Vec<u8>, Problem> {
+    let head = "from loxodrome.rules import AtMost, Length, Measured, mm, rule\nfrom kinds import Post\n";
+    let body = BODY.replace("mm(1)", &format!("mm(count({input}))"));
+    let files = [
+      ("rules.some".to_owned(), format!("{head}{helper}\n{NOTE}{body}")),
+      ("kinds".to_owned(), KINDS.to_owned()),
+    ];
+    let said = declare::rule(&read(&files)?)?.said;
+    compile(&files, &json!({ "rule": said, "examples": [] }), 1)
+  }
+
+  #[test]
+  fn an_underscore_cannot_be_assigned_twice_in_one_target() {
+    for target in ["_, _ = _ // 2 * 2, _", "_, _ = [0, _]", "_, (a, _) = 0, (1, _)"] {
+      let helper = format!("def count(_: int) -> int:\n    {target}\n    return _");
+      let Err(wrong) = binding(&helper, 1) else {
+        panic!("accepted `{target}`")
+      };
+      assert_eq!(wrong.at.line, 4);
+      assert!(wrong.text.contains("`_` is there twice"), "{wrong}");
+    }
+  }
+
+  #[test]
+  fn an_underscore_hides_a_global_like_any_other_name() {
+    for line in [
+      "return sum(_ for _ in range(n))",
+      "return sum([_ for _ in range(n) if _ < n])",
+      "return min([n, 1], key=lambda _: _)",
+      "return sum(_ for _, other in zip(range(n), range(n)))",
+      "return sum(sum(_ for _ in range(_)) for _ in range(n))",
+      "first, *_ = [1, 2]\n    return len(_)",
+      "_ = 1\n    return _",
+    ] {
+      let made = |line: &str| binding(&format!("_ = 2\n\ndef count(n: int) -> int:\n    {line}"), 2).unwrap();
+      // Renaming the inner variable leaves the instructions unchanged.
+      assert!(made(line) == made(&line.replace('_', "i")), "{line}");
+    }
+  }
+
   #[test]
   fn a_rule_may_have_more_steps_and_memory() {
     let head = "from loxodrome.rules import AtMost, Length, Measured, mm, rule\nfrom kinds import Post\n";
