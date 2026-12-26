@@ -63,7 +63,7 @@ export function openMap(core, schema, rows) {
 
 /** What is wrong with rows of the open map. No rule says it: a row that cannot be read is on no map. */
 export function problems(core) {
-  return ask(core, "problems").map(([id, text]) => ({ id, text }));
+  return ask(core, "problems");
 }
 
 /** What a rule says of the open map, or why it stopped, for `together`. */

@@ -226,7 +226,6 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
   edit(&mut map, &given.to_string()).unwrap();
   assert!(near(map.number(0, 4), 12_700.0) && map.number(1, 4).is_nan());
   for (units, says) in [
-    (json!({}), "without a unit"),
     (json!({"thing": {"width": "ell"}}), "can be in: um, mm, in"),
     (
       json!({"thing": {"width": "mm", "count": "mm"}}),
@@ -317,60 +316,67 @@ fn a_map_that_was_edited_is_like_a_new_one() {
 }
 
 #[test]
-fn rows_that_do_not_fit_change_nothing() {
-  let mut map = open();
-  things(&mut map, &json!([{"id": "a", "size": 1}])).unwrap();
-  for (rows, says) in [
-    (json!([{"id": "b", "size": 1}, {"id": "b"}]), "b appears twice"),
-    (json!([{"id": "a", "size": "text"}]), "thing.size holds \"number\""),
-    (json!([{"id": "a", "size": true}]), "thing.size holds \"number\""),
-    (
-      json!([{"id": "a", "size": 9_007_199_254_740_993_i64}]),
-      "thing.size holds",
-    ),
-    (json!([{"id": "a", "count": 1.5}]), "whole number"),
-    (json!([{"id": "a", "sort": 1}]), "thing.sort holds \"text\""),
-    (json!([{"id": "a", "likes": [1]}]), "a list of ids"),
-    (
-      json!([{"id": "a", "liked_by": ["a"]}]),
-      "thing.liked_by follows from likes",
-    ),
-    (
-      json!([{"id": "a", "weight": 1}]),
-      "no property \"weight\". It has: size, sort, likes, width, count",
-    ),
-    (json!([{"id": "a", "width": 1, "breadth": 1}]), "under two of its names"),
-    (json!([{"id": 1}]), "an id is a text, not 1"),
-    (json!([{"id": "a", "at": [[1.5, 2]]}]), "thing a: `at` is"),
-    (
-      json!([{"id": "a", "at": [[1, 2]], "heights_mm": [1, 2]}]),
-      "thing a: `at` is",
-    ),
-    (json!({"id": "a"}), "thing: write a list of things"),
+fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
+  for (key, value) in [
+    ("size", json!("text")),
+    ("size", json!(true)),
+    ("size", json!(9_007_199_254_740_993_i64)),
+    ("count", json!(1.5)),
+    ("sort", json!(1)),
+    ("sort", json!("z")),
+    ("likes", json!([1])),
+    ("liked_by", json!(["a"])),
+    ("weight", json!(1)),
+    ("width", json!(1)),
+    ("id", json!(1)),
+    ("at", json!([[1.5, 2]])),
+    ("heights_mm", json!([1])),
   ] {
-    let said = things(&mut map, &rows).unwrap_err();
-    assert!(said.contains(says), "{said}");
-    assert_eq!(map.things(2).collect::<Vec<_>>(), [0]);
-    assert!(near(map.number(0, 0), 1.0));
+    let mut map = open();
+    let given = json!([{"id":"bad",key:value},{"id":"a","size":1}]);
+    things(&mut map, &given).unwrap();
+    let problems = map.problems();
+    assert_eq!(problems.len(), 1, "{given}");
+    let p = problems[0];
+    assert_eq!(p["kind"], "thing");
+    assert_eq!(p["property"], key, "{p}");
+    assert_eq!(p["found"], value);
+    assert!(p["expected"].is_string());
+    let good: Vec<_> = map.things(2).collect();
+    assert_eq!(good.len(), 1);
+    assert!(near(map.number(good[0], 0), 1.0));
   }
+}
+
+#[test]
+fn neither_copy_wins_even_under_an_old_name() {
+  let mut map = open();
+  for rows in [
+    json!({"thing":[{"id":"a"},{"id":"a"}]}),
+    json!({"thing":[{"id":"a"}],"item":[{"id":"a"}]}),
+  ] {
+    edit(&mut map, &rows.to_string()).unwrap();
+    assert_eq!(map.things(2).count(), 0);
+    assert_eq!(map.problems().len(), 2);
+  }
+  things(&mut map, &json!([{"id":"a","width":1,"breadth":1}])).unwrap();
+  assert!(map.problems()[0]["expected"].as_str().unwrap().contains("just one"));
+}
+
+#[test]
+fn a_bad_header_changes_nothing() {
+  let mut map = open();
+  things(&mut map, &json!([{"id":"a","size":1}])).unwrap();
   for (rows, says) in [
-    (
-      json!({"tree": []}),
-      "no kind \"tree\". It has: line, ring, thing, left, right",
-    ),
-    (
-      json!({"one": [{"id": "a"}]}),
-      "\"one\" is several kinds now. Say for each one which it is: left, right",
-    ),
-    (
-      json!({"thing": [{"id": "a"}], "item": [{"id": "a"}]}),
-      "a appears twice",
-    ),
-    (json!({"removed": [1]}), "an id is a text"),
+    (json!({"thing":{"id":"a"}}), "write a list"),
+    (json!({"tree":[]}), "no kind"),
+    (json!({"one":[{"id":"a"}]}), "several kinds"),
+    (json!({"removed":[1]}), "an id is a text"),
     (json!([]), "these are no rows"),
   ] {
     let said = edit(&mut map, &rows.to_string()).unwrap_err();
     assert!(said.contains(says), "{said}");
+    assert!(near(map.number(0, 0), 1.0));
   }
 }
 
@@ -475,32 +481,25 @@ fn a_list_lasts_until_the_next_judgement() {
 }
 
 #[test]
-fn a_repeated_key_keeps_its_last_value_and_a_bad_position_refuses_the_whole_edit() {
+fn repeated_keys_keep_the_last_value_and_only_bad_positions_are_omitted() {
   let mut map = open();
-  let rows = r#"{"left":[{"id":"a","at":null,"at":[[1,2]],"heights_mm":[3]}]}"#;
-  edit(&mut map, rows).unwrap();
-  for (rows, says) in [
-    (
-      r#"{"left":[{"id":"a","at":[[3,4]]},{"id":"b","at":[[-0,1]]}]}"#,
-      "left b: `at`",
-    ),
-    (r#"{"left":[{"id":"a","at":[[3,4]],"at":null}]}"#, "left a: `at`"),
-    (
-      r#"{"left":[{"id":"a","at":[[3,4]],"heights_mm":[2147483648]}]}"#,
-      "left a: `at`",
-    ),
-    (r#"{"left":[{"id":3,"at":false}]}"#, "an id is a text, not 3"),
-    (
-      r#"{"left":[{"id":"a","malformed":true}]}"#,
-      r#"no property "malformed""#,
-    ),
-    (r#"{"left":[[]]}"#, "write a list of things"),
-    (r#"{"left":[{"id":"b","at":[[3,4]]}]} {}"#, "these are no rows"),
+  edit(
+    &mut map,
+    r#"{"left":[{"id":"a","at":null,"at":[[1,2]],"heights_mm":[3]}]}"#,
+  )
+  .unwrap();
+  for rows in [
+    r#"{"left":[{"id":"b","at":[[-0,1]]}]}"#,
+    r#"{"left":[{"id":"b","at":[[3,4]],"at":null}]}"#,
+    r#"{"left":[{"id":"b","at":[[3,4]],"heights_mm":[2147483648]}]}"#,
+    r#"{"left":[{"id":"b","malformed":true}]}"#,
+    r#"{"removed":["b"],"left":[[]]}"#,
   ] {
-    let error = edit(&mut map, rows).unwrap_err();
-    assert!(error.contains(says), "{error}");
-    assert_eq!(map.ids.count(), 1);
+    edit(&mut map, rows).unwrap();
+    assert_eq!(map.problems().len(), 1, "{rows}");
     assert_eq!(map.position(0, 0).lat_ndeg, 1);
     assert_eq!(map.height_mm(0, 0), Some(3));
   }
+  assert!(edit(&mut map, r#"{"left":[{"id":"b","at":[[3,4]]}]} {}"#).is_err());
+  assert_eq!(map.problems().len(), 1);
 }

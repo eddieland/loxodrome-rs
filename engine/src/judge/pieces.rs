@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::judge::{globals, on};
-use crate::map::{Holds, Map, NOT_HERE, Thing};
+use crate::map::{Holds, Map, NOT_HERE, Omitted, Thing};
 use crate::rows;
 use crate::schema::Schema;
 
@@ -155,6 +155,9 @@ pub struct Manifest {
   pub jobs: Vec<Job>,
   pub expected: Inventory,
   header: String,
+  // Only the source knows which missing rows could have been here.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  omitted: Vec<Omitted>,
   columns: Vec<bool>,
   texts: Vec<String>,
   rules: String,
@@ -169,6 +172,7 @@ impl Manifest {
       &self.jobs,
       &self.expected,
       &self.header,
+      &self.omitted,
       &self.columns,
       &self.texts,
       &self.rules,
@@ -230,7 +234,6 @@ fn incoming(map: &Map, header: &Value) -> Result<BTreeMap<usize, Incoming>, Stri
             continue;
           }
           complete &= header.get(&table.name).is_some();
-          evidence.unknown.extend(map.silent(k, of).map(|t| map.id(t).to_owned()));
           for t in map.things(k) {
             evidence.witness.get_or_insert(t);
             if map.links(t, of).is_none() {
@@ -288,6 +291,18 @@ impl Source<'_> {
       next += 1;
       let kind = map.kind(here);
       if kind == NOT_HERE {
+        if let Some(o) = map.omission(here) {
+          if here == first {
+            let (reason, missing) = o.reason();
+            return Err(Hole {
+              reason: reason.into(),
+              missing,
+            });
+          }
+          // Its evidence travels in the manifest. The worker checks
+          // whether the judgement actually reads it.
+          continue;
+        }
         missing.push(map.id(here).to_owned());
         continue;
       }
@@ -371,10 +386,12 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       continue;
     }
     for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {
-      let t = map
-        .ids
-        .find(row["id"].as_str().ok_or("expected an id")?)
-        .ok_or("unknown id")?;
+      let Some(t) = row["id"].as_str().and_then(|id| map.ids.find(id)) else {
+        continue;
+      };
+      if map.kind(t) == NOT_HERE {
+        continue;
+      }
       raw[t as usize] = json!([kind, row]).to_string();
     }
   }
@@ -399,7 +416,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   let mut needed = Vec::new();
   let mut seen = HashSet::new();
   for (index, rule) in rules.iter().enumerate() {
-    for first in rule.kinds.iter().flat_map(|&k| map.things(k)) {
+    for first in rule.kinds.iter().flat_map(|&k| map.subjects(k)) {
       let owner = if map.ecef(first).is_empty() {
         [0, 0]
       } else {
@@ -415,6 +432,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         jobs: Vec::new(),
         expected: Inventory::new(),
         header: header.to_string(),
+        omitted: map.omitted.clone(),
         columns: columns.clone(),
         texts: texts.clone(),
         rules: setup.clone(),
@@ -434,10 +452,16 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         need: Vec::new(),
         blocked: None,
       };
+      if map.kind(first) == NOT_HERE {
+        job.ends = map.omitted_ends(first, rule.each);
+      }
       match source.needed(rule, first, &mut needed, &mut seen) {
         Err(hole) => job.blocked = Some(hole),
         Ok(()) => {
           for &t in &needed {
+            if map.kind(t) == NOT_HERE {
+              continue;
+            }
             let id = map.id(t).to_owned();
             tile
               .expected
@@ -465,11 +489,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
     );
     pieces.push(tile);
   }
-  let problems = map
-    .problems()
-    .into_iter()
-    .map(|(id, text)| json!({"id":id,"text":text}))
-    .collect();
+  let problems = map.problems().into_iter().cloned().collect();
   let mut plan = Plan {
     rules: rules.to_vec(),
     pieces,

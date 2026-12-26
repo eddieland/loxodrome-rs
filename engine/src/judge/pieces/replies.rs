@@ -133,15 +133,20 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
     if piece.expected.get(id) != Some(&revision) {
       return Err(format!("unexpected or stale row {id}"));
     }
-    // rows::edit below rejects duplicate ids across all tables.
-    have.insert(id.into(), revision);
+    if have.insert(id.into(), revision).is_some() {
+      return Err(format!("{id} delivered twice"));
+    }
     data[&table].as_array_mut().ok_or("unplanned table")?.push(row);
   }
   let mut map = Map::new(Schema::read(layout)?)?;
   if rules.iter().any(|r| r.schema != map.schema.digest) {
     return Err("wrong schema".into());
   }
-  rows::edit(&mut map, &data.to_string())?;
+  rows::partial(&mut map, &data.to_string())?;
+  if !piece.omitted.is_empty() {
+    map.omitted.clone_from(&piece.omitted);
+    map.connect_rows(true);
+  }
   map.piece_columns.clone_from(&piece.columns);
   for text in &piece.texts {
     map.texts.number(text);
@@ -238,7 +243,9 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
     };
     reads
       .iter()
-      .map(|n| map.id(n.as_u64().unwrap_or(u64::MAX) as u32))
+      .map(|n| n.as_u64().unwrap_or(u64::MAX) as u32)
+      .filter(|&t| map.omission(t).is_none())
+      .map(|t| map.id(t))
       .find(|id| !contains(id))
       .map(str::to_owned)
   });

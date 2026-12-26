@@ -16,7 +16,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map as Object, Value};
 
-use crate::map::{Batch, Cells, EMPTY, Map, Text, Thing, UNKNOWN};
+use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, Text, Thing, UNKNOWN};
 use crate::schema::{Property, Schema};
 
 /// Whole numbers from here on are not kept exactly.
@@ -35,7 +35,7 @@ struct Drawn {
   #[serde(flatten)]
   values: Row,
   #[serde(skip)]
-  malformed: bool,
+  malformed: Option<Box<Value>>,
 }
 
 #[derive(Default)]
@@ -79,21 +79,22 @@ fn decode(text: &str) -> Result<Input, String> {
       input.header.insert(name, value);
       continue;
     }
-    let row = |mut value: Value| {
-      let id = value
-        .as_object_mut()?
-        .get_mut("id")
-        .map(Value::take)
-        .unwrap_or_default();
-      let mut row = serde_json::from_value(value).unwrap_or_else(|_| Drawn {
-        malformed: true,
+    let row = |value: Value| {
+      if value.is_object()
+        && let Ok(row) = Drawn::deserialize(&value)
+      {
+        return row;
+      }
+      Drawn {
+        id: value["id"].clone(),
+        at: Vec::deserialize(&value["at"]).unwrap_or_default(),
+        values: value.as_object().cloned().unwrap_or_default(),
+        malformed: Some(Box::new(value)),
         ..Drawn::default()
-      });
-      row.id = id;
-      Some(row)
+      }
     };
     let table = match value {
-      Value::Array(rows) => rows.into_iter().map(row).collect(),
+      Value::Array(rows) => Some(rows.into_iter().map(row).collect()),
       _ => None,
     };
     input.tables.insert(name, table);
@@ -103,7 +104,7 @@ fn decode(text: &str) -> Result<Input, String> {
 
 /// Rows of a map, with the numbers of the schema.
 struct Given<'a> {
-  tables: Vec<Batch<'a>>,
+  tables: Vec<(Batch<'a>, Defects)>,
   removed: Vec<&'a str>,
 }
 
@@ -137,30 +138,52 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
   Ok(given)
 }
 
-fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Result<Batch<'a>, String> {
-  let name = schema.table(kind);
+fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Result<(Batch<'a>, Defects), String> {
   let mut batch = Batch {
     kind,
     starts: vec![0],
     ..Batch::default()
   };
-  for row in rows {
-    let id = row
-      .id
-      .as_str()
-      .ok_or_else(|| format!("{name}: an id is a text, not {}", row.id))?;
-    batch.ids.push(id);
-    positions(&mut batch, row).ok_or_else(|| {
-      format!(
-        "{name} {id}: `at` is a list of positions, also for a point, each `[latitude, longitude]` in units of 10⁻⁹ degrees, and `heights_mm` has a whole number for each"
-      )
-    })?;
-    let row = &row.values;
-    for key in row.keys() {
-      let one = property(schema, kind, key)?;
-      if row.keys().filter(|key| one.is_called(key)).count() > 1 {
-        return Err(format!("{name} {id} has {} under two of its names", one.name));
-      }
+  let mut bad = Defects::new();
+  for (i, row) in rows.iter().enumerate() {
+    batch.ids.push(row.id.as_str().unwrap_or_default());
+    if let Some(raw) = &row.malformed {
+      let defect = if !raw.is_object() {
+        Defect::new("row", raw.as_ref().clone(), "an object with an id")
+      } else if let Some(given) = raw
+        .get("heights_mm")
+        .filter(|v| !v.is_null() && Vec::<i32>::deserialize(*v).is_err())
+      {
+        Defect::new("heights_mm", given.clone(), "one whole millimeter height per position")
+      } else {
+        Defect::new("at", raw["at"].clone(), "a list of [latitude, longitude] integer pairs")
+      };
+      bad.insert(i, defect);
+    } else if !row.id.is_string() {
+      bad.insert(i, Defect::new("id", row.id.clone(), "a text id"));
+    }
+    if positions(&mut batch, row).is_none() {
+      bad.entry(i).or_insert_with(|| {
+        Defect::new(
+          "heights_mm",
+          serde_json::json!(row.heights_mm),
+          format!("{} heights, one per position", row.at.len()),
+        )
+      });
+      batch.heights_mm.resize(batch.lat_ndeg.len(), 0);
+      batch.starts.push(batch.lat_ndeg.len() as u32);
+    }
+    for key in row.values.keys() {
+      let error = match property(schema, kind, key) {
+        Err(why) => why,
+        Ok(one) if row.values.keys().filter(|key| one.is_called(key)).count() > 1 => {
+          format!("{} under just one of its names", one.name)
+        }
+        _ => continue,
+      };
+      bad
+        .entry(i)
+        .or_insert_with(|| Defect::new(key, row.values[key].clone(), error));
     }
   }
   for key in units.keys() {
@@ -172,25 +195,22 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
     let values: Vec<Option<&Value>> = rows.iter().map(|row| named(&row.values, one)).collect();
     let cells = if !one.link.is_empty() {
-      links(one, &values)?
+      links(one, &values, &mut bad)
     } else if one.holds == "str" {
       if let Some(unit) = named(units, one) {
         return Err(format!("{} has no unit, and the data says {unit}", one.column()));
       }
-      texts(one, &values)?
+      texts(one, &values, &mut bad)
     } else {
-      numbers(schema, one, &values, named(units, one))?
+      numbers(schema, one, &values, named(units, one), &mut bad)?
     };
     batch.cells.push((one.number, cells));
   }
-  Ok(batch)
+  Ok((batch, bad))
 }
 
 /// Take the positions of a row. Nothing if they do not fit together.
 fn positions(batch: &mut Batch<'_>, row: &Drawn) -> Option<()> {
-  if row.malformed {
-    return None;
-  }
   for &[lat, lon] in &row.at {
     batch.lat_ndeg.push(lat);
     batch.lon_ndeg.push(lon);
@@ -232,9 +252,9 @@ fn named<'a>(row: &'a Row, one: &Property) -> Option<&'a Value> {
   row.get(&one.name).or_else(|| old.find_map(|name| row.get(name)))
 }
 
-fn links<'a>(one: &Property, values: &[Option<&'a Value>]) -> Result<Cells<'a>, String> {
+fn links<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) -> Cells<'a> {
   let (mut ranges, mut ids) = (Vec::new(), Vec::new());
-  for value in values {
+  for (i, value) in values.iter().enumerate() {
     let first = ids.len() as u32;
     match value {
       None => {}
@@ -247,36 +267,41 @@ fn links<'a>(one: &Property, values: &[Option<&'a Value>]) -> Result<Cells<'a>, 
         };
         let some = some.filter(|some| one.link != "one" || some.len() < 2);
         let what = if one.link == "one" { "an id" } else { "a list of ids" };
-        ids.extend(some.ok_or_else(|| format!("{} is {what}, not {value}", one.column()))?);
+        let Some(some) = some else {
+          bad
+            .entry(i)
+            .or_insert_with(|| Defect::new(&one.name, (*value).clone(), what));
+          ranges.push(None);
+          continue;
+        };
+        ids.extend(some);
         ranges.push(Some((first, ids.len() as u32 - first)));
         continue;
       }
     }
     ranges.push(None);
   }
-  Ok(Cells::Links(ranges, ids))
+  Cells::Links(ranges, ids)
 }
 
-fn wrong(one: &Property, value: &Value) -> String {
-  let holds = match one.holds.as_str() {
-    "str" => "text",
-    "int" => "whole number",
-    "float" => "number",
-    "bool" => "true or false",
-    quantity => quantity,
+fn texts<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) -> Cells<'a> {
+  let text = |(i, value): (usize, &Option<&'a Value>)| match value {
+    None => Text::Unknown,
+    Some(Value::Null) if one.optional => Text::Empty,
+    Some(Value::Null) => Text::Unknown,
+    Some(Value::String(text)) if one.choices.as_ref().is_none_or(|allowed| allowed.contains(text)) => Text::Is(text),
+    Some(value) => {
+      bad.entry(i).or_insert_with(|| {
+        let expected = one
+          .choices
+          .as_ref()
+          .map_or_else(|| "text".into(), |c| format!("one of {}", c.join(", ")));
+        Defect::new(&one.name, (*value).clone(), expected)
+      });
+      Text::Unknown
+    }
   };
-  format!("{} holds {holds:?}, and the data has {value}", one.column())
-}
-
-fn texts<'a>(one: &Property, values: &[Option<&'a Value>]) -> Result<Cells<'a>, String> {
-  let text = |value: &Option<&'a Value>| match value {
-    None => Ok(Text::Unknown),
-    Some(Value::Null) if one.optional => Ok(Text::Empty),
-    Some(Value::Null) => Ok(Text::Unknown),
-    Some(Value::String(text)) => Ok(Text::Is(text)),
-    Some(value) => Err(wrong(one, value)),
-  };
-  values.iter().map(text).collect::<Result<_, _>>().map(Cells::Texts)
+  Cells::Texts(values.iter().enumerate().map(text).collect())
 }
 
 fn numbers(
@@ -284,31 +309,42 @@ fn numbers(
   one: &Property,
   values: &[Option<&Value>],
   unit: Option<&Value>,
+  bad: &mut Defects,
 ) -> Result<Cells<'static>, String> {
-  let some = values.iter().flatten().any(|value| !value.is_null());
-  let factor = if some || unit.is_some() {
+  let is_quantity = schema.quantities.contains_key(&one.holds);
+  let factor = if unit.is_some() {
     factor(schema, one, unit)?
   } else {
     1.0
   };
-  let is_quantity = schema.quantities.contains_key(&one.holds);
-  let number = |value: &Option<&Value>| match value {
-    None => Ok(UNKNOWN),
-    Some(Value::Null) if one.optional => Ok(EMPTY),
-    Some(Value::Null) => Ok(UNKNOWN),
-    Some(Value::Bool(yes)) if one.holds == "bool" => Ok(f64::from(u8::from(*yes))),
-    Some(Value::Number(number)) if one.holds != "bool" => {
-      let count = number.as_f64().unwrap_or(f64::NAN);
-      let count = if is_quantity { whole(count * factor) } else { count };
-      if count.abs() < TOO_LARGE && (one.holds != "int" || count.fract() == 0.0) {
-        Ok(count)
-      } else {
-        Err(wrong(one, &Value::Number(number.clone())))
+  let number = |(i, value): (usize, &Option<&Value>)| {
+    let Some(value) = *value else { return UNKNOWN };
+    match value {
+      Value::Null if one.optional => return EMPTY,
+      Value::Null => return UNKNOWN,
+      Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
+      Value::Number(number) if one.holds != "bool" && (!is_quantity || unit.is_some()) => {
+        let count = number.as_f64().unwrap_or(f64::NAN);
+        let count = if is_quantity { whole(count * factor) } else { count };
+        if count.abs() < TOO_LARGE && (one.holds != "int" || count.fract() == 0.0) {
+          return count;
+        }
       }
+      _ => {}
     }
-    Some(value) => Err(wrong(one, value)),
+    bad.entry(i).or_insert_with(|| {
+      let expected = match one.holds.as_str() {
+        "bool" => "true or false".into(),
+        "int" => "a whole number with magnitude below 2^53".into(),
+        "float" => "a number with magnitude below 2^53".into(),
+        q if unit.is_none() => format!("a {q} with a declared unit under units.{}", one.column()),
+        q => format!("a {q} number with magnitude below 2^53 in base units"),
+      };
+      Defect::new(&one.name, value.clone(), expected)
+    });
+    UNKNOWN
   };
-  values.iter().map(number).collect::<Result<_, _>>().map(Cells::Numbers)
+  Ok(Cells::Numbers(values.iter().enumerate().map(number).collect()))
 }
 
 /// What a value of the data counts in the smallest unit. Refuses a quantity
@@ -353,33 +389,54 @@ pub type Changed = (Vec<Thing>, Vec<Thing>);
 /// # Errors
 /// Says what does not fit.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
+  apply(map, text, false)
+}
+
+// Examples deliberately test an absent end. Workers receive partial tables
+// whose links have already been checked against the complete source.
+pub(crate) fn partial(map: &mut Map, text: &str) -> Result<Changed, String> {
+  apply(map, text, true)
+}
+
+fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   let all = decode(text)?;
-  let Given { tables, removed } = read(&map.schema, &all)?;
-  let mut edited = HashSet::new();
-  if let Some(twice) = tables
-    .iter()
-    .flat_map(|table| &table.ids)
-    .find(|id| !edited.insert(**id))
-  {
-    return Err(format!("{twice} appears twice"));
+  let Given { mut tables, removed } = read(&map.schema, &all)?;
+  let mut edited = HashSet::with_capacity(tables.iter().map(|(t, _)| t.ids.len()).sum());
+  let mut repeated = HashSet::new();
+  for (batch, _) in &tables {
+    for &id in &batch.ids {
+      if !edited.insert(id) {
+        repeated.insert(id);
+      }
+    }
   }
-  for table in &tables {
-    map.fits(table)?;
+  if !repeated.is_empty() {
+    for (batch, bad) in &mut tables {
+      for (i, &id) in batch.ids.iter().enumerate() {
+        if repeated.contains(id) && !id.is_empty() {
+          bad.insert(i, Defect::new("id", id, "a unique id across all kinds"));
+        }
+      }
+    }
   }
-  // From here on nothing is refused.
+  // Nothing can fail after this point.
+  let was_incomplete = !map.omitted.is_empty();
+  map.restore_sources();
   edited.extend(&removed);
+  map.omitted.retain(|o| !edited.contains(o.id.as_str()));
   let mut changed = map.remove(&removed);
   let mut came = Vec::new();
-  let mut problems = std::mem::take(&mut map.problems);
-  problems.retain(|(id, _)| !edited.contains(id.as_str()));
-  for table in &tables {
-    came.extend(map.add(table)?);
+  for (batch, bad) in tables {
+    came.extend(map.add_rows(&batch, bad));
   }
-  problems.append(&mut map.problems);
   changed.extend(&came);
-  changed.extend(map.connect());
-  // All links are looked at again each time.
-  map.link_problems = std::mem::replace(&mut map.problems, problems);
+  changed.extend(map.connect_rows(partial));
+  // New uncertainty can affect empty searches, absent links and lists
+  // that nobody read before. Live hosts must reconsider them after repairs too.
+  if was_incomplete || !map.omitted.is_empty() {
+    changed.extend(0..map.ids.count() as Thing);
+    came.extend(0..map.ids.count() as Thing);
+  }
   for some in [&mut changed, &mut came] {
     some.sort_unstable();
     some.dedup();

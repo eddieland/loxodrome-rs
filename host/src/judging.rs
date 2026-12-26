@@ -23,9 +23,7 @@ use std::path::Path;
 use loxodrome_engine::session::drop_map;
 use serde_json::{Value, json};
 
-use crate::{
-  Budgets, Host, Measures, Rule, budgets_given, grants_given, lost_links, open_map, profile_given, report_open,
-};
+use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, open_map, profile_given, report_open};
 
 /// Run the command with the arguments after its name and return its exit
 /// status.
@@ -203,9 +201,6 @@ fn run(
     }
   }
   let map = open_map(&schema, &rows)?;
-  if let Some(text) = lost_links() {
-    eprintln!("lox-judge: {text}");
-  }
   let said = report_open(&mut all, profile);
   drop_map(map);
   let mut said = said?;

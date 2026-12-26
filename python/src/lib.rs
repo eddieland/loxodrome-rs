@@ -122,7 +122,20 @@ mod rules {
   /// What is wrong with single things: id, and a text.
   #[pyfunction]
   fn problems() -> Vec<(String, String)> {
-    with(|session| session.map().map(|map| map.problems().into_iter().cloned().collect())).unwrap_or_default()
+    loxodrome_host::problems()
+      .iter()
+      .map(|p| {
+        let text = |key: &str| p[key].as_str().unwrap_or_default().to_owned();
+        (text("id"), text("text"))
+      })
+      .collect()
+  }
+
+  /// The full report entries. The column adapter still uses the two strings
+  /// above.
+  #[pyfunction]
+  fn row_problems() -> String {
+    serde_json::Value::Array(loxodrome_host::problems()).to_string()
   }
 
   #[pyfunction]

@@ -12,7 +12,7 @@ use serde_json::{Map as Object, Value, json};
 use crate::judge::on;
 use crate::map::Map;
 use crate::measure::{Home, drawn_at};
-use crate::rows::{edit, whole};
+use crate::rows::{partial as edit, whole};
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
@@ -109,7 +109,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     let wrong: Vec<String> = map
       .problems()
       .iter()
-      .map(|(id, text)| format!("{id}: {text}"))
+      .map(|p| format!("{}: {}", p["id"], p["text"]))
       .collect();
     if !wrong.is_empty() {
       return Err(example.about(

@@ -79,7 +79,8 @@ class Map:
     def problems(self) -> list[Said]:
         """What is wrong with single things of the data."""
         self.use()
-        return [{"id": id, "text": text} for id, text in core.problems()]
+        entries: list[Said] = json.loads(core.row_problems())
+        return entries
 
     @classmethod
     def of_rows(cls, schema: Schema, rows: Rows) -> Map:

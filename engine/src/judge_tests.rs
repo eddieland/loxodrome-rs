@@ -55,8 +55,10 @@ fn laid(section: &Value, file: &str, profile: &str) -> Result<i32, String> {
 }
 
 fn map(rows: &Value) {
+  // These small rule fixtures deliberately leave out link targets, as
+  // examples do. Full snapshots also check the source row in rows::edit.
   let mut map = Schema::read(&on().to_string()).and_then(Map::new).unwrap();
-  edit(&mut map, &rows.to_string()).unwrap();
+  crate::rows::partial(&mut map, &rows.to_string()).unwrap();
   with(|session| session.hold_map(map));
 }
 

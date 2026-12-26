@@ -89,7 +89,9 @@ fn a_list_with_an_unknown_member_never_shrinks() {
   let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
     .unwrap()
     .plan;
-  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["lost"]);
+  let job = plan.pieces[0].jobs.iter().find(|j| j.first == "a").unwrap();
+  assert_eq!(job.blocked.as_ref().unwrap().missing, ["lost"]);
+  assert_eq!(job.ends, ["b", "lost"]);
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {
@@ -226,7 +228,7 @@ fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
     .unwrap()
     .plan;
   assert_eq!(plan.problems.len(), 1);
-  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["bad"]);
+  assert_eq!(plan.pieces[0].omitted[0].id, "bad");
 }
 
 #[test]

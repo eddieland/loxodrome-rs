@@ -141,7 +141,7 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
 pub fn problems() -> Vec<Value> {
   with(|session| {
     let all = session.map().map(Map::problems).unwrap_or_default();
-    all.iter().map(|(id, text)| json!({ "id": id, "text": text })).collect()
+    all.into_iter().cloned().collect()
   })
 }
 

@@ -75,7 +75,7 @@ pub struct Tree {
 impl Tree {
   pub fn new(map: &Map) -> Self {
     let all = 0..map.ids.count() as Thing;
-    let there = all.filter(|&thing| !map.ecef(thing).is_empty());
+    let there = all.filter(|&thing| map.kind(thing) != crate::map::NOT_HERE && !map.ecef(thing).is_empty());
     let mut things: Vec<_> = there.map(|thing| (Extent::of(map.ecef(thing)), thing)).collect();
     let mut parts = Vec::new();
     halve(&mut things, &mut parts);
