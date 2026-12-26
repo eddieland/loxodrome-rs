@@ -286,13 +286,24 @@ pub fn great_circle_angle_rad(start: Point, end: Point) -> f64 {
     let lon = (lon_deg.to_radians() / 2.0).sin();
     lat * lat + cos_product * lon * lon
   };
-  let a = haversine(end.lat - start.lat, end.lon - start.lon);
+  let a = haversine(end.lat - start.lat, longitude_gap_deg(start, end));
   let b = if a > 0.5 {
     haversine(start.lat + end.lat, opposite_meridian_gap_deg(start, end))
   } else {
     1.0 - a
   };
   2.0 * a.sqrt().atan2(b.sqrt())
+}
+
+fn longitude_gap_deg(start: Point, end: Point) -> f64 {
+  let gap = end.lon - start.lon;
+  if gap.abs() <= 180.0 {
+    return gap;
+  }
+  // Measure each side of the seam separately so the subtraction cannot
+  // round two distinct positions to a full turn.
+  let seam = 180_f64.copysign(gap);
+  (end.lon - seam) - (start.lon + seam)
 }
 
 // Subtract 180° from the larger longitude first so even a tiny
@@ -329,7 +340,7 @@ pub fn initial_direction(start: Point, end: Point, angle_rad: f64) -> (f64, f64)
   }
 
   let lat2 = end.lat.to_radians();
-  let delta_lon = (end.lon - start.lon).to_radians();
+  let delta_lon = longitude_gap_deg(start, end).to_radians();
   let east = delta_lon.sin() * lat2.cos();
   let north = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * delta_lon.cos();
   // Distinct latitudes can round to the same value in radians.
@@ -480,6 +491,21 @@ mod tests {
     let solution = geodesic_with_bearings(start, end).unwrap();
     assert!(solution.distance().meters() > 0.0);
     assert_eq!(solution.initial_bearing_deg(), 90.0);
+  }
+
+  #[test]
+  fn a_separation_next_to_the_date_line_keeps_its_size_and_direction() {
+    let seam = Point::new(0.0, 180.0).unwrap();
+    let lon = (-180.0_f64).next_up();
+    let east = Point::new(0.0, lon).unwrap();
+    let want = EARTH_RADIUS_METERS * (lon + 180.0).to_radians();
+    assert_eq!(geodesic_distances(&[(seam, east), (east, seam)]).unwrap(), [want; 2]);
+    for (from, to, heading) in [(seam, east, 90.0), (east, seam, 270.0)] {
+      let measured = geodesic_with_bearings(from, to).unwrap();
+      assert_eq!(measured.distance().meters(), want);
+      assert_eq!(measured.initial_bearing_deg(), heading);
+      assert_eq!(measured.final_bearing_deg(), heading);
+    }
   }
 
   #[test]

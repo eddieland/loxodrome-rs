@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import nextafter
+
 import numpy as np
 import pytest
 
@@ -151,6 +153,16 @@ def test_geodesic_with_bearings_batch_matches_scalar() -> None:
         result.initial_bearing_deg, [expected_a.initial_bearing_deg, expected_b.initial_bearing_deg]
     )
     np.testing.assert_allclose(result.final_bearing_deg, [expected_a.final_bearing_deg, expected_b.final_bearing_deg])
+
+
+def test_spherical_batch_keeps_a_small_separation_across_the_date_line() -> None:
+    west = (0.0, 180.0)
+    east = (0.0, nextafter(-180.0, 0.0))
+    origins = vz.points_from_coords([west, east])
+    destinations = vz.points_from_coords([east, west])
+    distances, initial, final = vz.geodesic_with_bearings_batch(origins, destinations).to_python()
+    assert initial == final == [90.0, 270.0]
+    assert distances[0] == distances[1] == pytest.approx(3.1603542604879317e-9, rel=1e-12, abs=0.0)
 
 
 def test_distance_result_list_path() -> None:
