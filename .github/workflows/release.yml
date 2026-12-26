@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Both manifests have the version of the tag
+      - name: The packages and locks have the version of the tag
         if: github.ref_type == 'tag'
         run: python3 .github/scripts/version.py check "$GITHUB_REF_NAME"
 
@@ -45,58 +45,91 @@ jobs:
       - name: Lint and test
         run: make library lint test test-native
 
+      - name: Build and test the private npm tarball
+        run: |
+          rustup component add rust-docs
+          make test-package
+
+      - name: Keep the tested npm tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-local
+          path: target/loxodrome-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
   wheels:
-    name: Wheel for Python ${{ matrix.python }}
+    name: ${{ matrix.platform.runner }} / ${{ matrix.build.abi }}
     needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
+      fail-fast: false
       matrix:
-        python: ["310", "311", "312", "313"]
+        platform:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: macos-15, target: aarch64-apple-darwin }
+        build:
+          - { abi: cp310, python: "3.10", interpreter: cp310-cp310, features: "", test: "3.10" }
+          - { abi: abi3, python: "3.11", interpreter: cp311-cp311, features: "--features abi3", test: "3.11 3.12 3.13 3.14" }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Name the toolchain
-        id: rust
-        run: sed -n 's/^channel = "\(.*\)"$/channel=\1/p' rust-toolchain.toml >> "$GITHUB_OUTPUT"
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+          python-version: ${{ matrix.build.python }}
+
+      - name: Collect notices and choose the native interpreter
+        id: build
+        env:
+          INTERPRETER: ${{ matrix.build.interpreter }}
+        run: |
+          rustup component add rust-docs
+          python3 .github/scripts/notices.py
+          sed -n 's/^channel = "\(.*\)"$/channel=\1/p' rust-toolchain.toml >> "$GITHUB_OUTPUT"
+          if [ "$RUNNER_OS" = Linux ]; then
+            echo "python=/opt/python/$INTERPRETER/bin/python" >> "$GITHUB_OUTPUT"
+          else
+            echo "python=$(uv python find)" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
-          rust-toolchain: ${{ steps.rust.outputs.channel }}
+          rust-toolchain: ${{ steps.build.outputs.channel }}
           manylinux: manylinux_2_28
-          target: x86_64-unknown-linux-gnu
+          target: ${{ matrix.platform.target }}
           working-directory: loxodrome
-          args: --release --locked --out dist --interpreter /opt/python/cp${{ matrix.python }}-cp${{ matrix.python }}/bin/python
+          args: --release --locked --out dist ${{ matrix.build.features }} --interpreter ${{ steps.build.outputs.python }}
           sccache: false
 
-      - name: Build source distribution
-        if: matrix.python == '313'
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          command: sdist
-          rust-toolchain: ${{ steps.rust.outputs.channel }}
-          working-directory: loxodrome
-          args: --out dist
-          sccache: false
+      - name: Install the wheel and run the README outside the checkout
+        env:
+          TEST_PYTHONS: ${{ matrix.build.test }}
+        run: |
+          read -ra versions <<< "$TEST_PYTHONS"
+          bash .github/scripts/wheel.sh loxodrome/dist/*.whl "${versions[@]}"
 
-      - name: Keep them
+      - name: Keep only the tested wheel
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheels-${{ matrix.python }}
-          path: loxodrome/dist/*
+          name: wheels-${{ matrix.platform.target }}-${{ matrix.build.abi }}
+          path: loxodrome/dist/*.whl
           if-no-files-found: error
           retention-days: 7
 
   publish:
     name: PyPI
     needs: wheels
-    if: github.ref_type == 'tag' && inputs.publish_live
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.publish_live
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

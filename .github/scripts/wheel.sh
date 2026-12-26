@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run from the checkout, then leave it behind. Only the wheel and the verifier travel.
+set -euo pipefail
+wheel=$(realpath "$1")
+shift
+for version in "$@"; do
+  work=$(mktemp -d)
+  cp "$wheel" .github/scripts/wheel.py "$work/"
+  (
+    cd "$work"
+    unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_PYTHON
+    mkdir project
+    cd project
+    uv init --bare --vcs none --python "$version"
+    # Resolve the exact version from this file even when an older build is on PyPI.
+    name=$(basename "$wheel")
+    release=${name#loxodrome-}
+    printf '\n[tool.uv.sources]\nloxodrome = { path = "../%s" }\n' "$name" >>pyproject.toml
+    uv add --python "$version" "loxodrome==${release%%-*}"
+    .venv/bin/python -I ../wheel.py "$version"
+  )
+done
