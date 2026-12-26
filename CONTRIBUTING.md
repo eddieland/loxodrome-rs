@@ -58,7 +58,7 @@ cd loxodrome && uv run maturin develop && uv run pytest -q tests/test_ops.py
 - Python: 3.10 and later, `ruff` and `mypy --strict`. What others call stands at the top of a file, `_private` helpers after it. Docstrings where a name does not say enough, with units and what is raised.
 - Rust: small modules and explicit imports. Unit tests stand in the module that they test. Public items say what they give, when they fail and when they panic, and `unsafe` says why it is safe.
 - `loxodrome/src/loxodrome/_loxodrome_rs.pyi` follows whatever the native module exports, in the same commit.
-- After `make -C loxodrome clean`, run `uv sync --reinstall-package loxodrome` in this folder. Both environments share the one native module that it deletes.
+- After `make -C loxodrome clean`, run `uv sync --reinstall-package loxodrome` in this folder. The examples and the Python package share the root uv workspace and its environment.
 - Texts are short and plain. A comment says why, and the code says what.
 
 [Releases](docs/publishing.md) are a maintainer's.

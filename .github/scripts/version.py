@@ -15,7 +15,6 @@ FILES = {
     "loxodrome-rs/Cargo.toml": 'name = "loxodrome-rs"\n',
     "loxodrome/pyproject.toml": "",
     "Cargo.lock": 'name = "loxodrome-rs"\n',
-    "loxodrome/uv.lock": 'name = "loxodrome"\n',
     "uv.lock": 'name = "loxodrome"\n',
 }
 

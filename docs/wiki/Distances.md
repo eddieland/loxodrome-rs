@@ -1,6 +1,6 @@
 # Distances
 
-The crate `loxodrome-rs/`: distances between points on the Earth, and between sets of points and lines. The package `loxodrome/` has the same for Python, and beside it `loxodrome.rules` for [[Rules]] in Python. The crate uses the root Cargo lockfile and can also be built on its own. The [[Engine]] does not use it to judge. A test of the engine compares its own distances with it.
+The crate `loxodrome-rs/`: distances between points on the Earth, and between sets of points and lines. The package `loxodrome/` has the same for Python, and beside it `loxodrome.rules` for [[Rules]] in Python. The crate uses the root Cargo lockfile and can also be built on its own. The Python package and the examples share the root uv lockfile. The [[Engine]] does not use it to judge. A test of the engine compares its own distances with it.
 
 Points are latitude and longitude in degrees, as `f64`. Distances are meters. A point is checked before anything is measured, so NaN or a latitude of 95 is an error and no number.
 

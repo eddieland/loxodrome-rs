@@ -52,7 +52,6 @@ clean: ## Clean up build artifacts and caches
 	-rm -rf *.egg-info/
 	-rm -rf .pytest_cache/
 	-rm -rf .mypy_cache/
-	-rm -rf .venv/
 	-cargo clean --manifest-path ../loxodrome-rs/Cargo.toml --package loxodrome-rs
 	-find . -type d -name "__pycache__" -exec rm -rf {} +
 	-find src/loxodrome -maxdepth 1 -type f \
