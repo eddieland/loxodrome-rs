@@ -69,11 +69,13 @@ def test_walk_a_bend_and_a_stream_opening_from_a_point() -> None:
             draw("C", (0, 0), (4, 0)),
             draw("D", (0, 0), (4, 3)),
             draw("E", (0, 1), (2, 1)),
+            draw("F", (0, 0), (16, 0)),
+            draw("G", (0, 0), (16, 4)),
         ]
     }
     on = Map.of_rows(PARK.schema, rows)
     try:
-        a, b, c, d, e = _lines()
+        a, b, c, d, e, left, right = _lines()
         bend = gap(a, b)
         assert bend.at(meters(2)).value.count("m") == pytest.approx(math.sqrt(1.25), abs=0.0003)
         assert bend.max().value.count("m") == pytest.approx(math.sqrt(2), abs=0.0003)
@@ -85,6 +87,11 @@ def test_walk_a_bend_and_a_stream_opening_from_a_point() -> None:
         uneven = gap(c, e)
         assert uneven.at(meters(2)).value.count("m") == pytest.approx(math.sqrt(2), abs=0.0003)
         assert uneven.max().value.count("m") == pytest.approx(math.sqrt(5), abs=0.0003)
+        # The ninth question. The gap is s/4, so 1 to 3.4 m of the 1 to 11 m stretch counts.
+        share = gap(left, right).first(meters(12)).trim(meters(1)).share_below(mm(850))
+        assert share == pytest.approx(0.24, abs=0.0001)
+        with pytest.raises(NoVerdict):
+            opening.first(meters(12)).trim(meters(1)).share_below(mm(850))
     finally:
         on.close()
 

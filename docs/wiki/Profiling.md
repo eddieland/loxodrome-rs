@@ -70,6 +70,8 @@ It also compares what the two say about the map. A rule that got faster and find
 
 Milliseconds are another number each time. So `cost` in the JSON counts: steps of the module, questions to the engine, and positions counted for those questions, for each thing. A nearest search counts the full line even when a box lets it skip edges. This keeps the cost comparable across engine versions. These do not depend on the computer, so two editions of a rule can be compared by them. The first thing of a map is left out, because it also pays for the start. `ns` puts the three into one number with fixed weights. It is good for a comparison, and no time. The test is `a_cost_is_the_same_each_time_and_without_what_starts_a_module`.
 
+The profiler charges the same extra steps as the native host for the positions and pieces of a profile. Look in the step count for that work. The positions column only knows about words given a thing or place directly. [Time one question and five](https://github.com/eddieland/loxodrome-rs/tree/main/bench/along) with `make bench-along`.
+
 ## In a page
 
 [`profile.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/profile.mjs) does what a page allows. The clock of a browser can have steps that are longer than most judgements. When timing a thing on its own, it repeats the judgement until the shortest of three batches spans enough clock ticks. The first batch may also pay to project a line into the plane. The report gives the clock step in `clock_ms` and says how many things there is time for in one picture. It knows no functions and no lines. Those are in the tools of the browser, where each look leaves a mark.

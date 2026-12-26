@@ -26,6 +26,8 @@ A host decides nothing about a rule. If you are about to write a condition on a 
 
 [`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) runs modules with wasmtime. Its limits stand in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does). Each instruction takes from a budget, and each word of the engine takes many steps at once, or a rule could keep the engine busy for long with hardly any steps of its own. The budget for a whole map is there from the beginning, so the order of the things does not matter.
 
+A call on a profile can walk both banks. After the call, `charge_profile` also takes the steps for that work from the budget. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#profiles-along-lines) gives the cost. A module from Python or TypeScript has its own budget as well, including in a page.
+
 **Two things have no limit**: how long a module takes to compile, and how long one word takes, such as the search for crossings of two lines with very many positions. So whoever runs modules of strangers does that in a process that can be stopped. The host cannot do it for you.
 
 `lox-judge` is a thin command around the library ([`main.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/main.rs)). `--budgets` gives single rules more, and `--grants` says how much more this run is willing to give. With that, a quick run and a complete one use the same files. What was left out stands in `stopped` and is not passed over.

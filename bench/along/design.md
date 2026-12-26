@@ -127,7 +127,7 @@ max_rate(gap(left, right))?
 
 ## Ninth question
 
-Three fresh agent readers saw only these sketches, one language each. Take the first 12 m, leave 1 m off both ends of that stretch, and find the share under 850 mm. These were paper trials. Each wrote one expression per form, with no corrections. Here are the Python drafts.
+Three fresh agent readers saw only these sketches, one language each. Take the first 12 m, leave 1 m off both ends of that stretch, and find the share under 850 mm. These were paper trials. Each wrote one expression per form, with no corrections. Here are the drafts in order A, B, C.
 
 ```python
 gap(left, right).first(meters(12)).trim(meters(1)).share_below(meters(0.85))
@@ -135,4 +135,22 @@ ask(gap(left, right), first(meters(12)), trim(meters(1)), share_below(meters(0.8
 share_below(trim(first(gap(left, right), meters(12)), meters(1)), meters(0.85))
 ```
 
-TypeScript used `shareBelow`. Rust used floating point literals with a `?` after each call on the chain in A and only at the end in B and C. All nine got the order and conversion right. Nobody saw `mm` in the sketches. All expected a unit check, and two pointed out that `meters(850)` still type checks. All expected no verdict under 12 m but found clipping unclear. We require the full stretch. All three chose A. They read it left to right, wondered whether B accepts two modifiers and had to work outwards to follow C. The sketches showed A first and this small trial tells us little about people new to programming.
+```typescript
+gap(left, right).first(meters(12)).trim(meters(1)).shareBelow(meters(0.85))
+ask(gap(left, right), first(meters(12)), trim(meters(1)), shareBelow(meters(0.85)))
+shareBelow(trim(first(gap(left, right), meters(12)), meters(1)), meters(0.85))
+```
+
+```rust
+gap(left, right)?.first(meters(12.0))?.trim(meters(1.0))?.share_below(meters(0.85))?
+ask(gap(left, right), first(meters(12.0)), trim(meters(1.0)), share_below(meters(0.85)))?
+share_below(trim(first(gap(left, right), meters(12.0)), meters(1.0)), meters(0.85))?
+```
+
+All nine got the order and conversion right. Nobody saw `mm` in the sketches. All expected a unit check, and two pointed out that `meters(850)` still type checks. All expected no verdict under 12 m but found clipping unclear. We require the full stretch. All three chose A. They read it left to right, wondered whether B accepts two modifiers and had to work outwards to follow C. The sketches showed A first and this small trial tells us little about people new to programming.
+
+B also exposed a mistake in the sketch. The Rust draft followed our varying argument count for `ask`. An ordinary Rust function cannot do that. The form would need a tuple or a macro such as `ask!(…)`.
+
+In the chosen form the threshold can be written `mm(850)` in Python and TypeScript or `mm(850.0)` in Rust. A bare number or a weight in its place fails the type check. The length of a stretch is known only when the rule runs. Asking for more than is there ends that judgement with `too_short`. The [park example](../../tests/park/rules/post_passage.py) uses two lines of Python to get the minimum and show both places.
+
+We [ran that question](../../tests/test_along.py) on a stream opening from a point. Its banks end at (16,0) and (16,4) in meters. At distance *s* the gap is *s*/4. The stretch runs from 1 to 11 m and the gap reaches 850 mm at 3.4 m. The answer is 2.4 m out of 10 m, or **24%**. The same question on the four-meter bank above gives no verdict.

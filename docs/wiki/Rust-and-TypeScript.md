@@ -44,6 +44,10 @@ A module imports only the measurements that `judge` reaches, as from the other l
 
 **Another version of TypeScript.** `read.mjs` asks its checker for types, by an interface that is not promised to stay. After a change run `make test-typescript`: it takes seconds.
 
+## Along a line
+
+The [park rule](https://github.com/eddieland/loxodrome-rs/tree/main/tests/park/rules) called `post_passage` shows both places of the least gap. Rust takes each side through the trait `Side` and fills in the four fields of a `Reading` at once. TypeScript gets the fields as the rule asks for them. Its `read.mjs` translates the names, including `heightAbove` and `shareBelow`, to the ones the [[Python Compiler]] knows. Both libraries ask the [[Engine]] to walk the banks.
+
 ## One more language
 
 The engine asks for nothing but the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md). For a language that people write rules in, you need these four:
