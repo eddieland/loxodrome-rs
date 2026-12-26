@@ -96,7 +96,10 @@ export function together(core, all, silent, profile = "", issues = problems(core
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
   const out = { problems: issues, ...lists(), tried: lists() };
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
-  const notes = ask(core, "strangers", JSON.stringify([profile, ids]));
+  const checks = ask(core, "validation", profile);
+  for (const finding of checks.findings) out.findings.push(finding);
+  const notes = ask(core, "strangers", JSON.stringify([profile, ids.concat(checks.ids)]));
+  for (const note of checks.notes) notes.push(note);
   for (const { id, trial, said: one, why, notes: own } of all) {
     const said = trial ? out.tried : out;
     if (!one) {

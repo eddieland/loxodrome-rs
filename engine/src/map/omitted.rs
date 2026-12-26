@@ -38,7 +38,6 @@ pub(crate) struct Omitted {
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
-  #[serde(skip)]
   pub problem: Value,
 }
 
@@ -133,7 +132,8 @@ impl Map {
     let mut subjects: Vec<_> = kinds.iter().flat_map(|&kind| self.things(kind)).collect();
     let mut rejected = std::collections::HashSet::new();
     for o in &self.omitted {
-      if kinds.contains(&o.kind)
+      if !o.problem["id"].is_null()
+        && kinds.contains(&o.kind)
         && let Some(t) = self.ids.find(&o.id)
         && rejected.insert(t)
       {

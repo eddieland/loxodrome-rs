@@ -1,13 +1,14 @@
 {
+  "crs": "OGC:CRS84",
   "chute": [
-    {"id":"a","at":[[0,0],[0,20000]],"heights_mm":[2000,300],"staffed":false,"has_rail":false},
-    {"id":"b","at":[[0,0],[0,20000]],"heights_mm":[2001,301],"staffed":false,"has_rail":false},
-    {"id":"c","at":[[0,0],[0,20000]],"heights_mm":[1800,301],"staffed":false,"has_rail":false},
-    {"id":"d","at":[[0,0],[0,20000]],"heights_mm":[1800,301],"staffed":true},
-    {"id":"e","at":[[0,0],[0,20000]],"heights_mm":[1800,301],"has_rail":true},
-    {"id":"f","at":[[0,0],[0,20000]],"heights_mm":[1800,301]},
-    {"id":"g","at":[[0,0],[0,20000]],"heights_mm":[1800,451]},
-    {"id":"h","at":[[0,0],[0,7000]],"heights_mm":[2001,300]},
-    {"id":"i","at":[[0,0],[0,20000]]}
+    {"id": "a", "geometry": [[0, 0, 2000], [20000, 0, 300]], "staffed": false, "has_rail": false},
+    {"id": "b", "geometry": [[0, 0, 2001], [20000, 0, 301]], "staffed": false, "has_rail": false},
+    {"id": "c", "geometry": [[0, 0, 1800], [20000, 0, 301]], "staffed": false, "has_rail": false},
+    {"id": "d", "geometry": [[0, 0, 1800], [20000, 0, 301]], "staffed": true},
+    {"id": "e", "geometry": [[0, 0, 1800], [20000, 0, 301]], "has_rail": true},
+    {"id": "f", "geometry": [[0, 0, 1800], [20000, 0, 301]]},
+    {"id": "g", "geometry": [[0, 0, 1800], [20000, 0, 451]]},
+    {"id": "h", "geometry": [[0, 0, 2001], [7000, 0, 300]]},
+    {"id": "i", "geometry": [[0, 0, null], [20000, 0, null]]}
   ]
 }

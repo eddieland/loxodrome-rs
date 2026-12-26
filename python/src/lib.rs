@@ -144,6 +144,12 @@ mod rules {
   /// The full report entries. The column adapter still uses the two strings
   /// above.
   #[pyfunction]
+  fn validation(profile: &str) -> PyResult<String> {
+    let result = loxodrome_engine::session::validation(profile).map_err(PyValueError::new_err)?;
+    Ok(serde_json::json!(result).to_string())
+  }
+
+  #[pyfunction]
   fn row_problems() -> String {
     serde_json::Value::Array(loxodrome_host::problems()).to_string()
   }

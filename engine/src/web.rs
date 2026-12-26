@@ -119,6 +119,7 @@ unsafe extern "C" fn text_call(
     }
     "fatal" => answer(two(&given).map(|[layout, data, error]: [String; 3]| rows::refused(&layout, &data, &error))),
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
+    "validation" => answer(crate::session::validation(&given)),
     "problems" => answer(Ok(on_known(|map| {
       let issues = map.problems().into_iter().cloned();
       #[cfg(feature = "pieces")]

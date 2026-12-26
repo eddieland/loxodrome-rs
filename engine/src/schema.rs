@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::map::{self, Holds, Shape};
 
 /// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// Most kinds with things of their own: one number is for what is not there.
 const KINDS: usize = crate::map::NOT_HERE as usize;
@@ -20,6 +20,7 @@ const KINDS: usize = crate::map::NOT_HERE as usize;
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Schema {
   pub format: u32,
+  pub crs: String,
   pub name: String,
   pub version: u32,
   /// Stands for everything here that a rule can depend on.
@@ -57,6 +58,7 @@ pub struct Kind {
   /// Its number in the core. A kind that others are a sort of has none: things
   /// are of one of those.
   pub number: Option<u8>,
+  #[serde(skip)]
   pub shape: Shape,
   /// Kinds that it is a sort of, the nearest first.
   pub is: Vec<String>,
@@ -78,6 +80,11 @@ pub struct Property {
   pub holds: String,
   pub unit: Option<String>,
   pub optional: bool,
+  #[serde(default)]
+  pub required: bool,
+  pub datum: Option<String>,
+  pub(crate) severity: Option<crate::rule::Severity>,
+  pub(crate) height_severity: Option<crate::rule::Severity>,
   pub choices: Option<Vec<String>>,
   /// Empty, `one` or `several`.
   pub link: String,
@@ -90,6 +97,22 @@ pub struct Property {
 }
 
 impl Property {
+  pub fn geometry(&self) -> bool {
+    self.link.is_empty()
+      && matches!(
+        self.holds.as_str(),
+        "point" | "polygon" | "line" | "line_z" | "line_maybe_z"
+      )
+  }
+
+  pub(crate) fn survey(&self) -> i32 {
+    match self.holds.as_str() {
+      "line_z" => 1,
+      "line_maybe_z" => 2,
+      _ => 0,
+    }
+  }
+
   /// Kind and name, as in the data.
   pub fn column(&self) -> String {
     format!("{}.{}", self.of, self.name)
@@ -116,6 +139,9 @@ impl Schema {
       return Err(format!("this schema has the form {format}, and only {FORMAT} is known"));
     }
     let mut schema: Self = serde_json::from_str(text).map_err(wrong)?;
+    if schema.crs != "OGC:CRS84" {
+      return Err(format!("the form {format} has no matching crs declaration"));
+    }
     if schema.digest != loxodrome_digest::of_layout(&serde_json::from_str(text).map_err(wrong)?) {
       return Err(format!(
         "the digest of the schema {} does not belong to what it says. Print it with `lox-schema layout`",
@@ -154,7 +180,54 @@ impl Schema {
       }
     }
     schema.properties = properties;
+    schema.check_lines()?;
+    for (n, &index) in schema.tables.iter().enumerate() {
+      let shape = match schema.of(n as u8).find(|p| p.geometry()).map(|p| p.holds.as_str()) {
+        Some("point") => Shape::Point,
+        Some("polygon") => Shape::Area,
+        Some(_) => Shape::Line,
+        None => Shape::None,
+      };
+      schema.kinds[index].shape = shape;
+    }
     Ok(schema)
+  }
+
+  fn check_lines(&self) -> Result<(), String> {
+    let mut datum = None;
+    for p in &self.properties {
+      let z = p.geometry() && p.survey() != 0;
+      if p.geometry() || p.required || p.datum.is_some() || p.severity.is_some() || p.height_severity.is_some() {
+        if p.optional
+          || p.severity.is_none()
+          || (!p.geometry() && !(p.required && p.holds == "int" && p.link.is_empty()))
+          || z != p.datum.is_some()
+          || z != p.height_severity.is_some()
+          || if z {
+            !matches!(p.unit.as_deref(), Some("m" | "mm" | "um"))
+          } else {
+            p.unit.is_some()
+          }
+        {
+          return Err(format!("invalid line or required value declaration for {}", p.column()));
+        }
+        if let Some(d) = &p.datum
+          && (d.trim().is_empty() || datum.replace(d).is_some_and(|old| old != d))
+        {
+          return Err("use one nonempty vertical datum".into());
+        }
+      }
+    }
+    if self.kinds.iter().any(|k| {
+      k.name == "crs"
+        || k.old_names.contains_key("crs")
+        || k
+          .number
+          .is_some_and(|n| self.of(n).filter(|p| p.geometry()).count() > 1)
+    }) {
+      return Err("use at most one named line per kind and leave crs for the map".into());
+    }
+    Ok(())
   }
 
   /// The kinds with things of their own, by number.

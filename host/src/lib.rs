@@ -850,8 +850,12 @@ pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Re
 pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
   let problems = problems();
   let (mut counts, mut tried) = (Sums::default(), Sums::default());
-  let ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  let validation = loxodrome_engine::session::validation(profile)?;
+  counts.findings = validation.findings;
+  let mut ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  ids.extend(validation.ids);
   let mut notes = loxodrome_engine::settings::strangers(profile, &ids)?;
+  notes.extend(validation.notes);
   for rule in rules.iter_mut() {
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
     match rule.all() {

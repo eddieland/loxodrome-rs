@@ -283,6 +283,17 @@ fn number(answer: Option<f64>) -> f64 {
   answer.unwrap_or(f64::NAN)
 }
 
+/// Read validation evidence without changing the map revision.
+///
+/// # Errors
+/// Refuses a malformed profile.
+pub fn validation(profile: &str) -> Result<crate::settings::Validation, String> {
+  with(|s| {
+    s.map()
+      .map_or_else(|| Ok(Default::default()), |m| m.validation(profile))
+  })
+}
+
 /// Everything that takes and gives only numbers, with its types, for the hosts
 /// that pass it on.
 #[macro_export]

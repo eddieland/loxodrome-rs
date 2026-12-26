@@ -57,7 +57,7 @@ impl Place {
 
   /// Height above zero in micrometers, in proportion between two positions.
   pub fn height_um(&self, map: &Map) -> Option<f64> {
-    let um = |index: usize| Some(f64::from(map.height_mm(self.thing, index)?) * 1e3);
+    let um = |index: usize| Some(map.height_um(self.thing, index)? as f64);
     let here = um(self.index)?;
     let climbed = if self.part > 0.0 {
       (um((self.index + 1) % map.ecef(self.thing).len())? - here) * self.part

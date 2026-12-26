@@ -8,9 +8,13 @@ use toml::de::{DeTable, DeValue};
 
 use crate::layout::{BUILT_IN, Held, Kind, Layout, Measure, PLAIN, Property, Units, built_in, list, table};
 
-const TOP: [&str; 6] = ["name", "version", "limits_by", "quantity", "kind", "measure"];
+const TOP: [&str; 7] = ["crs", "name", "version", "limits_by", "quantity", "kind", "measure"];
 const OF_KIND: [&str; 3] = ["is", "about", "was"];
-const OF_PROPERTY: [&str; 10] = [
+const OF_PROPERTY: [&str; 14] = [
+  "datum",
+  "required",
+  "severity",
+  "height_severity",
   "holds",
   "unit",
   "choice",
@@ -49,7 +53,13 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
   })?;
   let top = parsed.get_ref();
   file.known(top, &TOP, "a schema")?;
+  if top.get("crs").is_some_and(|v| v.get_ref().as_table().is_some()) {
+    return Err(format!("{name}: flat coordinate systems are not built yet"));
+  }
   let mut layout = Layout {
+    crs: file
+      .text(top, "crs")?
+      .ok_or("The schema requires crs = \"OGC:CRS84\" (longitude then latitude).")?,
     name: file
       .text(top, "name")?
       .ok_or_else(|| format!("{name}: `name = \"…\"` is missing"))?,
@@ -124,18 +134,15 @@ impl File<'_> {
       about: about.ok_or_else(|| self.at(start, &format!("{class} needs `about = \"…\"`: what it is")))?,
       ..Kind::default()
     };
-    let is = self.text(said, "is")?.ok_or_else(|| {
-      self.at(
-        start,
-        &format!("{class} needs `is = \"line\"`, or point, area, none, or a kind above it that it is a sort of"),
-      )
-    })?;
-    if let Some((base, of)) = layout.kinds.get_key_value(&table(&is)) {
-      kind.shape.clone_from(&of.shape);
+    if let Some(is) = self.text(said, "is")? {
+      let (base, of) = layout.kinds.get_key_value(&table(&is)).ok_or_else(|| {
+        self.at(
+          start,
+          &format!("{class} needs an earlier kind for is, declare geometry as a property"),
+        )
+      })?;
       kind.is = [base].into_iter().chain(&of.is).cloned().collect();
       kind.properties.clone_from(&of.properties);
-    } else {
-      kind.shape = is;
     }
     kind.old_names = self
       .texts(said, "was")?
@@ -166,6 +173,18 @@ impl File<'_> {
       })?;
       kind.properties.insert(property.to_owned(), one);
     }
+    kind.shape = match kind
+      .properties
+      .values()
+      .find(|p| p.geometry().is_some())
+      .map(|p| p.holds.as_str())
+    {
+      Some("point") => "point",
+      Some("polygon") => "area",
+      Some(_) => "line",
+      None => "none",
+    }
+    .into();
     layout.kinds.insert(name, kind);
     Ok(())
   }
@@ -175,6 +194,10 @@ impl File<'_> {
     let mut one = Property {
       of: of.to_owned(),
       unit: self.text(said, "unit")?,
+      datum: self.text(said, "datum")?,
+      required: self.yes(said, "required")?,
+      severity: self.text(said, "severity")?,
+      height_severity: self.text(said, "height_severity")?,
       optional: self.yes(said, "may_be_none")?,
       old_names: self.texts(said, "was")?,
       at_least: self.whole(said, "at_least")?.unwrap_or(0),

@@ -1,11 +1,14 @@
 //! What a map holds: things of numbered kinds, their positions, columns and
 //! links.
 
+mod lines;
 mod omitted;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub(crate) use lines::ABSENT;
+pub use lines::{Line, Survey};
 pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 
@@ -38,9 +41,10 @@ const TOO_LARGE: f64 = 9_007_199_254_740_992.0;
 const MANY: usize = 100_000;
 
 /// How many positions the things of a kind have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
+  #[default]
   /// It has no position, such as a maker.
   None,
   Point,
@@ -154,14 +158,11 @@ impl Names {
 pub struct Batch<'a> {
   pub kind: u8,
   pub ids: Vec<&'a str>,
+  pub survey: Survey,
   /// Where the positions of each thing begin, and where the last ones end.
   pub starts: Vec<u32>,
   pub lat_ndeg: Vec<i64>,
   pub lon_ndeg: Vec<i64>,
-  /// For each position, 0 where a thing has no heights.
-  pub heights_mm: Vec<i32>,
-  /// For each thing whether its heights count.
-  pub has_heights: Vec<bool>,
   /// Number of a property, and a cell for each thing.
   pub cells: Vec<(usize, Cells<'a>)>,
 }
@@ -205,10 +206,11 @@ pub struct Map {
   /// For each thing where its positions are, and how many.
   first: Vec<u32>,
   count: Vec<u32>,
-  has_heights: Vec<bool>,
+
   lat_ndeg: Vec<i64>,
   lon_ndeg: Vec<i64>,
-  height_mm: Vec<i32>,
+
+  lines: lines::Lines,
   ecef: Vec<Ecef>,
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
@@ -236,9 +238,9 @@ impl Map {
     })
   }
 
-  /// One diagnostic per rejected row, in source order within each check.
+  /// A successfully opened map has no fatal diagnostics.
   pub fn problems(&self) -> Vec<&serde_json::Value> {
-    self.omitted.iter().map(|o| &o.problem).collect()
+    Vec::new()
   }
 
   /// Where everything lies. The first call after a change makes it.
@@ -296,16 +298,13 @@ impl Map {
     }
   }
 
-  /// The height of one position, `None` if the data has none.
-  ///
-  /// # Panics
-  /// If a thing with heights does not have so many positions.
-  pub fn height_mm(&self, thing: Thing, index: usize) -> Option<i32> {
+  /// Survey reading at this vertex, if available, in whole micrometers.
+  pub fn height_um(&self, thing: Thing, index: usize) -> Option<i64> {
     if let Some(line) = self.made.get(thing) {
-      return line.height_mm(index);
+      return line.height_um(index);
     }
-    let has = self.has_heights.get(thing as usize) == Some(&true);
-    has.then(|| self.height_mm[self.range(thing)][index])
+    let property = self.geometry_property(thing)?;
+    self.geometry(thing, property)?.height(index)
   }
 
   fn column(&self, thing: Thing, property: usize) -> Option<(&Column, usize)> {
@@ -449,7 +448,6 @@ impl Map {
       self.rows.resize(all, 0);
       self.first.resize(all, 0);
       self.count.resize(all, 0);
-      self.has_heights.resize(all, false);
     }
     thing
   }
@@ -496,19 +494,45 @@ impl Map {
     self.tree.take();
     self.projected.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
+
+    let schema = Arc::clone(&self.schema);
+    let line = schema.of(batch.kind).find(|p| p.geometry());
     let projected = project(&batch.lat_ndeg, &batch.lon_ndeg);
+    self.lat_ndeg.reserve(projected.len());
+    self.lon_ndeg.reserve(projected.len());
+    self.ecef.reserve(projected.len());
     let mut changed = Vec::with_capacity(batch.ids.len());
     // Where each row went, `None` if it was left out.
     let mut placed: Vec<Option<usize>> = Vec::with_capacity(batch.ids.len());
     for (row, id) in batch.ids.iter().enumerate() {
       let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
       let shape = (&batch.lat_ndeg[range.clone()], &batch.lon_ndeg[range.clone()]);
-      let geometry = check_shape(kind.shape, shape, &projected[range.clone()]);
+      let geometry = if let Some(p) = line {
+        if range.is_empty() && !p.required {
+          Ok(())
+        } else if kind.shape == Shape::Line
+          && !shape
+            .0
+            .iter()
+            .zip(shape.1)
+            .any(|(&y, &x)| (y, x) != (shape.0[0], shape.1[0]))
+        {
+          Err("a line needs two distinct positions".to_string())
+        } else {
+          check_shape(kind.shape, shape, &projected[range.clone()])
+        }
+      } else {
+        check_shape(kind.shape, shape, &projected[range.clone()])
+      };
       let located = geometry.is_ok();
       let defect = defects
         .remove(&row)
         .or_else(|| {
           geometry.err().map(|why| {
+            if let Some(p) = line {
+              let points: Vec<_> = shape.1.iter().zip(shape.0).map(|(x, y)| [x, y]).collect();
+              return Defect::new("geometry", &p.name, serde_json::json!(points), why);
+            }
             let points: Vec<_> = shape.0.iter().zip(shape.1).map(|(lat, lon)| [lat, lon]).collect();
             Defect::new("invalid_position", "at", serde_json::json!(points), why)
           })
@@ -524,6 +548,16 @@ impl Map {
         continue;
       }
       let thing = self.thing(id);
+      {
+        self.lines.failures.remove(&thing);
+        if let Some(failures) = batch.survey.failures.get(&row) {
+          self.lines.failures.insert(thing, failures.clone());
+        }
+        if let Some(p) = line {
+          let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
+          self.lines.store(thing, p, &projected[range.clone()], heights);
+        }
+      }
       let at = thing as usize;
       let table = &mut self.tables[usize::from(batch.kind)];
       if self.kinds[at] != batch.kind {
@@ -538,15 +572,10 @@ impl Map {
       }
       self.first[at] = self.lat_ndeg.len() as u32;
       self.count[at] = range.len() as u32;
-      self.has_heights[at] = batch.has_heights.get(row) == Some(&true);
+
       self.lat_ndeg.extend_from_slice(shape.0);
       self.lon_ndeg.extend_from_slice(shape.1);
       self.ecef.extend_from_slice(&projected[range.clone()]);
-      if self.has_heights[at] {
-        self.height_mm.extend_from_slice(&batch.heights_mm[range]);
-      } else {
-        self.height_mm.resize(self.lat_ndeg.len(), 0);
-      }
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
     }
@@ -578,7 +607,7 @@ impl Map {
     let kind = kind.ok_or("there is no such kind")?;
     let count = batch.ids.len();
     let positions = batch.lat_ndeg.len();
-    let heights_fit = batch.has_heights.len() == count && batch.heights_mm.len() == positions;
+    let heights_fit = batch.survey.heights.is_empty() || batch.survey.heights.len() == positions;
     let starts = &batch.starts;
     if starts.len() != count + 1
       || starts[0] != 0
@@ -675,9 +704,10 @@ impl Map {
   fn take_away(&mut self, thing: Thing) -> bool {
     let at = thing as usize;
     let there = self.kinds[at] != NOT_HERE;
+    self.lines.failures.remove(&thing);
     self.kinds[at] = NOT_HERE;
     self.count[at] = 0;
-    self.has_heights[at] = false;
+
     there
   }
 

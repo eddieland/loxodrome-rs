@@ -382,7 +382,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   }
   let mut raw = vec![String::new(); map.ids.count()];
   for (kind, table) in header.as_object_mut().ok_or("expected a map")? {
-    if kind == "units" {
+    if kind == "units" || kind == "crs" {
       continue;
     }
     for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {

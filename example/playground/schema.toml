@@ -1,3 +1,4 @@
+crs = "OGC:CRS84"
 # What stands on a playground, and what is known about it.
 
 name = "playground"
@@ -5,8 +6,12 @@ version = 1
 limits_by = ["age_group"]
 
 [kind.Swing]
-is = "line"
 about = "A frame with seats that hang from its beam, drawn along the beam from post to post."
+
+[kind.Swing.geometry]
+holds = "line"
+required = true
+about = "The swing as surveyed in the park."
 
 [kind.Swing.seats]
 holds = "whole number"

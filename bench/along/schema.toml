@@ -1,12 +1,16 @@
+crs = "OGC:CRS84"
 name = "garden"
 version = 1
 
 [kind.Bank]
-is = "line"
 about = "Part of a bank of a stream."
 
+[kind.Bank.geometry]
+holds = "line"
+required = true
+about = "The bank as surveyed in the park."
+
 [kind.Stream]
-is = "none"
 about = "Water between two banks."
 
 [kind.Stream.left]

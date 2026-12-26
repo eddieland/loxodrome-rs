@@ -12,7 +12,7 @@ use serde_json::{Map as Object, Value, json};
 use crate::judge::on;
 use crate::map::Map;
 use crate::measure::{Home, drawn_at};
-use crate::rows::{partial as edit, whole};
+use crate::rows::partial as edit;
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
@@ -50,8 +50,7 @@ pub(crate) struct Example {
 struct Drawn {
   kind: String,
   id: String,
-  #[serde(default)]
-  at: Vec<[f64; 2]>,
+
   #[serde(default)]
   values: BTreeMap<String, Value>,
 }
@@ -185,33 +184,36 @@ impl Example {
 
   /// The example as rows, each quantity in its smallest unit.
   fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
-    let mut all = json!({ "units": {} });
+    let mut all = json!({ "crs": schema.crs,"units": {} });
     for one in &self.things {
       let kind = schema.kind(&one.kind)?;
       let mut row = Object::new();
       row.insert("id".to_owned(), json!(one.id));
-      let mut at = Vec::new();
-      for place in &one.at {
-        let drawn = drawn_at(lat, lon, turned, *place).ok_or("a position is no place")?;
-        at.push([drawn.position.lat_ndeg, drawn.position.lon_ndeg]);
-      }
-      if !at.is_empty() {
-        row.insert("at".to_owned(), json!(at));
-      }
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
-        if name == "heights" {
-          let heights = value
-            .as_array()
-            .ok_or("`heights` is a list of lengths, one for each position")?;
-          let heights: Result<Vec<i64>, String> = heights
-            .iter()
-            .map(|height| match quantity(schema, height)? {
-              Some((height, of)) if of == "Length" => Ok(whole(height / 1e3) as i64),
-              _ => Err(format!("a height is a length, not {height}")),
-            })
-            .collect();
-          row.insert("heights_mm".to_owned(), json!(heights.map_err(of)?));
+        if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.is_called(name)) {
+          let vertex = |v: &Value| -> Result<Value, String> {
+            let mut point = v
+              .as_array()
+              .filter(|v| v.len() >= 2)
+              .ok_or("expected east and north")?
+              .clone();
+            let xy = [point[0].as_f64().ok_or("east")?, point[1].as_f64().ok_or("north")?];
+            let pos = drawn_at(lat, lon, turned, xy).ok_or("a position is no place")?.position;
+            point[0] = pos.lon_ndeg.into();
+            point[1] = pos.lat_ndeg.into();
+            Ok(Value::Array(point))
+          };
+          let path = |v: &Value| -> Result<Value, String> {
+            v.as_array().ok_or("expected vertices")?.iter().map(vertex).collect()
+          };
+          let grid = match p.holds.as_str() {
+            _ if value.is_null() => Value::Null,
+            "point" => vertex(value)?,
+            "polygon" => json!({"shell":path(&value["shell"])?}),
+            _ => path(value)?,
+          };
+          row.insert(name.clone(), grid);
           continue;
         }
         let there = schema.of(kind).find(|one| one.is_called(name));

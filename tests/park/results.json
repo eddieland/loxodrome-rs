@@ -1,20 +1,21 @@
 {
+  "crs": "OGC:CRS84",
   "post": [
-    {"id":"P","at":[[0,0]],"age_group":null},
-    {"id":"Q","at":[[0,90000]],"age_group":null},
-    {"id":"R","at":[[3000,200000]],"age_group":null},
-    {"id":"T","at":[[3000,210000]],"age_group":null}
+    {"id": "P", "geometry": [0, 0], "age_group": null},
+    {"id": "Q", "geometry": [90000, 0], "age_group": null},
+    {"id": "R", "geometry": [200000, 3000], "age_group": null},
+    {"id": "T", "geometry": [210000, 3000], "age_group": null}
   ],
   "slide": [
-    {"id":"A","at":[[4500,-10000],[4500,10000]],"posts":["Q"],"age_group":null},
-    {"id":"B","at":[[-9000,-10000],[-9000,10000]],"posts":["Q"],"age_group":null},
-    {"id":"C","at":[[15000,-10000],[15000,10000]],"posts":["Q"],"age_group":null},
-    {"id":"L","at":[[0,190000],[0,220000]],"posts":["T","R"]}
+    {"id": "A", "geometry": [[-10000, 4500], [10000, 4500]], "posts": ["Q"], "age_group": null},
+    {"id": "B", "geometry": [[-10000, -9000], [10000, -9000]], "posts": ["Q"], "age_group": null},
+    {"id": "C", "geometry": [[-10000, 15000], [10000, 15000]], "posts": ["Q"], "age_group": null},
+    {"id": "L", "geometry": [[190000, 0], [220000, 0]], "posts": ["T", "R"]}
   ],
   "chute": [
-    {"id":"upright","at":[[0,0],[0,0]],"heights_mm":[500,0],"is_wet":false},
-    {"id":"wet","at":[[0,0],[0,9000]],"is_wet":true},
-    {"id":"steep","at":[[0,0],[0,9000]],"heights_mm":[800,0],"is_wet":false},
-    {"id":"flat","at":[[0,0],[0,9000]],"heights_mm":[0,0],"is_wet":false}
+    {"id": "upright", "geometry": [[0, 0, 500], [0, 0, 0]], "is_wet": false},
+    {"id": "wet", "geometry": [[0, 0, null], [9000, 0, null]], "is_wet": true},
+    {"id": "steep", "geometry": [[0, 0, 800], [9000, 0, 0]], "is_wet": false},
+    {"id": "flat", "geometry": [[0, 0, 0], [9000, 0, 0]], "is_wet": false}
   ]
 }

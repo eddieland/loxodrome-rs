@@ -908,13 +908,19 @@ impl Rule {
       }
       let o = map.omission(thing as Thing)?;
       let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
-      Some((o.id.clone(), ends, o.reason()))
+      let cause = Some(o.problem["key"].clone());
+      Some((o.id.clone(), ends, o.reason(), cause))
     });
-    if let Some((first, ends, (reason, missing))) = rejected {
+    if let Some((first, ends, (reason, missing), cause)) = rejected {
       self.turn(thing, NOTHING);
-      self
-        .gaps
-        .extend(source_gaps(&self.section.rule.id, &first, &ends, reason, &missing));
+      let mut gaps = source_gaps(&self.section.rule.id, &first, &ends, reason, &missing);
+      if let Some(key) = cause {
+        for gap in &mut gaps {
+          gap["reason"] = "schema".into();
+          gap["cause"] = key.clone();
+        }
+      }
+      self.gaps.extend(gaps);
       return 0;
     }
     let Some((number, at_least)) = self.link.as_ref().map(|link| (link.number, link.at_least)) else {

@@ -1,3 +1,4 @@
+crs = "OGC:CRS84"
 # What no single example has: kinds of kinds, links, parts of parts, and limits that depend on them.
 
 name = "park"
@@ -11,7 +12,6 @@ units = { g = 1, kg = 1000 }
 units = { mdeg = 1, deg = 1000 }
 
 [kind.Corner]
-is = "none"
 about = "A part of the park."
 
 [kind.Corner.part_of]
@@ -20,8 +20,12 @@ may_be_none = true
 about = "The corner that it lies in."
 
 [kind.Frame]
-is = "line"
 about = "What hangs between posts."
+
+[kind.Frame.geometry]
+holds = "line"
+required = true
+about = "The frame as surveyed in the park."
 
 [kind.Frame.corner]
 link = "Corner"
@@ -53,8 +57,12 @@ is = "Frame"
 about = "A way down."
 
 [kind.Post]
-is = "point"
 about = "It stands in the ground."
+
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "The post as surveyed in the park."
 
 [kind.Post.age_group]
 choice = ["toddlers", "all"]
@@ -67,8 +75,12 @@ reverse = "posts"
 about = "What hangs from it."
 
 [kind.Pit]
-is = "area"
 about = "Where one lands."
+
+[kind.Pit.geometry]
+holds = "polygon"
+required = true
+about = "The pit as surveyed in the park."
 
 [kind.Pit.depth]
 holds = "Length"
@@ -77,8 +89,14 @@ may_be_none = true
 about = "How deep the sand is, if there is any."
 
 [kind.Chute]
-is = "line"
 about = "A way down into a pit, drawn from the top."
+
+[kind.Chute.geometry]
+holds = "line_maybe_z"
+required = true
+unit = "mm"
+datum = "park-bench-1"
+about = "The chute as surveyed in the park."
 
 [kind.Chute.into]
 link = "Pit"
@@ -97,7 +115,6 @@ holds = "yes or no"
 about = "There is a handrail at the exit."
 
 [kind.Property]
-is = "none"
 about = "Names that are \"hard\" to print: \\ and more."
 
 [kind.Property.number]

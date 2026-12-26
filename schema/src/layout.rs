@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 
 /// The form of the JSON. It goes up when a program that reads it has to change.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// Units of a quantity, and what each one counts in the smallest.
 pub type Units = IndexMap<String, f64>;
@@ -15,6 +15,7 @@ pub type Units = IndexMap<String, f64>;
 pub struct Layout {
   pub name: String,
   pub version: u32,
+  pub crs: String,
   pub limits_by: Vec<String>,
   pub quantities: IndexMap<String, Units>,
   /// By the name in the data, such as `rope_net`.
@@ -106,6 +107,10 @@ pub struct Property {
   pub of: String,
   /// A quantity, `float`, `int`, `bool`, `str`, or the kind that it links to.
   pub holds: String,
+  pub required: bool,
+  pub datum: Option<String>,
+  pub severity: Option<String>,
+  pub height_severity: Option<String>,
   pub unit: Option<String>,
   /// A thing can have none. That is an answer, and not the same as unknown.
   pub optional: bool,
@@ -116,6 +121,22 @@ pub struct Property {
   pub reverse_of: Option<String>,
   pub old_names: Vec<String>,
   pub about: String,
+}
+
+impl Property {
+  pub(crate) fn geometry(&self) -> Option<&'static str> {
+    if !self.link.is_empty() {
+      return None;
+    }
+    match self.holds.as_str() {
+      "point" => Some("GeoPoint"),
+      "polygon" => Some("GeoPolygon"),
+      "line" => Some("GeoLine"),
+      "line_z" => Some("GeoLineZ"),
+      "line_maybe_z" => Some("GeoLineMaybeZ"),
+      _ => None,
+    }
+  }
 }
 
 /// Quantities that every schema has. A schema adds its own.
@@ -377,12 +398,66 @@ impl Layout {
   /// # Errors
   /// Names the property and says what it can be.
   pub(crate) fn check(&self) -> Result<(), Wrong> {
+    {
+      if self.crs != "OGC:CRS84" {
+        return Err(("crs".into(), "use OGC:CRS84 (longitude then latitude)".into()));
+      }
+      let mut datum = None;
+      for (name, kind) in &self.kinds {
+        if name == "crs" || kind.old_names.contains_key("crs") {
+          return Err((
+            kind.class.clone(),
+            "leave crs for the map and declare geometry as a property".into(),
+          ));
+        }
+        if kind.properties.values().filter(|p| p.geometry().is_some()).count() > 1 {
+          return Err((kind.class.clone(), "only one geometry per kind is built yet".into()));
+        }
+        for one in kind.properties.values() {
+          if let Some(d) = &one.datum
+            && datum.replace(d).is_some_and(|old| old != d)
+          {
+            return Err((kind.class.clone(), "use one vertical datum across the map".into()));
+          }
+        }
+      }
+      for name in [
+        "GeoPoint",
+        "GeoPolygon",
+        "GeoLine",
+        "GeoLineZ",
+        "GeoLineMaybeZ",
+        "Ground",
+        "Surveyed",
+        "MaybeSurveyed",
+      ] {
+        if self.kinds.values().any(|k| k.class == name) || self.quantities.contains_key(name) {
+          return Err((name.into(), format!("{name} already names a geometry type")));
+        }
+      }
+    }
     // Names first: what comes after takes them for names.
     for kind in self.kinds.values() {
       about(&kind.class, self.check_names(kind))?;
       for (name, one) in &kind.properties {
         let class = format!("{}.{name}", kind.class);
-        about(&class, property_name(name).map_err(|error| format!("{class} {error}")))?;
+        let available = matches!(
+          name.as_str(),
+          "at"
+            | "heights_mm"
+            | "place"
+            | "start"
+            | "end"
+            | "places"
+            | "nearest"
+            | "length"
+            | "distance_to"
+            | "holds"
+            | "square_meters"
+        );
+        if !available {
+          about(&class, property_name(name).map_err(|error| format!("{class} {error}")))?;
+        }
         for old in &one.old_names {
           about(
             &class,
@@ -602,6 +677,38 @@ impl Layout {
     if one.link == "several" && one.optional {
       return Err("may be none anyway, as `links` can have no thing, so leave out `may_be_none`".to_owned());
     }
+    if one.geometry().is_some()
+      || one.required
+      || one.datum.is_some()
+      || one.severity.is_some()
+      || one.height_severity.is_some()
+    {
+      for level in one.severity.iter().chain(&one.height_severity) {
+        if !matches!(level.as_str(), "info" | "warning" | "error") {
+          return Err("severity is error, warning or info".into());
+        }
+      }
+      let z = one.geometry().is_some() && one.holds.ends_with("_z");
+      if z != one.datum.is_some()
+        || one.datum.as_ref().is_some_and(|d| d.trim().is_empty())
+        || (!z && one.height_severity.is_some())
+      {
+        return Err("give a nonempty datum and optional height_severity only on a line with heights".into());
+      }
+      if one.optional {
+        return Err("use required instead of may_be_none".into());
+      }
+      if one.geometry().is_some() {
+        return match (z, one.unit.as_deref()) {
+          (false, None) | (true, Some("m" | "mm" | "um")) => Ok(()),
+          (false, _) => Err("has no heights, leave out unit".into()),
+          _ => Err("needs a height unit of m, mm or um".into()),
+        };
+      }
+      if !one.required || !one.link.is_empty() || one.holds != "int" {
+        return Err("required and severity apply to a line or a required whole number".into());
+      }
+    }
     if one.at_least > 0 && one.reverse_of.is_some() {
       return Err("follows from what links here, so `at_least` cannot be asked of it".to_owned());
     }
@@ -737,7 +844,7 @@ impl Layout {
       let own: Vec<Value> = own
         .zip(&mut count)
         .map(|((name, one), number): (_, u32)| {
-          json!({
+          let mut cell = json!({
             "number": number,
             "name": name,
             "type": one.holds,
@@ -749,7 +856,16 @@ impl Layout {
             "reverse_of": one.reverse_of,
             "old_names": one.old_names,
             "about": one.about,
-          })
+          });
+          if one.geometry().is_some() || one.required {
+            cell["required"] = one.required.into();
+            cell["severity"] = one.severity.as_deref().unwrap_or("error").into();
+            if let Some(datum) = &one.datum {
+              cell["datum"] = datum.clone().into();
+              cell["height_severity"] = one.height_severity.as_deref().unwrap_or("error").into();
+            }
+          }
+          cell
         })
         .collect();
       let number: Option<u32> = if split { None } else { tables.next() };
@@ -757,21 +873,22 @@ impl Layout {
         "name": name,
         "class": kind.class,
         "number": number,
-        "shape": kind.shape,
         "about": kind.about,
         "is": kind.is,
         "old_names": kind.old_names,
         "properties": own,
       }));
     }
-    json!({
+    let layout = json!({
       "format": FORMAT,
+      "crs": self.crs,
       "name": self.name,
       "version": self.version,
       "limits_by": self.limits_by,
       "quantities": self.quantities,
       "kinds": kinds,
-    })
+    });
+    layout
   }
 
   /// Take the edition of each measurement of a built module, if it fits.

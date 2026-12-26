@@ -746,3 +746,101 @@ impl Except {
     Ok(places.into_iter().map(|place| Self { place, ..one.clone() }).collect())
   }
 }
+
+/// Engine findings and profile notes are included once per report.
+#[derive(Default, serde::Serialize)]
+pub struct Validation {
+  pub findings: Vec<Value>,
+  pub notes: Vec<(String, String)>,
+  pub ids: Vec<String>,
+}
+
+pub(crate) fn validation(profile: &str, mut findings: Vec<Value>) -> Result<Validation, String> {
+  let profile = many(profile)?;
+  let mut notes = Vec::new();
+  let mut ids = Vec::new();
+  for (key, entry) in profile.get_ref() {
+    let id = key.get_ref().to_string();
+    let Some(check) = id.strip_prefix("schema.") else {
+      continue;
+    };
+    if !matches!(
+      check,
+      "height"
+        | "geometry"
+        | "required"
+        | "invalid_id"
+        | "invalid_row"
+        | "duplicate_id"
+        | "unknown_property"
+        | "repeated_property"
+        | "reverse_property"
+        | "invalid_link"
+        | "invalid_choice"
+        | "invalid_text"
+        | "invalid_boolean"
+        | "missing_unit"
+        | "invalid_number"
+        | "wrong_link_kind"
+        | "missing_target"
+    ) {
+      continue;
+    }
+    let table = entry.get_ref().as_table().ok_or("expected a profile table")?;
+    let lines = Lines::of(table, "required", &[], true).map_err(|e| format!("{id}: {e}"))?;
+    if lines.version.is_some_and(|v| v != 1) || lines.trial.is_some() || lines.limit.is_some() {
+      return Err(format!("{id}: only severity can change"));
+    }
+    let why = |value: Option<String>| {
+      value
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("{id} needs why"))
+    };
+    let reason = why(lines.why)?;
+    let mut changes = Vec::new();
+    if let Some(level) = lines.severity {
+      changes.push((BTreeMap::new(), level, reason));
+    }
+    for except in lines.except {
+      if except.off.is_some()
+        || except.limit.is_some()
+        || except
+          .place
+          .iter()
+          .any(|(key, v)| !matches!(key.as_str(), "id" | "property" | "kind") || !v.is_string())
+      {
+        return Err(format!("{id}: select by kind, property or id and change only severity"));
+      }
+      changes.push((
+        except.place,
+        except.severity.ok_or("give a severity")?,
+        why(except.why)?,
+      ));
+    }
+    for (place, level, reason) in changes {
+      let mut met = false;
+      for one in findings.iter_mut().filter(|f| f["rule"] == id) {
+        if !place.iter().all(|(key, v)| {
+          if key == "id" {
+            one["subjects"][0] == *v
+          } else {
+            one[key] == *v
+          }
+        }) {
+          continue;
+        }
+        met = true;
+        if one["original_severity"].is_null() {
+          one["original_severity"] = one["severity"].clone();
+        }
+        one["severity"] = level.name().into();
+        one["why"] = reason.clone().into();
+      }
+      if !met && !place.is_empty() {
+        notes.push((id.clone(), format!("no finding matches {}", describe(&place))));
+      }
+    }
+    ids.push(id);
+  }
+  Ok(Validation { findings, notes, ids })
+}
