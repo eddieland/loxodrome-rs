@@ -9,11 +9,14 @@ default = []
 python = ["bindings", "pyo3/extension-module"]
 # What the module for Python has, for a crate that puts more into that module.
 bindings = ["dep:pyo3"]
-bench = []
+# Keep the former optional dependency feature for callers.
+criterion = []
+bench = ["criterion"]
 
 [dependencies]
 geographiclib-rs = "0.2.7"
-pyo3 = { workspace = true, optional = true }
+# A copy builds without the workspace. Keep this pin in step with python/Cargo.toml.
+pyo3 = { version = "=0.30.1", optional = true }
 rstar = "0.12"
 
 [dev-dependencies]
