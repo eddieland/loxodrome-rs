@@ -54,7 +54,6 @@ pub struct KindOf {
   /// Names of the words that it has itself.
   pub words: HashMap<String, usize>,
   pub strange: Vec<(String, Problem)>,
-  old_tables: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -83,7 +82,6 @@ enum Own {
 pub struct Property {
   pub owner: usize,
   pub name: String,
-  pub old_names: Vec<String>,
   pub holds: Holds,
   pub optional: bool,
   pub at_least: i32,
@@ -149,7 +147,7 @@ const TAKEN: [&str; 21] = [
   "_n",
 ];
 
-const LOX: [&str; 49] = [
+const LOX: [&str; 48] = [
   "Input",
   "setting",
   "also",
@@ -187,7 +185,6 @@ const LOX: [&str; 49] = [
   "near",
   "no_verdict",
   "position",
-  "renamed",
   "reverse",
   "rule",
   "value",
@@ -222,7 +219,6 @@ impl Property {
     Self {
       owner,
       name: name.to_owned(),
-      old_names: Vec::new(),
       holds: Holds::Unclear,
       optional: true,
       at_least: 0,
@@ -309,7 +305,6 @@ impl World {
         kinds: Kinds(kinds.into()),
         words: HashMap::new(),
         strange: Vec::new(),
-        old_tables: Vec::new(),
       });
     }
     world.quantities.push(QuantityOf {
@@ -573,7 +568,6 @@ impl World {
       kinds: Kinds(std::iter::once(own).chain(above).collect()),
       words: HashMap::new(),
       strange,
-      old_tables: Vec::new(),
     });
     number
   }
@@ -621,16 +615,6 @@ impl World {
     for number in found.iter().copied().chain(above.collect::<Vec<_>>()) {
       if !order.contains(&number) {
         order.push(number);
-      }
-    }
-    for constant in &file.inside.constants {
-      // `Seesaw = Balance`: an older name.
-      if let Some(Item::Kind(number)) = self.scopes[schema].get(name_of(&constant.value)).cloned() {
-        if let Some(Item::Strange(_)) = self.scopes[schema].get(&constant.name) {
-          continue;
-        }
-        self.kinds[number].old_tables.push(table(&constant.name));
-        self.scopes[schema].insert(constant.name.clone(), Item::Kind(number));
       }
     }
     self.order.clone_from(&order);
@@ -693,12 +677,6 @@ impl World {
       Some(Item::Known(name)) => *name,
       _ => "",
     };
-    if made == "renamed" {
-      if let Some(now) = values.first().and_then(|now| self.property_of(owner, name_of(now))) {
-        self.properties[now].old_names.push(one.name.clone());
-      }
-      return Ok(None);
-    }
     let Some(kind) = &one.kind else {
       return Err(Problem::new(one.at, "this property has no type"));
     };
@@ -728,7 +706,6 @@ impl World {
     self.properties.push(Property {
       owner,
       name: one.name.clone(),
-      old_names: Vec::new(),
       holds,
       optional,
       at_least,
@@ -749,7 +726,7 @@ impl World {
   /// What a name after a dot is in one class itself.
   fn own(&self, kind: usize, name: &str) -> Option<Own> {
     let word = self.kinds[kind].words.get(name).copied().map(Own::Word);
-    let known = |one: &Property| one.owner == kind && (one.name == name || one.old_names.iter().any(|old| old == name));
+    let known = |one: &Property| one.owner == kind && one.name == name;
     word.or_else(|| self.properties.iter().position(known).map(Own::Property))
   }
 
@@ -760,7 +737,7 @@ impl World {
     kinds.0.iter().find_map(|one| self.own(one.number, name))
   }
 
-  /// A property of a kind or of what it is, also by an old name.
+  /// A property of a kind or of what it is.
   pub fn property_of(&self, kind: usize, name: &str) -> Option<usize> {
     match self.found(kind, name) {
       Some(Own::Property(number)) => Some(number),
