@@ -268,3 +268,19 @@ test-native: test-wasm test-profile ## Judge with the same modules outside of a 
 test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
 	$(MAKE) -s show use=example/playground
 	NODE_PATH=$$(npm root -g) node tests/page.mjs
+
+.PHONY: bench bench-build
+bench: bench-build ## Time opening, judging and one edit on three maps, native and WebAssembly
+	node bench/run.mjs
+
+bench-build: types measures page/engine.wasm
+	@mkdir -p target/bench
+	@uv sync -q --locked
+	@$(schema) layout tests/park/schema.toml > target/bench/schema.json
+	@$(call module,tests/park,slide.gap,tests/park/rules/slide_gap.py,target/bench/slide_gap.wasm)
+	@$(call module,tests/park,post.clear,tests/park/rules/post_clear.py,target/bench/post_clear.wasm)
+	@$(call module,tests/park,chute.steep,tests/park/rules/chute_steep.py,target/bench/chute_steep.wasm)
+	@$(call rust,tests/park,post_near,target/bench/post_near.wasm)
+	@$(call rust,tests/park,net_tested,target/bench/net_tested.wasm)
+	@$(call script,tests/park,pit_size,target/bench/pit_size.wasm)
+	cargo build -q --locked --release -p loxodrome-host --example maps

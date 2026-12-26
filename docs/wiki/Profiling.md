@@ -2,6 +2,22 @@
 
 `make profile rule=FILE map=FILE` says where a rule spends its time, by the functions and lines that its author wrote. It works the same for each language. How to use it is in [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#if-it-is-slow). This page is about `profile/`, and about its small counterpart in a page.
 
+## Measuring the engine
+
+`make bench` builds the native host in release mode, the engine that a page loads and six rules from the three languages. It checks their examples first. The two hosts get the same modules and JSON, drawn by [`maps.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/maps.mjs). Each pair of lines shares a post. One rule asks how far apart they are at every drawn position of one line. Their sizes double from 4 to 256 positions. Other rules look around a point, follow links, measure areas and slopes, and ask for properties that can be missing.
+
+Each run opens a fresh map including its schema, judges all six rules including the report, then moves one post. The third time is for the edit alone. A second full judgement checks its effect outside the clock. Making the map files, reading them, compiling rules and comparing reports take none of the three times.
+
+The first three runs warm up each host. The numbers are the median of the next eleven and the median absolute deviation from it. `RUNS=21 SEED=17 make bench` changes both. Raw samples in milliseconds lie in `target/bench/SIZE.HOST.json`, one triple per run in that order.
+
+Every run has to give the same two reports and the same lists of changes. Their SHA-256 covers the full native JSON, including the order, gaps, problems and shown places. The page must agree on every field. Seed 42 also has the digests of the original engine in [`run.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/run.mjs), in case both hosts change together.
+
+For the calls and lines behind a time, use the same map again.
+
+```bash
+make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
+```
+
 ## One look at a time
 
 Whoever looks at a rule makes it slower. So [`measure.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/measure.rs) judges the map again for each question, and each look has a run of its own:
