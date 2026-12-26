@@ -66,9 +66,8 @@ impl Curve {
     }
   }
 
-  // Derivative with respect to the fraction. At a zero take the outgoing
-  // slope, except at the very end where only the incoming one exists.
-  pub fn change(self, t: f64) -> f64 {
+  // At a zero use the one-sided derivative the caller needs.
+  pub fn change(self, t: f64, incoming: bool) -> f64 {
     let d = minus(self.b, self.a);
     if self.signed {
       return d[0];
@@ -77,7 +76,7 @@ impl Curve {
     let r = norm(p);
     if r != 0.0 {
       dot(p, d) / r
-    } else if t == 1.0 {
+    } else if incoming {
       -norm(d)
     } else {
       norm(d)

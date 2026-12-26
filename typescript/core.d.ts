@@ -20,6 +20,7 @@ declare module "core" {
   export function along_read(profile: number, how: number, offset: number): number;
   export function along_stat(profile: number, how: number, value: number): number;
   export function along_walk(profile: number): number;
+  export function along_budget(steps: number): number;
   export function along_steps(): number;
   export function reading_length(reading: number, after: number): number;
   export function reading_place(reading: number, side: number): number;

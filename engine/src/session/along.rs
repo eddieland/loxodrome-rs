@@ -2,7 +2,7 @@
 //! the track. Only places that somebody asks to see go onto the place shelf.
 
 use super::{Session, Shelf, handle, number, with};
-use crate::along::{Error, Field, Profile, Reading};
+use crate::along::{Error, Field, Profile, Reading, Work};
 use crate::judge::TOO_SHORT;
 use crate::made;
 use crate::map::Thing;
@@ -18,7 +18,9 @@ pub(super) struct Along {
   last: Option<(Field, Vec<Thing>, Vec<Thing>, i32)>,
   positions: usize,
   nearest_pieces: usize,
-  steps: i32,
+  work: Work,
+  rule_limit: Option<i32>,
+  host_limit: Option<i32>,
 }
 
 impl Along {
@@ -28,7 +30,15 @@ impl Along {
     self.last = None;
     self.positions = 0;
     self.nearest_pieces = 0;
-    self.steps = 0;
+    self.work = Work::default();
+    self.rule_limit = None;
+    self.host_limit = None;
+  }
+
+  fn start(&mut self) {
+    let rule = self.rule_limit.take().unwrap_or(i32::MAX);
+    let host = self.host_limit.take().unwrap_or(i32::MAX);
+    self.work = Work::new(rule.min(host));
   }
 }
 
@@ -52,6 +62,7 @@ impl Session {
     if count > MOST {
       return None;
     }
+    self.along.work.charge(count as i32 * 16).ok()?;
     let mut side = Vec::with_capacity(count);
     for i in 0..count {
       let value = self.lists.get(list)?[i];
@@ -70,7 +81,6 @@ impl Session {
       self.trouble(Error::Short(subject));
       return None;
     }
-    self.along.steps = ((left.len() + right.len()) * 16) as i32;
     // Lines made by a measurement can still grow.
     let stable = left.iter().chain(&right).all(|&line| line < made::FIRST);
     if stable
@@ -89,19 +99,14 @@ impl Session {
       if self.along.positions > MOST {
         return None;
       }
-      self.along.steps += count as i32 * 128;
+      self.along.work.charge(count as i32 * 128).ok()?;
     }
-    let mut steps = self.along.steps;
-    let profile = Profile::new(
-      self.map()?,
-      field,
-      &left,
-      &right,
-      &mut steps,
-      MOST - self.along.nearest_pieces,
-    );
-    self.along.steps = steps;
-    let profile = profile.map_err(|e| self.trouble(e)).ok()?;
+    let mut work = std::mem::take(&mut self.along.work);
+    let profile = self
+      .map()
+      .map(|map| Profile::new(map, field, &left, &right, &mut work, MOST - self.along.nearest_pieces));
+    self.along.work = work;
+    let profile = profile?.map_err(|e| self.trouble(e)).ok()?;
     if field == Field::Nearest {
       self.along.nearest_pieces += profile.count();
     }
@@ -114,7 +119,6 @@ impl Session {
 
   fn query<T>(&mut self, profile: i32, cost: Cost, ask: impl FnOnce(&Profile) -> Result<T, Error>) -> Option<T> {
     self.why = None;
-    self.along.steps = 0;
     let p = self.along.profiles.get(profile)?;
     let each = match cost {
       Cost::Summary if !p.summarized() => 160,
@@ -122,7 +126,7 @@ impl Session {
       _ => 0,
     };
     if each != 0 {
-      self.along.steps = each * p.count() as i32;
+      self.along.work.charge(each * p.count() as i32).ok()?;
     }
     ask(p).map_err(|e| self.trouble(e)).ok()
   }
@@ -134,16 +138,28 @@ enum Cost {
   Walk,
 }
 
-/// Steps taken by the last profile operation, in addition to its call.
+/// Supply the rule's remaining steps for its next profile operation.
+pub fn along_budget(steps: f64) -> i32 {
+  with(|s| s.along.rule_limit = Some(steps as i32));
+  0
+}
+
+/// Limit the next profile operation by the host's own remaining fuel.
+pub fn along_host_budget(steps: u64) {
+  with(|s| s.along.host_limit = Some(i32::try_from(steps).unwrap_or(i32::MAX)));
+}
+
+/// Steps taken by the last operation, or the allowance plus one if it stopped
+/// early.
 pub fn along_steps() -> i32 {
-  with(|s| s.along.steps)
+  with(|s| s.along.work.steps())
 }
 
 /// Make a profile from lists of lines. The selectors are in contract.md.
 pub fn along_open(field: i32, left: i32, right: i32) -> i32 {
   handle(with(|s| {
     s.why = None;
-    s.along.steps = 0;
+    s.along.start();
     let field = match field {
       0 => Field::Paired,
       1 => Field::Above,
@@ -181,9 +197,9 @@ pub fn along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32 {
 /// A minimum, maximum or a reading at an offset.
 pub fn along_read(profile: i32, how: i32, offset: f64) -> i32 {
   handle(with(|s| {
+    s.along.start();
     if !(0..=2).contains(&how) || !offset.is_finite() {
       s.why = None;
-      s.along.steps = 0;
       return None;
     }
     let cost = if how == 2 { Cost::Fixed } else { Cost::Summary };
@@ -199,9 +215,9 @@ pub fn along_read(profile: i32, how: i32, offset: f64) -> i32 {
 /// Lengths in µm, shares and rates as ratios.
 pub fn along_stat(profile: i32, how: i32, value: f64) -> f64 {
   number(with(|s| {
+    s.along.start();
     if !(0..=4).contains(&how) || !value.is_finite() {
       s.why = None;
-      s.along.steps = 0;
       return None;
     }
     let cost = match how {
@@ -223,6 +239,7 @@ pub fn along_stat(profile: i32, how: i32, value: f64) -> f64 {
 /// A list of readings at the ends, breaks and interior minima.
 pub fn along_walk(profile: i32) -> i32 {
   handle(with(|s| {
+    s.along.start();
     let all = s.query(profile, Cost::Walk, Profile::readings)?;
     if s.along.readings.all.len() + all.len() > 2 * MOST {
       return None;

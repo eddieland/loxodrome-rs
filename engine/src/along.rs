@@ -22,6 +22,41 @@ pub(crate) enum Error {
 }
 type Answer<T> = Result<T, Error>;
 
+pub(crate) struct Work {
+  limit: i32,
+  used: i32,
+}
+
+impl Work {
+  // Leave one count to signal exhaustion without overflowing the ABI.
+  pub fn new(limit: i32) -> Self {
+    Self {
+      limit: limit.clamp(0, i32::MAX - 1),
+      used: 0,
+    }
+  }
+
+  pub fn steps(&self) -> i32 {
+    self.used
+  }
+
+  pub fn charge(&mut self, steps: i32) -> Answer<()> {
+    if steps > self.limit - self.used {
+      self.used = self.limit + 1;
+      Err(Error::Limit)
+    } else {
+      self.used += steps;
+      Ok(())
+    }
+  }
+}
+
+impl Default for Work {
+  fn default() -> Self {
+    Self::new(i32::MAX)
+  }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
   Paired,
@@ -176,6 +211,18 @@ impl Piece {
   fn fraction(&self, after: f64) -> f64 {
     (after - self.start) / (self.end - self.start)
   }
+
+  fn clip(&self, curve: Curve, lo: f64, hi: f64) -> Curve {
+    if lo == self.start && hi == self.end {
+      curve
+    } else {
+      curve.clip(self.fraction(lo), self.fraction(hi))
+    }
+  }
+
+  fn rate(&self, curve: Curve, after: f64, incoming: bool) -> f64 {
+    curve.change(self.fraction(after), incoming) / (self.end - self.start)
+  }
 }
 
 struct Track {
@@ -213,7 +260,7 @@ impl Profile {
     field: Field,
     left: &[Thing],
     right: &[Thing],
-    steps: &mut i32,
+    work: &mut Work,
     remaining: usize,
   ) -> Answer<Self> {
     let a = chain(map, left)?;
@@ -244,7 +291,7 @@ impl Profile {
       edge.end *= 1e6;
     }
     if field == Field::Nearest {
-      let pieces = nearest::pieces(&left, &right, steps, remaining)?;
+      let pieces = nearest::pieces(&left, &right, work, remaining)?;
       return Ok(Self::whole(left, right, pieces, true, length));
     }
     if let Some(last) = right.last() {
@@ -369,7 +416,7 @@ impl Profile {
   pub fn rate_at(&self, offset: f64) -> Answer<f64> {
     let reading = self.at(offset)?;
     let p = &self.track.pieces[reading.piece];
-    Ok(p.curve?.change(p.fraction(reading.after)) / (p.end - p.start))
+    Ok(p.rate(p.curve?, reading.after, reading.after == self.end))
   }
 
   pub fn place(&self, map: &Map, reading: Reading, other: bool) -> Place {
@@ -399,11 +446,7 @@ impl Profile {
     for i in self.range() {
       let p = &self.track.pieces[i];
       let (lo, hi) = (self.start.max(p.start), self.end.min(p.end));
-      let mut curve = p.curve?;
-      if lo != p.start || hi != p.end {
-        curve = curve.clip(p.fraction(lo), p.fraction(hi));
-      }
-      visit(i, lo, hi, curve);
+      visit(i, lo, hi, p.curve?);
     }
     Ok(())
   }
@@ -419,7 +462,9 @@ impl Profile {
       ..min
     };
     let (mut area, mut rate) = (0., 0_f64);
-    self.each(|piece, lo, hi, c| {
+    self.each(|piece, lo, hi, curve| {
+      let p = &self.track.pieces[piece];
+      let c = p.clip(curve, lo, hi);
       let mut see = |after, value| {
         if value < min.value {
           min = Reading { value, after, piece };
@@ -436,7 +481,9 @@ impl Profile {
       area += c.mean() * (hi - lo);
       // A norm of an affine function is convex. Its one-sided slopes
       // increase, so the greatest magnitude occurs at an end.
-      rate = rate.max(c.change(0.).abs().max(c.change(1.).abs()) / (hi - lo));
+      // Differentiate the original curve so a short clip cannot erase
+      // a small change by rounding its two endpoint values together.
+      rate = rate.max(p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs()));
     })?;
     Ok(Summary {
       min,
@@ -465,13 +512,16 @@ impl Profile {
 
   pub fn share_below(&self, limit: f64) -> Answer<f64> {
     let mut length = 0.;
-    self.each(|_, lo, hi, c| length += (hi - lo) * c.share_below(limit))?;
+    self.each(|piece, lo, hi, curve| {
+      length += (hi - lo) * self.track.pieces[piece].clip(curve, lo, hi).share_below(limit);
+    })?;
     Ok((length / self.length()).clamp(0., 1.))
   }
 
   pub fn readings(&self) -> Answer<Vec<Reading>> {
     let mut result = Vec::with_capacity(self.count() + 1);
-    self.each(|piece, lo, hi, c| {
+    self.each(|piece, lo, hi, curve| {
+      let c = self.track.pieces[piece].clip(curve, lo, hi);
       if result.is_empty() {
         result.push(Reading {
           value: c.value(0.),

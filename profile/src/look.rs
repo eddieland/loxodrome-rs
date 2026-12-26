@@ -298,6 +298,7 @@ fn link(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Resul
             const WORD: usize = number_of(stringify!($name));
             asked(&mut caller)?;
             look(|look| look.before(&mut caller));
+            loxodrome_host::limit_profile(&mut caller, stringify!($name))?;
             let given = session::$name($($value),*);
             loxodrome_host::charge_profile(&mut caller, stringify!($name))?;
             look(|look| look.after(&mut caller, WORD, &[$(Number::from($value)),*], Number::from(given)));

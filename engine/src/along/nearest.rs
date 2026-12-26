@@ -4,7 +4,7 @@
 //! Merge these functions in pairs, keeping the lower one between roots.
 
 use super::curve::{Curve, dot, minus};
-use super::{Answer, Edge, Error, Piece};
+use super::{Answer, Edge, Error, Piece, Work};
 
 type Point = [f64; 2];
 
@@ -92,15 +92,9 @@ struct Search {
   stack: Vec<Span>,
   merged: Vec<Span>,
   bound2: f64,
-  steps: i32,
 }
 
 impl Search {
-  fn charge(&mut self, steps: i32) -> Answer<()> {
-    self.steps = self.steps.checked_add(steps).ok_or(Error::Limit)?;
-    Ok(())
-  }
-
   fn segment(&mut self, walk: &Edge, right: usize, edge: &Edge) {
     let v = minus(edge.b, edge.a);
     let whole = square(v);
@@ -148,13 +142,21 @@ impl Search {
     self.bound2 = self.bound2.min(limit * (1. + 1e-12) + 1.);
   }
 
-  fn visit(&mut self, walk: &Edge, bounds: Bounds, tree: &[Bounds], edges: &[Edge], index: usize) -> Answer<()> {
+  fn visit(
+    &mut self,
+    walk: &Edge,
+    bounds: Bounds,
+    tree: &[Bounds],
+    edges: &[Edge],
+    index: usize,
+    work: &mut Work,
+  ) -> Answer<()> {
     if edges.len() == 1 {
-      self.charge(96)?;
+      work.charge(96)?;
       self.segment(walk, index, &edges[0]);
       return Ok(());
     }
-    self.charge(24)?;
+    work.charge(24)?;
     let half = edges.len() / 2;
     let a = (&tree[1..], &edges[..half], index);
     let b = (&tree[2 * half..], &edges[half..], index + half);
@@ -164,22 +166,22 @@ impl Search {
     }
     let (first, second, farther) = if p <= q { (a, b, q) } else { (b, a, p) };
     let start = self.stack.len();
-    self.visit(walk, bounds, first.0, first.1, first.2)?;
+    self.visit(walk, bounds, first.0, first.1, first.2, work)?;
     if farther <= self.bound2 {
       let mid = self.stack.len();
-      self.visit(walk, bounds, second.0, second.1, second.2)?;
+      self.visit(walk, bounds, second.0, second.1, second.2, work)?;
       if start < mid && mid < self.stack.len() {
-        self.merge(start, mid)?;
+        self.merge(start, mid, work)?;
       }
     }
     Ok(())
   }
 
-  fn merge(&mut self, start: usize, mid: usize) -> Answer<()> {
+  fn merge(&mut self, start: usize, mid: usize, work: &mut Work) -> Answer<()> {
     let (mut i, mut j, mut lo) = (start, mid, 0.);
     self.merged.clear();
     while i < mid && j < self.stack.len() {
-      self.charge(80)?;
+      work.charge(80)?;
       let (a, b) = (self.stack[i], self.stack[j]);
       let hi = a.end.min(b.end);
       if hi > lo {
@@ -261,20 +263,15 @@ fn lower(one: Span, two: Span, lo: f64, hi: f64, out: &mut Vec<Span>) {
   part(hi, (hi <= first || hi > second) == (a < 0.));
 }
 
-pub(super) fn pieces(left: &[Edge], right: &[Edge], steps: &mut i32, remaining: usize) -> Answer<Vec<Piece>> {
+pub(super) fn pieces(left: &[Edge], right: &[Edge], work: &mut Work, remaining: usize) -> Answer<Vec<Piece>> {
   let mut tree = Vec::with_capacity(2 * right.len());
   Bounds::build(&mut tree, right);
-  let mut search = Search {
-    steps: *steps,
-    ..Search::default()
-  };
+  let mut search = Search::default();
   let mut pieces = Vec::with_capacity((left.len() + right.len()).min(remaining));
   for (i, walk) in left.iter().enumerate() {
     search.stack.clear();
     search.bound2 = f64::INFINITY;
-    let result = search.visit(walk, Bounds::of(walk), &tree, right, 0);
-    *steps = search.steps;
-    result?;
+    search.visit(walk, Bounds::of(walk), &tree, right, 0, work)?;
     let mut start = walk.start;
     for &span in &search.stack {
       let end = if span.end == 1. {
@@ -322,7 +319,7 @@ mod tests {
   fn profile(points: &[Point]) -> Profile {
     let left = vec![edge([0., 0.], [10., 0.])];
     let right: Vec<_> = points.windows(2).map(|pair| edge(pair[0], pair[1])).collect();
-    let spans = pieces(&left, &right, &mut 0, 100).unwrap();
+    let spans = pieces(&left, &right, &mut Work::default(), 100).unwrap();
     Profile::whole(left, right, spans, true, 10.)
   }
 
@@ -354,11 +351,30 @@ mod tests {
   }
 
   #[test]
+  fn rate_at_the_end_of_a_clip_looks_back_at_a_crossing() {
+    let cross = profile(&[[4., -2.], [4., 2.]]);
+    assert_eq!(cross.rate_at(4.).unwrap(), 1.);
+    assert_eq!(cross.section(0., 4.).unwrap().rate_at(4.).unwrap(), -1.);
+  }
+
+  #[test]
+  fn clipping_a_long_slightly_sloped_gap_keeps_its_rate() {
+    let left = vec![edge([0., 0.], [19e9, 0.])];
+    let right = vec![edge([0., 1e9], [19e9, 1e9 + 1000.])];
+    let spans = pieces(&left, &right, &mut Work::default(), 10).unwrap();
+    let gap = Profile::whole(left, right, spans, true, 19e9);
+    let section = gap.section(10e9, 10e9 + 1.).unwrap();
+    let rate = 1000. / 19e9;
+    assert!((section.rate_at(0.).unwrap() - rate).abs() < 1e-14);
+    assert!((section.max_rate().unwrap() - rate).abs() < 1e-14);
+  }
+
+  #[test]
   fn the_foot_meets_the_shared_tip_only_once() {
     let walk = [edge([0., 0.], [1e6, 0.])];
     let tip = [300000., 2e6];
     let bank = [edge([-700000., 1997000.], tip), edge(tip, [300000., 3e6])];
-    let spans = pieces(&walk, &bank, &mut 0, 10).unwrap();
+    let spans = pieces(&walk, &bank, &mut Work::default(), 10).unwrap();
     assert_eq!(spans.len(), 2);
     assert_eq!(spans[0].end, 306000.);
   }
@@ -403,7 +419,7 @@ mod tests {
         .map(|pair| edge(pair[0].map(|v| v as f64), pair[1].map(|v| v as f64)))
         .collect();
       let left = vec![edge([-5000., 0.], [5000., 0.])];
-      let spans = pieces(&left, &right, &mut 0, 1000).unwrap();
+      let spans = pieces(&left, &right, &mut Work::default(), 1000).unwrap();
       let p = Profile::whole(left, right, spans, true, 10000.);
       for x in (-5000..=5000).step_by(25) {
         let actual = p.at((x + 5000) as f64).unwrap();

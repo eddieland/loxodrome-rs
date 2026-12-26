@@ -32,26 +32,91 @@ for (const field of [0, 1, 2, 3]) {
   }
 }
 core.drop_map(map);
-assert.deepEqual(actual.map((value) => {
+const bitsOf = (value) => {
   const bits = Buffer.alloc(8);
   bits.writeDoubleBE(value);
   return bits.toString("hex");
-}), expected);
+};
+assert.deepEqual(actual.map(bitsOf), expected);
 console.log(`The same bits for ${actual.length} numbers along lines`);
 
-// The first park example has two lines of two positions and just one piece.
-// Exhaust the budget on that piece without having to draw an enormous map.
+const calls = ["py", "ts", "rs"].map((language) => {
+  const seen = [];
+  const tracing = {
+    ...core,
+    reading_length(reading, after) {
+      const value = core.reading_length(reading, after);
+      if (!after) seen.push(bitsOf(value));
+      return value;
+    },
+    reading_place(reading, side) {
+      const place = core.reading_place(reading, side);
+      seen.push(bitsOf(core.place_lat_ndeg(place)), bitsOf(core.place_lon_ndeg(place)));
+      return place;
+    },
+  };
+  const rule = new Rule(tracing, schema, readFileSync(`target/post_passage.${language}.wasm`));
+  assert.deepEqual(rule.check(), []);
+  rule.close();
+  return seen;
+});
+assert(calls[0].length > 0);
+for (const numbers of calls) assert.deepEqual(numbers, calls[0]);
+console.log(`The same bits for ${calls[0].length} numbers read by Python, TypeScript and Rust rules`);
+
+// Every bounding box overlaps when both banks retrace the same edge.
+// A budget supplied before the search must stop it before making a profile.
+const folded = Array.from({ length: 33 }, (_, i) => [0, i % 2 * 20000]);
+const foldMap = openMap(core, schema, JSON.stringify({
+  chute: [{ id: "A", at: folded }, { id: "B", at: folded }],
+}));
+const [out, back] = ask(core, "things", "", kind.number).map(side);
+const overlapCost = 2 * 16 + 66 * 128 + 32 * (32 * 96 + 31 * (24 + 80));
+assert(core.along_open(3, out, back) >= 0);
+assert.equal(core.along_steps(), overlapCost);
+core.begin(0, -1);
+const banks = ask(core, "things", "", kind.number).map(side);
+core.along_budget(10000);
+assert.equal(core.along_open(3, ...banks), -1);
+assert.equal(core.along_steps(), 10001);
+assert.equal(core.why(), -1);
+const profile = core.along_open(3, ...banks);
+assert(profile >= 0);
+assert.equal(core.along_steps(), overlapCost);
+core.along_budget(100);
+assert.equal(core.along_read(profile, 0, 0), -1);
+assert.equal(core.along_steps(), 101);
+assert(core.along_read(profile, 0, 0) >= 0);
+assert.equal(core.along_steps(), 32 * 160);
+console.log(`Folded banks cost ${overlapCost} steps and stop at 10,000`);
+core.drop_map(foldMap);
+
+// These banks need more than the compiled rule's 200 million steps.
+const retraced = Array.from({ length: 1025 }, (_, i) => [0, i % 2 * 20000]);
+const overBudget = openMap(core, schema, JSON.stringify({
+  post: [{ id: "P", at: [[0, 0]] }],
+  slide: ["A", "B"].map((id) => ({ id, at: retraced, posts: ["P"] })),
+}));
 for (const language of ["py", "ts"]) {
+  const limits = [];
   const charged = [];
   const counting = {
     ...core,
+    along_budget(steps) {
+      limits.push(steps);
+      return core.along_budget(steps);
+    },
     along_steps() {
-      charged.push(core.along_steps());
-      return charged.length === 2 ? 200_000_000 : charged[0];
+      const steps = core.along_steps();
+      charged.push(steps);
+      return steps;
     },
   };
   const rule = new Rule(counting, schema, readFileSync(`target/post_passage.${language}.wasm`));
-  assert.throws(() => rule.check(), /post_passage.*line \d+: reason 3/);
-  assert.deepEqual(charged, [2 * 16 + 4 * 128 + 96, 160]);
+  assert.throws(() => rule.all(), /post_passage.*line \d+: reason 3/);
+  assert.equal(limits.length, 1);
+  assert(limits[0] > 199_000_000 && limits[0] < 200_000_000);
+  assert.deepEqual(charged, [limits[0] + 1]);
   rule.close();
 }
+core.drop_map(overBudget);

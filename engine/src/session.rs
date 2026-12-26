@@ -248,6 +248,7 @@ macro_rules! each_word {
       along_read(profile: i32, how: i32, offset: f64) -> i32;
       along_stat(profile: i32, how: i32, value: f64) -> f64;
       along_walk(profile: i32) -> i32;
+      along_budget(steps: f64) -> i32;
       along_steps() -> i32;
       reading_length(reading: i32, after: i32) -> f64;
       reading_place(reading: i32, side: i32) -> i32;

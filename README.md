@@ -198,11 +198,11 @@ share = water.share_below(mm(850))
 
 Walk the left bank. At every place, `nearest_gap` measures to the closest place anywhere on the right bank, even around a bend. Only the walk gets shorter when you trim it. If the rule means halfway along one bank with halfway along the other, write `paired_gap` instead. It pairs equal fractions of the original lengths, turning the second bank to match the ends. [A detour can change a verdict](bench/along/design.md). Each bank can be one line or several in order, joined end to end, each drawn either way.
 
-Keep `water` to find the pinch with `water.min()`. The reading has the distance `.value` and both places, `.at` and `.beside`. The engine finds the least and greatest even between drawn places. The share and `water.mean()` count length, so drawing extra positions on a straight part gives it no extra weight.
+Keep `water` to find the pinch with `water.min()`. The reading has the distance `.value` and both places, `.at` and `.beside`. The engine finds the least and greatest even between drawn places. The share and `water.mean()` count length. Multiply the share by `water.length()` for the total length below the threshold across all narrow patches.
 
 If all 12 m must be there, write `.first(meters(12))` in place of `.up_to(meters(12))`. A missing or empty stretch gives no verdict, `too_short`. Each new distance starts at the beginning of the current stretch. For example, `water.at(meters(2)).after` is 3 m from the original start.
 
-For a calculation of your own, `for reading in water.readings():` visits both ends, the breaks including changes of nearest place, and interior minima. The gap can curve between readings. Use `.at(…)` to ask there. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
+For a calculation of your own, `for reading in water.readings():` visits both ends, the breaks including changes of nearest place, and interior minima. The gap can curve between readings. Use `.at(…)` to ask there. The values are computed in a local plane. Remeasuring the displayed places can differ on long edges. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
 
 See how to show the pinch in [Python](tests/park/rules/post_passage.py), [TypeScript](tests/park/rules/post_passage.ts) and [Rust](tests/park/rules/post_passage.rs). [How the engine measures](docs/wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
 

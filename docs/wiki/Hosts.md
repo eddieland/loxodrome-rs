@@ -28,7 +28,7 @@ A host decides nothing about a rule. If you are about to write a condition on a 
 
 When starting a module, the host links only the words it imports. A rule that never asks for a profile pays no cost to link those words.
 
-A call on a profile can walk both banks. After the call, `charge_profile` also takes the steps for that work from the budget. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#profiles-along-lines) gives the cost. A module from Python or TypeScript has its own budget as well, including in a page.
+A call on a profile can walk both banks. The native host and profiler give it their remaining fuel before the call and debit the work afterwards. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#profiles-along-lines) gives the cost. A module from Python or TypeScript has its own budget as well, including in a page.
 
 **Two things have no limit**: how long a module takes to compile, and how long one word takes, such as the search for crossings of two lines with very many positions. So whoever runs modules of strangers does that in a process that can be stopped. The host cannot do it for you.
 

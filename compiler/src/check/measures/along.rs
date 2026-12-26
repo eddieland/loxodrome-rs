@@ -2,6 +2,7 @@
 //! their stretches into the rule, even for a section of a long line.
 
 use super::{Body, Done, Expr, Fault, Op, Problem, Source, Span, Type, ValType, W, float, get, int, raw, set};
+use crate::code::STEPS_LEFT;
 use crate::types::LINE;
 
 impl Body<'_, '_> {
@@ -96,6 +97,11 @@ impl Body<'_, '_> {
   }
 
   fn along_result(&mut self, word: &str, gives: Type, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    if word != "along_slice" {
+      out.extend([Op::W(W::GlobalGet(STEPS_LEFT)), Op::W(W::F64ConvertI64U)]);
+      Self::word("along_budget", out);
+      out.push(Op::W(W::Drop));
+    }
     Self::word(word, out);
     let answer = self.local(raw(&gives));
     out.push(set(answer));
