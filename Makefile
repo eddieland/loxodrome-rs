@@ -175,6 +175,7 @@ library: ## Check and test the Python package and loxodrome-rs: distances, and t
 	cargo test -q --locked --manifest-path loxodrome-rs/Cargo.toml
 	cd loxodrome && uv sync -q --locked --all-extras --reinstall-package loxodrome && uv run codespell src tests README.md && uv run ruff check src tests \
 	  && uv run ruff format --check src tests && uv run mypy && uv run pytest -q
+	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py
 
 .PHONY: test-try
 test-try: ## Try one rule in each language, also where nobody built the measurements before

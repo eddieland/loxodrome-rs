@@ -66,7 +66,10 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
     unit = (field.metadata or {}).get(b"unit")
     if unit is not None and prop is None:
         raise SchemaError(f"{name}.{key}: an id has no unit")
-    return data[key].to_pylist(), unit.decode() if unit is not None else None
+    try:
+        return data[key].to_pylist(), unit.decode() if unit is not None else None
+    except UnicodeDecodeError as e:
+        raise SchemaError(f"{name}.{key}: invalid UTF-8: {e}") from None
 
 
 def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
@@ -75,7 +78,7 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     field = data.schema.field(table.geometry)
     array = data[table.geometry]
     meta = field.metadata or {}
-    ext = meta.get(b"ARROW:extension:name", b"").decode()
+    ext = meta.get(b"ARROW:extension:name", b"").decode(errors="replace")
     encoded = meta.get(b"ARROW:extension:metadata", b"{}")
     if isinstance(field.type, pa.ExtensionType):
         ext = field.type.extension_name
@@ -95,7 +98,14 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
             spec = parquet["columns"][table.geometry]
             if not parquet["version"].startswith("1."):
                 raise ValueError("expected GeoParquet 1.x")
-            declared.append(spec["encoding"].lower())
+            encoding = spec["encoding"].lower()
+            if encoding not in ("wkb", SHAPES[kind.shape].lower()):
+                raise ValueError(f"unexpected GeoParquet encoding {encoding}")
+            declared.append(encoding)
+            expected = SHAPES[kind.shape] + (" Z" if table.z is not None else "")
+            types = spec["geometry_types"]
+            if not isinstance(types, list) or any(t != expected for t in types):
+                raise ValueError(f"expected {expected} in geometry_types, got {types}, check Z")
             sources.append(spec)
             if "crs" not in spec:
                 spec["crs"] = "OGC:CRS84"
