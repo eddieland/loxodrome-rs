@@ -21,7 +21,7 @@ export default rule({
     example(
       "A vertical drop and a wet chute do not hide a steep one",
       [dry("A", 0, 500), draw(Chute, "B", [[0, 0], [1, 0]], { isWet: true }), dry("C", 1, 501)],
-      noVerdict("A", "arithmetic"),
+      noVerdict("A", "schema"),
       noVerdict("B", "cannot_measure"),
       fails("C", 501, [0, 0]),
     ),

@@ -29,10 +29,10 @@ def chute_enters(chute: Chute) -> Measured:
 
 def chute(at: list[tuple[float, float]], heights: list[float]) -> Drawn:
     """From the west."""
-    return draw(Chute, "C", at=at, into="P", heights=[meters(one) for one in heights])
+    return draw(Chute, "C", geometry=[(*xy, meters(z)) for xy, z in zip(at, heights, strict=True)], into="P")
 
 
-PIT = draw(Pit, "P", at=[(6, -1), (12, -1), (12, 1), (6, 1)])
+PIT = draw(Pit, "P", [(6, -1), (12, -1), (12, 1), (6, 1)])
 
 EXAMPLES = [
     Example("Half a meter on each", [chute([(0, 0), (8, 0)], [4, 0]), PIT]),

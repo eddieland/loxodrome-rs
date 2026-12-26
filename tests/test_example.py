@@ -64,21 +64,21 @@ def test_the_small_map() -> None:
 
 def test_a_number_that_is_none_is_refused_with_its_name() -> None:
     with pytest.raises(SchemaError, match="swing A has nan as seats"):
-        Map.of_rows(USE.schema, {"swing": [{"id": "A", "seats": float("nan")}]})
+        Map.of_rows(USE.schema, {"crs":"OGC:CRS84","swing": [{"id": "A", "seats": float("nan")}]})
 
 
 def test_an_edit_is_judged_like_a_new_map() -> None:
     rows = json.loads(Path("example/data/playground.json").read_text())
     live = Live(Map.of_rows(USE.schema, rows), USE.rules)
     gate = {**rows["swing"][1], "seats": 2}
-    again = live.change({"units": {}, "swing": [gate]})
+    again = live.change({"crs":"OGC:CRS84","units": {}, "swing": [gate]})
     assert len(again) == 1 and live.outcome().findings == []
 
 
 def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
     """Else a park without any frame has no verdict on each post, and nothing in its data could change that."""
-    post = {"post": [{"id": "P", "at": [[0, 0]], "age_group": None}]}
-    net = {"id": "N", "at": [[0, 0], [9000, 0]], "posts": ["P"], "age_group": None}
+    post = {"crs":"OGC:CRS84","post": [{"id": "P", "geometry": [0,0], "age_group": None}]}
+    net = {"id": "N", "geometry": [[0,0],[0,9000]], "posts": ["P"], "age_group": None}
 
     def gaps(rows: dict[str, Any], *edits: dict[str, Any]) -> list[Any]:
         live = Live(Map.of_rows(PARK.schema, rows), [PARK.rule("post.load")])
@@ -88,26 +88,26 @@ def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
 
     assert gaps(post) == ["missing_link"]
     # Slides hang between posts too, and nobody said anything of them.
-    assert gaps({**post, "net": []}) == ["missing_link"]
-    none: dict[str, Any] = {"net": [], "slide": []}
+    assert gaps({"crs":"OGC:CRS84",**post, "net": []}) == ["missing_link"]
+    none: dict[str, Any] = {"crs":"OGC:CRS84","net": [], "slide": []}
     assert gaps({**post, **none}) == []
     assert gaps(post, none) == []
     # Whoever takes the last one away knows that none is left.
-    assert gaps({**post, "net": [net], "slide": []}, {"removed": ["N"]}) == []
+    assert gaps({"crs":"OGC:CRS84",**post, "net": [net], "slide": []}, {"crs":"OGC:CRS84","removed": ["N"]}) == []
     # In an edit it takes nothing away.
-    assert gaps({**post, "net": [{**net, "posts": None}]}, none) == gaps({**post, "net": [{**net, "posts": None}]})
+    assert gaps({"crs":"OGC:CRS84",**post, "net": [{**net, "posts": None}]}, none) == gaps({"crs":"OGC:CRS84",**post, "net": [{**net, "posts": None}]})
     # A net was there, and it was left out: nobody knows what it hung from.
-    broken = {"net": [{"id": "N", "at": [[0, 0]]}]}
-    assert gaps({**post, **broken, "slide": []}) == ["missing_link"]
-    assert gaps({**post, "net": [net], "slide": []}, broken) == ["missing_link"]
-    assert gaps({**post, "net": [net], "slide": []}, broken, {"removed": ["N"]}) == []
+    broken = {"crs":"OGC:CRS84","net": [{"id": "N", "geometry": [[0,0]]}]}
+    assert gaps({"crs":"OGC:CRS84",**post, **broken, "slide": []}) == ["missing_link"]
+    assert gaps({"crs":"OGC:CRS84",**post, "net": [net], "slide": []}, broken) == ["missing_link"]
+    assert gaps({"crs":"OGC:CRS84",**post, "net": [net], "slide": []}, broken, {"crs":"OGC:CRS84","removed": ["N"]}) == []
     # Of a kind that nothing links from, it says nothing.
-    assert gaps({**post, "pit": []}) == ["missing_link"]
+    assert gaps({"crs":"OGC:CRS84",**post, "pit": []}) == ["missing_link"]
 
 
 def test_what_comes_near_after_an_edit_is_seen() -> None:
     """The post never read it before, so what it read does not say that it has to be judged again."""
-    live = Live(Map.of_rows(PARK.schema, {"post": [{"id": "P", "at": [[0, 0]]}]}), [PARK.rule("post.clear")])
+    live = Live(Map.of_rows(PARK.schema, {"crs":"OGC:CRS84","post": [{"id": "P", "geometry": [0,0]}]}), [PARK.rule("post.clear")])
 
     def after(edit: dict[str, Any]) -> list[Any]:
         live.change(edit)
@@ -116,13 +116,13 @@ def test_what_comes_near_after_an_edit_is_seen() -> None:
     def net(meters: float) -> dict[str, Any]:
         # On the equator, 10⁻⁹ degrees is 0.111 mm.
         east = round(meters / 0.00011132)
-        return {"net": [{"id": "N", "at": [[-9000, east], [9000, east]], "posts": []}]}
+        return {"crs":"OGC:CRS84","net": [{"id": "N", "geometry": [[east,-9000],[east,9000]], "posts": []}]}
 
     assert after({}) == []
     assert after(net(1)) == [(["P", "N"], 1000)]
     assert after(net(9)) == []
     assert after(net(0.5)) == [(["P", "N"], 500)]
-    assert after({"removed": ["N"]}) == []
+    assert after({"crs":"OGC:CRS84","removed": ["N"]}) == []
 
 
 def _some_park(pick: random.Random) -> dict[str, Any]:
@@ -135,30 +135,32 @@ def _some_park(pick: random.Random) -> dict[str, Any]:
         at = [[pick.randrange(wide), pick.randrange(wide)] for _ in range(corners)]
         # "-" is what the row leaves out.
         some = {name: value for name, values in more.items() if (value := pick.choice(values)) != "-"}
-        return {"id": id, **({"at": at} if corners else {}), **some}
+        plan: Any = at
+        if corners==1: plan=at[0]
+        elif corners==4: plan={"shell":at}
+        elif id.startswith("C"):
+            missing=pick.random()<0.3
+            plan=[[*pair,None if missing else pick.randrange(9)*500] for pair in at]
+        return {"id": id, **({"geometry": plan} if corners else {}), **some}
 
     corner = ["-", None, "old", "new", "ghost"]
-    frame: dict[str, list[Any]] = {
+    frame: dict[str, list[Any]] = {"crs":"OGC:CRS84",
         "corner": corner,
         "age_group": ["-", None, "toddlers", "all", "nobody"],
         "posts": ["-", [], ["P0"], ["P0", "P1"], ["P1", "N0"], ["P2", "gone"]],
     }
-    return {
+    return {"crs":"OGC:CRS84",
         "units": {"net": {"tested_with": "kg"}, "pit": {"depth": "mm"}},
         "corner": [row(id, 0, part_of=corner) for id in ("old", "new")],
         "net": [row(f"N{at}", 2, tested_with=["-", 1, 20, 49.9996, 80, 199.4], **frame) for at in range(3)],
         "slide": [row(f"S{at}", 3, **frame) for at in range(2)],
         "pit": [row(f"I{at}", 4, depth=["-", None, 100, 900]) for at in range(2)],
-        "chute": [{**row(f"C{at}", 2, into=["-", "I0", "I1", "P0"]), **_heights(pick)} for at in range(2)],
+        "chute": [row(f"C{at}", 2, into=["-", "I0", "I1", "P0"]) for at in range(2)],
         "post": [row(f"P{at}", 1, age_group=["-", None, "toddlers"]) for at in range(pick.randrange(4))],
     }
 
 
 KINDS = ("corner", "net", "slide", "pit", "chute", "post")
-
-
-def _heights(pick: random.Random) -> dict[str, Any]:
-    return {} if pick.random() < 0.3 else {"heights_mm": [pick.randrange(9) * 500 for _ in range(2)]}
 
 
 def test_any_edit_is_judged_like_a_new_map() -> None:
@@ -247,7 +249,7 @@ def test_a_rule_that_keeps_something_is_seen_by_its_examples() -> None:
 
 
 def test_a_map_on_another_schema_is_refused() -> None:
-    on = Map.of_rows(PARK.schema, {})
+    on = Map.of_rows(PARK.schema, {"crs":"OGC:CRS84"})
     with pytest.raises(SchemaError, match="swing.room: the open map has another schema"):
         Judge(USE.schema, USE.rules[0]).all()
     on.close()
@@ -286,7 +288,7 @@ def test_a_rule_that_stops_is_set_aside_and_the_others_go_on() -> None:
 
 def test_the_next_rule_judges_the_same_map(monkeypatch: pytest.MonkeyPatch) -> None:
     def stopped_in_the_middle(schema: Schema, _: Loaded) -> list[str]:
-        Map.of_rows(schema, {})
+        Map.of_rows(schema, {"crs":"OGC:CRS84"})
         return []
 
     monkeypatch.setattr("example.judge.check", stopped_in_the_middle)

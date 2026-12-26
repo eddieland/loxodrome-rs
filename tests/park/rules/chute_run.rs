@@ -8,7 +8,7 @@ pub const RULE: Rule<Length> = Rule::new("chute.run", 1, AtMost("max_start_mm"))
   .numbers(&[input::<Length>("min_run_mm"), AtMost::<Length>("max_end_mm").number()]);
 
 pub fn judge(chute: Chute) -> Judged<Length> {
-  if mm(chute.length().count("mm").round()) < RULE.setting::<Length>("min_run_mm") {
+  if mm(chute.geometry().length().count("mm").round()) < RULE.setting::<Length>("min_run_mm") {
     return nothing();
   }
   RULE.also("max_end_mm", chute.end().height()?);

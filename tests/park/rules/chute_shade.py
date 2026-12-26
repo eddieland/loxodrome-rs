@@ -17,7 +17,7 @@ def chute_shade(chute: Chute) -> Measured:
 
 def chute(*at: tuple[float, float]) -> Drawn:
     """Nobody has to know where it leads."""
-    return draw(Chute, "C", at=list(at))
+    return draw(Chute, "C", list(at))
 
 
 EXAMPLES = [

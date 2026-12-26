@@ -6,10 +6,15 @@ use serde_json::{Value, json};
 
 const SCHEMA: &str = r#"
   name = "park"
+crs="OGC:CRS84"
   version = 1
   [kind.Post]
-  is = "point"
+
   about = "It stands."
+[kind.Post.geometry]
+holds="point"
+required=true
+about="Survey."
   [kind.Post.width]
   holds = "Length"
   unit = "mm"
@@ -29,7 +34,7 @@ fn module(name: &str, section: &Value, code: &str) -> Vec<u8> {
 /// `around` with this body.
 fn around(body: &str) -> Vec<u8> {
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout().digest(),
+    "format": 2, "words_of_core": 2, "schema": layout().digest(),
     "properties": [["post", "width"]], "kinds": [], "texts": [], "files": ["measures/posts.wat"],
     "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}},
@@ -68,9 +73,12 @@ fn beside(measures: &[u8]) -> loxodrome_schema::Layout {
 /// this before.
 fn rule(edition: &Option<String>, before: &str) -> Vec<u8> {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
-  let post = |values: Value| json!([{"kind": "post", "id": "A", "at": [[0, 0]], "values": values}]);
+  let post = |mut values: Value| {
+    values["geometry"] = json!([0, 0]);
+    json!([{"kind":"post","id":"A","values":values}])
+  };
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout().digest(), "measures": {"around": edition},
+    "format": 2, "words_of_core": 2, "schema": layout().digest(), "measures": {"around": edition},
     "rule": {
       "id": "post.around", "version": 1, "text": "Some.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(5), "stricter": -1, "why": "So"}, "exceptions": [],
@@ -119,7 +127,7 @@ fn a_rule_gets_what_was_measured_and_why_not() {
   let mut rule = load(&around(SOUND)).expect("it can be loaded");
   assert_eq!(rule.check(), Ok(vec![]));
   rule.count();
-  let rows = r#"{"units": {"post": {"width": "mm"}}, "post": [{"id": "A", "at": [[0, 0]], "width": 1}, {"id": "B", "at": [[0, 0]]}]}"#;
+  let rows = r#"{"crs":"OGC:CRS84","units": {"post": {"width": "mm"}}, "post": [{"id": "A", "geometry":[0,0], "width": 1}, {"id": "B", "geometry":[0,0]}]}"#;
   open_map(&beside(&around(SOUND)).json(), rows).expect("the map is sound");
   for times in 1..3 {
     let said = rule.all().expect("it judges");
@@ -211,7 +219,7 @@ fn it_says_which_module_stopped() {
 
 #[test]
 fn a_measurement_calls_no_other() {
-  let mut section = json!({"format": 1, "words_of_core": 1, "schema": null, "quantities": {"Length": {"um": 1}},
+  let mut section = json!({"format": 2, "words_of_core": 2, "schema": null, "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}}});
   let code = r#"(import "measure" "around" (func $around (param i32) (result f64))) (memory (export "memory") 1)
     (func (export "around") (param i32) (result f64) (call $around (local.get 0)))"#;
@@ -236,7 +244,7 @@ fn a_measurement_calls_no_other() {
 fn a_function_with_another_type_than_declared_is_refused() {
   let text = r#"(memory (export "memory") 1) (func (export "around") (param i32) (result i32) (i32.const -1))"#;
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout().digest(),
+    "format": 2, "words_of_core": 2, "schema": layout().digest(),
     "properties": [], "kinds": [], "texts": [], "files": [], "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}},
   });

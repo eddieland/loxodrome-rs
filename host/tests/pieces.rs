@@ -9,10 +9,15 @@ fn layout() -> loxodrome_schema::Layout {
     "line.toml",
     r#"
 name="line"
+crs="OGC:CRS84"
 version=1
 [kind.Track]
-is="line"
+
 about="A part of the way"
+[kind.Track.geometry]
+holds="line"
+required=true
+about="Survey."
 [kind.Track.next]
 links="Track"
 about="The way forward"
@@ -32,13 +37,13 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
     ("walk", "next", "a", 0)
   };
   let section = json!({
-    "format":1,"words_of_core":1,"schema":layout().digest(),
+    "format": 2,"words_of_core": 2,"schema":layout().digest(),
     "properties":[["track",if wrong {"next"}else{p}]],
     "rule":{"id":format!("track.{name}"),"version":2,"kind":"track","link":null,"text":"Count steps.",
       "limit":{"name":"max_steps","value":0,"stricter":1,"why":"Every step matters"}},
     "examples":[{"name":"A step","things":[
-      {"kind":"track","id":"a","values":{"next":["b"]},"at":[[0,0],[1,0]]},
-      {"kind":"track","id":"b","values":{"next":[]},"at":[[1,0],[2,0]]}],
+      {"kind":"track","id":"a","values":{"geometry":[[0,0],[1,0]],"next":["b"]}},
+      {"kind":"track","id":"b","values":{"geometry":[[1,0],[2,0]],"next":[]}}],
       "expect":[{"on":id,"value":1,"at":[x,0],"shown":{}}]}]
   });
   let text = section.to_string().replace('"', "\\\"");
@@ -83,10 +88,10 @@ fn line(cycle: bool) -> Value {
       } else {
         vec![]
       };
-      json!({"id":format!("t{i}"),"at":[[0,x],[0,x+100000]],"next":next})
+      json!({"id":format!("t{i}"),"geometry":[[x,0],[x+100000,0]],"next":next})
     })
     .collect();
-  json!({"track":rows})
+  json!({"crs":"OGC:CRS84","track":rows})
 }
 
 #[test]

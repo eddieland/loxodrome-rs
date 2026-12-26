@@ -26,7 +26,7 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 1, "words_of_core": 1, "schema": on()["digest"], "words": {},
+    "format": 2, "words_of_core": 2, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
     "rule": {
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
@@ -58,6 +58,8 @@ fn map(rows: &Value) {
   // These small rule fixtures deliberately leave out link targets, as
   // examples do. Full snapshots also check the source row in rows::edit.
   let mut map = Schema::read(&on().to_string()).and_then(Map::new).unwrap();
+  let mut rows = rows.clone();
+  rows["crs"] = json!("OGC:CRS84");
   crate::rows::partial(&mut map, &rows.to_string()).unwrap();
   with(|session| session.hold_map(map));
 }
@@ -90,9 +92,9 @@ fn the_limit_is_the_one_of_the_innermost_place() {
   // a line.
   let row =
     |id: &str, width: i64, sort: Value, likes: Value| json!({"id": id, "width": width, "sort": sort, "likes": likes});
-  map(&json!({
+  map(&json!({"crs":"OGC:CRS84",
     "units": {"thing": {"width": "mm"}},
-    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+    "line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}],
     "thing": [
       row("everywhere", 99, json!(null), json!([])), row("enough", 100, json!("y"), json!([])),
       row("less", 49, json!("x"), json!([])), row("less-will-do", 50, json!("x"), json!([])),
@@ -171,8 +173,8 @@ fn by_sort(link: bool, optional: bool, choices: &[&str], error_limit: i32) -> i3
   ]);
   let text = schema.to_string();
   let mut map = Schema::read(&text).and_then(Map::new).unwrap();
-  let rows = json!({
-    "line": [{"id": "l", "at": [[0,0],[0,1]]}],
+  let rows = json!({"crs":"OGC:CRS84",
+    "line": [{"id": "l", "plan":[[0,0,null],[1,0,null]]}],
     "thing": [{"id": "a", "sort": "x", "likes": ["b"]}, {"id": "b", "likes": []}]
   });
   edit(&mut map, &rows.to_string()).unwrap();
@@ -207,9 +209,11 @@ fn each_link_is_judged_and_a_missing_end_is_no_verdict() {
   section["rule"]["exceptions"] = json!([]);
   let rule = open(&section).unwrap();
   judge_reads(rule, 1);
-  map(&json!({"units": {"thing": {"width": "mm"}}, "thing": [
-    {"id": "a", "width": 1, "likes": ["b", "b", "gone"]}, {"id": "b", "width": 300, "likes": []}, {"id": "c", "width": 1},
-  ]}));
+  map(
+    &json!({"crs":"OGC:CRS84","units": {"thing": {"width": "mm"}}, "thing": [
+      {"id": "a", "width": 1, "likes": ["b", "b", "gone"]}, {"id": "b", "width": 300, "likes": []}, {"id": "c", "width": 1},
+    ]}),
+  );
   let seen = std::cell::RefCell::new(Vec::new());
   judge(rule, &[2], |thing, other| {
     seen.borrow_mut().push((thing, other));
@@ -270,7 +274,7 @@ fn a_gap_says_what_is_missing() {
   let mut section = section();
   section["rule"]["exceptions"] = json!([]);
   let rule = open(&section).unwrap();
-  map(&json!({"thing": [{"id": "a", "sort": "y"}, {"id": "b"}]}));
+  map(&json!({"crs":"OGC:CRS84","thing": [{"id": "a", "sort": "y"}, {"id": "b"}]}));
   assert_eq!(rule_texts(rule).unwrap(), [-3, -4]);
   assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
   for (reason, about, subject, property) in [
@@ -300,7 +304,7 @@ fn a_gap_says_what_is_missing() {
   ];
   assert_eq!(json!(about), json!(expected));
   // Nothing of that kind is there at all.
-  map(&json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}]}));
+  map(&json!({"crs":"OGC:CRS84","line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}]}));
   judge_begin(rule, 0);
   judge_at(rule, 0, 0);
   judge_gap(rule, 0, 2, 0, WIDTH);
@@ -333,7 +337,7 @@ fn a_reason_goes_from_a_measurement_to_a_rule() {
   let mut section = section();
   section["rule"]["exceptions"] = json!([]);
   let rule = open(&section).unwrap();
-  map(&json!({"thing": [{"id": "a"}, {"id": "b"}]}));
+  map(&json!({"crs":"OGC:CRS84","thing": [{"id": "a"}, {"id": "b"}]}));
   judge_begin(rule, 0);
   judge_at(rule, 0, 0);
   assert_eq!(why(), -1);
@@ -367,7 +371,7 @@ fn a_reason_goes_from_a_measurement_to_a_rule() {
 #[test]
 fn the_same_gap_twice_in_a_row_is_one() {
   let rule = open(&section()).unwrap();
-  map(&json!({"thing": [{"id": "a", "sort": null, "likes": []}]}));
+  map(&json!({"crs":"OGC:CRS84","thing": [{"id": "a", "sort": null, "likes": []}]}));
   assert_eq!((judge_begin(rule, 0), judge_at(rule, 0, 0)), (1, -1));
   for _ in 0..3 {
     judge_gap_said(rule, "too_short", "by hand").unwrap();
@@ -397,8 +401,8 @@ fn of_equal_limits_the_place_with_the_lower_name_is_told() {
     .map(|sort| json!({"where": {"sort": sort}, "limit": limit, "off": null}))
     .into();
   let rule = open(&section).unwrap();
-  map(&json!({
-    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+  map(&json!({"crs":"OGC:CRS84",
+    "line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}],
     "thing": [{"id": "a", "sort": "x", "likes": ["b"]}, {"id": "b", "sort": "y", "likes": ["a"]}],
   }));
   for thing in [1, 2] {
@@ -417,7 +421,9 @@ fn what_a_host_does_wrong_is_told() {
   assert!(judge_said(rule).unwrap_err().contains("no map is open"));
   assert_eq!(judge_measured(rule, 1.0, 0), -1);
   assert!(judge_said(rule).unwrap_err().contains("nothing is judged"));
-  map(&json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}], "thing": [{"id": "a", "sort": null, "likes": []}]}));
+  map(
+    &json!({"crs":"OGC:CRS84","line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}], "thing": [{"id": "a", "sort": null, "likes": []}]}),
+  );
   for value in [f64::NAN, f64::INFINITY, 1e300] {
     judge_begin(rule, 1);
     judge_at(rule, 1, 0);
@@ -441,10 +447,10 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(2), "Upgrade loxodrome"),
-    ("/format", json!(0), "Build it again"),
-    ("/words_of_core", json!(9), "Upgrade loxodrome"),
-    ("/words_of_core", json!(0), "Build it again"),
+    ("/format", json!(3), "rebuild for format"),
+    ("/format", json!(0), "rebuild"),
+    ("/words_of_core", json!(9), "rebuild for revision"),
+    ("/words_of_core", json!(0), "rebuild"),
     ("/schema", json!("e"), "another schema"),
     ("/words", json!({"words.rs": "e"}), "other words than words.rs has now"),
     ("/rule/text", json!(" "), "does not say what it measures"),
@@ -535,7 +541,10 @@ fn examples_are_judged_like_any_map() {
       json!({"kind": "thing", "id": "a", "values": {"sort": "q"}}),
       "does not fit the schema",
     ),
-    (json!({"kind": "line", "id": "a", "at": [[1e300, 0]]}), "no place"),
+    (
+      json!({"kind": "line", "id": "a", "values":{"plan": [[1e300, 0,null]]}}),
+      "no place",
+    ),
   ] {
     section["examples"] = json!([{"name": "it", "things": [thing], "expect": []}]);
     let said = ways(&section).remove(0).unwrap_err();
@@ -546,7 +555,7 @@ fn examples_are_judged_like_any_map() {
 #[test]
 fn an_example_says_where_a_finding_points_and_what_it_shows() {
   let mut section = section();
-  let line = json!({"kind": "line", "id": "l", "at": [[0, 0], [3, 0]]});
+  let line = json!({"kind": "line", "id": "l", "values":{"plan": [[0, 0,null], [3, 0,null]]}});
   let mut thing = section["examples"][0]["things"][0].clone();
   thing["values"]["width"]["count"] = json!(1);
   let mut said = |at: Value, shown: Value| {
@@ -636,8 +645,8 @@ fn a_rule_says_how_far_it_looks() {
   let (near, blind) = (reach(meters(100_000.0)).unwrap(), reach(Value::Null).unwrap());
   assert_eq!(rule_facts(near).unwrap()["reach_um"], json!(1e8));
   // Some 56 m from one to the next.
-  let line = |id: &str, at: i64| json!({"id": id, "at": [[at * 500_000, 0], [at * 500_000, 100]]});
-  map(&json!({"line": [line("a", 0), line("b", 1), line("c", 2), line("d", 9)]}));
+  let line = |id: &str, at: i64| json!({"id": id, "plan":[[0,at * 500_000,null],[100,at * 500_000,null]]});
+  map(&json!({"crs":"OGC:CRS84","line": [line("a", 0), line("b", 1), line("c", 2), line("d", 9)]}));
   let look = |rule: i32, um: f64| {
     judge(rule, &[0], |thing, _| {
       near_thing(thing, list_new(), um);
@@ -665,8 +674,8 @@ fn of_two_ends_the_worse_one_that_is_broken_is_told() {
     {"where": {"sort": "y"}, "limit": mm(50), "off": null, "severity": "error", "why": "so"},
   ]);
   let rule = open(&section).unwrap();
-  map(&json!({
-    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+  map(&json!({"crs":"OGC:CRS84",
+    "line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}],
     "thing": [{"id": "a", "sort": "x", "likes": ["b"]}, {"id": "b", "sort": "y", "likes": []}],
   }));
   let mut told = Vec::new();
@@ -694,8 +703,8 @@ fn a_file_and_a_profile_change_the_limit_and_no_example() {
     judge(rule, &[2], width);
     assert_eq!(example_differs(rule, number).unwrap(), "");
   }
-  map(&json!({
-    "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+  map(&json!({"crs":"OGC:CRS84",
+    "line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}],
     "thing": [
       {"id": "a", "sort": null, "likes": []}, {"id": "b", "sort": "x", "likes": []},
       {"id": "c", "sort": null, "likes": ["z"]},
@@ -942,7 +951,9 @@ fn places_in_places() {
     within[name] = value;
   }
   schema["kinds"][2]["properties"].as_array_mut().unwrap().push(within);
-  schema["kinds"][3]["properties"][0]["number"] = json!(7);
+  for (n, i) in [3, 6, 7, 8].into_iter().enumerate() {
+    schema["kinds"][i]["properties"][0]["number"] = json!(7 + n);
+  }
   let schema = signed(schema);
   let mut section = section();
   section["schema"] = schema["digest"].clone();
@@ -951,7 +962,7 @@ fn places_in_places() {
     let profile = format!("['thing.wide']\nwhy = 'p'\nversion = 7\n{profile}");
     let rule = open_rule(&schema.to_string(), &section.to_string(), &file, &profile).unwrap();
     let mut map = Schema::read(&schema.to_string()).and_then(Map::new).unwrap();
-    let rows = json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}], "thing": rows});
+    let rows = json!({"crs":"OGC:CRS84","line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}], "thing": rows});
     edit(&mut map, &rows.to_string()).unwrap();
     with(|session| session.hold_map(map));
     let thing = 1;
@@ -1003,7 +1014,7 @@ fn which_places_a_profile_names_for_nothing() {
   )
   .unwrap();
   let notes = |thing: Value| {
-    map(&json!({"line": [{"id": "l", "at": [[0, 0], [0, 9]]}], "thing": [thing]}));
+    map(&json!({"crs":"OGC:CRS84","line": [{"id": "l", "plan":[[0,0,null],[9,0,null]]}], "thing": [thing]}));
     assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
     judge_measured(rule, 10_000.0, place_on(0, 0));
     assert_eq!(judge_said(rule).unwrap()["findings"].as_array().map(Vec::len), Some(1));
@@ -1015,7 +1026,7 @@ fn which_places_a_profile_names_for_nothing() {
   assert_eq!(notes(json!({"id": "a", "sort": "y", "likes": []})), 2);
   // The next map has nothing that is judged.
   assert_eq!(notes(json!({"id": "a", "sort": "x", "likes": ["z"]})), 0);
-  map(&json!({"thing": []}));
+  map(&json!({"crs":"OGC:CRS84","thing": []}));
   assert_eq!(rule_notes(rule).unwrap().len(), 2);
 }
 
@@ -1027,7 +1038,7 @@ fn a_rule_that_may_be_off_is_not_said_to_be() {
   let profile = "['thing.wide']\nwhy = 'p'\nversion = 7\nexcept = [{ where = { likes = 'z' }, min_width_mm = 70 }]";
   let rule = laid(&section(), file, profile).unwrap();
   let notes = |thing: Value| {
-    map(&json!({"thing": [thing]}));
+    map(&json!({"crs":"OGC:CRS84","thing": [thing]}));
     if judge_begin(rule, 0) == 1 && judge_at(rule, 0, 0) >= -1 {
       judge_measured(rule, 90_000.0, -1);
     }
@@ -1052,7 +1063,9 @@ fn gaps_identify_each_link_even_when_the_reason_is_the_same() {
   section["rule"]["link"] = json!("likes");
   section["rule"]["exceptions"] = json!([]);
   let rule = open(&section).unwrap();
-  map(&json!({"thing":[{"id":"a","likes":["c","b","b","lost"]},{"id":"b","likes":[]},{"id":"c","likes":[]}]}));
+  map(
+    &json!({"crs":"OGC:CRS84","thing":[{"id":"a","likes":["c","b","b","lost"]},{"id":"b","likes":[]},{"id":"c","likes":[]}]}),
+  );
   judge(rule, &[2], |first, _| {
     assert_eq!(judge_gap(rule, 3, 1, first, 0), 0);
     None
@@ -1070,7 +1083,7 @@ fn gaps_identify_each_link_even_when_the_reason_is_the_same() {
 #[test]
 fn local_failures_are_gaps_with_distinct_reasons() {
   let rule = open(&section()).unwrap();
-  map(&json!({"thing":[{"id":"a","likes":[]}]}));
+  map(&json!({"crs":"OGC:CRS84","thing":[{"id":"a","likes":[]}]}));
   for (code, reason) in [(8, "arithmetic"), (9, "cannot_measure")] {
     judge_at(rule, 0, 0);
     assert_eq!(judge_gap(rule, code, 1, 0, 0), 0);
@@ -1083,7 +1096,7 @@ fn local_failures_are_gaps_with_distinct_reasons() {
 #[test]
 fn a_gap_can_name_a_thing_with_an_empty_id() {
   let rule = open(&section()).unwrap();
-  map(&json!({"thing":[{"id":"","likes":[]}]}));
+  map(&json!({"crs":"OGC:CRS84","thing":[{"id":"","likes":[]}]}));
   judge_at(rule, 0, 0);
   judge_gap_said(rule, "arithmetic", "").unwrap();
   let interpreted = judge_said(rule).unwrap();
@@ -1103,7 +1116,7 @@ fn a_gap_can_give_empty_text() {
   let mut section = section();
   section["texts"] = json!([""]);
   let rule = open(&section).unwrap();
-  map(&json!({"thing":[{"id":"a","likes":[]}]}));
+  map(&json!({"crs":"OGC:CRS84","thing":[{"id":"a","likes":[]}]}));
   judge_at(rule, 0, 0);
   judge_gap_said(rule, "cannot_measure", "").unwrap();
   let interpreted = judge_said(rule).unwrap();
@@ -1135,7 +1148,7 @@ fn flags_and_alternatives_only_admit_possible_limits() {
   let mut data = Map::new(Schema::read(&schema.to_string()).unwrap()).unwrap();
   edit(
     &mut data,
-    &json!({"line":[{"id":"l","at":[[0,0],[0,9]]}],"thing":[
+    &json!({"crs":"OGC:CRS84","line":[{"id":"l","plan":[[0,0,null],[9,0,null]]}],"thing":[
       {"id":"a","sort":true},{"id":"b","count":true},{"id":"c","count":false},
       {"id":"d","count":false,"sort":false},{"id":"e"},{"id":"f"}
     ]})
@@ -1217,7 +1230,7 @@ fn only_input_edits_need_another_measurement() {
 
   let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
   let open = |profile: &str| open_rule(&on().to_string(), &filled, "", profile).unwrap();
-  map(&json!({"line":[{"id":"L","at":[[1,2],[2,3]]}],"thing":[{"id":"A"}]}));
+  map(&json!({"crs":"OGC:CRS84","line":[{"id":"L","plan":[[2,1,null],[3,2,null]]}],"thing":[{"id":"A"}]}));
   let mut rule = open("");
   judge_remember(rule, 1);
   let mut calls = 0;
@@ -1264,8 +1277,8 @@ fn one_unknown_limit_compares_each_emission_on_its_own() {
   use crate::session::{emit, emit_show, name};
 
   let rule = open(&section()).unwrap();
-  map(&json!({
-    "line": [{"id": "a/b", "at": [[0, 0], [0, 9]]}, {"id": "a%2Fb", "at": [[0, 0], [0, 9]]}],
+  map(&json!({"crs":"OGC:CRS84",
+    "line": [{"id": "a/b", "plan":[[0,0,null],[9,0,null]]}, {"id": "a%2Fb", "plan":[[0,0,null],[9,0,null]]}],
     "thing": [{"id": "first", "likes": []}, {"id": "extra"}, {"id": "passes"}],
   }));
   assert_eq!(judge_at(rule, 2, 0), -1);
@@ -1294,7 +1307,7 @@ fn emissions_belong_to_one_judgement_on_one_map() {
   use crate::session::{emit, select, selected};
 
   let rule = open(&section()).unwrap();
-  map(&json!({"thing":[{"id":"a","likes":[]},{"id":"b","likes":[]}]}));
+  map(&json!({"crs":"OGC:CRS84","thing":[{"id":"a","likes":[]},{"id":"b","likes":[]}]}));
   judge_at(rule, 0, 0);
   assert_eq!(emit(1, 100_000.0, -1), 0);
   assert_eq!(judge_emitted(rule), 1);
@@ -1316,8 +1329,8 @@ fn a_local_gap_does_not_hide_invalid_emissions() {
   count["rule"]["limit"] = json!({"name": "max_count", "value": 2, "stricter": 1, "why": "two"});
   count["rule"]["exceptions"] = json!([]);
   let rule = open(&count).unwrap();
-  map(&json!({
-    "line": [{"id": "b", "at": [[0, 0], [0, 9]]}],
+  map(&json!({"crs":"OGC:CRS84",
+    "line": [{"id": "b", "plan":[[0,0,null],[9,0,null]]}],
     "thing": [{"id": "a", "likes": []}],
   }));
 
@@ -1361,7 +1374,7 @@ fn a_flag_that_can_be_empty_still_admits_the_default() {
   let mut data = Map::new(Schema::read(&schema.to_string()).unwrap()).unwrap();
   edit(
     &mut data,
-    &json!({"line":[{"id":"l","at":[[0,0],[0,9]]}],
+    &json!({"crs":"OGC:CRS84","line":[{"id":"l","plan":[[0,0,null],[9,0,null]]}],
     "thing":[{"id":"empty","sort":null},{"id":"unknown"},{"id":"no","sort":false}]})
     .to_string(),
   )
@@ -1380,8 +1393,8 @@ fn replay_keeps_every_target_even_a_gap_and_a_pass() {
 
   let mut declared = section();
   declared["rule"]["range"] = json!([10, 200]);
-  map(&json!({
-    "line": [{"id":"home","at":[[0,0],[0,9]]}],
+  map(&json!({"crs":"OGC:CRS84",
+    "line": [{"id":"home","plan":[[0,0,null],[9,0,null]]}],
     "thing": [{"id":"first@/%","likes":[]},{"id":"A@/B"},{"id":"A%40%2FB"},{"id":"C"},{"id":"extra"}]
   }));
   let run = |rule, expected_call| {
@@ -1429,7 +1442,9 @@ fn each_emission_keeps_its_own_additional_reading() {
   use crate::session::{emit, rule_also, rule_input};
   let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
   let open = |profile| open_rule(&on().to_string(), &filled, "", profile).unwrap();
-  map(&json!({"line":[{"id":"L","at":[[0,0],[0,9]]}],"thing":[{"id":"P"},{"id":"A"},{"id":"B"}]}));
+  map(
+    &json!({"crs":"OGC:CRS84","line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"P"},{"id":"A"},{"id":"B"}]}),
+  );
   let rule = open("");
   judge_remember(rule, 1);
   assert_eq!(judge_at(rule, 1, 0), -1);
@@ -1456,7 +1471,7 @@ fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
   use crate::judge::judge_remember;
   use crate::session::{emit, name};
   let rule = open(&section()).unwrap();
-  map(&json!({"thing":[{"id":"P@/%","likes":[]},{"id":"discarded"},{"id":"missing"}]}));
+  map(&json!({"crs":"OGC:CRS84","thing":[{"id":"P@/%","likes":[]},{"id":"discarded"},{"id":"missing"}]}));
   judge_remember(rule, 1);
   assert_eq!(judge_at(rule, 0, 0), -1);
   emit(1, 20_000., -1);
@@ -1476,7 +1491,7 @@ fn a_later_gap_cannot_hide_a_malformed_additional_reading() {
 
   let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
   let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
-  map(&json!({"thing":[{"id":"P"},{"id":"A"},{"id":"B"}]}));
+  map(&json!({"crs":"OGC:CRS84","thing":[{"id":"P"},{"id":"A"},{"id":"B"}]}));
   for count in [None, Some(1.5), Some(f64::NAN)] {
     assert_eq!(judge_at(rule, 0, 0), -1);
     assert_eq!(rule_also(1, 3.), 0);

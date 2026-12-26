@@ -6,32 +6,32 @@ export function draw(seed, count) {
     return Math.floor(seed * n / 2 ** 32);
   };
   const units = { net: { tested_with: "kg" }, pit: { depth: "mm" } };
-  const rows = { units, net: [], slide: [], post: [], chute: [], pit: [] };
+  const rows = { crs: "OGC:CRS84", units, net: [], slide: [], post: [], chute: [], pit: [] };
   for (let i = 0; i < count; i++) {
     const lat = 42000000000 + Math.floor(i / 32) * 300000 + pick(5000);
     const lon = -3000000000 + (i % 32) * 2000000 + pick(5000);
-    const at = (x, y) => [lat + y, lon + x];
+    const at = (x, y) => [lon + x, lat + y];
     const age_group = ["all", "toddlers", null, undefined][pick(4)];
     const posts = [`p${i}`];
     const n = 4 << (i % 7);
     const line = Array.from({ length: n }, (_, j) => at(j * 5000, pick(1800)));
     const offset = 4000 + pick(9000);
-    const other = line.map(([y, x]) => [y + offset + pick(1200), x + pick(800)]);
-    rows.post.push({ id: posts[0], at: [line[0]], age_group }, { id: `q${i}`, at: [line[n / 2]], age_group });
-    rows.slide.push({ id: `s${i}`, at: line, posts, age_group, corner: null });
-    rows.net.push({ id: `n${i}`, at: other, posts, age_group, corner: null, tested_with: pick(3000) / 10 });
+    const other = line.map(([x, y]) => { const north = y + offset + pick(1200); return [x + pick(800), north]; });
+    rows.post.push({ id: posts[0], geometry: line[0], age_group }, { id: `q${i}`, geometry: line[n / 2], age_group });
+    rows.slide.push({ id: `s${i}`, geometry: line, posts, age_group, corner: null });
+    rows.net.push({ id: `n${i}`, geometry: other, posts, age_group, corner: null, tested_with: pick(3000) / 10 });
     const width = 8000 + pick(30000);
     rows.pit.push({
       id: `a${i}`, depth: i % 5 ? pick(500) : null,
-      at: [at(0, 30000), at(width, 30000), at(width, 50000), at(0, 50000)],
+      geometry: { shell: [at(0, 30000), at(width, 30000), at(width, 50000), at(0, 50000)] },
     });
     rows.chute.push({
       id: `c${i}`, into: `a${i}`, is_wet: pick(2) === 0,
-      at: [at(4000, 10000), at(4500, 25000), at(4000, 40000)],
-      heights_mm: i % 11 ? [2000, pick(2000), 0] : undefined,
+      geometry: [[...at(4000, 10000), i % 11 ? 2000 : null],
+        [...at(4500, 25000), i % 11 ? pick(2000) : null], [...at(4000, 40000), i % 11 ? 0 : null]],
     });
   }
   const post = rows.post[0];
-  const [[lat, lon]] = post.at;
-  return { rows, edit: { post: [{ ...post, at: [[lat - 50000, lon]] }] } };
+  const [lon, lat] = post.geometry;
+  return { rows, edit: { crs: "OGC:CRS84", post: [{ ...post, geometry: [lon, lat - 50000] }] } };
 }

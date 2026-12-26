@@ -17,31 +17,31 @@ def slide_total(slide: Slide) -> Measured:
 EXAMPLES = [
     Example(
         "Four times and half of its length",
-        [draw(Slide, "S", at=[(0, 0), (2, 0)], posts=["P"]), draw(Post, "P", at=[(0, 0)], age_group="toddlers")],
+        [draw(Slide, "S", [(0, 0), (2, 0)], posts=["P"]), draw(Post, "P", [(0, 0)], age_group="toddlers")],
         fails("S", mm(2200), at=(0, 0)),
     ),
     Example(
         "Once and half of its length",
         [
-            draw(Slide, "S", at=[(0, 0), (2, 0)], posts=["P", "Q"]),
-            draw(Post, "P", at=[(0, 0)], age_group="toddlers"),
-            draw(Post, "Q", at=[(0, 0)], age_group=None),
+            draw(Slide, "S", [(0, 0), (2, 0)], posts=["P", "Q"]),
+            draw(Post, "P", [(0, 0)], age_group="toddlers"),
+            draw(Post, "Q", [(0, 0)], age_group=None),
         ],
     ),
     Example(
         "Nobody knows for whom",
         [
-            draw(Slide, "S", at=[(0, 0), (2, 0)], posts=["P", "Q"]),
-            draw(Post, "P", at=[(0, 0)], age_group="toddlers"),
-            draw(Post, "Q", at=[(0, 0)]),
+            draw(Slide, "S", [(0, 0), (2, 0)], posts=["P", "Q"]),
+            draw(Post, "P", [(0, 0)], age_group="toddlers"),
+            draw(Post, "Q", [(0, 0)]),
         ],
         no_verdict("S", "missing_value"),
     ),
     Example(
         "Longer",
         [
-            draw(Slide, "S", at=[(0, 0), (0, 2), (2, 2)], posts=["P", "P"]),
-            draw(Post, "P", at=[(0, 0)], age_group="all"),
+            draw(Slide, "S", [(0, 0), (0, 2), (2, 2)], posts=["P", "P"]),
+            draw(Post, "P", [(0, 0)], age_group="all"),
         ],
         fails("S", meters(2.3), at=(0, 0)),
     ),

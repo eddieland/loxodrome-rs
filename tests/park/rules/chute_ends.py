@@ -31,8 +31,7 @@ def chute_ends(chute: Chute) -> Measured:
 
 
 def _chute(height: float, **values: Any) -> Drawn:
-    heights = [meters(2), meters(height)]
-    return draw(Chute, "C", [(0, 0), (4, 0)], **{"into": "P", "is_wet": False, "heights": heights, **values})
+    return draw(Chute, "C", geometry=[(0,0,meters(2)),(4,0,meters(height))], **{"into":"P","is_wet":False, **values})
 
 
 def _pit(east: float, **values: Any) -> Drawn:

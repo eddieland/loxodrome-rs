@@ -23,7 +23,7 @@ pub fn examples() -> Vec<Example> {
       "A vertical drop and a wet chute do not hide a steep one",
       [dry("A", 0.0, 500.0), chute("B", 1.0).with(Chute::IS_WET, true), dry("C", 1.0, 501.0)],
     )
-    .no_verdict("A", "arithmetic")
+    .no_verdict("A", "schema")
     .no_verdict("B", "cannot_measure")
     .fails("C", 501, (0.0, 0.0)),
     example("At the limit", [dry("D", 1.0, 500.0)]),

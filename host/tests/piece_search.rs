@@ -6,11 +6,16 @@ use serde_json::{Value, json};
 
 const SCHEMA: &str = r#"
 name = "paths"
+crs="OGC:CRS84"
 version = 1
 limits_by = ["mood"]
 [kind.Dot]
-is = "point"
+
 about = "A dot."
+[kind.Dot.geometry]
+holds="point"
+required=true
+about="Survey."
 [kind.Dot.mood]
 choice = ["quiet", "loud"]
 may_be_none = true
@@ -23,14 +28,18 @@ links = "Dot"
 reverse = "next"
 about = "Who points here."
 [kind.Badge]
-is = "none"
+
 about = "A badge."
 [kind.Badge.word]
 choice = ["ember"]
 about = "The badge's name."
 [kind.Strip]
-is = "line"
+
 about = "One side of a strip."
+[kind.Strip.geometry]
+holds="line"
+required=true
+about="Survey."
 [kind.Strip.sides]
 links = "Strip"
 about = "Other sides in walking order."
@@ -43,11 +52,11 @@ fn layout() -> loxodrome_schema::Layout {
 fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Vec<u8> {
   let schema = layout();
   let mut section = json!({
-    "format": 1, "words_of_core": 1, "schema": schema.digest(), "properties": properties,
+    "format": 2, "words_of_core": 2, "schema": schema.digest(), "properties": properties,
     "rule": {"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
       "limit": {"name": "max_count", "value": 0, "stricter": 1, "why": "Count them"}},
     "examples": [{"name": "One dot", "things": [
-      {"kind":"dot","id":"sample","at":[[0,0]],"values":{"next":[],"mood":"quiet"}}],
+      {"kind":"dot","id":"sample","values":{"geometry":[0,0],"next":[],"mood":"quiet"}}],
       "expect": [{"on":"sample","value":1,"at":[0,0],"shown":{}}]}]
   });
   for (key, value) in extra.as_object().unwrap() {
@@ -213,7 +222,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
     for i in 0..n {
       let targets: Vec<_> = (0..random.below(4)).map(|_| format!("d{}", random.below(n))).collect();
       let x = 80_000 * (random.below(13) as i32 - 6);
-      let mut dot = json!({"id":format!("d{i}"),"at":[[0,x]],"next":targets});
+      let mut dot = json!({"id":format!("d{i}"),"geometry":[x,0],"next":targets});
       match random.below(7) {
         0 => (),
         1 | 2 => dot["mood"] = json!("quiet"),
@@ -221,7 +230,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
       }
       dots.push(dot);
     }
-    let data = json!({"dot":dots}).to_string();
+    let data = json!({"crs":"OGC:CRS84","dot":dots}).to_string();
     let wanted = report(&schema, &data, &mut baseline, profile).unwrap();
     let border = dots[random.below(n)]["at"][0][1].as_i64().unwrap();
     let cuts = [vec![-1, 0, 1], vec![border - 80_000, border, border + 80_000]];
@@ -268,7 +277,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
     }
     jobs += got.jobs.len();
     if sample % 3 == 0 {
-      let mut missing = json!({"dot":dots});
+      let mut missing = json!({"crs":"OGC:CRS84","dot":dots});
       missing["dot"][0]["next"] = json!(["absent"]);
       let missing = missing.to_string();
       let cut = host.cut(&missing, &cuts, n + 1).unwrap();
@@ -303,7 +312,7 @@ fn a_rule_can_ask_about_a_literal_elsewhere() {
   );
   let bytes = [one.as_slice()];
   let mut host = opened(&schema, &bytes, "");
-  let data = r#"{"dot":[{"id":"D","at":[[0,0]]}],"badge":[{"id":"B","word":"ember"}]}"#;
+  let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0]}],"badge":[{"id":"B","word":"ember"}]}"#;
   let cut = host.cut(data, &[vec![], vec![0]], 1).unwrap();
   let replies = receipts(&mut host, &cut);
   assert_eq!(
@@ -334,7 +343,8 @@ fn a_gap_uses_the_snapshot_columns() {
   );
   let bytes = [one.as_slice()];
   let mut host = opened(&schema, &bytes, "");
-  let data = r#"{"dot":[{"id":"D","at":[[0,0]],"mood":"loud"}],"badge":[{"id":"B","word":"ember"}]}"#;
+  let data =
+    r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0],"mood":"loud"}],"badge":[{"id":"B","word":"ember"}]}"#;
   let cut = host.cut(data, &[vec![], vec![0]], 1).unwrap();
   let replies = receipts(&mut host, &cut);
   let expected = whole(&schema, data, &bytes, "");
@@ -348,7 +358,7 @@ fn a_changed_finding_is_refused() {
   let rule = module("dot.one", &[], json!({}), "");
   let bytes = [rule.as_slice()];
   let mut host = opened(&schema, &bytes, "");
-  let data = r#"{"dot":[{"id":"D","at":[[0,0]]}]}"#;
+  let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0]}]}"#;
   let cut = host.cut(data, &[vec![-1, 0], vec![0, 1]], 1).unwrap();
   assert_eq!(cut.plan.pieces.len(), 1);
   assert_eq!(cut.plan.pieces[0].owner, [2, 1]);
@@ -363,7 +373,7 @@ fn a_host_can_retry_or_lose_a_piece_but_cannot_mix_plans() {
   let rule = module("dot.one", &[], json!({}), "");
   let bytes = [rule.as_slice()];
   let mut host = opened(&schema, &bytes, "");
-  let data = r#"{"dot":[{"id":"first","at":[[0,0]]},{"id":"next","at":[[0,1]]}]}"#;
+  let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"first","geometry":[0,0]},{"id":"next","geometry":[1,0]}]}"#;
   let cuts = [vec![-1, 0], vec![0, 1, 2]];
   let cut = host.cut(data, &cuts, 1).unwrap();
   assert_eq!(cut.plan.pieces.len(), 2);
@@ -414,8 +424,7 @@ fn an_unplanned_read_stops_the_rule_on_the_piece() {
     ),
   );
   let bytes = [rule.as_slice()];
-  let data =
-    r#"{"dot":[{"id":"A","at":[[0,0]],"mood":"loud","next":[]},{"id":"B","at":[[0,1]],"mood":"quiet","next":[]}]}"#;
+  let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"A","geometry":[0,0],"mood":"loud","next":[]},{"id":"B","geometry":[1,0],"mood":"quiet","next":[]}]}"#;
   let mut host = opened(&schema, &bytes, "");
   let cut = host.cut(data, &[vec![], vec![]], 2).unwrap();
   let replies = receipts(&mut host, &cut);
@@ -442,7 +451,7 @@ fn a_source_gap_survives_a_lost_worker() {
   );
   let bytes = [rule.as_slice()];
   let host = opened(&schema, &bytes, "");
-  let data = r#"{"dot":[{"id":"D","at":[[0,0]],"next":["absent","also-absent"]}]}"#;
+  let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0],"next":["absent","also-absent"]}]}"#;
   let cut = host.cut(data, &[vec![], vec![0]], 8).unwrap();
   let received = host
     .join(&cut.plan, receipts(&mut opened(&schema, &bytes, ""), &cut))
@@ -480,8 +489,8 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
           "rule":{"id":id,"version":1,"kind":"strip","text":"Walk between the sides.","link":"sides",
             "limit":{"name":"max_width_mm","value":{"count":0,"unit":"mm","of":"Length"},"stricter":1,"why":"Find a width"}},
           "examples":[{"name":"Parallel","things":[
-            {"kind":"strip","id":"L","at":[[0,0],[4,0]],"values":{"sides":["R"]}},
-            {"kind":"strip","id":"R","at":[[0,1],[4,1]],"values":{"sides":[]}}],
+            {"kind":"strip","id":"L","values":{"geometry":[[0,0],[4,0]],"sides":["R"]}},
+            {"kind":"strip","id":"R","values":{"geometry":[[0,1],[4,1]],"sides":[]}}],
             "expect":[{"on":"L/R","value":{"count":1000,"unit":"mm","of":"Length"},"at":[0,0],"shown":{}}]}]
         }),
         &format!(
@@ -510,8 +519,8 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
   for _ in 0..72 {
     let n = 3 + random.below(6);
     let mut rows = vec![
-      json!({"id":"L", "at":[[0,-300000],[0,300000]],"sides":["R/T","R/T","W"]}),
-      json!({"id":"L/R", "at":[[90000,-300000],[90000,300000]],"sides":["T"]}),
+      json!({"id":"L", "geometry":[[-300000,0],[300000,0]],"sides":["R/T","R/T","W"]}),
+      json!({"id":"L/R", "geometry":[[-300000,90000],[300000,90000]],"sides":["T"]}),
     ];
     for (id, height) in [("R/T", 20000), ("W", 37000), ("T", 150000)] {
       let mut points: Vec<_> = (0..n)
@@ -523,7 +532,7 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
       rows.push(json!({"id":id,"at":points,"sides":[]}));
     }
     let cuts = [vec![0, 25000], vec![-400_000, -300_000, 0, 200_000]];
-    let data = json!({"strip":rows}).to_string();
+    let data = json!({"crs":"OGC:CRS84","strip":rows}).to_string();
     let wanted = report(&schema, &data, &mut baseline, "").unwrap();
     let cut = host.cut(&data, &cuts, 9).unwrap();
     let replies = receipts(&mut host, &cut);
@@ -567,11 +576,11 @@ fn collect_the_native_budget_counterexample() {
   let dots: Vec<_> = (0..5)
     .map(|i| {
       json!({
-        "id":format!("cost{i}"),"at":[[0,i * 1000]],"mood":"loud","next":[]
+        "id":format!("cost{i}"),"geometry":[i * 1000,0],"mood":"loud","next":[]
       })
     })
     .collect();
-  let data = json!({"dot":dots}).to_string();
+  let data = json!({"crs":"OGC:CRS84","dot":dots}).to_string();
   let wanted = whole(&schema, &data, &bytes, "");
   assert_eq!(wanted["stopped"].as_array().unwrap().len(), 1);
   let mut host = opened(&schema, &bytes, "");
@@ -593,7 +602,7 @@ fn collect_the_row_number_counterexample() {
     "(local.set $n (i32.add (local.get $first) (i32.const 1)))",
   );
   let bytes = [module.as_slice()];
-  let data = r#"{"dot":[{"id":"A","at":[[0,-1]]},{"id":"B","at":[[0,1]]}]}"#;
+  let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"A","geometry":[-1,0]},{"id":"B","geometry":[1,0]}]}"#;
   let expected = whole(&schema, data, &bytes, "");
   let mut host = opened(&schema, &bytes, "");
   let cut = host.cut(data, &[vec![], vec![0]], 1).unwrap();

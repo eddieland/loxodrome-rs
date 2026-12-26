@@ -28,7 +28,7 @@ def chute_steep(chute: Chute) -> Measured:
 
 def _chute(*heights: Length) -> Drawn:
     """With a position each 2 m."""
-    return draw(Chute, "C", [(2.0 * at, 0) for at in range(len(heights))], heights=list(heights))
+    return draw(Chute, "C", geometry=[(2*i, 0, z) for i,z in enumerate(heights)])
 
 
 EXAMPLES = [

@@ -19,7 +19,7 @@ fn rule_from(id: &str, body: &str, count: i64, pages: usize) -> Vec<u8> {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout.digest(), "words": {},
+    "format": 2, "words_of_core": 2, "schema": layout.digest(), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"],
     "rule": {
       "id": id, "version": 1, "text": "Some.", "kind": "post", "link": null,
@@ -27,7 +27,7 @@ fn rule_from(id: &str, body: &str, count: i64, pages: usize) -> Vec<u8> {
     },
     "examples": [{
       "name": "A post",
-      "things": [{"kind": "post", "id": "A", "at": [[0, 0]], "values": {}}],
+      "things": [{"kind": "post", "id": "A", "values":{"geometry":[0,0],}}],
       "expect": [{"on": "A", "value": mm(count), "at": [0, 0], "shown": {}}],
     }],
   });
@@ -65,16 +65,17 @@ fn judged_granting(name: &str, posts: usize, rules: &[Vec<u8>], budgets: Option<
   };
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound").json();
   let post: Vec<_> = (0..posts)
-    .map(|at| json!({"id": format!("P{at}"), "at": [[0, 0]]}))
+    .map(|at| json!({"id": format!("P{at}"), "geometry":[0,0]}))
     .collect();
   let mut command = Command::new(env!("CARGO_BIN_EXE_lox-judge"));
   command.args(more);
   if folder.join("profile.toml").exists() {
     command.arg("--profile").arg(folder.join("profile.toml"));
   }
-  command
-    .arg(write("schema.json", layout.as_bytes()))
-    .arg(write("map.json", json!({ "post": post }).to_string().as_bytes()));
+  command.arg(write("schema.json", layout.as_bytes())).arg(write(
+    "map.json",
+    json!({ "crs":"OGC:CRS84","post": post }).to_string().as_bytes(),
+  ));
   if let Some(text) = budgets {
     command.arg("--budgets").arg(write("budgets.toml", text.as_bytes()));
   }

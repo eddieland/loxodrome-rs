@@ -24,9 +24,21 @@ pub(crate) fn schema() -> Value {
     json!({"number": number, "name": name, "type": holds, "unit": null, "optional": true, "choices": null, "link": "",
       "at_least": 0, "reverse_of": null, "old_names": [], "about": "x"})
   };
-  let kind = |number: Option<u8>, name: &str, shape: &str, properties: Value| {
-    json!({"name": name, "class": name, "number": number, "shape": shape, "about": "x", "is": [], "old_names": {},
+  let kind = |number: Option<u8>, name: &str, drawing: &str, properties: Value| {
+    json!({"name": name, "class": name, "number": number, "about": "x", "is": if drawing=="none"{vec![]}else{vec![format!("has_{drawing}")]}, "old_names": {},
       "properties": properties})
+  };
+  let drawing = |number, name, holds| {
+    let mut p = property(number, "plan", holds);
+    p["optional"] = json!(false);
+    p["required"] = json!(true);
+    p["severity"] = json!("error");
+    if holds == "line_maybe_z" {
+      p["datum"] = json!("park");
+      p["unit"] = json!("mm");
+      p["height_severity"] = json!("error");
+    }
+    kind(None, name, "none", json!([p]))
   };
   let mut sort = property(1, "sort", "str");
   sort["choices"] = json!(["x", "y"]);
@@ -47,18 +59,19 @@ pub(crate) fn schema() -> Value {
       one["optional"] = json!(false);
     }
   }
-  let mut both = kind(None, "both", "point", json!([property(6, "use", "str")]));
+  let mut both = kind(None, "both", "none", json!([property(6, "use", "str")]));
   both["old_names"] = json!({"one": "One"});
   let mut left = kind(Some(3), "left", "point", json!([]));
-  left["is"] = json!(["both"]);
+  left["is"] = json!(["both", "has_point"]);
   let mut right = kind(Some(4), "right", "point", json!([]));
-  right["is"] = json!(["both"]);
+  right["is"] = json!(["both", "has_point"]);
   let mut thing = kind(Some(2), "thing", "none", all);
   thing["old_names"] = json!({"item": "Item"});
   signed(
-    json!({"format": 1, "name": "s", "version": 1, "words": {}, "limits_by": [],
+    json!({"format": 2, "crs":"OGC:CRS84", "name": "s", "version": 1, "words": {}, "limits_by": [],
     "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
-    "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right]}),
+    "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right,
+    drawing(7,"has_line","line_maybe_z"),drawing(8,"has_area","polygon"),drawing(9,"has_point","point")]}),
   )
 }
 
@@ -69,17 +82,28 @@ pub(crate) fn open() -> Map {
 /// Add one drawing, in meters east and north of 10, 20.
 pub(crate) fn draw(map: &mut Map, kind: &str, id: &str, at: &[[f64; 2]]) {
   let at = at.iter().map(|at| drawn_at(10.0, 20.0, 0.0, *at).unwrap().position);
-  let at: Vec<[i64; 2]> = at.map(|at| [at.lat_ndeg, at.lon_ndeg]).collect();
-  edit(map, &json!({kind: [{"id": id, "at": at}]}).to_string()).unwrap();
+  let at: Vec<[i64; 2]> = at.map(|at| [at.lon_ndeg, at.lat_ndeg]).collect();
+  let plan = match kind {
+    "line" => at.iter().map(|[x, y]| json!([x, y, null])).collect(),
+    "ring" => json!({"shell":at}),
+    _ => json!(at[0]),
+  };
+  edit(
+    map,
+    &json!({"crs":"OGC:CRS84",kind: [{"id": id, "plan":plan}]}).to_string(),
+  )
+  .unwrap();
 }
 
 /// Rows of the kind without positions.
 fn things(map: &mut Map, rows: &Value) -> Result<(Vec<u32>, Vec<u32>), String> {
-  edit(map, &json!({"thing": rows}).to_string())
+  edit(map, &json!({"crs":"OGC:CRS84","thing": rows}).to_string())
 }
 
 fn gone(map: &mut Map, ids: &[&str]) -> Vec<u32> {
-  edit(map, &json!({"removed": ids}).to_string()).unwrap().0
+  edit(map, &json!({"crs":"OGC:CRS84","removed": ids}).to_string())
+    .unwrap()
+    .0
 }
 
 fn near(one: f64, other: f64) -> bool {
@@ -121,10 +145,10 @@ fn a_ring_holds_what_is_in_it_and_knows_its_size() {
 fn size_counts_the_same_inside_as_membership() {
   let mut map = open();
   let (o, e, n, w, s) = ([0, 0], [0, 100_000], [100_000, 0], [0, -100_000], [-100_000, 0]);
-  let rings = json!({"ring": [
-    {"id": "opposite", "at": [o,e,n,o,s,w]},
-    {"id": "same", "at": [o,e,n,o,w,s]},
-    {"id": "twice", "at": [o,e,n,o,e,n]}
+  let rings = json!({"crs":"OGC:CRS84","ring": [
+    {"id": "opposite", "plan": {"shell":[o,e,n,o,s,w]}},
+    {"id": "same", "plan": {"shell":[o,e,n,o,w,s]}},
+    {"id": "twice", "plan": {"shell":[o,e,n,o,e,n]}}
   ]});
   edit(&mut map, &rings.to_string()).unwrap();
   // The east and north axes in the plane at the equator are 11.131949 and
@@ -163,13 +187,17 @@ fn membership_uses_the_area_plane_in_every_judgement() {
     ),
   ] {
     let mut map = open();
-    let rows = json!({"ring": [{"id": "area", "at": ring}], "left": [
-      {"id": "other", "at": [origin]}, {"id": "probe", "at": [query]}
+    let rows = json!({"crs":"OGC:CRS84","ring": [{"id": "area", "plan":{"shell":ring.map(|[lat,lon]|[lon,lat])}}], "left": [
+      {"id": "other", "plan": [origin[1],origin[0]]}, {"id": "probe", "plan":[query[1],query[0]]}
     ]});
     edit(&mut map, &rows.to_string()).unwrap();
     let area = map.ids.find("area").unwrap();
     let [other, probe] = ["other", "probe"].map(|id| map.ids.find(id).unwrap() as i32);
-    assert!(size_m2(&map, area).unwrap() > 0.0, "{:?}", map.problems());
+    assert!(
+      size_m2(&map, area).unwrap() > 0.0,
+      "{:?}",
+      map.validation("").unwrap().findings
+    );
     let area = area as i32;
     with(|session| session.hold_map(map));
     for first in [area, other, probe] {
@@ -212,7 +240,8 @@ fn rows_round_the_binary_product_at_a_half_step() {
     ("um", 501.0, 501.0),
   ] {
     for sign in [-1.0, 1.0] {
-      let rows = json!({"units": {"thing": {"width": unit}}, "thing": [{"id": "a", "width": sign * width}]});
+      let rows =
+        json!({"crs":"OGC:CRS84","units": {"thing": {"width": unit}}, "thing": [{"id": "a", "width": sign * width}]});
       edit(&mut map, &rows.to_string()).unwrap();
       assert_eq!(map.number(0, 4), sign * expected, "{rows}");
     }
@@ -222,7 +251,8 @@ fn rows_round_the_binary_product_at_a_half_step() {
 #[test]
 fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
   let mut map = open();
-  let given = json!({"units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
+  let given =
+    json!({"crs":"OGC:CRS84","units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
   edit(&mut map, &given.to_string()).unwrap();
   assert!(near(map.number(0, 4), 12_700.0) && map.number(1, 4).is_nan());
   for (units, says) in [
@@ -237,7 +267,7 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
     ),
     (json!({"thing": {"with": "mm"}}), "no property \"with\""),
   ] {
-    let given = json!({"units": units, "thing": [{"id": "a", "width": 1, "count": 2}]});
+    let given = json!({"crs":"OGC:CRS84","units": units, "thing": [{"id": "a", "width": 1, "count": 2}]});
     let said = edit(&mut map, &given.to_string()).unwrap_err();
     assert!(said.contains(says), "{said}");
   }
@@ -295,13 +325,17 @@ fn a_row_that_is_left_out_takes_the_old_one_off_the_map() {
   // What it linked to has a link from something that nobody knows.
   for (to, linked) in [("c", [0, 1, 0]), ("d", [0, 0, 1])] {
     assert_eq!(map.kind(a) == NOT_HERE, to == "d");
-    things(&mut map, &json!([{"id": "a", "at": [[5, 5]], "likes": [to]}])).unwrap();
+    things(&mut map, &json!([{"id": "a", "plan": [5,5], "likes": [to]}])).unwrap();
     assert_eq!(map.kind(a), NOT_HERE);
-    assert_eq!(map.problems().len(), 1, "said once, also when it comes again");
+    assert_eq!(
+      map.validation("").unwrap().findings.len(),
+      1,
+      "said once, also when it comes again"
+    );
     assert_eq!([0, 1, 2].map(|thing| map.links(thing, 3).unwrap().len()), linked);
   }
   gone(&mut map, &["a"]);
-  assert!(map.problems().is_empty());
+  assert!(map.validation("").unwrap().findings.is_empty());
   assert_eq!([0, 1, 2].map(|thing| map.links(thing, 3).unwrap().len()), [0; 3]);
 }
 
@@ -330,14 +364,14 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
     ("width", json!(1)),
     ("id", json!(1)),
     ("at", json!([[1.5, 2]])),
-    ("heights_mm", json!([1])),
+    ("junk", json!([1])),
   ] {
     let mut map = open();
     let given = json!([{"id":"bad",key:value},{"id":"a","size":1}]);
     things(&mut map, &given).unwrap();
-    let problems = map.problems();
+    let problems = map.validation("").unwrap().findings;
     assert_eq!(problems.len(), 1, "{given}");
-    let p = problems[0];
+    let p = &problems[0];
     assert_eq!(p["kind"], "thing");
     assert_eq!(p["property"], key, "{p}");
     assert_eq!(p["found"], value);
@@ -352,15 +386,20 @@ fn a_bad_row_leaves_its_neighbour_and_identifies_the_cell() {
 fn neither_copy_wins_even_under_an_old_name() {
   let mut map = open();
   for rows in [
-    json!({"thing":[{"id":"a"},{"id":"a"}]}),
-    json!({"thing":[{"id":"a"}],"item":[{"id":"a"}]}),
+    json!({"crs":"OGC:CRS84","thing":[{"id":"a"},{"id":"a"}]}),
+    json!({"crs":"OGC:CRS84","thing":[{"id":"a"}],"item":[{"id":"a"}]}),
   ] {
     edit(&mut map, &rows.to_string()).unwrap();
     assert_eq!(map.things(2).count(), 0);
-    assert_eq!(map.problems().len(), 2);
+    assert_eq!(map.validation("").unwrap().findings.len(), 2);
   }
   things(&mut map, &json!([{"id":"a","width":1,"breadth":1}])).unwrap();
-  assert!(map.problems()[0]["expected"].as_str().unwrap().contains("just one"));
+  assert!(
+    map.validation("").unwrap().findings[0]["expected"]
+      .as_str()
+      .unwrap()
+      .contains("just one")
+  );
 }
 
 #[test]
@@ -368,10 +407,10 @@ fn a_bad_header_changes_nothing() {
   let mut map = open();
   things(&mut map, &json!([{"id":"a","size":1}])).unwrap();
   for (rows, says) in [
-    (json!({"thing":{"id":"a"}}), "write a list"),
-    (json!({"tree":[]}), "no kind"),
-    (json!({"one":[{"id":"a"}]}), "several kinds"),
-    (json!({"removed":[1]}), "an id is a text"),
+    (json!({"crs":"OGC:CRS84","thing":{"id":"a"}}), "write a list"),
+    (json!({"crs":"OGC:CRS84","tree":[]}), "no kind"),
+    (json!({"crs":"OGC:CRS84","one":[{"id":"a"}]}), "several kinds"),
+    (json!({"crs":"OGC:CRS84","removed":[1]}), "an id is a text"),
     (json!([]), "these are no rows"),
   ] {
     let said = edit(&mut map, &rows.to_string()).unwrap_err();
@@ -392,27 +431,27 @@ fn a_column_that_comes_later_is_not_known_for_the_others() {
 fn an_edit_of_nothing_changes_nothing() {
   let mut map = open();
   things(&mut map, &json!([{"id": "a", "likes": ["b"]}, {"id": "b"}])).unwrap();
-  assert_eq!(edit(&mut map, "{}").unwrap(), (vec![], vec![]));
+  assert_eq!(edit(&mut map, r#"{"crs":"OGC:CRS84"}"#).unwrap(), (vec![], vec![]));
 }
 
 #[test]
 fn link_diagnostics_keep_the_input_row_after_skips_and_edits() {
   let mut map = open();
   things(&mut map, &json!([7, {"id":"S","likes":["P"]}])).unwrap();
-  assert_eq!(map.problems()[1]["row"], 2);
+  assert_eq!(map.validation("").unwrap().findings[1]["row"], 2);
   things(&mut map, &json!([{"id":"P"}])).unwrap();
-  assert_eq!(map.problems().len(), 1);
-  edit(&mut map, r#"{"removed":["P"]}"#).unwrap();
-  assert_eq!(map.problems()[1]["row"], 2);
+  assert_eq!(map.validation("").unwrap().findings.len(), 1);
+  edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["P"]}"#).unwrap();
+  assert_eq!(map.validation("").unwrap().findings[1]["row"], 2);
   things(&mut map, &json!([{"id":"S","likes":["P"]}])).unwrap();
-  assert_eq!(map.problems()[1]["row"], 1);
+  assert_eq!(map.validation("").unwrap().findings[1]["row"], 1);
 }
 
 #[test]
 fn a_schema_of_another_form_is_refused() {
   let mut other = schema();
-  other["format"] = json!(2);
-  assert!(Schema::read(&other.to_string()).unwrap_err().contains("the form 2"));
+  other["format"] = json!(1);
+  assert!(Schema::read(&other.to_string()).unwrap_err().contains("the form 1"));
   let mut other = schema();
   other["kinds"][2]["properties"][1]["number"] = json!(7);
   assert!(
@@ -498,21 +537,21 @@ fn repeated_keys_keep_the_last_value_and_only_bad_positions_are_omitted() {
   let mut map = open();
   edit(
     &mut map,
-    r#"{"left":[{"id":"a","at":null,"at":[[1,2]],"heights_mm":[3]}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":null,"plan":[2,1]}]}"#,
   )
   .unwrap();
   for rows in [
-    r#"{"left":[{"id":"b","at":[[-0,1]]}]}"#,
-    r#"{"left":[{"id":"b","at":[[3,4]],"at":null}]}"#,
-    r#"{"left":[{"id":"b","at":[[3,4]],"heights_mm":[2147483648]}]}"#,
-    r#"{"left":[{"id":"b","malformed":true}]}"#,
-    r#"{"removed":["b"],"left":[[]]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0]}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3],"plan":null}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3,1]}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","malformed":true}]}"#,
+    r#"{"crs":"OGC:CRS84","removed":["b"],"left":[[]]}"#,
   ] {
     edit(&mut map, rows).unwrap();
-    assert_eq!(map.problems().len(), 1, "{rows}");
+    assert_eq!(map.validation("").unwrap().findings.len(), 1, "{rows}");
     assert_eq!(map.position(0, 0).lat_ndeg, 1);
-    assert_eq!(map.height_mm(0, 0), Some(3));
+    assert_eq!(map.position(0, 0).lon_ndeg, 2);
   }
-  assert!(edit(&mut map, r#"{"left":[{"id":"b","at":[[3,4]]}]} {}"#).is_err());
-  assert_eq!(map.problems().len(), 1);
+  assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3]}]} {}"#).is_err());
+  assert_eq!(map.validation("").unwrap().findings.len(), 1);
 }

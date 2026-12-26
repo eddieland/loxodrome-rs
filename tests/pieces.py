@@ -18,10 +18,10 @@ def run() -> None:
         layout.read_text(), [(root / f"{name}.ts.wasm").read_bytes() for name in ("post_fills", "post_passage")]
     )
     map_text = json.dumps(
-        {
+        {"crs":"OGC:CRS84",
             "post": [
-                {"id": "slow", "at": [[0, -1]], "age_group": "toddlers"},
-                {"id": "fine", "at": [[0, 1]], "age_group": None},
+                {"id": "slow", "geometry": [-1,0], "age_group": "toddlers"},
+                {"id": "fine", "geometry": [1,0], "age_group": None},
             ],
             "net": [],
             "slide": [],

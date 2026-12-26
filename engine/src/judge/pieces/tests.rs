@@ -20,12 +20,12 @@ fn spec(layout: &Value, links: Vec<usize>, reach_um: Option<u64>) -> Inputs {
 #[test]
 fn a_line_through_ten_pieces_meets_another_far_from_every_endpoint() {
   let layout = schema();
-  let mut lines = vec![json!({"id":"long","at":[[0,0],[0,9900000]]})];
+  let mut lines = vec![json!({"id":"long","plan":[[0,0,null],[9900000,0,null]]})];
   for i in 0..10 {
     let x = i * 1_000_000 + 500_000;
-    lines.push(json!({"id":format!("cross{i}"),"at":[[-400000,x],[400000,x]]}));
+    lines.push(json!({"id":format!("cross{i}"),"plan":[[x,-400000,null],[x,400000,null]]}));
   }
-  let data = json!({"line":lines});
+  let data = json!({"crs":"OGC:CRS84","line":lines});
   let cuts = [vec![], (1..10).map(|i| i * 1_000_000).collect()];
   let plan = cut(
     &layout.to_string(),
@@ -45,18 +45,18 @@ fn a_line_through_ten_pieces_meets_another_far_from_every_endpoint() {
 
 fn with_points() -> Value {
   let mut layout = schema();
-  layout["kinds"][2]["shape"] = json!("point");
+  layout["kinds"][2]["is"] = json!(["has_point"]);
   signed(layout)
 }
 
 #[test]
 fn one_way_cycle_unknown_incoming_and_budget() {
   let layout = with_points();
-  let data = json!({"thing":[
-    {"id":"a","at":[[0,-100000]],"likes":["b"]},
-    {"id":"b","at":[[0,0]],"likes":["c"]},
-    {"id":"c","at":[[0,100000]],"likes":["b"]},
-    {"id":"d","at":[[0,100001]]}
+  let data = json!({"crs":"OGC:CRS84","thing":[
+    {"id":"a","plan":[-100000,0],"likes":["b"]},
+    {"id":"b","plan":[0,0],"likes":["c"]},
+    {"id":"c","plan":[100000,0],"likes":["b"]},
+    {"id":"d","plan":[100001,0]}
   ]});
   let make = |links, cap| {
     let mut rule = spec(&layout, links, None);
@@ -82,7 +82,7 @@ fn one_way_cycle_unknown_incoming_and_budget() {
 #[test]
 fn a_list_with_an_unknown_member_never_shrinks() {
   let layout = schema();
-  let data = json!({"thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":["c","c"]},{"id":"c","likes":[]}]});
+  let data = json!({"crs":"OGC:CRS84","thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":["c","c"]},{"id":"c","likes":[]}]});
   let mut rule = spec(&layout, vec![], None);
   rule.kinds = vec![2];
   rule.each = Some(2);
@@ -98,7 +98,7 @@ fn a_list_with_an_unknown_member_never_shrinks() {
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {
-  let section = json!({"format":1, "words_of_core":1, "schema":layout["digest"],
+  let section = json!({"format": 2, "words_of_core": 2, "schema":layout["digest"],
     "rule":{"id":"line.cross","version":1,"kind":"line","text":"Every crossing matters.",
     "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep lines apart"},
     "reach":{"count":1000,"unit":"um","of":"Length"}}});
@@ -140,10 +140,10 @@ fn damaged_pieces_never_erase_a_job() {
   let (number, rule) = line_rule(&layout);
   let rules = std::slice::from_ref(&rule);
   let layout = layout.to_string();
-  let data = json!({"line":[
-    {"id":"east","at":[[0,-900000],[0,900000]]},
-    {"id":"north","at":[[-500000,800000],[500000,800000]]},
-    {"id":"alone","at":[[800000,-900000],[900000,-900000]]}
+  let data = json!({"crs":"OGC:CRS84","line":[
+    {"id":"east","plan":[[-900000,0,null],[900000,0,null]]},
+    {"id":"north","plan":[[800000,-500000,null],[800000,500000,null]]},
+    {"id":"alone","plan":[[-900000,800000,null],[-900000,900000,null]]}
   ]});
   let mut cut = cut(&layout, &data.to_string(), rules, &[vec![], vec![0]], 100).unwrap();
   let pieces = &cut.plan.pieces;
@@ -226,7 +226,7 @@ fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
   let layout = signed(layout);
   let mut rule = spec(&layout, vec![3], None);
   rule.kinds = vec![2];
-  let data = json!({"thing":[{"id":"a"}],"line":[{"id":"bad","at":[[0,0]]}]});
+  let data = json!({"crs":"OGC:CRS84","thing":[{"id":"a"}],"line":[{"id":"bad","plan":[0,0]}]});
   let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
     .unwrap()
     .plan;
@@ -241,7 +241,7 @@ fn checking_and_execution_both_catch_unplanned_reads() {
   let (number, rule) = line_rule(&layout);
   observe_link(99);
   assert!(begin(number, &rule).is_err());
-  let data = json!({"line":[{"id":"a","at":[[0,0],[0,300000]]},{"id":"b","at":[[1,0],[1,300000]]}]});
+  let data = json!({"crs":"OGC:CRS84","line":[{"id":"a","plan":[[0,0,null],[300000,0,null]]},{"id":"b","plan":[[0,1,null],[300000,1,null]]}]});
   let rules = std::slice::from_ref(&rule);
   let layout = layout.to_string();
   let cut = cut(&layout, &data.to_string(), rules, &[vec![], vec![]], 8).unwrap();
@@ -268,10 +268,10 @@ fn checking_and_execution_both_catch_unplanned_reads() {
 #[test]
 fn search_results_can_lead_out_of_the_margin() {
   let layout = with_points();
-  let data = json!({"thing":[
-    {"id":"a","at":[[0,0]],"likes":[]},
-    {"id":"b","at":[[0,1000]],"likes":["far"]},
-    {"id":"far","at":[[0,9000000]],"likes":[]}
+  let data = json!({"crs":"OGC:CRS84","thing":[
+    {"id":"a","plan":[0,0],"likes":[]},
+    {"id":"b","plan":[1000,0],"likes":["far"]},
+    {"id":"far","plan":[9000000,0],"likes":[]}
   ]});
   let mut rule = spec(&layout, vec![2], Some(200000));
   rule.kinds = vec![2];
@@ -295,14 +295,16 @@ fn a_list_searches_around_each_member_and_follows_parents() {
   layout["kinds"][2]["properties"].as_array_mut().unwrap().remove(3);
   layout["kinds"][2]["properties"][3]["number"] = json!(3);
   layout["kinds"][2]["properties"][4]["number"] = json!(4);
-  layout["kinds"][3]["properties"][0]["number"] = json!(5);
+  for (i, k) in [3, 6, 7, 8].into_iter().enumerate() {
+    layout["kinds"][k]["properties"][0]["number"] = json!(5 + i);
+  }
   let layout = signed(layout);
   let mut rule = spec(&layout, vec![2], Some(500000));
   rule.kinds = vec![2];
-  let data = json!({"thing":[{"id":"list","likes":["a","b"]}],"line":[
-    {"id":"a", "at":[[0,0],[0,10000]]},
-    {"id":"b", "at":[[0,30000000],[0,30010000]]},
-    {"id":"c", "at":[[1000,30000000],[1000,30010000]]}
+  let data = json!({"crs":"OGC:CRS84","thing":[{"id":"list","likes":["a","b"]}],"line":[
+    {"id":"a", "plan":[[0,0,null],[10000,0,null]]},
+    {"id":"b", "plan":[[30000000,0,null],[30010000,0,null]]},
+    {"id":"c", "plan":[[30000000,1000,null],[30010000,1000,null]]}
   ]});
   let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![0], vec![0]], 4)
     .unwrap()
@@ -316,7 +318,7 @@ fn a_list_searches_around_each_member_and_follows_parents() {
   let mut rule = spec(&layout, vec![], None);
   rule.kinds = vec![2];
   rule.limits_by = vec!["likes".into()];
-  let data = json!({"thing":[{"id":"a","likes":"b"},{"id":"b","likes":"c"},{"id":"c","likes":"a"}]});
+  let data = json!({"crs":"OGC:CRS84","thing":[{"id":"a","likes":"b"},{"id":"b","likes":"c"},{"id":"c","likes":"a"}]});
   let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 3)
     .unwrap()
     .plan;

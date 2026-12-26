@@ -24,9 +24,9 @@ from tests.park.kinds import Chute, Post, Slide, closest, drops, for_toddlers, h
 
 PARK = Use(Path("tests/park"))
 CHUTES = json.loads(Path("tests/park/chutes.json").read_text())
-STOPS = {
-    "slide": [{"id": "S", "at": [[0, 0], [0, 100]], "posts": ["P", "P", "P", "P"]}],
-    "post": [{"id": "P", "at": [[0, 0]], "age_group": "all"}],
+STOPS = {"crs":"OGC:CRS84",
+    "slide": [{"id": "S", "geometry": [[0,0],[100,0]], "posts": ["P", "P", "P", "P"]}],
+    "post": [{"id": "P", "geometry": [0,0], "age_group": "all"}],
 }
 
 
@@ -48,7 +48,7 @@ def test_an_edit_of_what_only_a_measurement_read_is_judged_again() -> None:
     [pit] = [
         row for row in CHUTES["pit"] if row["id"] == next(one["into"] for one in CHUTES["chute"] if one["id"] == "A")
     ]
-    live.change({"units": CHUTES["units"], "pit": [{**pit, "depth": 900}]})
+    live.change({"crs":"OGC:CRS84","units": CHUTES["units"], "pit": [{**pit, "depth": 900}]})
     assert live.outcome().findings == []
     live.on.close()
 
@@ -59,9 +59,9 @@ def test_it_says_where_a_measurement_stopped_and_goes_on_with_the_next_map() -> 
     wrong = r"slide\.total: it stopped at slide S\. .*slide_total\.py:\d+: .*total stopped: measures/lib\.rs, line \d+: -1 is less"
     with pytest.raises(SchemaError, match=wrong):
         judge.all()
-    on.change({"slide": [{**STOPS["slide"][0], "posts": ["P"]}]})
+    on.change({"crs":"OGC:CRS84","slide": [{**STOPS["slide"][0], "posts": ["P"]}]})
     assert judge.all().gaps == []
-    other = Map.of_rows(PARK.schema, {**STOPS, "slide": []})
+    other = Map.of_rows(PARK.schema, {"crs":"OGC:CRS84",**STOPS, "slide": []})
     assert judge.all().gaps == []
     other.close()
     on.close()
@@ -83,7 +83,7 @@ def test_modules_start_once_for_each_map_and_after_each_edit(monkeypatch: pytest
     judge.all()
     judge.again(chute)
     assert len(starts) == 1
-    on.change({"post": [{"id": "new", "at": [[0, 0]], "age_group": "all"}]})
+    on.change({"crs":"OGC:CRS84","post": [{"id": "new", "geometry": [0,0], "age_group": "all"}]})
     judge.again(chute)
     assert len(starts) == 2
     other = Map.of_rows(PARK.schema, CHUTES)
@@ -148,7 +148,7 @@ class _Fake:
 
 def _judge(judge: Callable[[Chute], Any], fakes: dict[str, _Fake]) -> Outcome:
     """Judge a chute, a slide and a post with other measurements."""
-    on = Map.of_rows(PARK.schema, {**STOPS, "chute": [{"id": "C", "at": [[0, 0], [0, 9]]}]})
+    on = Map.of_rows(PARK.schema, {"crs":"OGC:CRS84",**STOPS, "chute": [{"id": "C", "geometry": [[0,0,None],[9,0,None]]}]})
     rule = copy(PARK.rule("chute.drops"))
     rule.judge = judge
     try:
@@ -246,7 +246,7 @@ def test_it_gets_only_what_the_schema_says(ask: Callable[[], Any], wrong: str) -
 
 def test_a_rule_that_looks_farther_than_it_says_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
     clear = PARK.rule("post.clear")
-    Map.of_rows(PARK.schema, {"post": [{"id": "P", "at": [[0, 0]]}]})
+    Map.of_rows(PARK.schema, {"crs":"OGC:CRS84","post": [{"id": "P", "geometry": [0,0]}]})
     for reach in (meters(1.9), None):
         monkeypatch.setattr(clear.rule, "reach", reach)
         with pytest.raises(SchemaError, match="near looks .* does not say `reach=` so far"):
