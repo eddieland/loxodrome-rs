@@ -15,7 +15,9 @@ def test_make_and_lox_agree() -> None:
         (["judge", use], ["judge", f"use={use}"]),
         (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
     ]:
-        expected = subprocess.check_output([".venv/bin/lox", *direct])
+        cmd = subprocess.run([".venv/bin/lox", *direct], capture_output=True)
+        assert cmd.returncode == (4 if direct == ["judge", use] else 0), cmd.stderr
+        expected = cmd.stdout
         assert subprocess.check_output(["make", "-s", *via_make]) == expected
 
 

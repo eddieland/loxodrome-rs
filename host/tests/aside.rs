@@ -82,8 +82,17 @@ fn judged_granting(name: &str, posts: usize, rules: &[Vec<u8>], budgets: Option<
     command.arg(write(&format!("{at}.wasm"), rule));
   }
   let said = command.output().expect("it runs");
-  let report = serde_json::from_slice(&said.stdout).expect("it prints a report");
-  (report, said.status.success())
+  let report: Value = serde_json::from_slice(&said.stdout).expect("it prints a report");
+  let stopped = report["stopped"] != json!([]);
+  let code = if stopped {
+    1
+  } else if report["findings"] != json!([]) {
+    4
+  } else {
+    0
+  };
+  assert_eq!(said.status.code(), Some(code));
+  (report, !stopped)
 }
 
 #[test]

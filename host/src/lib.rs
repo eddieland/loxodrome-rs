@@ -832,9 +832,12 @@ impl Sums {
 /// what is odd about `profile`, which was laid on these rules before.
 ///
 /// # Errors
-/// As [`open_map`].
+/// An invalid profile. A refused map gives a fatal report.
 pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Result<Value, String> {
-  let map = open_map(schema, rows)?;
+  let map = match open_map(schema, rows) {
+    Ok(map) => map,
+    Err(error) => return Ok(rows::fatal(&error)),
+  };
   let said = report_open(rules, profile);
   session::drop_map(map);
   said

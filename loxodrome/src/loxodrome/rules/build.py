@@ -23,6 +23,11 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     ):
         parser = commands.add_parser(name, help=help, description=help)
         if name == "judge":
+            parser.epilog = (
+                "Exit codes in priority order are 2 for usage or setup, 3 for a refused map (JSON), "
+                "1 for a rule set aside, 4 for findings and 0 otherwise. Trial rules do not count. "
+                "Check problems and gaps even on 0."
+            )
             parser.add_argument(
                 "use", type=Path, nargs="?", default=Path("."), help="folder with schema.toml and rules/"
             )
@@ -99,7 +104,9 @@ def run(args: argparse.Namespace) -> int:
             flags.append("--text")
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
-        return core.command("judge", [*flags, str(layout), str(rows), *loaded])
+        status = core.command("judge", [*flags, str(layout), str(rows), *loaded])
+        # Make treats every nonzero code as a failed build.
+        return 0 if args.make and status == 4 else status
     if args.json:
         flags.append("--json")
     if not lines:

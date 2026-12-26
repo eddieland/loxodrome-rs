@@ -21,14 +21,18 @@ from loxodrome.rules.run import Judge, Map, Outcome
 SECONDS = 60
 
 
-def judge(use: Use, rows: dict[str, Any], profile: str = "") -> dict[str, Any]:
+def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, Any]:
     """Findings, what could not be judged, and what is wrong with the rows themselves.
 
     A rule that stops is set aside, and the others go on: `stopped` says which ones and why. What rules on trial say
     stands in `tried`. `profile` is the text of a file that lies on top of those beside the rules, and `notes` says what
     is odd about it.
     """
-    on = Map.of_rows(use.schema, rows)
+    try:
+        on = Map.of_rows(use.schema, rows)
+    except SchemaError as error:
+        refused: dict[str, Any] = json.loads(core.fatal(str(error).removeprefix("the data does not fit: ")))
+        return refused
     counts, tried = Lists(), Lists()
     notes = core.strangers(profile, [rule.rule.id for rule in use.rules])
     for rule in use.rules:
@@ -83,8 +87,8 @@ class Lists:
 if __name__ == "__main__":
     file, *profile = [Path(name).read_text(encoding="utf-8") for name in sys.argv[1:]]
     try:
-        report = judge(Use(Path("example/playground")), json.loads(file), *profile)
+        report = judge(Use(Path("example/playground")), file, *profile)
     except ValueError as why:
         sys.exit(str(why))
     print(json.dumps(report, indent=1))
-    sys.exit(1 if report["stopped"] else 0)
+    sys.exit(3 if any(p.get("fatal") for p in report["problems"]) else 1 if report["stopped"] else 0)

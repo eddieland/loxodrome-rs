@@ -21,18 +21,11 @@ async function main() {
   const said = await judge(layout, rows, modules, { profile });
   document.body.dataset.said = JSON.stringify(said);
   document.querySelector("h1").textContent = JSON.parse(layout).name;
+  if (said.problems[0]?.fatal) {
+    counts.textContent = "Map refused. " + said.problems[0].text;
+    return;
+  }
   draw(JSON.parse(layout), JSON.parse(rows), said);
-}
-
-/** Links to ids that no row has: the thing that was meant does not know of them. */
-function lostLinks(kindOf, all) {
-  const ids = new Set(all.map(([, { id }]) => id));
-  const lost = all.flatMap(([kind, row]) =>
-    [kind, ...kind.is.map((name) => kindOf.get(name))].flatMap(({ properties }) => properties)
-      .filter(({ link, reverse_of: turned }) => link && !turned)
-      .flatMap(({ name, old_names: old }) => [name, ...old].flatMap((name) => row[name] ?? []))
-      .filter((to) => !ids.has(to)).map((to) => `${row.id} to ${to}`));
-  return lost.length ? [`${lost.length} times, a link leads to what is not on the map, such as from ${lost[0]}. A rule about the right one does not know of it, and can pass`] : [];
 }
 
 /** Seen from straight above the first position, with its north up: true in scale there, also at a pole and across the date line. */
@@ -55,7 +48,8 @@ function seenFrom(home) {
 
 function draw({ kinds }, rows, said) {
   const kindOf = new Map(kinds.flatMap((kind) => [kind.name, ...Object.keys(kind.old_names)].map((name) => [name, kind])));
-  const all = Object.entries(rows).flatMap(([name, rows]) => (kindOf.has(name) && Array.isArray(rows) ? rows.map((row) => [kindOf.get(name), row]) : []));
+  const skipped = new Set(said.problems.map(p => p.id));
+  const all = Object.entries(rows).flatMap(([name, rows]) => (kindOf.has(name) && Array.isArray(rows) ? rows.filter(row => typeof row?.id === "string" && !skipped.has(row.id)).map((row) => [kindOf.get(name), row]) : []));
   const isOnEarth = ([lat, lon]) => Math.abs(lat) <= 90e9 && Math.abs(lon) <= 180e9;
   const placed = all.filter(([{ shape }, { at }]) => shape !== "none" && at?.length && at.every(isOnEarth));
   const begins = new Map(placed.map(([, { id, at }]) => [id, at[0]]));
@@ -79,11 +73,10 @@ function draw({ kinds }, rows, said) {
     for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what}`]);
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);
   }
-  for (const { id, text } of said.problems) {
+  for (const { id, kind, row, text } of said.problems) {
     look(id, "unknown");
-    lines.push([`left out: ${id}: ${text}`, begins.get(id)]);
+    lines.push([`left out: ${id ?? kind + " row " + row}: ${text}`, begins.get(id)]);
   }
-  for (const text of lostLinks(kindOf, all)) lines.push([text]);
   for (const { rule, text } of said.notes) lines.push([`note: ${rule}: ${text}`]);
   counts.textContent = `${sums.join(" ")} Left out: ${said.problems.length}.`;
 

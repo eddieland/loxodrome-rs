@@ -117,6 +117,7 @@ unsafe extern "C" fn text_call(
       let map = Schema::read(&given).and_then(Map::new);
       answer(map.map(|map| with(|session| session.hold_map(map))))
     }
+    "fatal" => answer(Ok(rows::fatal(&given))),
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
     "problems" => answer(Ok(on_known(|map| {
       map.problems().into_iter().cloned().collect::<Vec<_>>()

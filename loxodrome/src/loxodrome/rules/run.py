@@ -83,7 +83,7 @@ class Map:
         return entries
 
     @classmethod
-    def of_rows(cls, schema: Schema, rows: Rows) -> Map:
+    def of_rows(cls, schema: Schema, rows: Rows | str) -> Map:
         """A map from rows."""
         made = cls(schema)
         try:
@@ -102,7 +102,7 @@ class Map:
         """Free its memory."""
         core.drop_map(self.number)
 
-    def change(self, rows: Rows) -> tuple[set[int], set[int]]:
+    def change(self, rows: Rows | str) -> tuple[set[int], set[int]]:
         """Replace, add or take away things: `{"slide": [row, …], "removed": [id, …]}`.
 
         Gives all things that changed, and those that rows came for. If the
@@ -111,9 +111,12 @@ class Map:
         self.use()
         try:
             edited()
-            changed, came = core.edit(json.dumps(rows, allow_nan=False, default=_no_json))
+            changed, came = core.edit(
+                rows if isinstance(rows, str) else json.dumps(rows, allow_nan=False, default=_no_json)
+            )
         except ValueError as wrong:
-            raise SchemaError(f"the data does not fit: {_no_number(rows) or wrong}") from None
+            detail = None if isinstance(rows, str) else _no_number(rows)
+            raise SchemaError(f"the data does not fit: {detail or wrong}") from None
         return set(changed), set(came)
 
 

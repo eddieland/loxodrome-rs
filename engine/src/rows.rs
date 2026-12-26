@@ -380,6 +380,16 @@ pub(crate) fn whole(count: f64) -> f64 {
   near + f64::from(i8::from(count - near >= 0.5) - i8::from(count - near <= -0.5))
 }
 
+/// The usual report with no judgements, even for rules on trial.
+pub fn fatal(text: &str) -> Value {
+  let empty = serde_json::json!({"findings":[], "gaps":[], "not_in_data":{}, "stopped":[]});
+  let mut report = empty.clone();
+  report["tried"] = empty;
+  report["notes"] = Value::Array(Vec::new());
+  report["problems"] = serde_json::json!([{"fatal":true, "text":text}]);
+  report
+}
+
 /// Things that changed, and those that rows came for.
 pub type Changed = (Vec<Thing>, Vec<Thing>);
 

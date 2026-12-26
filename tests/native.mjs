@@ -1,10 +1,10 @@
 // Outside of a browser, a rule in each language says what Python says. `node tests/native.mjs`, from the folder above.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, WHY, isRight } from "./measured.mjs";
-import { python, same } from "./same.mjs";
+import { nativeReport, python, same } from "./same.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
@@ -13,7 +13,7 @@ const PARK = [
   "net_tested", "post_near", "post_load", "chute_ends", "chute_steep", "pit_size", "chute_enters", "chute_shade",
   "post_clear", "post_passage", "post_room", "chute_grade", "pit_sides",
 ];
-const judge = (...given) => execFileSync("target/debug/lox-judge", given, { encoding: "utf8" });
+const judge = (...given) => nativeReport(given, { encoding: "utf8" });
 const wrong = [];
 
 const wanted = python(MAP);

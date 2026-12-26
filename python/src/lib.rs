@@ -134,6 +134,11 @@ mod rules {
   /// The full report entries. The column adapter still uses the two strings
   /// above.
   #[pyfunction]
+  fn fatal(message: &str) -> String {
+    rows::fatal(message).to_string()
+  }
+
+  #[pyfunction]
   fn row_problems() -> String {
     serde_json::Value::Array(loxodrome_host::problems()).to_string()
   }
