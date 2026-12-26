@@ -26,7 +26,7 @@ A displayed place is at the same fraction on its Earth chord, moved onto the ell
 
 ### Two answers for the same pair of pins
 
-Try a 19 km bank and a very short edge near the 17.1 km mark. Use the park's slides at the equator. The coordinates below are in billionths of a degree. Run from the repository root after `make measures` with uv installed. This uses the same test interface as [test_along.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_along.py).
+Try a 19 km bank and a very short edge near the 17.1 km mark. Use the park's slides at the equator. The coordinates below are in nanodegrees. Run from the repository root after `make measures` with uv installed. This uses the same test interface as [test_along.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_along.py).
 
 ```bash
 uv run python - <<'PY'

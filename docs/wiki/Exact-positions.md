@@ -16,7 +16,7 @@ The engine answers the question about the positions it has. Use `crossings` for 
 
 ## Two grids and a limit
 
-1. **Read the row.** Latitude then longitude, in billionths of a degree stored as 64-bit integers. A step north is roughly 0.11 mm. A step east shrinks towards a pole. The separate `heights_mm` array takes 32-bit integers. Valid counts fit exactly in a JavaScript number.
+1. **Read the row.** Latitude then longitude, in nanodegrees stored as 64-bit integers. A step north is roughly 0.11 mm. A step east shrinks towards a pole. The separate `heights_mm` array takes 32-bit integers. Valid counts fit exactly in a JavaScript number.
 2. **Lay down a plane.** [frame.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs) converts both points to space on WGS84. Project onto east and north at A and round each coordinate to a whole micrometre. Products of coordinate differences use wider integers. The sign that decides which side of an edge a point lies on is exact on this grid.
 3. **Compare in the rule's unit.** Lengths can have fractions. The engine rounds the measured value to the unit in the limit name before it compares. A one-bit change near a half step can change that count. The engine pins [libm](https://github.com/eddieland/loxodrome-rs/blob/main/engine/Cargo.toml) so the projection uses the same trigonometry in each build.
 
