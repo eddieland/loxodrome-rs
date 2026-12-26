@@ -1,5 +1,8 @@
 //! Even-odd interiors in the plane of a measurement.
 
+use num_rational::BigRational as Fraction;
+use num_traits::ToPrimitive;
+
 use crate::frame::PlanePoint;
 use crate::meet::{At, meet, meet_itself};
 
@@ -10,9 +13,9 @@ pub(crate) fn covered(one: &[PlanePoint], other: &[PlanePoint]) -> bool {
   levels.extend(heights(other, meet_itself(other, true)));
   levels.extend(meet((one, true), (other, true)).into_iter().map(|at| height(one, at)));
   bands(levels).all(|(y, _)| {
-    let mut edges = cuts(one, y, 1);
-    edges.extend(cuts(other, y, 2));
-    edges.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut edges = cuts(one, &y, 1);
+    edges.extend(cuts(other, &y, 2));
+    edges.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut inside = 0;
     for pair in edges.windows(2) {
       inside ^= pair[0].1;
@@ -31,11 +34,14 @@ pub(crate) fn size_m2(ring: &[PlanePoint]) -> f64 {
   if !contacts.is_empty() {
     let mut area = 0.0;
     for (y, height) in bands(heights(ring, contacts)) {
-      let mut edges = cuts(ring, y, 1);
-      edges.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+      let mut edges = cuts(ring, &y, 1);
+      edges.sort_unstable_by(|a, b| a.0.cmp(&b.0));
       // Each width varies linearly, so its middle value is its mean.
       for [left, right] in edges.as_chunks::<2>().0 {
-        area += height * (right.0 - left.0);
+        // Convert widths after subtraction. Coincident edges must cancel
+        // even when one contains more drawn positions than the other.
+        let width = &right.0 - &left.0;
+        area += height.to_f64().unwrap() * width.to_f64().unwrap();
       }
     }
     return area / 1e12;
@@ -48,35 +54,46 @@ pub(crate) fn size_m2(ring: &[PlanePoint]) -> f64 {
   (twice as f64 / 2e12).abs()
 }
 
-fn height(ring: &[PlanePoint], (index, along, whole): At) -> f64 {
-  let y = ring[index][1];
-  let next = ring[(index + 1) % ring.len()][1];
-  y as f64 + (next - y) as f64 * (along as f64 / whole as f64)
+fn integer(value: i64) -> Fraction {
+  Fraction::from_integer(value.into())
 }
 
-fn heights(ring: &[PlanePoint], contacts: Vec<At>) -> Vec<f64> {
-  let mut levels: Vec<_> = ring.iter().map(|point| point[1] as f64).collect();
+fn height(ring: &[PlanePoint], (index, along, whole): At) -> Fraction {
+  let y = i128::from(ring[index][1]);
+  let next = i128::from(ring[(index + 1) % ring.len()][1]);
+  Fraction::new((y * (whole - along) + next * along).into(), whole.into())
+}
+
+fn heights(ring: &[PlanePoint], contacts: Vec<At>) -> Vec<Fraction> {
+  let mut levels: Vec<_> = ring.iter().map(|point| integer(point[1])).collect();
   levels.extend(contacts.into_iter().map(|at| height(ring, at)));
   levels
 }
 
 /// Between consecutive corners and crossings no two edges change order.
-/// One horizontal cut halfway up therefore sees every filled interval.
-fn bands(mut levels: Vec<f64>) -> impl Iterator<Item = (f64, f64)> {
-  levels.sort_unstable_by(f64::total_cmp);
+/// Keep the cut exact: close crossings can round to the same height.
+fn bands(mut levels: Vec<Fraction>) -> impl Iterator<Item = (Fraction, Fraction)> {
+  levels.sort_unstable();
   levels.dedup();
-  (1..levels.len()).map(move |i| ((levels[i] + levels[i - 1]) / 2.0, levels[i] - levels[i - 1]))
+  (1..levels.len()).map(move |i| {
+    let low = &levels[i - 1];
+    let high = &levels[i];
+    ((high + low) / integer(2), high - low)
+  })
 }
 
 /// Crossing an edge toggles the bit of its ring, also on a retraced edge.
-fn cuts(ring: &[PlanePoint], y: f64, bit: u8) -> Vec<(f64, u8)> {
+fn cuts(ring: &[PlanePoint], y: &Fraction, bit: u8) -> Vec<(Fraction, u8)> {
   let mut edges = Vec::new();
   for (index, &a) in ring.iter().enumerate() {
     let b = ring[(index + 1) % ring.len()];
     let ([ax, ay], [bx, by]) = if a[1] < b[1] { (a, b) } else { (b, a) };
-    if ay as f64 <= y && y < by as f64 {
-      let x = ax as f64 + (bx - ax) as f64 * ((y - ay as f64) / (by - ay) as f64);
-      edges.push((x, bit));
+    if ay < by {
+      let low = integer(ay);
+      if &low <= y && y < &integer(by) {
+        let x = integer(ax) + (y - low) * integer(bx - ax) / integer(by - ay);
+        edges.push((x, bit));
+      }
     }
   }
   edges
@@ -85,6 +102,31 @@ fn cuts(ring: &[PlanePoint], y: f64, bit: u8) -> Vec<(f64, u8)> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn subdividing_a_retraced_edge_does_not_create_an_interior() {
+    let ring = [[0, 0], [999_999_999, 999_999_999], [1, 1]];
+    assert_eq!(size_m2(&ring), 0.0);
+    assert!(covered(&ring, &[]));
+    assert!(crate::measure::in_ring(&ring, [200, 200]));
+    assert!(!crate::measure::in_ring(&ring, [200, 201]));
+  }
+
+  #[test]
+  fn touching_loops_add_and_a_second_traversal_cancels() {
+    let ring = [[0, 0], [2, 0], [2, 2], [0, 2], [0, 0], [-2, 0], [-2, -2], [0, -2]];
+    let mut opposite = ring;
+    opposite[5..].reverse();
+    for ring in [ring, opposite] {
+      assert_eq!(size_m2(&ring), 8e-12);
+      assert!(crate::measure::in_ring(&ring, [1, 1]));
+      assert!(crate::measure::in_ring(&ring, [-1, -1]));
+      let twice = ring.repeat(2);
+      assert_eq!(size_m2(&twice), 0.0);
+      assert!(!crate::measure::in_ring(&twice, [1, 1]));
+      assert!(crate::measure::in_ring(&twice, [0, 0]));
+    }
+  }
 
   #[test]
   fn the_cut_moves_past_crossings_and_holes() {

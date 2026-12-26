@@ -26,7 +26,7 @@ The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short dist
 
 Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. For membership and size, the engine uses the **even-odd rule**. Crossing an edge changes inside to outside or outside to inside. Two loops drawn in opposite directions can both add to the size. Drawing the same loop twice leaves only the border.
 
-For a simple ring the engine sums signed triangle areas in whole square micrometers before dividing. If the outline touches or crosses itself, it cuts the plane into horizontal bands at every corner and crossing. Within a band, each filled interval widens or narrows at a constant rate. Its width halfway up times the height of the band gives its area.
+For a simple ring the engine sums signed triangle areas in whole square micrometers before dividing. If the outline touches or crosses itself, it cuts the plane into horizontal bands at every corner and crossing. Within a band, each filled interval widens or narrows at a constant rate. The engine keeps the band levels and cut positions as exact fractions, so coincident edges cancel even when one has extra drawn positions. It multiplies each interval’s middle width by the band height to get its area.
 The positions themselves lie on a grid. A line that is meant to end on another one can miss it by 0.1 mm.
 
 ## A map is tables of numbers
