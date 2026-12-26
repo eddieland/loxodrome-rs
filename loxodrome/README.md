@@ -63,6 +63,8 @@ back = from_shapely(there)
 
 It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geometry raises `TypeError`. A line with heights and a polygon that is no rectangle raise `InvalidGeometryError`.
 
+For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points.
+
 ## Rules on a map of your own
 
 `loxodrome.rules` checks a map. You say in a TOML file what there is on it, a rule measures something, and the answer is a finding, nothing, or "no verdict" with the reason.

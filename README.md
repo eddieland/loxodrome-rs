@@ -52,7 +52,9 @@ What rules ask again and again is a function beside them, as in [`words.py`](exa
 
 ## A map
 
-A map is JSON: rows of each kind, with the names and the units that you have.
+In Python, [open a map from Shapely or Arrow](docs/tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
+
+All hosts take JSON rows of each kind, with the names and the units that you have.
 
 ```json
 {
