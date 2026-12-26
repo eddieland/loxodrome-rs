@@ -6,7 +6,7 @@ A **profile** gives a value all along the first side. Ask for its minimum and bo
 
 ## Which points belong together?
 
-**Paired gap** takes the same fraction *s/L* along the second bank at distance *s* out of *L* on the first. Merge the two sets of fractions in order. This takes linear time and space. A detour on the right moves every match except the ends.
+**Paired gap** takes the same fraction *s/L* along the second bank at distance *s* out of *L* on the first. Merge the two sets of fractions in order. This takes linear time and space. A detour on the right changes the length used to pair interior places, even on parts of the bank outside the detour.
 
 **Nearest gap** takes the least distance to the entire second bank, even when the walk is shortened. Its value is continuous. The place that gives it can jump from one arm to another. Exchanging banks preserves the minimum over the whole walk in the same plane, but can change the maximum, mean and share.
 
