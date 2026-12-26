@@ -1,0 +1,35 @@
+name = "pieces"
+version = 1
+
+[kind.Mark]
+is = "point"
+about = "A marked place."
+
+[kind.Mark.score]
+holds = "whole number"
+about = "A reading."
+
+[kind.Mark.next]
+links = "Mark"
+about = "Places reached from here."
+
+[kind.Mark.previous]
+links = "Mark"
+reverse = "next"
+about = "Places that lead here."
+
+[kind.Path]
+is = "line"
+about = "A drawn path."
+
+[kind.Zone]
+is = "area"
+about = "A region."
+
+[kind.Group]
+is = "none"
+about = "A list without a position."
+
+[kind.Group.members]
+links = "Mark"
+about = "The places on this list."
