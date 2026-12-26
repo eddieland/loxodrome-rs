@@ -185,6 +185,24 @@ def post_clear(post: Post) -> Measured:
 
 An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.
 
+### A value all along a line
+
+A garden stream opens from a point. Leave out the first and last meter, then find the least room for a floating leaf. Each bank can be a line or several in order, meeting end to end. Import `gap` from `loxodrome.rules`.
+
+```python
+water = gap(stream.left, stream.right).trim(meters(1))
+pinch = water.min()
+return Measured(pinch.value).at(pinch.at).show(beside=pinch.beside)
+```
+
+Halfway along the first bank goes with halfway along the second, even on a bend. The first bank sets the distances. The second turns to give the smaller sum of end gaps. A long detour on one side shifts the pairing throughout. If the question is how near any part of the opposite bank comes to a place, ask `nearest` there. [Two plans show the difference](bench/along/design.md).
+
+Keep `water` to ask another question. For example, `water.share_below(mm(850))` is the fraction of that stretch narrower than 850 mm. It counts length, so adding more drawn positions on a straight part gives it no extra weight. The mean works the same way. `water.at(meters(2))` measures from the start of the stretch. Its `.after` counts from the original start. A stretch such as `water.first(meters(10))` needs all ten meters or there is no verdict.
+
+To do your own calculation, `for reading in water.readings():` visits both ends, each break on either side and any minimum between breaks. A gap can curve between readings. Use `.at(…)` to ask there. The same questions work on signed `height_above(a, b)` and on `heights(a)`, where `.rate_at(…)` gives slope and `.max_rate()` the steepest absolute slope.
+
+See [the same finding in Python](tests/park/rules/post_passage.py), [TypeScript](tests/park/rules/post_passage.ts) and [Rust](tests/park/rules/post_passage.rs). [How the engine measures](docs/wiki/Engine.md#values-along-a-line) covers corners, errors and cost.
+
 ### Measurements for all three
 
 If rules in several languages need the same measurement, write it once, as a module that they call. The schema says what it takes and gives:

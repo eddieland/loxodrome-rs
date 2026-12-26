@@ -20,6 +20,7 @@ pub mod rules {
     post_keeps,
     post_load,
     post_near,
+    post_passage,
     post_rope,
     slide_total,
     post_stops

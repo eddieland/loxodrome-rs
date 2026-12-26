@@ -46,6 +46,7 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
+| The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
 | The size of an area | [`pit_size`](tests/park/rules/pit_size.py) |
 | The corners and sides of an area | [`pit_sides`](tests/park/rules/pit_sides.py) |
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
@@ -88,6 +89,19 @@ A distance is from one place to another. For the one between two lines, ask `cro
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
 
 **Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
+
+## Room all along a strip
+
+Two frames hang from a post. They can cross halfway along, even if their ends are far apart. In [`post_passage`](tests/park/rules/post_passage.py) the rule marks both places. Import `gap` from `loxodrome.rules`.
+
+```python
+least = gap(frames[0], frames[1]).min()
+return Measured(least.value).at(least.at).show(beside=least.beside)
+```
+
+Walk both sides together, halfway along one with halfway along the other. One side can be several lines in order, meeting end to end, each drawn either way. Distances along the strip follow the first side. The second turns to pair the nearer ends. For clearance to any part of the other side at a particular place, use `nearest` instead.
+
+To leave a meter clear of both ends before looking for the pinch, put `.trim(meters(1))` before `.min()`. If nothing remains there is no verdict, `too_short`. For [more than one question](README.md#a-value-all-along-a-line), keep what `gap` gives and ask it again.
 
 ## Where the languages differ
 
