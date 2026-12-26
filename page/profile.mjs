@@ -74,10 +74,12 @@ class Timed extends Rule {
       const ms = run(some, true);
       core.call("judge_said", "", number);
       if (ms < enough) continue;
-      // The fastest of three: whatever else the browser does only adds to it.
-      const times = [ms, run(some, true), run(some, true)];
+      // A cold projection can make the first batch much slower. The
+      // shortest batch must itself span enough clock ticks to measure.
+      const shortest = Math.min(ms, run(some, true), run(some, true));
       core.call("judge_said", "", number);
-      return Math.max(0, Math.min(...times) - run(some, false)) / some;
+      if (shortest < enough) continue;
+      return Math.max(0, shortest - run(some, false)) / some;
     }
   }
 }
