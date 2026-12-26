@@ -2,28 +2,29 @@
 
 Start at `4a21294` with `tests/park/single.json`. Add a second pair T/Q, chute C and pit B.
 Change one thing at a time. Both S/P and the control T/Q normally break `post.near`.
-The command, Python's `example.judge` and the page's WebAssembly in Node agree on the outcomes.
+The command, Python's `example.judge` and the page in Node and Chromium agree on the outcomes.
 
-| Change | Before, problem or refusal | After, problem | S/P after |
+| Change | Before, problem or refusal | After, problem and expectation | S/P after |
 | --- | --- | --- | --- |
 | None | J0 — | J4 — | Finding |
-| S.age_group = big | J0 S, unknown choice, both findings | J4 S.age_group | Gap |
-| S.posts = [B] | J0 S, B is a pit | J4 S.posts | Gap S/B |
-| S.posts = [Z] | J0 —, dangling link warning | J4 S.posts | Gap S/Z |
-| P latitude 91000000000 | J0 P, latitude outside range, link warning | J4 P.at | Gap |
-| C.is_wet = "yes" | R expected true or false | J4 C.is_wet | Finding |
-| B.depth = "deep" | R expected Length | J4 B.depth | Finding |
-| S.age_grop | R unknown property | J4 S.age_grop | Gap |
+| S.age_group = big | J0 S, unknown choice, both findings | J4 S.age_group, toddlers or all | Gap |
+| S.posts = [B] | J0 S, B is a pit | J4 S.posts, post required | Gap S/B |
+| S.posts = [Z] | J0 —, dangling link warning | J4 S.posts, existing post required | Gap S/Z |
+| P latitude 91000000000 | J0 P, latitude outside range, link warning | J4 P.at, ±90000000000 | Gap |
+| C.is_wet = "yes" | R expected true or false | J4 C.is_wet, boolean | Finding |
+| B.depth = "deep" | R expected Length | J4 B.depth, Length number | Finding |
+| S.age_grop = all | R unknown property | J4 S.age_grop, known field names | Gap |
 | Table slyde | R unknown kind | F unknown kind | None |
-| Omit pit.depth unit | R missing unit | J4 B.depth | Finding |
-| Append another post P | R P appears twice | J4 post P.id twice | Gap |
-| One height for two C positions | R expected matching arrays | J4 C.heights_mm | Finding |
-| Replace P with 7 | R expected list of objects | J4 post row 1 and S.posts | Gap |
+| Omit pit.depth unit | R missing unit | J4 B.depth, unit for Length | Finding |
+| Append another post P | R P appears twice | J4 post P.id twice, unique id | Gap |
+| One height for two C positions | R expected matching arrays | J4 C.heights_mm, two heights | Finding |
+| Replace P with 7 | R expected list of objects | J4 post row 1, object required and S.posts, post required | Gap |
 | Truncate to `{` | R unexpected end of JSON | F unexpected end of JSON | None |
 | Repeat module | J1 —, set aside | J1 —, set aside | Finding |
 
 **J** means judged, JSON report on stdout, exit code as shown. T/Q survives every J.
-A dash means empty `problems`. Before, entries held `id` and `text`.
+A dash means empty `problems`. Before, entries held `id` and `text`. Wrong, missing and out-of-range
+targets already gave a gap for the pair.
 Stderr is empty except for the indicated link warnings and set-aside diagnostic.
 **R** means refused, no stdout or report, one plain error on stderr, exit 1.
 **F** gives JSON on stdout with one `fatal: true` problem and `text`, no verdicts,
