@@ -6,7 +6,7 @@
 
 There are two posts (P and Q), two slides (S and T) and a net (N). A post needs 1.5 m of room from frames it does **not** carry. From P, which line would you measure to?
 
-![Scale drawing of the first post.clear example. S starts at P. N is 1 m north and T is 1.4 m south. Q is 9 m west.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki/images/near.svg)
+![Scale drawing of the first post.clear example. S starts at P. N is 1 m north and T is 1.4 m south. Q is 9 m west.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/near.svg)
 
 This is “The nearest one of any kind that it does not carry”, the first example in each file below. The drawing uses metres east and north. A map file uses **latitude then longitude** in billionths of a degree. These rows are the example drawn at the equator, with no turn, using [the engine's conversion](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs). Save a scratch copy.
 

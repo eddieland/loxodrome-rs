@@ -2,7 +2,7 @@
 
 Cut the [[tour map|A tour]] just north of P. If each worker sees only its own side, the south loses N. It could report T at 1.4 m instead. Even the right number of findings can hide a wrong answer.
 
-![The job for P belongs to the south. Its search reaches N across the cut. S extends beyond the margin but travels whole.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki/images/pieces.svg)
+![The job for P belongs to the south. Its search reaches N across the cut. S extends beyond the margin but travels whole.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/pieces.svg)
 
 Giving both workers the border rows helps. Now both might judge P. Removing duplicate keys afterwards would lose real findings. In [post.near](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_near.py), “Twice linked” expects **two** findings with the same key.
 

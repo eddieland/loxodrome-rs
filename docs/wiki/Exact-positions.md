@@ -8,7 +8,7 @@ Looking for the pin on a finding? [[Rules]] explains how a rule can select a pla
 
 Take the end of a line that should meet another line. A tempting test is “close enough”. At one zoom level both drawings below look the same. At the next, a tolerance might join two ends that were deliberately kept apart.
 
-![An endpoint on a line gives a contact. Moving it one latitude step away leaves about 0.1 mm of daylight.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki/images/miss.svg)
+![An endpoint on a line gives a contact. Moving it one latitude step away leaves about 0.1 mm of daylight.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/miss.svg)
 
 Try the two slides in the picture at the equator. One goes from `[0, -3]` to `[0, 3]`. The other starts at `[3, 0]`. End it at `[0, 0]` and `crossings` returns one place. End it at `[1, 0]` and it returns none. The nearest point on the first slide is now 111 µm away in the local plane.
 
@@ -20,7 +20,7 @@ The engine answers the question about the positions it has. Use `crossings` for 
 2. **Lay down a plane.** [frame.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs) converts both points to space on WGS84. Project onto east and north at A and round each coordinate to a whole micrometre. Products of coordinate differences use wider integers. The sign that decides which side of an edge a point lies on is exact on this grid.
 3. **Compare in the rule's unit.** Lengths can have fractions. The engine rounds the measured value to the unit in the limit name before it compares. A one-bit change near a half step can change that count. The engine pins [libm](https://github.com/eddieland/loxodrome-rs/blob/main/engine/Cargo.toml) so the projection uses the same trigonometry in each build.
 
-![Side view of a tangent plane touching the ellipsoid at A. B projects to B prime. The chord from A to B lies below the plane.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki/images/plane.svg)
+![Side view of a tangent plane touching the ellipsoid at A. B projects to B prime. The chord from A to B lies below the plane.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/plane.svg)
 
 The plan distance here runs from A to B′. Line length adds chords like AB. The plane shortens lengths as you move away from its origin. A row must stay within 20 km of its first position. A row outside that bound appears in `problems`. [[Engine]] describes which plane each operation uses.
 
