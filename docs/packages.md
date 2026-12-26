@@ -29,7 +29,14 @@ The compiler, rule checks, Wasmtime host and profiler live in the same extension
 The Rust binaries and the extension share the command functions. Make calls `lox` and opts into checkout
 builds for Rust, TypeScript and custom measurements. A compiled measurement can travel in `measures/`.
 In a folder with several languages, each stem counts once in Python, Rust, TypeScript order.
-A foreign-only rule stops a wheel build with guidance. It is never silently omitted from a judgement.
+A rule with only Rust or TypeScript source stops compilation with guidance. It is never silently omitted
+from a judgement. Building Rust rules would require Cargo, the WebAssembly target, crate dependencies and
+the schema build scripts. TypeScript would add Node, the TypeScript compiler and the build scripts that
+translate its syntax. Both can still be distributed as compiled modules to the JavaScript host.
+
+Two independent first runs used only the wheel and its README. One checked spare beds, including a missing
+count. One checked runway lengths at a minimum. Both ran all four commands. These trials led to the notes
+on wheel tags, units, where to expect a finding on a line and how to test the smallest violation.
 
 `try` can use an empty map. `judge` and `profile` require data. The first JSON file by name in `data/`
 wins, followed by the sibling `data/FOLDER.json` convention. Use `--map` to select another.
@@ -68,3 +75,29 @@ The [private package](../page/README.md) handles a whole map with trusted compil
 profile overrides and example checks. The viewer uses the same function. The public API does not include the
 editor, incremental edits, pieces, profiling, source compilers or a fuel limit for arbitrary WebAssembly.
 Use a worker with a deadline if a long-running module could freeze the page.
+
+### Measured sizes
+
+Release builds on the same x86-64 Linux machine, with the pinned compiler and thin LTO.
+These local files carry `manylinux_2_35`. The release workflow builds in `manylinux_2_28`.
+Sizes vary with the platform and toolchain.
+
+| File | Download bytes | Unpacked bytes |
+| --- | ---: | ---: |
+| Checkout before packaging, CPython 3.12 | 6,174,178 | 21,206,916 |
+| 0.1.0, CPython 3.10 | 7,705,110 | 27,572,415 |
+| 0.1.0, CPython 3.11 stable ABI | 7,700,304 | 27,563,046 |
+| 0.1.0, private npm tarball | 529,596 | 3,775,492 |
+
+The shared wheel adds 1,526,126 bytes (1.46 MiB) to the checkout wheel. This is the net difference,
+including the ABI change. The compressed native extension accounts for 1,277,350 bytes of the increase
+and the extra license and copyright files for 242,633. Wasmtime was already in the baseline.
+On Linux x86-64 with CPython 3.12 the separate dependency wheels total about 27 MiB, mostly mypy and Ruff.
+These checkers run under the installed interpreter without a development group or a separate install.
+
+The release builds regenerate notices from the locked Cargo graph across targets and the pinned Rust distribution.
+For the same contents locally, run `python3 .github/scripts/notices.py` before building, then
+`cd loxodrome` and use `maturin build --release --locked --features abi3 -i python3.11 --out dist`.
+For 3.10 omit `--features abi3` and use `-i python3.10`. From the repository root,
+`bash .github/scripts/wheel.sh loxodrome/dist/*abi3*.whl 3.11 3.12 3.13 3.14` exercises the README
+outside the checkout. Run the same script with the other filename and `3.10`.
