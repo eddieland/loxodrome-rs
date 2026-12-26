@@ -1,9 +1,7 @@
 .DEFAULT_GOAL := help
 WASM := target/wasm32-unknown-unknown/small
-# A module from a rule in Python: the folder with the schema, the id, the file, and what to write.
-module = uv run lox said $(1) $(2) > target/$(2).json \
-	&& times=$$($(call times,$(1),target/$(2).json)) \
-	&& cargo run -q --locked -p loxodrome-compiler -- $(3) target/$(2).json $(4) $$times
+# Compile fixtures with the same command that builds a user's rule.
+module = uv run -q --locked lox compile $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
@@ -48,19 +46,26 @@ check: ## Check a rule with its examples, and judge the small map
 	uv run lox check example/playground
 	uv run python -m example.judge example/data/playground.json
 
+# The installed CLI owns discovery, checks, reports, output paths and comparisons.
+# Only a checkout can build Rust, TypeScript and custom measurements.
+lox = uv run -q --locked lox $(1) --make
+on_map = $(if $(filter command line environment,$(origin map)),--map "$(map)") $(if $(json),--json)
+
 .PHONY: try
-try: module ## Everything a machine can say about one rule: make try rule=FILE [map=FILE] [json=1]
-	@cargo run -q --locked -p loxodrome-host --bin lox-try -- $(if $(json),--json) \
-	  $(addprefix --budgets ,$(wildcard $(use)/budgets.toml)) $(trying)/schema.json $(or $(map),$(trying)/empty.json) \
-	  $(trying)/$(one).wasm $(if $(own),$(use)/measures/$(own).wasm)
+try: ## Everything a machine can say about one rule: make try rule=FILE [map=FILE] [json=1]
+	@$(call lox,try) "$(rule)" $(on_map)
 
 .PHONY: module
-module: $(if $(filter %.ts,$(rule)),kinds)
-	@test -f "$(rule)" || { echo "make try rule=example/playground/rules/swing_room.py, or a file of your own: .py, .rs or .ts"; exit 2; }
-	@mkdir -p $(trying) && echo "{}" > $(trying)/empty.json
-	@$(if $(own),$(call measures,$(use),$(own)))
-	@cargo run -q --locked -p loxodrome-schema -- layout $(use)/schema.toml > $(trying)/schema.json
+module:
+	@$(call lox,compile) "$(rule)"
+
+.PHONY: own-measures foreign foreign-lines
+own-measures:
+	@$(call measures,$(use),$(own))
+foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
+foreign-lines: $(if $(filter %.ts,$(rule)),kinds)
+	@$(lines$(suffix $(rule)))
 
 # All rules of a folder. One that stands there in several languages is one rule, and the first of them is taken.
 all_files = $(filter-out %/__init__.py,$(wildcard $(addprefix $(use)/rules/*,.py .rs .ts)))
@@ -77,9 +82,8 @@ modules:
 	@for rule in $(all_rules); do $(MAKE) -s --no-print-directory module rule=$$rule use=$(use) || { echo "$$rule: not built, see above"; exit 1; }; done
 
 .PHONY: judge
-judge: modules ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]
-	@cargo run -q --locked -p loxodrome-host --bin lox-judge -- $(if $(json),,--text) $(addprefix --profile ,$(profile)) \
-	  $(addprefix --budgets ,$(wildcard $(use)/budgets.toml)) $(trying)/schema.json $(map) $(all_modules)
+judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]
+	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)")
 
 showing = target/show/$(use)
 .PHONY: show
@@ -87,15 +91,11 @@ show: modules ## The same in a page, with the map drawn: make show use=FOLDER [m
 	@mkdir -p $(showing)/rules
 	@cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine
 	@cp $(WASM)/loxodrome_engine.wasm $(showing)/engine.wasm
-	@cp page/core.mjs page/rules.mjs page/show.mjs $(trying)/schema.json $(showing) && cp $(all_modules) $(showing)/rules
+	@cp page/core.mjs page/rules.mjs page/index.mjs page/show.mjs $(trying)/schema.json $(showing) && cp $(all_modules) $(showing)/rules
 	@cp page/show.html $(showing)/index.html && cp $(map) $(showing)/map.json && cat $(or $(profile),/dev/null) > $(showing)/profile.toml
 	@printf '%s\n' $(notdir $(all_modules)) > $(showing)/modules.txt
 	@echo "python3 -m http.server --bind 127.0.0.1 --directory $(showing) 8000   # then open http://127.0.0.1:8000"
 
-try.py = uv sync -q --locked && uv run lox types $(use) > /dev/null && uv run mypy --no-error-summary $(rule) && uv run ruff format -q $(rule) \
-	&& uv run ruff check -q --fix --output-format concise $(rule) && uv run lox said $(use) $(rule) > $(trying)/$(one).json \
-	&& times=$$($(call times,$(use),$(trying)/$(one).json)) \
-	&& cargo run -q --locked -p loxodrome-compiler -- $(rule) $(trying)/$(one).json $(trying)/$(one).wasm $$times
 try.rs = cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && $(call rust,$(use),$(one),$(trying)/$(one).wasm)
 try.ts = $(call typescript,$(use),$(one),$(trying)/$(one).wasm,$(trying)/$(one))
 
@@ -103,24 +103,11 @@ try.ts = $(call typescript,$(use),$(one),$(trying)/$(one).wasm,$(trying)/$(one))
 # the module that it was about, so that the next one says what changed.
 profiling = target/profile/$(use)
 profiled = $(profiling)/$(notdir $(rule))
-last = $(if $(filter clean,$(against)),,$(or $(against),$(wildcard $(profiled).last.wasm $(profiled).last.json)))
 
 .PHONY: profile
-profile: $(if $(filter %.ts,$(rule)),kinds) ## Where a rule spends its time: make profile rule=FILE [map=FILE] [against=FILE] [json=1]
-	@test -f "$(rule)" || { echo "make profile rule=example/playground/rules/swing_room.py, or a file of your own: .py, .rs or .ts"; exit 2; }
-	@test -n "$(map)" || { echo "make profile rule=$(rule) map=FILE: it needs a map, as large as the real ones"; exit 2; }
-	@mkdir -p $(profiling)
-	@$(if $(own),$(call measures,$(use),$(own)))
-	@cargo run -q --locked -p loxodrome-schema -- layout $(use)/schema.toml > $(profiling)/schema.json
-	@$(lines$(suffix $(rule)))
-	@cargo run -q --locked $(if $(fast),,--release) -p loxodrome-profile -- $(if $(json),--json) $(profiling)/schema.json $(profiled).wasm \
-	  $(if $(own),$(use)/measures/$(own).wasm) $(map) --source $(use) $(addprefix --against ,$(last)) --out $(profiled) \
-	  $(addprefix --budgets ,$(wildcard $(use)/budgets.toml))
-	@cp $(profiled).wasm $(profiled).last.wasm && cp $(profiled).json $(profiled).last.json
+profile: ## Where a rule spends its time: make profile rule=FILE [map=FILE] [against=FILE] [json=1]
+	@$(call lox,profile) "$(rule)" $(on_map) $(if $(against),--against "$(against)")
 
-lines.py = uv sync -q --locked && uv run lox said $(use) $(rule) > $(profiled).said.json \
-	&& times=$$($(call times,$(use),$(profiled).said.json)) \
-	&& cargo run -q --locked -p loxodrome-compiler -- --lines $(rule) $(profiled).said.json $(profiled).wasm $$times
 # In a folder of its own, because other flags mean that everything is built anew. The folders of this computer stay out.
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
 	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~" \
@@ -201,18 +188,18 @@ page: types page/engine.wasm ## Build what the page needs, then open page/index.
 	uv sync -q --locked
 	$(call rust,example/playground,swing_room,page/swing_room.rs.wasm)
 	$(call script,example/playground,swing_room,page/swing_room.ts.wasm)
-	$(call module,example/playground,swing.room,example/playground/rules/swing_room.py,page/swing_room.py.wasm)
+	$(call module,example/playground/rules/swing_room.py,page/swing_room.py.wasm)
 
 .PHONY: test-wasm
 test-wasm: test-try test-typescript page measures ## Judge the small map with what a page loads, in Node, and compare with Python
 	cargo run -q --locked -p loxodrome-schema -- layout tests/park/schema.toml > target/park.json
-	$(call module,tests/park,net.tested,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
-	$(call module,tests/park,post.near,tests/park/rules/post_near.py,target/post_near.py.wasm)
-	$(call module,tests/park,post.passage,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
-	$(call module,tests/park,post.load,tests/park/rules/post_load.py,target/post_load.py.wasm)
-	$(call module,tests/park,chute.ends,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
-	$(call module,tests/park,chute.steep,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
-	$(call module,tests/park,pit.size,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
+	$(call module,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
+	$(call module,tests/park/rules/post_near.py,target/post_near.py.wasm)
+	$(call module,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
+	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
+	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
+	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
+	$(call module,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
 	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
 	$(call rust,tests/park,post_passage,target/post_passage.rs.wasm)
@@ -220,16 +207,16 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
 	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
 	$(call rust,tests/park,pit_size,target/pit_size.rs.wasm)
-	$(call module,tests/park,pit.sides,tests/park/rules/pit_sides.py,target/pit_sides.py.wasm)
+	$(call module,tests/park/rules/pit_sides.py,target/pit_sides.py.wasm)
 	$(call rust,tests/park,pit_sides,target/pit_sides.rs.wasm)
-	$(call module,tests/park,chute.drops,tests/park/rules/chute_drops.py,target/chute_drops.py.wasm)
+	$(call module,tests/park/rules/chute_drops.py,target/chute_drops.py.wasm)
 	$(call rust,tests/park,chute_drops,target/chute_drops.rs.wasm)
-	$(call module,tests/park,post.rope,tests/park/rules/post_rope.py,target/post_rope.py.wasm)
-	$(call module,tests/park,slide.total,tests/park/rules/slide_total.py,target/slide_total.py.wasm)
-	$(call module,tests/park,slide.late,tests/park/rules/slide_late.py,target/slide_late.py.wasm)
-	$(call module,tests/park,chute.shade,tests/park/rules/chute_shade.py,target/chute_shade.py.wasm)
-	$(call module,tests/park,post.clear,tests/park/rules/post_clear.py,target/post_clear.py.wasm)
-	$(call module,tests/park,chute.enters,tests/park/rules/chute_enters.py,target/chute_enters.py.wasm)
+	$(call module,tests/park/rules/post_rope.py,target/post_rope.py.wasm)
+	$(call module,tests/park/rules/slide_total.py,target/slide_total.py.wasm)
+	$(call module,tests/park/rules/slide_late.py,target/slide_late.py.wasm)
+	$(call module,tests/park/rules/chute_shade.py,target/chute_shade.py.wasm)
+	$(call module,tests/park/rules/post_clear.py,target/post_clear.py.wasm)
+	$(call module,tests/park/rules/chute_enters.py,target/chute_enters.py.wasm)
 	$(call rust,tests/park,post_rope,target/post_rope.rs.wasm)
 	$(call rust,tests/park,slide_total,target/slide_total.rs.wasm)
 	$(call rust,tests/park,chute_shade,target/chute_shade.rs.wasm)
@@ -281,9 +268,9 @@ bench-build: types measures page/engine.wasm
 	@mkdir -p target/bench
 	@uv sync -q --locked
 	@$(schema) layout tests/park/schema.toml > target/bench/schema.json
-	@$(call module,tests/park,slide.gap,tests/park/rules/slide_gap.py,target/bench/slide_gap.wasm)
-	@$(call module,tests/park,post.clear,tests/park/rules/post_clear.py,target/bench/post_clear.wasm)
-	@$(call module,tests/park,chute.steep,tests/park/rules/chute_steep.py,target/bench/chute_steep.wasm)
+	@$(call module,tests/park/rules/slide_gap.py,target/bench/slide_gap.wasm)
+	@$(call module,tests/park/rules/post_clear.py,target/bench/post_clear.wasm)
+	@$(call module,tests/park/rules/chute_steep.py,target/bench/chute_steep.wasm)
 	@$(call rust,tests/park,post_near,target/bench/post_near.wasm)
 	@$(call rust,tests/park,net_tested,target/bench/net_tested.wasm)
 	@$(call script,tests/park,pit_size,target/bench/pit_size.wasm)
@@ -306,3 +293,8 @@ whole: library test test-native ## Check the library, whole maps and checked pie
 .PHONY: test-piece-controls
 test-piece-controls: ## Remove each safeguard in a private copy and check the test that fails
 	uv run --no-sync python tests/piece_controls.py
+
+.PHONY: test-package
+test-package: page ## Pack the private npm module, check its types and compare its reports with Python
+	python3 .github/scripts/notices.py
+	node tests/package.mjs

@@ -218,7 +218,7 @@ const run = (program, given) => {
   throw new Error(spawnSync(`target/debug/${program}`, given, { encoding: "utf8" }).stderr);
 };
 refuses("reads the version of this rule", () => {
-  const stale = JSON.parse(readFileSync("target/swing.room.json", "utf8"));
+  const stale = JSON.parse(readFileSync("target/try/example/playground/swing_room.said.json", "utf8"));
   stale.rule.version = 2;
   writeFileSync("target/stale.json", JSON.stringify(stale));
   run("lox-compile", ["example/playground/rules/swing_room.py", "target/stale.json", "target/stale.wasm"]);
