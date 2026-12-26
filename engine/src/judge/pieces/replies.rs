@@ -310,20 +310,13 @@ impl Heard {
     } else if let Some(reason) = &answer.reason
       && let Some(gaps) = self.said["gaps"].as_array_mut()
     {
-      let mut record = |subjects: &[&str]| {
-        gaps.push(json!({
-          "rule":self.id, "key":format!("{}/{}",self.id,subjects.join("/")),
-          "subjects":subjects, "subject":answer.first, "reason":reason,
-          "about":answer.missing.join(", "), "missing":answer.missing
-        }));
-      };
-      if ends.is_empty() {
-        record(&[&answer.first]);
-      } else {
-        for end in ends {
-          record(&[&answer.first, end]);
-        }
-      }
+      gaps.extend(judge::source_gaps(
+        &self.id,
+        &answer.first,
+        ends,
+        reason,
+        &answer.missing,
+      ));
     }
   }
 }

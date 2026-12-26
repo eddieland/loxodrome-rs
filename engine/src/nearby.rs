@@ -57,6 +57,13 @@ impl Extent {
   }
 }
 
+/// Same conservative test for an omitted outline as for a tree leaf.
+pub(crate) fn candidate(positions: &[Ecef], other: &[Ecef], within_m: f64) -> bool {
+  Extent::of(positions)
+    .wider(within_m * 1.001 + 0.01)
+    .meets(&Extent::of(other))
+}
+
 /// The things of a part of the tree.
 #[derive(Debug)]
 struct Part {

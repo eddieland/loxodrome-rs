@@ -355,13 +355,40 @@ impl Map {
     tables.all(|(kind, table)| table.is_told || !has(kind))
   }
 
-  // An omitted row without a usable outgoing list can point at any target.
-  pub(crate) fn silent(&self, kind: u8, property: usize) -> impl Iterator<Item = Thing> + '_ {
-    self.omitted.iter().filter_map(move |o| {
-      (o.kind == kind && (!o.links.contains_key(&property) || !o.missing.is_empty()))
-        .then(|| self.ids.find(&o.id))
-        .flatten()
-    })
+  // Counting links reads the whole set, even if the rule never follows
+  // one. A reverse list can also be incomplete at a perfectly sound post.
+  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, Thing)> {
+    if self.omitted.is_empty() {
+      return None;
+    }
+    if let Some(&missing) = self
+      .links(t, p)
+      .unwrap_or_default()
+      .iter()
+      .find(|&&target| self.kind(target) == NOT_HERE)
+    {
+      return Some(("missing_thing", missing));
+    }
+    let property = self
+      .layout
+      .get(self.kind(t) as usize)?
+      .properties
+      .iter()
+      .find(|one| one.number == p)?;
+    let Holds::Reverse(of) = property.holds else {
+      return None;
+    };
+    let o = self
+      .omitted
+      .iter()
+      .filter(|o| self.schema.of(o.kind).any(|one| one.number == of))
+      .filter(|o| !o.links.contains_key(&of) || !o.missing.is_empty())
+      .min_by_key(|o| &o.id)?;
+    Some(("missing_link", self.ids.find(&o.id)?))
+  }
+
+  pub(crate) fn area_kind(&self, kind: u8) -> bool {
+    self.layout.get(kind as usize).is_some_and(|k| k.shape == Shape::Area)
   }
 
   /// A number, [`UNKNOWN`] or [`EMPTY`].

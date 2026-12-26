@@ -139,6 +139,11 @@ mod rules {
   }
 
   #[pyfunction]
+  fn subjects(kind: u8) -> PyResult<Vec<Thing>> {
+    with(|session| Some(session.map()?.subjects(kind).collect())).ok_or_else(|| PyValueError::new_err("no map is open"))
+  }
+
+  #[pyfunction]
   fn things(kind: u8) -> PyResult<Vec<Thing>> {
     with(|session| Some(session.map()?.things(kind).collect())).ok_or_else(|| PyValueError::new_err("no map is open"))
   }

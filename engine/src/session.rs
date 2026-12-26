@@ -80,6 +80,9 @@ pub struct Session {
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
   /// A word was used incorrectly, even if the caller ignored its return value.
+  // Preserve the first missing dependency even if a module ignores the
+  // sentinel or finishes with no measurements.
+  pub(crate) blocked: Option<(&'static str, Thing)>,
   wrong_look: Option<&'static str>,
   /// How many numbers of lines that were made are used up.
   made: Thing,
@@ -213,6 +216,7 @@ impl Session {
     self.touched.clear();
     self.home = None;
     self.reach = None;
+    self.blocked = None;
     self.wrong_look = None;
     self.along.clear();
     self.places.clear();
@@ -227,6 +231,20 @@ impl Session {
   pub fn reason(&self, number: i32) -> Option<Unknown> {
     self.reasons.get(number).copied()
   }
+  fn block(&mut self, reason: &'static str, thing: Thing) {
+    self.blocked.get_or_insert((reason, thing));
+    self.touch(thing as i32);
+  }
+
+  fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
+    let thing = self.touch(thing)?;
+    if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
+      self.block(reason, target);
+      return None;
+    }
+    self.map()?.links(thing, property as usize)
+  }
+
   fn touch(&mut self, thing: i32) -> Option<Thing> {
     let thing = Thing::try_from(thing).ok()?;
     // What a made line consists of was read when it was made.
@@ -587,16 +605,13 @@ pub fn text_of(thing: i32, property: i32) -> i32 {
 
 /// How many links, -1 if the data does not say.
 pub fn link_count(thing: i32, property: i32) -> i32 {
-  handle(with(|session| {
-    let thing = session.touch(thing)?;
-    Some(session.map()?.links(thing, property as usize)?.len() as i32)
-  }))
+  handle(with(|session| Some(session.read_links(thing, property)?.len() as i32)))
 }
 
 /// The thing at a link. It may not be on the map: see [`kind`].
 pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
   handle(with(|session| {
-    let links = session.map()?.links(thing as Thing, property as usize)?;
+    let links = session.read_links(thing, property)?;
     let target = *links.get(at as usize)? as i32;
     session.touch(target)?;
     Some(target)

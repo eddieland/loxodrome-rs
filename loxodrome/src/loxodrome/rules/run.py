@@ -183,7 +183,7 @@ class Judge:
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
         for kind in self.judges:
-            self.some(core.things(kind))
+            self.some(core.subjects(kind))
         return self.said()[0]
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
@@ -300,7 +300,7 @@ class Live:
         on.use()
         for index, judge in enumerate(self.judges):
             for kind in judge.judges:
-                for number in core.things(kind):
+                for number in core.subjects(kind):
                     self._judge(index, number)
 
     def change(self, rows: Rows) -> dict[tuple[int, int], Outcome]:
@@ -315,7 +315,7 @@ class Live:
             # Something can have come to where a judgement looked, and it did not read that.
             near = {one for thing in changed for one in core.judge_near(judge.number, thing)}
             again |= {one for thing in near for one in self.readers.get(thing, ()) if one[0] == index}
-            again |= {(index, thing) for thing in came if core.kind(thing) in judge.judges}
+            again |= {(index, thing) for thing in came if self._applies(judge, thing)}
         before = {one: self.said.get(one, Outcome()) for one in sorted(again)} | self.left
         self.left = before
         for index, thing in before:
@@ -330,13 +330,19 @@ class Live:
             out.add(said)
         return out.sorted()
 
+    def _applies(self, judge: Judge, thing: int) -> bool:
+        kind = core.kind(thing)
+        if kind >= 0:
+            return kind in judge.judges
+        return any(thing in core.subjects(k) for k in judge.judges)
+
     def _judge(self, index: int, thing: int) -> None:
         key = (index, thing)
         for read in self.reads.pop(key, ()):
             self.readers[read].discard(key)
         self.said.pop(key, None)
         judge = self.judges[index]
-        if core.kind(thing) not in judge.judges:
+        if not self._applies(judge, thing):
             return
         out, reads = judge.again(thing)
         self.said[key], self.reads[key] = out, reads

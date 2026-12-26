@@ -121,6 +121,10 @@ unsafe extern "C" fn text_call(
     "problems" => answer(Ok(on_known(|map| {
       map.problems().into_iter().cloned().collect::<Vec<_>>()
     }))),
+    "subjects" => answer(
+      with(|session| Some(session.map()?.subjects(number as u8).collect::<Vec<_>>()))
+        .ok_or_else(|| "no map is open".to_owned()),
+    ),
     "things" => answer(
       with(|session| Some(session.map()?.things(number as u8).collect::<Vec<_>>()))
         .ok_or_else(|| "no map is open".to_owned()),

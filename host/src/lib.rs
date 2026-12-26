@@ -635,7 +635,7 @@ impl Rule {
     let kinds = whole_numbers(&self.part.facts["kinds"]);
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
-      Some(kinds.iter().flat_map(|&kind| map.things(kind as u8)).collect())
+      Some(kinds.iter().flat_map(|&kind| map.subjects(kind as u8)).collect())
     })
     .ok_or("no map is open")?;
     if backwards {

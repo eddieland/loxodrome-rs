@@ -191,6 +191,26 @@ impl Session {
       return None;
     }
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
+    // A usable outline can rule out a distant omission. An unlocated
+    // member of a requested kind can change even an empty answer.
+    let uncertain = map
+      .omitted
+      .iter()
+      .filter(|o| kinds.contains(&o.kind.into()))
+      .filter(|o| {
+        if o.at.is_empty() {
+          return true;
+        }
+        let other: Vec<_> = o.at.iter().map(|&[lat, lon]| crate::frame::ecef(lat, lon)).collect();
+        crate::nearby::candidate(&positions, &other, within / 1e6)
+          && apart_um(&own, &(frame.project_all(&other), map.area_kind(o.kind)), within).is_some()
+      })
+      .min_by_key(|o| &o.id);
+    if let Some(t) = uncertain.and_then(|o| map.ids.find(&o.id)) {
+      self.block("missing_thing", t);
+      self.not_known(crate::judge::MISSING_THING_CODE, t);
+      return None;
+    }
     let is_wanted = |thing: Thing| kinds.contains(&map.kind(thing).into());
     // Between two positions a place lies on the grid of the map, which can be
     // beside the thing that it is on.

@@ -85,7 +85,7 @@ impl Omitted {
       found,
       expected,
     } = defect;
-    let anonymous = property == "row" || property == "id" && !found.is_string();
+    let anonymous = self.id.is_empty() && !(property == "id" && found.is_string());
     let id = (!anonymous).then_some(&self.id);
     self.problem = json!({
       "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
