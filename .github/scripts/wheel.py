@@ -31,6 +31,7 @@ def main() -> None:
     assert _loxodrome_rs.geodesic_distance_batch(zero, zero, zero, zero, None) == [0.0]
     package = distribution("loxodrome")
     files = {path.name for path in package.files or []}
+    assert not any(name.endswith(".pyc") for name in files)
     assert {"LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-library.html"} <= files
     assert "wasmtime v" in next(path.read_text() for path in package.files or [] if path.name == "THIRD_PARTY.txt")
     readme = package.metadata.get_payload()

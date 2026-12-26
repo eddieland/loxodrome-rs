@@ -65,6 +65,8 @@ build-backend = "maturin"
 manifest-path = "../python/Cargo.toml"
 module-name = "loxodrome._loxodrome_rs"
 python-source = "src"
+# A local rebuild can follow tests on a different interpreter.
+exclude = ["**/__pycache__/**", "**/*.pyc"]
 
 [tool.uv]
 # What the native module is built from, and the Python that a folder gets as a copy if it installs this one by its path.
