@@ -215,7 +215,9 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
     )),
     "piece_begin" => answer(two(given).and_then(|rule| pieces::begin(number, &rule))),
     "piece_finish" => answer(
-      two(given).map(|(rule, job, error): (Inputs, Job, Option<String>)| pieces::finish(number, &rule, &job, error)),
+      two(given).map(|(rule, job, tag, error): (Inputs, Job, String, Option<String>)| {
+        pieces::finish(number, &rule, &job, &tag, error)
+      }),
     ),
     "piece_merge" => answer(two(given).and_then(
       |(numbers, rules, plan, replies): (Vec<i32>, Vec<Inputs>, Plan, Vec<Receipt>)| {

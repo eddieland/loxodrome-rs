@@ -91,7 +91,7 @@ replies = [host.work(piece, rows) for piece, rows in zip(plan["pieces"], cut["ro
 result = host.join(plan, replies)
 ```
 
-Keep the plan at the source. Each call of `work` can run elsewhere with the same modules and settings. Read `result["jobs"]` as well as `result["report"]`. [Host calls in Rust, Python and TypeScript](docs/wiki/Hosts.md#checked-pieces) · [What is checked](contract.md#checked-pieces) · [When cutting pays](bench/pieces/README.md).
+Keep the plan at the source. Each call of `work` can run elsewhere with the same modules and settings. Read `result["jobs"]` as well as `result["report"]`. Run whole when the native host's map-wide fuel limit matters. [Host calls in Rust, Python and TypeScript](docs/wiki/Hosts.md#checked-pieces) · [What is checked](contract.md#checked-pieces) · [When cutting pays](bench/pieces/README.md).
 
 ## Rules
 

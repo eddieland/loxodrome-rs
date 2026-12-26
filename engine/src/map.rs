@@ -188,6 +188,8 @@ pub struct Map {
   pub ids: Names,
   /// Texts of all columns.
   pub texts: Names,
+  /// Source answers to map-wide column queries, for a checked piece.
+  pub(crate) piece_columns: Vec<bool>,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,

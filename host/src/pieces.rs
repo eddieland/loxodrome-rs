@@ -139,7 +139,8 @@ impl Pieces {
             }
           }
         }
-        let a = pieces::finish(rule.number, spec, job, stopped.clone());
+        let a = pieces::finish(rule.number, spec, job, manifest.tag(), stopped.clone());
+        stopped = a.stopped().map(str::to_owned);
         work.receipt.answers.push(a);
       }
     }

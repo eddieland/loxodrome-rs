@@ -85,7 +85,9 @@ export class Pieces {
         } catch (error) {
           stopped = error.message || String(error);
         }
-        receipt.answers.push(this.call("finish", [inputs, job, stopped], rule));
+        const answer = this.call("finish", [inputs, job, piece.tag, stopped], rule);
+        stopped = answer.stopped;
+        receipt.answers.push(answer);
       }
       return receipt;
     } finally {

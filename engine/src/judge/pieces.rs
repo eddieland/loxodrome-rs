@@ -19,6 +19,7 @@ pub struct Module {
   edition: String,
   links: bool,
   search: bool,
+  texts: Vec<String>,
 }
 
 /// Inspect the actual imports of a rule or a module of measurements.
@@ -28,10 +29,20 @@ pub struct Module {
 pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
   let words = module::imports(bytes, "core").ok_or("cannot read the module's imports")?;
   let has = |word| words.iter().any(|name| name == word);
+  let texts = module::section(bytes, "measures")
+    .map(serde_json::from_slice::<Value>)
+    .transpose()
+    .map_err(|error| error.to_string())?
+    .and_then(|mut section| section.as_object_mut()?.remove("texts"))
+    .map(serde_json::from_value)
+    .transpose()
+    .map_err(|error| error.to_string())?
+    .unwrap_or_default();
   Ok(Module {
     edition: digest(bytes),
     links: has("link_count") || has("link_at"),
     search: has("near_thing") || has("near_place"),
+    texts,
   })
 }
 
@@ -49,6 +60,7 @@ pub struct Inputs {
   pub trial: bool,
   schema: String,
   edition: String,
+  texts: Vec<String>,
 }
 
 /// After checking the examples, ask about the effective rule, including
@@ -68,6 +80,7 @@ pub fn inputs(
     let section = &rule.section;
     let mut indirect = false;
     let mut search = module.search;
+    let mut texts: BTreeSet<_> = section.texts.iter().cloned().collect();
     for edition in section.measures.values() {
       let part = measures
         .iter()
@@ -75,6 +88,7 @@ pub fn inputs(
         .ok_or("missing measurement module")?;
       indirect |= part.links;
       search |= part.search;
+      texts.extend(part.texts.iter().cloned());
     }
     if search && rule.reach.is_none() {
       return Err(format!("{} searches without reach", section.rule.id));
@@ -99,6 +113,7 @@ pub fn inputs(
       trial: rule.settings.trial,
       schema: rule.schema.digest.clone(),
       edition: stamp(&(&module.edition, file, profile, times)),
+      texts: texts.into_iter().collect(),
     })
   })
 }
@@ -137,6 +152,8 @@ pub struct Manifest {
   pub jobs: Vec<Job>,
   pub expected: Inventory,
   header: String,
+  columns: Vec<bool>,
+  texts: Vec<String>,
   rules: String,
   tag: String,
 }
@@ -149,8 +166,15 @@ impl Manifest {
       &self.jobs,
       &self.expected,
       &self.header,
+      &self.columns,
+      &self.texts,
       &self.rules,
     ))
+  }
+
+  /// The manifest delivered to this worker.
+  pub fn tag(&self) -> &str {
+    &self.tag
   }
 }
 
@@ -229,10 +253,10 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-  fn needed(&self, rule: &Inputs, first: Thing) -> Result<Vec<Thing>, Hole> {
+  fn needed(&self, rule: &Inputs, first: Thing, rows: &mut Vec<Thing>, seen: &mut HashSet<Thing>) -> Result<(), Hole> {
     let map = self.map;
-    let mut seen = HashSet::new();
-    let mut rows = Vec::new();
+    rows.clear();
+    seen.clear();
     let mut take = |t, rows: &mut Vec<Thing>| {
       if seen.insert(t) {
         if rows.len() >= self.budget {
@@ -245,31 +269,30 @@ impl Source<'_> {
       }
       Ok(())
     };
-    take(first, &mut rows)?;
+    take(first, rows)?;
+    let anchored = !map.ecef(first).is_empty();
     if let Some(each) = rule.each {
       for &other in map.links(first, each).unwrap_or_default() {
-        take(other, &mut rows)?;
+        take(other, rows)?;
       }
     }
     let ends = rows.len();
-    let anchored = !map.ecef(first).is_empty();
     let mut next = 0;
+    let mut missing = Vec::new();
     while next < rows.len() {
       let here = rows[next];
       let end = next < ends;
       next += 1;
       let kind = map.kind(here);
       if kind == NOT_HERE {
-        return Err(Hole {
-          reason: "missing_thing".into(),
-          missing: vec![map.id(here).to_owned()],
-        });
+        missing.push(map.id(here).to_owned());
+        continue;
       }
       if let Some(reach) = rule.reach_um
         && (here == first || !anchored)
       {
         for t in map.tree().around(map.ecef(here), reach as f64 / 1e6 + 0.001) {
-          take(t, &mut rows)?;
+          take(t, rows)?;
         }
       }
       if rule.links.is_empty() && rule.limits_by.is_empty() {
@@ -299,15 +322,22 @@ impl Source<'_> {
           if targets.is_empty()
             && let Some(t) = evidence.witness
           {
-            take(t, &mut rows)?;
+            take(t, rows)?;
           }
         }
         for &t in targets {
-          take(t, &mut rows)?;
+          take(t, rows)?;
         }
       }
     }
-    Ok(rows)
+    if missing.is_empty() {
+      Ok(())
+    } else {
+      Err(Hole {
+        reason: "missing_thing".into(),
+        missing,
+      })
+    }
   }
 }
 
@@ -352,8 +382,19 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   };
   let setup = stamp(&rules);
   let run = stamp(&(&setup, digest(data), cuts, budget));
+  let columns: Vec<_> = map.schema.properties.iter().map(|p| map.has_column(p.number)).collect();
+  let texts: Vec<_> = rules
+    .iter()
+    .flat_map(|rule| &rule.texts)
+    .filter(|text| map.texts.find(text).is_some())
+    .cloned()
+    .collect::<BTreeSet<_>>()
+    .into_iter()
+    .collect();
   let mut tiles = BTreeMap::new();
   let mut ordinal = 0;
+  let mut needed = Vec::new();
+  let mut seen = HashSet::new();
   for (index, rule) in rules.iter().enumerate() {
     for first in rule.kinds.iter().flat_map(|&k| map.things(k)) {
       let owner = if map.ecef(first).is_empty() {
@@ -371,6 +412,8 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         jobs: Vec::new(),
         expected: Inventory::new(),
         header: header.to_string(),
+        columns: columns.clone(),
+        texts: texts.clone(),
         rules: setup.clone(),
         tag: String::new(),
       });
@@ -381,10 +424,10 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         need: Vec::new(),
         blocked: None,
       };
-      match source.needed(rule, first) {
+      match source.needed(rule, first, &mut needed, &mut seen) {
         Err(hole) => job.blocked = Some(hole),
-        Ok(needed) => {
-          for t in needed {
+        Ok(()) => {
+          for &t in &needed {
             let id = map.id(t).to_owned();
             tile
               .expected

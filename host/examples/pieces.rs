@@ -54,7 +54,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
       let handles: Vec<_> = (0..workers).map(|offset| scope.spawn(move || run(offset))).collect();
       handles.into_iter().flat_map(|handle| handle.join().unwrap()).collect()
     });
+    let workers_ms = start.elapsed().as_millis() - plan_ms;
     let joined = source.join(&cut.plan, replies)?;
+    if std::env::var_os("PIECE_TIMES").is_some() {
+      let join_ms = start.elapsed().as_millis() - plan_ms - workers_ms;
+      eprintln!("plan {plan_ms} ms, workers {workers_ms} ms, join {join_ms} ms");
+    }
     assert!(!joined.jobs.is_empty());
     joined.report
   };

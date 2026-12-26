@@ -36,6 +36,7 @@ These layouts favoured cutting. Each row travelled exactly once. The point searc
 ## Repeat the measurements
 
 From the root on Linux, after `make whole`, run the following. Each process prints milliseconds, peak resident KiB, rows sent (including copies), milliseconds through planning and the digest of the report. Compare the last field for each pair.
+Set `PIECE_TIMES=1` to see planning, worker and join times separately on standard error.
 
 ```sh
 export CARGO_PROFILE_RELEASE_LTO=false

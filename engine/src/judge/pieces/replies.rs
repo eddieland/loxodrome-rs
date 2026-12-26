@@ -34,6 +34,35 @@ pub struct Answer {
   pub said: Option<Value>,
   stopped: Option<String>,
   met: MetThere,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  check: Option<String>,
+}
+
+impl Answer {
+  /// The error that stopped this rule on the worker, if there was one.
+  pub fn stopped(&self) -> Option<&str> {
+    self.stopped.as_deref()
+  }
+
+  fn signature(&self, tag: &str) -> String {
+    stamp(&(
+      tag,
+      self.ordinal,
+      self.rule,
+      &self.first,
+      &self.status,
+      &self.reason,
+      &self.missing,
+      &self.said,
+      &self.stopped,
+      &self.met,
+    ))
+  }
+
+  pub(super) fn seal(mut self, tag: &str) -> Self {
+    self.check = Some(self.signature(tag));
+    self
+  }
 }
 
 impl Job {
@@ -48,6 +77,7 @@ impl Job {
       said: None,
       stopped: None,
       met: MetThere::new(),
+      check: None,
     }
   }
 
@@ -112,11 +142,15 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
     return Err("wrong schema".into());
   }
   rows::edit(&mut map, &data.to_string())?;
+  map.piece_columns.clone_from(&piece.columns);
+  for text in &piece.texts {
+    map.texts.number(text);
+  }
   let mut todo = Vec::new();
   let mut answers = Vec::new();
   for (at, job) in piece.jobs.iter().enumerate() {
     if let Some(gap) = job.short(&have) {
-      answers.push(gap);
+      answers.push(gap.seal(&piece.tag));
     } else {
       let first = map.ids.find(&job.first).ok_or("absent owner")?;
       todo.push((at, first as i32));
@@ -175,7 +209,11 @@ fn check_links(rule: &Inputs) -> Result<(), String> {
 
 /// Drain a single job, including evidence used to write profile notes.
 /// A stopped job contributes no partial measurements.
-pub fn finish(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> Answer {
+pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<String>) -> Answer {
+  finish_job(number, rule, job, error).seal(tag)
+}
+
+fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> Answer {
   let said = judge::judge_said(number);
   let met = on(number, |r| Ok(std::mem::take(&mut r.met.all))).unwrap_or_default();
   let checked = check_links(rule).and(said);
@@ -300,7 +338,13 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
       return Err("changed manifest".into());
     }
     let Some(receipt) = by_owner.remove(&piece.owner) else {
-      jobs.extend(piece.jobs.iter().map(|j| j.gap("missing_piece", j.need.clone())));
+      jobs.extend(piece.jobs.iter().map(|j| {
+        if let Some(hole) = &j.blocked {
+          j.gap(&hole.reason, hole.missing.clone())
+        } else {
+          j.gap("missing_piece", j.need.clone())
+        }
+      }));
       continue;
     };
     if receipt.run != piece.run || receipt.tag != piece.tag {
@@ -322,6 +366,12 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
         .is_some_and(|a| a.first != job.first || a.rule != job.rule)
       {
         return Err("wrong job".into());
+      }
+      if answer
+        .as_ref()
+        .is_some_and(|a| a.check.as_deref() != Some(&a.signature(&piece.tag)))
+      {
+        return Err("changed answer".into());
       }
       jobs.push(
         job

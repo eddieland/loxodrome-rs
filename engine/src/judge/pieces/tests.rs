@@ -13,6 +13,7 @@ fn spec(layout: &Value, links: Vec<usize>, reach_um: Option<u64>) -> Inputs {
     trial: false,
     schema: layout["digest"].as_str().unwrap().into(),
     edition: "test".into(),
+    texts: vec![],
   }
 }
 
@@ -101,6 +102,7 @@ fn line_rule(layout: &Value) -> (i32, Inputs) {
     links: false,
     search: true,
     edition: "x".into(),
+    texts: vec![],
   };
   let spec = inputs(number, &module, &[], "", "", 1).unwrap();
   (number, spec)
@@ -121,7 +123,7 @@ fn worker(layout: &str, number: i32, rule: &Inputs, manifest: &Manifest, data: &
     work
       .receipt
       .answers
-      .push(finish(number, rule, &manifest.jobs[index], None));
+      .push(finish(number, rule, &manifest.jobs[index], manifest.tag(), None));
   }
   session::drop_map(work.map);
   work.receipt
@@ -171,7 +173,9 @@ fn damaged_pieces_never_erase_a_job() {
   receipts[0].have.insert("north".into(), "older".into());
   assert!(joined(receipts).is_err());
   let mut receipts = all();
-  receipts[0].answers[0].first.push('x');
+  let mut answer = receipts[0].answers.remove(0);
+  answer.first.push('x');
+  receipts[0].answers.push(answer.seal(cut.plan.pieces[0].tag()));
   assert!(joined(receipts).is_err());
   let mut receipts = all();
   receipts[0].answers.push(all().remove(0).answers.remove(0));
@@ -250,7 +254,7 @@ fn checking_and_execution_both_catch_unplanned_reads() {
   // A neighbouring job brought b. That does not make a's plan sound.
   let mut job = serde_json::from_value::<Job>(json!(piece.jobs[0])).unwrap();
   job.need.retain(|id| id != "b");
-  let gap = finish(number, &rule, &job, None);
+  let gap = finish(number, &rule, &job, piece.tag(), None);
   assert_eq!(gap.reason.as_deref(), Some("unplanned_read"));
   assert_eq!(gap.missing, ["b"]);
   session::drop_map(work.map);
@@ -328,11 +332,13 @@ fn a_measurement_cannot_hide_a_search() {
     edition: "direct".into(),
     links: false,
     search: false,
+    texts: vec![],
   };
   let indirect = Module {
     edition: "deep".into(),
     links: false,
     search: true,
+    texts: vec![],
   };
   assert!(
     inputs(number, &module, &[indirect], "", "", 1)

@@ -40,7 +40,9 @@ an empty search by themselves.
 **Check delivery twice.** Bind the list to the snapshot, cuts and rules.
 Compare received ids and revisions before judging and at merge. Require
 an explicit answer even for a pass. Missing rows and missing replies
-affect the jobs that need them. Reject mixed or duplicate replies.
+affect the jobs that need them. Keep source gaps if a worker goes away.
+Reject mixed, duplicate or damaged answers. Keep the source's column
+presence and the declared text literals that occur on the snapshot.
 Combine the evidence for profile notes in original order. Intersecting
 sentences loses “off everywhere” if another piece saw no matching row.
 
