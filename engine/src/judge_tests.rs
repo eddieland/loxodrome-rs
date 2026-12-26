@@ -1466,3 +1466,24 @@ fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
   assert_eq!(judge_at(rule, 0, 0), -2);
   assert_eq!(judge_said(rule).unwrap(), original);
 }
+
+#[test]
+fn a_later_gap_cannot_hide_a_malformed_additional_reading() {
+  use crate::session::{emit, rule_also};
+
+  let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
+  let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
+  map(&json!({"thing":[{"id":"P"},{"id":"A"},{"id":"B"}]}));
+  for count in [None, Some(1.5), Some(f64::NAN)] {
+    assert_eq!(judge_at(rule, 0, 0), -1);
+    assert_eq!(rule_also(1, 3.), 0);
+    assert_eq!(emit(1, 101_000., -1), 0);
+    if let Some(count) = count {
+      rule_also(1, count);
+    }
+    let accepted = emit(2, 101_000., -1);
+    judge_gap_said(rule, "cannot_measure", "missing").unwrap();
+    assert_eq!(accepted, -1);
+    assert!(judge_said(rule).unwrap_err().contains("additional reading"));
+  }
+}

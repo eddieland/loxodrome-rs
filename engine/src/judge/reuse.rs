@@ -25,7 +25,7 @@ pub(super) enum Saved {
     value: f64,
     at: Option<Value>,
     named: Vec<Thing>,
-    numbers: Vec<(bool, Option<f64>)>,
+    numbers: Vec<(session::Slot, Option<f64>)>,
     shown: Object<String, Value>,
   },
 }

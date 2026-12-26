@@ -19,7 +19,7 @@ use serde_json::{Map as Object, Value, json};
 use crate::map::{Shape, Thing};
 use crate::rule::{Number, Section, Severity, Unit};
 use crate::schema::{Kind, Property, Schema};
-use crate::session::{self, Emission, Label, with};
+use crate::session::{self, Emission, Label, Slot, with};
 use crate::settings::{self, Settings};
 
 /// Why there is no verdict, by the number that a module says. [`SAID`] is none
@@ -406,7 +406,7 @@ pub fn judge_emitted(rule: i32) -> i32 {
     return 0;
   }
   answered(rule, |rule| {
-    if with(|s| s.numbers.iter().any(|(input, v)| !input && v.is_some())) {
+    if with(|s| s.numbers.iter().any(|(slot, v)| *slot != Slot::Input && v.is_some())) {
       return Err("give additional readings before each emit".into());
     }
     let mut result = 1;
@@ -804,13 +804,16 @@ impl Rule {
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.numbers.extend(numbers.iter().map(|n| {
-        let input = n.stricter == 0;
-        (
-          input,
-          n.value
-            .filter(|_| input)
-            .map(|v| crate::rows::whole(v as f64 * n.unit.factor)),
-        )
+        if n.stricter == 0 {
+          (
+            Slot::Input,
+            n.value.map(|v| crate::rows::whole(v as f64 * n.unit.factor)),
+          )
+        } else if n.unit.of.is_empty() {
+          (Slot::Count, None)
+        } else {
+          (Slot::Quantity, None)
+        }
       }));
     });
   }

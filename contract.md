@@ -113,7 +113,9 @@ one unit beyond.
 first. Call `judge_nothing(rule)` only when that gave zero. The engine retains
 each target, all readings (even passes), names and coordinates. Supply every
 `rule_also` before its `emit`. The next emission needs fresh readings.
-Each target gets its own comparison and at most one finding. A gap from
+An omitted or nonfinite reading, or a fractional count, invalidates the
+emission even if the rule later returns a gap. Each target gets its own
+comparison and at most one finding. A gap from
 comparison is reconsidered from the saved readings. A gap returned by the
 rule cancels the pending emissions and is itself retained with its names.
 After opening the same module with different settings, call
