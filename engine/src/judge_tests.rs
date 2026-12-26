@@ -1079,6 +1079,40 @@ fn local_failures_are_gaps_with_distinct_reasons() {
 }
 
 #[test]
+fn a_gap_can_name_a_thing_with_an_empty_id() {
+  let rule = open(&section()).unwrap();
+  map(&json!({"thing":[{"id":"","likes":[]}]}));
+  judge_at(rule, 0, 0);
+  judge_gap_said(rule, "arithmetic", "").unwrap();
+  let interpreted = judge_said(rule).unwrap();
+
+  judge_at(rule, 0, 0);
+  assert_eq!(judge_gap(rule, 8, 1, 0, 0), 0);
+  assert_eq!(judge_said(rule).unwrap(), interpreted);
+  assert_eq!(interpreted["gaps"][0]["subjects"], json!([""]));
+
+  judge_at(rule, 0, 0);
+  assert_eq!(judge_gap(rule, 8, 1, 1, 0), -1);
+  assert!(judge_said(rule).unwrap_err().contains("something that there is not"));
+}
+
+#[test]
+fn a_gap_can_give_empty_text() {
+  let mut section = section();
+  section["texts"] = json!([""]);
+  let rule = open(&section).unwrap();
+  map(&json!({"thing":[{"id":"a","likes":[]}]}));
+  judge_at(rule, 0, 0);
+  judge_gap_said(rule, "cannot_measure", "").unwrap();
+  let interpreted = judge_said(rule).unwrap();
+
+  judge_at(rule, 0, 0);
+  assert_eq!(judge_gap(rule, 9, 0, crate::judge::ABSENT, 0), 0);
+  assert_eq!(judge_said(rule).unwrap(), interpreted);
+  assert_eq!(interpreted["gaps"][0]["about"], "");
+}
+
+#[test]
 fn one_unknown_limit_compares_each_emission_on_its_own() {
   use crate::judge::judge_emitted;
   use crate::session::{emit, emit_show, name};

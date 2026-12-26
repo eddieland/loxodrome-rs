@@ -94,8 +94,12 @@ impl Map {
   /// Id of a thing. A made line has none, so it is that of the first thing on
   /// it.
   pub fn id(&self, thing: Thing) -> &str {
+    self.known_id(thing).unwrap_or_default()
+  }
+
+  pub(crate) fn known_id(&self, thing: Thing) -> Option<&str> {
     let made = self.made.get(thing).and_then(|line| line.things.first());
-    self.ids.name(made.copied().unwrap_or(thing))
+    self.ids.get(made.copied().unwrap_or(thing))
   }
 
   /// Forget these lines. So many numbers were used before, and it gives how

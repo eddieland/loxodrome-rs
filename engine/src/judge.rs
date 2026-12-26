@@ -414,14 +414,23 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
       A_TEXT => {
         let own = ABSENT.checked_sub(subject).and_then(|at| usize::try_from(at).ok());
         let own = own.and_then(|at| rule.section.texts.get(at)).cloned();
-        let text = own.unwrap_or_else(|| text(subject));
-        if text.is_empty() {
-          return Err("the rule gives a text that there is not".to_owned());
-        }
+        let text = own
+          .or_else(|| with(|session| session.map()?.texts.get(subject as u32).map(str::to_owned)))
+          .ok_or("the rule gives a text that there is not")?;
         (why.to_owned(), text)
       }
-      A_THING if !id(subject).is_empty() => (why.to_owned(), id(subject)),
-      A_PROPERTY if !id(subject).is_empty() => {
+      A_THING => {
+        let name = with(|session| session.map()?.known_id(subject as Thing).map(str::to_owned))
+          .ok_or("the rule has no verdict on something that there is not")?;
+        (why.to_owned(), name)
+      }
+      A_PROPERTY
+        if with(|session| {
+          session
+            .map()
+            .is_some_and(|map| map.known_id(subject as Thing).is_some())
+        }) =>
+      {
         let property = usize::try_from(property)
           .ok()
           .and_then(|number| rule.schema.properties.get(number));
