@@ -52,6 +52,8 @@ To add a word, write it into `each_word` and say in [`words.rs`](https://github.
 
 A rule says with `reach` how far it looks, up to 20 km, and the engine stops it if it looks farther. That is not for the search, which would find the thing anyway. It is for edits: after a post was moved, the engine can say which things could have seen it, and only those are judged again. Without a promise it would have to be all of them. So the reach counts from what is judged, and from a thing that a link leads to only the rest is left. The test `how_far_a_rule_looks_counts_from_what_is_judged` shows both.
 
+A search from a linked area must fit around its whole inside. A hole in what is judged can touch that area’s border at all its corners. Between each pair of successive heights of corners and crossings, the edges stay in order. A horizontal cut there shows which intervals lie inside each area by the even-odd rule. The engine also checks the drawn border, including edges drawn twice. If it cannot establish coverage within the remaining reach, it gives `beyond_reach`.
+
 ## Lines that are not on the map
 
 A measurement can put places together to a line ([`made.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/made.rs)). Its number begins at 2^30, where no thing has one, so each word can tell the two apart. Such a line is gone at the next judgement, and `near` does not look around it. A place on it belongs to the thing that it was taken from, so a finding still names something with an id.

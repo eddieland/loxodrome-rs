@@ -3,7 +3,7 @@
 //! A tree of boxes in space says what can be near, so neither the poles nor the
 //! antimeridian need a special case. How far it really is, a plane says.
 
-use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, distance_to_line_um, nearest_on_segment, plane_distance_um};
+use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, nearest_on_segment, plane_distance_um};
 use crate::map::{Map, Thing};
 use crate::measure::in_ring;
 use crate::meet::meet;
@@ -180,12 +180,11 @@ pub fn is_within(one: &Shape, other: &Shape, most: f64) -> bool {
   if one.1 {
     let mut border = one.0.clone();
     border.extend(one.0.first());
-    // Where the other one has a bay or a hole, a corner of it lies inside.
-    let has_corner = |point| in_ring(&one.0, point) && distance_to_line_um(point, &border) > SMALL_UM;
-    let is_full = other.1 && !other.0.iter().any(|&point| has_corner(point));
+    // A hole can touch the border at every corner. Looking only at
+    // corners, or even at the whole border, cannot rule it out.
     let left = most - deepest_um(&one.0);
     return one_holds(&one.0)
-      || is_full && is_within(&(border.clone(), false), other, most.min(SMALL_UM))
+      || other.1 && crate::fill::covered(&one.0, &other.0) && is_within(&(border.clone(), false), other, most)
       || left >= 0.0 && is_within(&(border, false), other, left);
   }
   let mut parts = edges(one);

@@ -371,6 +371,31 @@ fn how_far_a_rule_looks_counts_from_what_is_judged() {
   assert_eq!(all(near_place(place_on(1, 0), kinds(&[0]), 5.0 * M)), [1, 0]);
 }
 
+#[test]
+fn reach_covers_the_whole_linked_area_even_where_a_hole_touches_its_border() {
+  let square = [[0, 0], [0, 100_000], [100_000, 100_000], [100_000, 0]];
+  let mut outline = square.to_vec();
+  outline.extend([[0, 0], [100_000, 50_000], [50_000, 100_000]]);
+  for full in [true, false] {
+    let mut map = open();
+    let rings = json!({"ring": [{"id": "A", "at": outline}, {"id": "B", "at": square}]});
+    edit(&mut map, &rings.to_string()).unwrap();
+    let points = if full {
+      json!([{"id": "P", "at": [[50_000, 50_000]]}])
+    } else {
+      json!([])
+    };
+    edit(&mut map, &json!({"left": points}).to_string()).unwrap();
+    judge(map);
+    may_look(1.0);
+    // The middle of the hole can be left out even with a meter to spare.
+    assert_eq!((near_thing(1, kinds(&[3]), M), reason()), (-1, Some((BEYOND_REACH, 1))));
+    begin(1, -1);
+    may_look(1.0);
+    assert_eq!(list_count(near_thing(0, kinds(&[3]), M)), 0);
+  }
+}
+
 /// A place on another thing lies on the grid of the map, and so a hair beside
 /// what is judged, also where the two meet.
 #[test]
