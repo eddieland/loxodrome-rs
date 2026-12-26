@@ -52,6 +52,10 @@ pub struct Section {
   /// Kind and name of each property that the module takes as a global.
   #[serde(default)]
   pub(crate) properties: Vec<(String, String)>,
+  /// Core operations present in compiled code, independently checked by the
+  /// host.
+  #[serde(default)]
+  pub(crate) reads: Option<Vec<String>>,
   /// The same for kinds.
   #[serde(default)]
   pub(crate) kinds: Vec<String>,

@@ -13,7 +13,7 @@ from typing import Any, TypeVar
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError
-from loxodrome.rules.measure import Place
+from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
@@ -231,20 +231,20 @@ class Measured:
 
     def __init__(self, value: Value | None) -> None:
         self.value = value
-        self.place: Place | None = None
-        self.shown: dict[str, Place] = {}
+        self.place: Ground | None = None
+        self.shown: dict[str, Ground] = {}
 
     @classmethod
     def nothing(cls) -> Measured:
         """There is nothing to measure here, so it passes, whatever the limit is."""
         return cls(None)
 
-    def at(self, place: Place) -> Measured:
+    def at(self, place: Ground) -> Measured:
         """Where a finding points. Without it, at the first position of what is judged."""
         self.place = _place(place)
         return self
 
-    def show(self, **places: Place) -> Measured:
+    def show(self, **places: Ground) -> Measured:
         """Other places that a finding shows."""
         for name, place in places.items():
             self.shown[name] = _place(place)
@@ -287,8 +287,8 @@ def emit(other: Thing, measured: Measured) -> None:
             raise SchemaError(f"emit shows no place at {name}")
 
 
-def _place(given: Place) -> Place:
-    if not isinstance(given, Place):
+def _place(given: Ground) -> Ground:
+    if not isinstance(given, Ground):
         raise SchemaError(f"a finding points at a place, such as `slide.start()`, not at {given!r}")
     return given
 
@@ -296,23 +296,34 @@ def _place(given: Place) -> Place:
 class Drawn:
     """One thing of an example."""
 
-    def __init__(self, kind: type[Thing], id: str, at: list[tuple[float, float]], values: dict[str, Any]) -> None:
+    def __init__(self, kind: type[Thing], id: str, values: dict[str, Any]) -> None:
         self.kind = kind
         self.id = id
-        self.at = at
         self.values = values
 
 
-def draw(kind: type[Thing], id: str, at: list[tuple[float, float]] | None = None, **values: Any) -> Drawn:
-    """A thing of an example, with its positions in meters east and north.
-
-    Values are written as in a rule: `height=mm(800)`. A link is an id or a list
-    of ids. What is not written is not known. `heights` are quantities too, one
-    for each position.
+def draw(kind: type[Thing], id: str, positions: list[tuple[float, float]] | None = None, /, **values: Any) -> Drawn:
+    """Draw a thing in meters east and north. Name its geometry like any other property.
+    
+    For a plan drawing you can also pass the vertices as the third argument.
     """
-    if at is not None and not all(isinstance(one, (tuple, list)) and len(one) == 2 for one in at):
-        raise SchemaError(f"{id}: positions are a list of pairs, such as [(0, 0), (4, 0)], not {at!r}")
-    return Drawn(kind, id, at or [], values)
+    from loxodrome.rules.drawing import GeoLineMaybeZ, Geometry, GeoPoint, GeoPolygon
+
+    if positions:
+        column = next((p for p in kind.schema.of(kind) if issubclass(p.type, Geometry)), None)
+        if column is None or column.name in values:
+            raise SchemaError(f"{id}: no free geometry property")
+        path: Any = positions
+        if column.type is GeoPoint:
+            if len(positions) != 1:
+                raise SchemaError(f"{id}: a point takes one position")
+            path = positions[0]
+        elif column.type is GeoPolygon:
+            path = {"shell": positions}
+        elif column.type is GeoLineMaybeZ:
+            path = [(*one, None) for one in positions]
+        values[column.name] = path
+    return Drawn(kind, id, values)
 
 
 class Example:
@@ -393,7 +404,6 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
                     {
                         "kind": thing.kind.table,
                         "id": thing.id,
-                        "at": thing.at,
                         "values": {name: _plain(value) for name, value in thing.values.items()},
                     }
                     for thing in one.things

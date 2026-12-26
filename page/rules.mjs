@@ -172,6 +172,10 @@ export class Rule {
     }
     try {
       this.facts = ask(core, "rule_facts", "", this.number);
+      const reads = WebAssembly.Module.imports(this.module).filter(i => i.module === "core").map(i => i.name).sort();
+      if (this.facts.reads && JSON.stringify(reads) !== JSON.stringify(this.facts.reads)) {
+        throw new Error("The rule's recorded reads disagree with its imports.");
+      }
       const called = Object.entries(this.facts.measures).map(([name, edition]) => {
         // Not only the name: they can be open for another edition of the schema.
         const one = measures.find(({ facts }) => facts.measures[name] === edition);

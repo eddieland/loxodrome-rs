@@ -1299,7 +1299,9 @@ fn same_form(one: &Type, two: &Type) -> bool {
   match (one, two) {
     (Type::List(one), Type::List(two)) => **one == Type::Unknown || same_form(one, two),
     (Type::Links(one), Type::Links(two)) => same_form(one, two),
-    (Type::Thing(_), Type::Thing(_)) => true,
+    (Type::Thing(_), Type::Thing(_))
+    | (Type::Geometry("GeoLineZ" | "GeoLineMaybeZ"), Type::Geometry("GeoLine"))
+    | (Type::Place | Type::Surveyed | Type::MaybeSurveyed, Type::Ground) => true,
     (one, two) if one.is_text() && two.is_text() => true,
     (Type::Tuple(ones), Type::Tuple(twos)) => ones.iter().zip(twos).all(|(one, two)| same_form(one, two)),
     _ => one == two,

@@ -187,7 +187,7 @@ pub trait Said {
 macro_rules! said {
   ($($kind:ty),*) => { $(impl Said for $kind { fn said(self) -> Json { json!(self) } })* };
 }
-said!(i64, f64, bool, String);
+said!(i64, f64, bool, String, Json);
 
 impl<T: Said> Said for Option<T> {
   fn said(self) -> Json {
@@ -235,12 +235,27 @@ impl<K> Said for Several<K> {
 
 /// One thing of an example. What it does not say is not known.
 #[derive(Debug, Clone)]
-pub struct Drawn(Json);
+pub struct Drawn(Json, Option<&'static str>);
 
 impl Drawn {
   /// A thing with its positions in meters east and north.
   pub fn new<K: Thing>(id: &str, at: &[(f64, f64)]) -> Self {
-    Self(json!({"kind": K::TABLE, "id": id, "at": at, "values": {}}))
+    let mut values = json!({});
+    if let Some((name, shape)) = K::DRAWING.filter(|_| !at.is_empty()) {
+      values[name] = match shape {
+        "point" => {
+          assert_eq!(at.len(), 1);
+          json!(at[0])
+        }
+        "polygon" => json!({"shell":at}),
+        "line_maybe_z" => at.iter().map(|(x, y)| json!([x, y, null])).collect(),
+        _ => json!(at),
+      };
+    }
+    Self(
+      json!({"kind": K::TABLE, "id": id, "values": values}),
+      K::DRAWING.map(|d| d.0),
+    )
   }
   /// Say what a property is, such as `.with(Swing::SEATS, 2)`.
   pub fn with<T: Said>(mut self, property: Property<T>, value: impl Into<T>) -> Self {
@@ -249,7 +264,14 @@ impl Drawn {
   }
   /// The height at each position.
   pub fn heights(mut self, all: &[Length]) -> Self {
-    self.0["values"]["heights"] = all.iter().map(|one| plain(*one)).collect();
+    let path = self.0["values"][self.1.expect("a line")]
+      .as_array_mut()
+      .expect("vertices");
+    assert_eq!(path.len(), all.len());
+    for (point, h) in path.iter_mut().zip(all) {
+      point.as_array_mut().unwrap().truncate(2);
+      point.as_array_mut().unwrap().push(plain(*h));
+    }
     self
   }
 }

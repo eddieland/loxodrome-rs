@@ -41,14 +41,14 @@ pub const fn nothing<T>() -> Judged<T> {
 
 impl<T> Measured<T> {
   /// Where a finding points.
-  pub fn at(mut self, place: Place) -> Self {
-    self.place = Some(place);
+  pub fn at(mut self, place: impl Into<crate::Ground>) -> Self {
+    self.place = Some(place.into().0);
     self
   }
   /// Another place that a finding shows. Its name stands in `shows` of the
   /// rule.
-  pub fn show(mut self, name: &'static str, place: Place) -> Self {
-    self.shown.push((name, place));
+  pub fn show(mut self, name: &'static str, place: impl Into<crate::Ground>) -> Self {
+    self.shown.push((name, place.into().0));
     self
   }
 }

@@ -227,6 +227,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "kinds": rule.kinds,
       "whole": rule.unit.of.is_empty(),
       "properties": properties,
+      "reads": section.reads,
       "covers": covers,
       "texts": section.texts.len(),
       "files": section.files,

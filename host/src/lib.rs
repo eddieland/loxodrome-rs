@@ -438,6 +438,15 @@ impl Rule {
     let examples = section["examples"].as_array().into_iter().flatten();
     let examples = examples.map(|one| one["name"].as_str().unwrap_or_default().to_owned());
     let ready = judge::rule_facts(number).and_then(|facts| {
+      let mut reads: Vec<_> = module
+        .imports()
+        .filter(|i| i.module() == "core")
+        .map(|i| i.name())
+        .collect();
+      reads.sort_unstable();
+      if !facts["reads"].is_null() && facts["reads"] != serde_json::json!(reads) {
+        return Err("The rule's recorded reads disagree with its imports.".into());
+      }
       let properties = whole_numbers(&facts["properties"]);
       let measures = called(&facts, measures)?;
       let part = Part { module, facts };

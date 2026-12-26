@@ -58,6 +58,10 @@ pub enum Type {
   /// A text that is one of these.
   Choice(Rc<[String]>),
   Thing(Kinds),
+  Geometry(&'static str),
+  Ground,
+  Surveyed,
+  MaybeSurveyed,
   Place,
   Profile,
   Reading,
@@ -101,6 +105,7 @@ impl Type {
       ),
       Self::Quantity(one) => one.name.to_string(),
       Self::Thing(kinds) => kinds.0[0].name.to_string(),
+      Self::Geometry(name) => name.to_string(),
       Self::List(of) if **of == Self::Unknown => "an empty list".into(),
       Self::List(of) => format!("list[{}]", of.shown()),
       Self::Links(of) => format!("tuple[{}, ...]", of.shown()),
@@ -195,6 +200,12 @@ impl Type {
       (Self::Nothing, one) | (one, Self::Nothing) => one.clone().maybe(),
       (Self::Maybe(one), Self::Maybe(two)) => Self::Maybe(boxed(one, two)?),
       (Self::Maybe(one), two) | (two, Self::Maybe(one)) => Self::Maybe(boxed(one, two)?),
+      (Self::Place | Self::Surveyed | Self::MaybeSurveyed, Self::Ground)
+      | (Self::Ground, Self::Place | Self::Surveyed | Self::MaybeSurveyed) => Self::Ground,
+      (Self::Geometry("GeoLineZ"), Self::Geometry("GeoLine"))
+      | (Self::Geometry("GeoLine"), Self::Geometry("GeoLineZ")) => Self::Geometry("GeoLine"),
+      (Self::Geometry("GeoLineMaybeZ"), Self::Geometry("GeoLine"))
+      | (Self::Geometry("GeoLine"), Self::Geometry("GeoLineMaybeZ")) => Self::Geometry("GeoLine"),
       (Self::Int, Self::Bool) | (Self::Bool, Self::Int) => Self::Int,
       (one, two) if one.is_text() && two.is_text() => Self::Text,
       (Self::Thing(one), Self::Thing(two)) => {

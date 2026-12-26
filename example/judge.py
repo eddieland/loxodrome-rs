@@ -60,7 +60,7 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         except SchemaError as why:
             lists.stopped.append({"rule": rule.rule.id, "why": str(why)})
     said = {
-        "problems": on.problems,
+        "problems": [],
         **counts.said(),
         "tried": tried.said(),
         "notes": [{"rule": id, "text": text} for id, text in sorted(notes)],

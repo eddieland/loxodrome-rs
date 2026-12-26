@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from loxodrome.rules.schema import Area
 
 
-class Place:
+class Ground:
     """A place on a thing: a drawn position, or one between two of them."""
 
     __slots__ = ("_n",)
@@ -20,9 +20,15 @@ class Place:
     def __init__(self, number: int) -> None:
         self._n = number
 
-    def distance_to(self, other: Place) -> Length:
+    def distance_to(self, other: Ground) -> Length:
         """Straight from here to there, seen from above."""
         return Length.of_base(core.place_distance(self._n, other._n))
+
+
+class Place(Ground):
+    """A place on a legacy shape with potentially unknown heights."""
+
+    __slots__ = ()
 
     def height(self) -> Length:
         """Height above zero. Between two positions it is in proportion."""
@@ -35,12 +41,12 @@ class Place:
         return f"place at {core.place_lat_ndeg(self._n) / 1e9:.7f}, {core.place_lon_ndeg(self._n) / 1e9:.7f}"
 
 
-def position(lat_deg: float, lon_deg: float, east: Length, north: Length) -> tuple[int, int]:
+def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tuple[int, int]:
     """Latitude and longitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
     place = core.place_at(lat_deg, lon_deg, 0, east.count("m"), north.count("m"))
     if place < 0:
         raise SchemaError(f"{lat_deg}, {lon_deg} is no place, or beyond 89 degrees north or south")
-    found = int(core.place_lat_ndeg(place)), int(core.place_lon_ndeg(place))
+    found = int(core.place_lon_ndeg(place)), int(core.place_lat_ndeg(place))
     core.begin(-1, -1)
     return found
 

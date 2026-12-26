@@ -956,6 +956,7 @@ pub(crate) fn list(names: impl IntoIterator<Item = impl AsRef<str>>) -> String {
 mod tests {
   const OWN: &str = r#"
     name = "own"
+    crs = "OGC:CRS84"
     version = 1
     [measure.turn_deg]
     about = "Another one."

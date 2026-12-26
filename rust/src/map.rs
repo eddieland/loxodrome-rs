@@ -84,6 +84,8 @@ impl Place {
 pub trait Thing: Copy + 'static {
   /// Name of the kind in the data.
   const TABLE: &'static str;
+  #[doc(hidden)]
+  const DRAWING: Option<(&'static str, &'static str)> = None;
   /// Numbers of the kinds that it can be.
   const KINDS: &'static [i32];
   fn at(number: i32) -> Self;

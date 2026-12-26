@@ -46,7 +46,7 @@ def _differs(judge: Judge, at: int) -> str:
     except ValueError as wrong:
         return str(wrong)
     try:
-        things = [thing for kind in judge.judges for thing in core.things(kind)]
+        things = core.subjects(judge.judges)
         # And again, backwards: a rule that keeps something can be right in one order only.
         for order in (things, things[::-1]):
             judge.some(order)

@@ -202,6 +202,18 @@ impl Example {
             let pos = drawn_at(lat, lon, turned, xy).ok_or("a position is no place")?.position;
             point[0] = pos.lon_ndeg.into();
             point[1] = pos.lat_ndeg.into();
+            if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
+              let (um, what) = quantity(schema, z)?.ok_or("expected a Length")?;
+              if what != "Length" {
+                return Err("expected a Length".into());
+              }
+              let unit = p.unit.as_deref().ok_or("unexpected height")?;
+              let h = um / schema.quantities["Length"][unit];
+              if (h - h.round()).abs() > 1e-8 {
+                return Err(format!("expected whole {unit}"));
+              }
+              *z = json!(h.round() as i64);
+            }
             Ok(Value::Array(point))
           };
           let path = |v: &Value| -> Result<Value, String> {

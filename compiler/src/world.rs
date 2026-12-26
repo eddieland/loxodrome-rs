@@ -149,7 +149,15 @@ const TAKEN: [&str; 21] = [
   "_n",
 ];
 
-const LOX: [&str; 49] = [
+const LOX: [&str; 57] = [
+  "GeoLine",
+  "GeoLineZ",
+  "GeoLineMaybeZ",
+  "GeoPolygon",
+  "GeoPoint",
+  "Ground",
+  "Surveyed",
+  "MaybeSurveyed",
   "Input",
   "setting",
   "also",
@@ -714,6 +722,7 @@ impl World {
       at_least = count as i32;
     }
     let holds = match (made, kind) {
+      ("value", kind @ Type::Geometry(_)) => Holds::Value(kind),
       ("value", kind) if kind.is_number() || kind.is_text() || matches!(kind, Type::Quantity(_)) => Holds::Value(kind),
       ("link" | "reverse", Type::Thing(kinds)) => Holds::Links(kinds.number(), false),
       ("link" | "reverse", Type::Links(of)) if matches!(*of, Type::Thing(_)) => match *of {
@@ -857,6 +866,12 @@ impl World {
       (_, Some(Item::Kind(number))) => Type::Thing(self.kinds[*number].kinds.clone()),
       (_, Some(Item::Quantity(number))) => self.quantity_type(*number),
       (_, Some(Item::Known("Place"))) => Type::Place,
+      (_, Some(Item::Known(name @ ("GeoLine" | "GeoLineZ" | "GeoLineMaybeZ" | "GeoPoint" | "GeoPolygon")))) => {
+        Type::Geometry(name)
+      }
+      (_, Some(Item::Known("Ground"))) => Type::Ground,
+      (_, Some(Item::Known("Surveyed"))) => Type::Surveyed,
+      (_, Some(Item::Known("MaybeSurveyed"))) => Type::MaybeSurveyed,
       (_, Some(Item::Known("Profile"))) => Type::Profile,
       (_, Some(Item::Known("Reading"))) => Type::Reading,
       (_, Some(Item::Known("Measured"))) => Type::Measured,

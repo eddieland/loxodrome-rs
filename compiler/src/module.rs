@@ -156,6 +156,12 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
     .section(&globals)
     .section(&exports)
     .section(&bodies);
+  // Derived after lowering branches and helpers. This is an audit of possible
+  // imports. Which owner and column are actually read is checked at each call.
+  let mut needs = needs.clone();
+  let mut reads: Vec<_> = words.iter().map(|&word| WORDS[word].name).collect();
+  reads.sort_unstable();
+  needs["reads"] = serde_json::json!(reads);
   module.section(&CustomSection {
     name: Cow::Borrowed("rule"),
     data: Cow::Owned(needs.to_string().into_bytes()),

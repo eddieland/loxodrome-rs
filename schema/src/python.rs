@@ -50,7 +50,19 @@ pub fn print(layout: &Layout) -> String {
       escaped(&kind.about)
     );
     for (name, one) in kind.properties.iter().filter(|(_, one)| one.of == *table) {
-      let (holds, made) = said(layout, one);
+      let (holds, made) = if let Some(geometry) = one.geometry() {
+        names.insert(geometry);
+        (
+          if one.required {
+            geometry.to_owned()
+          } else {
+            format!("{geometry} | None")
+          },
+          "value()".to_owned(),
+        )
+      } else {
+        said(layout, one)
+      };
       names.extend((one.link == "several").then_some("Links"));
       names.insert(match (one.link.as_str(), &one.reverse_of) {
         ("", _) => "value",

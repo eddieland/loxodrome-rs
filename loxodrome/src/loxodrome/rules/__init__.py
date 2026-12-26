@@ -2,7 +2,8 @@
 
 from loxodrome.rules.along import Profile, Reading, height_above, heights, nearest_gap, paired_gap
 from loxodrome.rules.errors import NoVerdict, SchemaError
-from loxodrome.rules.measure import Place, position
+from loxodrome.rules.drawing import GeoLine, GeoLineZ, GeoLineMaybeZ, GeoPolygon, GeoPoint, Surveyed, MaybeSurveyed
+from loxodrome.rules.measure import Ground, Place, position
 from loxodrome.rules.measurement import engine_word, measurement, near
 from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
@@ -33,6 +34,14 @@ __all__ = [
     "setting",
     "Drawn",
     "Example",
+    "GeoLine",
+    "GeoLineZ",
+    "GeoLineMaybeZ",
+    "GeoPolygon",
+    "GeoPoint",
+    "Surveyed",
+    "MaybeSurveyed",
+    "Ground",
     "Length",
     "Line",
     "Links",

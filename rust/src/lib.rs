@@ -9,6 +9,7 @@ mod along;
 mod answer;
 mod core;
 mod declare;
+mod drawing;
 mod map;
 mod measure;
 mod quantity;
@@ -17,6 +18,7 @@ mod rule;
 pub use along::{Profile, Reading, Side, height_above, heights, nearest_gap, paired_gap};
 pub use answer::{Judge, Judged, Measured, checked_round, divide, logarithm, measured, nothing, run, square_root};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
+pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground, MaybeSurveyed, Surveyed};
 pub use map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, near};
 pub use quantity::{Length, Value, meters, mm};
@@ -26,6 +28,7 @@ pub use serde_json::Value as Json;
 /// What the printed kinds are made of.
 pub mod printed {
   pub use crate::declare::{Leads, Property, Said, Several, To, of_schema, plain};
+  pub use crate::drawing::required;
   pub use crate::map::{Held, known, linked, maybe, maybe_linked, maybe_one_of, one_of, several};
   pub use crate::measure::{Passed, made, measured, taken};
   pub use crate::quantity::factor;

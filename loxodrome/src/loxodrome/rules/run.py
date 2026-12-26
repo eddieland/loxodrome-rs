@@ -35,7 +35,7 @@ def _divided_by_zero(error: Exception) -> bool:
 
 
 #: A map as rows. What a row does not name, nobody knows.
-#: `{"units": {"slide": {"height": "m"}}, "slide": [{"id": "A", "at": [[lat, lon], …], "height": 2}]}`
+#: `{"crs":"OGC:CRS84","slide":[{"id":"A","geometry":[[lon,lat], …]}]}`
 Rows = Mapping[str, Any]
 
 
@@ -72,10 +72,10 @@ class Map:
         self.number = core.open_map(schema.layout)
 
     @property
-    def problems(self) -> list[Said]:
-        """What is wrong with single things of the data."""
+    def findings(self) -> list[Said]:
+        """Schema findings on the current map, once per broken promise."""
         self.use()
-        entries: list[Said] = json.loads(core.row_problems())
+        entries: list[Said] = json.loads(core.validation(""))["findings"]
         return entries
 
     @classmethod
@@ -338,6 +338,7 @@ class Live:
     def outcome(self) -> Outcome:
         """Everything that holds now."""
         out = Outcome()
+        out.findings.extend(self.on.findings)
         for said in self.said.values():
             out.add(said)
         return out.sorted()
