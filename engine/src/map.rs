@@ -360,6 +360,15 @@ impl Map {
     tables.all(|(kind, table)| table.is_told || !has(kind)) && !self.refused.iter().any(is_silent)
   }
 
+  // A piece cannot prove an empty reverse list by silently dropping
+  // refused rows that could have linked here.
+  pub(crate) fn silent(&self, kind: u8, property: usize) -> impl Iterator<Item = Thing> + '_ {
+    self.refused.iter().filter_map(move |(&t, &k)| {
+      let said = self.left_out.get(&t).into_iter().flatten();
+      (k == kind && !said.into_iter().any(|one| one.0 == property)).then_some(t)
+    })
+  }
+
   /// A number, [`UNKNOWN`] or [`EMPTY`].
   pub fn number(&self, thing: Thing, property: usize) -> f64 {
     match self.column(thing, property) {

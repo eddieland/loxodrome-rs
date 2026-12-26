@@ -191,10 +191,15 @@ pub fn finish(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
   };
   let outside = session::with(|s| {
     let map = s.map()?;
+    let index = (job.need.len() > 16).then(|| job.need.iter().map(String::as_str).collect::<BTreeSet<_>>());
+    let contains = |id: &str| match &index {
+      Some(ids) => ids.contains(id),
+      None => job.need.iter().any(|one| one == id),
+    };
     reads
       .iter()
       .map(|n| map.id(n.as_u64().unwrap_or(u64::MAX) as u32))
-      .find(|id| !job.need.iter().any(|one| one == id))
+      .find(|id| !contains(id))
       .map(str::to_owned)
   });
   if let Some(id) = outside {

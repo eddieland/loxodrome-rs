@@ -156,12 +156,23 @@ fn damaged_pieces_never_erase_a_job() {
   let mut data = cut.rows[0].clone();
   data.retain(|row| !row.contains("north"));
   let r = worker(&layout, number, &rule, &pieces[0], &data);
+  assert_eq!(r.answers[0].reason.as_deref(), Some("missing_rows"));
+  assert_eq!(r.answers[0].missing, ["north"]);
   let jobs = joined(vec![r]).unwrap().jobs;
   assert_eq!(jobs[0].missing, ["north"]);
   assert_eq!(jobs[1].reason.as_deref(), Some("missing_piece"));
   assert_eq!(jobs[2].status, Status::Passed);
   data[0] = data[0].replace("900000", "900001");
   assert!(prepare(&layout, rules, &pieces[0], &data).is_err());
+  let mut receipts = all();
+  receipts[0].have.insert("north".into(), "older".into());
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  receipts[0].answers[0].first.push('x');
+  assert!(joined(receipts).is_err());
+  let mut receipts = all();
+  receipts[0].answers.push(all().remove(0).answers.remove(0));
+  assert!(joined(receipts).is_err());
   let mut receipts = all();
   receipts[0].have.remove("north");
   assert_eq!(joined(receipts).unwrap().jobs[0].missing, ["north"]);
@@ -181,6 +192,86 @@ fn damaged_pieces_never_erase_a_job() {
   let wrong = receipts[0].answers.pop().unwrap();
   receipts[1].answers.push(wrong);
   assert!(joined(receipts).is_err());
+  let mut new_rules = rule.clone();
+  new_rules.edition.push('x');
+  assert!(prepare(&layout, &[new_rules], &pieces[0], &cut.rows[0]).is_err());
+  cut.plan.pieces[0].jobs[0].need.clear();
+  assert!(prepare(&layout, rules, &cut.plan.pieces[0], &cut.rows[0]).is_err());
+  assert!(merge(&[number], rules, &cut.plan, vec![]).is_err());
   cut.plan.pieces.pop();
   assert!(merge(&[number], rules, &cut.plan, vec![]).is_err());
+}
+
+#[test]
+fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["number"] = json!(0);
+  layout["kinds"][2]["properties"][0]["number"] = json!(1);
+  layout["kinds"][2]["properties"][1]["number"] = json!(2);
+  layout["kinds"][0]["properties"] = json!([layout["kinds"][2]["properties"][2]]);
+  layout["kinds"][2]["properties"].as_array_mut().unwrap().remove(2);
+  layout["kinds"][2]["properties"][2]["type"] = json!("line");
+  let layout = signed(layout);
+  let mut rule = spec(&layout, vec![3], None);
+  rule.kinds = vec![2];
+  let data = json!({"thing":[{"id":"a"}],"line":[{"id":"bad","at":[[0,0]]}]});
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
+    .unwrap()
+    .plan;
+  assert_eq!(plan.problems.len(), 1);
+  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["bad"]);
+}
+
+#[test]
+fn checking_and_execution_both_catch_unplanned_reads() {
+  use crate::{judge, session};
+  let layout = schema();
+  let (number, rule) = line_rule(&layout);
+  observe_link(99);
+  assert!(begin(number, &rule).is_err());
+  let data = json!({"line":[{"id":"a","at":[[0,0],[0,300000]]},{"id":"b","at":[[1,0],[1,300000]]}]});
+  let rules = std::slice::from_ref(&rule);
+  let layout = layout.to_string();
+  let cut = cut(&layout, &data.to_string(), rules, &[vec![], vec![]], 8).unwrap();
+  let piece = &cut.plan.pieces[0];
+  let work = prepare(&layout, rules, piece, &cut.rows[0]).unwrap();
+  begin(number, &rule).unwrap();
+  let (_, first) = work.todo[0];
+  judge::judge_begin(number, first);
+  judge::judge_at(number, first, 0);
+  let kinds = session::list_new();
+  session::list_add(kinds, 0.);
+  let hits = session::near_thing(first, kinds, 1000.);
+  assert_eq!(session::list_count(hits), 1);
+  judge::judge_measured(number, 1., -1);
+  // A neighbouring job brought b. That does not make a's plan sound.
+  let mut job = serde_json::from_value::<Job>(json!(piece.jobs[0])).unwrap();
+  job.need.retain(|id| id != "b");
+  let gap = finish(number, &rule, &job, None);
+  assert_eq!(gap.reason.as_deref(), Some("unplanned_read"));
+  assert_eq!(gap.missing, ["b"]);
+  session::drop_map(work.map);
+}
+
+#[test]
+fn search_results_can_lead_out_of_the_margin() {
+  let layout = with_points();
+  let data = json!({"thing":[
+    {"id":"a","at":[[0,0]],"likes":[]},
+    {"id":"b","at":[[0,1000]],"likes":["far"]},
+    {"id":"far","at":[[0,9000000]],"likes":[]}
+  ]});
+  let mut rule = spec(&layout, vec![2], Some(200000));
+  rule.kinds = vec![2];
+  let plan = cut(
+    &layout.to_string(),
+    &data.to_string(),
+    &[rule],
+    &[vec![0], vec![0, 1]],
+    4,
+  )
+  .unwrap()
+  .plan;
+  assert_eq!(plan.pieces[0].owner, [1, 1]);
+  assert_eq!(plan.pieces[0].jobs[0].need, ["a", "b", "far"]);
 }

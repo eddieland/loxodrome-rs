@@ -67,14 +67,16 @@ pub fn inputs(
   on(number, |rule| {
     let section = &rule.section;
     let mut indirect = false;
+    let mut search = module.search;
     for edition in section.measures.values() {
       let part = measures
         .iter()
         .find(|m| m.edition == *edition)
         .ok_or("missing measurement module")?;
       indirect |= part.links;
+      search |= part.search;
     }
-    if module.search && rule.reach.is_none() {
+    if search && rule.reach.is_none() {
       return Err(format!("{} searches without reach", section.rule.id));
     }
     let (properties, _) = globals(&rule.schema, &section.properties, &[])?;
@@ -93,7 +95,7 @@ pub fn inputs(
       each: rule.link.as_ref().map(|one| one.number),
       links: links.map(|p| p.number).collect(),
       limits_by: rule.settings.limits_by.clone(),
-      reach_um: rule.reach.map(|v| v as u64),
+      reach_um: rule.reach.map(|v| v.ceil() as u64),
       trial: rule.settings.trial,
       schema: rule.schema.digest.clone(),
       edition: stamp(&(&module.edition, file, profile, times)),
@@ -201,6 +203,7 @@ fn incoming(map: &Map, header: &Value) -> Result<BTreeMap<usize, Incoming>, Stri
             continue;
           }
           complete &= header.get(&table.name).is_some();
+          evidence.unknown.extend(map.silent(k, of).map(|t| map.id(t).to_owned()));
           for t in map.things(k) {
             evidence.witness.get_or_insert(t);
             if map.links(t, of).is_none() {
@@ -208,6 +211,7 @@ fn incoming(map: &Map, header: &Value) -> Result<BTreeMap<usize, Incoming>, Stri
             }
           }
         }
+        evidence.unknown.sort_unstable();
         if complete {
           evidence.witness = None;
         }
@@ -280,6 +284,12 @@ impl Source<'_> {
         }
         let targets = map.links(here, p.number).unwrap_or_default();
         if let Some(evidence) = self.incoming.get(&p.number) {
+          if evidence.unknown.len() > self.budget {
+            return Err(Hole {
+              reason: "input_budget".into(),
+              missing: vec![evidence.unknown[0].clone()],
+            });
+          }
           if !evidence.unknown.is_empty() {
             return Err(Hole {
               reason: "unknown_incoming".into(),
