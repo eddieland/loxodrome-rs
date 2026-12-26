@@ -17,7 +17,7 @@ Sine, cosine and arc tangent come from the crate `libm` at one pinned version, a
 To measure, the engine lays a plane on the ellipsoid and puts the points on it, in whole micrometers. Distances, crossings and what is near share one plane in a judgement. It touches at the first position of what is judged, or at the first place asked about if that has none. If something lies more than 20 km from there, it gets a plane of its own. If two places are more than 20 km apart, their distance is the straight line through the Earth. A length adds up straight lines in space, and a size and a direction take a plane of their own.
 
 - **A plane shortens a length** by a few parts in a million at 20 km from where it touches. That is why no thing on a map may reach farther than 20 km from its first position. A row that does is left out, and stands in `problems`.
-- **Heights do not count** in a distance, a length or an area. All of these are as seen from above.
+- **Heights do not count** in a distance, a length or an area. All of these are as seen from above. A line drawn straight up can touch another line or a border at its one position. The contact on the upright line has its first height.
 - **A place between two positions** is worked out on the straight line in space, and then put on the ellipsoid. To take the middle of two latitudes and longitudes instead would be off by meters on a long line, and by more near a pole.
 
 The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short distances with [[Distances]]. `stays_on_the_chord_everywhere` looks at the places between.

@@ -210,6 +210,32 @@ fn who_shares_an_end_touches_there() {
 }
 
 #[test]
+fn an_upright_line_touches_once_at_its_first_height() {
+  let mut map = open();
+  let rows = json!({"line": [
+    {"id": "a", "at": [[0, 0], [0, 0]], "heights_mm": [100, 200]},
+    {"id": "b", "at": [[0, 0], [0, 100_000]]},
+    {"id": "c", "at": [[0, -100_000], [0, 100_000]]},
+    {"id": "d", "at": [[0, 0], [0, 0]]},
+    {"id": "e", "at": [[0, 1], [0, 1]]}
+  ]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  for other in [1, 2, 3] {
+    for (a, b) in [(0, other), (other, 0)] {
+      let found = all(crossings(a, b));
+      assert_eq!(found.len(), 1);
+      assert_eq!(place_distance(found[0], place_on(0, 0)), 0.0);
+      if a == 0 {
+        assert_eq!(place_height(found[0]), 100_000.0);
+      }
+    }
+  }
+  assert_eq!(list_count(crossings(0, 4)), 0);
+  assert_eq!(list_count(own_crossings(0)), 0);
+}
+
+#[test]
 fn a_line_through_the_same_position_twice_crosses_there_once() {
   let eight = [
     [0.0, 0.0],

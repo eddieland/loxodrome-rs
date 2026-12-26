@@ -6,7 +6,7 @@ use crate::frame::{PlanePoint, nearest_on_segment};
 /// Edges in one box, so that far ones are passed over together.
 const BLOCK: usize = 16;
 
-/// A part of a thing between two drawn positions that do not lie on each other.
+/// A part of a thing between two drawn positions, or its only point.
 #[derive(Debug, Clone, Copy)]
 struct Edge {
   /// Its first position.
@@ -27,7 +27,13 @@ fn edges(points: &[PlanePoint], is_closed: bool) -> Vec<Edge> {
     index,
     ends: [points[index], points[(index + 1) % points.len()]],
   };
-  (0..count).map(edge).filter(|one| one.ends[0] != one.ends[1]).collect()
+  let mut all: Vec<_> = (0..count).map(edge).filter(|one| one.ends[0] != one.ends[1]).collect();
+  // A run of equal positions belongs to its adjacent edges. If there
+  // are none, the first position can still touch another line.
+  if all.is_empty() && !points.is_empty() {
+    all.push(edge(0));
+  }
+  all
 }
 
 fn box_of(edges: &[Edge]) -> Box {
