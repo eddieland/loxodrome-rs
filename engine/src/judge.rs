@@ -7,6 +7,8 @@
 //! finding or the "no verdict" of it. Nothing here can tell from which language
 //! a rule came.
 
+pub mod pieces;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
