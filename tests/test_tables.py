@@ -109,3 +109,28 @@ def test_units_agree_even_if_the_column_is_empty() -> None:
         open_map(schema, pit=with_unit("depth_mm"))
     with pytest.raises(SchemaError, match="depth.*unit"):
         open_map(schema, pit=Table(data.slice(0, 0), crs="EPSG:4326"))
+
+
+def test_findings_gaps_and_missing_columns(tmp_path: Path) -> None:
+    pq = pytest.importorskip("pyarrow.parquet")
+    from loxodrome.ext.tables import to_arrow
+
+    with closing(open_map(schema, chute=table(line, z="m"))) as m:
+        out = judge(m, "chute.steep")
+    with closing(open_map(schema, chute=table(s.force_2d(line)))) as m:
+        out.add(judge(m, "chute.steep"))
+    out.not_in_data[("other", "pit.depth")] = 3
+    assert to_arrow(out).schema == to_arrow(Outcome()).schema
+    assert "geometry" not in to_arrow(out).column_names
+    result = to_arrow(out, geometry=True)
+    assert result.schema == to_arrow(Outcome(), geometry=True).schema
+    path = tmp_path / "report.parquet"
+    pq.write_table(result, path)
+    saved = pq.read_table(path)
+    assert b"geo" in saved.schema.metadata
+    finding, gap, count = result.to_pylist()
+    assert finding["shown"] == [dict(name="to", **out.findings[0]["shown"]["to"])]
+    assert finding["subjects"] == ["1"]
+    assert s.from_wkb(finding["geometry"]) == s.Point(120, 4)
+    assert gap["geometry"] is None and gap["reason"] == "missing_height"
+    assert count["count"] == 3 and count["about"] == "pit.depth" and count["geometry"] is None

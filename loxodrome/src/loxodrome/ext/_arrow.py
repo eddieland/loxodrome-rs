@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import struct
 from importlib import import_module
 from typing import Any
 
 import numpy as np
 
 from loxodrome.rules import SchemaError, Thing
+from loxodrome.rules.run import Outcome
 from loxodrome.rules.schema import Property
 
 from ._positions import SHAPES, Positions, positions, wkb_positions
@@ -169,3 +171,71 @@ def _native(a: Any, kind: type[Thing], table: Table) -> Positions:
     if len(axes) == 1:
         axes = list(axes[0].reshape(len(a), a.type.list_size).T)
     return positions(starts, axes, kind, table)
+
+
+def report(outcome: Outcome, geometry: bool) -> Any:
+    """Keep a stable schema even if every rule passed."""
+    text, integer = pa.string(), pa.int64()
+    point = pa.struct([("name", text), ("lat_ndeg", integer), ("lon_ndeg", integer)])
+    schema = pa.schema(
+        [
+            ("status", text),
+            ("rule", text),
+            ("version", integer),
+            ("key", text),
+            ("subjects", pa.list_(text)),
+            ("severity", text),
+            ("measured", integer),
+            ("unit", text),
+            ("limit_name", text),
+            ("limit_value", integer),
+            ("limit_where", pa.map_(text, text)),
+            ("lat_ndeg", integer),
+            ("lon_ndeg", integer),
+            ("shown", pa.list_(point)),
+            ("subject", text),
+            ("reason", text),
+            ("about", text),
+            ("count", integer),
+        ]
+    )
+    rows: list[dict[str, Any]] = []
+    for item in outcome.findings:
+        limit = item["limit"]
+        shown = [dict(name=name, **p) for name, p in item["shown"].items()]
+        rows.append(
+            dict(
+                item,
+                status="finding",
+                **item["at"],
+                shown=shown,
+                limit_name=limit["name"],
+                limit_value=limit["value"],
+                limit_where=limit["where"],
+            )
+        )
+    rows.extend(dict(gap, status="gap") for gap in outcome.gaps)
+    rows.extend(
+        dict(status="not_in_data", rule=rule, about=column, count=n)
+        for (rule, column), n in sorted(outcome.not_in_data.items())
+    )
+    if geometry:
+        crs = import_module("pyproj").CRS("OGC:CRS84").to_json_dict()
+        field = pa.field(
+            "geometry",
+            pa.binary(),
+            metadata={
+                "ARROW:extension:name": "geoarrow.wkb",
+                "ARROW:extension:metadata": json.dumps({"crs": crs, "crs_type": "projjson"}),
+            },
+        )
+        geo = {
+            "version": "1.1.0",
+            "primary_column": "geometry",
+            "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["Point"], "crs": crs}},
+        }
+        schema = schema.append(field).with_metadata({"geo": json.dumps(geo)})
+        for row in rows:
+            if row["status"] == "finding":
+                row["geometry"] = struct.pack("<BIdd", 1, 1, row["lon_ndeg"] / 1e9, row["lat_ndeg"] / 1e9)
+    return pa.Table.from_pylist(rows, schema=schema)

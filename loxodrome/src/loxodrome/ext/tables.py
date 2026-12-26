@@ -10,13 +10,13 @@ from numbers import Integral
 from typing import TYPE_CHECKING, Any, Literal
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
-from loxodrome.rules.run import Map
+from loxodrome.rules.run import Map, Outcome
 from loxodrome.rules.schema import Property
 
 if TYPE_CHECKING:
     from ._positions import Positions
 
-__all__ = ["Table", "open_map"]
+__all__ = ["Table", "open_map", "to_arrow"]
 
 
 @dataclass(frozen=True)
@@ -63,6 +63,17 @@ def open_map(schema: Schema, **tables: Any) -> Map:
     except BaseException:
         on.close()
         raise
+
+
+def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
+    """Findings, gaps and counts for absent data as one Arrow table.
+
+    Set geometry for a GeoArrow WKB point per finding and GeoParquet metadata.
+    A gap has no known place. Its geometry is null.
+    """
+    from ._arrow import report
+
+    return report(outcome, geometry)
 
 
 _UNKNOWN = object()
