@@ -87,3 +87,32 @@ and page, in this order. Run `post.near`, `post.load`, `post.clear`, `post.room`
 The changed process status is checked separately. The existing byte fixtures in
 [results.mjs](../tests/results.mjs) and [test_results.py](../tests/test_results.py)
 also cover the single pair.
+
+## Recheck after merging the result key builder
+
+Repeat with separate builds after the merge from `dd62901`. The new result
+keys use `@` for an emitted target, so compare each host with its own
+`dd62901` output. The same nine comparisons matched, with the counts above.
+All 13 defect cases also ran with the new problem codes, keys and places.
+
+Use the same paired procedure with other builds stopped. Native and
+WebAssembly use fresh `dd62901` reference binaries. Python uses the original
+`4a21294` release extension for timing. The intervening changes to Python
+rule execution left the reader and `Map.of_rows` unchanged. The Python byte
+comparison uses the rebuilt `dd62901` extension.
+
+| Host | Rows | Base ms | Branch ms | Paired change ms [interval] |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 96 | 0.766 | 0.667 | -0.029 [-0.346, +0.356] |
+| Native | 768 | 5.541 | 5.190 | -0.206 [-2.390, +1.932] |
+| Native | 6144 | 50.822 | 46.379 | -5.307 [-20.027, +15.555] |
+| WebAssembly | 96 | 4.216 | 3.765 | -0.468 [-1.462, +0.421] |
+| WebAssembly | 768 | 8.577 | 8.763 | +0.383 [-0.253, +1.050] |
+| WebAssembly | 6144 | 92.732 | 81.710 | +0.884 [-12.281, +8.632] |
+| Python | 96 | 1.409 | 1.467 | +0.084 [-0.225, +0.370] |
+| Python | 768 | 11.305 | 11.367 | -0.563 [-1.669, +1.685] |
+| Python | 6144 | 107.532 | 113.221 | -4.968 [-8.666, +1.758] |
+
+All nine intervals contain zero. This worker cannot resolve small differences.
+The timings cover sound input only. A malformed row can require a second
+decode, and a piece carries the evidence for missing rows.
