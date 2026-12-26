@@ -23,3 +23,5 @@ A checked zero divisor or negative square root gives an `arithmetic` gap. The au
 There may be two ends, several possible exceptions or an off switch. Reading a limit would make the measurement, candidates and dependencies vary with the profile. [Post room](../tests/park/rules/post_room.py) searches the full allowed range. Raising the minimum from 1500 to [1800 mm](../tests/park/room.toml) adds C at 1659 mm. A and B still measure 498 and 995 mm.
 
 The live cache keeps verdicts and dependencies. Passing measurements are discarded. A map edit replaces all results for each affected first thing using recorded reads and reach. A profile change needs fresh judgements and piece plans.
+
+A cache that replays measurements after a profile edit must retain every candidate, including passing ones, with its target, value, names and coordinates. Until it can replay the whole call, rejudge emitting rules. Treating an empty return after emissions as a pass loses every candidate.
