@@ -71,6 +71,24 @@ fn a_place_lies_so_far_along_a_line() {
 }
 
 #[test]
+fn short_edges_after_many_long_ones_still_reach_the_drawn_end() {
+  let mut map = open();
+  let mut at = vec![[0, 0]];
+  at.extend((0..422).map(|i| [0, if i % 2 == 0 { 179_000_000 } else { -179_000_000 }]));
+  at.extend((0..560).map(|i| [0, 46 * (i % 2)]));
+  edit(&mut map, &json!({"line": [{"id": "a", "at": at}]}).to_string()).unwrap();
+  judge(map);
+  let length = line_length(0);
+  assert_eq!(length, length_before(0, place_on(0, -1)));
+  for at in [800, 981, 982] {
+    let bend = place_on(0, at);
+    let found = place_along(0, length_before(0, bend));
+    assert_eq!(place_distance(found, bend), 0.0);
+  }
+  assert_eq!(place_along(0, length + 2.0), -2);
+}
+
+#[test]
 fn it_goes_there_and_back() {
   let zigzag: Vec<[f64; 2]> = (0..50)
     .map(|at| [f64::from(at) * 7.3, f64::from(at % 3) * 2.1])
