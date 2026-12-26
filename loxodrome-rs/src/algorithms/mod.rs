@@ -29,6 +29,12 @@ pub trait GeodesicAlgorithm {
   /// when the calculation cannot be completed.
   fn geodesic_distance(&self, p1: Point, p2: Point) -> Result<Distance, GeodistError>;
 
+  /// Lower bound in meters on surface distance per radian of central
+  /// angle between the geodetic directions. Zero disables pruning.
+  fn minimum_radius_m(&self) -> f64 {
+    0.0
+  }
+
   /// Compute distances for multiple point pairs using the same strategy.
   ///
   /// Accepts `(origin, destination)` tuples in degrees and returns a `Vec` of

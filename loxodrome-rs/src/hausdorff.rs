@@ -879,33 +879,16 @@ fn hausdorff_directed_indexed<A: GeodesicAlgorithm>(
   origins: &[Positioned<Point>],
   candidates: &[Positioned<Point>],
 ) -> Result<DirectedHausdorffMeters, GeodistError> {
-  let index = RTree::bulk_load(index_points(algorithm, candidates));
+  let index = crate::surface::SurfaceIndex::new(candidates.iter().map(|p| (p.point, p.index)));
   let mut best: Option<DirectedHausdorffMeters> = None;
 
   for origin in origins {
-    let query = [origin.point.lon, origin.point.lat];
-    let mut nearest: Option<DirectedHausdorffMeters> = None;
-
-    for candidate in index.nearest_neighbor_iter(&query) {
-      let meters = algorithm.geodesic_distance(origin.point, candidate.point)?.meters();
-      let witness = DirectedHausdorffMeters {
-        meters,
-        origin_index: origin.index,
-        candidate_index: candidate.source_index,
-      };
-
-      if prefer_candidate(&nearest, &witness) {
-        nearest = Some(witness);
-      }
-
-      if let Some(current) = nearest
-        && should_break_search(&current, meters)
-      {
-        break;
-      }
-    }
-
-    let origin_witness = nearest.expect("candidate set validated as non-empty");
+    let (meters, candidate_index) = index.nearest(algorithm, origin.point)?;
+    let origin_witness = DirectedHausdorffMeters {
+      meters,
+      origin_index: origin.index,
+      candidate_index,
+    };
 
     if best.is_none_or(|current| origin_witness.meters > current.meters) {
       best = Some(origin_witness);
@@ -964,7 +947,7 @@ fn hausdorff_directed_3d_indexed(
     let query = [origin.point.x, origin.point.y, origin.point.z];
     let mut nearest: Option<DirectedHausdorffMeters> = None;
 
-    for candidate in index.nearest_neighbor_iter(&query) {
+    for candidate in index.nearest_neighbor_iter(query) {
       let meters = origin.point.distance_to(candidate.point);
       let witness = DirectedHausdorffMeters {
         meters,
@@ -993,18 +976,6 @@ fn hausdorff_directed_3d_indexed(
   best.expect("origin set validated as non-empty")
 }
 
-fn index_points<'a, A: GeodesicAlgorithm>(algorithm: &'a A, points: &[Positioned<Point>]) -> Vec<IndexedPoint<'a, A>> {
-  points
-    .iter()
-    .copied()
-    .map(|positioned| IndexedPoint {
-      algorithm,
-      point: positioned.point,
-      source_index: positioned.index,
-    })
-    .collect()
-}
-
 fn index_ecef_points(points: &[Positioned<EcefPoint>]) -> Vec<IndexedEcefPoint> {
   points
     .iter()
@@ -1014,38 +985,6 @@ fn index_ecef_points(points: &[Positioned<EcefPoint>]) -> Vec<IndexedEcefPoint> 
       source_index: positioned.index,
     })
     .collect()
-}
-
-#[derive(Clone, Copy)]
-struct IndexedPoint<'a, A> {
-  algorithm: &'a A,
-  point: Point,
-  source_index: usize,
-}
-
-impl<'a, A> RTreeObject for IndexedPoint<'a, A> {
-  type Envelope = AABB<[f64; 2]>;
-
-  fn envelope(&self) -> Self::Envelope {
-    AABB::from_point([self.point.lon, self.point.lat])
-  }
-}
-
-impl<'a, A: GeodesicAlgorithm> PointDistance for IndexedPoint<'a, A> {
-  fn distance_2(&self, point: &[f64; 2]) -> f64 {
-    let query = Point {
-      lat: point[1],
-      lon: point[0],
-    };
-
-    match self.algorithm.geodesic_distance(self.point, query) {
-      Ok(distance) => {
-        let meters = distance.meters();
-        meters * meters
-      }
-      Err(_) => f64::INFINITY,
-    }
-  }
 }
 
 #[derive(Clone, Copy)]

@@ -2,8 +2,6 @@
 //!
 //! Inputs are degrees; outputs are meters.
 
-use rstar::{AABB, PointDistance, RTree, RTreeObject};
-
 use crate::algorithms::{GeodesicAlgorithm, Spherical};
 use crate::hausdorff::PolylineDirectedWitness;
 use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_multiline};
@@ -264,33 +262,12 @@ fn chamfer_directed_indexed<A: GeodesicAlgorithm>(
   candidates: &FlattenedPolyline,
   reduction: ChamferReduction,
 ) -> Result<ChamferDirectedResult, GeodistError> {
-  let index = RTree::bulk_load(index_points(algorithm, candidates.samples()));
-
+  let index = crate::surface::SurfaceIndex::new(candidates.samples().iter().enumerate().map(|(i, &p)| (p, i)));
   let mut sum = 0.0;
   let mut worst: Option<WitnessCandidate> = None;
 
   for (origin_index, origin) in origins.samples().iter().copied().enumerate() {
-    let query = [origin.lon, origin.lat];
-    let mut nearest: Option<(f64, usize)> = None;
-
-    for candidate in index.nearest_neighbor_iter(&query) {
-      let meters = algorithm.geodesic_distance(origin, candidate.point)?.meters();
-
-      if nearest.is_none_or(|(current, _)| meters < current)
-        || (nearest.is_some_and(|(current, _)| (meters - current).abs() <= f64::EPSILON)
-          && candidate.source_index < nearest.map(|(_, candidate_idx)| candidate_idx).unwrap_or(usize::MAX))
-      {
-        nearest = Some((meters, candidate.source_index));
-      }
-
-      if let Some((current_best, _)) = nearest
-        && should_break_search(current_best, meters)
-      {
-        break;
-      }
-    }
-
-    let (min_distance, candidate_index) = nearest.expect("candidate set validated as non-empty");
+    let (min_distance, candidate_index) = index.nearest(algorithm, origin)?;
     sum += min_distance;
 
     if matches!(reduction, ChamferReduction::Max) {
@@ -399,10 +376,6 @@ fn should_use_naive(a_len: usize, b_len: usize) -> bool {
   min_size < MIN_INDEX_CANDIDATE_SIZE || cross_product <= MAX_NAIVE_CROSS_PRODUCT
 }
 
-fn should_break_search(current_best: f64, candidate_distance: f64) -> bool {
-  candidate_distance - current_best > f64::EPSILON
-}
-
 fn densify_and_clip(
   parts: &[Vec<Point>],
   options: DensificationOptions,
@@ -430,51 +403,6 @@ struct WitnessCandidate {
   candidate_index: usize,
 }
 
-#[derive(Clone, Copy)]
-struct IndexedPoint<'a, A> {
-  algorithm: &'a A,
-  point: Point,
-  source_index: usize,
-}
-
-impl<'a, A> RTreeObject for IndexedPoint<'a, A> {
-  type Envelope = AABB<[f64; 2]>;
-
-  fn envelope(&self) -> Self::Envelope {
-    AABB::from_point([self.point.lon, self.point.lat])
-  }
-}
-
-impl<'a, A: GeodesicAlgorithm> PointDistance for IndexedPoint<'a, A> {
-  fn distance_2(&self, point: &[f64; 2]) -> f64 {
-    let query = Point {
-      lat: point[1],
-      lon: point[0],
-    };
-
-    match self.algorithm.geodesic_distance(self.point, query) {
-      Ok(distance) => {
-        let meters = distance.meters();
-        meters * meters
-      }
-      Err(_) => f64::INFINITY,
-    }
-  }
-}
-
-fn index_points<'a, A: GeodesicAlgorithm>(algorithm: &'a A, points: &[Point]) -> Vec<IndexedPoint<'a, A>> {
-  points
-    .iter()
-    .copied()
-    .enumerate()
-    .map(|(index, point)| IndexedPoint {
-      algorithm,
-      point,
-      source_index: index,
-    })
-    .collect()
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChamferStrategy {
   Naive,
@@ -485,6 +413,33 @@ enum ChamferStrategy {
 mod tests {
   use super::*;
   use crate::geodesic_distance;
+
+  #[test]
+  fn indexed_crossings_match_all_pairs() {
+    let options = DensificationOptions {
+      max_segment_length_m: Some(500_000.0),
+      max_segment_angle_deg: None,
+      sample_cap: 1024,
+    };
+    for sign in [-1.0, 1.0] {
+      let origins = (0..256)
+        .map(|i| Point::new(f64::from(i) * 0.01, sign * 179.99999).unwrap())
+        .collect();
+      let candidates = (0..1024)
+        .map(|i| {
+          let lon = if i % 2 == 0 { -179.99998 } else { 179.99996 };
+          Point::new(f64::from(i) * 0.0025, sign * lon).unwrap()
+        })
+        .collect();
+      let a = densify_multiline(&[origins], options).unwrap();
+      let b = densify_multiline(&[candidates], options).unwrap();
+      let sphere = Spherical::default();
+      for reduction in [ChamferReduction::Mean, ChamferReduction::Sum, ChamferReduction::Max] {
+        let expected = chamfer_directed_naive(&sphere, &a, &b, reduction).unwrap();
+        assert_eq!(chamfer_directed_indexed(&sphere, &a, &b, reduction).unwrap(), expected);
+      }
+    }
+  }
 
   #[test]
   fn chamfer_mean_matches_expected_average() {

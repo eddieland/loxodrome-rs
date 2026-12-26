@@ -45,6 +45,7 @@ mod distance;
 mod hausdorff;
 mod polygon;
 mod polyline;
+mod surface;
 mod types;
 
 pub use algorithms::{GeodesicAlgorithm, Geographiclib, Spherical};
