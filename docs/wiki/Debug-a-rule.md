@@ -17,7 +17,7 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
 | `key` | `post.clear/P` | `post.clear/P` |
 | `subjects` | P, N | P, T |
 | `measured` | 1000 mm | 1400 mm |
-| `at` in billionths of a degree | 9044, 0 | −12661, 0 |
+| `at` in nanodegrees | 9044, 0 | −12661, 0 |
 | `limit.value` | 1500 mm | 1500 mm |
 
 If the pin stayed on N, look at the copied row first. Then look at `posts`, the reverse `carries` and the rule's skip condition. If the subject changed but the pin stayed at P, check where the rule returns `at`. A named subject alone never moves the pin.
@@ -27,7 +27,7 @@ If the pin stayed on N, look at the copied row first. Then look at `posts`, the 
 | Symptom | Check next |
 | --- | --- |
 | No result for a row | Look in `problems` for a rejected row. Check the kind, link and any `off` exception. Look in `tried` for trial rules. On a page check whether the result is current. |
-| No verdict | Read `gaps`, including `subject`, `reason` and `about`. Also check `not_in_data`. For a cut map inspect `jobs`. [[Missing values]] works through two different gaps. |
+| No verdict | Read `gaps`, including `key`, `subjects`, `reason` and `about`. The old `subject` field gives the first id for one release. Also check `not_in_data`. For a cut map inspect `jobs`. [[Missing values]] works through two different gaps. |
 | The module stopped | Read `stopped`. Reduce to the first failing id. A source line can identify a bad index or a division. A fuel failure calls for checking loops. Rebuild after changes. |
 | Wrong value | Check which rows were read, whether the word uses heights and which units the row supplies. Compare the measurement before rounding with the count in the report. |
 | Right value, wrong verdict | Check `limit.name`, `limit.value` and `limit.where`. Look for a newer settings file beside the module, a profile and the report's top-level `notes`. Examples still use the built-in settings. |

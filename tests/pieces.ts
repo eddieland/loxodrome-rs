@@ -8,7 +8,10 @@ export function checkedReport(core: object, schema: string, modules: Uint8Array[
     const receipts = plan.pieces.map((piece, i) => rules.work(piece, rows[i]!));
     const { jobs, report } = rules.join(plan, receipts);
     const incomplete = jobs.filter((job) => job.status === "no_verdict");
-    return { report, incomplete };
+    const identities: [string, string[]][] = [...report.findings, ...report.gaps].map(
+      answer => [answer.key, answer.subjects],
+    );
+    return { report, incomplete, identities };
   } finally {
     rules.close();
   }

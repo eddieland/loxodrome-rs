@@ -908,6 +908,9 @@ class Body {
         this.make(node, "return", this.measures(value, name)),
       ];
     }
+    return [this.make(node, "return", this.measurement(value))];
+  }
+  measurement(value) {
     const parts = this.parts(value);
     for (const name of parts.keys()) {
       if (!["value", "at", "show"].includes(name)) throw new Refused(parts.get(name), "`judge` returns `value`, `at` and `show`");
@@ -928,7 +931,7 @@ class Body {
       const show = this.make(value, "attribute", made, "show");
       if (places.length) made = this.make(value, "call", show, [], places);
     }
-    return [this.make(node, "return", made)];
+    return made;
   }
   measures(node, value) {
     return this.make(node, "call", this.lox(node, "Measured"), [value], []);
@@ -1382,8 +1385,12 @@ class Body {
     if (this.isLox(called, "mm", "meters")) {
       return this.make(node, "call", this.lox(called, called.text === "mm" || this.symbolOf(called).name === "mm" ? "mm" : "meters"), [this.expr(given[0])], []);
     }
-    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights")) {
+    if (this.isLox(called, "nearestGap", "pairedGap", "heightAbove", "heights", "squareRoot", "logarithm")) {
       return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
+    }
+    if (this.isLox(called, "emit")) {
+      const [other, answer] = given;
+      return this.make(node, "call", this.lox(called, "emit"), [this.expr(other), this.measurement(bare(answer))], []);
     }
     if (this.isLox(called, "near")) return this.make(node, "call", this.lox(called, "near"), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
     if (this.isLox(called, "noVerdictOn")) throw new Refused(node, "write `throw` before it");

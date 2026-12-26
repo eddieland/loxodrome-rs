@@ -134,6 +134,9 @@ def test_findings_gaps_and_missing_columns(tmp_path: Path) -> None:
     assert finding["subjects"] == ["1"]
     assert s.from_wkb(finding["geometry"]) == s.Point(120, 4)
     assert gap["geometry"] is None and gap["reason"] == "missing_height"
+    assert saved.column("key").to_pylist() == ["chute.steep/1", "chute.steep/1", None]
+    assert saved.column("subjects").to_pylist() == [["1"], ["1"], None]
+    assert saved.column("subject").to_pylist() == [None, "1", None]
     assert count["count"] == 3 and count["about"] == "pit.depth" and count["geometry"] is None
 
 

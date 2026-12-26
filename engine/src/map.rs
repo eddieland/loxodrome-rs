@@ -140,7 +140,10 @@ impl Names {
   }
   /// The name with a number, empty if there is none.
   pub fn name(&self, number: u32) -> &str {
-    self.all.get(number as usize).map_or("", |name| name)
+    self.get(number).unwrap_or_default()
+  }
+  pub(crate) fn get(&self, number: u32) -> Option<&str> {
+    self.all.get(number as usize).map(AsRef::as_ref)
   }
 }
 

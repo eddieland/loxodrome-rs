@@ -275,6 +275,28 @@ fn entry(code: &Code, steps: i64) -> Body {
     W::If(BlockType::Empty),
   ];
   more.extend(end(2));
+  // Only this compiler knows what a fault number means. Translate it before
+  // crossing the module boundary, also for division inside a helper.
+  for fault in crate::check::ARITHMETIC {
+    more.extend([
+      W::GlobalGet(FAILED),
+      W::I32Const(24),
+      W::I32ShrU,
+      W::I32Const(fault),
+      W::I32Eq,
+      W::If(BlockType::Empty),
+      W::I32Const(0),
+      W::I32Const(crate::words::reason("arithmetic")),
+      W::I32Store(at(crate::code::REASON, 2)),
+      W::I32Const(0),
+      W::I32Const(crate::code::ABOUT_THING),
+      W::I32Store(at(crate::code::ABOUT, 2)),
+      W::I32Const(0),
+      W::LocalGet(0),
+      W::I32Store(at(crate::code::SUBJECT, 2)),
+    ]);
+    more.extend(end(2));
+  }
   more.extend([W::I32Const(0), W::GlobalGet(FAILED), W::I32Sub, W::Return, W::End]);
   more.extend([
     W::LocalGet(2),

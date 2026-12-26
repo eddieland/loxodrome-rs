@@ -22,6 +22,8 @@ class NoVerdict(Exception):
       to a thing of a kind that it may not lead to
     - `missing_height`: a line has no heights
     - `too_short`: a line has no positions, or lies too far away
+    - `arithmetic`: division by zero or a square root of a negative number
+    - `cannot_measure`: the rule cannot measure this particular case
     - `not_in_data`: the map has nothing of the kind that has this property
 
     `near` can also give `beyond_reach`: it was asked from a thing that a link
@@ -39,6 +41,8 @@ class NoVerdict(Exception):
         "missing_height",
         "too_short",
         "not_in_data",
+        "arithmetic",
+        "cannot_measure",
     )
 
     def __init__(self, reason: str, about: object) -> None:

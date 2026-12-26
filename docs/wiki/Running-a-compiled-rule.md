@@ -24,7 +24,7 @@ A measurement cannot import another measurement. A rule asks about nearby things
 
 ## What comes back
 
-A result code distinguishes a measurement, nothing to measure and no verdict. The host reads the accompanying numbers from memory. The engine decides what to report. A negative result, trap or unreadable answer stops the rule. Earlier findings from that rule are discarded. See the [memory layout](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has) when writing a host.
+A result code distinguishes one returned measurement, an empty return and no verdict. For an empty return, the host calls `judge_emitted` to finish any values staged with `emit`. For a returned measurement or a gap, the host reads the accompanying numbers from memory. The engine decides what to report. A negative result, trap or unreadable answer stops the rule. Earlier findings from that rule are discarded. See the [memory layout](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has).
 
 The host starts a new instance for each map, including after an edit, and for each example map. **Calls on the same map can share one instance and its linear memory.** Keep no state between judgements. Places, lists and reasons are temporary. Examples run in both orders to expose state leaks, but no example proves independence on every path.
 

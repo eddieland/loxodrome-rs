@@ -12,6 +12,10 @@ pub enum Reason {
   MissingHeight,
   TooShort,
   NotInData,
+  /// A checked arithmetic operation has no result for this input.
+  Arithmetic = 8,
+  /// The author knows this particular case cannot be measured.
+  CannotMeasure = 9,
 }
 
 /// What the subject of a [`NoVerdict`] is.

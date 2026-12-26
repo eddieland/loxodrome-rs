@@ -72,9 +72,9 @@ function draw({ kinds }, rows, said) {
       const [found, allowed] = [measured, limit.value].map((value) => `${value} ${unit}`.trim());
       lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, the limit is ${allowed}`, [at.lat_ndeg, at.lon_ndeg]]);
     }
-    for (const { rule, subject, reason, about } of told.gaps) {
-      look(subject, "unknown");
-      lines.push([`no verdict${more}: ${rule}: ${subject}: ${reason}${about ? ` (${about})` : ""}`, begins.get(subject)]);
+    for (const { rule, subjects, reason, about } of told.gaps) {
+      for (const id of subjects) look(id, "unknown");
+      lines.push([`no verdict${more}: ${rule}: ${subjects.join(", ")}: ${reason}${about ? ` (${about})` : ""}`, begins.get(subjects[0])]);
     }
     for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what}`]);
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);

@@ -118,7 +118,7 @@ fn lines(report: &Value) -> String {
       out += &format!(
         "no verdict{on_trial}: {}: {}: {}{}\n",
         text(&one["rule"]),
-        text(&one["subject"]),
+        list(&one["subjects"]).iter().map(text).collect::<Vec<_>>().join(", "),
         text(&one["reason"]),
         if about.is_empty() || about == "null" {
           String::new()

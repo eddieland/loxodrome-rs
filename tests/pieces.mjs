@@ -16,7 +16,7 @@ why = "test"
 except = [{ where = {corner = "A"}, min_weight_kg = 190 }]`;
 const measure = "tests/park/measures/park-measures.wasm";
 const cases = [];
-const files = ["net_tested","post_near","post_clear","post_load","post_passage","pit_size","chute_drops","chute_ends","slide_total"];
+const files = ["net_tested","post_near","post_clear","post_load","post_passage","pit_size","chute_drops","chute_ends","slide_total","chute_grade","post_room"];
 let seed = 454;
 const pick = (n) => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
 
@@ -48,6 +48,10 @@ for(const lang of ["py","rs","ts"]){
   assert.equal(worker.inputs[2].reach_um,2000000);
   assert.ok(worker.inputs[4].links.length>0);
   assert.ok(worker.inputs[6].links.length>0);
+  // Cross hosts with two link gaps, arithmetic, explicit refusal and two
+  // findings from one call, in addition to the random maps.
+  const answers=check(worker,rules,readFileSync("tests/park/results.json","utf8"),[[0],[100000]]);
+  cases.push({...answers,modules});
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
     const [y,x]=rows.post[0].at[0];
@@ -87,14 +91,17 @@ for(const lang of ["py","rs","ts"]){
     }
   }
   const part=(id,posts,x)=>({id,at:[[0,x],[0,x+20000]],posts,corner:null,age_group:"all"});
-  // Identical keys from distinct pairs and repeated link occurrences.
+  // Only repeated occurrences of the same pair share a key.
   const data=JSON.stringify({
     post:[{id:"B/C",at:[[0,900000]]},{id:"C",at:[[0,-900000]]}],
     slide:[part("A",["B/C","B/C"],500000),part("A/B",["C"],-500000)],
     net:[],pit:[],chute:[],corner:[]
   });
   const overlap=check(worker,rules,data,[[],[0]]);
-  assert.equal(overlap.report.findings.filter(f=>f.key==="post.near/A/B/C").length,3);
+  const links = report => report.findings.filter(f => f.rule === "post.near").map(f => f.key);
+  assert.deepEqual(links(overlap.report), ["post.near/A%2FB/C", "post.near/A/B%2FC", "post.near/A/B%2FC"]);
+  const absent = worker.join(overlap.plan, []).report.gaps.filter(g => g.rule === "post.near");
+  assert.deepEqual(absent.map(g => g.key), links(overlap.report));
   // A search with no hits can acquire a neighbour across a cut.
   const point=(id,x)=>({id,at:[[0,x]],age_group:null});
   const points={post:[point("here",-10)],net:[],slide:[]};

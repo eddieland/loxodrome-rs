@@ -6,7 +6,7 @@ A Python rule can pass its examples in Python and still fail to build. The progr
 
 The same source file must work as plain Python for inspection and as a small [[module|Modules]] in a browser. Bundling a full Python runtime with a rule would make the second route expensive. The compiler reads the file directly. TypeScript has a separate reader and uses the same code generator. See [[Rust and TypeScript]].
 
-The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python versions can add the numbers in different ways and disagree in the last digits. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the judgement.
+The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python versions can add the numbers in different ways and disagree in the last digits. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the rule.
 
 ## The way of a file
 
@@ -39,7 +39,7 @@ A mistake of the author gets the same care. If a name is not there, the message 
 
 ## What a module does while it runs
 
-The compiler checks indices, division, roots and signed 64-bit arithmetic. On failure the call returns a reason code and source line. An integer operation can stop where Python would have switched to a larger number.
+The compiler checks indices, division, roots and signed 64-bit arithmetic. A zero divisor or negative square root gives the current judgement an `arithmetic` gap. The module translates these faults before returning to the host. Use `square_root(value, thing)` and `logarithm(value, thing)` for the same checked domain behaviour in both compiled and interpreted Python. A bare `ValueError` stops an interpreted rule. A bad index, overflow or trap stops the rule. An `arithmetic` or `cannot_measure` gap discards the pending measurements from that call.
 
 Each call to `judge` resets the allocation pointer, fault and step counter in [module.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs). The host can reuse the instance across judgements of one map. Earlier allocations can be reused, and bytes a later call leaves untouched retain their contents. See [[Running a compiled rule]].
 

@@ -9,6 +9,7 @@
 
 pub mod pieces;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -18,12 +19,12 @@ use serde_json::{Map as Object, Value, json};
 use crate::map::{Shape, Thing};
 use crate::rule::{Section, Severity, Unit};
 use crate::schema::{Kind, Property, Schema};
-use crate::session::{self, with};
+use crate::session::{self, Emission, Label, with};
 use crate::settings::{self, Settings};
 
 /// Why there is no verdict, by the number that a module says. [`SAID`] is none
 /// of them, and only holds its place.
-pub const REASONS: [&str; 8] = [
+pub const REASONS: [&str; 10] = [
   "missing_value",
   "missing_link",
   "missing_thing",
@@ -32,6 +33,8 @@ pub const REASONS: [&str; 8] = [
   "not_in_data",
   "",
   "beyond_reach",
+  "arithmetic",
+  "cannot_measure",
 ];
 const MISSING_VALUE: &str = REASONS[0];
 const MISSING_LINK: &str = REASONS[1];
@@ -60,9 +63,6 @@ pub(crate) fn reason_of(number: i32) -> Option<&'static str> {
 const NOTHING: i32 = -1;
 /// Go on to the next: the rule is off here, or there is no verdict.
 const NEXT: i32 = -2;
-
-/// So many of the last gaps are looked at for the same.
-const LAST: usize = 8;
 
 /// Links of one property to things of some kinds.
 struct Link {
@@ -127,6 +127,7 @@ pub(crate) struct Rule {
   shown: Object<String, Value>,
   findings: Vec<Value>,
   gaps: Vec<Value>,
+  gap_start: usize,
   not_in_data: BTreeMap<String, u32>,
   /// Everything that was read, if somebody wants to know.
   reads: Option<Vec<Thing>>,
@@ -370,7 +371,30 @@ pub fn judge_shows_said(rule: i32, label: &str, place: i32) -> Result<(), String
 /// finding, 0 if it passes, 2 if which limit holds hangs on what nobody knows,
 /// -1 if that cannot be: see [`judge_said`].
 pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
-  answered(rule, |rule| rule.measured(value, place)).unwrap_or(-1)
+  answered(rule, |rule| {
+    if with(|s| !s.emitted.is_empty()) {
+      return Err("after emit, finish with an empty return".into());
+    }
+    rule.measured(value, place, None)
+  })
+  .unwrap_or(-1)
+}
+
+/// Finish a call with an empty return. Zero means no measurements, otherwise
+/// one plus the number without a verdict. On error returns -1 and records why.
+pub fn judge_emitted(rule: i32) -> i32 {
+  let pending = with(session::Session::take_emissions);
+  if pending.is_empty() {
+    return 0;
+  }
+  answered(rule, |rule| {
+    let mut result = 1;
+    for one in pending {
+      result += i32::from(rule.compare(one)? == 2);
+    }
+    Ok(result)
+  })
+  .unwrap_or(-1)
 }
 
 /// The rule has no verdict. `about` says what `subject` is: 0 a text, 1 a
@@ -385,20 +409,29 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
     } else {
       (reason, about, subject, property)
     };
-    let first = rule.now.as_ref().map_or(NOTHING, |now| now.0);
+    let (first, _) = rule.now.ok_or("a gap without a judgement")?;
     let why = reason_of(reason).ok_or("the rule gives a reason that there is not")?;
     let gap = match about {
       A_TEXT => {
         let own = ABSENT.checked_sub(subject).and_then(|at| usize::try_from(at).ok());
         let own = own.and_then(|at| rule.section.texts.get(at)).cloned();
-        let text = own.unwrap_or_else(|| text(subject));
-        if text.is_empty() {
-          return Err("the rule gives a text that there is not".to_owned());
-        }
+        let text = own
+          .or_else(|| with(|session| session.map()?.texts.get(subject as u32).map(str::to_owned)))
+          .ok_or("the rule gives a text that there is not")?;
         (why.to_owned(), text)
       }
-      A_THING if !id(subject).is_empty() => (why.to_owned(), id(subject)),
-      A_PROPERTY if !id(subject).is_empty() => {
+      A_THING => {
+        let name = with(|session| session.map()?.known_id(subject as Thing).map(str::to_owned))
+          .ok_or("the rule has no verdict on something that there is not")?;
+        (why.to_owned(), name)
+      }
+      A_PROPERTY
+        if with(|session| {
+          session
+            .map()
+            .is_some_and(|map| map.known_id(subject as Thing).is_some())
+        }) =>
+      {
         let property = usize::try_from(property)
           .ok()
           .and_then(|number| rule.schema.properties.get(number));
@@ -411,7 +444,8 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
       }
       _ => return Err("the rule has no verdict on something that there is not".to_owned()),
     };
-    rule.note(first, gap);
+    with(session::Session::take_emissions);
+    rule.note(first, gap, None);
     Ok(())
   });
   noted.map_or(-1, |()| 0)
@@ -428,8 +462,9 @@ pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String
       let all: Vec<_> = all().collect();
       return Err(format!("there is no reason {reason:?}. There are: {}", all.join(", ")));
     }
-    let first = rule.now.as_ref().map_or(NOTHING, |now| now.0);
-    rule.note(first, (reason.to_owned(), about.to_owned()));
+    let (first, _) = rule.now.ok_or("a gap without a judgement")?;
+    with(session::Session::take_emissions);
+    rule.note(first, (reason.to_owned(), about.to_owned()), None);
     Ok(())
   })
 }
@@ -497,13 +532,14 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
     }
     let mut findings = std::mem::take(&mut rule.findings);
     let mut gaps = std::mem::take(&mut rule.gaps);
+    rule.gap_start = 0;
     let not_in_data = std::mem::take(&mut rule.not_in_data);
     if let Some(wrong) = rule.wrong.take() {
       return Err(format!("{}: {wrong}", rule.section.rule.id));
     }
     let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
     findings.sort_by_cached_key(|one| text(one, "key"));
-    gaps.sort_by_cached_key(|one| ["subject", "reason", "about"].map(|name| text(one, name)));
+    gaps.sort_by_cached_key(|one| ["key", "reason", "about"].map(|name| text(one, name)));
     let mut said = json!({});
     said["findings"] = Value::Array(findings);
     said["gaps"] = Value::Array(gaps);
@@ -532,6 +568,32 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
     });
     Ok(near.unwrap_or_default().into_iter().map(|one| one as i32).collect())
   })
+}
+
+pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
+  if id.contains(['%', '/', '@']) {
+    Cow::Owned(id.replace('%', "%25").replace('/', "%2F").replace('@', "%40"))
+  } else {
+    Cow::Borrowed(id)
+  }
+}
+
+/// Separate judged ids from targets even when an id is empty.
+pub(crate) fn result_key<'a>(
+  rule: &str,
+  judged: impl IntoIterator<Item = &'a str>,
+  targets: impl IntoIterator<Item = &'a str>,
+) -> String {
+  let mut key = key_part(rule).into_owned();
+  for id in judged {
+    key.push('/');
+    key.push_str(&key_part(id));
+  }
+  for (i, id) in targets.into_iter().enumerate() {
+    key.push(if i == 0 { '@' } else { '/' });
+    key.push_str(&key_part(id));
+  }
+  key
 }
 
 fn id(thing: i32) -> String {
@@ -606,6 +668,7 @@ impl Rule {
       shown: Object::new(),
       findings: Vec::new(),
       gaps: Vec::new(),
+      gap_start: 0,
       not_in_data: BTreeMap::new(),
       reads: None,
       wrong: None,
@@ -645,26 +708,54 @@ impl Rule {
   /// Keep what was read, and whether it looked too far, before the next
   /// judgement forgets it.
   fn collect(&mut self) {
-    if self.now.is_some()
-      && let Some(wrong) = with(|session| session.wrong_look())
-    {
-      self.wrong.get_or_insert_with(|| wrong.to_owned());
+    if self.now.is_none() {
+      return;
     }
-    if let Some(reads) = &mut self.reads
-      && self.now.is_some()
-    {
-      with(|session| reads.extend(session.touched()));
+    with(|session| {
+      if let Some(wrong) = session.wrong_look() {
+        self.wrong.get_or_insert_with(|| wrong.to_owned());
+      }
+      if let Some(reads) = &mut self.reads {
+        reads.extend(session.touched());
+      }
+      if !session.emitted.is_empty() {
+        session.emitted.clear();
+        self
+          .wrong
+          .get_or_insert_with(|| "the host did not finish the emitted measurements".into());
+      }
+    });
+  }
+
+  fn compare(&mut self, mut one: Emission) -> Result<i32, String> {
+    self.shown.clear();
+    for (label, place) in one.shown.drain(..) {
+      let name = match label {
+        Label::Index(i) => self
+          .section
+          .labels
+          .get(i as usize)
+          .cloned()
+          .ok_or("unknown label in emit")?,
+        Label::Said(name) => name,
+      };
+      self.show(name, place)?;
     }
+    self.measured(one.value, one.place, Some(&one))
   }
 
   /// Something else is judged now.
   fn turn(&mut self, first: i32, second: i32) {
     self.collect();
     self.shown.clear();
+    self.gap_start = self.gaps.len();
     self.now = Some((first, second));
     self.ends.clear();
     session::begin(first, second);
-    with(|session| session.look(self.reach));
+    with(|session| {
+      session.look(self.reach);
+      session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
+    });
   }
 
   /// Whether the open map is one for this rule.
@@ -704,6 +795,7 @@ impl Rule {
       let there = session::kind(other);
       let fits = u8::try_from(there).is_ok_and(|kind| self.link.as_ref().is_some_and(|link| link.to.contains(&kind)));
       if !fits {
+        self.turn(thing, other);
         self.unless_off(thing, (MISSING_THING.to_owned(), id(other)));
         return NEXT;
       }
@@ -751,19 +843,42 @@ impl Rule {
   fn unless_off(&mut self, thing: i32, gap: Gap) {
     self.look_up(&[thing], thing);
     if !self.is_off() {
-      self.note(thing, gap);
+      self.note(thing, gap, None);
     }
   }
 
-  fn note(&mut self, thing: i32, (reason, about): Gap) {
+  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<&Emission>) {
     if reason == NOT_IN_DATA {
       *self.not_in_data.entry(about).or_default() += 1;
       return;
     }
-    let said = json!({ "rule": self.section.rule.id, "subject": id(thing), "reason": reason, "about": about });
-    if !self.gaps.iter().rev().take(LAST).any(|one| *one == said) {
-      self.gaps.push(said);
+    let second = self.now.map_or(NOTHING, |now| now.1);
+    let (key, subjects) = self.identity(thing, second, emitted);
+    let gap = json!({
+      "rule": self.section.rule.id, "key": key, "subjects": subjects,
+      "subject": subjects.first(), "reason": reason, "about": about,
+    });
+    // An identical reason can arrive twice within one call. A repeated link
+    // is a separate call. Emissions already have distinct targets.
+    if emitted.is_some() || !self.gaps[self.gap_start..].contains(&gap) {
+      self.gaps.push(gap);
     }
+  }
+
+  /// The key names the judgement. Extra names are for readers only.
+  fn identity(&self, first: i32, second: i32, emitted: Option<&Emission>) -> (String, Vec<String>) {
+    with(|session| {
+      let name = |thing| session.map().map_or("", |map| map.id(thing));
+      let judged = [first, second]
+        .into_iter()
+        .filter(|&t| t >= 0)
+        .map(|t| name(t as Thing));
+      let target = emitted.map(|one| name(one.other as Thing));
+      let key = result_key(&self.section.rule.id, judged, target);
+      let named = emitted.map_or(session.named(), |one| one.named.as_slice());
+      let subjects = named.iter().map(|&t| name(t).to_owned()).collect();
+      (key, subjects)
+    })
   }
 
   /// A finding shows this place too.
@@ -773,7 +888,7 @@ impl Rule {
     Ok(())
   }
 
-  fn measured(&mut self, value: f64, place: i32) -> Result<i32, String> {
+  fn measured(&mut self, value: f64, place: i32, emitted: Option<&Emission>) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
     let count = crate::rows::whole(value / self.unit.factor);
     if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
@@ -783,7 +898,7 @@ impl Rule {
       Ok(Some(held)) => held,
       Ok(None) => return Ok(0),
       Err(gap) => {
-        self.note(first, gap);
+        self.note(first, gap, emitted);
         return Ok(2);
       }
     };
@@ -791,15 +906,9 @@ impl Rule {
     let place = if place < 0 { session::place_on(first, 0) } else { place };
     let at = position(place).ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
     let rule = &self.section.rule;
-    let key: Vec<String> = [first, second]
-      .into_iter()
-      .filter(|&thing| thing >= 0)
-      .map(id)
-      .collect();
-    let subjects = with(|session| session.named().to_vec());
-    let subjects: Vec<String> = subjects.into_iter().map(|thing| id(thing as i32)).collect();
+    let (key, subjects) = self.identity(first, second, emitted);
     self.findings.push(json!({
-      "key": format!("{}/{}", rule.id, key.join("/")),
+      "key": key,
       "rule": rule.id,
       "version": rule.version,
       "subjects": subjects,

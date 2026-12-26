@@ -11,6 +11,7 @@ pub mod rules {
     chute_enters,
     chute_shade,
     chute_ends,
+    chute_grade,
     chute_steep,
     net_tested,
     pit_sides,
@@ -22,6 +23,7 @@ pub mod rules {
     post_near,
     post_passage,
     post_rope,
+    post_room,
     slide_total,
     post_stops
   );

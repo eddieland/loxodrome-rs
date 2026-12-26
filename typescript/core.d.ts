@@ -1,5 +1,9 @@
 /** What `rules.ts` stands on: the words of the core, which take and give only numbers. */
 declare module "core" {
+  export function emit(other: number, value: number, place: number): number;
+  export function emit_show(label: number, place: number): number;
+  export function natural_log(value: number): number;
+  export function label(name: string): number;
   export function name(thing: number): number;
   export function kind(thing: number): number;
   export function number_of(thing: number, property: number): number;

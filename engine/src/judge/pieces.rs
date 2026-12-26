@@ -140,6 +140,9 @@ pub struct Job {
   pub ordinal: usize,
   pub rule: usize,
   pub first: String,
+  /// Even a missing worker must account for each known link occurrence.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub ends: Vec<String>,
   pub need: Vec<String>,
   pub blocked: Option<Hole>,
 }
@@ -421,6 +424,13 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         ordinal,
         rule: index,
         first: map.id(first).into(),
+        ends: rule
+          .each
+          .and_then(|p| map.links(first, p))
+          .unwrap_or_default()
+          .iter()
+          .map(|&t| map.id(t).to_owned())
+          .collect(),
         need: Vec::new(),
         blocked: None,
       };

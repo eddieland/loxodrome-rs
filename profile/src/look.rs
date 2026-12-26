@@ -50,6 +50,7 @@ pub struct Took {
   pub time: Duration,
   /// What `judge` gave, or nothing if it stopped.
   pub code: Option<i32>,
+  pub emitted: bool,
 }
 
 /// How long a rule took for each thing of a map.
@@ -234,7 +235,13 @@ fn end(judged: Judged, code: Option<i32>) {
       Mode::Nothing => return,
       Mode::Times => {
         let time = look.begun.map_or(Duration::ZERO, |begun| begun.elapsed());
-        look.times.all.push(Took { judged, time, code });
+        let emitted = with(|s| s.has_emissions());
+        look.times.all.push(Took {
+          judged,
+          time,
+          code,
+          emitted,
+        });
         return;
       }
       Mode::Stacks => {

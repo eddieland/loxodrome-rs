@@ -77,7 +77,20 @@ for (const [i, size] of Object.keys(sizes).entries()) {
     assert.deepEqual([before, changed, after], expected);
   }
   const digest = createHash("sha256").update(bytes).digest("hex");
-  if (seed === 42) assert.equal(digest, original[size], `changed answers on ${size}`);
+  if (seed === 42) {
+    // The old bytes are still a useful independent check. Remove just the two
+    // additive gap fields, after comparing the complete reports across hosts.
+    for (const report of [expected[0], expected[2]]) {
+      for (const gap of [...report.gaps, ...report.tried.gaps]) {
+        assert.equal(gap.subjects[0], gap.subject);
+        assert.equal(gap.key, [gap.rule, ...gap.subjects].join("/"));
+        delete gap.key;
+        delete gap.subjects;
+      }
+    }
+    const legacy = createHash("sha256").update(JSON.stringify(expected)).digest("hex");
+    assert.equal(legacy, original[size], `changed answers on ${size}`);
+  }
   console.log(`${sizes[size] * 6} things, ${expected[0].findings.length} findings, ${expected[0].gaps.length} gaps, SHA-256 ${digest}`);
   show("native", size, JSON.parse(native.trim().split("\n")[i]));
   show("wasm", size, samples);

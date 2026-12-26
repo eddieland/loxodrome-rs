@@ -1,3 +1,5 @@
+import type { Report, Results } from "./index.mjs";
+
 /** Load page/pieces.wasm with loadCore. A snapshot is ordinary map JSON text. */
 export interface Inputs {
   id: string;
@@ -15,6 +17,7 @@ export interface Job {
   ordinal: number;
   rule: number;
   first: string;
+  ends?: string[];
   need: string[];
   blocked: { reason: string; missing: string[] } | null;
 }
@@ -28,12 +31,7 @@ export interface Plan {
   rules: Inputs[];
   pieces: Manifest[];
 }
-type RecordList = Record<string, unknown>[];
-interface Said {
-  findings: RecordList;
-  gaps: RecordList;
-  not_in_data: Record<string, number>;
-}
+type Said = Pick<Results, "findings" | "gaps" | "not_in_data">;
 export interface Answer {
   ordinal: number;
   rule: number;
@@ -50,7 +48,6 @@ export interface Receipt {
   have: Record<string, string>;
   answers: Answer[];
 }
-type Batch = Said & { stopped: RecordList };
 export class Pieces {
   constructor(core: object, layout: string, modules: Uint8Array[], options?: {
     profile?: string;
@@ -62,7 +59,7 @@ export class Pieces {
   work(piece: Manifest, rows: string[]): Receipt;
   join(plan: Plan, replies: Receipt[]): {
     jobs: Answer[];
-    report: Batch & { tried: Batch; problems: RecordList; notes: RecordList };
+    report: Report;
   };
   close(): void;
 }

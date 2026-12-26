@@ -33,7 +33,7 @@ writeFileSync(`${FOLDER}/tsconfig.json`, JSON.stringify({
   include: [".", "../../typescript/core.d.ts"],
 }));
 
-const LOX = ["Length", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "meters", "mm", "near", "noVerdictOn", "rule"];
+const LOX = ["Length", "emit", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "noVerdictOn", "rule", "squareRoot"];
 const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
 const all = [...SAME, ...REFUSED].filter(({ body, top }) => `${top}${body}`.includes(word)).map((one, at) => {
   const { kind, body, top, limit } = one;
@@ -118,7 +118,7 @@ for (const one of all) {
     continue;
   }
   const rule = new Rule(core, JSON.stringify(layout), readFileSync(`${base}.wasm`), measures);
-  const by = await reference(core, layout, JSON.parse(readFileSync(`${base}.json`, "utf8")), one.file, measures);
+  const by = await reference(core, layout, JSON.parse(readFileSync(`${base}.json`, "utf8")), one.file, measures, one.arithmetic);
   const [is, wanted] = [says(rule), says(by)];
   if (Boolean(is.stopped) !== Boolean(wanted.stopped) || !same(is.said ?? null, wanted.said ?? null)) {
     const short = (said) => said.stopped ?? JSON.stringify([said.said.findings.map(({ subjects, measured, at, shown }) => [subjects, measured, at, shown]), said.said.gaps, said.said.not_in_data]);

@@ -26,6 +26,11 @@ writeFileSync(resolve(cwd, "consumer.mts"), `
 import { judge, type Report } from "loxodrome";
 const report: Report = await judge("{}", "{}", [new Uint8Array()], { profile: "" });
 const value: number | undefined = report.findings[0]?.limit.value;
+for (const answer of [...report.findings, ...report.gaps]) {
+  const key: string = answer.key;
+  const subjects: string[] = answer.subjects;
+}
+const legacy: string | undefined = report.gaps[0]?.subject;
 // @ts-expect-error The caller supplies module bytes.
 await judge("{}", "{}", ["a path"]);
 `);

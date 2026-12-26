@@ -244,6 +244,12 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call script,tests/park,post_stops,target/post_stops.ts.wasm)
 	$(call script,tests/park,post_fills,target/post_fills.ts.wasm)
 	$(call script,tests/park,post_counts,target/post_counts.ts.wasm)
+	$(call module,tests/park/rules/post_room.py,target/post_room.py.wasm)
+	$(call rust,tests/park,post_room,target/post_room.rs.wasm)
+	$(call script,tests/park,post_room,target/post_room.ts.wasm)
+	$(call module,tests/park/rules/chute_grade.py,target/chute_grade.py.wasm)
+	$(call rust,tests/park,chute_grade,target/chute_grade.rs.wasm)
+	$(call script,tests/park,chute_grade,target/chute_grade.ts.wasm)
 	node tests/wasm.mjs
 	node tests/along.mjs
 	node tests/when.mjs
@@ -254,6 +260,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
+	node --experimental-strip-types tests/results.mjs
 	node tests/pieces.mjs
 
 .PHONY: test-page

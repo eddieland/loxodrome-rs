@@ -149,7 +149,7 @@ const TAKEN: [&str; 21] = [
   "_n",
 ];
 
-const LOX: [&str; 43] = [
+const LOX: [&str; 46] = [
   "nearest_gap",
   "paired_gap",
   "height_above",
@@ -174,6 +174,9 @@ const LOX: [&str; 43] = [
   "SchemaError",
   "Thing",
   "draw",
+  "emit",
+  "logarithm",
+  "square_root",
   "fails",
   "link",
   "meters",

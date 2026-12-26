@@ -36,13 +36,13 @@ EXAMPLES = [
     Example(
         "Far away",
         [draw(Slide, "S", [(0, -15_000), (4, -15_000)], age_group=None, posts=["P"]), _post(15_000)],
-        no_verdict("S", "too_short"),
+        no_verdict("S/P", "too_short"),
     ),
     Example("No post is given", [_slide(posts=[])], no_verdict("S", "missing_link")),
-    Example("The post is not there", [_slide()], no_verdict("S", "missing_thing")),
+    Example("The post is not there", [_slide()], no_verdict("S/P", "missing_thing")),
     Example(
         "Nobody knows for whom",
         [draw(Slide, "S", [(0, 0), (4, 0)], posts=["P"]), _post(0.3)],
-        no_verdict("S", "missing_value"),
+        no_verdict("S/P", "missing_value"),
     ),
 ]

@@ -81,6 +81,12 @@ impl Body<'_, '_> {
       Some(Item::Quantity(number)) => return self.quantity(number, values, named, at, out),
       Some(Item::Strange(problem)) => return Err(problem),
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
+      Some(Item::Known("emit")) => {
+        let ([other, measured], []) = (values, named) else {
+          return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
+        };
+        return self.emit(other, measured, at, out);
+      }
       Some(Item::Known("Measured")) => {
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, "`Measured` takes one value"));
@@ -102,6 +108,12 @@ impl Body<'_, '_> {
         return self.amount(quantity, value, &unit, out);
       }
       Some(Item::Known(math @ ("sqrt" | "ceil" | "floor"))) => return self.simple(math, values, named, at, out),
+      Some(Item::Known(math @ ("square_root" | "logarithm"))) => {
+        let ([value, thing], []) = (values, named) else {
+          return Err(Problem::new(at, format!("write `{math}(value, thing)`")));
+        };
+        return self.checked_math(math, value, thing, at, out);
+      }
       Some(Item::Known(word)) if word.starts_with('$') => return self.of_script(word, values, at, out),
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
@@ -341,6 +353,45 @@ impl Body<'_, '_> {
     })
   }
 
+  fn checked_math(&mut self, name: &str, value: &Expr, thing: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let value_type = self.value(value, out)?;
+    if !value_type.is_number() {
+      return Err(Problem::new(value.at, format!("`{name}` takes a number")));
+    }
+    self.number_as_float(&value_type, value.at, out);
+    let value = self.keep(&Type::Float, out)[0];
+    let thing_type = self.value(thing, out)?;
+    if !matches!(thing_type, Type::Thing(_)) {
+      return Err(Problem::new(
+        thing.at,
+        format!("`{name}` needs a thing to name if it gives no verdict"),
+      ));
+    }
+    let subject = self.keep(&thing_type, out)[0];
+    let root = name == "square_root";
+    out.extend([
+      get(value),
+      float(0.0),
+      Op::W(if root { W::F64Lt } else { W::F64Le }),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.miss(
+      "arithmetic",
+      crate::code::ABOUT_THING,
+      get(subject),
+      Op::W(W::I32Const(0)),
+      at,
+      out,
+    );
+    out.extend([Op::W(W::End), get(value)]);
+    if root {
+      out.push(Op::W(W::F64Sqrt));
+    } else {
+      Self::word("natural_log", out);
+    }
+    Ok(Type::Float)
+  }
+
   /// The float on the stack is whole already.
   pub(super) fn as_whole(&mut self, at: Span, out: &mut Vec<Op>) {
     let whole = self.keep(&Type::Float, out)[0];
@@ -408,6 +459,73 @@ impl Body<'_, '_> {
     ]);
     self.fail_if(code(Fault::Whole, at), out);
     out.push(get(kept));
+  }
+
+  /// Stage the same value and shown places that a single return would give.
+  fn emit(&mut self, other: &Expr, measured: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let kind = self.value(other, out)?;
+    if !matches!(kind, Type::Thing(_)) {
+      return Err(Problem::new(
+        other.at,
+        "emit needs a thing to identify this measurement",
+      ));
+    }
+    self.fitting(measured, &Type::Measured, "emit takes", out)?;
+    let address = self.keep(&Type::Measured, out)[0];
+    out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.push(get(address));
+    if self.shared.limit == Type::Int {
+      out.extend([Op::W(W::I64Load(offset(VALUE, 3))), Op::W(W::F64ConvertI64S)]);
+    } else {
+      out.push(Op::W(W::F64Load(offset(VALUE, 3))));
+    }
+    out.extend([get(address), Op::W(W::I32Load(offset(AT, 2)))]);
+    Self::word("emit", out);
+    self.fail_if(code(Fault::Measured, at), out);
+
+    let list = self.local(ValType::I32);
+    let next = self.local(ValType::I32);
+    let left = self.local(ValType::I32);
+    out.extend([
+      get(address),
+      Op::W(W::I32Load(offset(SHOWN, 2))),
+      tee(list),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.pay_for(list, at, out);
+    out.extend([
+      get(list),
+      Op::W(W::I32Load(offset(COUNT, 2))),
+      set(left),
+      get(list),
+      Op::W(W::I32Load(offset(crate::code::VALUES, 2))),
+      set(next),
+      Op::W(W::Loop(BlockType::Empty)),
+      get(left),
+      Op::W(W::I32Eqz),
+      Op::W(W::BrIf(1)),
+      get(next),
+      Op::W(W::I32Load(offset(0, 2))),
+      get(next),
+      Op::W(W::I32Load(offset(8, 2))),
+    ]);
+    Self::word("emit_show", out);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.extend([
+      get(next),
+      Op::W(W::I32Const(16)),
+      Op::W(W::I32Add),
+      set(next),
+      get(left),
+      Op::W(W::I32Const(1)),
+      Op::W(W::I32Sub),
+      set(left),
+      Op::W(W::Br(0)),
+      Op::W(W::End),
+      Op::W(W::End),
+    ]);
+    Ok(Type::Nothing)
   }
 
   /// `Measured(value)`, of the type of the limit.
