@@ -47,7 +47,7 @@ See [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/host/examples/pie
 
 ## Native host
 
-[`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) runs modules with wasmtime. Its limits stand in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does). Each instruction draws on a budget. Each engine word costs many steps. Otherwise a small rule could keep the engine busy while spending very little. The whole-map allowance is available from the start. The order can affect which call runs out first. See `the_order_of_the_map_does_not_matter` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs) for a case that fits overall.
+[`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) runs modules with wasmtime. Its limits stand in the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has). Each instruction draws on a budget. Each engine word costs many steps. Otherwise a small rule could keep the engine busy while spending very little. The whole-map allowance is available from the start. The order can affect which call runs out first. See `the_order_of_the_map_does_not_matter` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs) for a case that fits overall.
 
 When starting a module, the host links only the words it imports. A rule that never asks for a profile pays no cost to link those words.
 

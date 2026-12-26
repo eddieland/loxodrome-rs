@@ -32,11 +32,11 @@ A budget can stop a runaway loop. It cannot guarantee fair access to a shared ma
 | --- | --- | --- |
 | A module from Python or TypeScript, by itself | 200,000,000 in one judgement | 16 MiB |
 | A module from Rust, by itself | no limit | no limit |
-| The native host, for each rule | Up to 5 billion per call, subject to the remaining aggregate fuel | 32 MiB per module |
+| The native host, for each rule | Up to `STEPS` per call at the default multiplier, subject to the remaining aggregate fuel | 32 MiB per module |
 
-At the default multiplier, [Running::expect](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) gives a rule **5 billion plus 100 million per first thing** overall. A call starts with the smaller of its 5 billion cap and what remains of that total. The initial 5 billion matters on small maps. Link occurrences share that allowance. Checked pieces start their own totals. `collect_the_native_budget_counterexample` in [piece_search.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/piece_search.rs) shows the difference.
+The default aggregate allowance is **`STEPS` plus `STEPS_EACH` per first thing**. Link occurrences share that allowance. Each call gets the smaller of the per-call cap and the remaining allowance. Checked pieces calculate their own totals from the jobs queued for the rule on each piece. The [native host defines both constants](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/lib.rs) and [`Running` applies the limits](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs). `collect_the_native_budget_counterexample` in [piece_search.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/piece_search.rs) shows the difference between a whole run and checked pieces.
 
-The compiler's own limits work even in a page and can identify a line. The numbers stand in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/lib.rs) of the compiler and in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/lib.rs) of the host. The memory of such a module stands in [`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) of the compiler, and that of the host in [`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs).
+The compiler's own limits work even in a page and can identify a line. The compiler defines its step limit in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/lib.rs) and its memory limit in [`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs).
 
 A rule that has a reason gets more by [`budgets.toml`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/budgets.toml) beside the schema. Give a multiplier up to 100 and explain why. Reviewers can see the reason beside the number. It scales steps, memory and time together.
 
