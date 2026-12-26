@@ -183,6 +183,7 @@ impl Session {
   fn clear(&mut self) {
     self.named.clear();
     self.names.clear();
+    self.judged = 0;
     self.emitted.clear();
     self.others.clear();
     self.touched.clear();

@@ -1107,3 +1107,23 @@ fn one_unknown_limit_compares_each_emission_on_its_own() {
   assert_eq!(gaps[0]["subjects"], json!(["first", "a%2Fb"]));
   assert_eq!(gaps[0]["key"], "thing.wide/first/a%252Fb");
 }
+
+#[test]
+fn emissions_belong_to_one_judgement_on_one_map() {
+  use crate::judge::judge_emitted;
+  use crate::session::{emit, select, selected};
+
+  let rule = open(&section()).unwrap();
+  map(&json!({"thing":[{"id":"a","likes":[]},{"id":"b","likes":[]}]}));
+  judge_at(rule, 0, 0);
+  assert_eq!(emit(1, 100_000.0, -1), 0);
+  assert_eq!(judge_emitted(rule), 1);
+  judge_said(rule).unwrap();
+  select(selected());
+  assert_eq!(emit(1, 100_000.0, -1), -1);
+  judge_at(rule, 0, 0);
+  assert_eq!(emit(1, 100_000.0, -1), 0);
+  assert_eq!(emit(1, 100_000.0, -1), -1);
+  judge_emitted(rule);
+  assert!(judge_said(rule).unwrap_err().contains("same thing twice"));
+}
