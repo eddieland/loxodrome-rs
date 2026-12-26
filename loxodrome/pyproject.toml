@@ -33,6 +33,7 @@ loxodrome = "loxodrome.cli:app"
 Repository = "https://github.com/eddieland/loxodrome-rs"
 
 [project.optional-dependencies]
+arrow = ["pyarrow>=16", "numpy>=1.24", "pyproj>=3.5"]
 shapely = ["shapely>=2.0,<3.0"]
 vectorized = ["numpy>=1.24"]
 
