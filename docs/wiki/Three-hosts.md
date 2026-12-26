@@ -12,7 +12,7 @@ There is one implementation of that comparison in [judge.rs](https://github.com/
 flowchart TD
   M[Compiled rule] --> N[Native]
   M --> B[Page]
-  P[Python function] --> H[Python host]
+  P[Python function] --> H[Plain Python host]
   N --> E[Same Rust engine source]
   B --> E
   H --> E

@@ -16,15 +16,6 @@ Here for the distance library alone? Go straight to [[Distances]]. It measures o
 
 A **schema** describes things and their properties. A **rule** measures one thing or one link at a time. A **host** runs the rule. The **engine** owns the map, answers the rule's questions and compares the result with the limit. A **finding** records a broken limit. A **gap** means there was no verdict.
 
-```mermaid
-flowchart LR
-  S[Schema] --> R[Typed rule]
-  R --> W[Wasm module]
-  W --> H[Host]
-  H <--> E[Engine]
-  E --> F[Finding or gap]
-```
-
 A pass can leave both lists empty. The module is the compiled form of the rule. The Python host can also call a Python rule directly. [[Three hosts]] explains how the answers stay comparable. When a word such as *profile* seems to mean two things, try the [[Glossary]].
 
 ## What holds everywhere
@@ -34,7 +25,7 @@ A pass can leave both lists empty. The module is the compiled form of the rule. 
 - Keep unknown, none and zero distinct. Never turn missing evidence into a pass.
 - Reject incompatible contracts and unknown settings. Silently ignoring one can lose a finding.
 
-Prefer a rule that is easy to read. Measure before making it faster. [[Decisions]] gives the reasons and the tests. [[Roadmap]] separates today's limits from possible work.
+Prefer a rule that is easy to read. Measure before making it faster. [[Decisions]] gives the reasons and the tests. [[Roadmap]] lists current limits and the examples that show them.
 
 ## Where to begin
 

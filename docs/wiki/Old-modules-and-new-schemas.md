@@ -8,14 +8,6 @@ A developer could forget to raise it. And two identical layouts can carry differ
 
 So first resolve the schema into its [[layout|Schema]]. A **digest** is a short name computed from the data. The engine recomputes it when it opens the layout. It then checks the rule against that layout.
 
-```mermaid
-flowchart LR
-  A[Layout] -->|Recompute| D[Digest]
-  D --> C{Matches rule?}
-  C -->|Yes| W[Check dependencies]
-  C -->|No| B[Rebuild]
-```
-
 ## What changed?
 
 | Edit | Consequence |

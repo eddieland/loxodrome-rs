@@ -1,6 +1,6 @@
 # This wiki
 
-**Edit `docs/wiki` in the repository.** Change a page beside the code it describes. A merge that changes this folder on `main` [publishes the wiki](https://github.com/eddieland/loxodrome-rs/blob/main/.github/workflows/wiki.yml). The next publication overwrites edits made in GitHub's wiki editor.
+**Edit `docs/wiki` in the repository.** Change a page beside the code it describes. A push to `main` that changes this folder starts the [wiki publication workflow](https://github.com/eddieland/loxodrome-rs/blob/main/.github/workflows/wiki.yml). The next publication overwrites edits made in GitHub's wiki editor.
 
 ## What belongs here
 
@@ -19,7 +19,7 @@ If something stands there already, link to it. The same thing in two places is s
 
 - One subject to a page, in the present tense. How it is now comes first.
 - Short sentences and plain words. Examples come from the playground and from `tests/park`.
-- Distinguish a possible alternative from one the project tried. Mark guesses in [[Roadmap]] and give the evidence for their order.
+- Ground [[Roadmap]] in current code and tests. Label its ordering as an assumption.
 - Give a number only if it stands in the code, or if a command here prints it. Name the file or the command.
 - Name the test that would fail if a claim were no longer true. Run the commands. Copy output from the run and say which part you kept.
 
@@ -29,8 +29,8 @@ Use small Mermaid diagrams for a sequence of calls. Check the arrows and labels 
 
 ## How it is checked
 
-[CI](https://github.com/eddieland/loxodrome-rs/blob/main/.github/workflows/ci.yml) runs the wiki check. If [check_wiki.py](https://github.com/eddieland/actions/blob/main/check-wiki/check_wiki.py) is available, run it with Python 3 from the repository root and pass `docs/wiki` as its argument. It needs only the standard library.
+[CI](https://github.com/eddieland/loxodrome-rs/blob/main/.github/workflows/ci.yml) runs the wiki check in the `ci-passed` job.
 
-For a local check without that file, resolve page names, headings and repository paths against the checkout. Compare the sidebar with every page. Check incoming links from the README and contract too. Keep any local check script outside this folder.
+For a local check, resolve page names, headings and repository paths against the checkout. Compare the sidebar with every page. Check incoming links from the README and contract too. Keep any local check script outside this folder.
 
 **No check says whether a page is still true.** That is for whoever changes the code, and for whoever reviews the change.

@@ -1,6 +1,6 @@
 # Decisions
 
-These are the boundaries to look for in a review. The alternatives are ways to think about the trade, without assuming anyone built them. The last line of each is a suggested test for reopening the choice.
+These are the boundaries to look for in a review. The alternatives are ways to think about the trade, without assuming anyone built them. The last line of each gives a condition for reconsidering the choice.
 
 ## 1 · Where map knowledge lives
 
