@@ -20,7 +20,7 @@ To measure, the engine lays a plane on the ellipsoid and puts the points on it, 
 - **Heights do not count** in a distance, a length or an area. All of these are as seen from above. A line drawn straight up can touch another line or a border at its one position. The contact on the upright line has its first height.
 - **A place between two positions** is worked out on the straight line in space, and then put on the ellipsoid. To take the middle of two latitudes and longitudes instead would be off by meters on a long line, and by more near a pole.
 
-`place_along` adds the lengths from the start in the same order as `line_length` and `length_before`. Feeding the length back finds the end even after many trips over the same ground. A distance within one micrometer of a drawn position counts as reaching it.
+`place_along` adds the lengths from the start in the same order as `line_length` and `length_before`. Feeding the length back finds the end even after many trips over the same ground. An exact accumulated length takes precedence over the one-micrometer tolerance, even when two drawn positions are closer than that.
 
 The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short distances with [[Distances]]. `stays_on_the_chord_everywhere` looks at the places between.
 

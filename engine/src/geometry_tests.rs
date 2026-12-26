@@ -71,6 +71,23 @@ fn a_place_lies_so_far_along_a_line() {
 }
 
 #[test]
+fn an_exact_length_finds_the_end_of_a_submicrometer_edge() {
+  let mut map = open();
+  let rows = json!({"line": [{
+    "id": "near-pole",
+    "at": [[89_999_898_000_i64, 0], [89_999_900_000_i64, 0], [89_999_900_000_i64, 1]],
+    "heights_mm": [0, 100, 200]
+  }]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  let before = length_before(0, place_on(0, 1));
+  let full = line_length(0);
+  assert!(full > before && full - before < 1.0);
+  assert_eq!(place_height(place_along(0, before)), 100_000.0);
+  assert_eq!(place_height(place_along(0, full)), 200_000.0);
+}
+
+#[test]
 fn short_edges_after_many_long_ones_still_reach_the_drawn_end() {
   let mut map = open();
   let mut at = vec![[0, 0]];

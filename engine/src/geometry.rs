@@ -35,18 +35,30 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
   // Sum the same prefixes as length_before and length_um. Subtracting
   // the edges from the total can miss even the last drawn position.
   let mut before_m = 0.0;
+  let mut snapped = None;
   for (index, length) in lengths_m(map, line).enumerate() {
     let left_um = after_um - before_m * 1e6;
-    if left_um <= ROUNDING_UM {
+    if left_um == 0.0 {
       return Ok(Some(Place::drawn(map, line, index)));
+    }
+    if left_um.abs() <= ROUNDING_UM {
+      snapped.get_or_insert(index);
     }
     before_m += length;
     if before_m * 1e6 - after_um > ROUNDING_UM {
+      if let Some(index) = snapped {
+        return Ok(Some(Place::drawn(map, line, index)));
+      }
       let along = (left_um / (length * 1e6) * PARTS as f64).round() as i128;
       return Ok(Some(Place::between(map, line, index, along, PARTS)));
     }
   }
-  Ok((after_um - before_m * 1e6 <= ROUNDING_UM).then(|| Place::drawn(map, line, last)))
+  let left_um = after_um - before_m * 1e6;
+  if left_um == 0.0 {
+    return Ok(Some(Place::drawn(map, line, last)));
+  }
+  let index = snapped.or_else(|| (left_um <= ROUNDING_UM).then_some(last));
+  Ok(index.map(|index| Place::drawn(map, line, index)))
 }
 
 /// The place itself if it lies on the line, or the nearest one of the line.
