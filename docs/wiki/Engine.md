@@ -32,6 +32,8 @@ Each thing has a number. Each kind has a table with a column for each property (
 
 Rows come in through one door, `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. What a changed row does not say is not known from then on: the old value does not stay. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
 
+The reader takes each position straight from JSON as a pair of integers, and each height as an integer too. The schema decides what the other values mean. If the shape of the input gets in the way, it reads the original JSON again to name the same first problem and let the last of two repeated keys stand.
+
 **A row whose form is wrong refuses the whole edit**: a property that is not in the schema, a quantity without a unit, an id that is there twice. A row whose positions cannot be is left out, and a text that the schema does not know counts as not known. Both stand in `problems`. A link to a thing that was left out stays, so that the rule gets `missing_thing` and does not take the link for none.
 
 **A link that is turned around** is not in the data. The engine works it out after each edit. Here is a gap that you should know: if a frame does not say which posts carry it, nobody can count it at the posts. So the list of what a post carries is too short, and nothing says so.
