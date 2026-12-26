@@ -70,7 +70,7 @@ A profile is checked against its rule. It cannot silently loosen an exception. A
 
 A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. An emission adds its target after `@`, so `post.room/P@A` judges P alone. Split at `@` and then `/` before decoding `%2F`, `%40` and `%25` in each id. A change of value or version leaves that key alone. Keep repeated keys. [[Judging in pieces]] explains why repeated keys matter.
 
-A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. For one release `subject` on a gap also gives the first id. Read `reason` and `about` together. See the [report reader's guide](../results.md).
+A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. For one release `subject` on a gap also gives the first id. Read `reason` and `about` together. See the [report reader's guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 | Reason | Inspect |
 | --- | --- |
