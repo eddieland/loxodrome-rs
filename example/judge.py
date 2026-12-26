@@ -99,6 +99,7 @@ if __name__ == "__main__":
     try:
         profile = args.profile.read_text(encoding="utf-8") if args.profile else ""
         use = Use(Path("example/playground"))
+        core.strangers(profile, [])
     except (OSError, ValueError, SchemaError) as why:
         parser.error(str(why))
     try:

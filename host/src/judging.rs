@@ -20,11 +20,14 @@
 use std::fs;
 use std::path::Path;
 
-use loxodrome_engine::rows::fatal;
-use loxodrome_engine::session::drop_map;
+use loxodrome_engine::map::Map;
+use loxodrome_engine::rows;
+use loxodrome_engine::schema::Schema;
+use loxodrome_engine::session::{drop_map, with};
+use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
-use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, open_map, profile_given, report_open};
+use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, report_open};
 
 /// Run the command with the arguments after its name and return its exit
 /// status.
@@ -153,7 +156,7 @@ fn lines(report: &Value) -> String {
 
 fn run(
   schema: &str,
-  rows: &str,
+  map_file: &str,
   modules: &[String],
   cost: bool,
   (budgets, grants): &(Budgets, u32),
@@ -161,10 +164,8 @@ fn run(
 ) -> Result<Value, String> {
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
   let schema = text(schema)?;
-  let rows = match text(rows) {
-    Ok(text) => text,
-    Err(error) => return Ok(fatal(&error)),
-  };
+  let mut map = Schema::read(&schema).and_then(Map::new)?;
+  strangers(profile, &[])?;
   let host = Host::new()?;
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
   for name in modules {
@@ -214,10 +215,14 @@ fn run(
       }
     }
   }
-  let map = match open_map(&schema, &rows) {
-    Ok(map) => map,
-    Err(error) => return Ok(loxodrome_engine::rows::refused(&schema, &rows, &error)),
+  let data = match text(map_file) {
+    Ok(text) => text,
+    Err(error) => return Ok(rows::fatal(&error)),
   };
+  if let Err(error) = rows::edit(&mut map, &data) {
+    return Ok(rows::refused(&schema, &data, &error));
+  }
+  let map = with(|session| session.hold_map(map));
   let said = report_open(&mut all, profile);
   drop_map(map);
   let mut said = said?;
