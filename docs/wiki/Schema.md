@@ -2,13 +2,6 @@
 
 What does `post.carries` mean, and why can a rule read it when the JSON never mentions it? In [the park](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml), `Frame.posts` names the posts. `Post.carries` declares the reverse link. The schema gives the rule both directions. Only the forward one goes in the data.
 
-```mermaid
-flowchart LR
-  S[schema.toml] --> L[Layout]
-  L --> J[JSON for the engine]
-  L --> K[Types for your language]
-```
-
 ## How do I add a word?
 
 First decide who needs to know it. Start in the folder with `schema.toml`.
@@ -30,7 +23,7 @@ holds = "whole number"
 about = "How many seats hang from the beam."
 ```
 
-A swing row can now say `"seats": 2`. The helper `room` divides the length of the beam by this count. Its caller checks for zero first. An omitted count gives a gap. Choose one of the definitions below. Each uses types already imported in the playground's words file.
+A swing row can now say `"seats": 2`. Regenerate the kinds using the `make try` command below. Read the field in the rule as `swing.seats` in Python or TypeScript and as `swing.seats()?` in Rust, including when calling a helper. The helper `room` divides the length of the beam by this count. Choose one of the definitions below. Each uses types already imported in the playground's words file.
 
 **Rust** in `words.rs`. Import `room` from `crate::words` in the rule and use `room(swing)?`.
 
@@ -56,7 +49,22 @@ export function room(swing: Swing): Length {
 }
 ```
 
-The playground already has these definitions. From the repository root run the line for your language to check the caller.
+In Python the rule body in `rules/swing_room.py` uses the property in a guard and then calls the helper. The first read of an omitted count ends the judgement with a gap.
+
+```python
+def swing_room(swing: Swing) -> Measured:
+    if swing.seats == 0:
+        return Measured.nothing()
+    return Measured(room(swing))
+```
+
+Add a gap case to the rule's examples when you add a property it reads. In this case `draw_swing` leaves the `seats` field out when its third argument is `None`.
+
+```python
+Example("Nobody counted the seats", [draw_swing("A", meters(1), None)], no_verdict("A", "missing_value"))
+```
+
+The playground already has this property, rule and example. From the repository root run the line for your language to see the result.
 
 ```bash
 make try rule=example/playground/rules/swing_room.rs map=example/data/playground.json
@@ -65,6 +73,13 @@ make try rule=example/playground/rules/swing_room.ts map=example/data/playground
 ```
 
 Look for the failure at `by-the-gate` and `1 times missing_value (seats)`. In [the input](https://github.com/eddieland/loxodrome-rs/blob/main/example/data/playground.json), `new-one` is the swing without a seat count. See `test_the_small_map` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py). [[Missing values]] explains why zero gives a different answer.
+
+To try adding a property, use a disposable checkout and make these edits to the Python playground:
+
+1. Copy the `[kind.Swing.seats]` table in `example/playground/schema.toml` to a new table named `[kind.Swing.seats_in_use]`, with its own `about` text.
+2. In `example/playground/words.py`, divide by `swing.seats_in_use` in `room` and write `values["seats_in_use"]` in `draw_swing`. In `rules/swing_room.py`, change the zero check to read `swing.seats_in_use`. In its `EXAMPLES` list, change the explicit `seats=5` on the bent beam to `seats_in_use=5`. The examples that call `draw_swing` use the new field through that helper, including the case that omits it.
+3. In `example/data/playground.json`, add `"seats_in_use": 3` to `by-the-oak` and `"seats_in_use": 2` to `by-the-gate` and `small-one`. Leave it out of `new-one`.
+4. Run the Python `make try` line again. The failure moves to `by-the-oak`, and the summary reports `1 times missing_value (seats_in_use)`.
 
 ### Add one measurement for all languages
 
@@ -107,12 +122,12 @@ A digest is a short name for the meaning of the layout. The engine computes it a
 | File | Printed by | When |
 | --- | --- | --- |
 | `kinds.py` | [`python.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/python.rs) | When `loxodrome.rules` loads the schema, if it differs |
-| `kinds.rs` | [`rust.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/rust.rs) | By `build.rs` of the crate with the rules, in each build |
-| `kinds.ts` | [`typescript.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/typescript.rs) | By `make types` |
+| `kinds.rs` | [`rust.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/rust.rs) | When Cargo runs the build script of the crate with the rules |
+| `kinds.ts` | [`typescript.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/typescript.rs) | By `make types` or when `make try` builds a TypeScript rule |
 
 None of them is in git. A printed file that is committed is soon an old one, and nobody sees that by looking at it.
 
-In each language a kind is a class of its own, and a quantity is a type of its own. A weight cannot stand in for a length. The Python, Rust and TypeScript checks catch that before judgement. See `test_the_printed_classes_say_what_the_layout_says` and `test_a_layout_says_which_words_lie_beside_it` in [test_schema.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_schema.py).
+Each language gives kinds and quantities distinct types. A weight cannot stand in for a length. The Python, Rust and TypeScript checks catch that before judgement. See `test_the_printed_classes_say_what_the_layout_says` and `test_a_layout_says_which_words_lie_beside_it` in [test_schema.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_schema.py).
 
 **A value that nobody knows is no value in the types.** To read it ends the rule, with an exception in Python and TypeScript and with `?` in Rust. A value that can be none is in the type, as `None`, `null` or an `Option`. So the author has to say what none means, and does not have to think of what is not known.
 

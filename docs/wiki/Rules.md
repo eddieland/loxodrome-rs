@@ -15,6 +15,24 @@ The rule can point anywhere it has a valid place. In `post.clear` it chooses the
 
 [Rule::measured](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) turns a place into `lat_ndeg` and `lon_ndeg`. A compiled rule leaves a place handle at byte 24. A negative value requests the default. Test `an_example_says_where_a_finding_points_and_what_it_shows` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs).
 
+In the “A little more” example for `post.near`, slide S runs from (0, 0) to (4, 0) and links to post P at (2, 0.6), in metres east and north. The rule judges the link from S to P, then explicitly points at P.
+
+```python
+near = frame.nearest(post.place())
+return Measured(near.distance_to(post.place())).at(post.place()).show(near=near)
+```
+
+The 600 mm gap exceeds the 500 mm maximum. In the equatorial run, these are the finding's fields for the pin and the additional place. Without the explicit `.at(post.place())`, the pin would go to the start of S, the first thing judged.
+
+```json
+{
+  "key": "post.near/S/P",
+  "subjects": ["S", "P"],
+  "at": {"lat_ndeg": 5426, "lon_ndeg": 17966},
+  "shown": {"near": {"lat_ndeg": 0, "lon_ndeg": 17966}}
+}
+```
+
 ## One judgement
 
 The host asks `judge_begin` how many times to judge a row. A link can occur more than once. `judge_at` prepares each occurrence and clears temporary storage. It can skip a judgement, for example if the rule is off. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-host-does) lists the calls.
@@ -25,7 +43,7 @@ Once the rule has finished, `judge_said` sorts the findings and gaps and hands t
 
 ## The limit
 
-A rule says only the name of its limit and what it is. The number stands in the file beside it. The name ends in a unit, and the value is rounded to that unit before the two are compared. Thus 1200 and 1200 compare equal. The price is that the unit has to be small enough. `make try` looks for that.
+The rule declares the name and type of its limit. Its settings file supplies the number. A quantity limit has a unit suffix, such as `_mm`. The engine rounds the measured value to that unit before comparing. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
 
@@ -42,7 +60,7 @@ A rule on a link holds each end against its own limit. If both are broken, the o
 
 Examples keep the settings from the build. Live maps use the current settings. The engine knows which maps it drew itself. Without that, a profile with another limit would make sound examples fail.
 
-A profile is checked against the rule on which it lies. It cannot silently loosen an exception. An override for a place where the rule is off may need `off = false` to take effect. Otherwise the engine can refuse it as ineffective. What is odd and still allowed comes back in `rule_notes`.
+A profile is checked against its rule. It cannot silently loosen an exception. An override for a place where the rule is off may need `off = false` to take effect. Otherwise the engine can refuse it as ineffective. The engine's `rule_notes` provides messages that the host puts in the report's top-level `notes`.
 
 `trial` and `when` only go through the engine. See [[Hosts]] for how the host acts on them.
 

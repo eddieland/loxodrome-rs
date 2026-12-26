@@ -1,6 +1,6 @@
 # A tour
 
-**Why is the mark on the net when the rule checks the post?** Follow one finding from a five-row map. You can read this page in one sitting. To run it, choose one language and use a shell at the repository root. The first build takes longer than the walk through the code.
+**Why is the mark on the net when the rule checks the post?** Follow one finding from a five-row map. To run it, choose one language and use a shell at the repository root.
 
 ## 1 · Put five things on the map
 
@@ -45,13 +45,18 @@ The [[schema|Schema]] produces a **layout**, the numbered tables the engine read
 
 ## 3 · Read one rule
 
-Pick [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs), [Python](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.py) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts). Look for `judge` or `post_clear`. The same [post_clear.toml](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.toml) sets `min_room_mm = 1500` and severity `error`.
+The rule body below uses Python. See the same search in [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts). The shared [post_clear.toml](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.toml) sets `min_room_mm = 1500` and severity `error`.
 
-```mermaid
-flowchart LR
-  P[Post P] --> A["Another post within 300 mm?"]
-  A -->|Yes| Z[Return zero]
-  A -->|No| F[Look for frames within 2 m]
+```python
+def post_clear(post: Post) -> Measured:
+    place = post.place()
+    if len(near(Post, place, mm(300))) > 1:
+        return Measured(mm(0)).at(place)
+    for frame in near(Frame, post, meters(2)):
+        if frame not in post.carries:
+            frame.name_in_finding()
+            return Measured(frame.distance_to(place)).at(frame.nearest(place))
+    return Measured.nothing()
 ```
 
 The small search starts at a **place**. It includes P itself, so the code asks whether the count exceeds one. Q is too far away. The second search uses the full **reach** of 2 m. That is how far to look. The minimum room is a separate number.
@@ -68,18 +73,11 @@ make try rule=tests/park/rules/post_clear.py map=target/five.json
 make try rule=tests/park/rules/post_clear.ts map=target/five.json
 ```
 
-```mermaid
-flowchart LR
-  R[One rule file] --> W[post_clear.wasm]
-  T[Settings and examples] --> W
-  S[schema.toml] --> L[schema.json]
-```
-
 Look in `target/try/tests/park/`. The `.wasm` file contains code and a `rule` section with the description, settings and examples. `schema.json` is the layout. The [Makefile](https://github.com/eddieland/loxodrome-rs/blob/main/Makefile) builds the park's shared measurements too. This particular rule calls only engine words.
 
 ## 5 · Watch the host
 
-A **host** opens the map, starts the module and asks about each post. Here the native host runs even if your file was TypeScript. The first four lines of output are the same on all three routes.
+A **host** opens the map, starts the module and asks about each post. Here the native host runs even if your file was TypeScript. The rule summary is the same on all three routes. On a first TypeScript run, npm setup can print lines before it.
 
 ```text
 post.clear 1: 3 examples
@@ -88,26 +86,11 @@ map: 2 judged, 1 findings, 0 no verdict, 1 with nothing to measure
   fails: P with 1000 mm, the limit is 1500 mm. It also names N
 ```
 
-```mermaid
-flowchart LR
-  H[Native host] --> P[Judge P]
-  H --> Q[Judge Q]
-  P --> V[Measurement]
-  Q --> X[Nothing to measure]
-```
-
 Five rows, two judgements. Q is a long way from every frame. There is nothing to measure there. The search completed and found no eligible frame. A gap would mean there was too little evidence to decide. A stopped rule would lose its partial report. The `look` line later in the output asks whether the examples would notice a different limit. Keep it for [[Debug a rule]].
 
 ## 6 · Follow the engine calls
 
 [The engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs) returns nearby frames in distance order, then by id for ties. The rule walks the list. S touches P, but P carries it. N is next. The rule stops looking as soon as it finds a frame P does not carry.
-
-```mermaid
-flowchart LR
-  S["S · 0 m"] -->|Skip own slide| N["N · 1 m"]
-  N -->|Return| V[1000 mm at N]
-  N -.->|Never needed| T["T · 1.4 m"]
-```
 
 The rule names N and gives the nearest place on N. It leaves the comparison to [judge.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs). In the unit of the limit, **1000 is below 1500**. That makes one finding, even though T is also too close.
 
@@ -120,33 +103,25 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
   target/try/tests/park/schema.json target/five.json target/try/tests/park/post_clear.wasm
 ```
 
-Here is the start of the only entry in `findings`.
+Here is the only entry in `findings`.
 
-```text
-      "key": "post.clear/P",
-      "rule": "post.clear",
-      "version": 1,
-      "subjects": [
-        "P",
-        "N"
-      ],
-      "at": {
-        "lat_ndeg": 9044,
-        "lon_ndeg": 0
-      },
-      "measured": 1000,
-      "unit": "mm",
-      "severity": "error",
-```
-
-```mermaid
-flowchart LR
-  K["Key · post.clear/P"] --> S["Subjects · P and N"]
-  S --> A["Pin · middle of N"]
+```json
+{
+  "key": "post.clear/P",
+  "rule": "post.clear",
+  "version": 1,
+  "subjects": ["P", "N"],
+  "at": {"lat_ndeg": 9044, "lon_ndeg": 0},
+  "measured": 1000,
+  "unit": "mm",
+  "severity": "error",
+  "limit": {"name": "min_room_mm", "value": 1500, "where": {}},
+  "shown": {}
+}
 ```
 
 P owns the judgement. N helps explain it. The pin is halfway between N's two longitudes because that is the nearest point to P. Without an explicit place, the default would be P's first position. [[Rules]] explains the difference between this pin and extra places a rule can show.
 
-**Try one change.** Let P carry N. Guess which of the three fields in the drawing will stay the same. [[Debug a rule]] runs that experiment without editing the source.
+**Try one change.** Let P carry N. Predict what happens to `key`, `subjects` and `at`. [[Debug a rule]] runs that experiment.
 
 The checks behind the tour are `test_every_rule_says_what_its_examples_expect` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py) and the `post_clear` comparison in [wasm.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/wasm.mjs).
