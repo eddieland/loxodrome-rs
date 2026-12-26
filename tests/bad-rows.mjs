@@ -121,4 +121,4 @@ writeFileSync(file, "{");
 const fatal = run("--text", layout, file, path);
 assert.equal(fatal.status, 3);
 assert.deepEqual(JSON.parse(fatal.stdout), python.at(-1));
-console.log("13 defects, three identical reports and five distinct exit codes");
+console.log(`${cases.length - 1} damaged maps, three matching reports and five distinct exit codes`);

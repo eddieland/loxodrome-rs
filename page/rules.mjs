@@ -294,7 +294,7 @@ export class Rule {
     }
     if (code === NOTHING) {
       const done = core.judge_emitted(number);
-      return this.taken(done === 0 ? core.judge_nothing(number) : done);
+      return this.taken(done === 0 ? (core.judge_nothing?.(number) ?? 0) : done);
     }
     // The memory of a module can grow, and then an older view is of nothing.
     const memory = new DataView(this.memory.buffer);

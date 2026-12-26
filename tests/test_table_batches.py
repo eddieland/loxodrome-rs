@@ -71,7 +71,7 @@ def test_invalid_rows_never_reach_judgement() -> None:
     s = pytest.importorskip("shapely")
     with pytest.raises(SchemaError, match="post.id row 0.*twice"):
         open_map(schema, corner={"id": ["2"]}, post=Table({"id": [2], "geometry": [s.Point(0, 0)]}, crs=4326))
-    with pytest.raises(SchemaError, match="slide.posts row 1.*leads"):
+    with pytest.raises(SchemaError, match="slide.posts row 1.*corner.*existing post"):
         open_map(
             schema,
             corner={"id": ["2"]},

@@ -594,7 +594,7 @@ fn a_row_that_the_engine_left_out() {
     &told,
     "look",
     &[
-      "1 rows of the map have something that the engine left out, such as pit-0",
+      "pit row 1 (id \"pit-0\") was left out. It has [[0,0],[2000,0]] for at. Expected three positions or more.",
       "it finds nothing",
     ],
   );

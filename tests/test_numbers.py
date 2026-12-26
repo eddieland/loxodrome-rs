@@ -77,6 +77,10 @@ def repeat_exit() -> None:
         (lambda: setting("max_end_mm", Length), "also"),
         (lambda: also("min_run_mm", mm(1)), "setting"),
         (lambda: also("max_end_mm", 500), "Length"),
+        (
+            lambda: also("max_end_mm", Length.of_base(float("nan"))),
+            "Supply a finite number for the additional reading max_end_mm",
+        ),
         (repeat_exit, "repeated"),
     ],
 )

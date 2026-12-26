@@ -1191,6 +1191,17 @@ fn flags_and_alternatives_only_admit_possible_limits() {
 
 const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
 
+#[test]
+fn any_can_still_be_the_name_of_a_legacy_count_limit() {
+  let mut said = section();
+  said["rule"]["limit"] = json!({"name":"any","value":2,"stricter":1,"why":"space"});
+  said["rule"]["exceptions"] = json!([]);
+  let file = "severity='warning'\nany=2\nwhy='space'\nexcept=[{where={sort='x'},any=4}]";
+  let filled = crate::settings::fill(&on().to_string(), &said.to_string(), file).unwrap();
+  let filled: Value = serde_json::from_str(&filled).unwrap();
+  assert_eq!(filled["rule"]["exceptions"][0]["limit"], 4);
+}
+
 fn numbered() -> Value {
   let mut said = section();
   said["rule"]["numbers"] = json!([
@@ -1221,11 +1232,88 @@ fn named_numbers_need_a_reason_range_and_version() {
 }
 
 #[test]
+fn number_declaration_errors_tell_authors_what_to_change() {
+  let mut declared = numbered();
+  let fill = |said: &Value, file: &str| crate::settings::fill(&on().to_string(), &said.to_string(), file);
+  let missing = NUMBERS
+    .lines()
+    .filter(|line| !line.starts_with("max_posts"))
+    .collect::<Vec<_>>()
+    .join("\n");
+  for (file, fix) in [
+    (missing, "Add max_posts = { value = …, why = … } under [numbers]"),
+    (
+      format!("{NUMBERS}\nextra={{value=1,why='room'}}"),
+      "Remove `extra` from [numbers] or declare it in the rule",
+    ),
+    (
+      NUMBERS.replace("value=2", "value=nan"),
+      "max_posts: Use a whole number for `value` in its named unit",
+    ),
+    (
+      NUMBERS.replace("value=2", "value=2.5"),
+      "max_posts: Use a whole number for `value` in its named unit",
+    ),
+  ] {
+    assert_eq!(fill(&declared, &file).unwrap_err(), fix);
+  }
+  let numbers = declared["rule"]["numbers"].as_array_mut().unwrap();
+  numbers.push(numbers[1].clone());
+  assert_eq!(
+    fill(&declared, NUMBERS).unwrap_err(),
+    "Declare `max_posts` only once in the rule"
+  );
+}
+
+#[test]
 fn changing_an_input_is_different_from_changing_a_limit() {
   let fill = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
   let rule = open_rule(&on().to_string(), &fill, "", "").unwrap();
   let facts = rule_facts(rule).unwrap();
   assert_eq!(facts["rerun"], json!(["ahead_mm"]));
+}
+
+#[test]
+fn malformed_additional_readings_stop_even_when_nothing_is_returned() {
+  use crate::judge::judge_nothing;
+  use crate::session::rule_also;
+
+  let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
+  let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
+  map(&json!({"line":[{"id":"L","at":[[0,0],[0,9]]}],"thing":[{"id":"A"}]}));
+  for (value, expected) in [(1.5, "whole number"), (f64::NAN, "finite number")] {
+    for measured in [false, true] {
+      assert_eq!(judge_at(rule, 1, 0), -1);
+      rule_also(1, value);
+      if measured {
+        judge_measured(rule, 101_000., place_on(0, 0));
+      } else {
+        judge_nothing(rule);
+      }
+      let error = judge_said(rule).unwrap_err();
+      assert!(error.contains("max_posts") && error.contains(expected), "{error}");
+    }
+  }
+}
+
+#[test]
+fn an_edited_map_drops_old_exception_observations() {
+  use crate::judge::judge_remember;
+
+  let profile = "['thing.wide']\nwhy='review'\nversion=7\nexcept=[{where={sort='x'},severity='info'}]";
+  let rule = laid(&section(), "", profile).unwrap();
+  map(&json!({"thing":[{"id":"A","sort":"x","likes":[]}]}));
+  judge_remember(rule, 1);
+  judge(rule, &[2], |_, _| Some(100_000.));
+  judge_said(rule).unwrap();
+  assert!(rule_notes(rule).unwrap().is_empty());
+
+  with(|session| edit(session.map_mut().unwrap(), r#"{"removed":["A"]}"#).unwrap());
+  judge(rule, &[2], |_, _| Some(100_000.));
+  assert_eq!(judge_said(rule).unwrap()["findings"], json!([]));
+  let fresh = laid(&section(), "", profile).unwrap();
+  assert_eq!(rule_notes(rule).unwrap(), rule_notes(fresh).unwrap());
+  assert!(rule_notes(rule).unwrap()[0].contains("nothing that was judged"));
 }
 
 #[test]
