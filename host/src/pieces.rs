@@ -1,0 +1,181 @@
+//! A checked set of compiled rules. A source, worker and merger can each
+//! open their own instance with the same modules and settings.
+
+use std::collections::BTreeMap;
+
+use loxodrome_engine::{judge, pieces, session, settings};
+pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Plan, Receipt, Status};
+use serde_json::{Value, json};
+use wasmtime::{Caller, Config};
+
+use crate::{Asked, Host, Measures, Rule, State, Sums, Watch, asked};
+
+/// A report in the usual form and one answer even for jobs that passed.
+pub struct Joined {
+  pub report: Value,
+  pub jobs: Vec<Answer>,
+}
+
+/// Use one per thread. No change to the linker of a whole-map host.
+pub struct Pieces {
+  layout: String,
+  profile: String,
+  rules: Vec<Rule>,
+  inputs: Vec<Inputs>,
+}
+
+impl Pieces {
+  /// Load modules in report order. Include any measurements in the same list.
+  /// Files and budget multipliers are keyed by rule id.
+  ///
+  /// # Errors
+  /// Refuses a bad module, examples, declaration or profile.
+  pub fn new(
+    layout: &str,
+    modules: &[&[u8]],
+    profile: &str,
+    files: &BTreeMap<String, String>,
+    times: &BTreeMap<String, u32>,
+  ) -> Result<Self, String> {
+    let host = Host::watched(
+      Config::new(),
+      Watch {
+        begin: |_| {},
+        end: |_, _| {},
+        started: |_, _| Ok(()),
+        link: |_, linker| {
+          linker.allow_shadowing(true);
+          linker.func_wrap("core", "link_count", |mut c: Caller<'_, State>, t: i32, p: i32| {
+            asked(&mut c)?;
+            pieces::observe_link(p);
+            Ok(session::link_count(t, p))
+          })?;
+          linker.func_wrap("core", "link_at", |mut c: Caller<'_, State>, t: i32, p: i32, i: i32| {
+            asked(&mut c)?;
+            pieces::observe_link(p);
+            Ok(session::link_at(t, p, i))
+          })?;
+          Ok(())
+        },
+      },
+    )?;
+    let mut measures = Vec::new();
+    let mut inspected = Vec::new();
+    for &bytes in modules.iter().filter(|b| Measures::are_in(b)) {
+      measures.push(Measures::new(&host, layout, bytes)?);
+      inspected.push(pieces::inspect(bytes)?);
+    }
+    let mut inputs = Vec::new();
+    let mut rules = Vec::new();
+    for &bytes in modules.iter().filter(|b| !Measures::are_in(b)) {
+      pieces::checking();
+      let mut rule = Rule::new(&host, layout, bytes, &measures)?;
+      let file = files.get(rule.id()).map_or("", String::as_str);
+      rule.lay(layout, file, profile)?;
+      rule.allow(times.get(rule.id()).copied().unwrap_or(1));
+      let spec = pieces::inputs(
+        rule.number,
+        &pieces::inspect(bytes)?,
+        &inspected,
+        file,
+        profile,
+        rule.times,
+      )?;
+      let wrong = rule.check()?;
+      if !wrong.is_empty() {
+        return Err(wrong.join("\n"));
+      }
+      pieces::begin(rule.number, &spec)?;
+      rules.push(rule);
+      inputs.push(spec);
+    }
+    Ok(Self {
+      layout: layout.into(),
+      profile: profile.into(),
+      rules,
+      inputs,
+    })
+  }
+
+  /// What each rule may need, before seeing any data.
+  pub fn inputs(&self) -> &[Inputs] {
+    &self.inputs
+  }
+
+  /// # Errors
+  /// As [pieces::cut].
+  pub fn cut(&self, data: &str, cuts: &Cuts, max_rows: usize) -> Result<Cut, String> {
+    pieces::cut(&self.layout, data, &self.inputs, cuts, max_rows)
+  }
+
+  /// Judge the covered jobs, stopping a failed rule on this piece only.
+  ///
+  /// # Errors
+  /// Refuses inconsistent manifests or stale rows.
+  pub fn work(&mut self, manifest: &Manifest, rows: &[String]) -> Result<Receipt, String> {
+    let before = session::selected();
+    let mut work = pieces::prepare(&self.layout, &self.inputs, manifest, rows)?;
+    let index = |at: usize| manifest.jobs[at].rule;
+    for group in work.todo.chunk_by(|a, b| index(a.0) == index(b.0)) {
+      let i = index(group[0].0);
+      let rule = &mut self.rules[i];
+      let spec = &self.inputs[i];
+      let mut stopped = pieces::begin(rule.number, spec).and_then(|()| rule.start()).err();
+      rule.asked = Asked {
+        things: group.len(),
+        ..Asked::default()
+      };
+      rule.running.expect(group.len());
+      for &(at, first) in group {
+        let job = &manifest.jobs[at];
+        if stopped.is_none() {
+          for k in 0..judge::judge_begin(rule.number, first) {
+            let other = judge::judge_at(rule.number, first, k);
+            if other != crate::NEXT
+              && let Err(why) = rule.one(first, other)
+            {
+              stopped = Some(why);
+              break;
+            }
+          }
+        }
+        let a = pieces::finish(rule.number, spec, job, stopped.clone());
+        work.receipt.answers.push(a);
+      }
+    }
+    session::drop_map(work.map);
+    session::select(before);
+    Ok(work.receipt)
+  }
+
+  /// # Errors
+  /// Refuses mixed or repeated replies. Missing replies give no verdict.
+  pub fn join(&self, plan: &Plan, replies: Vec<Receipt>) -> Result<Joined, String> {
+    let numbers: Vec<_> = self.rules.iter().map(|r| r.number).collect();
+    let merged = pieces::merge(&numbers, &self.inputs, plan, replies)?;
+    let ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
+    let mut notes = settings::strangers(&self.profile, &ids)?;
+    let (mut main, mut tried) = (Sums::default(), Sums::default());
+    for one in merged.heard {
+      let sums = if one.trial { &mut tried } else { &mut main };
+      if let Some(why) = one.why {
+        sums.stopped.push(json!({"rule":one.id,"why":why}));
+      } else {
+        sums.add(one.said);
+        notes.extend(one.notes.into_iter().map(|text| (one.id.clone(), text)));
+      }
+    }
+    notes.sort();
+    let mut report = main.said();
+    report["problems"] = merged.problems.into();
+    report["tried"] = tried.said();
+    report["notes"] = notes
+      .into_iter()
+      .map(|(rule, text)| json!({"rule":rule,"text":text}))
+      .collect();
+    Ok(Joined {
+      report,
+      jobs: merged.jobs,
+    })
+  }
+}
