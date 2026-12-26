@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from loxodrome import InvalidGeometryError, ops
+from loxodrome import Ellipsoid, InvalidGeometryError, ops
 from loxodrome import vectorized as vz
 from loxodrome.geometry import Point
 
@@ -125,6 +125,17 @@ def test_polygons_reject_non_monotonic_offsets() -> None:
     coords = [(0.0, 0.0), (1.0, 1.0)]
     with pytest.raises(InvalidGeometryError, match="monotonically increasing"):
         vz.polygons_from_coords(coords, [0, 2, 1], [0, 1])
+
+
+@pytest.mark.parametrize("ellipsoid", [None, Ellipsoid.wgs84()])
+def test_equal_points_in_a_batch_have_zero_bearings(ellipsoid: Ellipsoid | None) -> None:
+    origins = vz.points_from_coords([(0.0, 0.0), (90.0, 0.0), (0.0, 180.0), (0.0, 0.0)])
+    destinations = vz.points_from_coords([(0.0, 0.0), (90.0, 90.0), (0.0, -180.0), (0.0, 1e-9)])
+
+    distances, initial, final = vz.geodesic_with_bearings_batch(origins, destinations, ellipsoid=ellipsoid).to_python()
+    assert initial == final == [0.0, 0.0, 0.0, 90.0]
+    assert distances[:3] == [0.0, 0.0, 0.0]
+    assert distances[3] > 0.0
 
 
 def test_geodesic_with_bearings_batch_matches_scalar() -> None:

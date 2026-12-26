@@ -1284,28 +1284,25 @@ fn geodesic_with_bearings_batch(
     return Ok((Vec::new(), Vec::new(), Vec::new()));
   }
 
-  let ellipsoid_axes = ellipsoid_axes(ellipsoid)?;
+  let ellipsoid = ellipsoid.map(map_to_ellipsoid).transpose()?;
 
   let (distances, initials, finals) = py.detach(|| -> PyResult<(Vec<f64>, Vec<f64>, Vec<f64>)> {
-    match ellipsoid_axes {
-      Some((semi_major, semi_minor)) => {
-        let flattening = 1.0 - (semi_minor / semi_major);
-        let geodesic = GeographicGeodesic::new(semi_major, flattening);
+    match ellipsoid {
+      Some(model) => {
+        let geodesic = map_geodist_result(crate::Geographiclib::from_ellipsoid(model))?;
 
         let mut distances = Vec::with_capacity(count);
         let mut initials = Vec::with_capacity(count);
         let mut finals = Vec::with_capacity(count);
 
         for idx in 0..count {
-          let (meters, initial, final_bearing, _) = geodesic.inverse(
-            origins.lat[idx],
-            origins.lon[idx],
-            destinations.lat[idx],
-            destinations.lon[idx],
-          );
-          distances.push(meters);
-          initials.push(distance::normalize_bearing(initial));
-          finals.push(distance::normalize_bearing(final_bearing));
+          let origin = types::Point::new_unchecked(origins.lat[idx], origins.lon[idx]);
+          let destination = types::Point::new_unchecked(destinations.lat[idx], destinations.lon[idx]);
+          let (distance, initial, final_bearing) =
+            map_geodist_result(geodesic.geodesic_with_bearings(origin, destination))?;
+          distances.push(distance.meters());
+          initials.push(initial);
+          finals.push(final_bearing);
         }
 
         Ok((distances, initials, finals))

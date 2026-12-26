@@ -17,7 +17,7 @@ The two do not agree, and should not. One degree along the equator is 111,195 m 
 
 For an arc longer than a quarter turn, the sphere also measures how far the second point lies from the antipode of the first. Close to half a turn the haversine alone can round to one and lose that distance.
 
-A bearing counts clockwise from north, from 0 up to 360. Between two equal points it is 0.
+A bearing counts clockwise from north, from 0 up to 360. Between two equal points both bearings and the distance are 0, also in a batch. All longitudes name the same place at a pole, and 180° east and 180° west name the same meridian.
 
 **With heights the distance is another thing.** `geodesic_distance_3d` turns both points into space and takes the straight line, also through the ground. For near points with different heights that is what one wants. For far points it is shorter than any way on the surface.
 

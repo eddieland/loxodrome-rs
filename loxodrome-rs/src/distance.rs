@@ -275,6 +275,11 @@ fn geodesic_with_bearings_inner(radius_meters: f64, p1: Point, p2: Point) -> Res
 /// For a long arc, measure the small angle to the antipode separately.
 /// Subtracting the haversine from one can lose that angle altogether.
 pub fn great_circle_angle_rad(start: Point, end: Point) -> f64 {
+  // Compare the coordinates themselves. A tiny separation can be real,
+  // and a difference rounded to 360° need not be a whole turn.
+  if start.lat == end.lat && (start.lat.abs() == 90.0 || (start.lon.abs() == 180.0 && end.lon.abs() == 180.0)) {
+    return 0.0;
+  }
   let cos_product = start.lat.to_radians().cos() * end.lat.to_radians().cos();
   let haversine = |lat_deg: f64, lon_deg: f64| {
     let lat = (lat_deg.to_radians() / 2.0).sin();
@@ -456,6 +461,25 @@ mod tests {
     let meters = geodesic_distance(new_york, london).unwrap().meters();
     let expected = 5_570_229.873_656_523;
     assert!((meters - expected).abs() < 1e-6);
+  }
+
+  #[test]
+  fn different_coordinates_of_one_point_are_zero() {
+    for (lat, lon1, lon2) in [(90.0, 0.0, 90.0), (-90.0, 125.0, -70.0), (0.0, 180.0, -180.0)] {
+      let start = Point::new(lat, lon1).unwrap();
+      let end = Point::new(lat, lon2).unwrap();
+      assert_eq!(geodesic_distance(start, end).unwrap().meters(), 0.0);
+      let solution = geodesic_with_bearings(start, end).unwrap();
+      assert_eq!(solution.distance().meters(), 0.0);
+      assert_eq!(solution.initial_bearing_deg(), 0.0);
+      assert_eq!(solution.final_bearing_deg(), 0.0);
+    }
+    // A small distance alone does not make two points equal.
+    let start = Point::new(0.0, 0.0).unwrap();
+    let end = Point::new(0.0, 1e-15).unwrap();
+    let solution = geodesic_with_bearings(start, end).unwrap();
+    assert!(solution.distance().meters() > 0.0);
+    assert_eq!(solution.initial_bearing_deg(), 90.0);
   }
 
   #[test]
