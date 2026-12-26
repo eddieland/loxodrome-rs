@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "The support distance must be strictly below the square half-width."

@@ -1,0 +1,5 @@
+trial = true
+severity = "warning"
+min_separation_um = 50000
+why = "The 3D exclusion radius is 5 cm after ranking in plan."
+range = [1, 100000]

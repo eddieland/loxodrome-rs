@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "A component with no route to ground is reported once."

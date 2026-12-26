@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "A nonzero code identifies either defect with exact duplicates first."

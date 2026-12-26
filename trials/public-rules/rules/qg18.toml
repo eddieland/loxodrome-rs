@@ -1,0 +1,5 @@
+trial = true
+severity = "warning"
+min_edge_um = 2000000
+why = "The trial exempts noise up to 0.1 m and accepts edges from 2 m."
+range = [100001, 5000000]

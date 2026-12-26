@@ -1,0 +1,5 @@
+trial = true
+severity = "warning"
+max_displacement_um = 100000
+why = "A tenth of a metre is permitted along the fitted unit normal."
+range = [1, 500000]

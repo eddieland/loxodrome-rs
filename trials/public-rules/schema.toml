@@ -1,0 +1,499 @@
+name = "census"
+version = 1
+
+[kind.Highway]
+is = "line"
+about = "A highway with lane counts parsed from the three lanes tags. Omit malformed counts."
+
+[kind.Highway.lanes]
+holds = "whole number"
+about = "Total lane count. Omit when the tag is absent."
+
+[kind.Highway.forward]
+holds = "whole number"
+may_be_none = true
+about = "Lanes in the direction of the way. Null means the lanes:forward tag is absent."
+
+[kind.Highway.backward]
+holds = "whole number"
+may_be_none = true
+about = "Lanes against the direction of the way. Null means the lanes:backward tag is absent."
+
+[kind.Feature]
+is = "point"
+about = "A feature in an editor, with its current and saved fixme tags."
+
+[kind.Feature.status]
+choice = ["unchanged", "edited", "created"]
+about = "Whether the editor left a saved feature alone, changed it, or created a feature."
+
+[kind.Feature.fixme]
+holds = "text"
+about = "Current fixme text. Use the empty string for an absent tag."
+
+[kind.Feature.base_fixme]
+holds = "text"
+about = "Saved fixme text before the edit. Use the empty string for an absent tag. Omit for a new feature or an unavailable base."
+
+[kind.StoredPoint]
+is = "point"
+about = "A point with its own identity, even if another point occupies the same place."
+
+[kind.StoredPath]
+is = "none"
+about = "A stored line or ring."
+
+[kind.StoredPath.refs]
+links = "StoredPoint"
+about = "Point references in storage order, including repetitions. Never append a closing point."
+
+[kind.LateralLane]
+is = "point"
+about = "A lanelet marked at its entrance."
+
+[kind.LateralLane.immediate]
+links = "LateralLink"
+about = "Immediate lateral links in query order. An empty list means no neighbors on either side."
+
+[kind.LateralLink]
+is = "none"
+about = "One directed result of a lateral neighbor query."
+
+[kind.LateralLink.side]
+choice = ["left", "right"]
+about = "The side of the source lanelet on which the neighbor lies."
+
+[kind.LateralLink.movement]
+choice = ["adjacent", "lane_change"]
+about = "Whether the lanelet is adjacent only or allows a lane change. Both qualify."
+
+[kind.LateralLink.target]
+link = "LateralLane"
+about = "The immediate neighbor reached by this link."
+
+[kind.Vertex]
+is = "none"
+about = "Survey coordinates in one Cartesian frame. Missing ordinates are omitted."
+
+[kind.Vertex.x_m]
+holds = "number"
+about = "East."
+
+[kind.Vertex.y_m]
+holds = "number"
+about = "North."
+
+[kind.Vertex.z_m]
+holds = "number"
+about = "Height."
+
+[kind.Vertex.node]
+holds = "whole number"
+about = "Source node number, independent of coordinates."
+
+[kind.Survey]
+is = "point"
+about = "A node and all possible coincident nodes including itself."
+
+[kind.Survey.location]
+link = "Vertex"
+about = "Survey point."
+
+[kind.Survey.elevation]
+holds = "text"
+may_be_none = true
+about = "Raw elevation spelling, or null if absent."
+
+[kind.Survey.peers]
+links = "Survey"
+about = "Complete group or superset by location."
+
+[kind.Step]
+is = "point"
+about = "An edge occurrence from an open line or ring."
+
+[kind.Step.a]
+link = "Vertex"
+about = "From."
+
+[kind.Step.b]
+link = "Vertex"
+about = "To."
+
+[kind.Bend]
+is = "point"
+about = "A triple on a main car road, marked at the middle."
+
+[kind.Bend.a]
+link = "Vertex"
+about = "Previous."
+
+[kind.Bend.b]
+link = "Vertex"
+about = "Middle."
+
+[kind.Bend.c]
+link = "Vertex"
+about = "Next."
+
+[kind.Boundary]
+is = "point"
+about = "One consecutive lane boundary triple, marked at the middle."
+
+[kind.Boundary.a]
+link = "Vertex"
+about = "Previous."
+
+[kind.Boundary.b]
+link = "Vertex"
+about = "Middle."
+
+[kind.Boundary.c]
+link = "Vertex"
+about = "Next."
+
+[kind.Probe]
+is = "point"
+about = "One nearest neighbor query."
+
+[kind.Probe.sample]
+link = "Vertex"
+about = "Query record."
+
+[kind.Probe.others]
+links = "Vertex"
+about = "Complete other records in stable tie order."
+
+[kind.Chain]
+is = "none"
+about = "Stored vertices of one feature."
+
+[kind.Chain.vertices]
+links = "Vertex"
+about = "In source order, ring closure implicit for a polygon."
+
+[kind.Way]
+is = "point"
+about = "One complete way to check for self-intersection."
+
+[kind.Way.path]
+link = "Chain"
+about = "The way."
+
+[kind.Segment]
+is = "none"
+about = "A segment of an ordinary road."
+
+[kind.Segment.a]
+link = "Vertex"
+about = "From node."
+
+[kind.Segment.b]
+link = "Vertex"
+about = "To node."
+
+[kind.Segment.layer]
+holds = "whole number"
+may_be_none = true
+about = "Null means implicit zero."
+
+[kind.Segment.level]
+holds = "text"
+may_be_none = true
+about = "Null means no level."
+
+[kind.Junction]
+is = "point"
+about = "An unordered pair of ordinary road segments."
+
+[kind.Junction.first]
+link = "Segment"
+about = "One road."
+
+[kind.Junction.second]
+link = "Segment"
+about = "Other road."
+
+[kind.Support]
+is = "point"
+about = "A point with nearby line features."
+
+[kind.Support.spot]
+link = "Vertex"
+about = "Query."
+
+[kind.Support.lines]
+links = "Chain"
+about = "All line features or a conservative superset of hits."
+
+[kind.Region]
+is = "none"
+about = "A polygon with zero or more inner rings."
+
+[kind.Region.shell]
+link = "Chain"
+about = "Exterior ring."
+
+[kind.Region.holes]
+links = "Chain"
+about = "Interior rings."
+
+[kind.Region.valid]
+holds = "yes or no"
+about = "Validity from the map reader."
+
+[kind.Region.site]
+holds = "text"
+about = "Land use of the site."
+
+[kind.Region.layer]
+holds = "whole number"
+may_be_none = true
+about = "Explicit layer, or null for no tag."
+
+[kind.Interior]
+is = "point"
+about = "A point with nearby areas."
+
+[kind.Interior.spot]
+link = "Vertex"
+about = "Query."
+
+[kind.Interior.areas]
+links = "Region"
+about = "All polygons or a conservative superset of hits."
+
+[kind.Pitch]
+is = "point"
+about = "A point or line with nearby sites."
+
+[kind.Pitch.path]
+link = "Chain"
+about = "Pitch vertices."
+
+[kind.Pitch.sites]
+links = "Region"
+about = "All possible covering polygons."
+
+[kind.Buildings]
+is = "point"
+about = "One pair of walled buildings."
+
+[kind.Buildings.first]
+link = "Region"
+about = "One footprint."
+
+[kind.Buildings.second]
+link = "Region"
+about = "Other footprint."
+
+[kind.PostalRef]
+is = "none"
+about = "Global reverse index of one nonempty reference."
+
+[kind.PostalRef.boxes]
+links = "Mailbox"
+about = "All map boxes bearing the reference."
+
+[kind.PostalRef.entries]
+links = "Official"
+about = "All official records bearing the reference."
+
+[kind.Official]
+is = "none"
+about = "Register record."
+
+[kind.Official.spot]
+link = "Vertex"
+about = "Position."
+
+[kind.Official.code]
+link = "PostalRef"
+may_be_none = true
+about = "Null for unreferenced."
+
+[kind.Mailbox]
+is = "point"
+about = "One mapped post box."
+
+[kind.Mailbox.spot]
+link = "Vertex"
+about = "Position."
+
+[kind.Mailbox.code]
+link = "PostalRef"
+may_be_none = true
+about = "Null for unreferenced."
+
+[kind.Mailbox.register]
+links = "Official"
+about = "Complete local candidates, omitted if the register is unavailable."
+
+[kind.Cubic]
+is = "none"
+about = "Coefficients in increasing powers, in metres."
+
+[kind.Cubic.a]
+holds = "number"
+about = "Constant."
+
+[kind.Cubic.b]
+holds = "number"
+about = "Linear."
+
+[kind.Cubic.c]
+holds = "number"
+about = "Quadratic."
+
+[kind.Cubic.d]
+holds = "number"
+about = "Cubic."
+
+[kind.Curve]
+is = "point"
+about = "A normalized parametric road segment."
+
+[kind.Curve.u]
+link = "Cubic"
+about = "Longitudinal component."
+
+[kind.Curve.v]
+link = "Cubic"
+about = "Transverse component."
+
+[kind.Curve.length_m]
+holds = "number"
+about = "Declared length."
+
+[kind.Borders]
+is = "point"
+about = "Two same-side lane profiles over the shared unit interval."
+
+[kind.Borders.left]
+link = "Cubic"
+about = "Left offset."
+
+[kind.Borders.right]
+link = "Cubic"
+about = "Right offset."
+
+[kind.Seam]
+is = "point"
+about = "Lane end before filtering incomplete targets."
+
+[kind.Seam.a]
+link = "Vertex"
+about = "One edge."
+
+[kind.Seam.b]
+link = "Vertex"
+about = "Other edge."
+
+[kind.Seam.targets]
+links = "LaneEnd"
+about = "Every linked lane end."
+
+[kind.LaneEnd]
+is = "none"
+about = "An individual linked lane end."
+
+[kind.LaneEnd.a]
+link = "Vertex"
+about = "One edge."
+
+[kind.LaneEnd.b]
+link = "Vertex"
+about = "Other edge."
+
+[kind.Stream]
+is = "point"
+about = "A stream vertex with directed incidence in storage order."
+
+[kind.Stream.node]
+holds = "whole number"
+about = "Stable unique source number."
+
+[kind.Stream.outgoing]
+links = "Stream"
+about = "Next nodes of classified ways."
+
+[kind.Stream.incoming]
+links = "Stream"
+about = "Previous nodes of classified ways."
+
+[kind.Road]
+is = "point"
+about = "A member of the road network."
+
+[kind.Road.mode]
+holds = "text"
+about = "Road, ferry or parking."
+
+[kind.Road.seed]
+holds = "yes or no"
+about = "Whether this is the seed road."
+
+[kind.Road.path]
+links = "JunctionNode"
+about = "Stored node references."
+
+[kind.JunctionNode]
+is = "none"
+about = "Node identity for bidirectional flood."
+
+[kind.JunctionNode.ways]
+links = "Road"
+about = "All ways at this node."
+
+[kind.Block]
+is = "point"
+about = "A building part with a vertical interval."
+
+[kind.Block.node]
+holds = "whole number"
+about = "Stable unique source number."
+
+[kind.Block.base_m]
+holds = "number"
+may_be_none = true
+about = "Minimum height, null if absent."
+
+[kind.Block.top_m]
+holds = "number"
+about = "Maximum height."
+
+[kind.Block.footprint]
+link = "Region"
+about = "Plan polygon."
+
+[kind.Block.neighbors]
+links = "Block"
+about = "Possible adjacent parts in either direction."
+
+[kind.Centre]
+is = "point"
+about = "One sample of a custom centreline."
+
+[kind.Centre.planar]
+holds = "yes or no"
+about = "Whether this is a 2D map."
+
+[kind.Centre.spot]
+link = "Vertex"
+about = "Custom sample."
+
+[kind.Centre.boundary]
+links = "Vertex"
+about = "Boundary samples in 3D."
+
+[kind.Coverage]
+is = "point"
+about = "A bounded face of the coverage complement, or a failed overlay job."
+
+[kind.Coverage.gap]
+link = "Region"
+about = "Void after union and exclusion of the exterior."
+
+[kind.Coverage.masks]
+links = "Region"
+about = "Permission polygons."

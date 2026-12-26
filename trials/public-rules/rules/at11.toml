@@ -1,0 +1,5 @@
+trial = true
+severity = "warning"
+max_deviation_um = 1000000
+why = "The absolute gate applies only after the angle and relative deviation gates."
+range = [0, 5000000]

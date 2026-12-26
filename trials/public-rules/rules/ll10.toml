@@ -1,0 +1,4 @@
+severity = "error"
+trial = true
+max_unreturned = 0
+why = "A lateral step and the first opposite step must agree on which lanes share the boundary."

@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+min_surplus = 0
+why = "No shortfall from two pairs for one link or one per target for multiple links."

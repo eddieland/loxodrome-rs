@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "An unconnected crossing is a defect even on implicit layer zero."

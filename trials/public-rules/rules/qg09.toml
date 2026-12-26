@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "Only bounded voids between 0.01 and 5 square metres inclusive need authorization."

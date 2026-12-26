@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "Suggest one unmatched official entry, including the 50 m boundary."

@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "census-timer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "census-timer"
+path = "main.rs"
+
+[dependencies]
+loxodrome-host = { path = "../../../host" }
+
+[profile.release]
+lto = "thin"

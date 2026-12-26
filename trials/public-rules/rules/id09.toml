@@ -1,0 +1,4 @@
+severity = "warning"
+trial = true
+max_saved_requests = 0
+why = "A fixme carried over from the saved feature still requests help, even when its wording changed."

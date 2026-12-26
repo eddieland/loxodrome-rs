@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "Any positive intersection matters. The result code also records whether it exceeds one tenth."

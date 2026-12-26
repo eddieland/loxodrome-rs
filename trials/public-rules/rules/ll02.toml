@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "A degenerate or over-curved triple fails at its middle vertex."

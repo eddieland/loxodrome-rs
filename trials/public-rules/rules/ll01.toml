@@ -1,0 +1,4 @@
+severity = "error"
+trial = true
+max_repeats = 0
+why = "Repeating a point creates a segment of zero length. The first repeat identifies where to start repairing the path."

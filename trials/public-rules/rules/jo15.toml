@@ -1,0 +1,4 @@
+severity = "warning"
+trial = true
+max_excess_lanes = 0
+why = "The forward and backward lanes together must fit within the total number of lanes."

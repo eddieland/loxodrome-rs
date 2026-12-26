@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_component = 1
+why = "A self-loop has just one distinct node."

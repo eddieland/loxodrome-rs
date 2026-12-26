@@ -1,0 +1,4 @@
+trial = true
+severity = "warning"
+max_violations = 0
+why = "The benchmark allows up to 1 mm discrepancy and requires integration error below 10 micrometres."
