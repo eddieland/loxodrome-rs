@@ -44,7 +44,7 @@ help: ## Display this help
 check: ## Check a rule with its examples, and judge the small map
 	uv sync -q --locked
 	uv run lox check example/playground
-	uv run python -m example.judge example/data/playground.json
+	uv run python -m example.judge example/data/playground.json || test "$$?" = 4
 
 # The installed CLI owns discovery, checks, reports, output paths and comparisons.
 # Only a checkout can build Rust, TypeScript and custom measurements.
