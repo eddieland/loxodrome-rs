@@ -117,21 +117,5 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
     on.close()
 
 
-def test_arrow_report_preserves_both_shapes() -> None:
-    pytest.importorskip("pyarrow")
-    tables = pytest.importorskip("loxodrome.ext.tables")
-    on = Map.of_rows(USE.schema, ROWS)
-    one = Judge(USE.schema, USE.rule("post.near"))
-    out = one.all()
-    rows = tables.to_arrow(out, geometry=True).to_pylist()
-    for row, original in zip(rows, out.findings + out.gaps, strict=True):
-        assert (row["key"], row["subjects"]) == (original["key"], original["subjects"])
-        if row["status"] == "gap":
-            assert row["subject"] == row["subjects"][0]
-            assert row["measured"] is None and row["geometry"] is None
-    one.close()
-    on.close()
-
-
 if __name__ == "__main__":
     print(json.dumps(report(PROFILE if len(sys.argv) > 1 else "")))

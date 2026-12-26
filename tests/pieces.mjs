@@ -48,6 +48,10 @@ for(const lang of ["py","rs","ts"]){
   assert.equal(worker.inputs[2].reach_um,2000000);
   assert.ok(worker.inputs[4].links.length>0);
   assert.ok(worker.inputs[6].links.length>0);
+  // Cross hosts with two link gaps, arithmetic, explicit refusal and two
+  // findings from one call, in addition to the random maps.
+  const answers=check(worker,rules,readFileSync("tests/park/results.json","utf8"),[[0],[100000]]);
+  cases.push({...answers,modules});
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
     const [y,x]=rows.post[0].at[0];
