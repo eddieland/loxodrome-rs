@@ -53,8 +53,8 @@ For a later, separate enabling change, after PyPI is verified, the maintainer mu
 
 1. Confirm the package name is available or controlled by the project at npmjs.com. Sign in with two-factor
    authentication. Decide who can release it. The unscoped name is public.
-2. In [page/package.json](../page/package.json) remove the line `"private": true,`. In
-   [tests/package.mjs](../tests/package.mjs) replace `assert.equal(pkg.private, true)` with
+2. In [page/package.json, line 3](../page/package.json#L3) remove `"private": true,`. In
+   [tests/package.mjs, line 21](../tests/package.mjs#L21) replace `assert.equal(pkg.private, true)` with
    `assert.ok(!pkg.private)`. Keep the no-scripts, no-dependencies, types and Python comparisons.
    Leave the repository root package private. Update the npm README installation line to use the registry.
 3. Review and merge that change. Use a new reviewed tag and a fresh rehearsal, never repoint the Python tag.
