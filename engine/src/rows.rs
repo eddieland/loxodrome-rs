@@ -209,7 +209,19 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     }
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<Option<&Value>> = rows.iter().map(|row| named(&row.values, one)).collect();
+    let values: Vec<Option<&Value>> = rows
+      .iter()
+      .map(|row| {
+        if !one.link.is_empty()
+          && !one.old_names.is_empty()
+          && row.values.keys().filter(|key| one.is_called(key)).count() > 1
+        {
+          // Neither spelling establishes the outgoing list of a rejected row.
+          return None;
+        }
+        named(&row.values, one)
+      })
+      .collect();
     let cells = if !one.link.is_empty() {
       links(one, &values, &mut bad)
     } else if one.holds == "str" {

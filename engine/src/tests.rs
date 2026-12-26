@@ -244,6 +244,20 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
 }
 
 #[test]
+fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
+  let mut layout = schema();
+  layout["kinds"][2]["properties"][2]["old_names"] = json!(["liked"]);
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  things(&mut map, &json!([{"id":"a", "liked":["b"]}, {"id":"b"}])).unwrap();
+  let a = map.ids.find("a").unwrap();
+  let b = map.ids.find("b").unwrap();
+  assert_eq!(map.links(b, 3), Some([a].as_slice()));
+  things(&mut map, &json!([{"id":"a", "likes":[], "liked":["b"]}])).unwrap();
+  assert_eq!(map.problems()[0]["code"], "repeated_property");
+  assert_eq!(map.blocked_link(b, 3), Some(("missing_link", a)));
+}
+
+#[test]
 fn half_a_step_goes_away_from_zero() {
   let whole = [0.5, 1.5, -0.5, 0.499_999_999_999_999_94, -2.4].map(crate::rows::whole);
   assert!(
