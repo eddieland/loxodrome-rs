@@ -1134,12 +1134,12 @@ fn one_unknown_limit_compares_each_emission_on_its_own() {
   let findings = said["findings"].as_array().unwrap();
   assert_eq!(findings.len(), 1);
   assert_eq!(findings[0]["subjects"], json!(["first", "a/b", "extra"]));
-  assert_eq!(findings[0]["key"], "thing.wide/first/a%2Fb");
+  assert_eq!(findings[0]["key"], "thing.wide/first@a%2Fb");
   assert_eq!(findings[0]["shown"]["here"], findings[0]["at"]);
   let gaps = said["gaps"].as_array().unwrap();
   assert_eq!(gaps.len(), 1);
   assert_eq!(gaps[0]["subjects"], json!(["first", "a%2Fb"]));
-  assert_eq!(gaps[0]["key"], "thing.wide/first/a%252Fb");
+  assert_eq!(gaps[0]["key"], "thing.wide/first@a%252Fb");
 }
 
 #[test]
@@ -1196,4 +1196,46 @@ fn a_local_gap_does_not_hide_invalid_emissions() {
       "{error}"
     );
   }
+}
+
+#[test]
+fn a_key_recovers_the_rule_judged_ids_and_targets() {
+  use crate::judge::result_key;
+
+  let mut seed = 43_u32;
+  let mut pick = |n: usize| {
+    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    (seed >> 8) as usize % n
+  };
+  let parts = ["a", "b", "/", "@", "%", "%2F", "%40", "%25", "é"];
+  let decode = |id: &str| id.replace("%2F", "/").replace("%40", "@").replace("%25", "%");
+  for _ in 0..1000 {
+    let ids: Vec<String> = (0..2 + pick(6))
+      .map(|_| (0..pick(8)).map(|_| parts[pick(parts.len())]).collect())
+      .collect();
+    let (rule, rest) = ids.split_first().unwrap();
+    for split in 1..=rest.len() {
+      let (judged, targets) = rest.split_at(split);
+      let key = result_key(
+        rule,
+        judged.iter().map(String::as_str),
+        targets.iter().map(String::as_str),
+      );
+      let (left, right) = key.split_once('@').map_or((key.as_str(), None), |(l, r)| (l, Some(r)));
+      let mut fields = left.split('/').map(decode);
+      assert_eq!(fields.next().as_ref(), Some(rule));
+      assert!(fields.eq(judged.iter().cloned()));
+      assert!(
+        right
+          .into_iter()
+          .flat_map(|s| s.split('/'))
+          .map(decode)
+          .eq(targets.iter().cloned())
+      );
+    }
+  }
+  assert_eq!(result_key("post.near", ["P", "A"], []), "post.near/P/A");
+  assert_eq!(result_key("post.near", ["P"], ["A"]), "post.near/P@A");
+  assert_eq!(result_key("post.near", ["A", "B"], ["C"]), "post.near/A/B@C");
+  assert_eq!(result_key("post.near", ["A"], ["B", "C"]), "post.near/A@B/C");
 }

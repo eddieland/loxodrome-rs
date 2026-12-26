@@ -27,8 +27,8 @@ EXAMPLES = [
             draw(Slide, "B", [(-1, -1.499), (1, -1.499)], posts=["Q"]),
             draw(Slide, "C", [(-1, 1.5), (1, 1.5)], posts=["Q"]),
         ],
-        fails("P/A", mm(1000), at=(0, 1), post=(0, 0)),
-        fails("P/B", mm(1499), at=(0, -1.499), post=(0, 0)),
+        fails("P@A", mm(1000), at=(0, 1), post=(0, 0)),
+        fails("P@B", mm(1499), at=(0, -1.499), post=(0, 0)),
     ),
     Example("Its own frame", [POST, draw(Slide, "S", [(0, 0), (1, 0)], posts=["P"])]),
 ]

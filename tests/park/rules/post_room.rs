@@ -26,8 +26,8 @@ pub fn examples() -> Vec<Example> {
       "Two close frames and one at the limit",
       [post(), Post::draw("Q", &[(9.0, 0.0)]), frame("A", 1.0), frame("B", -1.499), frame("C", 1.5)],
     )
-    .fails("P/A", mm(1000.0), (0.0, 1.0)).showing("post", (0.0, 0.0))
-    .fails("P/B", mm(1499.0), (0.0, -1.499)).showing("post", (0.0, 0.0)),
+    .fails("P@A", mm(1000.0), (0.0, 1.0)).showing("post", (0.0, 0.0))
+    .fails("P@B", mm(1499.0), (0.0, -1.499)).showing("post", (0.0, 0.0)),
     example("Its own frame", [post(), Slide::draw("S", &[(0.0, 0.0), (1.0, 0.0)]).with(Frame::POSTS, "P")]),
   ]
 }

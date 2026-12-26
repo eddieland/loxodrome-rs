@@ -91,14 +91,17 @@ for(const lang of ["py","rs","ts"]){
     }
   }
   const part=(id,posts,x)=>({id,at:[[0,x],[0,x+20000]],posts,corner:null,age_group:"all"});
-  // Identical keys from distinct pairs and repeated link occurrences.
+  // Only repeated occurrences of the same pair share a key.
   const data=JSON.stringify({
     post:[{id:"B/C",at:[[0,900000]]},{id:"C",at:[[0,-900000]]}],
     slide:[part("A",["B/C","B/C"],500000),part("A/B",["C"],-500000)],
     net:[],pit:[],chute:[],corner:[]
   });
   const overlap=check(worker,rules,data,[[],[0]]);
-  assert.equal(overlap.report.findings.filter(f=>f.key==="post.near/A/B/C").length,3);
+  const links = report => report.findings.filter(f => f.rule === "post.near").map(f => f.key);
+  assert.deepEqual(links(overlap.report), ["post.near/A%2FB/C", "post.near/A/B%2FC", "post.near/A/B%2FC"]);
+  const absent = worker.join(overlap.plan, []).report.gaps.filter(g => g.rule === "post.near");
+  assert.deepEqual(absent.map(g => g.key), links(overlap.report));
   // A search with no hits can acquire a neighbour across a cut.
   const point=(id,x)=>({id,at:[[0,x]],age_group:null});
   const points={post:[point("here",-10)],net:[],slide:[]};
