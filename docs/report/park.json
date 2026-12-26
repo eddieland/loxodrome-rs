@@ -1,0 +1,122 @@
+{
+  "run": {
+    "map": "Willow Park", "revision": "042", "date": "18 June 2026", "profile": "Opening day",
+    "schema": "park v2", "status": "On hold", "origin": "West gate", "units": "East, north and optional height in mm",
+    "policy": "Hold for any error, gap, rejected row, missing column or stopped rule. Review warnings before release. Trial rules never block.",
+    "stopped":[], "tried":[], "not_in_data":{}, "notes":[],
+    "coverage": "All six active rules finished. No missing columns, trial rules or profile notes. No baseline supplied."
+  },
+  "rules": {
+    "post.clear": {"version":1,"sense":"Minimum","value":1500,"unit":"mm","name":"min_room_mm","why":"Leave room for a child to run between a post and the nearest frame it does not carry."},
+    "post.near": {"version":3,"sense":"Maximum","value":500,"unit":"mm","name":"max_gap_mm","why":"Keep the post close to the frame it carries so nobody walks into it."},
+    "net.tested": {"version":1,"sense":"Minimum","value":200,"unit":"kg","name":"min_weight_kg","why":"The test load must cover three children and their bags."},
+    "pit.size": {"version":1,"sense":"Minimum","value":400,"unit":"dm²","name":"min_size_dm2","why":"Allow room for one child to land while another gets up. Measure the area from above."},
+    "pit.sides": {"version":1,"sense":"Maximum","value":3000,"unit":"mm","name":"max_side_mm","why":"Keep each edge short enough for an adult at the side to reach a child."},
+    "chute.steep": {"version":1,"sense":"Maximum","value":700,"unit":"mm/m","name":"max_fall_mm_for_each_m","why":"Children should reach the end sitting. Check the absolute change of height per metre of horizontal travel between consecutive vertices."}
+  },
+  "map": {
+    "P":["Post",[5000,4000]], "Q":["Post",[2800,4400]],
+    "N":["Net",[2800,4400],[6160,5380]], "S":["Slide",[3580,2560],[5580,4060]],
+    "B":["Pit",[6850,3550],[8650,2950],[9220,4660],[7420,5260]],
+    "R":["Post",[15200,4200]], "T":["Slide",[13000,3400],[17000,3400]],
+    "K":["Net",[20200,4000],[22800,4000]], "U":["Post",[20200,4000]],
+    "C":["Chute",[1000,12000,3000],[3000,12000,2000],[5000,12000,0],[7000,12000,0]],
+    "F":["Chute",[1000,18000,2100],[3000,18000,500],[5000,18000,0]],
+    "H":["Chute",[1000,25000,2500],[6001000,25000,200],[6001200,25000,0],[10001000,25000,0]],
+    "W":["Chute",[1000,32000],[3000,32000]],
+    "D":["Pit",[11500,12000],[15100,12000],[14800,13500],[11800,14000]],
+    "E":["Pit",[17500,12000],[19500,12000],[19500,13700],[17500,13700]],
+    "G":["Pit",[11500,18000],[15500,18000],[15000,20000],[12000,20000]],
+    "J":["Pit",[17500,18000],[19500,18000],[18500,20000]]
+  },
+  "findings": [
+    {
+      "rule":"post.clear","key":"post.clear/P","subjects":["P","N"],"severity":"error","measured":1000,"at":[4720,4960],
+      "title":"Post too close to net","heading":"Post P is too close to net N",
+      "line":[[5000,4000],[4720,4960]],"context":["S","B","Q"],
+      "alt":"From post P, go 280 mm west and 960 mm north to the nearest point on net N. The dashed circle shows the required clearance.",
+      "action":"Check P and net N inside the dashed circle. Q carries N. P carries slide S, so S is excluded.",
+      "related":[2,3]
+    },
+    {
+      "rule":"post.near","key":"post.near/S/P","subjects":["S","P"],"severity":"error","measured":300,"at":[5000,4000],"shown":{"near":[5180,3760]},
+      "title":"Post too far from slide","heading":"Post P is too far from slide S",
+      "detail":[5070,3810],"line":[[5000,4000],[5180,3760]],
+      "exception":{"value":200,"where":"Post P · age_group = toddlers","source":"post_near.toml","by":"Mira Vale","why":"Small children can step into a narrower gap."},
+      "alt":"P lies 180 mm west and 240 mm north of the nearest point on S. The 300 mm line is perpendicular to S.",
+      "action":"Slide S is for all ages. The tighter limit at P decides this link. Measure to the nearest point along S, between its ends.",
+      "related":[1]
+    },
+    {
+      "rule":"net.tested","key":"net.tested/N","subjects":["N"],"severity":"error","measured":160,"at":[2800,4400],
+      "title":"Net test load too low","heading":"Net N was tested with too little weight",
+      "alt":"Net N runs northeast from post Q. The test applies to the entire net.",
+      "action":"Verify the 160 kg entry against the load test log. Record a new test if needed.","related":[1]
+    },
+    {
+      "rule":"post.near","key":"post.near/T/R","subjects":["T","R"],"severity":"error","measured":800,"at":[15200,4200],"shown":{"near":[15200,3400]},
+      "title":"Post too far from slide","heading":"Post R is too far from slide T",
+      "line":[[15200,4200],[15200,3400]],
+      "alt":"Post R is 800 mm north of slide T. The nearest point is 2,200 mm east of the start.",
+      "action":"Verify both positions and the link. Both ends are for all ages."
+    },
+    {
+      "rule":"chute.steep","key":"chute.steep/C","subjects":["C"],"severity":"warning","measured":1000,"at":[3000,12000],"shown":{"to":[5000,12000]},
+      "title":"Steep middle section","heading":"Chute C drops too fast in the middle",
+      "alt":"The second stretch drops from 2 m to 0 m over 2 m. The first drops 1 m over 2 m and the last is level.",
+      "action":"Check heights at the second and third vertices."
+    },
+    {
+      "rule":"chute.steep","key":"chute.steep/F","subjects":["F"],"severity":"warning","measured":800,"at":[1000,18000],"shown":{"to":[3000,18000]},
+      "title":"Steep start","heading":"Chute F starts too steeply",
+      "alt":"The first stretch drops from 2.1 m to 0.5 m over 2 m. The last drops 0.5 m over 2 m.",
+      "action":"Check the first two heights and the start of the chute."
+    },
+    {
+      "rule":"chute.steep","key":"chute.steep/H","subjects":["H"],"severity":"warning","measured":1000,"at":[6001000,25000],"shown":{"to":[6001200,25000]},"inset":true,
+      "title":"Steep stretch at 6 km","heading":"Chute H drops 20 cm in 20 cm",
+      "alt":"Detail from the side. Height falls from 200 mm to zero over 200 mm. Equal scales.",
+      "action":"On this 10 km chute, check the 20 cm stretch starting 6 km from the west end. The dot above locates it. Only that stretch is shown below the plan."
+    },
+    {
+      "rule":"pit.size","key":"pit.size/B","subjects":["B"],"severity":"warning","measured":342,"at":[6850,3550],
+      "title":"Landing area too small","heading":"Pit B has too little landing space",
+      "alt":"All four sides of pit B enclose 342 square decimetres. The pin is the first corner.",
+      "action":"Verify all four corners east of slide S.","related":[1]
+    },
+    {
+      "rule":"pit.size","key":"pit.size/E","subjects":["E"],"severity":"warning","measured":340,"at":[17500,12000],
+      "title":"Landing area too small","heading":"Pit E has too little landing space",
+      "alt":"A rectangle 2 m across and 1.7 m deep in plan. The pin is the first corner.",
+      "action":"Check the north and south edges against the survey."
+    },
+    {
+      "rule":"pit.size","key":"pit.size/J","subjects":["J"],"severity":"warning","measured":200,"at":[17500,18000],
+      "title":"Landing area too small","heading":"Pit J has too little landing space",
+      "alt":"Triangle J has a 2 m base and a 2 m altitude. The pin is the first corner.",
+      "action":"Check whether a fourth corner was left out."
+    },
+    {
+      "rule":"pit.sides","key":"pit.sides/D","subjects":["D"],"severity":"warning","measured":3600,"at":[11500,12000],
+      "title":"Pit edge too long","heading":"The south edge of pit D is too long",
+      "line":[[11500,12000],[15100,12000]],"alt":"The longest side runs 3.6 m east from the first corner.",
+      "action":"Check the southern pair of corners."
+    },
+    {
+      "rule":"pit.sides","key":"pit.sides/G","subjects":["G"],"severity":"warning","measured":4000,"at":[11500,18000],
+      "title":"Pit edge too long","heading":"The south edge of pit G is too long",
+      "line":[[11500,18000],[15500,18000]],"alt":"The longest side runs 4 m east from the first corner.",
+      "action":"Check both ends of the south edge."
+    }
+  ],
+  "gaps": [
+    {"rule":"chute.steep","key":"chute.steep/W","subjects":["W"],"subject":"W","reason":"bad_row","about":"W","missing":["W"],"cause":"schema.height_count/W@heights_mm","text":"The engine left out W because its heights do not match its positions. Repair row 4 to check the slope."},
+    {"rule":"net.tested","key":"net.tested/K","subjects":["K"],"subject":"K","reason":"missing_value","about":"tested_with","text":"Net K has no recorded test weight. Read the load test log and enter the weight in kg."}
+  ],
+  "problems": [
+    {"id":"W","kind":"chute","row":4,"property":"heights_mm","code":"height_count","key":"schema.height_count/W@heights_mm",
+     "at":{"lat_ndeg":289398,"lon_ndeg":8983},"found":[1200],"expected":"2 heights, one per position",
+     "text":"heights_mm of chute has [1200], expected 2 heights, one per position",
+     "action":"Check both surveyed heights and supply them in drawing order. This row caused the slope gap on W. One repair addresses both records."}
+  ]
+}

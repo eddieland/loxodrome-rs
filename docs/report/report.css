@@ -1,0 +1,198 @@
+:root {
+  color-scheme: light dark;
+  --page: #f7f8f4; --paper: #fff; --ink: #192f2b; --muted: #536962; --line: #dce3dc;
+  --green: #12634f; --tint: #e4efe7; --blue: #426ba1; --red: #b1382a; --rose: #fcece6;
+  --ochre: #955309; --sand: #fcf1d9; --grid: #dce7df; --plan: #f2f6f1; --edge: #869e93;
+  --hatch: #e2eae1; --plot: #d4e9dd;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+@media screen and (prefers-color-scheme:dark) {
+  :root {
+    --page: #101c1b; --paper: #182826; --ink: #edf6ef; --muted: #adc1ba; --line: #354a44;
+    --green: #89debf; --tint: #203e35; --blue: #a0c6ff; --red: #ff9f8f; --rose: #482d29;
+    --ochre: #ffc775; --sand: #433521; --grid: #293e39; --plan: #11201e; --edge: #829a92;
+    --hatch: #2a4139; --plot: #234f41;
+  }
+}
+* {box-sizing:border-box}
+body {max-width:1232px; margin:0 auto; padding:0 36px; background:var(--page); color:var(--ink)}
+a {color:var(--green); text-underline-offset:3px}
+a:focus-visible, [tabindex]:focus-visible {outline:3px solid var(--blue); outline-offset:3px}
+[tabindex] {scroll-margin-top:300px}
+h1,h2,h3,p,ol,dl,dd {margin:0}
+a,code,h2,h3,p {overflow-wrap:anywhere}
+h2 {font-size:1.8rem; line-height:1.22; letter-spacing:-.035em; font-weight:640}
+h3 {margin-top:24px; font-size:1.13rem}
+p {margin-top:16px}
+code {font: .88rem/1.5 ui-monospace,"Liberation Mono",monospace}
+.icon {width:1.18em; height:1.18em; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none}
+.mast,.mast b,.hero,.hero strong,.tabs,.tabs a,.tools,.tools nav,.badge,.tools a {display:flex; align-items:center}
+.mast {height:74px; color:var(--muted); font-size:.91rem; font-weight:500; border-bottom:1px solid var(--line)}
+.mast b {color:var(--ink); font-size:1.24rem; letter-spacing:-.04em; gap:9px}
+.mast svg {width:36px; fill:none; stroke:var(--green); stroke-width:2.2}
+.mast span {margin-left:18px; padding-left:18px; border-left:1px solid var(--line)}
+time {margin-left:auto}
+.hero {gap:24px; justify-content:space-between; margin-top:9px}
+.park {color:var(--green); width:42%; align-self:end; margin:12px 0 0}
+h1 {display:inline; font: 500 3.55rem/1.12 Georgia,"Liberation Serif",serif; letter-spacing:-.045em}
+.hero strong,.badge {display:inline-flex; color:var(--red); background:var(--rose); font-size:.85rem; font-weight:640;
+  line-height:1.4; padding:5px 10px; gap:6px; border-radius:7px}
+.hero strong {vertical-align:10px; margin-left:13px}
+.hero p {margin-top:5px}
+.hero p .cause {display:inline-block}
+.hero p span:last-child {color:var(--muted); font-size:.91em}
+.tabs {gap:34px; border-bottom:1px solid var(--line); margin:9px 0 24px}
+.tabs a {font-size:.98rem; font-weight:600; color:var(--muted); text-decoration:none; padding:14px 0; gap:8px; border-bottom:3px solid transparent; margin-bottom:-1px}
+.tabs a:last-child {margin-left:auto; gap:5px}
+.tabs b {background:var(--line); font-size:.81rem; border-radius:6px; padding:1px 7px}
+body:not(:has(section:target)) .tabs a:first-child, body:has(#gaps:target) [href="#gaps"],
+body:has(#rows:target) [href="#rows"], body:has(#run:target) [href="#run"], .tabs a:hover {
+  border-color:var(--green); color:var(--green)
+}
+body:not(:has(section:target)) .tabs a:first-child b {color:var(--paper); background:var(--green)}
+main {display:grid; grid-template-columns: minmax(285px,31%) 1fr; gap:28px; align-items:start}
+#list h2,.sr {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+ol {padding:0; list-style:none}
+li a {color:var(--ink); text-decoration:none; padding:14px 15px; border-radius:10px;
+  display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:12px; border:1px solid transparent}
+li+li {margin-top:3px}
+li b {letter-spacing:-.014em; font-weight:610}
+small {display:block; color:var(--muted); font-size:.88rem; margin-top:3px}
+li .icon {margin-top:4px; color:var(--alarm)}
+li .icon:last-child {align-self:center; color:var(--green); visibility:hidden}
+li a:hover {background:var(--paper); border-color:var(--line)}
+.Error {--alarm:var(--red); --light:var(--rose)}
+.Warning {--alarm:var(--ochre); --light:var(--sand)}
+.card {min-width:0; border:1px solid var(--line); border-radius:16px; padding:26px 30px; background:var(--paper)}
+.finding {grid-column:2}
+section {grid-column:1/-1}
+section p {max-width:68ch; margin:6px 0 11px}
+.tools {gap:12px; margin-bottom:14px}
+.badge {color:var(--alarm); background:var(--light)}
+.tools nav {gap:7px; margin-left:auto; font-size:.89rem; font-variant-numeric:tabular-nums}
+.tools span:not(.badge) {color:var(--muted); margin-right:4px}
+.tools a {text-decoration:none; justify-content:center; width:35px; height:35px; border-radius:8px; border:1px solid var(--line); color:var(--ink)}
+.tools a:hover {background:var(--tint)}
+.tools code {font-size:.92rem}
+.stats {display:flex; margin:20px 0 22px; font-variant-numeric:tabular-nums}
+.stats div {padding:0 30px}
+.stats div:first-child {padding-left:0}
+.stats div+div {border-left:1px solid var(--line)}
+.stats div:last-child dd {color:var(--alarm)}
+dt {font-size:.86rem; color:var(--muted); margin-bottom:2px}
+.stats dd {font-size:1.5rem; line-height:1.25; letter-spacing:-.03em; font-weight:620}
+.stats dd span {font-size:.78em; font-weight:500}
+.plan {display:block; width:100%; border-radius:10px; border:1px solid var(--line); background-color:var(--plan);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:6.25% 14.32%}
+.plan.overview {margin-bottom:10px; background-size:6.25% 32.74%}
+.plan path,.plan circle {fill:none; stroke-width:5; stroke-linecap:round; stroke-linejoin:round}
+.plan .subject {stroke:var(--green)}
+.plan .against {stroke:var(--blue)}
+.plan circle.subject,.plan circle.against,.plan circle.nearby {fill:var(--paper)}
+.plan .nearby {stroke:var(--edge); stroke-width:3}
+.plan .area {fill:var(--plot); stroke-width:3}
+.plan .nearby.area {stroke-width:2; fill:var(--hatch)}
+.plan .vertex {stroke-width:3}
+.plan .boundary {stroke:var(--green); stroke-width:1.8; stroke-dasharray:6 6; fill:var(--green); fill-opacity:.055}
+.plan .slope {stroke:var(--alarm); stroke-width:7}
+.plan .distance {stroke:var(--alarm); stroke-width:4; stroke-dasharray:7 7}
+.plan .end,.plan .pin {fill:var(--alarm); stroke:var(--paper); stroke-width:2}
+.plan .pin {stroke:var(--alarm); fill:var(--paper); stroke-width:4}
+.plan .measure,.plan .north {fill:var(--alarm)}
+.plan .north {fill:var(--ink)}
+.plan .bar {stroke:var(--ink); stroke-width:2}
+.plan text {text-anchor:middle; font-size:17px; fill:var(--ink); font-weight:590; paint-order:stroke; stroke:var(--plan); stroke-width:5; stroke-linejoin:round}
+.plan .value {fill:var(--paper); font-size:19px; stroke:none; font-weight:680}
+.plan .blue {fill:var(--blue); font-size:20px}
+.plan .green {fill:var(--green); font-size:20px}
+.plan .muted {fill:var(--muted); font-weight:470}
+.record {color:var(--muted); border-top:1px solid var(--line); padding-top:14px; margin-top:16px; font-size:.9rem}
+.record h3 {margin-top:0; font-size:1rem; color:var(--ink)}
+.positions {margin:6px 0 10px; color:var(--ink); font-variant-numeric:tabular-nums}
+.positions div {display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; max-width:430px}
+.positions dt {color:var(--muted)}
+.related {font-size:.9rem}
+.related a {display:inline-block; margin-left:10px}
+footer {margin:40px 0; color:var(--muted); font-size:.86rem}
+@media screen {
+  .tools .mobile,.mobile {display:none}
+  @supports selector(body:has(:target)) {
+    section:not(:target),main:has(section:target) #list,main:has(section:target) .finding,
+    main:has(.finding:target) .finding:not(:target),main:not(:has(.finding:target)) .finding:not(#f1) {display:none}
+    #list {max-height:80vh; overflow:auto; padding:4px; margin:-4px; scrollbar-width:thin}
+  }
+}
+@media screen and (max-width:970px) {
+  body {padding:0 22px}
+  main {gap:14px}
+  .card {padding:20px}
+  .stats div {padding:0 16px}
+  .hero {min-height:122px}
+  h1 {font-size:3rem}
+}
+@media screen and (max-width:800px) {
+  main {display:flex; flex-direction:column; align-items:stretch}
+  #list {order:2; max-height:none; overflow:visible}
+  #list h2 {position:static; clip-path:none; width:auto; height:auto; font-size:1.3rem; margin:12px 0}
+  .tools .mobile,.mobile {display:flex}
+  .mobile.back {margin-top:14px}
+  #list {scroll-margin-top:10px}
+  .park {width:36%}
+  .tabs {gap:20px}
+  .tabs a {font-size:.9rem}
+}
+@media screen and (max-width:620px) {
+  body {padding:0 16px}
+  .mast {height:56px; font-size:.82rem}
+  .mast b {font-size:1.05rem; gap:5px}
+  .mast svg {width:28px}
+  .mast span:first-of-type,.park,.tabs .icon,.tabs span {display:none}
+  .mast span {margin-left:10px; padding-left:10px}
+  .hero {min-height:134px; margin-top:6px}
+  h1 {font-size:2.6rem}
+  .hero strong {vertical-align:6px; margin-left:6px; font-size:.77rem}
+  .hero p {font-size:.9rem}
+  .tabs {gap:0; justify-content:space-between; margin:0 0 15px}
+  .tabs a {gap:4px; padding:11px 0; font-size:.85rem}
+  .tabs a:last-child {margin:0 0 -1px; text-transform:capitalize}
+  .tabs b {font-size:.75rem; padding:1px 5px}
+  .card {border-radius:12px; padding:16px}
+  .tools {gap:8px; margin-bottom:12px; flex-wrap:wrap}
+  .tools nav {gap:3px; font-size:.78rem}
+  .tools a {width:32px; height:34px}
+  .tools code {font-size:.78rem}
+  .tools .badge {font-size:.78rem; padding:4px 6px}
+  .tools span:not(.badge) {margin-right:0}
+  h2 {font-size:1.44rem}
+  .stats {justify-content:space-between; margin:16px 0}
+  .stats div {padding:0 0 0 12px}
+  dt {font-size:.79rem}
+  .stats dd {font-size:1.18rem}
+  .plan {width:calc(100% + 18px); margin-left:-9px}
+  .plan text {font-size:23px}
+  .plan .green,.plan .blue {font-size:24px}
+  .plan .value {font-size:22px}
+  .related a {display:block; margin:6px 0}
+  .positions dt {font-size:.81rem}
+  .record, .record code {font-size:.81rem}
+}
+@media print {
+  :root {color-scheme:light}
+  @page {margin:14mm}
+  body {padding:0; background:white}
+  .tabs,#list,.tools nav,.mobile,.related,footer,.park {display:none}
+  main {display:block}
+  .hero {margin:18px 0}
+  .mast {height:40px}
+  h1 {font-size:32px}
+  .card {break-inside:avoid; padding:12px; margin:0 0 10px; font-size:10pt}
+  .positions {font-size:9pt; margin:2px 0}
+  .positions dt,.record code,dt {font-size:9pt}
+  .stats dd {font-size:13pt}
+  .tools,.positions dt {margin:0}
+  .record,p {padding:0; margin:6px 0 0}
+  h2 {font-size:17pt}
+  .stats {margin:12px 0}
+  .plan {margin:auto; width:55%; print-color-adjust:exact}
+}

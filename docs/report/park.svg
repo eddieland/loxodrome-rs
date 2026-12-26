@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="park" viewBox="0 0 560 132" fill="none" aria-hidden="true">
+  <defs>
+    <g id="fir" fill="currentColor" stroke="none">
+      <path d="M0 0l-3 15 2-1-6 12 4-1-8 12 5-1-10 14 8-3-11 15 11-3-14 16 12-3-15 16 13-2 10-4v18h4V83l21 6-13-15 11 2L9 60l10 3-11-15 8 2L5 35l6 3-7-13 4 1-6-12 2 2Z"/>
+    </g>
+    <g id="pine" stroke="currentColor" stroke-linejoin="round">
+      <use href="#fir" opacity=".12"/>
+      <path d="M0 100V3M-17 84L0 68l21 17M-6 79l6-5 5 4M-19 73L0 54l16 17M-8 68l8-7 9 8M-16 61L0 42l16 17M-6 54l6-5 10 10M-12 48L0 31l13 16M-8 37L0 22l8 14M-6 25L0 11l6 13M-3 15L0 0l3 16" />
+    </g>
+    <path id="grass" d="M0 0l-4-5m6 5V-8m2 8 4-6m-2 6 6-2"/>
+    <path id="bird" d="M0 0q5-1 9 4 2-6 9-7"/>
+  </defs>
+  <g fill="currentColor" opacity=".09">
+    <path d="M6 112Q85 77 158 89T325 70Q431 30 549 110Z"/>
+    <path d="M58 112Q185 38 299 81T504 98L536 110Z"/>
+  </g>
+  <g opacity=".26">
+    <use href="#fir" transform="translate(86 51) scale(.6)"/>
+    <use href="#fir" transform="translate(117 61) scale(.5)"/>
+    <use href="#fir" transform="translate(177 30) scale(.82)"/>
+    <use href="#fir" transform="translate(213 60) scale(.48)"/>
+    <use href="#fir" transform="translate(331 54) scale(.56)"/>
+    <use href="#fir" transform="translate(353 30) scale(.8)"/>
+    <use href="#fir" transform="translate(451 33) scale(.75)"/>
+    <use href="#fir" transform="translate(497 54) scale(.58)"/>
+  </g>
+  <g stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <use href="#bird" transform="translate(243 21) scale(.85)"/>
+    <use href="#bird" transform="translate(221 36) scale(.55)"/>
+    <use href="#bird" transform="translate(265 31) scale(.6)"/>
+    <path d="M9 113q108-6 218-2m71-3q119-3 251 5M66 119h98m49-1 69 1m83-3h101M130 125l56-1m218-2 30 1" opacity=".6"/>
+    <use href="#pine" transform="translate(113 38) scale(.72)"/>
+    <use href="#pine" transform="translate(147 4) scale(1.07)"/>
+    <use href="#pine" transform="translate(195 55) scale(.57)"/>
+    <use href="#pine" transform="translate(477 25) scale(.85)"/>
+    <use href="#pine" transform="translate(443 61) scale(.5)"/>
+    <use href="#grass" x="72" y="108"/><use href="#grass" x="167" y="111"/>
+    <use href="#grass" x="349" y="111"/><use href="#grass" x="498" y="109"/>
+    <g stroke-width="3">
+      <path d="M204 109l17-54h80l17 54m-82 0-15-54m65 54 15-54M209 93h22m60 0h22"/>
+      <path d="M359 106V57h42v49M353 56l27-22 27 22ZM359 76h42m-31 0V58m10 18V58m10 18V58M401 76q12 0 19 16t21 12M401 82q9 0 14 14t26 14M359 75l-23 34m7-10h16m-9-10h9" />
+    </g>
+    <path d="M242 55l2 36h12l2-36m8 0 2 36h12l2-36m-39 38h14m10 0h14M362 59h35m-13-20 16 16m-22-15-13 13"/>
+    <path d="M30 111q18-15 37 0m-16-9q9-10 18-6 10-13 22 4 10-9 18 7m35 3q8-13 16-9 3-14 17-6 8 0 10 13M468 111q8-17 24-10 8-11 19-6 11 1 12 16m-10-6q17-8 23 6"/>
+  </g>
+</svg>

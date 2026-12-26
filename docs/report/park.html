@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-E3QlOkTOpA5q67KhxJ8h8qbw8h6tqqjuDvsbS3H0bec='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willow Park · Map report 042</title>
+<style>:root {
+  color-scheme: light dark;
+  --page: #f7f8f4; --paper: #fff; --ink: #192f2b; --muted: #536962; --line: #dce3dc;
+  --green: #12634f; --tint: #e4efe7; --blue: #426ba1; --red: #b1382a; --rose: #fcece6;
+  --ochre: #955309; --sand: #fcf1d9; --grid: #dce7df; --plan: #f2f6f1; --edge: #869e93;
+  --hatch: #e2eae1; --plot: #d4e9dd;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+@media screen and (prefers-color-scheme:dark) {
+  :root {
+    --page: #101c1b; --paper: #182826; --ink: #edf6ef; --muted: #adc1ba; --line: #354a44;
+    --green: #89debf; --tint: #203e35; --blue: #a0c6ff; --red: #ff9f8f; --rose: #482d29;
+    --ochre: #ffc775; --sand: #433521; --grid: #293e39; --plan: #11201e; --edge: #829a92;
+    --hatch: #2a4139; --plot: #234f41;
+  }
+}
+* {box-sizing:border-box}
+body {max-width:1232px; margin:0 auto; padding:0 36px; background:var(--page); color:var(--ink)}
+a {color:var(--green); text-underline-offset:3px}
+a:focus-visible, [tabindex]:focus-visible {outline:3px solid var(--blue); outline-offset:3px}
+[tabindex] {scroll-margin-top:300px}
+h1,h2,h3,p,ol,dl,dd {margin:0}
+a,code,h2,h3,p {overflow-wrap:anywhere}
+h2 {font-size:1.8rem; line-height:1.22; letter-spacing:-.035em; font-weight:640}
+h3 {margin-top:24px; font-size:1.13rem}
+p {margin-top:16px}
+code {font: .88rem/1.5 ui-monospace,"Liberation Mono",monospace}
+.icon {width:1.18em; height:1.18em; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none}
+.mast,.mast b,.hero,.hero strong,.tabs,.tabs a,.tools,.tools nav,.badge,.tools a {display:flex; align-items:center}
+.mast {height:74px; color:var(--muted); font-size:.91rem; font-weight:500; border-bottom:1px solid var(--line)}
+.mast b {color:var(--ink); font-size:1.24rem; letter-spacing:-.04em; gap:9px}
+.mast svg {width:36px; fill:none; stroke:var(--green); stroke-width:2.2}
+.mast span {margin-left:18px; padding-left:18px; border-left:1px solid var(--line)}
+time {margin-left:auto}
+.hero {gap:24px; justify-content:space-between; margin-top:9px}
+.park {color:var(--green); width:42%; align-self:end; margin:12px 0 0}
+h1 {display:inline; font: 500 3.55rem/1.12 Georgia,"Liberation Serif",serif; letter-spacing:-.045em}
+.hero strong,.badge {display:inline-flex; color:var(--red); background:var(--rose); font-size:.85rem; font-weight:640;
+  line-height:1.4; padding:5px 10px; gap:6px; border-radius:7px}
+.hero strong {vertical-align:10px; margin-left:13px}
+.hero p {margin-top:5px}
+.hero p .cause {display:inline-block}
+.hero p span:last-child {color:var(--muted); font-size:.91em}
+.tabs {gap:34px; border-bottom:1px solid var(--line); margin:9px 0 24px}
+.tabs a {font-size:.98rem; font-weight:600; color:var(--muted); text-decoration:none; padding:14px 0; gap:8px; border-bottom:3px solid transparent; margin-bottom:-1px}
+.tabs a:last-child {margin-left:auto; gap:5px}
+.tabs b {background:var(--line); font-size:.81rem; border-radius:6px; padding:1px 7px}
+body:not(:has(section:target)) .tabs a:first-child, body:has(#gaps:target) [href="#gaps"],
+body:has(#rows:target) [href="#rows"], body:has(#run:target) [href="#run"], .tabs a:hover {
+  border-color:var(--green); color:var(--green)
+}
+body:not(:has(section:target)) .tabs a:first-child b {color:var(--paper); background:var(--green)}
+main {display:grid; grid-template-columns: minmax(285px,31%) 1fr; gap:28px; align-items:start}
+#list h2,.sr {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+ol {padding:0; list-style:none}
+li a {color:var(--ink); text-decoration:none; padding:14px 15px; border-radius:10px;
+  display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:12px; border:1px solid transparent}
+li+li {margin-top:3px}
+li b {letter-spacing:-.014em; font-weight:610}
+small {display:block; color:var(--muted); font-size:.88rem; margin-top:3px}
+li .icon {margin-top:4px; color:var(--alarm)}
+li .icon:last-child {align-self:center; color:var(--green); visibility:hidden}
+li a:hover {background:var(--paper); border-color:var(--line)}
+.Error {--alarm:var(--red); --light:var(--rose)}
+.Warning {--alarm:var(--ochre); --light:var(--sand)}
+.card {min-width:0; border:1px solid var(--line); border-radius:16px; padding:26px 30px; background:var(--paper)}
+.finding {grid-column:2}
+section {grid-column:1/-1}
+section p {max-width:68ch; margin:6px 0 11px}
+.tools {gap:12px; margin-bottom:14px}
+.badge {color:var(--alarm); background:var(--light)}
+.tools nav {gap:7px; margin-left:auto; font-size:.89rem; font-variant-numeric:tabular-nums}
+.tools span:not(.badge) {color:var(--muted); margin-right:4px}
+.tools a {text-decoration:none; justify-content:center; width:35px; height:35px; border-radius:8px; border:1px solid var(--line); color:var(--ink)}
+.tools a:hover {background:var(--tint)}
+.tools code {font-size:.92rem}
+.stats {display:flex; margin:20px 0 22px; font-variant-numeric:tabular-nums}
+.stats div {padding:0 30px}
+.stats div:first-child {padding-left:0}
+.stats div+div {border-left:1px solid var(--line)}
+.stats div:last-child dd {color:var(--alarm)}
+dt {font-size:.86rem; color:var(--muted); margin-bottom:2px}
+.stats dd {font-size:1.5rem; line-height:1.25; letter-spacing:-.03em; font-weight:620}
+.stats dd span {font-size:.78em; font-weight:500}
+.plan {display:block; width:100%; border-radius:10px; border:1px solid var(--line); background-color:var(--plan);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:6.25% 14.32%}
+.plan.overview {margin-bottom:10px; background-size:6.25% 32.74%}
+.plan path,.plan circle {fill:none; stroke-width:5; stroke-linecap:round; stroke-linejoin:round}
+.plan .subject {stroke:var(--green)}
+.plan .against {stroke:var(--blue)}
+.plan circle.subject,.plan circle.against,.plan circle.nearby {fill:var(--paper)}
+.plan .nearby {stroke:var(--edge); stroke-width:3}
+.plan .area {fill:var(--plot); stroke-width:3}
+.plan .nearby.area {stroke-width:2; fill:var(--hatch)}
+.plan .vertex {stroke-width:3}
+.plan .boundary {stroke:var(--green); stroke-width:1.8; stroke-dasharray:6 6; fill:var(--green); fill-opacity:.055}
+.plan .slope {stroke:var(--alarm); stroke-width:7}
+.plan .distance {stroke:var(--alarm); stroke-width:4; stroke-dasharray:7 7}
+.plan .end,.plan .pin {fill:var(--alarm); stroke:var(--paper); stroke-width:2}
+.plan .pin {stroke:var(--alarm); fill:var(--paper); stroke-width:4}
+.plan .measure,.plan .north {fill:var(--alarm)}
+.plan .north {fill:var(--ink)}
+.plan .bar {stroke:var(--ink); stroke-width:2}
+.plan text {text-anchor:middle; font-size:17px; fill:var(--ink); font-weight:590; paint-order:stroke; stroke:var(--plan); stroke-width:5; stroke-linejoin:round}
+.plan .value {fill:var(--paper); font-size:19px; stroke:none; font-weight:680}
+.plan .blue {fill:var(--blue); font-size:20px}
+.plan .green {fill:var(--green); font-size:20px}
+.plan .muted {fill:var(--muted); font-weight:470}
+.record {color:var(--muted); border-top:1px solid var(--line); padding-top:14px; margin-top:16px; font-size:.9rem}
+.record h3 {margin-top:0; font-size:1rem; color:var(--ink)}
+.positions {margin:6px 0 10px; color:var(--ink); font-variant-numeric:tabular-nums}
+.positions div {display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; max-width:430px}
+.positions dt {color:var(--muted)}
+.related {font-size:.9rem}
+.related a {display:inline-block; margin-left:10px}
+footer {margin:40px 0; color:var(--muted); font-size:.86rem}
+@media screen {
+  .tools .mobile,.mobile {display:none}
+  @supports selector(body:has(:target)) {
+    section:not(:target),main:has(section:target) #list,main:has(section:target) .finding,
+    main:has(.finding:target) .finding:not(:target),main:not(:has(.finding:target)) .finding:not(#f1) {display:none}
+    #list {max-height:80vh; overflow:auto; padding:4px; margin:-4px; scrollbar-width:thin}
+  }
+}
+@media screen and (max-width:970px) {
+  body {padding:0 22px}
+  main {gap:14px}
+  .card {padding:20px}
+  .stats div {padding:0 16px}
+  .hero {min-height:122px}
+  h1 {font-size:3rem}
+}
+@media screen and (max-width:800px) {
+  main {display:flex; flex-direction:column; align-items:stretch}
+  #list {order:2; max-height:none; overflow:visible}
+  #list h2 {position:static; clip-path:none; width:auto; height:auto; font-size:1.3rem; margin:12px 0}
+  .tools .mobile,.mobile {display:flex}
+  .mobile.back {margin-top:14px}
+  #list {scroll-margin-top:10px}
+  .park {width:36%}
+  .tabs {gap:20px}
+  .tabs a {font-size:.9rem}
+}
+@media screen and (max-width:620px) {
+  body {padding:0 16px}
+  .mast {height:56px; font-size:.82rem}
+  .mast b {font-size:1.05rem; gap:5px}
+  .mast svg {width:28px}
+  .mast span:first-of-type,.park,.tabs .icon,.tabs span {display:none}
+  .mast span {margin-left:10px; padding-left:10px}
+  .hero {min-height:134px; margin-top:6px}
+  h1 {font-size:2.6rem}
+  .hero strong {vertical-align:6px; margin-left:6px; font-size:.77rem}
+  .hero p {font-size:.9rem}
+  .tabs {gap:0; justify-content:space-between; margin:0 0 15px}
+  .tabs a {gap:4px; padding:11px 0; font-size:.85rem}
+  .tabs a:last-child {margin:0 0 -1px; text-transform:capitalize}
+  .tabs b {font-size:.75rem; padding:1px 5px}
+  .card {border-radius:12px; padding:16px}
+  .tools {gap:8px; margin-bottom:12px; flex-wrap:wrap}
+  .tools nav {gap:3px; font-size:.78rem}
+  .tools a {width:32px; height:34px}
+  .tools code {font-size:.78rem}
+  .tools .badge {font-size:.78rem; padding:4px 6px}
+  .tools span:not(.badge) {margin-right:0}
+  h2 {font-size:1.44rem}
+  .stats {justify-content:space-between; margin:16px 0}
+  .stats div {padding:0 0 0 12px}
+  dt {font-size:.79rem}
+  .stats dd {font-size:1.18rem}
+  .plan {width:calc(100% + 18px); margin-left:-9px}
+  .plan text {font-size:23px}
+  .plan .green,.plan .blue {font-size:24px}
+  .plan .value {font-size:22px}
+  .related a {display:block; margin:6px 0}
+  .positions dt {font-size:.81rem}
+  .record, .record code {font-size:.81rem}
+}
+@media print {
+  :root {color-scheme:light}
+  @page {margin:14mm}
+  body {padding:0; background:white}
+  .tabs,#list,.tools nav,.mobile,.related,footer,.park {display:none}
+  main {display:block}
+  .hero {margin:18px 0}
+  .mast {height:40px}
+  h1 {font-size:32px}
+  .card {break-inside:avoid; padding:12px; margin:0 0 10px; font-size:10pt}
+  .positions {font-size:9pt; margin:2px 0}
+  .positions dt,.record code,dt {font-size:9pt}
+  .stats dd {font-size:13pt}
+  .tools,.positions dt {margin:0}
+  .record,p {padding:0; margin:6px 0 0}
+  h2 {font-size:17pt}
+  .stats {margin:12px 0}
+  .plan {margin:auto; width:55%; print-color-adjust:exact}
+}
+
+:is(main:not(:has(.finding:target)) a[href="#f1"],main:has(#f1:target) a[href="#f1"],main:has(#f2:target) a[href="#f2"],main:has(#f3:target) a[href="#f3"],main:has(#f4:target) a[href="#f4"],main:has(#f5:target) a[href="#f5"],main:has(#f6:target) a[href="#f6"],main:has(#f7:target) a[href="#f7"],main:has(#f8:target) a[href="#f8"],main:has(#f9:target) a[href="#f9"],main:has(#f10:target) a[href="#f10"],main:has(#f11:target) a[href="#f11"],main:has(#f12:target) a[href="#f12"]) {background:var(--tint); border-color:var(--grid)}
+:is(main:not(:has(.finding:target)) a[href="#f1"],main:has(#f1:target) a[href="#f1"],main:has(#f2:target) a[href="#f2"],main:has(#f3:target) a[href="#f3"],main:has(#f4:target) a[href="#f4"],main:has(#f5:target) a[href="#f5"],main:has(#f6:target) a[href="#f6"],main:has(#f7:target) a[href="#f7"],main:has(#f8:target) a[href="#f8"],main:has(#f9:target) a[href="#f9"],main:has(#f10:target) a[href="#f10"],main:has(#f11:target) a[href="#f11"],main:has(#f12:target) a[href="#f12"]) .icon:last-child {visibility:visible}
+</style>
+</head>
+<body>
+<header>
+  <div class="mast"><b><svg viewBox="0 0 36 36" aria-hidden="true">
+    <path d="M4 12Q10 0 21 4T33 20Q30 33 17 32T4 12Z M9 15Q13 5 21 9T28 21Q24 29 16 27T9 15Z M14 16Q17 10 21 14T22 22Q14 26 14 16Z"/>
+  </svg>Loxodrome</b><span>Map report</span><time>18 June 2026</time><span>Run 042</span></div>
+  <div class="hero"><div><h1>Willow Park</h1> <strong><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg>On hold</strong>
+    <p>4 errors and 2 gaps block release. <span class="cause">One gap comes from a rejected row.</span><br>
+      <span>Opening day &nbsp;·&nbsp; 8 warnings &nbsp;·&nbsp; 0 rules stopped</span></p></div>
+    <svg xmlns="http://www.w3.org/2000/svg" class="park" viewBox="0 0 560 132" fill="none" aria-hidden="true">
+  <defs>
+    <g id="fir" fill="currentColor" stroke="none">
+      <path d="M0 0l-3 15 2-1-6 12 4-1-8 12 5-1-10 14 8-3-11 15 11-3-14 16 12-3-15 16 13-2 10-4v18h4V83l21 6-13-15 11 2L9 60l10 3-11-15 8 2L5 35l6 3-7-13 4 1-6-12 2 2Z"/>
+    </g>
+    <g id="pine" stroke="currentColor" stroke-linejoin="round">
+      <use href="#fir" opacity=".12"/>
+      <path d="M0 100V3M-17 84L0 68l21 17M-6 79l6-5 5 4M-19 73L0 54l16 17M-8 68l8-7 9 8M-16 61L0 42l16 17M-6 54l6-5 10 10M-12 48L0 31l13 16M-8 37L0 22l8 14M-6 25L0 11l6 13M-3 15L0 0l3 16" />
+    </g>
+    <path id="grass" d="M0 0l-4-5m6 5V-8m2 8 4-6m-2 6 6-2"/>
+    <path id="bird" d="M0 0q5-1 9 4 2-6 9-7"/>
+  </defs>
+  <g fill="currentColor" opacity=".09">
+    <path d="M6 112Q85 77 158 89T325 70Q431 30 549 110Z"/>
+    <path d="M58 112Q185 38 299 81T504 98L536 110Z"/>
+  </g>
+  <g opacity=".26">
+    <use href="#fir" transform="translate(86 51) scale(.6)"/>
+    <use href="#fir" transform="translate(117 61) scale(.5)"/>
+    <use href="#fir" transform="translate(177 30) scale(.82)"/>
+    <use href="#fir" transform="translate(213 60) scale(.48)"/>
+    <use href="#fir" transform="translate(331 54) scale(.56)"/>
+    <use href="#fir" transform="translate(353 30) scale(.8)"/>
+    <use href="#fir" transform="translate(451 33) scale(.75)"/>
+    <use href="#fir" transform="translate(497 54) scale(.58)"/>
+  </g>
+  <g stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+    <use href="#bird" transform="translate(243 21) scale(.85)"/>
+    <use href="#bird" transform="translate(221 36) scale(.55)"/>
+    <use href="#bird" transform="translate(265 31) scale(.6)"/>
+    <path d="M9 113q108-6 218-2m71-3q119-3 251 5M66 119h98m49-1 69 1m83-3h101M130 125l56-1m218-2 30 1" opacity=".6"/>
+    <use href="#pine" transform="translate(113 38) scale(.72)"/>
+    <use href="#pine" transform="translate(147 4) scale(1.07)"/>
+    <use href="#pine" transform="translate(195 55) scale(.57)"/>
+    <use href="#pine" transform="translate(477 25) scale(.85)"/>
+    <use href="#pine" transform="translate(443 61) scale(.5)"/>
+    <use href="#grass" x="72" y="108"/><use href="#grass" x="167" y="111"/>
+    <use href="#grass" x="349" y="111"/><use href="#grass" x="498" y="109"/>
+    <g stroke-width="3">
+      <path d="M204 109l17-54h80l17 54m-82 0-15-54m65 54 15-54M209 93h22m60 0h22"/>
+      <path d="M359 106V57h42v49M353 56l27-22 27 22ZM359 76h42m-31 0V58m10 18V58m10 18V58M401 76q12 0 19 16t21 12M401 82q9 0 14 14t26 14M359 75l-23 34m7-10h16m-9-10h9" />
+    </g>
+    <path d="M242 55l2 36h12l2-36m8 0 2 36h12l2-36m-39 38h14m10 0h14M362 59h35m-13-20 16 16m-22-15-13 13"/>
+    <path d="M30 111q18-15 37 0m-16-9q9-10 18-6 10-13 22 4 10-9 18 7m35 3q8-13 16-9 3-14 17-6 8 0 10 13M468 111q8-17 24-10 8-11 19-6 11 1 12 16m-10-6q17-8 23 6"/>
+  </g>
+</svg>
+</div>
+</header>
+<nav class="tabs" aria-label="Report sections">
+  <a href="#f1">Findings <b>12</b></a><a href="#gaps">Gaps <b>2</b></a>
+  <a href="#rows">Broken row <b>1</b></a><a href="#run"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 11v5m0-9v.5"/></svg> <span>Run</span> details</a>
+</nav>
+<main>
+  <nav id="list" aria-label="All findings" tabindex="-1"><h2>All findings</h2><ol><li><a href="#f1" class="Error"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg>
+    <span><b>Post too close to net</b><small>Post P · Net N</small></span>
+    <span class="sr">Error</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f2" class="Error"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg>
+    <span><b>Post too far from slide</b><small>Slide S · Post P</small></span>
+    <span class="sr">Error</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f3" class="Error"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg>
+    <span><b>Net test load too low</b><small>Net N</small></span>
+    <span class="sr">Error</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f4" class="Error"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg>
+    <span><b>Post too far from slide</b><small>Slide T · Post R</small></span>
+    <span class="sr">Error</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f5" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Steep middle section</b><small>Chute C</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f6" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Steep start</b><small>Chute F</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f7" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Steep stretch at 6 km</b><small>Chute H</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f8" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Landing area too small</b><small>Pit B</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f9" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Landing area too small</b><small>Pit E</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f10" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Landing area too small</b><small>Pit J</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f11" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Pit edge too long</b><small>Pit D</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li>
+<li><a href="#f12" class="Warning"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg>
+    <span><b>Pit edge too long</b><small>Pit G</small></span>
+    <span class="sr">Warning</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></li></ol></nav>
+  <article class="card finding Error" id="f1" tabindex="-1" aria-labelledby="title0">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg> Error</span>
+      <code>post.clear <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>1 of 12</span><a href="#f2" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title0">Post P is too close to net N</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>1,000 <span>mm</span></dd></div><div><dt>Minimum</dt><dd>1,500 <span>mm</span></dd></div>
+      <div><dt>Short by</dt><dd>500 <span>mm</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="From post P, go 280 mm west and 960 mm north to the nearest point on net N. The dashed circle shows the required clearance.">
+    <title>From post P, go 280 mm west and 960 mm north to the nearest point on net N. The dashed circle shows the required clearance.</title><path class="nearby" d="M191,308L375,170"/><circle class="nearby vertex" cx="191" cy="308" r="5"/>
+<circle class="nearby vertex" cx="375" cy="170" r="5"/><path class="nearby area" d="M492,217L658,273L710,115L545,60Z"/><circle class="nearby" cx="120" cy="139" r="7"/><circle class="subject" cx="322" cy="176" r="11"/><path class="against" d="M120,139L429,49"/><circle class="against vertex" cx="120" cy="139" r="5"/>
+<circle class="against vertex" cx="429" cy="49" r="5"/><circle class="boundary" cx="322" cy="176" r="138"/><text class="green" x="370" y="216">Post P</text><text class="blue" x="199" y="65">Net N</text><text class="muted" x="247" y="221">Slide S</text><text class="muted" x="568" y="173">Pit B</text><text class="muted" x="108" y="116">Post Q</text><path class="distance" d="M322,176L296,88"/><circle class="end" cx="322" cy="176" r="6"/>
+<circle class="end" cx="296" cy="88" r="6"/><rect x="178" y="128" width="116" height="36" rx="8" class="measure"/><text class="value" x="236" y="153">1,000 mm</text><circle class="pin" cx="296" cy="88" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h92v-7"/><text class="" x="72" y="249">1 m</text></svg>
+    <p>Leave room for a child to run between a post and the nearest frame it does not carry. Check P and net N inside the dashed circle. Q carries N. P carries slide S, so S is excluded.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Post P</dt><dd>5 m E, 4 m N</dd></div><div><dt>Nearest point on Net N</dt><dd>4.72 m E, 4.96 m N</dd></div><div><dt>Net N start</dt><dd>2.8 m E, 4.4 m N</dd></div><div><dt>Net N end</dt><dd>6.16 m E, 5.38 m N</dd></div></dl>
+      <code>post.clear/P</code> · <code>min_room_mm</code>
+    </div>
+    <p class="related">Nearby findings <a href="#f2">Post too far from slide</a>
+<a href="#f3">Net test load too low</a></p>
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Error" id="f2" tabindex="-1" aria-labelledby="title1">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg> Error</span>
+      <code>post.near <span>v3</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>2 of 12</span><a href="#f1" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f3" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title1">Post P is too far from slide S</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>300 <span>mm</span></dd></div><div><dt>Maximum</dt><dd>200 <span>mm</span></dd></div>
+      <div><dt>Over by</dt><dd>100 <span>mm</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="P lies 180 mm west and 240 mm north of the nearest point on S. The 300 mm line is perpendicular to S.">
+    <title>P lies 180 mm west and 240 mm north of the nearest point on S. The 300 mm line is perpendicular to S.</title><path class="subject" d="M-236,619L524,49"/><circle class="subject vertex" cx="-236" cy="619" r="5"/>
+<circle class="subject vertex" cx="524" cy="49" r="5"/><circle class="against" cx="303" cy="72" r="7"/><text class="green" x="455" y="154">Slide S</text><text class="blue" x="236" y="79">Post P</text><path class="distance" d="M303,72L372,163"/><circle class="end" cx="303" cy="72" r="6"/>
+<circle class="end" cx="372" cy="163" r="6"/><rect x="184.5" y="111.5" width="116" height="36" rx="8" class="measure"/><text class="value" x="242.5" y="136.5">300 mm</text><circle class="pin" cx="303" cy="72" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h190v-7"/><text class="" x="121" y="249">0.5 m</text></svg>
+    <p>Keep the post close to the frame it carries so nobody walks into it. Slide S is for all ages. The tighter limit at P decides this link. Measure to the nearest point along S, between its ends.</p>
+    <p><strong>Exception</strong> · Post P · age_group = toddlers reduces the general limit of 500 mm to 200 mm.
+      Small children can step into a narrower gap. — Mira Vale, <code>post_near.toml</code></p>
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Post P</dt><dd>5 m E, 4 m N</dd></div><div><dt>Nearest point on Slide S</dt><dd>5.18 m E, 3.76 m N</dd></div><div><dt>Slide S start</dt><dd>3.58 m E, 2.56 m N</dd></div><div><dt>Slide S end</dt><dd>5.58 m E, 4.06 m N</dd></div></dl>
+      <code>post.near/S/P</code> · <code>max_gap_mm</code>
+    </div>
+    <p class="related">Nearby findings <a href="#f1">Post too close to net</a></p>
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Error" id="f3" tabindex="-1" aria-labelledby="title2">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg> Error</span>
+      <code>net.tested <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>3 of 12</span><a href="#f2" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f4" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title2">Net N was tested with too little weight</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>160 <span>kg</span></dd></div><div><dt>Minimum</dt><dd>200 <span>kg</span></dd></div>
+      <div><dt>Short by</dt><dd>40 <span>kg</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="Net N runs northeast from post Q. The test applies to the entire net.">
+    <title>Net N runs northeast from post Q. The test applies to the entire net.</title><path class="subject" d="M99,211L561,77"/><circle class="subject vertex" cx="99" cy="211" r="5"/>
+<circle class="subject vertex" cx="561" cy="77" r="5"/><text class="green" x="330" y="33">Net N</text><circle class="pin" cx="99" cy="211" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h138v-7"/><text class="" x="94.75" y="249">1 m</text></svg>
+    <p>The test load must cover three children and their bags. Verify the 160 kg entry against the load test log. Record a new test if needed.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Net N first vertex</dt><dd>2.8 m E, 4.4 m N</dd></div></dl>
+      <code>net.tested/N</code> · <code>min_weight_kg</code>
+    </div>
+    <p class="related">Nearby findings <a href="#f1">Post too close to net</a></p>
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Error" id="f4" tabindex="-1" aria-labelledby="title3">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 3v.5"/></svg> Error</span>
+      <code>post.near <span>v3</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>4 of 12</span><a href="#f3" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f5" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title3">Post R is too far from slide T</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>800 <span>mm</span></dd></div><div><dt>Maximum</dt><dd>500 <span>mm</span></dd></div>
+      <div><dt>Over by</dt><dd>300 <span>mm</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="Post R is 800 mm north of slide T. The nearest point is 2,200 mm east of the start.">
+    <title>Post R is 800 mm north of slide T. The nearest point is 2,200 mm east of the start.</title><path class="subject" d="M99,190L561,190"/><circle class="subject vertex" cx="99" cy="190" r="5"/>
+<circle class="subject vertex" cx="561" cy="190" r="5"/><circle class="against" cx="353" cy="98" r="7"/><text class="green" x="330" y="33">Slide T</text><text class="blue" x="291" y="105">Post R</text><path class="distance" d="M353,98L353,190"/><circle class="end" cx="353" cy="98" r="6"/>
+<circle class="end" cx="353" cy="190" r="6"/><rect x="369" y="126" width="116" height="36" rx="8" class="measure"/><text class="value" x="427" y="151">800 mm</text><circle class="pin" cx="353" cy="98" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h116v-7"/><text class="" x="83.75" y="249">1 m</text></svg>
+    <p>Keep the post close to the frame it carries so nobody walks into it. Verify both positions and the link. Both ends are for all ages.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Post R</dt><dd>15.2 m E, 4.2 m N</dd></div><div><dt>Nearest point on Slide T</dt><dd>15.2 m E, 3.4 m N</dd></div><div><dt>Slide T start</dt><dd>13 m E, 3.4 m N</dd></div><div><dt>Slide T end</dt><dd>17 m E, 3.4 m N</dd></div></dl>
+      <code>post.near/T/R</code> · <code>max_gap_mm</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f5" tabindex="-1" aria-labelledby="title4">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>chute.steep <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>5 of 12</span><a href="#f4" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f6" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title4">Chute C drops too fast in the middle</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>1,000 <span>mm/m</span></dd></div><div><dt>Maximum</dt><dd>700 <span>mm/m</span></dd></div>
+      <div><dt>Over by</dt><dd>300 <span>mm/m</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="The second stretch drops from 2 m to 0 m over 2 m. The first drops 1 m over 2 m and the last is level.">
+    <title>The second stretch drops from 2 m to 0 m over 2 m. The first drops 1 m over 2 m and the last is level.</title><path class="subject" d="M158,58L273,115L387,230L502,230"/><circle class="subject vertex" cx="158" cy="58" r="5"/>
+<circle class="subject vertex" cx="273" cy="115" r="5"/>
+<circle class="subject vertex" cx="387" cy="230" r="5"/>
+<circle class="subject vertex" cx="502" cy="230" r="5"/><text class="" x="560" y="35">Side view</text><text class="" x="158" y="40">3 m</text>
+<text class="" x="273" y="97">2 m</text>
+<text class="" x="405" y="212">0 m</text>
+<text class="" x="520" y="212">0 m</text><path class="slope" d="M273,115L387,230"/><circle class="end" cx="273" cy="115" r="6"/>
+<circle class="end" cx="387" cy="230" r="6"/><circle class="pin" cx="273" cy="115" r="8"/>
+
+    <path class="bar" d="M26 258v7h57v-7"/><text class="" x="54.66666666666667" y="249">1 m</text></svg>
+    <p>Children should reach the end sitting. Check the absolute change of height per metre of horizontal travel between consecutive vertices. Check heights at the second and third vertices.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Stretch starts</dt><dd>3 m E, 12 m N</dd></div><div><dt>Stretch ends</dt><dd>5 m E, 12 m N</dd></div></dl>
+      <code>chute.steep/C</code> · <code>max_fall_mm_for_each_m</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f6" tabindex="-1" aria-labelledby="title5">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>chute.steep <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>6 of 12</span><a href="#f5" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f7" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title5">Chute F starts too steeply</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>800 <span>mm/m</span></dd></div><div><dt>Maximum</dt><dd>700 <span>mm/m</span></dd></div>
+      <div><dt>Over by</dt><dd>100 <span>mm/m</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="The first stretch drops from 2.1 m to 0.5 m over 2 m. The last drops 0.5 m over 2 m.">
+    <title>The first stretch drops from 2.1 m to 0.5 m over 2 m. The last drops 0.5 m over 2 m.</title><path class="subject" d="M166,58L330,189L494,230"/><circle class="subject vertex" cx="166" cy="58" r="5"/>
+<circle class="subject vertex" cx="330" cy="189" r="5"/>
+<circle class="subject vertex" cx="494" cy="230" r="5"/><text class="" x="560" y="35">Side view</text><text class="" x="166" y="40">2.1 m</text>
+<text class="" x="330" y="171">0.5 m</text>
+<text class="" x="512" y="212">0 m</text><path class="slope" d="M166,58L330,189"/><circle class="end" cx="166" cy="58" r="6"/>
+<circle class="end" cx="330" cy="189" r="6"/><circle class="pin" cx="166" cy="58" r="8"/>
+
+    <path class="bar" d="M26 258v7h82v-7"/><text class="" x="66.95238095238096" y="249">1 m</text></svg>
+    <p>Children should reach the end sitting. Check the absolute change of height per metre of horizontal travel between consecutive vertices. Check the first two heights and the start of the chute.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Stretch starts</dt><dd>1 m E, 18 m N</dd></div><div><dt>Stretch ends</dt><dd>3 m E, 18 m N</dd></div></dl>
+      <code>chute.steep/F</code> · <code>max_fall_mm_for_each_m</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f7" tabindex="-1" aria-labelledby="title6">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>chute.steep <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>7 of 12</span><a href="#f6" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f8" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title6">Chute H drops 20 cm in 20 cm</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>1,000 <span>mm/m</span></dd></div><div><dt>Maximum</dt><dd>700 <span>mm/m</span></dd></div>
+      <div><dt>Over by</dt><dd>300 <span>mm/m</span></dd></div></dl>
+    <svg class="plan overview" viewBox="0 0 660 126" role="img"
+      aria-label="Chute H runs 10 km east. The fault begins at 6 km.">
+      <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/><text class="" x="99" y="32">Plan · 10 km</text><text class="" x="370" y="32">6 km</text>
+      <path class="subject" d="M70 61H570"/><circle class="pin" cx="370" cy="61" r="8"/>
+      <path class="bar" d="M70 96v7h100v-7"/><text class="" x="210" y="106">2 km</text></svg><svg class="plan" viewBox="0 0 660 288" role="img" aria-label="Detail from the side. Height falls from 200 mm to zero over 200 mm. Equal scales.">
+    <title>Detail from the side. Height falls from 200 mm to zero over 200 mm. Equal scales.</title><path class="subject" d="M244,58L416,230"/><circle class="subject vertex" cx="244" cy="58" r="5"/>
+<circle class="subject vertex" cx="416" cy="230" r="5"/><text class="" x="560" y="35">Side view</text><text class="" x="244" y="40">0.2 m</text>
+<text class="" x="434" y="212">0 m</text><path class="slope" d="M244,58L416,230"/><circle class="end" cx="244" cy="58" r="6"/>
+<circle class="end" cx="416" cy="230" r="6"/><circle class="pin" cx="244" cy="58" r="8"/>
+
+    <path class="bar" d="M26 258v7h86v-7"/><text class="" x="69" y="249">0.1 m</text></svg>
+    <p>Children should reach the end sitting. Check the absolute change of height per metre of horizontal travel between consecutive vertices. On this 10 km chute, check the 20 cm stretch starting 6 km from the west end. The dot above locates it. Only that stretch is shown below the plan.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Stretch starts</dt><dd>6001 m E, 25 m N</dd></div><div><dt>Stretch ends</dt><dd>6001.2 m E, 25 m N</dd></div></dl>
+      <code>chute.steep/H</code> · <code>max_fall_mm_for_each_m</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f8" tabindex="-1" aria-labelledby="title7">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>pit.size <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>8 of 12</span><a href="#f7" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f9" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title7">Pit B has too little landing space</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>342 <span>dm²</span></dd></div><div><dt>Minimum</dt><dd>400 <span>dm²</span></dd></div>
+      <div><dt>Short by</dt><dd>58 <span>dm²</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="All four sides of pit B enclose 342 square decimetres. The pin is the first corner.">
+    <title>All four sides of pit B enclose 342 square decimetres. The pin is the first corner.</title><path class="subject area" d="M242,185L376,230L418,103L284,58Z"/><text class="green" x="330" y="33">Pit B</text><circle class="pin" cx="242" cy="185" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h74v-7"/><text class="" x="63.22943722943723" y="249">1 m</text></svg>
+    <p>Allow room for one child to land while another gets up. Measure the area from above. Verify all four corners east of slide S.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Pit B first vertex</dt><dd>6.85 m E, 3.55 m N</dd></div></dl>
+      <code>pit.size/B</code> · <code>min_size_dm2</code>
+    </div>
+    <p class="related">Nearby findings <a href="#f1">Post too close to net</a></p>
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f9" tabindex="-1" aria-labelledby="title8">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>pit.size <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>9 of 12</span><a href="#f8" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f10" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title8">Pit E has too little landing space</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>340 <span>dm²</span></dd></div><div><dt>Minimum</dt><dd>400 <span>dm²</span></dd></div>
+      <div><dt>Short by</dt><dd>60 <span>dm²</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="A rectangle 2 m across and 1.7 m deep in plan. The pin is the first corner.">
+    <title>A rectangle 2 m across and 1.7 m deep in plan. The pin is the first corner.</title><path class="subject area" d="M229,230L431,230L431,58L229,58Z"/><text class="green" x="330" y="33">Pit E</text><circle class="pin" cx="229" cy="230" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h101v-7"/><text class="" x="76.58823529411765" y="249">1 m</text></svg>
+    <p>Allow room for one child to land while another gets up. Measure the area from above. Check the north and south edges against the survey.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Pit E first vertex</dt><dd>17.5 m E, 12 m N</dd></div></dl>
+      <code>pit.size/E</code> · <code>min_size_dm2</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f10" tabindex="-1" aria-labelledby="title9">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>pit.size <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>10 of 12</span><a href="#f9" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f11" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title9">Pit J has too little landing space</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>200 <span>dm²</span></dd></div><div><dt>Minimum</dt><dd>400 <span>dm²</span></dd></div>
+      <div><dt>Short by</dt><dd>200 <span>dm²</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="Triangle J has a 2 m base and a 2 m altitude. The pin is the first corner.">
+    <title>Triangle J has a 2 m base and a 2 m altitude. The pin is the first corner.</title><path class="subject area" d="M244,230L416,230L330,58Z"/><text class="green" x="330" y="33">Pit J</text><circle class="pin" cx="244" cy="230" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h86v-7"/><text class="" x="69" y="249">1 m</text></svg>
+    <p>Allow room for one child to land while another gets up. Measure the area from above. Check whether a fourth corner was left out.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Pit J first vertex</dt><dd>17.5 m E, 18 m N</dd></div></dl>
+      <code>pit.size/J</code> · <code>min_size_dm2</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f11" tabindex="-1" aria-labelledby="title10">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>pit.sides <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>11 of 12</span><a href="#f10" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a href="#f12" aria-label="Next finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a></nav></div>
+    <h2 id="title10">The south edge of pit D is too long</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>3,600 <span>mm</span></dd></div><div><dt>Maximum</dt><dd>3,000 <span>mm</span></dd></div>
+      <div><dt>Over by</dt><dd>600 <span>mm</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="The longest side runs 3.6 m east from the first corner.">
+    <title>The longest side runs 3.6 m east from the first corner.</title><path class="subject area" d="M175,230L485,230L459,101L201,58Z"/><text class="green" x="330" y="33">Pit D</text><path class="distance" d="M175,230L485,230"/><circle class="end" cx="175" cy="230" r="6"/>
+<circle class="end" cx="485" cy="230" r="6"/><rect x="272" y="186" width="116" height="36" rx="8" class="measure"/><text class="value" x="330" y="211">3,600 mm</text><circle class="pin" cx="175" cy="230" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h86v-7"/><text class="" x="69" y="249">1 m</text></svg>
+    <p>Keep each edge short enough for an adult at the side to reach a child. Check the southern pair of corners.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Edge starts</dt><dd>11.5 m E, 12 m N</dd></div><div><dt>Edge ends</dt><dd>15.1 m E, 12 m N</dd></div></dl>
+      <code>pit.sides/D</code> · <code>max_side_mm</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+<article class="card finding Warning" id="f12" tabindex="-1" aria-labelledby="title11">
+    <div class="tools"><span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q2-3 4 0l9 15q1 2-2 2H3q-3 0-2-2ZM12 9v5m0 3v.5"/></svg> Warning</span>
+      <code>pit.sides <span>v1</span></code>
+      <nav aria-label="Findings"><a class="mobile" href="#list" aria-label="All findings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></a>
+        <span>12 of 12</span><a href="#f11" aria-label="Previous finding"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a></nav></div>
+    <h2 id="title11">The south edge of pit G is too long</h2>
+    <dl class="stats"><div><dt>Measured</dt><dd>4,000 <span>mm</span></dd></div><div><dt>Maximum</dt><dd>3,000 <span>mm</span></dd></div>
+      <div><dt>Over by</dt><dd>1,000 <span>mm</span></dd></div></dl>
+    <svg class="plan" viewBox="0 0 660 288" role="img" aria-label="The longest side runs 4 m east from the first corner.">
+    <title>The longest side runs 4 m east from the first corner.</title><path class="subject area" d="M158,230L502,230L459,58L201,58Z"/><text class="green" x="330" y="33">Pit G</text><path class="distance" d="M158,230L502,230"/><circle class="end" cx="158" cy="230" r="6"/>
+<circle class="end" cx="502" cy="230" r="6"/><rect x="272" y="186" width="116" height="36" rx="8" class="measure"/><text class="value" x="330" y="211">4,000 mm</text><circle class="pin" cx="158" cy="230" r="8"/>
+    <text class="" x="624" y="33">N</text><path class="north" d="M624 40l10 27-10-6-10 6Z"/>
+    <path class="bar" d="M26 258v7h86v-7"/><text class="" x="69" y="249">1 m</text></svg>
+    <p>Keep each edge short enough for an adult at the side to reach a child. Check both ends of the south edge.</p>
+
+    <div class="record">
+      <h3>From the west gate</h3>
+      <dl class="positions"><div><dt>Edge starts</dt><dd>11.5 m E, 18 m N</dd></div><div><dt>Edge ends</dt><dd>15.5 m E, 18 m N</dd></div></dl>
+      <code>pit.sides/G</code> · <code>max_side_mm</code>
+    </div>
+
+    <a class="mobile back" href="#list">All findings</a>
+  </article>
+  <section id="gaps" class="card" tabindex="-1"><h2>Gaps · No verdict</h2>
+    <h3>Chute W · Row rejected</h3><p>The engine left out W because its heights do not match its positions. Repair row 4 to check the slope.</p>
+    <code>chute.steep/W · bad_row</code>
+    <p><a href="#rows">See the broken row</a></p>
+<h3>Net K · tested_with</h3><p>Net K has no recorded test weight. Read the load test log and enter the weight in kg.</p>
+    <code>net.tested/K · missing_value</code>
+    </section>
+  <section id="rows" class="card" tabindex="-1"><h2>Broken row · Left out of the map</h2>
+    <h3>Chute W · row 4 of the chute table (one-based)</h3>
+    <p>heights_mm of chute has [1200], expected 2 heights, one per position.</p><p>Check both surveyed heights and supply them in drawing order. This row caused the slope gap on W. One repair addresses both records.</p>
+    <code>schema.height_count/W@heights_mm</code><p><a href="#gaps">See the affected check</a></p></section>
+  <section id="run" class="card" tabindex="-1"><h2>Run details</h2>
+    <h3>Opening day · On hold</h3><p>Hold for any error, gap, rejected row, missing column or stopped rule. Review warnings before release. Trial rules never block.</p>
+    <h3>Coverage · park v2</h3><p>All six active rules finished. No missing columns, trial rules or profile notes. No baseline supplied.</p>
+    <p>All 12 findings are included. This invented survey uses metres east and north of the west gate.</p>
+    <p><code>chute.steep v1</code> · <code>net.tested v1</code> · <code>pit.sides v1</code> · <code>pit.size v1</code> · <code>post.clear v1</code> · <code>post.near v3</code></p></section>
+</main>
+<footer>Willow Park · Invented survey</footer>
+<template id="park-data">{&quot;findings&quot;:[{&quot;action&quot;:&quot;Check P and net N inside the dashed circle. Q carries N. P carries slide S, so S is excluded.&quot;,&quot;alt&quot;:&quot;From post P, go 280 mm west and 960 mm north to the nearest point on net N. The dashed circle shows the required clearance.&quot;,&quot;at&quot;:[4720,4960],&quot;context&quot;:[&quot;S&quot;,&quot;B&quot;,&quot;Q&quot;],&quot;heading&quot;:&quot;Post P is too close to net N&quot;,&quot;key&quot;:&quot;post.clear/P&quot;,&quot;line&quot;:[[5000,4000],[4720,4960]],&quot;measured&quot;:1000,&quot;related&quot;:[2,3],&quot;rule&quot;:&quot;post.clear&quot;,&quot;severity&quot;:&quot;error&quot;,&quot;subjects&quot;:[&quot;P&quot;,&quot;N&quot;],&quot;title&quot;:&quot;Post too close to net&quot;},{&quot;action&quot;:&quot;Slide S is for all ages. The tighter limit at P decides this link. Measure to the nearest point along S, between its ends.&quot;,&quot;alt&quot;:&quot;P lies 180 mm west and 240 mm north of the nearest point on S. The 300 mm line is perpendicular to S.&quot;,&quot;at&quot;:[5000,4000],&quot;detail&quot;:[5070,3810],&quot;exception&quot;:{&quot;by&quot;:&quot;Mira Vale&quot;,&quot;source&quot;:&quot;post_near.toml&quot;,&quot;value&quot;:200,&quot;where&quot;:&quot;Post P · age_group = toddlers&quot;,&quot;why&quot;:&quot;Small children can step into a narrower gap.&quot;},&quot;heading&quot;:&quot;Post P is too far from slide S&quot;,&quot;key&quot;:&quot;post.near/S/P&quot;,&quot;line&quot;:[[5000,4000],[5180,3760]],&quot;measured&quot;:300,&quot;related&quot;:[1],&quot;rule&quot;:&quot;post.near&quot;,&quot;severity&quot;:&quot;error&quot;,&quot;shown&quot;:{&quot;near&quot;:[5180,3760]},&quot;subjects&quot;:[&quot;S&quot;,&quot;P&quot;],&quot;title&quot;:&quot;Post too far from slide&quot;},{&quot;action&quot;:&quot;Verify the 160 kg entry against the load test log. Record a new test if needed.&quot;,&quot;alt&quot;:&quot;Net N runs northeast from post Q. The test applies to the entire net.&quot;,&quot;at&quot;:[2800,4400],&quot;heading&quot;:&quot;Net N was tested with too little weight&quot;,&quot;key&quot;:&quot;net.tested/N&quot;,&quot;measured&quot;:160,&quot;related&quot;:[1],&quot;rule&quot;:&quot;net.tested&quot;,&quot;severity&quot;:&quot;error&quot;,&quot;subjects&quot;:[&quot;N&quot;],&quot;title&quot;:&quot;Net test load too low&quot;},{&quot;action&quot;:&quot;Verify both positions and the link. Both ends are for all ages.&quot;,&quot;alt&quot;:&quot;Post R is 800 mm north of slide T. The nearest point is 2,200 mm east of the start.&quot;,&quot;at&quot;:[15200,4200],&quot;heading&quot;:&quot;Post R is too far from slide T&quot;,&quot;key&quot;:&quot;post.near/T/R&quot;,&quot;line&quot;:[[15200,4200],[15200,3400]],&quot;measured&quot;:800,&quot;rule&quot;:&quot;post.near&quot;,&quot;severity&quot;:&quot;error&quot;,&quot;shown&quot;:{&quot;near&quot;:[15200,3400]},&quot;subjects&quot;:[&quot;T&quot;,&quot;R&quot;],&quot;title&quot;:&quot;Post too far from slide&quot;},{&quot;action&quot;:&quot;Check heights at the second and third vertices.&quot;,&quot;alt&quot;:&quot;The second stretch drops from 2 m to 0 m over 2 m. The first drops 1 m over 2 m and the last is level.&quot;,&quot;at&quot;:[3000,12000],&quot;heading&quot;:&quot;Chute C drops too fast in the middle&quot;,&quot;key&quot;:&quot;chute.steep/C&quot;,&quot;measured&quot;:1000,&quot;rule&quot;:&quot;chute.steep&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;shown&quot;:{&quot;to&quot;:[5000,12000]},&quot;subjects&quot;:[&quot;C&quot;],&quot;title&quot;:&quot;Steep middle section&quot;},{&quot;action&quot;:&quot;Check the first two heights and the start of the chute.&quot;,&quot;alt&quot;:&quot;The first stretch drops from 2.1 m to 0.5 m over 2 m. The last drops 0.5 m over 2 m.&quot;,&quot;at&quot;:[1000,18000],&quot;heading&quot;:&quot;Chute F starts too steeply&quot;,&quot;key&quot;:&quot;chute.steep/F&quot;,&quot;measured&quot;:800,&quot;rule&quot;:&quot;chute.steep&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;shown&quot;:{&quot;to&quot;:[3000,18000]},&quot;subjects&quot;:[&quot;F&quot;],&quot;title&quot;:&quot;Steep start&quot;},{&quot;action&quot;:&quot;On this 10 km chute, check the 20 cm stretch starting 6 km from the west end. The dot above locates it. Only that stretch is shown below the plan.&quot;,&quot;alt&quot;:&quot;Detail from the side. Height falls from 200 mm to zero over 200 mm. Equal scales.&quot;,&quot;at&quot;:[6001000,25000],&quot;heading&quot;:&quot;Chute H drops 20 cm in 20 cm&quot;,&quot;inset&quot;:true,&quot;key&quot;:&quot;chute.steep/H&quot;,&quot;measured&quot;:1000,&quot;rule&quot;:&quot;chute.steep&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;shown&quot;:{&quot;to&quot;:[6001200,25000]},&quot;subjects&quot;:[&quot;H&quot;],&quot;title&quot;:&quot;Steep stretch at 6 km&quot;},{&quot;action&quot;:&quot;Verify all four corners east of slide S.&quot;,&quot;alt&quot;:&quot;All four sides of pit B enclose 342 square decimetres. The pin is the first corner.&quot;,&quot;at&quot;:[6850,3550],&quot;heading&quot;:&quot;Pit B has too little landing space&quot;,&quot;key&quot;:&quot;pit.size/B&quot;,&quot;measured&quot;:342,&quot;related&quot;:[1],&quot;rule&quot;:&quot;pit.size&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;subjects&quot;:[&quot;B&quot;],&quot;title&quot;:&quot;Landing area too small&quot;},{&quot;action&quot;:&quot;Check the north and south edges against the survey.&quot;,&quot;alt&quot;:&quot;A rectangle 2 m across and 1.7 m deep in plan. The pin is the first corner.&quot;,&quot;at&quot;:[17500,12000],&quot;heading&quot;:&quot;Pit E has too little landing space&quot;,&quot;key&quot;:&quot;pit.size/E&quot;,&quot;measured&quot;:340,&quot;rule&quot;:&quot;pit.size&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;subjects&quot;:[&quot;E&quot;],&quot;title&quot;:&quot;Landing area too small&quot;},{&quot;action&quot;:&quot;Check whether a fourth corner was left out.&quot;,&quot;alt&quot;:&quot;Triangle J has a 2 m base and a 2 m altitude. The pin is the first corner.&quot;,&quot;at&quot;:[17500,18000],&quot;heading&quot;:&quot;Pit J has too little landing space&quot;,&quot;key&quot;:&quot;pit.size/J&quot;,&quot;measured&quot;:200,&quot;rule&quot;:&quot;pit.size&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;subjects&quot;:[&quot;J&quot;],&quot;title&quot;:&quot;Landing area too small&quot;},{&quot;action&quot;:&quot;Check the southern pair of corners.&quot;,&quot;alt&quot;:&quot;The longest side runs 3.6 m east from the first corner.&quot;,&quot;at&quot;:[11500,12000],&quot;heading&quot;:&quot;The south edge of pit D is too long&quot;,&quot;key&quot;:&quot;pit.sides/D&quot;,&quot;line&quot;:[[11500,12000],[15100,12000]],&quot;measured&quot;:3600,&quot;rule&quot;:&quot;pit.sides&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;subjects&quot;:[&quot;D&quot;],&quot;title&quot;:&quot;Pit edge too long&quot;},{&quot;action&quot;:&quot;Check both ends of the south edge.&quot;,&quot;alt&quot;:&quot;The longest side runs 4 m east from the first corner.&quot;,&quot;at&quot;:[11500,18000],&quot;heading&quot;:&quot;The south edge of pit G is too long&quot;,&quot;key&quot;:&quot;pit.sides/G&quot;,&quot;line&quot;:[[11500,18000],[15500,18000]],&quot;measured&quot;:4000,&quot;rule&quot;:&quot;pit.sides&quot;,&quot;severity&quot;:&quot;warning&quot;,&quot;subjects&quot;:[&quot;G&quot;],&quot;title&quot;:&quot;Pit edge too long&quot;}],&quot;gaps&quot;:[{&quot;about&quot;:&quot;W&quot;,&quot;cause&quot;:&quot;schema.height_count/W@heights_mm&quot;,&quot;key&quot;:&quot;chute.steep/W&quot;,&quot;missing&quot;:[&quot;W&quot;],&quot;reason&quot;:&quot;bad_row&quot;,&quot;rule&quot;:&quot;chute.steep&quot;,&quot;subject&quot;:&quot;W&quot;,&quot;subjects&quot;:[&quot;W&quot;],&quot;text&quot;:&quot;The engine left out W because its heights do not match its positions. Repair row 4 to check the slope.&quot;},{&quot;about&quot;:&quot;tested_with&quot;,&quot;key&quot;:&quot;net.tested/K&quot;,&quot;reason&quot;:&quot;missing_value&quot;,&quot;rule&quot;:&quot;net.tested&quot;,&quot;subject&quot;:&quot;K&quot;,&quot;subjects&quot;:[&quot;K&quot;],&quot;text&quot;:&quot;Net K has no recorded test weight. Read the load test log and enter the weight in kg.&quot;}],&quot;map&quot;:{&quot;B&quot;:[&quot;Pit&quot;,[6850,3550],[8650,2950],[9220,4660],[7420,5260]],&quot;C&quot;:[&quot;Chute&quot;,[1000,12000,3000],[3000,12000,2000],[5000,12000,0],[7000,12000,0]],&quot;D&quot;:[&quot;Pit&quot;,[11500,12000],[15100,12000],[14800,13500],[11800,14000]],&quot;E&quot;:[&quot;Pit&quot;,[17500,12000],[19500,12000],[19500,13700],[17500,13700]],&quot;F&quot;:[&quot;Chute&quot;,[1000,18000,2100],[3000,18000,500],[5000,18000,0]],&quot;G&quot;:[&quot;Pit&quot;,[11500,18000],[15500,18000],[15000,20000],[12000,20000]],&quot;H&quot;:[&quot;Chute&quot;,[1000,25000,2500],[6001000,25000,200],[6001200,25000,0],[10001000,25000,0]],&quot;J&quot;:[&quot;Pit&quot;,[17500,18000],[19500,18000],[18500,20000]],&quot;K&quot;:[&quot;Net&quot;,[20200,4000],[22800,4000]],&quot;N&quot;:[&quot;Net&quot;,[2800,4400],[6160,5380]],&quot;P&quot;:[&quot;Post&quot;,[5000,4000]],&quot;Q&quot;:[&quot;Post&quot;,[2800,4400]],&quot;R&quot;:[&quot;Post&quot;,[15200,4200]],&quot;S&quot;:[&quot;Slide&quot;,[3580,2560],[5580,4060]],&quot;T&quot;:[&quot;Slide&quot;,[13000,3400],[17000,3400]],&quot;U&quot;:[&quot;Post&quot;,[20200,4000]],&quot;W&quot;:[&quot;Chute&quot;,[1000,32000],[3000,32000]]},&quot;problems&quot;:[{&quot;action&quot;:&quot;Check both surveyed heights and supply them in drawing order. This row caused the slope gap on W. One repair addresses both records.&quot;,&quot;at&quot;:{&quot;lat_ndeg&quot;:289398,&quot;lon_ndeg&quot;:8983},&quot;code&quot;:&quot;height_count&quot;,&quot;expected&quot;:&quot;2 heights, one per position&quot;,&quot;found&quot;:[1200],&quot;id&quot;:&quot;W&quot;,&quot;key&quot;:&quot;schema.height_count/W@heights_mm&quot;,&quot;kind&quot;:&quot;chute&quot;,&quot;property&quot;:&quot;heights_mm&quot;,&quot;row&quot;:4,&quot;text&quot;:&quot;heights_mm of chute has [1200], expected 2 heights, one per position&quot;}],&quot;rules&quot;:{&quot;chute.steep&quot;:{&quot;name&quot;:&quot;max_fall_mm_for_each_m&quot;,&quot;sense&quot;:&quot;Maximum&quot;,&quot;unit&quot;:&quot;mm/m&quot;,&quot;value&quot;:700,&quot;version&quot;:1,&quot;why&quot;:&quot;Children should reach the end sitting. Check the absolute change of height per metre of horizontal travel between consecutive vertices.&quot;},&quot;net.tested&quot;:{&quot;name&quot;:&quot;min_weight_kg&quot;,&quot;sense&quot;:&quot;Minimum&quot;,&quot;unit&quot;:&quot;kg&quot;,&quot;value&quot;:200,&quot;version&quot;:1,&quot;why&quot;:&quot;The test load must cover three children and their bags.&quot;},&quot;pit.sides&quot;:{&quot;name&quot;:&quot;max_side_mm&quot;,&quot;sense&quot;:&quot;Maximum&quot;,&quot;unit&quot;:&quot;mm&quot;,&quot;value&quot;:3000,&quot;version&quot;:1,&quot;why&quot;:&quot;Keep each edge short enough for an adult at the side to reach a child.&quot;},&quot;pit.size&quot;:{&quot;name&quot;:&quot;min_size_dm2&quot;,&quot;sense&quot;:&quot;Minimum&quot;,&quot;unit&quot;:&quot;dm²&quot;,&quot;value&quot;:400,&quot;version&quot;:1,&quot;why&quot;:&quot;Allow room for one child to land while another gets up. Measure the area from above.&quot;},&quot;post.clear&quot;:{&quot;name&quot;:&quot;min_room_mm&quot;,&quot;sense&quot;:&quot;Minimum&quot;,&quot;unit&quot;:&quot;mm&quot;,&quot;value&quot;:1500,&quot;version&quot;:1,&quot;why&quot;:&quot;Leave room for a child to run between a post and the nearest frame it does not carry.&quot;},&quot;post.near&quot;:{&quot;name&quot;:&quot;max_gap_mm&quot;,&quot;sense&quot;:&quot;Maximum&quot;,&quot;unit&quot;:&quot;mm&quot;,&quot;value&quot;:500,&quot;version&quot;:3,&quot;why&quot;:&quot;Keep the post close to the frame it carries so nobody walks into it.&quot;}},&quot;run&quot;:{&quot;coverage&quot;:&quot;All six active rules finished. No missing columns, trial rules or profile notes. No baseline supplied.&quot;,&quot;date&quot;:&quot;18 June 2026&quot;,&quot;map&quot;:&quot;Willow Park&quot;,&quot;not_in_data&quot;:{},&quot;notes&quot;:[],&quot;origin&quot;:&quot;West gate&quot;,&quot;policy&quot;:&quot;Hold for any error, gap, rejected row, missing column or stopped rule. Review warnings before release. Trial rules never block.&quot;,&quot;profile&quot;:&quot;Opening day&quot;,&quot;revision&quot;:&quot;042&quot;,&quot;schema&quot;:&quot;park v2&quot;,&quot;status&quot;:&quot;On hold&quot;,&quot;stopped&quot;:[],&quot;tried&quot;:[],&quot;units&quot;:&quot;East, north and optional height in mm&quot;}}</template>
+</body>
+</html>
