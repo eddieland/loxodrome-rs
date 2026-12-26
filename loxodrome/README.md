@@ -158,7 +158,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 ### Change the example
 
 - The map key is the lower-case name of the kind. Each id is unique. Give `at` a list of positions in
-  **latitude, longitude**, in billionths of a degree. In `draw`, use **east, north** in meters.
+  **latitude, longitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
   Omit an unknown property. `null` means a known absence for properties with `may_be_none = true`.
 - Use `is = "line"` for a path with two or more positions. To test its length, import `Length` and `mm`
   from `loxodrome.rules`, use `AtMost("max_length_mm", Length)`, `return Measured(path.length())` and

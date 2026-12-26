@@ -148,7 +148,10 @@ def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool) -> in
     if not lines:
         # Use this interpreter's tools even when the virtual environment is not activated.
         run = [sys.executable, "-m"]
-        subprocess.run([*run, "mypy", "--strict", "--explicit-package-bases", "--no-error-summary", file], check=True)
+        subprocess.run(
+            [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", file],
+            check=True,
+        )
         config = Path(__file__).with_name("rule.toml")
         ruff = [*run, "ruff", "--config", str(config)]
         subprocess.run([*ruff, "format", "-q", file], check=True)

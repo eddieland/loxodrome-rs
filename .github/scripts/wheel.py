@@ -30,9 +30,16 @@ def main() -> None:
     zero = array("d", [0.0])
     assert _loxodrome_rs.geodesic_distance_batch(zero, zero, zero, zero, None) == [0.0]
     package = distribution("loxodrome")
-    files = {path.name for path in package.files or []}
-    assert not any(name.endswith(".pyc") for name in files)
-    assert {"LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-library.html"} <= files
+    paths = package.files or []
+    assert not any({"tests", "__pycache__"} & set(path.parts) or path.suffix == ".pyc" for path in paths)
+    files = {path.name for path in paths}
+    assert {"LICENSE", "THIRD_PARTY.txt", "COPYRIGHT-library.html", "rule.toml", "py.typed", "core.pyi"} <= files
+    extension = Path(_loxodrome_rs.__file__).read_bytes()
+    roots = [os.environ.get("LOX_BUILD_ROOT"), "/io", "/root/.cargo", "/usr/local/cargo"]
+    roots.extend(["/home/runner", "/Users/runner"])
+    for root in roots:
+        if root:
+            assert os.fsencode(root + "/") not in extension, f"native extension contains the build path {root}"
     assert "wasmtime v" in next(path.read_text() for path in package.files or [] if path.name == "THIRD_PARTY.txt")
     readme = package.metadata.get_payload()
     assert f"uv add loxodrome=={package.version}" in readme
@@ -42,6 +49,9 @@ def main() -> None:
         path = Path(name)
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding="utf-8")
+    # The consumer can use a different mypy configuration for the rest of its project.
+    with Path("pyproject.toml").open("a", encoding="utf-8") as project:
+        project.write("\n[tool.mypy]\nnamespace_packages = false\n")
     assert "nothing is wrong" in lox("try", rule)
     assert not json.loads(lox("try", rule, "--json")).get("wrong")
     said = json.loads(lox("judge", ".", "--json"))

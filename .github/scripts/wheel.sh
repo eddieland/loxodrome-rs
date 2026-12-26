@@ -2,6 +2,7 @@
 # Run from the checkout, then leave it behind. Only the wheel and the verifier travel.
 set -euo pipefail
 wheel=$(realpath "$1")
+export LOX_BUILD_ROOT=$(pwd -P)
 shift
 for version in "$@"; do
   work=$(mktemp -d)

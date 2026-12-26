@@ -376,10 +376,10 @@ impl Told {
     let said = rule.all()?;
     let asked = rule.asked();
     let each = asked.steps / asked.judged.saturating_sub(1).max(1) as u64;
-    let millions = format!("it takes about {} million steps for one thing", each / 1_000_000);
+    let cost = format!("it takes about {each} steps for one thing");
     if each > STEPS_EACH * u64::from(tried.times) {
       self.wrong(format!(
-        "{millions}, which is hours for a million of them. Is there a loop in a loop? Nothing else was looked at on the map, because of this. {}",
+        "{cost}, which is hours for 1,000,000 of them. Is there a loop in a loop? Nothing else was looked at on the map, because of this. {}",
         how_to_ask(rule.id(), tried.times)
       ));
       return Ok(());
@@ -387,7 +387,7 @@ impl Told {
     // Whoever asked for more knows that it is slow.
     if each > SLOW && tried.times == 1 {
       self.look(format!(
-        "{millions}. Along lines with hundreds of positions that is as it has to be. If those on this map are shorter, look for a loop in a loop"
+        "{cost}. Along lines with hundreds of positions that is as it has to be. If those on this map are shorter, look for a loop in a loop"
       ));
     }
     if sorted(&said) != sorted(&rule.all_backwards()?) {

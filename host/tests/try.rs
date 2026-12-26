@@ -698,10 +698,10 @@ fn a_rule_that_is_slow_for_each_thing() {
   // It can be a long line, so everything else is looked at too.
   let told = after("slow", 5_000_000);
   says(&told, "wrong", &[]);
-  says(&told, "look", &["million steps for one thing. Along lines"]);
+  says(&told, "look", &["steps for one thing. Along lines"]);
   assert_eq!(told["map"]["judged"], 4, "{told:#}");
   let told = after("too-slow", 30_000_000);
-  says(&told, "wrong", &["hours for a million"]);
+  says(&told, "wrong", &["hours for 1,000,000"]);
   says(&told, "wrong", &["[\"pit.deep\"] with times = 10 and why"]);
   // Somebody has said why, so the rest is looked at.
   let told = after("too-slow-and-why", 30_000_000);

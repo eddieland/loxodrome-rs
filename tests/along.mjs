@@ -91,7 +91,7 @@ assert.equal(core.along_steps(), 32 * 160);
 console.log(`Folded banks cost ${overlapCost} steps and stop at 10,000`);
 core.drop_map(foldMap);
 
-// These banks need more than the compiled rule's 200 million steps.
+// These banks need more steps than a compiled rule has without a reason.
 const retraced = Array.from({ length: 1025 }, (_, i) => [0, i % 2 * 20000]);
 const overBudget = openMap(core, schema, JSON.stringify({
   post: [{ id: "P", at: [[0, 0]] }],

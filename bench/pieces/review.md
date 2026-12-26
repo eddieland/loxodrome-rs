@@ -28,15 +28,15 @@ A rule also kept running on the piece after an observed undeclared link.
 These have regressions and small fixes. Receipt digests detect transport
 changes among trusted participants. They cannot prove that a worker ran a job.
 
-The native budget probe uses five jobs. The whole run stopped at 5,499
-million charged steps and suppressed every finding. Five separate pieces
+The native budget probe uses five jobs. The whole run stopped at 5,499,000,000
+charged steps and suppressed every finding. Five separate pieces
 returned all five findings. A second probe uses the first thing's numeric
 handle as a value and changes that value on a piece. Both probes are available
 with `cargo test -p loxodrome-host --test piece_search -- --ignored --nocapture`.
 
 ## Cost
 
-The branch measurements put a million simple points at 4.42 s and 699 MiB
+The branch measurements put 1,000,000 simple points at 4.42 s and 699 MiB
 whole versus 15.33 s and 2,143 MiB cut. Planning alone took 8.40 s. The source
 builds the map and tree, encodes rows, expands each job and builds and signs
 the manifests. Workers check and decode rows, rebuild maps and indices, and
@@ -48,8 +48,8 @@ one tree search are unbounded. For expensive repeated walks,
 the branch's 9,216-row case took 3.64 s whole and 1.87 s cut, with 3.7 times
 the memory. See [the benchmark table](README.md).
 
-The rerun shared the machine with builds. Two fresh processes per mode on the
-million-point Python rule took 9.48–10.14 s whole and 28.62–37.82 s cut, with
+The rerun shared the machine with builds. Two fresh processes per mode on the Python rule
+with 1,000,000 points took 9.48–10.14 s whole and 28.62–37.82 s cut, with
 699 MiB whole and 2,201–2,213 MiB cut. Cut time included 15.50–21.96 s through
 planning, 6.55–9.51 s on workers and 4.68–4.79 s joining. The 9,216-row walk
 took 8.71 s whole and 6.22 s cut in one pair. Report digests agreed.

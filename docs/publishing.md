@@ -2,7 +2,8 @@
 
 Only a maintainer changes settings, tags a commit or publishes. PyPI comes first.
 The [release workflow](../.github/workflows/release.yml) keeps local artifacts for seven days.
-A push of a release tag rehearses the build. A manual run on a branch cannot publish.
+A push of a release tag rehearses the build. A release tag must point to a commit on main.
+Only a manual run on a release tag in the upstream repository can reach the PyPI job.
 
 ## Check the release
 
@@ -33,9 +34,9 @@ A push of a release tag rehearses the build. A manual run on a branch cannot pub
    includes a maintainer and **Deployment branches and tags → Selected branches and tags** permits only tags
    matching `v*`. Save any required protections before proceeding. A workflow can otherwise create an unprotected
    environment automatically.
-3. Open **Actions → Release Publishing → Run workflow**. In the ref picker select **Tags → v0.1.0**.
-   Tick **Upload to PyPI, only on a tag**, then **Run workflow**. This rebuilds and retests everything.
-   Review the run's commit, all six tested wheels and the pending **PyPI** deployment.
+3. Dispatch the workflow on the tag with `gh workflow run release.yml --ref v0.1.0 -f publish_live=true`.
+   This rebuilds and retests everything. In **Actions → Release Publishing**, review the run's commit,
+   all six tested wheels and the pending **PyPI** deployment.
 4. Choose **Review deployments → pypi → Approve and deploy** only when ready to make them public.
    The job downloads only `wheels-*`. **Uploaded filenames cannot be replaced**, even if deleted.
    Uploads can partly succeed. Check which files arrived before retrying. For a bad release use

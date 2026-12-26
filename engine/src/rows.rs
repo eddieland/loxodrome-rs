@@ -6,7 +6,7 @@
 //!  "removed": ["B"]}
 //! ```
 //!
-//! Positions are latitude and longitude in billionths of a degree. A quantity
+//! Positions are latitude and longitude in units of 10⁻⁹ degrees. A quantity
 //! has its unit under `units`. `null` says that a thing has none. What a row
 //! does not name, nobody knows.
 
@@ -152,7 +152,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     batch.ids.push(id);
     positions(&mut batch, row).ok_or_else(|| {
       format!(
-        "{name} {id}: `at` is a list of positions, also for a point, each `[latitude, longitude]` in billionths of a degree, and `heights_mm` has a whole number for each"
+        "{name} {id}: `at` is a list of positions, also for a point, each `[latitude, longitude]` in units of 10⁻⁹ degrees, and `heights_mm` has a whole number for each"
       )
     })?;
     let row = &row.values;
