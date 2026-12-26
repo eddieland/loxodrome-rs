@@ -34,9 +34,10 @@ from pathlib import Path
 from loxodrome.rules import core, meters, nearest_gap
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Map
-from tests.park.kinds import Slide
 
 schema = Use(Path("tests/park")).schema
+from tests.park.kinds import Slide
+
 rows = {"slide": [
     {"id": "S", "at": [[0, 0], [0, 170680156]]},
     {"id": "T", "at": [[0, 153612098], [0, 153612100]]},

@@ -26,7 +26,7 @@ A measurement cannot import another measurement. A rule asks about nearby things
 
 A result code distinguishes a measurement, nothing to measure and no verdict. The host reads the accompanying numbers from memory. The engine decides what to report. A negative result, trap or unreadable answer stops the rule. Earlier findings from that rule are discarded. See the [memory layout](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has) when writing a host.
 
-The host starts a new instance for each map, including after an edit. **Calls on the same map can share an instance.** Keep no state between judgements. Places, lists and reasons are temporary. Examples run in both orders to expose state leaks, but no example proves independence on every path.
+The host starts a new instance for each map, including after an edit, and for each example map. **Calls on the same map can share one instance and its linear memory.** Keep no state between judgements. Places, lists and reasons are temporary. Examples run in both orders to expose state leaks, but no example proves independence on every path.
 
 ## The price of running a loop
 

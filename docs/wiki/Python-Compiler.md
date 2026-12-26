@@ -6,7 +6,7 @@ A Python rule can pass its examples in Python and still fail to build. The progr
 
 The same source file must work as plain Python for inspection and as a small [[module|Modules]] in a browser. Bundling a full Python runtime with a rule would make the second route expensive. The compiler reads the file directly. TypeScript has a separate reader and uses the same code generator. See [[Rust and TypeScript]].
 
-**It gives what Python gives, or it stops.** That is the one promise, and the rest follows from it. Where the two could come to another value, the compiler refuses the code. An example is `sum` over floats. Python versions can add the numbers in different ways and disagree in the last digits. The compiler asks for a loop.
+The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python versions can add the numbers in different ways and disagree in the last digits. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the judgement.
 
 ## The way of a file
 
@@ -41,7 +41,7 @@ A mistake of the author gets the same care. If a name is not there, the message 
 
 The compiler checks indices, division, roots and signed 64-bit arithmetic. On failure the call returns a reason code and source line. An integer operation can stop where Python would have switched to a larger number.
 
-Each call to `judge` resets the allocation pointer, fault and step counter in [module.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs). Memory handed out during a call is available again on the next call. The host can reuse the same instance on a map. The bytes need not have been cleared. See [[Running a compiled rule]].
+Each call to `judge` resets the allocation pointer, fault and step counter in [module.rs](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs). The host can reuse the instance across judgements of one map. Earlier allocations can be reused, and bytes a later call leaves untouched retain their contents. See [[Running a compiled rule]].
 
 A profile and a reading in [[Along a line]] each occupy one integer, like a place. [`along.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check/measures/along.rs) checks that a side is a line or a sequence of lines and that each distance is a length. It supplies the remaining budget before work that can grow, then debits `along_steps()` and checks the result for a reason. Only a rule that walks the readings needs a list of them.
 

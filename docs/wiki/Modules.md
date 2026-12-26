@@ -8,7 +8,7 @@ A rule module has `judge`, which takes two numbers and gives one. It asks the en
 
 A custom section holds the rule description as JSON. The settings file is optional at run time. A caller still needs the matching layout and any measurement modules the rule calls.
 
-Properties and kinds have numbers. The [shared compiler](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) imports globals for the ones a Python or TypeScript rule uses. Rust can embed numbers and list the schema's properties in order. Compare the `post_clear` builds in [[A tour]]. A text's number can change from map to map, so the host supplies those numbers afresh.
+Properties and kinds have numbers. The [shared compiler](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) imports globals for the ones a Python or TypeScript rule uses. The host supplies a property number or a kind bitmask from the layout. For example, both `post_clear` modules import `property.0` for `post.carries`, and `kind.0` and `kind.1` for `post` and `frame`. The Rust build embeds the layout's numbers and lists the schema's properties in layout order. A text's number can change from map to map, so the host supplies those numbers afresh.
 
 ## From code to a module
 
@@ -32,9 +32,9 @@ A budget can stop a runaway loop. It cannot guarantee fair access to a shared ma
 | --- | --- | --- |
 | A module from Python or TypeScript, by itself | 200,000,000 in one judgement | 16 MiB |
 | A module from Rust, by itself | no limit | no limit |
-| The native host, for each module | 5 billion per call, also an aggregate limit below | 32 MiB |
+| The native host, for each rule | Up to 5 billion per call, subject to the remaining aggregate fuel | 32 MiB per module |
 
-At the default multiplier, [Running::expect](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) gives a rule **5 billion plus 100 million per first thing** overall. The initial 5 billion matters on small maps. Link occurrences share that allowance. Checked pieces start their own totals. `collect_the_native_budget_counterexample` in [piece_search.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/piece_search.rs) shows the difference.
+At the default multiplier, [Running::expect](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs) gives a rule **5 billion plus 100 million per first thing** overall. A call starts with the smaller of its 5 billion cap and what remains of that total. The initial 5 billion matters on small maps. Link occurrences share that allowance. Checked pieces start their own totals. `collect_the_native_budget_counterexample` in [piece_search.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/piece_search.rs) shows the difference.
 
 The compiler's own limits work even in a page and can identify a line. The numbers stand in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/lib.rs) of the compiler and in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/lib.rs) of the host. The memory of such a module stands in [`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) of the compiler, and that of the host in [`running.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs).
 

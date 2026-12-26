@@ -58,7 +58,7 @@ The most common mistake is to ask the engine in a loop for something that does n
 
 ## Growth
 
-A rule can be quick on this map and very slow on one with longer lines. [`growth.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/growth.rs) puts the things into groups, each with twice as many positions as the last, and looks how the time grows. If twice as many take three times as long or more, and that fits well, the report says that each is compared with each. It says nothing if the map has too few sizes. So a map with lines of only one length shows no growth, and that is no proof that there is none.
+A rule can be quick on this map and very slow on one with longer lines. [`growth.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/growth.rs) groups judgements by doubling ranges of positions read, things read or positions on the judged shape. It reports a fit only when enough sizes are represented. A fit of at least 0.8 and a slowdown of at least threefold when the size doubles trigger a hint to look for repeated comparisons.
 
 ## Hints
 
@@ -66,7 +66,7 @@ A rule can be quick on this map and very slow on one with longer lines. [`growth
 
 ## What changed
 
-Each run keeps its module and its report, and the next one compares itself with them. The two modules run in turns, so whatever else the computer does meets both. A difference counts only if it is larger than 5 %, larger than the noise, and has the same sign in each turn. With a report from another day there are no turns, so it has to be larger.
+Each run keeps its module and report for the next comparison. When the modules run in turns, the time ratio must exceed 1 plus the larger of 5% and twice the measured noise, with no reversal in which module is faster. Comparing with a saved report uses 15% and three times the noise. See [compare.rs](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/compare.rs).
 
 It also compares what the two say about the map. A faster run with a different verdict needs investigation.
 
@@ -84,4 +84,4 @@ The profiler charges the same extra steps as the native host for the positions a
 
 ## If you change it
 
-`make test-profile` profiles one rule in each language and looks for the names of its author. [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs) has the cases with small modules. If a name in the JSON gets another meaning, `FORMAT` in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lib.rs) goes up.
+`make test-profile` checks function names and source lines for `post.near` in all three languages. It also profiles a Python rule that calls a shared measurement. [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs) has cases with small modules. If a name in the JSON gets another meaning, `FORMAT` in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lib.rs) goes up.
