@@ -8,14 +8,20 @@ use super::{Gap, Object, RULES, Rule, Thing, Value, session, with};
 #[derive(Default)]
 pub(super) struct Cache {
   map: (i32, u64),
-  readings: HashMap<(i32, i32), Saved>,
+  // A pair can emit several readings. Keep passes and uncertain readings
+  // too. Only comparison with the current settings can tell them apart.
+  readings: HashMap<(i32, i32), Vec<Saved>>,
 }
 
 #[derive(Clone)]
 pub(super) enum Saved {
   Nothing,
-  Unknown(Gap),
+  Unknown {
+    gap: Gap,
+    named: Vec<Thing>,
+  },
   Reading {
+    other: Option<i32>,
     value: f64,
     at: Option<Value>,
     named: Vec<Thing>,
@@ -57,13 +63,16 @@ impl Rule {
     if self.saving()
       && let (Some(cache), Some(key)) = (&mut self.cache, self.now)
     {
-      cache.readings.insert(key, reading);
+      cache.readings.entry(key).or_default().push(reading);
     }
   }
 
   pub(super) fn save_gap(&mut self, gap: &Gap) {
     if self.saving() {
-      self.save(Saved::Unknown(gap.clone()));
+      self.save(Saved::Unknown {
+        gap: gap.clone(),
+        named: with(|s| s.named().to_vec()),
+      });
     }
   }
 
@@ -79,24 +88,43 @@ impl Rule {
       cache.readings.clear();
       cache.map = map;
     }
-    match cache.readings.get(&key).cloned() {
-      None => return false,
-      Some(Saved::Nothing) => {}
-      Some(Saved::Unknown(gap)) => self.note(key.0, gap, None),
-      Some(Saved::Reading {
-        value,
-        at,
-        named,
-        numbers,
-        shown,
-      }) => {
-        self.shown = shown;
-        for thing in named {
-          session::name(thing as i32);
+    let Some(readings) = cache.readings.get(&key).cloned() else {
+      return false;
+    };
+    // An emitted target owns its names. Never append those names to the
+    // judgement, where they would leak into the next candidate.
+    let restore = |named: Vec<Thing>| {
+      for thing in named {
+        session::name(thing as i32);
+      }
+    };
+    for reading in readings {
+      match reading {
+        Saved::Nothing => {}
+        Saved::Unknown { gap, named } => {
+          restore(named);
+          self.note(key.0, gap, None);
         }
-        with(|s| s.numbers = numbers);
-        if let Err(error) = self.compare(value, -1, Some(at), None) {
-          self.wrong.get_or_insert(error);
+        Saved::Reading {
+          other,
+          value,
+          at,
+          named,
+          numbers,
+          shown,
+        } => {
+          self.shown = shown;
+          with(|s| s.numbers = numbers);
+          let emitted = if let Some(other) = other {
+            Some((other, named.as_slice()))
+          } else {
+            restore(named);
+            None
+          };
+          if let Err(error) = self.compare(value, -1, Some(at), emitted) {
+            self.wrong.get_or_insert(error);
+            break;
+          }
         }
       }
     }

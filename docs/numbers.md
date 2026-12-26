@@ -175,6 +175,26 @@ In Python use `judge.remember()`, `judge.all()`, `judge.lay(profile=text)`,
 then `judge.all()`. On the page use `rule.remember()`, `rule.all()`,
 `rule.lay({ profile: text })`, then `rule.all()`. In Rust use
 `rule.remember(true)` before judging and `rule.lay(schema, "", profile)?`
-between passes. Retaining readings costs memory per subject. Pass false to
+between passes. Retaining readings costs memory per candidate. Pass false to
 `remember` to release them. A new command-line process starts fresh. For
 checked pieces, make a new plan after editing settings.
+
+### Three readings from one post
+
+On [this map](../tests/park/three.json), [post.room](../tests/park/rules/post_room.py)
+measures three frames from P. Its age group is unknown. The [first
+profile](../tests/park/room-unknown.toml) asks for 1500 mm of space, or
+800 mm for toddlers. Edit only the general minimum, then try the
+[busy profile](../tests/park/room.toml).
+
+| Target and distance | 1500 or 800 mm | 1800 or 800 mm | 1800 mm for everyone |
+| --- | --- | --- | --- |
+| A at 498 mm | Finding | Finding | Finding |
+| B at 995 mm | No verdict | No verdict | Finding |
+| C at 1659 mm | Pass | No verdict | Finding |
+
+The same three keys follow the targets through these edits. A pass has
+no report row, but its reading is still needed. Each target keeps its own
+names, location, shown places and any extra measurements given with `also`.
+A gap raised by the rule cancels that call's pending readings. In that case
+review reuses the gap itself until an input or the map changes.

@@ -74,6 +74,9 @@ struct Link {
 /// No verdict: why, and what is missing.
 type Gap = (String, String);
 
+/// The other thing in an emission and the subjects of that measurement.
+type Target<'a> = (i32, &'a [Thing]);
+
 /// What holds for a thing: the limit in its unit, the exception that set it,
 /// and how bad it is to break it.
 #[derive(Debug, Clone, Copy)]
@@ -403,6 +406,9 @@ pub fn judge_emitted(rule: i32) -> i32 {
     return 0;
   }
   answered(rule, |rule| {
+    if with(|s| s.numbers.iter().any(|(input, v)| !input && v.is_some())) {
+      return Err("give additional readings before each emit".into());
+    }
     let mut result = 1;
     for one in pending {
       result += i32::from(rule.finish_emission(one)? == 2);
@@ -781,7 +787,8 @@ impl Rule {
       };
       self.show(name, place)?;
     }
-    self.measured(one.value, one.place, Some(&one))
+    with(|s| s.numbers = one.numbers);
+    self.measured(one.value, one.place, Some((one.other, &one.named)))
   }
 
   /// Something else is judged now.
@@ -901,7 +908,7 @@ impl Rule {
     }
   }
 
-  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<&Emission>) {
+  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>) {
     if reason == NOT_IN_DATA {
       *self.not_in_data.entry(about).or_default() += 1;
       return;
@@ -920,10 +927,10 @@ impl Rule {
   }
 
   /// The key names the judgement. Extra names are for readers only.
-  fn identity(&self, first: i32, second: i32, emitted: Option<&Emission>) -> (String, Vec<String>) {
+  fn identity(&self, first: i32, second: i32, emitted: Option<Target<'_>>) -> (String, Vec<String>) {
     with(|session| {
       let name = |thing| session.map().map_or("", |map| map.id(thing));
-      let other = emitted.map(|one| one.other);
+      let other = emitted.map(|(other, _)| other);
       let mut key = self.section.rule.id.clone();
       for thing in [first, second].into_iter().chain(other).filter(|&t| t >= 0) {
         key.push('/');
@@ -934,7 +941,7 @@ impl Rule {
           key.push_str(part);
         }
       }
-      let named = emitted.map_or(session.named(), |one| one.named.as_slice());
+      let named = emitted.map_or(session.named(), |(_, named)| named);
       let subjects = named.iter().map(|&t| name(t).to_owned()).collect();
       (key, subjects)
     })
@@ -947,15 +954,19 @@ impl Rule {
     Ok(())
   }
 
-  fn measured(&mut self, value: f64, place: i32, emitted: Option<&Emission>) -> Result<i32, String> {
+  fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
       let at = position(if place < 0 {
         session::place_on(self.now.ok_or("nothing is judged")?.0, 0)
       } else {
         place
       });
-      let (named, numbers) = with(|s| (s.named().to_vec(), s.numbers.clone()));
+      let (named, numbers) = with(|s| {
+        let names = emitted.map_or(s.named(), |(_, named)| named);
+        (names.to_vec(), s.numbers.clone())
+      });
       self.save(reuse::Saved::Reading {
+        other: emitted.map(|(other, _)| other),
         value,
         at,
         named,
@@ -971,7 +982,7 @@ impl Rule {
     value: f64,
     place: i32,
     saved: Option<Option<Value>>,
-    emitted: Option<&Emission>,
+    emitted: Option<Target<'_>>,
   ) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
     let mut winner: Option<(Held, f64, &String, &Unit)> = None;

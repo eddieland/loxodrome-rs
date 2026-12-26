@@ -39,7 +39,9 @@ The host asks `judge_begin` how many times to judge a row. A link can occur more
 
 **If the rule stops, it loses its partial report.** `judge_said` returns an error. Half a list of findings could look like a complete one. A gap is different. It records a completed attempt without a verdict.
 
-`emit` saves a value, names and places for one target. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A no-verdict return discards all pending measurements from that call. A rule that searches for targets should cover the full range of allowed profile limits. Rejudge for a new profile. On a map edit, replace all results from each affected first thing.
+`emit` saves all readings, names and places for one target. Supply additional readings with `also` before each emission. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A rule that searches for targets should cover the full range of allowed profile limits. On a map edit, replace all results from each affected first thing.
+
+With `remember` enabled, the engine keeps every target, even a pass or a reading that gave no verdict. It rebuilds each key and compares the readings again after a limit edit. A gap returned by the rule itself cancels the pending measurements and is saved with its names. Checked pieces need a new plan for a new profile.
 
 Once the rule has finished, `judge_said` sorts the findings and gaps and hands the lists to the report. Both here and when the native host gathers several rules, the lists already contain JSON values. Moving them into the report saves a copy of each finding and its places.
 

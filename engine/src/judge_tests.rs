@@ -1370,3 +1370,99 @@ fn a_flag_that_can_be_empty_still_admits_the_default() {
     assert_eq!(judge_measured(rule, 75_000., place_on(0, 0)), result);
   }
 }
+
+#[test]
+fn replay_keeps_every_target_even_a_gap_and_a_pass() {
+  use crate::judge::{judge_emitted, judge_remember, judge_reuse};
+  use crate::session::{emit, emit_show, name};
+
+  let mut declared = section();
+  declared["rule"]["range"] = json!([10, 200]);
+  map(&json!({
+    "line": [{"id":"home","at":[[0,0],[0,9]]}],
+    "thing": [{"id":"first","likes":[]},{"id":"A/B"},{"id":"A%2FB"},{"id":"C"},{"id":"extra"}]
+  }));
+  let run = |rule, expected_call| {
+    let asked = judge_at(rule, 1, 0) == -1;
+    assert_eq!(asked, expected_call);
+    if asked {
+      for (target, value) in [(2, 49_000.), (3, 70_000.), (4, 110_000.)] {
+        let at = place_on(0, target % 2);
+        if target != 4 {
+          name(5);
+        }
+        assert_eq!(emit(target, value, at), 0);
+        assert_eq!(emit_show(0, place_on(0, 1 - target % 2)), 0);
+      }
+      assert!(judge_emitted(rule) > 0);
+    }
+    judge_said(rule).unwrap()
+  };
+  let mut rule = open(&declared).unwrap();
+  judge_remember(rule, 1);
+  let initial = run(rule, true);
+  assert_eq!(initial["findings"][0]["key"], "thing.wide/first/A%2FB");
+  assert_eq!(initial["gaps"][0]["key"], "thing.wide/first/A%252FB");
+  for (limit, special, failures, gaps) in [(120, 50, 1, 2), (120, 90, 2, 1), (120, 120, 3, 0), (100, 50, 1, 1)] {
+    let profile = format!(
+      "['thing.wide']\nversion=7\nwhy='test'\nmin_width_mm={limit}\nexcept=[{{where={{sort='x'}},min_width_mm={special}}}]"
+    );
+    let next = laid(&declared, "", &profile).unwrap();
+    assert_eq!(judge_reuse(rule, next), 1);
+    drop_rule(rule);
+    rule = next;
+    let fresh = laid(&declared, "", &profile).unwrap();
+    let expected = run(fresh, true);
+    assert_eq!(expected["findings"].as_array().unwrap().len(), failures);
+    assert_eq!(expected["gaps"].as_array().unwrap().len(), gaps);
+    assert_eq!(run(rule, false), expected);
+    drop_rule(fresh);
+  }
+  drop_rule(rule);
+}
+
+#[test]
+fn each_emission_keeps_its_own_additional_reading() {
+  use crate::judge::{judge_emitted, judge_remember, judge_reuse};
+  use crate::session::{emit, rule_also, rule_input};
+  let filled = crate::settings::fill(&on().to_string(), &numbered().to_string(), NUMBERS).unwrap();
+  let open = |profile| open_rule(&on().to_string(), &filled, "", profile).unwrap();
+  map(&json!({"line":[{"id":"L","at":[[0,0],[0,9]]}],"thing":[{"id":"P"},{"id":"A"},{"id":"B"}]}));
+  let rule = open("");
+  judge_remember(rule, 1);
+  assert_eq!(judge_at(rule, 1, 0), -1);
+  for (target, count) in [(2, 3.), (3, 4.)] {
+    assert_eq!(rule_input(0), 80_000.);
+    assert_eq!(rule_also(1, count), 0);
+    assert_eq!(emit(target, 101_000., place_on(0, 0)), 0);
+  }
+  assert_eq!(judge_emitted(rule), 1);
+  let initial = judge_said(rule).unwrap();
+  assert_eq!(initial["findings"].as_array().unwrap().len(), 2);
+  let next = open("['thing.wide']\nversion=7\nwhy='crowd'\nmax_posts=3");
+  assert_eq!(judge_reuse(rule, next), 1);
+  assert_eq!(judge_at(next, 1, 0), -2);
+  let said = judge_said(next).unwrap();
+  assert_eq!(said["findings"].as_array().unwrap().len(), 1);
+  assert_eq!(said["findings"][0]["key"], "thing.wide/P/B");
+  assert_eq!(said["findings"][0]["limit"]["name"], "max_posts");
+  assert_eq!(said["findings"][0]["measured"], 4);
+}
+
+#[test]
+fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
+  use crate::judge::judge_remember;
+  use crate::session::{emit, name};
+  let rule = open(&section()).unwrap();
+  map(&json!({"thing":[{"id":"P","likes":[]},{"id":"discarded"},{"id":"missing"}]}));
+  judge_remember(rule, 1);
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  emit(1, 20_000., -1);
+  name(2);
+  judge_gap_said(rule, "cannot_measure", "missing").unwrap();
+  let original = judge_said(rule).unwrap();
+  assert_eq!(original["findings"], json!([]));
+  assert_eq!(original["gaps"][0]["subjects"], json!(["P", "missing"]));
+  assert_eq!(judge_at(rule, 0, 0), -2);
+  assert_eq!(judge_said(rule).unwrap(), original);
+}

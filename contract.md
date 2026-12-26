@@ -109,8 +109,13 @@ must demonstrate a pass at each default limit and a finding for that limit
 one unit beyond.
 
 `rule_facts.rerun` lists the input names. On a whole map a host may call
-`judge_remember(rule, 1)`, then `judge_nothing(rule)` for a completed call
-with no measurement or gap. The other results are saved at their usual steps.
+`judge_remember(rule, 1)`. For an empty return call `judge_emitted(rule)`
+first. Call `judge_nothing(rule)` only when that gave zero. The engine retains
+each target, all readings (even passes), names and coordinates. Supply every
+`rule_also` before its `emit`. The next emission needs fresh readings.
+Each target gets its own comparison and at most one finding. A gap from
+comparison is reconsidered from the saved readings. A gap returned by the
+rule cancels the pending emissions and is itself retained with its names.
 After opening the same module with different settings, call
 `judge_reuse(previous, next)` before closing the old rule. This moves the
 cache and returns 1 for unchanged inputs, 0 for a fresh start, -1 for bad

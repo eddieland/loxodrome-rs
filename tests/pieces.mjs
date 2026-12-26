@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { draw } from "../bench/maps.mjs";
 import { loadCore } from "../page/core.mjs";
 import { Measures, Rule, openMap, report } from "../page/rules.mjs";
+import { judge } from "../page/index.mjs";
 import { Pieces } from "../page/pieces.mjs";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
@@ -158,10 +159,51 @@ for(const lang of ["py","rs","ts"]){
   plain.drop_map(map);
 }
 
+// One remembered call on P emits A, B and C. The pass at C becomes a
+// gap, then a finding. Compare with a new rule and a new plan at every edit.
+// The cases below also go through the native command and Python piece host.
+const data = readFileSync("tests/park/three.json", "utf8");
+const reviews = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_replay"]));
+const map = openMap(plain, schema, data);
+for (const language of ["py", "rs", "ts"]) {
+  const modules = [`target/post_room.${language}.wasm`];
+  const bytes = modules.map(file => readFileSync(file));
+  const rule = new Rule(plain, schema, bytes[0]);
+  rule.remember();
+  let calls = 0;
+  const one = rule.one.bind(rule);
+  rule.one = (...args) => {
+    calls++;
+    return one(...args);
+  };
+  let previous;
+  for (const { profile, fresh } of reviews) {
+    rule.lay({ profile });
+    assert.deepEqual(report(plain, [rule], profile), fresh);
+    assert.equal(calls, 2); // P and the distant support Q, just once each
+    assert.deepEqual(await judge(schema, data, bytes, { profile }), fresh);
+    const worker = new Pieces(core, schema, bytes, { profile });
+    const cuts = [[], [50000]];
+    const { plan, rows } = worker.cut(data, cuts);
+    assert.ok(plan.pieces.length > 1);
+    const replies = plan.pieces.map((piece, i) => worker.work(piece, rows[i])).reverse();
+    if (previous) assert.throws(() => worker.join(plan, previous), /stale/);
+    previous = replies;
+    const joined = worker.join(plan, replies);
+    assert.deepEqual(joined.report, fresh);
+    cases.push({ data, cuts, plan, rows, replies, profile, modules, report: joined.report });
+    worker.close();
+  }
+  rule.close();
+}
+plain.drop_map(map);
+
 const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
-for(const [index,line] of replies.trim().split("\n").entries()){
+const responses = replies.trim().split("\n");
+assert.equal(responses.length, cases.length);
+for(const [index,line] of responses.entries()){
   const sample=cases[index];
-  const reader=new Pieces(core,schema,sample.modules.map(f=>readFileSync(f)),{profile});
+  const reader=new Pieces(core,schema,sample.modules.map(f=>readFileSync(f)),{profile:sample.profile});
   assert.equal(JSON.stringify(reader.join(sample.plan,JSON.parse(line)).report),JSON.stringify(sample.report));
   reader.close();
 }

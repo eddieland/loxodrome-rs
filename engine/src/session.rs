@@ -98,6 +98,8 @@ pub(crate) struct Emission {
   pub place: i32,
   pub named: Vec<Thing>,
   pub shown: Vec<(Label, i32)>,
+  /// Each emission has its own measurements for the additional limits.
+  pub numbers: Vec<(bool, Option<f64>)>,
 }
 
 pub(crate) enum Label {
@@ -438,7 +440,15 @@ pub fn emit(other: i32, value: f64, place: i32) -> i32 {
         named.push(extra);
       }
     }
+    // An input belongs to the rule. An `also` belongs to just the next
+    // emission, so the next candidate must supply its own readings.
+    let numbers = s
+      .numbers
+      .iter_mut()
+      .map(|(input, value)| (*input, if *input { *value } else { value.take() }))
+      .collect();
     s.emitted.push(Emission {
+      numbers,
       other,
       value,
       place,

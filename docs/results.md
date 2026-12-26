@@ -24,4 +24,4 @@ There may be two ends, several possible exceptions or an off switch. Reading a l
 
 The live cache keeps verdicts and dependencies. Passing measurements are discarded. A map edit replaces all results for each affected first thing using recorded reads and reach. A profile change needs fresh judgements and piece plans.
 
-A cache that replays measurements after a profile edit must retain every candidate, including passing ones, with its target, value, names and coordinates. Until it can replay the whole call, rejudge emitting rules. Treating an empty return after emissions as a pass loses every candidate.
+For settings review on an unchanged whole map, [opt into retaining measurements](numbers.md#when-to-run-again). This keeps every candidate, including passing ones, with its target, readings, names and coordinates. Replaying the comparisons can turn a pass into a gap or resolve a gap. A gap returned by the rule itself still cancels pending emissions, and the cache retains that gap.
