@@ -44,7 +44,7 @@ def main() -> None:
         if "sboms" in path.parts:
             assert "path+file://" not in path.read_text(), f"{path} contains a local crate path"
     assert "wasmtime v" in next(path.read_text() for path in paths if path.name == "THIRD_PARTY.txt")
-    readme = package.metadata.get_payload()
+    readme = package.metadata["Description"]
     assert f"uv add loxodrome=={package.version}" in readme
     rule = "rules/tree_load.py"
     for name in ("schema.toml", rule, "rules/tree_load.toml", "data/rows.json"):

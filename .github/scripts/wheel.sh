@@ -12,7 +12,8 @@ for version in "$@"; do
     unset PYTHONPATH VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_PYTHON
     mkdir project
     cd project
-    uv init --bare --vcs none --python "$version"
+    # Resolve a single local artifact for the minor version under test.
+    uv init --bare --vcs none --python "==$version.*"
     # Resolve the exact version from this file even when an older build is on PyPI.
     name=$(basename "$wheel")
     release=${name#loxodrome-}
