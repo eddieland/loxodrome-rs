@@ -111,3 +111,8 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   and search 1 m from B. The 200 µm allowance for moving an interpolated
   pin back to the grid covered the entire 111 µm offset of B. Charging
   the drawn offset gives beyond_reach. See `a_linked_vertex_is_not_a_rounded_pin`.
+* **Unproved reach between endpoints**. In plane µm draw (0,0), (0,100),
+  (80,100), (80,0). The line joining its ends needs 40 µm of reach at
+  the middle. With 39 the old test accepted the whole line because it
+  stopped checking under 100 µm. Subdivide until proved, charging for
+  sideways rounding, or leave a gap. See `even_a_short_bridge_must_fit_the_reach`.
