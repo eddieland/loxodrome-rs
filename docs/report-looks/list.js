@@ -40,9 +40,15 @@ function mount(content) {
     const row = event.target.closest("[data-pos]");
     if (row) choose(shown[row.dataset.pos],true,true);
   };
+  $("#query").onkeydown = e => {
+    if (shown.length && ["ArrowDown","Enter"].includes(e.key)) {
+      e.preventDefault();
+      choose(shown[0],true,e.key==="Enter");
+    }
+  };
   document.addEventListener("keydown",e=>{
     if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,#drawing")) return;
-    if (e.key === "/" && !e.shiftKey) {
+    if (e.key === "/" && !e.shiftKey && !$("#query").closest("[inert]")) {
       e.preventDefault();
       $("#query").focus();
     }
@@ -86,7 +92,6 @@ function refresh(reset=true) {
   const rows = filtered();
   shown = rows.filter(f=>!folded.has(f.rule));
   if (!shown.includes(selected)) selected = shown[0];
-  $("#total").textContent = `${shown.length} of ${sets[section].length}`;
   renderList(rows,reset);
   if (!rows.length) put($("#list"),html`<p class="empty">No matches. <button id="clear">Clear filters</button></p>`);
   if ($("#clear")) $("#clear").onclick = () => openSet(section);
@@ -105,13 +110,13 @@ function choose(f,focus=false,open=false) {
     row.setAttribute("aria-current","true");
     row.tabIndex = 0;
     if (focus && !$("#drawing:focus")) row.focus({preventScroll:true});
-    row.scrollIntoView({block:"nearest"});
+    if (focus || !prev) row.scrollIntoView({block:"nearest"});
   }
   detail(f,focus,open);
 }
 function step(direction) {
   const f = shown[shown.indexOf(selected)+direction];
-  if (f) choose(f,false);
+  if (f) choose(f,true);
 }
 function controls(f) {
   const i=shown.indexOf(f);

@@ -35,6 +35,12 @@ h3 {font-size:14px;border-top:1px solid var(--line);padding-top:12px;margin:14px
 dl {display:grid;grid-template-columns:auto 1fr;gap:5px 6px;font-size:13px}
 dd {text-align:right}
 .related {border:0;width:100%;display:flex;align-items:center;gap:12px;font-size:13px;padding:4px 0}
+#total {font-family:inherit}
+details {border-top:1px solid var(--line);margin-top:14px}
+summary {cursor:pointer;font-weight:600;padding:11px 0}
+details+h3 {margin-top:0}
+details[open] {margin-bottom:14px}
+.related {text-decoration:underline;text-underline-offset:3px}
 .related code:first-child {color:var(--sub)}
 .related code:last-child {margin-left:auto}
 @media(max-width:1150px) {
@@ -62,6 +68,7 @@ dd {text-align:right}
     padding:12px;background:var(--tint);color:var(--pick);font:13px var(--mono)}
   #expand span {margin-left:auto;font:600 14px system-ui}
   aside {border:0;border-top:1px solid var(--edge)}
+  aside.expanded #expand {position:sticky;top:0}
   aside.expanded {position:absolute;inset:0;z-index:3;background:var(--paper)}
   #inspection {max-width:480px;margin:auto}
   aside:not(.expanded) #inspection {display:none}

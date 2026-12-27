@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-CrAebsiMlUVJsJsF+SRoS5nBZY/YNDpETTeQmylOHDI='; script-src 'sha256-eKhsEWga9S9lsKpK9sTYTYn302cB72ZNUZyBcfP9+C0='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-SwkCNsMs2jiXzjfmkfk5CKIfhS6Ps0Hq/fh0cvPb7c4='; script-src 'sha256-/CWRhI7YwSf6K/63foO0KvlrfM19wir7YfoZGo3w7aM='">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Findings · Park inspection</title>
 <style>:root {
@@ -164,6 +164,12 @@ h3 {font-size:14px;border-top:1px solid var(--line);padding-top:12px;margin:14px
 dl {display:grid;grid-template-columns:auto 1fr;gap:5px 6px;font-size:13px}
 dd {text-align:right}
 .related {border:0;width:100%;display:flex;align-items:center;gap:12px;font-size:13px;padding:4px 0}
+#total {font-family:inherit}
+details {border-top:1px solid var(--line);margin-top:14px}
+summary {cursor:pointer;font-weight:600;padding:11px 0}
+details+h3 {margin-top:0}
+details[open] {margin-bottom:14px}
+.related {text-decoration:underline;text-underline-offset:3px}
 .related code:first-child {color:var(--sub)}
 .related code:last-child {margin-left:auto}
 @media(max-width:1150px) {
@@ -191,6 +197,7 @@ dd {text-align:right}
     padding:12px;background:var(--tint);color:var(--pick);font:13px var(--mono)}
   #expand span {margin-left:auto;font:600 14px system-ui}
   aside {border:0;border-top:1px solid var(--edge)}
+  aside.expanded #expand {position:sticky;top:0}
   aside.expanded {position:absolute;inset:0;z-index:3;background:var(--paper)}
   #inspection {max-width:480px;margin:auto}
   aside:not(.expanded) #inspection {display:none}
@@ -232,20 +239,20 @@ const date = new Date(judgedAt).toLocaleString("en-GB", {
 }) + " UTC";
 
 // Guidance for these park rules only. All limits, including exceptions, come
-// from the judgement. A positive difference always means more work to do.
+// from the judgement. Keep the signed difference for “short” vs “over”.
 const checks = new Map(Object.entries({
-  "post.clear": ["Post clearance", "Check the post and the nearest frame it does not carry. Leave room to pass between them."],
+  "post.clear": ["Post clearance", "Check clearance to the nearest frame this post does not carry."],
   "post.near": ["Support offset", "Check the support link. Measure from the post to the nearest point on its frame."],
   "post.pair": ["Post spacing", "Check both post positions and widen the passage if needed."],
   "net.tested": ["Net test load", "Verify the load in the test log. Arrange a new test if the load was too low."],
-  "chute.ends": ["Drop into sand", "Check the exit height and sand depth. For a wet chute, the rule doubles the height before subtracting the depth."],
+  "chute.ends": ["Drop into sand", "Check exit height minus sand depth. Double the height first on a wet chute."],
   "chute.grade": ["Average slope", "Check the height at each end against the full length in plan."],
   "chute.steep": ["Steepest section", "Check both heights on the marked stretch. Measure the rise or fall per metre in plan."],
-  "pit.sides": ["Longest pit edge", "Check both corners of the longest side. An adult must be able to reach a child from the edge."],
+  "pit.sides": ["Longest pit edge", "Check the longest edge. An adult at its side must be able to reach a child."],
   "pit.size": ["Landing area", "Check the outline and allow space for a second child to land."],
-  "slide.gap": ["Slide separation", "Check where the slides on this post are farthest apart at a drawn vertex."],
+  "slide.gap": ["Slide separation", "Check the marked slide vertex against the other slide on the same post."],
   "post.passage": ["Shared support", "Check the narrowest passage between the two frames on this post."],
-  "post.stops": ["Rule stopped", "Handle a post that carries no frames, then run the rule again. Its partial results were discarded."]
+  "post.stops": ["Empty frame list", "Handle posts without frames, then rerun the rule."]
 }));
 const order = [...checks.keys()];
 const rejected = run.findings.filter(f => f.row);
@@ -280,10 +287,10 @@ const sets = {
 const trialPasses = records(run.tried.passed.map(pass), "Trial pass");
 const count = level => run.findings.filter(f => f.severity === level).length;
 const cap = text => text[0].toUpperCase() + text.slice(1);
-const level = f => f.type === "Finding" ? cap(f.severity) : f.type;
+const level = f => f.type === "Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
 const ids = f => f.subjects.join(" · ");
 const full = f => f.subjects.map(id => (byId.get(id)?.kind || f.kind || "") + " " + id).join(" and ");
-const version = f => run.builds[f.rule]?.version;
+const version = f => f.version ?? run.builds[f.rule]?.version;
 const title = f => f.row ? "Rejected row" : f.label;
 const cause = f => f.reason === "schema" ? "Row rejected" : f.reason === "missing_value" ? "Missing test load" :
   f.reason === "missing_height" ? "Height missing" : f.reason === "cannot_measure" ? "Wet chute" : f.reason;
@@ -308,7 +315,12 @@ function amount(f, n = f.measured) {
 }
 const limit = f => (f.limit.name.startsWith("min_") ? "≥ " : "≤ ") + amount(f, f.limit.value);
 const delta = f => amount(f, f.off) + (f.diff < 0 ? " short" : " over");
-const summary = f => f.limit ? `${amount(f)} · ${limit(f)} · ${delta(f)}` : f.detail || f.why || cause(f) || f.type;
+function summary(f) {
+  if (f.limit) return `${amount(f)} · ${limit(f)} · ${delta(f)}`;
+  if (f.row) return `${cap(f.kind)} row ${f.row} repeats the same position. The row was left out.`;
+  if (f.why) return "The example has a post with no frames. The rule tried to read the first frame.";
+  return cause(f) || f.type;
+}
 function heading() {
   return html`<header><h1>${park}</h1><span><code>tests/park</code> · ${Object.keys(run.builds).length} rules</span>
     <time>${date}</time><strong>${run.stopped.length ? "Incomplete" : "Checked"} · ${run.findings.length} findings</strong></header>`;
@@ -395,14 +407,39 @@ function measure(f,to,k,small=false) {
   if (radius) parts.push(dot(q,radius*k,"minimum"));
   if (q) {
     parts.push(path([p,q],"distance"), dot(q,small?3:4,"end"));
-    if (!small) {
-      const [x,y] = midpoint(p,q);
-      const side = Math.abs(p[1]-q[1]) > Math.abs(p[0]-q[0]);
-      parts.push(text([x+(side?45:0),y+(side?5:-11)],amount(f),"reading"));
-    }
   }
   parts.push(dot(p,small?3:5,"pin"));
   return parts;
+}
+// Place type after the marks, never move an endpoint to make room for it.
+function labels(f,to,w,h,obstacles=[]) {
+  const {ends,things} = f.plan;
+  const [p,q] = ends.map(to);
+  const used = [[w-23,25,14,24],[74,h-15,67,13],...obstacles];
+  const reserve = ([x,y]) => used.push([x,y,7,7]);
+  for (const t of things) t.points.map(to).forEach(reserve);
+  reserve(p);
+  if (q) {
+    for (let i=1;i<=12;i++) reserve(p.map((x,j)=>x+(q[j]-x)*i/12));
+  }
+  function place([x,y],s,value=false) {
+    if (x<0 || y<0 || x>w || y>h) return "";
+    const half = s.length*(value?5.1:4.5)+3;
+    const side = value && Math.abs(p[1]-q[1])>Math.abs(p[0]-q[0]);
+    for (const d of [21,36,52,70]) {
+      const above = [[x,y-d],[x,y+d]];
+      const across = [[x+half+d-10,y],[x-half-d+10,y]];
+      const options = side ? across.concat(above) : above.concat(across);
+      for (const [u,v] of options) {
+        if (u<half+4 || u>w-half-4 || v<14 || v>h-14) continue;
+        if (used.some(([a,b,rx,ry])=>Math.abs(a-u)<rx+half && Math.abs(b-v)<ry+11)) continue;
+        used.push([u,v,half,11]);
+        return text([u,v+5],s,value?"reading":"");
+      }
+    }
+    return "";
+  }
+  return [q ? place(midpoint(p,q),amount(f),true) : "",things.map(t=>place(to(t.points[0]),t.id))];
 }
 function grid(view,w,h) {
   const step = 10**Math.floor(Math.log10(95/view.k));
@@ -424,16 +461,12 @@ function plan(f,small=false) {
     const [x,y]=to(p);
     return x>=12 && y>=18 && x<=w-12 && y<=h-28;
   }));
-  const label = t => {
-    const [x,y] = to(t.points[0]);
-    return text([x,t.kind==="post" ? y+22 : y-13],t.id);
-  };
   return html`<svg viewBox="0 0 ${w} ${h}" class="plan" role="img" aria-label="Plan of ${full(f)}. ${summary(f)}">
     ${small ? "" : grid(view,w,h)}
     ${context.map(t=>shape(t,to,"context"))}
     ${things.map(t=>shape(t,to,"subject"))}
     ${measure(f,to,view.k,small)}
-    ${small ? "" : [things.map(label),scaleBar(view.k,w,h)]}
+    ${small ? "" : [labels(f,to,w,h),scaleBar(view.k,w,h)]}
   </svg>`;
 }
 
@@ -479,9 +512,15 @@ function mount(content) {
     const row = event.target.closest("[data-pos]");
     if (row) choose(shown[row.dataset.pos],true,true);
   };
+  $("#query").onkeydown = e => {
+    if (shown.length && ["ArrowDown","Enter"].includes(e.key)) {
+      e.preventDefault();
+      choose(shown[0],true,e.key==="Enter");
+    }
+  };
   document.addEventListener("keydown",e=>{
     if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,#drawing")) return;
-    if (e.key === "/" && !e.shiftKey) {
+    if (e.key === "/" && !e.shiftKey && !$("#query").closest("[inert]")) {
       e.preventDefault();
       $("#query").focus();
     }
@@ -525,7 +564,6 @@ function refresh(reset=true) {
   const rows = filtered();
   shown = rows.filter(f=>!folded.has(f.rule));
   if (!shown.includes(selected)) selected = shown[0];
-  $("#total").textContent = `${shown.length} of ${sets[section].length}`;
   renderList(rows,reset);
   if (!rows.length) put($("#list"),html`<p class="empty">No matches. <button id="clear">Clear filters</button></p>`);
   if ($("#clear")) $("#clear").onclick = () => openSet(section);
@@ -544,13 +582,13 @@ function choose(f,focus=false,open=false) {
     row.setAttribute("aria-current","true");
     row.tabIndex = 0;
     if (focus && !$("#drawing:focus")) row.focus({preventScroll:true});
-    row.scrollIntoView({block:"nearest"});
+    if (focus || !prev) row.scrollIntoView({block:"nearest"});
   }
   detail(f,focus,open);
 }
 function step(direction) {
   const f = shown[shown.indexOf(selected)+direction];
-  if (f) choose(f,false);
+  if (f) choose(f,true);
 }
 function controls(f) {
   const i=shown.indexOf(f);
@@ -589,6 +627,7 @@ function bindNotice() {
 
 const compact = matchMedia("(max-width:970px)");
 compact.onchange=()=>refresh(false);
+narrow.onchange=()=>refresh(false);
 let sortKey = "number", direction = 1;
 const columns = {number:"#", subjects:"Subjects", area:"Area", measured:"Measured", limit:"Limit", off:"Difference"};
 const sortValue = f => sortKey==="limit"?f.limit?.value : sortKey==="subjects"?ids(f):f[sortKey];
@@ -597,6 +636,16 @@ function compare(a,b) {
   return direction * (x < y ? -1 : x > y ? 1 : 0);
 }
 function renderList(rows) {
+  const allClosed = rows.length && !shown.length;
+  put($("#total"),html`${rows.length===sets[section].length ? "" : rows.length+" matches "}
+    <button class="jump" id="fold" aria-label="${allClosed?"Expand":"Collapse"} all rules">${allClosed?"Expand":"Collapse"} all</button>`);
+  $("#fold").hidden = !rows.length;
+  $("#fold").onclick = () => {
+    if (allClosed) folded.clear();
+    else for (const f of rows) folded.add(f.rule);
+    refresh();
+    $("#fold").focus();
+  };
   put($("#notice"),notice());
   bindNotice();
   const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
@@ -635,15 +684,17 @@ function locationRows(f) {
   if (!f.plan) return "";
   const {pin,ends} = f.plan;
   const positions = f.rule==="post.clear" && ends[1] ? [["Post",ends[1]],["Nearest point",pin]] :
-    [["Pin",pin],...(ends[1]?[["Other end",ends[1]]]:[])];
+    [[f.at?"Pin":"Subject start",pin],...(ends[1]?[["Other end",ends[1]]]:[])];
   return html`<h3>${f.area} · from the gate</h3><dl>${positions.map(([name,[x,y]])=>
     html`<dt>${name}</dt><dd>${x.toFixed(3)} m E &nbsp;${y.toFixed(3)} m N</dd>`)}</dl>`;
 }
 function detail(f,focus,open) {
   const panel = $("aside");
+  panel.scrollTop = 0;
   if (!f) {
     panel.classList.remove("expanded");
-    put(panel,html`<p class="empty">No result selected.</p>`);
+    $("section").inert = false;
+    put(panel,html`<p class="empty">${folded.size?"Open a rule to inspect its results.":"No result selected."}</p>`);
     return;
   }
   const links = sets.Findings.filter(g=>g!==f && (g.key===f.cause || f.subjects.some(id=>g.subjects.includes(id))));
@@ -659,20 +710,22 @@ function detail(f,focus,open) {
       ${f.plan?.radius ? html`<p class="sub legend">Dashed circle · ${amount(f,f.limit.value)} minimum clearance</p>`:""}
       <p class="action">${next(f)}</p>
       ${locationRows(f)}
-      <h3>Check</h3><dl>
+      <details><summary>Rule and position</summary><dl>
       ${f.key?html`<dt>Key</dt><dd>${f.key}</dd>`:""}
       ${f.limit?html`<dt>Limit</dt><dd>${f.limit.name}</dd>
         ${Object.entries(f.limit.where).map(([k,v])=>html`<dt>${k}</dt><dd>${v}</dd>`)}`:""}
       ${f.reason?html`<dt>Reason</dt><dd>${f.reason} · ${f.about}</dd>`:""}
-      ${f.at?html`<dt>Lon, lat (n°)</dt><dd>${f.at.lon_ndeg}, ${f.at.lat_ndeg}</dd>`:""}
-      ${f.why?html`<dt>Rule</dt><dd>${f.rule}</dd>`:""}</dl>
+      ${f.at?html`<dt>Longitude</dt><dd>${(f.at.lon_ndeg/1e9).toFixed(9)}°</dd><dt>Latitude</dt><dd>${(f.at.lat_ndeg/1e9).toFixed(9)}°</dd>`:""}
+      ${f.why?html`<dt>Rule</dt><dd>${f.rule}</dd>`:""}</dl></details>
+      ${f.why || f.detail ? html`<details><summary>Engine message</summary><p>${f.why||f.detail}</p></details>`:""}
       ${links.length?html`<h3>Related findings</h3>${links.map(g=>html`<button class="related" data-link="${g.number}">
         <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
     </div>`);
+  $("section").inert = expanded;
   bindSteps();
   $("#expand").onclick = () => toggle(!expanded);
   for (const link of document.querySelectorAll("[data-link]")) link.onclick = () => openSet("Findings",sets.Findings[link.dataset.link-1]);
-  if (open && expanded) $("#expand").focus();
+  if (expanded && (open||focus)) $("#expand").focus();
 }
 function toggle(on) {
   $("aside").classList.toggle("expanded",on);

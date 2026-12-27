@@ -78,14 +78,39 @@ function measure(f,to,k,small=false) {
   if (radius) parts.push(dot(q,radius*k,"minimum"));
   if (q) {
     parts.push(path([p,q],"distance"), dot(q,small?3:4,"end"));
-    if (!small) {
-      const [x,y] = midpoint(p,q);
-      const side = Math.abs(p[1]-q[1]) > Math.abs(p[0]-q[0]);
-      parts.push(text([x+(side?45:0),y+(side?5:-11)],amount(f),"reading"));
-    }
   }
   parts.push(dot(p,small?3:5,"pin"));
   return parts;
+}
+// Place type after the marks, never move an endpoint to make room for it.
+function labels(f,to,w,h,obstacles=[]) {
+  const {ends,things} = f.plan;
+  const [p,q] = ends.map(to);
+  const used = [[w-23,25,14,24],[74,h-15,67,13],...obstacles];
+  const reserve = ([x,y]) => used.push([x,y,7,7]);
+  for (const t of things) t.points.map(to).forEach(reserve);
+  reserve(p);
+  if (q) {
+    for (let i=1;i<=12;i++) reserve(p.map((x,j)=>x+(q[j]-x)*i/12));
+  }
+  function place([x,y],s,value=false) {
+    if (x<0 || y<0 || x>w || y>h) return "";
+    const half = s.length*(value?5.1:4.5)+3;
+    const side = value && Math.abs(p[1]-q[1])>Math.abs(p[0]-q[0]);
+    for (const d of [21,36,52,70]) {
+      const above = [[x,y-d],[x,y+d]];
+      const across = [[x+half+d-10,y],[x-half-d+10,y]];
+      const options = side ? across.concat(above) : above.concat(across);
+      for (const [u,v] of options) {
+        if (u<half+4 || u>w-half-4 || v<14 || v>h-14) continue;
+        if (used.some(([a,b,rx,ry])=>Math.abs(a-u)<rx+half && Math.abs(b-v)<ry+11)) continue;
+        used.push([u,v,half,11]);
+        return text([u,v+5],s,value?"reading":"");
+      }
+    }
+    return "";
+  }
+  return [q ? place(midpoint(p,q),amount(f),true) : "",things.map(t=>place(to(t.points[0]),t.id))];
 }
 function grid(view,w,h) {
   const step = 10**Math.floor(Math.log10(95/view.k));
@@ -107,15 +132,11 @@ function plan(f,small=false) {
     const [x,y]=to(p);
     return x>=12 && y>=18 && x<=w-12 && y<=h-28;
   }));
-  const label = t => {
-    const [x,y] = to(t.points[0]);
-    return text([x,t.kind==="post" ? y+22 : y-13],t.id);
-  };
   return html`<svg viewBox="0 0 ${w} ${h}" class="plan" role="img" aria-label="Plan of ${full(f)}. ${summary(f)}">
     ${small ? "" : grid(view,w,h)}
     ${context.map(t=>shape(t,to,"context"))}
     ${things.map(t=>shape(t,to,"subject"))}
     ${measure(f,to,view.k,small)}
-    ${small ? "" : [things.map(label),scaleBar(view.k,w,h)]}
+    ${small ? "" : [labels(f,to,w,h),scaleBar(view.k,w,h)]}
   </svg>`;
 }

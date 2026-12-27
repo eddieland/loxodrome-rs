@@ -8,34 +8,42 @@ function renderList(rows,reset) {
     view = home;
   }
   if (scope) shown = rows.filter(f=>scope.includes(f));
-  put($("#key"),html`${section==="Findings" ? html`<span class="error">■ Error</span><span class="warning">▲ Warning</span>` : section}
-    <span>Numbers count results</span>`);
+  // Read the overview one cluster at a time. Retain that order while
+  // zooming, so moving the map never moves a list entry under a finger.
+  else if (home) {
+    const overview = group(project(home,width,height));
+    shown = overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan));
+  }
+  const located = shown.filter(f=>f.plan).length;
+  put($("#key"),located ? html`${section==="Findings" ? html`<span class="error">■ Error</span><span class="warning">▲ Warning</span>` : section}
+    <span>Numbers count results</span>` : "No pins");
   put($("#notice"),notice());
   bindNotice();
   $("#where").hidden = !scope;
-  $("#total").textContent = `${shown.length} of ${sets[section].length}`;
+  $("#total").textContent = `${located} on plan` + (shown.length>located ? ` · ${shown.length-located} unplaced` : "");
   put($("#list"),shown.map((f,i)=>html`<button tabindex="-1" data-pos="${i}">
     <span class="num">${f.number}</span>
     <span><b class="mono">${ids(f)||f.rule}</b> <span class="sub">${f.area}</span><small>${title(f)}</small></span>
     <span class="result"><span class="${f.severity}">${level(f)}</span>
-    <code>${f.limit ? delta(f) : cause(f)||f.type}</code></span>
+    <code>${f.limit ? delta(f) : cause(f)||""}</code></span>
   </button>`));
 }
 function detail(f,focus) {
   if (focus && f?.plan) focusOn([f]);
   else if (focus) view=home;
   $("#focus").disabled = !f?.plan;
-  const hint = f?.plan ? html`<span>${f.area} · ${f.plan.pin[0].toFixed(2)} m E, ${f.plan.pin[1].toFixed(2)} m N</span>` : "No map position";
+  const hint = f?.plan ? html`<span>${f.area} · ${f.at?"":"Start "} ${f.plan.pin[0].toFixed(exact?3:2)} m E, ${f.plan.pin[1].toFixed(exact?3:2)} m N</span>` : "No map position";
+  $("#detail").scrollTop=0;
   put($("#detail"),!f ? "No result selected." : html`
     ${f.plan ? plan(f,true) : ""}
     <div>
       <div class="line"><strong class="${f.severity}">${level(f)} ${f.number}</strong>
         <code>${f.key||f.rule}</code></div>
-      <h2>${f.subjects.length ? cap(full(f)) : "Stopped in an example"}</h2>
+      <h2>${f.subjects.length ? cap(full(f)) : "Failed example"}</h2>
       <div class="sub">${hint}</div>
     </div>
-    <div><b class="num">${f.limit ? summary(f) : cause(f)||f.type}</b>
-    <p>${next(f)}</p>${!f.plan?html`<p>${summary(f)}</p>`:""}</div>`);
+    <div>${f.limit?html`<b class="num">${summary(f)}</b>` : f.type==="Pass"?"":html`<b>${summary(f)}</b>`}
+      <p>${next(f)}</p></div>`);
   draw();
 }
 function focusOn(items) {
@@ -43,10 +51,7 @@ function focusOn(items) {
   if (points.length) view = fit(points,width,height,Math.min(width/5,height/5,84));
 }
 function resetMap() {
-  if (scope) {
-    scope = null;
-    refresh();
-  }
+  if (scope) refresh();
   view = home;
   draw();
 }
@@ -69,7 +74,7 @@ function marker({x,y,items},i) {
   const active = items.includes(selected);
   const severity = items.some(f=>f.severity==="error") ? "error" : items[0].severity || "neutral";
   const n = items.length, unit = n===1?6:11;
-  const r = unit + (n>9 ? 2:0);
+  const r = unit + (n>99 ? 4 : n>9 ? 2:0);
   const warning = severity==="warning";
   const desc = n===1 ? `${level(items[0])} ${items[0].number} · ${ids(items[0])}` : `Show ${n} results here`;
   return html`<g transform="translate(${x} ${y})" class="marker ${active?"active":severity}" data-group-index="${i}">
@@ -109,11 +114,14 @@ function draw() {
   const chosen = selected?.plan;
   // The overview has a separate enlarged plan. At working scale keep other
   // marks away from this dimension. The list still has every occurrence.
+  const obstacles = [];
   const symbols = clusters.map((c,i)=>{
+    if (close && ((c.x>width-46 && c.y<56) || (c.x<155 && c.y>height-36))) return "";
     if (chosen && close && (c.items.includes(selected) || chosen.ends.some(p=>{
       const [x,y] = to(p);
       return Math.hypot(c.x-x,c.y-y)<27;
     }))) return "";
+    obstacles.push([c.x,c.y,15,15]);
     return marker(c,i);
   });
   put(svg,html`${grid(view,width,height)}
@@ -121,10 +129,7 @@ function draw() {
     ${things.map(t=>shape(t,to,"subject"))}
     ${view===home ? areaNames(to) : ""}
     ${symbols}
-    ${chosen && close ? [measure(selected,to,view.k),things.map(t=>{
-      const [x,y] = to(t.points[0]);
-      return text([x,t.kind==="post"?y+22:y-13],t.id);
-    })] : ""}
+    ${chosen && close ? [measure(selected,to,view.k),labels(selected,to,width,height,obstacles)] : ""}
     ${scaleBar(view.k,width,height)}`);
 }
 function zoom(factor,x=width/2,y=height/2) {
@@ -163,10 +168,12 @@ new ResizeObserver(()=>{
   width=svg.clientWidth;
   height=svg.clientHeight;
   if (!width || !height) return;
+  const first = !home;
   const overview = view===home;
   home=fit(bounds,width,height,Math.min(width<650?28:48,height*.12));
   if (overview) view=home;
-  draw();
+  if (first) refresh(false);
+  else draw();
 }).observe(svg);
 $("#plus").onclick=()=>zoom(1.6);
 $("#minus").onclick=()=>zoom(1/1.6);

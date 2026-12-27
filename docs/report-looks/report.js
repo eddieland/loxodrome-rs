@@ -19,20 +19,20 @@ const date = new Date(judgedAt).toLocaleString("en-GB", {
 }) + " UTC";
 
 // Guidance for these park rules only. All limits, including exceptions, come
-// from the judgement. A positive difference always means more work to do.
+// from the judgement. Keep the signed difference for “short” vs “over”.
 const checks = new Map(Object.entries({
-  "post.clear": ["Post clearance", "Check the post and the nearest frame it does not carry. Leave room to pass between them."],
+  "post.clear": ["Post clearance", "Check clearance to the nearest frame this post does not carry."],
   "post.near": ["Support offset", "Check the support link. Measure from the post to the nearest point on its frame."],
   "post.pair": ["Post spacing", "Check both post positions and widen the passage if needed."],
   "net.tested": ["Net test load", "Verify the load in the test log. Arrange a new test if the load was too low."],
-  "chute.ends": ["Drop into sand", "Check the exit height and sand depth. For a wet chute, the rule doubles the height before subtracting the depth."],
+  "chute.ends": ["Drop into sand", "Check exit height minus sand depth. Double the height first on a wet chute."],
   "chute.grade": ["Average slope", "Check the height at each end against the full length in plan."],
   "chute.steep": ["Steepest section", "Check both heights on the marked stretch. Measure the rise or fall per metre in plan."],
-  "pit.sides": ["Longest pit edge", "Check both corners of the longest side. An adult must be able to reach a child from the edge."],
+  "pit.sides": ["Longest pit edge", "Check the longest edge. An adult at its side must be able to reach a child."],
   "pit.size": ["Landing area", "Check the outline and allow space for a second child to land."],
-  "slide.gap": ["Slide separation", "Check where the slides on this post are farthest apart at a drawn vertex."],
+  "slide.gap": ["Slide separation", "Check the marked slide vertex against the other slide on the same post."],
   "post.passage": ["Shared support", "Check the narrowest passage between the two frames on this post."],
-  "post.stops": ["Rule stopped", "Handle a post that carries no frames, then run the rule again. Its partial results were discarded."]
+  "post.stops": ["Empty frame list", "Handle posts without frames, then rerun the rule."]
 }));
 const order = [...checks.keys()];
 const rejected = run.findings.filter(f => f.row);
@@ -67,10 +67,10 @@ const sets = {
 const trialPasses = records(run.tried.passed.map(pass), "Trial pass");
 const count = level => run.findings.filter(f => f.severity === level).length;
 const cap = text => text[0].toUpperCase() + text.slice(1);
-const level = f => f.type === "Finding" ? cap(f.severity) : f.type;
+const level = f => f.type === "Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
 const ids = f => f.subjects.join(" · ");
 const full = f => f.subjects.map(id => (byId.get(id)?.kind || f.kind || "") + " " + id).join(" and ");
-const version = f => run.builds[f.rule]?.version;
+const version = f => f.version ?? run.builds[f.rule]?.version;
 const title = f => f.row ? "Rejected row" : f.label;
 const cause = f => f.reason === "schema" ? "Row rejected" : f.reason === "missing_value" ? "Missing test load" :
   f.reason === "missing_height" ? "Height missing" : f.reason === "cannot_measure" ? "Wet chute" : f.reason;
@@ -95,7 +95,12 @@ function amount(f, n = f.measured) {
 }
 const limit = f => (f.limit.name.startsWith("min_") ? "≥ " : "≤ ") + amount(f, f.limit.value);
 const delta = f => amount(f, f.off) + (f.diff < 0 ? " short" : " over");
-const summary = f => f.limit ? `${amount(f)} · ${limit(f)} · ${delta(f)}` : f.detail || f.why || cause(f) || f.type;
+function summary(f) {
+  if (f.limit) return `${amount(f)} · ${limit(f)} · ${delta(f)}`;
+  if (f.row) return `${cap(f.kind)} row ${f.row} repeats the same position. The row was left out.`;
+  if (f.why) return "The example has a post with no frames. The rule tried to read the first frame.";
+  return cause(f) || f.type;
+}
 function heading() {
   return html`<header><h1>${park}</h1><span><code>tests/park</code> · ${Object.keys(run.builds).length} rules</span>
     <time>${date}</time><strong>${run.stopped.length ? "Incomplete" : "Checked"} · ${run.findings.length} findings</strong></header>`;

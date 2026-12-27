@@ -17,13 +17,14 @@ main {grid-template-columns:minmax(0,1fr) clamp(340px,26vw,430px)}
 .ring {stroke:var(--pick);stroke-width:2.5;fill:var(--paper)}
 .marker:hover .symbol {stroke:var(--ink);stroke-width:2}
 #detail {display:flex;gap:20px;align-items:center;border-top:1px solid var(--edge);font-size:13px;
-  min-height:126px;max-height:32%;overflow:auto;padding:10px 16px}
-#detail .plan {width:156px;flex:none;border:1px solid var(--line)}
+  min-height:110px;max-height:32%;overflow:auto;padding:10px 16px}
+#detail .plan {width:170px;flex:none;border:1px solid var(--line)}
 #detail h2 {margin:4px 0}
 #detail div {min-width:0}
 #detail>div:last-child {flex:1;max-width:40em;margin-left:auto}
 #detail .num {font-size:15px}
 #detail p {margin-top:6px}
+#results #total {grid-column:1/-1;justify-self:start;margin:0}
 #results .tools {flex-wrap:wrap;display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:9px 12px}
 #query {width:100%}
 #rule {max-width:none}

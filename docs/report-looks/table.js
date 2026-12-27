@@ -1,5 +1,6 @@
 const compact = matchMedia("(max-width:970px)");
 compact.onchange=()=>refresh(false);
+narrow.onchange=()=>refresh(false);
 let sortKey = "number", direction = 1;
 const columns = {number:"#", subjects:"Subjects", area:"Area", measured:"Measured", limit:"Limit", off:"Difference"};
 const sortValue = f => sortKey==="limit"?f.limit?.value : sortKey==="subjects"?ids(f):f[sortKey];
@@ -8,6 +9,16 @@ function compare(a,b) {
   return direction * (x < y ? -1 : x > y ? 1 : 0);
 }
 function renderList(rows) {
+  const allClosed = rows.length && !shown.length;
+  put($("#total"),html`${rows.length===sets[section].length ? "" : rows.length+" matches "}
+    <button class="jump" id="fold" aria-label="${allClosed?"Expand":"Collapse"} all rules">${allClosed?"Expand":"Collapse"} all</button>`);
+  $("#fold").hidden = !rows.length;
+  $("#fold").onclick = () => {
+    if (allClosed) folded.clear();
+    else for (const f of rows) folded.add(f.rule);
+    refresh();
+    $("#fold").focus();
+  };
   put($("#notice"),notice());
   bindNotice();
   const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
@@ -46,15 +57,17 @@ function locationRows(f) {
   if (!f.plan) return "";
   const {pin,ends} = f.plan;
   const positions = f.rule==="post.clear" && ends[1] ? [["Post",ends[1]],["Nearest point",pin]] :
-    [["Pin",pin],...(ends[1]?[["Other end",ends[1]]]:[])];
+    [[f.at?"Pin":"Subject start",pin],...(ends[1]?[["Other end",ends[1]]]:[])];
   return html`<h3>${f.area} · from the gate</h3><dl>${positions.map(([name,[x,y]])=>
     html`<dt>${name}</dt><dd>${x.toFixed(3)} m E &nbsp;${y.toFixed(3)} m N</dd>`)}</dl>`;
 }
 function detail(f,focus,open) {
   const panel = $("aside");
+  panel.scrollTop = 0;
   if (!f) {
     panel.classList.remove("expanded");
-    put(panel,html`<p class="empty">No result selected.</p>`);
+    $("section").inert = false;
+    put(panel,html`<p class="empty">${folded.size?"Open a rule to inspect its results.":"No result selected."}</p>`);
     return;
   }
   const links = sets.Findings.filter(g=>g!==f && (g.key===f.cause || f.subjects.some(id=>g.subjects.includes(id))));
@@ -70,20 +83,22 @@ function detail(f,focus,open) {
       ${f.plan?.radius ? html`<p class="sub legend">Dashed circle · ${amount(f,f.limit.value)} minimum clearance</p>`:""}
       <p class="action">${next(f)}</p>
       ${locationRows(f)}
-      <h3>Check</h3><dl>
+      <details><summary>Rule and position</summary><dl>
       ${f.key?html`<dt>Key</dt><dd>${f.key}</dd>`:""}
       ${f.limit?html`<dt>Limit</dt><dd>${f.limit.name}</dd>
         ${Object.entries(f.limit.where).map(([k,v])=>html`<dt>${k}</dt><dd>${v}</dd>`)}`:""}
       ${f.reason?html`<dt>Reason</dt><dd>${f.reason} · ${f.about}</dd>`:""}
-      ${f.at?html`<dt>Lon, lat (n°)</dt><dd>${f.at.lon_ndeg}, ${f.at.lat_ndeg}</dd>`:""}
-      ${f.why?html`<dt>Rule</dt><dd>${f.rule}</dd>`:""}</dl>
+      ${f.at?html`<dt>Longitude</dt><dd>${(f.at.lon_ndeg/1e9).toFixed(9)}°</dd><dt>Latitude</dt><dd>${(f.at.lat_ndeg/1e9).toFixed(9)}°</dd>`:""}
+      ${f.why?html`<dt>Rule</dt><dd>${f.rule}</dd>`:""}</dl></details>
+      ${f.why || f.detail ? html`<details><summary>Engine message</summary><p>${f.why||f.detail}</p></details>`:""}
       ${links.length?html`<h3>Related findings</h3>${links.map(g=>html`<button class="related" data-link="${g.number}">
         <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
     </div>`);
+  $("section").inert = expanded;
   bindSteps();
   $("#expand").onclick = () => toggle(!expanded);
   for (const link of document.querySelectorAll("[data-link]")) link.onclick = () => openSet("Findings",sets.Findings[link.dataset.link-1]);
-  if (open && expanded) $("#expand").focus();
+  if (expanded && (open||focus)) $("#expand").focus();
 }
 function toggle(on) {
   $("aside").classList.toggle("expanded",on);

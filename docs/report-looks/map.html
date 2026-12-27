@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-BqfIKov7AjKPfgjcfn9Y7CXqlKcMlfGOU3QhwyZjzuI='; script-src 'sha256-G6eCtWmd5XNxi3E0oWaTetCXa/LVDH0MP/+LiAQfiIQ='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-68UrFmpV40x0mnAGRO3eVrruVZQDRw8O5zfljlNTutg='; script-src 'sha256-fw/D4+i5Cdn0OCYhJIG8LdaKFUyeMmy0ZZqr8sZC22s='">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Map · Park inspection</title>
 <style>:root {
@@ -146,13 +146,14 @@ main {grid-template-columns:minmax(0,1fr) clamp(340px,26vw,430px)}
 .ring {stroke:var(--pick);stroke-width:2.5;fill:var(--paper)}
 .marker:hover .symbol {stroke:var(--ink);stroke-width:2}
 #detail {display:flex;gap:20px;align-items:center;border-top:1px solid var(--edge);font-size:13px;
-  min-height:126px;max-height:32%;overflow:auto;padding:10px 16px}
-#detail .plan {width:156px;flex:none;border:1px solid var(--line)}
+  min-height:110px;max-height:32%;overflow:auto;padding:10px 16px}
+#detail .plan {width:170px;flex:none;border:1px solid var(--line)}
 #detail h2 {margin:4px 0}
 #detail div {min-width:0}
 #detail>div:last-child {flex:1;max-width:40em;margin-left:auto}
 #detail .num {font-size:15px}
 #detail p {margin-top:6px}
+#results #total {grid-column:1/-1;justify-self:start;margin:0}
 #results .tools {flex-wrap:wrap;display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:9px 12px}
 #query {width:100%}
 #rule {max-width:none}
@@ -234,20 +235,20 @@ const date = new Date(judgedAt).toLocaleString("en-GB", {
 }) + " UTC";
 
 // Guidance for these park rules only. All limits, including exceptions, come
-// from the judgement. A positive difference always means more work to do.
+// from the judgement. Keep the signed difference for “short” vs “over”.
 const checks = new Map(Object.entries({
-  "post.clear": ["Post clearance", "Check the post and the nearest frame it does not carry. Leave room to pass between them."],
+  "post.clear": ["Post clearance", "Check clearance to the nearest frame this post does not carry."],
   "post.near": ["Support offset", "Check the support link. Measure from the post to the nearest point on its frame."],
   "post.pair": ["Post spacing", "Check both post positions and widen the passage if needed."],
   "net.tested": ["Net test load", "Verify the load in the test log. Arrange a new test if the load was too low."],
-  "chute.ends": ["Drop into sand", "Check the exit height and sand depth. For a wet chute, the rule doubles the height before subtracting the depth."],
+  "chute.ends": ["Drop into sand", "Check exit height minus sand depth. Double the height first on a wet chute."],
   "chute.grade": ["Average slope", "Check the height at each end against the full length in plan."],
   "chute.steep": ["Steepest section", "Check both heights on the marked stretch. Measure the rise or fall per metre in plan."],
-  "pit.sides": ["Longest pit edge", "Check both corners of the longest side. An adult must be able to reach a child from the edge."],
+  "pit.sides": ["Longest pit edge", "Check the longest edge. An adult at its side must be able to reach a child."],
   "pit.size": ["Landing area", "Check the outline and allow space for a second child to land."],
-  "slide.gap": ["Slide separation", "Check where the slides on this post are farthest apart at a drawn vertex."],
+  "slide.gap": ["Slide separation", "Check the marked slide vertex against the other slide on the same post."],
   "post.passage": ["Shared support", "Check the narrowest passage between the two frames on this post."],
-  "post.stops": ["Rule stopped", "Handle a post that carries no frames, then run the rule again. Its partial results were discarded."]
+  "post.stops": ["Empty frame list", "Handle posts without frames, then rerun the rule."]
 }));
 const order = [...checks.keys()];
 const rejected = run.findings.filter(f => f.row);
@@ -282,10 +283,10 @@ const sets = {
 const trialPasses = records(run.tried.passed.map(pass), "Trial pass");
 const count = level => run.findings.filter(f => f.severity === level).length;
 const cap = text => text[0].toUpperCase() + text.slice(1);
-const level = f => f.type === "Finding" ? cap(f.severity) : f.type;
+const level = f => f.type === "Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
 const ids = f => f.subjects.join(" · ");
 const full = f => f.subjects.map(id => (byId.get(id)?.kind || f.kind || "") + " " + id).join(" and ");
-const version = f => run.builds[f.rule]?.version;
+const version = f => f.version ?? run.builds[f.rule]?.version;
 const title = f => f.row ? "Rejected row" : f.label;
 const cause = f => f.reason === "schema" ? "Row rejected" : f.reason === "missing_value" ? "Missing test load" :
   f.reason === "missing_height" ? "Height missing" : f.reason === "cannot_measure" ? "Wet chute" : f.reason;
@@ -310,7 +311,12 @@ function amount(f, n = f.measured) {
 }
 const limit = f => (f.limit.name.startsWith("min_") ? "≥ " : "≤ ") + amount(f, f.limit.value);
 const delta = f => amount(f, f.off) + (f.diff < 0 ? " short" : " over");
-const summary = f => f.limit ? `${amount(f)} · ${limit(f)} · ${delta(f)}` : f.detail || f.why || cause(f) || f.type;
+function summary(f) {
+  if (f.limit) return `${amount(f)} · ${limit(f)} · ${delta(f)}`;
+  if (f.row) return `${cap(f.kind)} row ${f.row} repeats the same position. The row was left out.`;
+  if (f.why) return "The example has a post with no frames. The rule tried to read the first frame.";
+  return cause(f) || f.type;
+}
 function heading() {
   return html`<header><h1>${park}</h1><span><code>tests/park</code> · ${Object.keys(run.builds).length} rules</span>
     <time>${date}</time><strong>${run.stopped.length ? "Incomplete" : "Checked"} · ${run.findings.length} findings</strong></header>`;
@@ -397,14 +403,39 @@ function measure(f,to,k,small=false) {
   if (radius) parts.push(dot(q,radius*k,"minimum"));
   if (q) {
     parts.push(path([p,q],"distance"), dot(q,small?3:4,"end"));
-    if (!small) {
-      const [x,y] = midpoint(p,q);
-      const side = Math.abs(p[1]-q[1]) > Math.abs(p[0]-q[0]);
-      parts.push(text([x+(side?45:0),y+(side?5:-11)],amount(f),"reading"));
-    }
   }
   parts.push(dot(p,small?3:5,"pin"));
   return parts;
+}
+// Place type after the marks, never move an endpoint to make room for it.
+function labels(f,to,w,h,obstacles=[]) {
+  const {ends,things} = f.plan;
+  const [p,q] = ends.map(to);
+  const used = [[w-23,25,14,24],[74,h-15,67,13],...obstacles];
+  const reserve = ([x,y]) => used.push([x,y,7,7]);
+  for (const t of things) t.points.map(to).forEach(reserve);
+  reserve(p);
+  if (q) {
+    for (let i=1;i<=12;i++) reserve(p.map((x,j)=>x+(q[j]-x)*i/12));
+  }
+  function place([x,y],s,value=false) {
+    if (x<0 || y<0 || x>w || y>h) return "";
+    const half = s.length*(value?5.1:4.5)+3;
+    const side = value && Math.abs(p[1]-q[1])>Math.abs(p[0]-q[0]);
+    for (const d of [21,36,52,70]) {
+      const above = [[x,y-d],[x,y+d]];
+      const across = [[x+half+d-10,y],[x-half-d+10,y]];
+      const options = side ? across.concat(above) : above.concat(across);
+      for (const [u,v] of options) {
+        if (u<half+4 || u>w-half-4 || v<14 || v>h-14) continue;
+        if (used.some(([a,b,rx,ry])=>Math.abs(a-u)<rx+half && Math.abs(b-v)<ry+11)) continue;
+        used.push([u,v,half,11]);
+        return text([u,v+5],s,value?"reading":"");
+      }
+    }
+    return "";
+  }
+  return [q ? place(midpoint(p,q),amount(f),true) : "",things.map(t=>place(to(t.points[0]),t.id))];
 }
 function grid(view,w,h) {
   const step = 10**Math.floor(Math.log10(95/view.k));
@@ -426,16 +457,12 @@ function plan(f,small=false) {
     const [x,y]=to(p);
     return x>=12 && y>=18 && x<=w-12 && y<=h-28;
   }));
-  const label = t => {
-    const [x,y] = to(t.points[0]);
-    return text([x,t.kind==="post" ? y+22 : y-13],t.id);
-  };
   return html`<svg viewBox="0 0 ${w} ${h}" class="plan" role="img" aria-label="Plan of ${full(f)}. ${summary(f)}">
     ${small ? "" : grid(view,w,h)}
     ${context.map(t=>shape(t,to,"context"))}
     ${things.map(t=>shape(t,to,"subject"))}
     ${measure(f,to,view.k,small)}
-    ${small ? "" : [things.map(label),scaleBar(view.k,w,h)]}
+    ${small ? "" : [labels(f,to,w,h),scaleBar(view.k,w,h)]}
   </svg>`;
 }
 
@@ -481,9 +508,15 @@ function mount(content) {
     const row = event.target.closest("[data-pos]");
     if (row) choose(shown[row.dataset.pos],true,true);
   };
+  $("#query").onkeydown = e => {
+    if (shown.length && ["ArrowDown","Enter"].includes(e.key)) {
+      e.preventDefault();
+      choose(shown[0],true,e.key==="Enter");
+    }
+  };
   document.addEventListener("keydown",e=>{
     if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,#drawing")) return;
-    if (e.key === "/" && !e.shiftKey) {
+    if (e.key === "/" && !e.shiftKey && !$("#query").closest("[inert]")) {
       e.preventDefault();
       $("#query").focus();
     }
@@ -527,7 +560,6 @@ function refresh(reset=true) {
   const rows = filtered();
   shown = rows.filter(f=>!folded.has(f.rule));
   if (!shown.includes(selected)) selected = shown[0];
-  $("#total").textContent = `${shown.length} of ${sets[section].length}`;
   renderList(rows,reset);
   if (!rows.length) put($("#list"),html`<p class="empty">No matches. <button id="clear">Clear filters</button></p>`);
   if ($("#clear")) $("#clear").onclick = () => openSet(section);
@@ -546,13 +578,13 @@ function choose(f,focus=false,open=false) {
     row.setAttribute("aria-current","true");
     row.tabIndex = 0;
     if (focus && !$("#drawing:focus")) row.focus({preventScroll:true});
-    row.scrollIntoView({block:"nearest"});
+    if (focus || !prev) row.scrollIntoView({block:"nearest"});
   }
   detail(f,focus,open);
 }
 function step(direction) {
   const f = shown[shown.indexOf(selected)+direction];
-  if (f) choose(f,false);
+  if (f) choose(f,true);
 }
 function controls(f) {
   const i=shown.indexOf(f);
@@ -599,34 +631,42 @@ function renderList(rows,reset) {
     view = home;
   }
   if (scope) shown = rows.filter(f=>scope.includes(f));
-  put($("#key"),html`${section==="Findings" ? html`<span class="error">■ Error</span><span class="warning">▲ Warning</span>` : section}
-    <span>Numbers count results</span>`);
+  // Read the overview one cluster at a time. Retain that order while
+  // zooming, so moving the map never moves a list entry under a finger.
+  else if (home) {
+    const overview = group(project(home,width,height));
+    shown = overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan));
+  }
+  const located = shown.filter(f=>f.plan).length;
+  put($("#key"),located ? html`${section==="Findings" ? html`<span class="error">■ Error</span><span class="warning">▲ Warning</span>` : section}
+    <span>Numbers count results</span>` : "No pins");
   put($("#notice"),notice());
   bindNotice();
   $("#where").hidden = !scope;
-  $("#total").textContent = `${shown.length} of ${sets[section].length}`;
+  $("#total").textContent = `${located} on plan` + (shown.length>located ? ` · ${shown.length-located} unplaced` : "");
   put($("#list"),shown.map((f,i)=>html`<button tabindex="-1" data-pos="${i}">
     <span class="num">${f.number}</span>
     <span><b class="mono">${ids(f)||f.rule}</b> <span class="sub">${f.area}</span><small>${title(f)}</small></span>
     <span class="result"><span class="${f.severity}">${level(f)}</span>
-    <code>${f.limit ? delta(f) : cause(f)||f.type}</code></span>
+    <code>${f.limit ? delta(f) : cause(f)||""}</code></span>
   </button>`));
 }
 function detail(f,focus) {
   if (focus && f?.plan) focusOn([f]);
   else if (focus) view=home;
   $("#focus").disabled = !f?.plan;
-  const hint = f?.plan ? html`<span>${f.area} · ${f.plan.pin[0].toFixed(2)} m E, ${f.plan.pin[1].toFixed(2)} m N</span>` : "No map position";
+  const hint = f?.plan ? html`<span>${f.area} · ${f.at?"":"Start "} ${f.plan.pin[0].toFixed(exact?3:2)} m E, ${f.plan.pin[1].toFixed(exact?3:2)} m N</span>` : "No map position";
+  $("#detail").scrollTop=0;
   put($("#detail"),!f ? "No result selected." : html`
     ${f.plan ? plan(f,true) : ""}
     <div>
       <div class="line"><strong class="${f.severity}">${level(f)} ${f.number}</strong>
         <code>${f.key||f.rule}</code></div>
-      <h2>${f.subjects.length ? cap(full(f)) : "Stopped in an example"}</h2>
+      <h2>${f.subjects.length ? cap(full(f)) : "Failed example"}</h2>
       <div class="sub">${hint}</div>
     </div>
-    <div><b class="num">${f.limit ? summary(f) : cause(f)||f.type}</b>
-    <p>${next(f)}</p>${!f.plan?html`<p>${summary(f)}</p>`:""}</div>`);
+    <div>${f.limit?html`<b class="num">${summary(f)}</b>` : f.type==="Pass"?"":html`<b>${summary(f)}</b>`}
+      <p>${next(f)}</p></div>`);
   draw();
 }
 function focusOn(items) {
@@ -634,10 +674,7 @@ function focusOn(items) {
   if (points.length) view = fit(points,width,height,Math.min(width/5,height/5,84));
 }
 function resetMap() {
-  if (scope) {
-    scope = null;
-    refresh();
-  }
+  if (scope) refresh();
   view = home;
   draw();
 }
@@ -660,7 +697,7 @@ function marker({x,y,items},i) {
   const active = items.includes(selected);
   const severity = items.some(f=>f.severity==="error") ? "error" : items[0].severity || "neutral";
   const n = items.length, unit = n===1?6:11;
-  const r = unit + (n>9 ? 2:0);
+  const r = unit + (n>99 ? 4 : n>9 ? 2:0);
   const warning = severity==="warning";
   const desc = n===1 ? `${level(items[0])} ${items[0].number} · ${ids(items[0])}` : `Show ${n} results here`;
   return html`<g transform="translate(${x} ${y})" class="marker ${active?"active":severity}" data-group-index="${i}">
@@ -700,11 +737,14 @@ function draw() {
   const chosen = selected?.plan;
   // The overview has a separate enlarged plan. At working scale keep other
   // marks away from this dimension. The list still has every occurrence.
+  const obstacles = [];
   const symbols = clusters.map((c,i)=>{
+    if (close && ((c.x>width-46 && c.y<56) || (c.x<155 && c.y>height-36))) return "";
     if (chosen && close && (c.items.includes(selected) || chosen.ends.some(p=>{
       const [x,y] = to(p);
       return Math.hypot(c.x-x,c.y-y)<27;
     }))) return "";
+    obstacles.push([c.x,c.y,15,15]);
     return marker(c,i);
   });
   put(svg,html`${grid(view,width,height)}
@@ -712,10 +752,7 @@ function draw() {
     ${things.map(t=>shape(t,to,"subject"))}
     ${view===home ? areaNames(to) : ""}
     ${symbols}
-    ${chosen && close ? [measure(selected,to,view.k),things.map(t=>{
-      const [x,y] = to(t.points[0]);
-      return text([x,t.kind==="post"?y+22:y-13],t.id);
-    })] : ""}
+    ${chosen && close ? [measure(selected,to,view.k),labels(selected,to,width,height,obstacles)] : ""}
     ${scaleBar(view.k,width,height)}`);
 }
 function zoom(factor,x=width/2,y=height/2) {
@@ -754,10 +791,12 @@ new ResizeObserver(()=>{
   width=svg.clientWidth;
   height=svg.clientHeight;
   if (!width || !height) return;
+  const first = !home;
   const overview = view===home;
   home=fit(bounds,width,height,Math.min(width<650?28:48,height*.12));
   if (overview) view=home;
-  draw();
+  if (first) refresh(false);
+  else draw();
 }).observe(svg);
 $("#plus").onclick=()=>zoom(1.6);
 $("#minus").onclick=()=>zoom(1/1.6);
