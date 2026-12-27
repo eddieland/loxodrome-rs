@@ -77,6 +77,7 @@ def judge(
             lists.stopped.append({"rule": rule.rule.id, "why": str(why)})
     said = {
         "problems": [],
+        "builds": {r.rule.id: {"version": r.rule.version, "source": r.source} for r in use.rules},
         **counts.said(),
         "tried": tried.said(),
         "notes": [{"rule": id, "text": text} for id, text in sorted(notes)],

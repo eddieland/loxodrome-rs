@@ -48,6 +48,8 @@ export interface Results {
   stopped: { rule: string | null; why: string }[];
 }
 export interface Report extends Results {
+  /** One entry per loaded rule id, including trial rules. */
+  builds: Record<string, { version: number; module: string; source?: string }>;
   tried: Results;
   /** Absent starting tables, each with the sorted ids of the rules that start there. */
   missing_tables?: Record<string, string[]>;

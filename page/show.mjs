@@ -96,7 +96,12 @@ function draw({ kinds }, rows, said) {
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);
   }
   for (const { rule, text } of said.notes) lines.push([`note: ${rule}: ${text}`]);
-  counts.textContent = `${sums.join(" ")}`;
+  counts.textContent = sums.join(" ");
+  for (const [id, build] of Object.entries(said.builds ?? {})) {
+    const label = document.createElement("small");
+    label.textContent = ` ${id} v${build.version} · ${build.module}`;
+    counts.append(label);
+  }
 
   if (placed.length) {
     const shown = seenFrom(placed[0][1].vertices[0]);

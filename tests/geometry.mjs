@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { loadCore } from "../page/core.mjs";
 import { judge } from "../page/index.mjs";
 import { ask, openMap } from "../page/rules.mjs";
-import { nativeReport } from "./same.mjs";
+import { compiled, nativeReport } from "./same.mjs";
 
 const schema = "target/survey.json";
 const read = file => readFileSync(file, "utf8");
@@ -74,9 +74,9 @@ for (const name of ["park", "repair"]) {
         assert.ok(section.reads.includes("vertex_height"));
       }
       const native = nativeReport([...(override ? ["--profile", profile] : []), schema, path, ...modules]);
-      assert.deepEqual(JSON.parse(native), expected, lang + " on native");
+      assert.deepEqual(JSON.parse(native), compiled(expected, ...bytes), lang + " on native");
       const page = await judge(read(schema), read(path), bytes, { profile: override ? read(profile) : "" });
-      assert.deepEqual(page, expected, lang + " on the page");
+      assert.deepEqual(page, compiled(expected, ...bytes), lang + " on the page");
     }
   }
 }

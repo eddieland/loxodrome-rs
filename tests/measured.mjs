@@ -4,8 +4,16 @@ import { same } from "./same.mjs";
 
 export const MEASURES = "tests/park/measures/park-measures.wasm";
 export const CHUTES = "tests/park/chutes.json";
+export const STRIP = "tests/park/strip.json";
 /** Languages that can call one. */
 export const LANGUAGES = ["py", "rs", "ts"];
+
+/** The far join cuts the right side at 10/11 m, rounded on the map. */
+export function cutsRightSide({ findings, gaps }) {
+  return !gaps.length && same(findings.map(f => [f.key, f.measured, f.at]), [
+    ["post.strip/P", 1, { lon_ndeg: 8983, lat_ndeg: 8221 }],
+  ]);
+}
 
 /** Whether this is the report of `chute.drops` on the small map. The reasons come out as if it had looked itself. */
 export function isRight({ findings, gaps }) {

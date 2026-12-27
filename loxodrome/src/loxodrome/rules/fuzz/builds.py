@@ -123,6 +123,21 @@ class Builds:
                 _compile(self.origin, file, base, module, explain=explain)
         return module.read_bytes()
 
+    def plain(self, file: Path, times: int) -> bytes:
+        """Build the ordinary module from the same staged inputs as the explanation."""
+        base = self.out / file.name
+        module = Path(f"{base}.plain.wasm")
+        if file.suffix == ".rs":
+            self._make("foreign-plain", self.root / file)
+        else:
+            inputs = [str(file)]
+            if file.suffix == ".ts":
+                inputs = [f"{base}.tree.json", str(file.parent.parent / "kinds.py")]
+            with self.inside():
+                if core.command("compile", [*inputs, f"{base}.said.json", str(module), str(times)]):
+                    raise SchemaError(f"could not build {file}")
+        return module.read_bytes()
+
     def variant(self, file: Path, number: Record, other: float) -> bytes | None:
         """Re-import the edited source so declarations and judge change together."""
         if file.suffix not in (".py", ".ts"):

@@ -1,5 +1,6 @@
 // Check the rule jobs as well as the joined report. The caller sends
 // these same plans and receipts through the native and Python hosts.
+import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -19,7 +20,7 @@ export function sayMore(plain, core, schema, cases) {
     for (const p of plan.pieces) {
       for (const job of p.jobs) {
         if (owners[job.first]) assert.deepEqual(p.owner, owners[job.first]);
-        if (plan.rules[job.rule].id === "frame.posts") assert.deepEqual(job.need, [job.first]);
+        if (["frame.posts", "frame.sheet"].includes(plan.rules[job.rule].id)) assert.deepEqual(job.need, [job.first]);
       }
     }
     const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();
@@ -45,7 +46,7 @@ export function sayMore(plain, core, schema, cases) {
         if (i) ask(plain, "edit", JSON.stringify(edit));
         const current = () => report(plain, checks, "", [], {recordPasses:true});
         const whole = current();
-        assert.deepEqual(whole, expected, `${lang} ${names} edit ${i}`);
+        assert.deepEqual(whole, compiled(expected, ...files), `${lang} ${names} edit ${i}`);
         assert.deepEqual(current(), whole, "replay after edit");
         // Give the two ends different workers, even when their positions
         // share a cell. Scheduling must not change the owner of the pair.
@@ -89,7 +90,7 @@ export function sayMore(plain, core, schema, cases) {
       for (const rule of rules) rule.lay({ profile });
       const before = calls;
       const whole = report(plain, rules, profile, [], { recordPasses: true });
-      assert.deepEqual(whole, expected, lang + " after edit " + i);
+      assert.deepEqual(whole, compiled(expected, ...modules), lang + " after edit " + i);
       if (profile) assert.equal(calls, before, "all five rules replay their measurements");
       const { jobs } = pieces(modules, data, profile, whole);
       if (snapshot.no_corner) {

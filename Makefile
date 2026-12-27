@@ -5,9 +5,10 @@ module = uv run -q --locked lox compile $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
-rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > target/$(2).rs.json \
-	&& RULE=$(2) cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml target/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
+# Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
+rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
+	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
@@ -59,11 +60,16 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) "$(rule)"
 
-.PHONY: own-measures foreign foreign-lines
+.PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
+foreign-plain:
+	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
 own-measures:
 	@$(call measures,$(use),$(own))
 foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
+foreign-try: profiled = $(trying)/$(one)
+foreign-try: $(if $(filter %.ts,$(rule)),kinds)
+	$(if $(filter %.rs,$(rule)),cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && )$(lines$(suffix $(rule)))
 foreign-lines: $(if $(filter %.ts,$(rule)),kinds)
 	@$(lines$(suffix $(rule)))
 
@@ -88,8 +94,8 @@ judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FIL
 # An installed CLI can read a checkout without syncing or writing bytecode there.
 explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)
 .PHONY: explain
-explain: ## Explain one key: make explain key=KEY use=FOLDER [rule=FILE] [map=FILE] [profile=FILE] [html=FILE] [json=1]
-	@PYTHONDONTWRITEBYTECODE=1 $(explain_cli) explain --make "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)")
+explain: ## Explain one key: make explain key=KEY use=FOLDER [rule=FILE] [map=FILE] [profile=FILE] [html=FILE] [report=FILE] [json=1]
+	@PYTHONDONTWRITEBYTECODE=1 $(explain_cli) explain --make "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)") $(if $(report),--report "$(report)")
 
 showing = target/show/$(use)
 .PHONY: show
@@ -207,6 +213,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call module,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
 	$(call module,tests/park/rules/post_near.py,target/post_near.py.wasm)
 	$(call module,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
+	$(call module,tests/park/rules/post_strip.py,target/post_strip.py.wasm)
 	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
@@ -218,6 +225,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
 	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
 	$(call rust,tests/park,post_passage,target/post_passage.rs.wasm)
+	$(call rust,tests/park,post_strip,target/post_strip.rs.wasm)
 	$(call rust,tests/park,post_load,target/post_load.rs.wasm)
 	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
 	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
@@ -246,6 +254,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call script,tests/park,net_tested,target/net_tested.ts.wasm)
 	$(call script,tests/park,post_near,target/post_near.ts.wasm)
 	$(call script,tests/park,post_passage,target/post_passage.ts.wasm)
+	$(call script,tests/park,post_strip,target/post_strip.ts.wasm)
 	$(call script,tests/park,post_load,target/post_load.ts.wasm)
 	$(call script,tests/park,chute_ends,target/chute_ends.ts.wasm)
 	$(call script,tests/park,chute_steep,target/chute_steep.ts.wasm)
@@ -275,7 +284,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
-say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts post_pair post_apron
+say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 .PHONY: test-say-more
 test-say-more: types measures
 	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true

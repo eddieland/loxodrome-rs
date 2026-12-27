@@ -189,7 +189,13 @@ class _Watch:
             self.layout = layout
         module = (self.work / "rule.wasm").read_bytes()
         section = core.rule_section(module)
-        self.name = json.loads(section)["rule"]["id"]
+        rule = json.loads(section)["rule"]
+        self.name = rule["id"]
+        self.build = dict(
+            version=rule["version"],
+            module=core.digest(module),
+            source=core.digest((self.work / "source" / self.file).read_bytes()),
+        )
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)
         self.section, self.sources = section, sources
@@ -233,6 +239,7 @@ class _Watch:
             return dict(result, judge=self.refused)
         said, calls = self.rule.judge(profile, bool(wrong))
         report = json.loads(said)
+        report["builds"][self.name] = self.build
         if wrong:
             path = self.override.with_suffix(".wasm")
             report["notes"] = [n for n in report["notes"] if n["rule"] != self.name]

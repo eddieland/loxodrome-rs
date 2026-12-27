@@ -101,7 +101,8 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
 ```
 
 Ride `h` now counts and breaks `max_start_mm`.
-Use flat names in a profile. One reason and version cover all changes to that
+Keep `[numbers]` in the rule file. In a profile, `["chute.run".numbers]` would create a nested table.
+Put `min_run_mm = 700` directly under `["chute.run"]` as above. One reason and version cover all changes to that
 rule. The engine refuses a profile for another rule version. Check the
 values again when the rule changes. The schema has its own version.
 
@@ -345,6 +346,12 @@ an unknown remainder give a gap about that frame. At depth four the rule
 stops even on a cycle and gives a lower bound with reason `horizon`.
 A maximum of four then gives a gap. A maximum of five is refused on
 loading, even as the upper end of a range, in an exception or in a profile.
+
+The [chute](../tests/park/rules/chute_bare.py) counts only fully surveyed circles.
+When `near_if_covered` gives `None` (`nearIfCovered` gives `null`), stop before counting that mark.
+Return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())` in Rust.
+The count must never decrease as the survey grows.
+Six already break a maximum of five. Five leave `outside_coverage` about `post`.
 
 For an upper bound write `upper_bound` or `upperBound`. The primary reading
 may have one bound. Every additional reading stays exact. After rounding

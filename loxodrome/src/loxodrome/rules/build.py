@@ -34,6 +34,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             )
             parser.add_argument("key", metavar="KEY", help="exact comparison key, including escapes and any station")
             parser.add_argument("--rule", type=Path, help="choose one source or a compiled .wasm rule")
+            parser.add_argument("--report", type=Path, metavar="FILE", help="compare the rule build with a JSON report")
             parser.add_argument("--html", type=Path, metavar="FILE", help="write a self-contained page")
         if name == "judge":
             parser.add_argument("--record-passes", action="store_true", help="include passing comparison keys in JSON")
@@ -102,16 +103,20 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     layout.write_text(schema_at(use).layout, encoding="utf-8")
     modules = []
+    sources = {}
     for file in files:
         base = work / (file.name if lines else file.stem)
         module = getattr(args, "out", None) or Path(f"{base}.wasm")
         if file.suffix == ".py":
-            status = _compile(use, file, base, module, lines)
+            status = _compile(use, file, base, module, lines, coverage=args.command == "try")
             if status:
                 return status
         else:
-            _make("foreign-lines" if lines else "foreign", f"rule={file}")
+            target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
+            _make(target, f"rule={file}")
         modules.append(module)
+        if multi:
+            sources[str(module)] = core.digest(file.read_bytes())
     if args.command == "compile":
         if not args.make:
             print(f"{modules[0]}\n{layout}")
@@ -129,7 +134,7 @@ def run(args: argparse.Namespace) -> int:
             flags.append("--text")
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
-        status = core.command("judge", [*flags, str(layout), str(rows), *loaded])
+        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources)
         # Make treats every nonzero code as a failed build.
         return 0 if args.make and status == 4 else status
     if args.json:
@@ -176,7 +181,9 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False) -> int:
+def _compile(
+    use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
+) -> int:
     if not lines:
         # Use this interpreter's tools even when the virtual environment is not activated.
         run = [sys.executable, "-m"]
@@ -208,7 +215,7 @@ def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool, *, ex
     one = loaded.rule(str(file))
     said = Path(f"{base}.said.json")
     said.write_text(one.said(loaded.schema) + "\n", encoding="utf-8")
-    flags = ["--explain"] if explain else ["--lines"] if lines else []
+    flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
     return core.command("compile", [*flags, str(file), str(said), str(module), str(one.times)])
 
 

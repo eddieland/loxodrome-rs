@@ -102,6 +102,8 @@ export class Pieces {
   join(plan, replies) {
     const numbers = this.rules.map((rule) => rule.number);
     const { jobs, heard, findings, missing_tables } = this.call("merge", [numbers, this.#inputs, plan, replies]);
+    const builds = new Map(this.rules.map(rule => [rule.facts.id, rule.build]));
+    for (const one of heard) one.build = builds.get(one.id);
     const checks = this.call("validation", [this.profile, findings]);
     return { jobs, report: together(this.core, heard, [], this.profile, { ...checks, missing_tables }, this.#recordPasses) };
   }

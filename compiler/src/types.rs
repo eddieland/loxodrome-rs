@@ -108,7 +108,7 @@ impl Type {
       Self::Geometry(name) => name.to_string(),
       Self::List(of) if **of == Self::Unknown => "an empty list".into(),
       Self::List(of) => format!("list[{}]", of.shown()),
-      Self::Links(of) => format!("tuple[{}, ...]", of.shown()),
+      Self::Links(of) => format!("Links[{}]", of.shown()),
       Self::Tuple(all) => format!("tuple[{}]", all.iter().map(Self::shown).collect::<Vec<_>>().join(", ")),
       Self::Maybe(of) => format!("{} | None", of.shown()),
       Self::Nothing => "None".into(),

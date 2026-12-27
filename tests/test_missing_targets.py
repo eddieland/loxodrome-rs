@@ -141,7 +141,8 @@ def compile_rules(use: Use) -> list[bytes]:
 def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     use = installation(tmp_path / "installation")
-    worker = Pieces(use.schema.layout, compile_rules(use), record_passes=True)
+    modules = compile_rules(use)
+    worker = Pieces(use.schema.layout, modules, record_passes=True)
 
     def compare(frames: list[Row] | None, posts: list[Row] | None, **header: Any) -> Row:
         rows: Row = dict(crs="OGC:CRS84", **header)
@@ -150,6 +151,10 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
         if posts is not None:
             rows["post"] = posts
         expected = judge(use, rows, record_passes=True)
+        for rule, module in zip(use.rules, modules, strict=True):
+            build = expected["builds"][rule.rule.id]
+            del build["source"]
+            build["module"] = core.digest(module)
         assert not expected["stopped"]
         cut = worker.cut(json.dumps(rows), [[0], []])
         plan = cut["plan"]

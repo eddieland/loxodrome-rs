@@ -5,6 +5,7 @@ import { loadCore } from "../../page/core.mjs";
 import { openMap, report, Rule } from "../../page/rules.mjs";
 import { Pieces } from "../../page/pieces.mjs";
 import { build, compile, interpret, plain } from "./build.mjs";
+import { compiled } from "../same.mjs";
 import { count } from "./examples.mjs";
 
 export async function compare(rules, reducing = false) {
@@ -54,7 +55,7 @@ async function check({ layout, cases }, reducing) {
             const by = await plain(c, lang, core, layout, i);
             if (lang === "ts" && profile) by.lay({ profile });
             const expected = lang === "py" ? by : run(core, by, profile);
-            assert.deepEqual(whole, expected);
+            assert.deepEqual(whole, compiled(expected, bytes));
           }
           if (lang === "py") {
             answers.push(whole);
@@ -63,9 +64,9 @@ async function check({ layout, cases }, reducing) {
           }
           stage = `${lang} shared ${i}`;
           if (r.family === "halves" || r.family === "division") {
-            assert.deepEqual(whole, languageAnswer(c, answers[0], lang, i));
+            assert.deepEqual(whole, compiled(languageAnswer(c, answers[0], lang, i), bytes));
           } else if (lang !== "py") {
-            assert.deepEqual(whole, answers[i]);
+            assert.deepEqual(whole, compiled(answers[i], bytes));
           }
           stage = `${lang} pieces ${i}`;
           const worker = new Pieces(pieces, schema, [bytes], { profile, recordPasses: true });

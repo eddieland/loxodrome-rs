@@ -1,9 +1,9 @@
 //! Measurements of the park. The schema declares them, and rules in every
 //! language call them.
 
-use loxodrome_rules::{AnyLine, Known, Length, Line, Place, Point, meters};
+use loxodrome_rules::{AnyLine, Known, Length, Line, NoVerdict, Place, Point, Reason, meters};
 
-use crate::kinds::{Chute, Post, PostAgeGroup, Slide, direction_deg};
+use crate::kinds::{Chute, Post, PostAgeGroup, Slide, direction_deg, own_crossings};
 
 pub mod kinds {
   //! Printed from `schema.toml`: a type for each kind.
@@ -19,7 +19,8 @@ kinds::make!(
   leaning,
   how_many,
   rope,
-  closest
+  closest,
+  strip_crossings
 );
 
 pub fn drops(line: Chute) -> Known<Vec<Length>> {
@@ -118,4 +119,21 @@ pub fn closest(posts: Vec<Post>, places: Vec<Place>) -> Known<Post> {
   };
   let found = posts.into_iter().min_by(|one, other| far(one).total_cmp(&far(other)));
   Ok(found.expect("there is one post at least"))
+}
+
+/// Where the closed outline meets itself, once per place in walking order.
+///
+/// # Errors
+/// A side has no length or the outline extends beyond the local plane.
+pub fn strip_crossings(left: AnyLine, right: AnyLine) -> Known<Vec<Place>> {
+  // Even different longitudes can project to a single point near a pole.
+  for side in [left, right] {
+    let start = side.start();
+    if side.places().skip(1).all(|p| start.distance_to(p) == meters(0.)) {
+      return Err(NoVerdict::on(Reason::TooShort, side));
+    }
+  }
+  let back: Vec<_> = right.places().collect();
+  let walk = left.places().chain(back.into_iter().rev()).chain([left.start()]);
+  own_crossings(AnyLine::through(walk)?)
 }

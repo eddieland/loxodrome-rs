@@ -49,7 +49,7 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
     helpers.into_iter().collect(),
     own.into_iter().collect(),
   );
-  let first_helper = words.len() + code.measures.len();
+  let first_helper = words.len() + code.measures.len() + usize::from(marked);
   let first_own = first_helper + helpers.len();
   let first = first_own + own.len();
   let (properties, kinds) = (code.used.properties.len() as u32, code.used.kinds.len() as u32);
@@ -64,6 +64,12 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   for one in &code.measures {
     let kind = types.number(one.takes.clone(), vec![one.gives]);
     imports.import(one.from, &one.name, EntityType::Function(kind));
+  }
+  // A fault normally unwinds as a return code. Only the private explanation
+  // build can show the live callers before they return.
+  if marked {
+    let kind = types.number(vec![ValType::I32], vec![]);
+    imports.import("debug", "fault", EntityType::Function(kind));
   }
   let mut number = |from: &str, count: u32, val_type| {
     for one in 0..count {
@@ -153,6 +159,10 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
         lines.push((out.byte_len() as u64, file, line));
       }
       out.instruction(&op);
+      if marked && matches!(op, W::GlobalSet(n) if n == FAILED + globals) {
+        out.instruction(&W::GlobalGet(FAILED + globals));
+        out.instruction(&W::Call((first_helper - 1) as u32));
+      }
     }
     out.instruction(&W::End);
     bodies.function(&out);
@@ -231,6 +241,7 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
   let mut names = NameMap::new();
   let known = words.iter().map(|&word| WORDS[word].name.to_owned());
   let known = known.chain(code.measures.iter().map(|one| one.name.clone()));
+  let known = known.chain(marked.then(|| "fault".to_owned()));
   let known = known.chain(helpers.iter().map(|one| one.name().to_owned()));
   let known = known.chain(own.iter().map(|one| one.name().to_owned()));
   let known = known.chain(code.functions.iter().map(|one| world.functions[one.number].shown()));

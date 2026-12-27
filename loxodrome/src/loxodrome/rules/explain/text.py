@@ -42,12 +42,19 @@ def lines(result: Record) -> Iterator[str]:
 
 def context(result: Record) -> Iterator[str]:
     """State run scope, trial status and any absence the engine can establish."""
+    if warning := result.get("warning"):
+        yield "Warning · " + warning
     if result.get("trial"):
         yield "On trial. This result does not count."
     if result.get("problem"):
         yield _problem(result["problem"])
     if result.get("why"):
         yield result["why"]
+    if stop := result.get("stop"):
+        for row in stop["rows"]:
+            where = "example" if "example" in stop else f"row {row.get('row', '?')}"
+            yield f"{row['kind']} {row['id']} · {where} · " + json.dumps(row.get("values", {}), ensure_ascii=False)
+        yield from _stack(stop)
     if result.get("unknown"):
         yield "No row found for " + ", ".join(map(_value, result["unknown"])) + "."
     status = result["status"]
@@ -63,6 +70,13 @@ def context(result: Record) -> Iterator[str]:
     yield f"Map {result['map']}" + (f" · profile {result['profile']}" if result["profile"] else "")
 
 
+def _stack(source: Record) -> Iterator[str]:
+    for frame in source.get("stack", []):
+        yield f"  {frame['name']} · " + _location(frame)
+    if source.get("help"):
+        yield source["help"]
+
+
 def sections(a: Record) -> Iterator[tuple[str, list[str]]]:
     """Keep the verdict, measurement, limits, next check and evidence together."""
     if "gap" in a:
@@ -75,7 +89,7 @@ def sections(a: Record) -> Iterator[tuple[str, list[str]]]:
     if code:
         sites = [r["name"] + " · " + _location(r["code"]) for r in a.get("readings", []) if r.get("code")]
         heading = "Gap recorded at" if a["status"] == "gap" else "Answer formed at"
-        yield heading, [_location(code), *sites]
+        yield heading, [_location(code), *sites, *_stack(code)]
     elif a.get("source_help"):
         yield "Source", [a["source_help"]]
 
@@ -333,7 +347,7 @@ def _reads(a: Record) -> Iterator[str]:
     for name, items in by_id.items():
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
-    if any(r.get("constructed") for r in reads):
+    if any(r.get("constructed") and r["op"] != "position_count" and not r.get("points") for r in reads):
         yield "The route of a constructed line is unknown from these reads."
     if sum(r["op"] in PLAN_DISTANCES for r in reads) > 1 and not a.get("shown"):
         yield "The trace leaves open which distances determined the answer."
@@ -379,12 +393,14 @@ def _read(r: Record) -> str:
         return f"{prop} = {value}"
     at = point(r["at"]) if r.get("at") else ""
     to = point(r["to"]) if r.get("to") else ""
-    if op in ("near_place", "near_thing"):
+    if op in ("near_place", "near_thing", "near_place_if_covered", "near_thing_if_covered"):
         selected = "selected " if r.get("selected") else ""
         center = " of " + at if at else ""
         return f"{', '.join(r['tables'])} within {r['within_mm']} mm{center} · {selected}{value}"
     if op in ("crossings", "own_crossings"):
         label = "selected crossing" if r.get("selected") else "crossings"
+        if r.get("constructed"):
+            label = "constructed line · " + label
         return label + " with " + str(r.get("other", "itself")) + " · " + (", ".join(map(point, r["value"])) or "none")
     if op == "emit_begin":
         return "check at " + at

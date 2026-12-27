@@ -118,7 +118,7 @@ impl Reads {
       if let Some(&word) = imports.get(index) {
         // A table can contain an imported word. Its operands are unknown.
         match word {
-          "near_thing" | "near_place" => {
+          "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
             self.uncertain.insert("near".into());
           }
           "number_of" | "text_of" | "written" | "link_count" | "links_to" | "geometry_of" | "link_at" => {
@@ -161,7 +161,7 @@ impl Reads {
                 Some(&before)
               }
               "links_to" | "geometry_of" | "link_at" => Some(&Operator::Nop),
-              "near_thing" | "near_place" => {
+              "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
                 near = true;
                 None
               }

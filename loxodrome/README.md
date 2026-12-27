@@ -175,6 +175,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
 Read the report on stdout with `--json`. A refused map always prints JSON.
+Look up each rule’s version and digests in `builds`. Use `lox explain KEY --report run.json` to compare builds.
 
 The engine adds each broken promise once to `findings` with a `schema.` rule,
 `key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.

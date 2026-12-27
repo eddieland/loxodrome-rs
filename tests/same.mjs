@@ -2,6 +2,24 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+// Keep every verdict from the interpreted oracle. Independently identify
+// the actual binaries under test, including rules that made no findings.
+export function compiled(report, ...modules) {
+  if (report.problems.length) return report;
+  const builds = {};
+  for (const module of modules) {
+    const bytes = typeof module === "string" ? readFileSync(module) : module;
+    const [section] = WebAssembly.Module.customSections(new WebAssembly.Module(bytes), "rule");
+    const { id, version } = JSON.parse(new TextDecoder().decode(section)).rule;
+    let hash = 0xcbf29ce484222325n;
+    for (const byte of bytes) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+    builds[id] = { version, module: hash.toString(16).padStart(16, "0") };
+    if (report.builds?.[id]) assert.equal(report.builds[id].version, version);
+  }
+  return { ...report, builds };
+}
 
 const sorted = (one) =>
   one && typeof one === "object" && !Array.isArray(one)

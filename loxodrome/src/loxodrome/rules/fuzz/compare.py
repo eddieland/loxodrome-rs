@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -15,23 +14,14 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
 
 
-def program(args: list[str], data: str, timeout: float, default_unit: str = "") -> Record:
-    """One JSON document each way. A failed command is never an empty answer."""
-    try:
-        result = subprocess.run(args, input=data + "\n", text=True, capture_output=True, timeout=timeout, check=True)
-        report = json.loads(result.stdout)
-    except subprocess.TimeoutExpired:
-        raise SchemaError(f"{args[0]} timed out") from None
-    except subprocess.CalledProcessError as error:
-        raise SchemaError(f"{args[0]} exited {error.returncode} {error.stderr.strip()}") from None
-    except json.JSONDecodeError as error:
-        raise SchemaError(f"{args[0]} did not return JSON ({error})") from None
+def findings(report: Any, default_unit: str) -> Record:
+    """Validate a command's answer before comparing any keys or readings."""
     if isinstance(report, list):
         report = {"findings": report}
     if not isinstance(report, dict) or not isinstance(report.get("findings"), list):
         raise SchemaError("expected a JSON array of findings or an object with findings")
     if report.get("problems") or report.get("stopped") or report.get("error"):
-        raise SchemaError(f"{args[0]} refused the map or stopped")
+        raise SchemaError("refused the map or stopped")
     findings = []
     for item in report["findings"]:
         if (

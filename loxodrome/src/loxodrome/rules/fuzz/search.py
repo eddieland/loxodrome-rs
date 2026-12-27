@@ -12,6 +12,7 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.maps import Layout, Record
+from loxodrome.rules.fuzz.reference import Reference
 
 CHECKS = ("repeat", "rows", "ids", "pieces", "edit", "omit", "window", "selected")
 
@@ -44,7 +45,12 @@ class Search:
             layout, modules[0], measures if sections[0].get("measures") else [], file, times.get(self.id, 1)
         )
         self.options = options
-        self.command = options.get("command")
+        self.progress = Path(options["progress"])
+        self.command = (
+            Reference(options["command"], options["stream"], options["reference_seconds"])
+            if options.get("command")
+            else None
+        )
         self.deadline = math.inf
         self.index = 0
         self.checks = (["against"] if self.command or len(modules) > 1 else []) + [
@@ -104,6 +110,11 @@ class Search:
 
     def _judge(self, data: Record, mode: str = "whole", edit: Record | str | None = None) -> Record:
         cuts: list[list[int]] = self.layout.cuts(data) if mode == "pieces" else [[], []]
+        # The parent can kill this process in native code. Publish the exact
+        # input before entering it, including transformed and reduced maps.
+        pending = self.progress.with_suffix(".tmp")
+        pending.write_bytes(json.dumps({"index": self.index, "map": data, "mode": mode, "edit": edit}).encode())
+        pending.replace(self.progress)
         raw = self.engine.run(json.dumps(data, sort_keys=True), mode, json.dumps(edit), cuts)
         return dict(json.loads(raw))
 
@@ -120,8 +131,7 @@ class Search:
             undo = None
             if check == "against":
                 if self.command:
-                    timeout = max(0.01, min(3.0, self.deadline - monotonic()))
-                    after = compare.program(self.command, json.dumps(data, sort_keys=True), timeout, self.unit)
+                    after = self.command.ask(data, self.deadline, self.unit)
                 else:
                     after = self._judge(data, "against")
             elif check == "rows":
@@ -257,6 +267,7 @@ class Search:
         for index in range(first, first + drawings):
             if monotonic() >= self.deadline:
                 break
+            self.index = index
             data = json.loads(self.engine.map(self.options["seed"], index, False))
             if failure := self._number(data, self._judge(data), alternate):
                 return self._shrink(data, failure, alternate) | {"index": index}

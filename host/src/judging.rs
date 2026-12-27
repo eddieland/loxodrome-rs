@@ -17,7 +17,7 @@
 //! there. The command then ends with 1. A rule on trial never does that: what
 //! it says stands in `tried`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -32,7 +32,13 @@ use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_
 
 /// Run the command with the arguments after its name and return its exit
 /// status.
-pub fn command(mut given: Vec<String>) -> u8 {
+pub fn command(given: Vec<String>) -> u8 {
+  with_sources(given, &BTreeMap::new())
+}
+
+/// As [command], with digests supplied by the builder for this invocation's
+/// modules.
+pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) -> u8 {
   const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
@@ -56,7 +62,8 @@ pub fn command(mut given: Vec<String>) -> u8 {
     eprintln!("{USAGE}");
     return 2;
   };
-  match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile, record_passes)) {
+  match files.and_then(|(asked, profile)| run(schema, rows, (modules, sources), cost, &asked, &profile, record_passes))
+  {
     Ok(said) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
@@ -213,7 +220,7 @@ fn lines(report: &Value) -> String {
 fn run(
   schema: &str,
   map_file: &str,
-  modules: &[String],
+  (modules, sources): (&[String], &BTreeMap<String, String>),
   cost: bool,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
@@ -235,6 +242,7 @@ fn run(
   }
   let mut all: Vec<Rule> = Vec::new();
   let (mut aside, mut tried) = (Vec::new(), Vec::new());
+  let mut stopped_builds = BTreeMap::new();
   for (name, bytes) in rules {
     let beside = Path::new(name).with_extension("toml");
     let beside = if beside.is_file() {
@@ -242,8 +250,16 @@ fn run(
     } else {
       String::new()
     };
-    let read = Rule::new(&host, &schema, &bytes, &measures);
-    let id = read.as_ref().ok().map(|rule| rule.id().to_owned());
+    let mut read = Rule::new(&host, &schema, &bytes, &measures);
+    if let Ok(rule) = &mut read
+      && let Some(source) = sources.get(name)
+    {
+      rule.build["source"] = source.clone().into();
+    }
+    let build = read
+      .as_ref()
+      .ok()
+      .map(|rule| (rule.id().to_owned(), rule.build.clone()));
     let read = read.and_then(|mut rule| {
       rule.allow(budgets.get(rule.id()).map_or(1, |budget| budget.times));
       rule.lay(&schema, &beside, profile)?;
@@ -275,6 +291,10 @@ fn run(
         all.push(rule);
       }
       Err(why) => {
+        let id = build.map(|(id, build)| {
+          stopped_builds.insert(id.clone(), build);
+          id
+        });
         let list = if on_trial { &mut tried } else { &mut aside };
         list.push(json!({ "rule": id, "file": name, "why": format!("{name}: {why}") }));
       }
@@ -291,6 +311,11 @@ fn run(
   let said = report_open_recording(&mut all, profile, record_passes);
   drop_map(map);
   let mut said = said?;
+  for (id, build) in stopped_builds {
+    if said["builds"][&id].is_null() {
+      said["builds"][&id] = build;
+    }
+  }
   if let Some(notes) = said["notes"].as_array_mut() {
     // It is here, and there is more to say about it.
     notes.retain(|note| aside.iter().chain(&tried).all(|one| one["rule"] != note["rule"]));

@@ -15,6 +15,7 @@ fn report(
   super::preserve_diagnostic_integers(&mut found);
   let empty = json!({"findings":[], "gaps":[], "not_in_data":{}, "stopped":[]});
   let mut report = empty.clone();
+  report["builds"] = json!({});
   report["tried"] = empty;
   report["notes"] = Value::Array(Vec::new());
   let key = result_key(&format!("schema.{code}"), [], kind.into_iter().chain(property));

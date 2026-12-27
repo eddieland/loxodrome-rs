@@ -91,6 +91,7 @@ macro_rules! interpolate {
         core::knows_height(self.0, at.into().0.number()) == 1
       }
       /// Height on this survey, interpolated between drawn vertices.
+      #[cfg_attr(feature = "explain", track_caller)]
       pub fn height_at(self, at: impl Into<Ground>) -> Known<Length> {
         let point = at.into().0.number();
         let height = core::geometry_height(self.0, point);

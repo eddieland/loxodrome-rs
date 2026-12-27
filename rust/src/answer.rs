@@ -17,13 +17,19 @@ thread_local! {
   static FILE: std::cell::Cell<&'static str> = const {std::cell::Cell::new("")};
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Bound {
+  Search,
+  On(i32, Reason, i32),
+}
+
 /// What a rule measured. The engine compares it with the limit.
 #[derive(Debug, Clone)]
 pub struct Measured<T> {
   #[cfg(feature = "explain")]
   location: &'static std::panic::Location<'static>,
   value: Option<T>,
-  bound: Option<(i32, Reason, i32)>,
+  bound: Option<Bound>,
   place: Option<Place>,
   shown: Vec<(&'static str, Place)>,
 }
@@ -76,32 +82,41 @@ impl<T> Measured<T> {
   /// # Panics
   /// If empty or already bounded.
   pub fn lower_bound(self, reason: Reason, about: impl Thing) -> Self {
-    self.limit(1, reason, about)
+    self.limit(Bound::On(1, reason, about.number()))
   }
   /// The true value could be smaller.
   ///
   /// # Panics
   /// If empty or already bounded.
   pub fn upper_bound(self, reason: Reason, about: impl Thing) -> Self {
-    self.limit(-1, reason, about)
+    self.limit(Bound::On(-1, reason, about.number()))
   }
-  fn limit(mut self, direction: i32, reason: Reason, about: impl Thing) -> Self {
+
+  /// A lower bound from completed searches after [crate::near_if_covered] gave
+  /// `None`.
+  ///
+  /// # Panics
+  /// If empty or already bounded.
+  pub fn so_far(self) -> Self {
+    self.limit(Bound::Search)
+  }
+
+  fn limit(mut self, bound: Bound) -> Self {
     assert!(
       self.bound.is_none() && self.value.is_some(),
       "give one bound on a measurement"
     );
-    self.bound = Some((direction, reason, about.number()));
+    self.bound = Some(bound);
     self
   }
   #[track_caller]
   fn send_bound(&self) {
-    if let Some((direction, reason, subject)) = self.bound {
-      assert_eq!(
-        crate::core::rule_bound(direction, reason as i32, subject),
-        0,
-        "invalid bound"
-      );
-    }
+    let result = match self.bound {
+      Some(Bound::Search) => crate::core::search_bound(),
+      Some(Bound::On(direction, reason, subject)) => crate::core::rule_bound(direction, reason as i32, subject),
+      None => return,
+    };
+    assert_eq!(result, 0, "invalid bound");
   }
 
   /// Where a finding points.
@@ -197,6 +212,7 @@ impl<T: Value> Rule<T> {
 ///
 /// # Panics
 /// A finite count outside the signed 64-bit range overflows.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
   if !value.is_finite() {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));
@@ -212,6 +228,7 @@ pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
 ///
 /// # Errors
 /// A zero denominator gives an arithmetic gap on `thing`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64> {
   if denominator == 0.0 {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));
@@ -223,6 +240,7 @@ pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64>
 ///
 /// # Errors
 /// A negative number gives an arithmetic gap on `thing`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
   if value < 0.0 {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));
@@ -234,6 +252,7 @@ pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
 ///
 /// # Errors
 /// A nonpositive number gives an arithmetic gap on `thing`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn logarithm(value: f64, thing: impl Thing) -> Known<f64> {
   if value <= 0.0 {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));

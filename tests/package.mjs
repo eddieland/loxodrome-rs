@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { python } from "./same.mjs";
+import { compiled, python } from "./same.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
 const cwd = mkdtempSync(resolve(tmpdir(), "loxodrome-"));
@@ -29,6 +29,7 @@ const covers: Covers = {
 };
 const report: Report = await judge("{}", JSON.stringify({ covers }), [new Uint8Array()], { profile: "" });
 const missing: string[] | undefined = report.missing_tables?.swing;
+const build: { version: number, module: string, source?: string } = report.builds["swing.room"];
 const value: number | undefined = report.findings[0]?.limit.value;
 for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
@@ -53,12 +54,12 @@ const layout = read("page/schema.json");
 const rows = read(map);
 for (const end of ["py", "rs", "ts"]) {
   const module = readFileSync(`page/swing_room.${end}.wasm`);
-  assert.deepEqual(await judge(layout, rows, [module]), python(map));
+  assert.deepEqual(await judge(layout, rows, [module]), compiled(python(map), module));
   const absent = await judge(layout, '{"crs":"OGC:CRS84"}', [module]);
   assert.deepEqual(absent.missing_tables, { swing: ["swing.room"] });
   delete absent.missing_tables;
   assert.deepEqual(await judge(layout, '{"crs":"OGC:CRS84","swing":[]}', [module]), absent);
-  assert.deepEqual(await judge(layout, rows, [module], { profile: read(profile) }), python(map, profile));
+  assert.deepEqual(await judge(layout, rows, [module], { profile: read(profile) }), compiled(python(map, profile), module));
   const duplicate = await judge(layout, rows, [module, module]);
   assert.match(duplicate.stopped[0].why, /another rule/);
   const refused = await judge(layout, rows, [new Uint8Array(), module]);

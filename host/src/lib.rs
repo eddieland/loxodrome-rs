@@ -184,7 +184,8 @@ impl Host {
   /// # Errors
   /// As [`new`](Self::new).
   pub fn watched(mut config: Config, watch: Watch) -> Result<Self, String> {
-    config.consume_fuel(true).wasm_backtrace_max_frames(None);
+    let frames = watch.replay.and_then(|_| std::num::NonZeroUsize::new(128));
+    config.consume_fuel(true).wasm_backtrace_max_frames(frames);
     Engine::new(&config)
       .map(|engine| Self(engine, Some(watch)))
       .map_err(said)
@@ -208,6 +209,7 @@ pub struct Rule {
   number: i32,
   /// What it says about itself.
   section: String,
+  build: Value,
   part: Part,
   /// The place in the module's list of properties, to the number in the schema.
   properties: Vec<i32>,
@@ -379,6 +381,7 @@ impl Rule {
     let section = says(bytes)?;
     Self::saying(
       Module::new(&host.0, bytes).map_err(said)?,
+      json!({"module":loxodrome_digest::digest(bytes)}),
       schema,
       &section,
       measures,
@@ -397,13 +400,21 @@ impl Rule {
       .iter()
       .map(|one| Measures(Arc::clone(one), PhantomData))
       .collect();
-    let mut again = Self::saying(self.part.module.clone(), schema, section, &measures, self.watch)?;
+    let mut again = Self::saying(
+      self.part.module.clone(),
+      self.build.clone(),
+      schema,
+      section,
+      &measures,
+      self.watch,
+    )?;
     again.times = self.times;
     Ok(again)
   }
 
   fn saying(
     module: Module,
+    mut build: Value,
     schema: &str,
     section: &str,
     measures: &[Measures],
@@ -443,9 +454,11 @@ impl Rule {
     let (part, properties, measures, running) = ready.inspect_err(|_| {
       judge::drop_rule(number);
     })?;
+    build["version"] = part.facts["version"].clone();
     Ok(Self {
       number,
       section: text,
+      build,
       part,
       properties,
       measures,
@@ -582,7 +595,7 @@ impl Rule {
   pub fn check(&mut self) -> Result<Vec<String>, String> {
     Ok(
       self
-        .check_drawings(example::example_count(self.number)?)?
+        .check_drawings(example::example_count(self.number)?, |_| {})?
         .into_iter()
         .map(|(_, text)| text)
         .collect(),
@@ -595,13 +608,17 @@ impl Rule {
   /// As [Self::check].
   pub fn check_examples(&mut self) -> Result<Vec<(String, Vec<String>)>, String> {
     let mut examples: Vec<_> = self.examples.iter().map(|name| (name.clone(), Vec::new())).collect();
-    for (index, text) in self.check_drawings(example::example_count(self.number)?)? {
+    for (index, text) in self.check_drawings(example::example_count(self.number)?, |_| {})? {
       examples[index].1.push(text);
     }
     Ok(examples)
   }
 
-  fn check_drawings(&mut self, count: usize) -> Result<Vec<(usize, String)>, String> {
+  fn check_drawings(
+    &mut self,
+    count: usize,
+    mut observe: impl FnMut(&mut Self),
+  ) -> Result<Vec<(usize, String)>, String> {
     let before = with(|session| session.selected());
     let mut wrong = Vec::new();
     for at in 0..count {
@@ -617,10 +634,18 @@ impl Rule {
       });
       session::drop_map(map);
       session::select(before);
+      if both.is_ok() {
+        observe(self);
+      }
       // Each is drawn at several places, one after the other.
       let index = at * self.examples.len() / count.max(1);
       let name = || self.examples.get(index);
-      let both = both.map_err(|why| format!("example {}: {why}", name().map_or("", String::as_str)));
+      let both = both.map_err(|why| {
+        if let Some(watch) = self.watch {
+          (watch.failed_example)(index);
+        }
+        format!("example {}: {why}", name().map_or("", String::as_str))
+      });
       for differs in both? {
         if !differs.is_empty() && !wrong.iter().any(|(_, text)| *text == differs) {
           wrong.push((index, differs));
@@ -686,8 +711,16 @@ impl Rule {
       let thing = thing as i32;
       for at in 0..judge::judge_begin(self.number, thing) {
         let other = judge::judge_at(self.number, thing, at);
-        if other != NEXT {
-          self.one(thing, other)?;
+        if other != NEXT
+          && let Err(why) = self.one(thing, other)
+        {
+          if let Some(replay) = self.watch.and_then(|w| w.replay) {
+            let fuel = self.running.budget().2 + self.running.steps;
+            if self.start().is_ok() && judge::judge_at(self.number, thing, at) == other {
+              self.running.replay([thing, other], fuel, replay);
+            }
+          }
+          return Err(why);
         }
       }
     }
@@ -969,6 +1002,7 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
     .into_iter()
     .map(|(rule, text)| json!({ "rule": rule, "text": text }));
   let mut out = counts.said();
+  out["builds"] = builds(rules);
   let missing = session::missing_tables(rules.iter().map(|r| (r.id().to_owned(), r.first_kinds())).collect());
   if !missing.is_empty() {
     out["missing_tables"] = json!(missing);
@@ -977,6 +1011,10 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
   out["tried"] = tried.said();
   out["notes"] = notes.collect();
   Ok(out)
+}
+
+fn builds(rules: &[Rule]) -> Value {
+  Value::Object(rules.iter().map(|r| (r.id().to_owned(), r.build.clone())).collect())
 }
 
 /// If the core refused an answer, what it says about that.

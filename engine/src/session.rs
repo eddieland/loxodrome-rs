@@ -154,9 +154,8 @@ pub(crate) struct Judgement {
   /// Preserve the first missing dependency even if a module ignores the
   /// sentinel or finishes with no measurements.
   pub(crate) blocked: Option<(&'static str, String)>,
-  // A walk can continue down another branch after a forward link leaves
-  // the survey. Only an explicit bound can settle this unanswered read.
-  unfinished_walk: bool,
+  // Only an explicit bound of the right kind can settle this read.
+  unfinished: Option<Unfinished>,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<BadAnswer>,
   near_error: Option<String>,
@@ -164,7 +163,28 @@ pub(crate) struct Judgement {
   cause: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unfinished {
+  Walk,
+  Search,
+  SearchBound,
+}
+
 impl Judgement {
+  /// Consume a search gap only with the reading it bounds. An empty return,
+  /// or an emission outside a callback, cannot discharge a call's gap.
+  pub(crate) fn finish_search(&mut self) {
+    if self.unfinished == Some(Unfinished::SearchBound) {
+      self.unfinished = None;
+      let (reason, table) = self.blocked.take().expect("unfinished search");
+      self.bound = Some(Bound {
+        direction: 1,
+        at_horizon: false,
+        gap: (reason.into(), table),
+      });
+    }
+  }
+
   fn emission_pins(&mut self) -> impl Iterator<Item = &mut i32> {
     self
       .emitted
@@ -404,7 +424,7 @@ impl Session {
     self.call.home = None;
     self.call.reach = None;
     self.call.blocked = None;
-    self.call.unfinished_walk = false;
+    self.call.unfinished = None;
     self.call.wrong_look = None;
     self.call.near_error = None;
     self.retire();
@@ -443,7 +463,14 @@ impl Session {
       self.call.named.truncate(self.call.judged);
     }
     self.call.blocked.get_or_insert((reason, about));
-    self.call.unfinished_walk = false;
+    self.call.unfinished = None;
+  }
+
+  // Never allow a bound for one kind of read to cover another.
+  fn unfinished(&mut self, what: Unfinished, table: String) {
+    let eligible = self.call.blocked.is_none() || self.call.unfinished == Some(what);
+    self.block_read("outside_coverage", table);
+    self.call.unfinished = eligible.then_some(what);
   }
 
   /// A passive look for explain. Asking for the length via full_list
@@ -472,12 +499,14 @@ impl Session {
       if reason == "missing_thing" {
         let t = map.ids.find(&target)?;
         let (why, about, cause) = map.link_failure(thing, property as usize, t);
-        let can_bound = self.call.blocked.is_none() || self.call.unfinished_walk;
         if self.call.blocked.is_none() {
           self.call.cause = cause;
         }
-        self.block_read(why, about);
-        self.call.unfinished_walk = can_bound && why == "outside_coverage";
+        if why == "outside_coverage" {
+          self.unfinished(Unfinished::Walk, about);
+        } else {
+          self.block_read(why, about);
+        }
         self.touch(t as i32);
       } else if reason == "unknown_incoming"
         && let Some(t) = map.ids.find(&target)
@@ -563,6 +592,7 @@ macro_rules! each_word {
       knows_height(ticket: i32, place: i32) -> i32;
       written(thing: i32, property: i32) -> i32;
       precedes(one: i32, other: i32) -> i32;
+      search_bound() -> i32;
       rule_bound(direction: i32, reason: i32, subject: i32) -> i32;
       emit(other: i32, value: f64, place: i32) -> i32;
       emit_show(label: i32, place: i32) -> i32;
@@ -612,7 +642,9 @@ macro_rules! each_word {
       reading_length(reading: i32, after: i32) -> f64;
       reading_place(reading: i32, side: i32) -> i32;
       near_place(place: i32, kinds: i32, within: f64) -> i32;
+      near_place_if_covered(place: i32, kinds: i32, within: f64) -> i32;
       near_thing(thing: i32, kinds: i32, within: f64) -> i32;
+      near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32;
       line_new() -> i32;
       line_add(line: i32, place: i32) -> i32;
       list_new() -> i32;
@@ -729,9 +761,9 @@ pub fn name(thing: i32) -> i32 {
 /// explicit gap can close it. A station belongs to the first judged thing.
 pub fn emit_begin(other: i32, along: i32) -> i32 {
   with(|s| {
-    if s.call.unfinished_walk && s.call.scope.is_none() {
+    if s.call.unfinished.is_some() && s.call.scope.is_none() {
       // An earlier read belongs to the entire call, never this callback.
-      s.call.unfinished_walk = false;
+      s.call.unfinished = None;
       return -1;
     }
     if s.call.scope.is_some() || s.call.blocked.is_some() || !s.valid_target(other) {
@@ -800,8 +832,11 @@ impl Session {
     let mut cause = None;
     let target = match self.call.scope.take() {
       Some(target) if other == -1 => {
+        if gap.is_none() {
+          self.call.finish_search();
+        }
         if let Some((reason, about)) = self.call.blocked.take() {
-          self.call.unfinished_walk = false;
+          self.call.unfinished = None;
           cause = self.call.cause.take();
           gap = Some(Failure::Said(reason.into(), about));
         }
@@ -954,6 +989,17 @@ pub fn rule_input(slot: i32) -> f64 {
   })
 }
 
+/// Return the count so far as a lower bound. The engine supplies the gap.
+pub fn search_bound() -> i32 {
+  with(|s| {
+    if s.call.unfinished != Some(Unfinished::Search) || s.call.bound.is_some() {
+      return s.bad_answer("so_far needs an uncovered search and no other bound");
+    }
+    s.call.unfinished = Some(Unfinished::SearchBound);
+    0
+  })
+}
+
 /// The true primary reading can be higher (+1) or lower (-1).
 /// Bind the reason to this candidate, without changing the comparison.
 pub fn rule_bound(direction: i32, reason: i32, subject: i32) -> i32 {
@@ -964,11 +1010,12 @@ pub fn rule_bound(direction: i32, reason: i32, subject: i32) -> i32 {
     let Some(id) = s.map().and_then(|m| m.known_id(subject as Thing)).map(str::to_owned) else {
       return s.bad_answer("a bound must name a thing");
     };
-    if !matches!(direction, 1 | -1) || s.call.bound.is_some() {
+    if !matches!(direction, 1 | -1) || s.call.bound.is_some() || s.call.unfinished == Some(Unfinished::SearchBound) {
       return s.bad_answer("give one direction for a bound");
     }
     s.touch(subject);
-    let gap = if std::mem::take(&mut s.call.unfinished_walk) {
+    let gap = if s.call.unfinished == Some(Unfinished::Walk) {
+      s.call.unfinished = None;
       let (reason, table) = s.call.blocked.take().expect("unfinished link");
       (reason.into(), table)
     } else {

@@ -16,6 +16,10 @@ If the chute table is absent, rules starting there have no chute to judge and gi
 Even on exit 0, check `report.get("missing_tables", {}).get("chute", [])` for their ids, including trial rules.
 An explicit `"chute": []` gives no notice. Older reports lack this field, so check the original map for coverage.
 
+## Which build ran?
+
+Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, the digest of the loaded `module` and, when built from source, the digest of the rule file (`source`). The latter ignores paths and excludes helpers and settings. Ordinary Rust builds trim local paths. Compiler versions, targets and debug information can change the module bytes. Use [`lox explain KEY --report run.json`](explain.md) to compare the available fields. Older reports may have none.
+
 ## When a finding disappears
 
 **An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)

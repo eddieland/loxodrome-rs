@@ -7,6 +7,7 @@ With the wheel or in a checkout, the arguments after the key work as for `lox ju
 lox explain 'post.room/P@C' tests/park --map tests/park/results.json --profile tests/park/room.toml
 lox explain 'post.near/L/R' tests/park --map tests/park/results.json --json --html gap.html
 make explain key='chute.crossings/C@B#0:20000:0' rule=tests/park/rules/chute_crossings.rs map=tests/park/say-more.json
+make explain key=post.strip/P use=tests/park map=tests/park/strip.json html=strip.html
 ```
 
 In the first example, find P and the nearest point on slide C. Check the marked line
@@ -34,6 +35,9 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   `json=1` or `html=FILE`. The wheel can also take `--rule FILE.wasm` from any language.
   Ship its matching schema, measurement modules and settings beside the module as for the native judge.
   For a stripped module, rerun from source as above to get the answer line.
+- Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
+  with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
+  A `warning` names the differences or tells you there is no recorded build.
 - Each invocation builds in its own temporary directory and removes it even on an error.
   Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
   with `uv sync --locked`. Keep the temporary directory and any requested HTML output writable.
@@ -63,6 +67,10 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,
   `unknown_id` lists missing row ids in `unknown`, `not_judged` means no matching job,
   `no_comparison` means no such comparison on that call and `off` means disabled by settings.
+- On a stop, the host replays just the failed call. `stop.rows` gives the actual inputs, which
+  may belong to an `example` or a later row. Read `stop.stack` from the rule to the innermost
+  helper (`name`, `file`, `line`). Rust can inline calls. Check `help` for missing frames.
+  An engine read or arithmetic error that gives a gap can carry the same path in `code.stack`.
 - Each occurrence gives `subjects`, `origin`, accepted `things` (`kind`, one-based `row`, `id`,
   `shape`, `points`), optional survey `window`, pin `at`, whether `explicit`, other `shown` points
   by label and `code` where the answer was formed. When that line is missing, `source_help` tells
@@ -83,6 +91,8 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `tables`, `within_mm` and `selected` for a subset. Profiles can give `field` on the profile and its readings,
   `right`, `how`, `offset_mm` and `after` (distance along). A `constructed: true` read refers to
   a line made by the rule. Turns give `before` and `after` in degrees.
+- For `own_crossings` on a constructed line, `points` records its route at the time of the call.
+  In the strip example the dashed far join crosses the right side at the pin.
 - For `place_distance`, `distance_to_thing`, `thing_distance` and `border_distance`,
   `value` is the unrounded distance in millimetres. The closest points are `at` and `to`,
   in the order `id` to `other` (place to outline for a border). They coincide at zero.

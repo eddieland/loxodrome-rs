@@ -211,13 +211,13 @@ export class Thing {
     if (answer < 0) throw new _Unknown("missing_link", this._number, link.number);
     return answer !== 0;
   }
-  /** Check values or the written ids of a forward list, without following its targets. */
+  /** Check for supplied values or forward lists, including empty lists, without following their ids. */
   knows(...properties: (keyof this)[]): boolean {
     try {
       for (const name of properties) {
         const link = Reflect.get(this.constructor, name) as Link<Thing, Thing> | undefined;
         if (link?.minimum !== undefined) {
-          if (core.written(this._number, link.number) < link.minimum) return false;
+          if (core.written(this._number, link.number) < 0) return false;
         } else {
           void this[name];
         }
@@ -452,12 +452,25 @@ export function _measuredOrNone<T>(name: string, types: string, given: Given, ma
  * That counts from what is judged: from a thing that a link leads to, less is left, and beyond it there is no verdict.
  */
 export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] {
+  return neighboursOf(kind, to, within, false)!;
+}
+
+/** Like near, but outside the survey return null and keep a gap unless the rule gives { value, soFar: true }. */
+export function nearIfCovered<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length): T[] | null {
+  return neighboursOf(kind, to, within, true);
+}
+
+function neighboursOf<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: Length, ifCovered: boolean): T[] | null {
   if (!kind._kinds.length) return fault("near finds a kind of the schema");
   if (!(within instanceof Length)) return fault(`near takes a length, and not ${within}`);
   const kinds = passedList(kind._kinds);
   const number = passed(to);
   core.why();
-  const found = to instanceof Place ? core.near_place(number, kinds, passed(within)) : core.near_thing(number, kinds, passed(within));
+  const find = to instanceof Place
+    ? (ifCovered ? core.near_place_if_covered : core.near_place)
+    : (ifCovered ? core.near_thing_if_covered : core.near_thing);
+  const found = find(number, kinds, passed(within));
+  if (found === -2) return null;
   if (found >= 0) {
     const make = _kind(kind);
     function* neighbours() {
@@ -570,6 +583,8 @@ export function also(name: string, value: Value): void {
 /** What a rule measured. The engine compares it with the limit. */
 export interface Measured<T extends Value> {
   readonly value: T;
+  /** A lower bound from completed searches after nearIfCovered returned null. */
+  readonly soFar?: true;
   readonly lowerBound?: readonly [BoundReason, Thing];
   readonly upperBound?: readonly [BoundReason, Thing];
   /** Where a finding points. Without it, at the first position of what is judged. */
@@ -581,6 +596,12 @@ export interface Measured<T extends Value> {
 type BoundReason = Exclude<Reason, "not_in_data" | "beyond_reach">;
 
 function sendBound(one: Measured<Value>): void {
+  if (one.soFar) {
+    if (one.lowerBound || one.upperBound || core.search_bound() < 0) {
+      throw new TypeError("soFar needs an uncovered search and no other bound");
+    }
+    return;
+  }
   const bound = one.lowerBound ?? one.upperBound;
   if (!bound) return;
   if ((one.lowerBound && one.upperBound) ||

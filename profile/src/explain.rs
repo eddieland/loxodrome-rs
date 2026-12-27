@@ -17,6 +17,10 @@ struct Observer {
   lines: Lines,
   files: Vec<String>,
   marked: bool,
+  replaying: bool,
+  code: Option<i32>,
+  fault: Vec<Value>,
+  stop: Value,
 }
 
 thread_local! {
@@ -54,7 +58,7 @@ pub fn run(
     let said: Value = serde_json::from_str(&says(module)?).map_err(|e| e.to_string())?;
     let rule = &said["rule"];
     let mut out = json!({"rule":rule["id"],"text":rule["text"],"version":rule["version"],"link":rule["link"]});
-    match judge(layout, module, measures, files, key, times, &said) {
+    match judge(layout, (module, measures), files, key, times, &said, &mut out) {
       Err(why) => {
         out["status"] = "stopped".into();
         out["why"] = why.into();
@@ -95,12 +99,12 @@ pub fn run(
 
 fn judge(
   layout: &str,
-  module: &[u8],
-  measures: &[Vec<u8>],
+  (module, measures): (&[u8], &[Vec<u8>]),
   files: &Value,
   key: &str,
   times: u32,
   said: &Value,
+  out: &mut Value,
 ) -> Result<(Vec<Value>, bool), String> {
   let mut config = Config::new();
   config.wasm_backtrace_details(WasmBacktraceDetails::Disable);
@@ -113,11 +117,6 @@ fn judge(
   rule.allow(times);
   let text = |name: &str| files[name]["text"].as_str().unwrap_or_default();
   rule.lay(layout, text("override"), text("profile"))?;
-  let wrong = rule.check()?;
-  if !wrong.is_empty() {
-    return Err(wrong.join("\n"));
-  }
-  let number = rule.observe(key, files)?;
   let paths: Vec<_> = said["files"]
     .as_array()
     .into_iter()
@@ -125,21 +124,62 @@ fn judge(
     .filter_map(|f| f.as_str().map(str::to_owned))
     .collect();
   let observer = Observer {
-    number,
+    number: -1,
     active: false,
+    replaying: false,
+    code: None,
+    fault: Vec::new(),
+    stop: Value::Null,
     module: None,
     lines: Lines::new(module, paths.clone())?,
     files: paths,
     marked: loxodrome_digest::module::section(module, ".debug_lox") == Some(b"1"),
   };
   let before = CURRENT.replace(Some(observer));
-  let result = rule.all();
-  CURRENT.replace(before);
-  Ok((evidence::finish(number, &result?)?, rule.is_on_trial()))
+  let result = (|| {
+    let wrong = rule.check()?;
+    if !wrong.is_empty() {
+      return Err(wrong.join("\n"));
+    }
+    let number = rule.observe(key, files)?;
+    CURRENT.with_borrow_mut(|o| o.as_mut().unwrap().number = number);
+    Ok((evidence::finish(number, &rule.all()?)?, rule.is_on_trial()))
+  })();
+  if let Some(o) = CURRENT.replace(before)
+    && !o.stop.is_null()
+  {
+    let mut stop = o.stop;
+    if let Some(index) = stop["example"].as_u64() {
+      let example = &said["examples"][index as usize];
+      stop["example"] = example["name"].clone();
+      for row in stop["rows"].as_array_mut().into_iter().flatten() {
+        if let Some(thing) = example["things"]
+          .as_array()
+          .into_iter()
+          .flatten()
+          .find(|t| t["id"] == row["id"])
+        {
+          row["values"] = thing["values"].clone();
+        }
+      }
+    }
+    out["stop"] = stop;
+  }
+  result
 }
 
 const WATCH: Watch = Watch {
   link,
+  replay: Some(replay),
+  failed_example: |index| {
+    CURRENT.with_borrow_mut(|o| {
+      if let Some(o) = o
+        && !o.stop.is_null()
+      {
+        o.stop["example"] = index.into();
+      }
+    })
+  },
   started: |store, instance| {
     CURRENT.with_borrow_mut(|o| {
       if let Some(o) = o {
@@ -151,25 +191,97 @@ const WATCH: Watch = Watch {
   begin: |_| {
     CURRENT.with_borrow_mut(|o| {
       if let Some(o) = o {
-        o.active = evidence::active(o.number);
+        o.active = o.number >= 0 && evidence::active(o.number);
+        o.fault.clear();
       }
     })
   },
   end: |_, code, memory| {
-    CURRENT.with_borrow(|o| {
-      let Some(o) = o.as_ref().filter(|o| o.active && o.marked) else {
-        return;
-      };
-      if matches!(code, Some(0 | 2))
-        && let Some(site) = o.site(memory)
+    CURRENT.with_borrow_mut(|o| {
+      let Some(o) = o else { return };
+      o.code = code;
+      if o.active
+        && o.marked
+        && matches!(code, Some(0 | 2))
+        && let Some(mut site) = o.site(memory)
       {
+        if code == Some(2) && !o.fault.is_empty() {
+          o.attach(&mut site, &o.fault);
+        }
         evidence::formed(o.number, site);
       }
     })
   },
 };
 
+fn replay(pair: [i32; 2], store: &mut Store<State>, instance: wasmtime::Instance) {
+  CURRENT.with_borrow_mut(|o| {
+    let Some(o) = o else { return };
+    o.replaying = true;
+    o.active = false;
+    o.fault.clear();
+  });
+  let result = instance
+    .get_typed_func::<(i32, i32), i32>(&mut *store, "judge")
+    .and_then(|judge| judge.call(store, pair.into()));
+  CURRENT.with_borrow_mut(|o| {
+    let Some(o) = o else { return };
+    let rows: Vec<_> = session::with(|s| {
+      pair
+        .into_iter()
+        .filter(|&t| t >= 0)
+        .filter_map(|t| {
+          let map = s.map()?;
+          Some(json!({"id":map.id(t as u32),"kind":map.schema.table(map.kind(t as u32))}))
+        })
+        .collect()
+    });
+    let stack = match result {
+      Err(e) if o.code.is_none() => e
+        .downcast_ref::<WasmBacktrace>()
+        .map(|trace| o.stack(trace))
+        .unwrap_or_default(),
+      Ok(code) if o.code == Some(code) && code < 0 => std::mem::take(&mut o.fault),
+      _ => Vec::new(),
+    };
+    let mut stop = json!({"rows":rows});
+    o.attach(&mut stop, &stack);
+    o.stop = stop;
+  });
+}
+
 impl Observer {
+  fn attach(&self, site: &mut Value, stack: &[Value]) {
+    site["stack"] = json!(stack);
+    if !self.lines.are_there() {
+      site["help"] = "No line information. Rerun from source to see the call path.".into();
+    } else if self.files.iter().any(|file| file.ends_with(".rs")) {
+      site["help"] = "Rust may have inlined calls. Only recorded frames are shown.".into();
+    } else if stack.is_empty() {
+      site["help"] = "The call path could not be recovered on replay.".into();
+    }
+  }
+
+  fn frames(&self, trace: &WasmBacktrace) -> impl Iterator<Item = crate::stack::Named> {
+    trace
+      .frames()
+      .iter()
+      .filter(|f| self.module.as_ref().is_some_and(|m| Module::same(m, f.module())))
+      .filter_map(|f| f.module_offset())
+      .flat_map(|at| self.lines.at(at))
+      .filter(|f| !f.file.is_empty())
+  }
+
+  fn stack(&self, trace: &WasmBacktrace) -> Vec<Value> {
+    let mut frames: Vec<_> = self
+      .frames(trace)
+      .filter(|f| !f.name.is_empty())
+      .map(|f| json!({"file":f.file,"line":f.line,"name":f.name}))
+      .collect();
+    frames.reverse();
+    frames
+  }
+
   fn site(&self, memory: &[u8]) -> Option<Value> {
     let at = u32::from_le_bytes(memory.get(56..60)?.try_into().ok()?);
     let line = at & 0xffff;
@@ -190,18 +302,18 @@ fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64)
       && let Some(site) = o.site(memory.data(&*caller))
     {
       source = site;
+      if name == "emit_gap" && !o.fault.is_empty() {
+        o.attach(&mut source, &o.fault);
+      }
     } else if o.lines.are_there() {
       let trace = WasmBacktrace::force_capture(caller);
-      let offsets = trace
-        .frames()
-        .iter()
-        .filter(|f| o.module.as_ref().is_some_and(|m| Module::same(m, f.module())))
-        .filter_map(|f| f.module_offset());
-      if let Some(frame) = offsets
-        .flat_map(|offset| o.lines.at(offset))
-        .find(|f| !f.file.is_empty())
-      {
+      if let Some(frame) = o.frames(&trace).next() {
         source = json!({"file":frame.file,"line":frame.line});
+        if session::read_status() == 1 {
+          let mut at = source.clone();
+          o.attach(&mut at, &o.stack(&trace));
+          evidence::formed(o.number, at);
+        }
       }
     }
     evidence::word(o.number, name, args, result, source);
@@ -210,6 +322,16 @@ fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64)
 
 fn link(_: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()> {
   linker.allow_shadowing(true);
+  linker.func_wrap("debug", "fault", |caller: Caller<'_, State>, code: i32| {
+    CURRENT.with_borrow_mut(|o| {
+      if let Some(o) = o
+        && code != 0
+        && (o.replaying || o.active)
+      {
+        o.fault = o.stack(&WasmBacktrace::force_capture(&caller));
+      }
+    })
+  })?;
   macro_rules! words {
     ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
       $(linker.func_wrap("core",stringify!($name),|mut caller:Caller<'_,State>, $($value:$kind),*|->wasmtime::Result<$gives>{
@@ -244,7 +366,7 @@ fn scene(answer: &mut Value) {
     add(&r["id"]);
     add(&r["other"]);
     match r["op"].as_str() {
-      Some("near_place" | "near_thing" | "along_open") => {
+      Some("near_place" | "near_thing" | "near_place_if_covered" | "near_thing_if_covered" | "along_open") => {
         for v in [&r["value"], &r["right"]] {
           for id in v.as_array().into_iter().flatten() {
             add(id);

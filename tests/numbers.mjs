@@ -1,5 +1,5 @@
 // Same park, rule, settings and report in Python, the page and the native host.
-import { nativeReport } from "./same.mjs";
+import { compiled, nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -37,7 +37,7 @@ const choices = [
   ["min_run_mm=700", 2],
   ["min_run_mm=700\nmax_end_mm=280", 2],
 ];
-const profiles = choices.map(([change, runs]) => {
+const references = choices.map(([change, runs]) => {
   const profile = change && `["chute.run"]\nversion=1\nwhy="review"\n${change}`;
   const expected = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_numbers"], { input: profile }));
   assert.deepEqual(expected.stopped, []);
@@ -46,6 +46,7 @@ const profiles = choices.map(([change, runs]) => {
 
 for (const language of ["py", "rs", "ts"]) {
   const file = `target/chute_run.${language}.wasm`;
+  const profiles = references.map(item => ({ ...item, expected: compiled(item.expected, file) }));
   const rule = new Rule(core, schema, readFileSync(file));
   rule.remember();
   let calls = 0;
