@@ -63,7 +63,7 @@ back = from_shapely(there)
 
 It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geometry raises `TypeError`. A line with heights and a polygon that is no rectangle raise `InvalidGeometryError`.
 
-For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points. For numbering local to a kind use `Table(posts, prefix="P:", crs="OGC:CRS84")`. Links follow the target prefix. The report keeps the original kind and id in `sources`.
+For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points. For numbering local to a kind use `Table(posts, prefix="P:", crs="OGC:CRS84")`. Links follow the target prefix. Rule gaps and schema findings keep the original kind and id in `sources` even for rejected rows. An unreadable id leaves a null entry. Use the finding's one-based `row`.
 
 For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md), `open_map(..., recover=True)` keeps schema findings on the map. `Judge.all(record_passes=True)` keeps each passing comparison key in `outcome.passed`, including emitted targets and replays. By default the attribute is `None`. For JSON use `lox judge . --json --record-passes`. Read `passed` and `tried.passed` separately. A missing key alone gives no verdict about a fix.
 
@@ -72,8 +72,8 @@ For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/doc
 The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
 Start in an empty directory. `uv init` gives `uv add` a project to write to.
 
-To build a wheel from the checkout root with rustup and uv, run `cd loxodrome && uv build --wheel --out-dir dist`.
-In the new project below, replace `loxodrome==0.1.0` with the path to the wheel in `loxodrome/dist/`.
+From the source root with rustup and uv, run `cd loxodrome && uv build --wheel --out-dir dist` to put the wheel in `loxodrome/dist/`.
+Without `--out-dir dist`, uv writes to `dist/` at the workspace root. In the new project below, replace `loxodrome==0.1.0` with the path to the wheel.
 Match its filename to your system. `cp310-cp310` is for CPython 3.10 only. `cp311-abi3` covers 3.11–3.14.
 A local build can require a newer system than the release wheels. For example, `manylinux_2_35_x86_64`
 requires x86-64 Linux with glibc 2.35 or newer. Add `--python 3.12` to `uv add` to select that interpreter.
@@ -208,7 +208,7 @@ See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs
 ### Change the example
 
 - For a [survey window](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md), give a `covers` header with a shell in longitude and latitude nanodegrees. See `loxodrome.rules.run.Covers` for table overrides and incoming link bounds. A search or reverse read beyond that extent gives `outside_coverage`.
-- The map key is the lower-case name of the kind. Each id is unique. Give `geometry` a position in
+- Use the kind's snake_case name as the map key. For `AppleTree` use `apple_tree`. Each id is unique. Give `geometry` a position in
   **longitude, latitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
   Leave out a property whose value you do not know. An undeclared name rejects its row. `null` means a known absence for properties with `may_be_none = true`.
 - Use `holds = "line"` on a geometry property for a path with two or more positions. To test its length, import `Length` and `mm`

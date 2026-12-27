@@ -22,7 +22,7 @@ The engine answers the question about the positions it has. Use `crossings` for 
 
 ![Side view of a tangent plane touching the ellipsoid at A. B projects to B prime. The chord from A to B lies below the plane.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/plane.svg)
 
-The plan distance here runs from A to B′. Line length adds chords like AB. The plane shortens lengths as you move away from its origin. A row must stay within 20 km of its first position. A row outside that bound appears in `problems`. [[Engine]] describes which plane each operation uses.
+The plan distance here runs from A to B′. Line length adds chords like AB. The plane shortens lengths as you move away from its origin. A row must stay within 20 km of its first position. A row outside that bound gives a `schema.geometry` finding. Only a refused map lists a fatal error in `problems`. [[Engine]] describes which plane each operation uses.
 
 ## At a pole
 

@@ -1,7 +1,7 @@
 //! The boundary between checked Python columns and the engine's existing Batch.
 //! No Arrow ABI, borrowed arrays or Python objects survive the call.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use loxodrome_engine::map::{Batch, Cells, Map, TableId, Text};
 use pyo3::buffer::PyBuffer;
@@ -37,6 +37,7 @@ impl Columns {
     if self.integer_ids.len() != self.ids.len() {
       return Err("one source type per table id".into());
     }
+    map.remember_rejected(self.number, self.prefix_bytes, &self.integer_ids);
     map.table_ids.resize(map.ids.count(), None);
     for (id, &integer) in self.ids.iter().zip(&self.integer_ids) {
       if let Some(thing) = map.ids.find(id) {
@@ -107,19 +108,43 @@ pub(crate) fn sources(map: &Map, said: &mut Value) {
   if map.table_ids.is_empty() {
     return;
   }
-  let source = |subject: &Value| -> Option<Value> {
-    let id = subject.as_str()?;
-    let thing = map.ids.find(id)?;
-    let meta = map.table_ids.get(thing as usize)?.as_ref()?;
-    if meta.kind != map.kind(thing) {
-      return None;
-    }
-    let original = id.get(usize::from(meta.prefix_bytes)..)?;
-    Some(json!({"kind":map.schema.table(meta.kind), "id":original, "integer":meta.integer}))
-  };
+  let mut rejected = HashMap::new();
+  for (id, key, meta) in map.rejected_sources() {
+    rejected.insert((id, Some(key)), Some(meta));
+    // A link with no matching cause can only name an unambiguous row.
+    rejected
+      .entry((id, None))
+      .and_modify(|entry| *entry = None)
+      .or_insert(Some(meta));
+  }
   for field in ["findings", "gaps"] {
-    for item in said[field].as_array_mut().into_iter().flatten() {
-      let sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();
+    let Some(items) = said.get_mut(field).and_then(Value::as_array_mut) else {
+      continue;
+    };
+    for item in items {
+      let key = item["cause"].as_str().or_else(|| item["key"].as_str());
+      let source = |subject: &Value| -> Option<Value> {
+        let id = subject.as_str()?;
+        let thing = map.ids.find(id)?;
+        let meta = if map.kind(thing) == loxodrome_engine::map::NOT_HERE {
+          rejected
+            .get(&(id, key))
+            .or_else(|| rejected.get(&(id, None)))?
+            .as_ref()?
+        } else {
+          map
+            .table_ids
+            .get(thing as usize)?
+            .as_ref()
+            .filter(|m| m.kind == map.kind(thing))?
+        };
+        let original = id.get(usize::from(meta.prefix_bytes)..)?;
+        Some(json!({"kind":map.schema.table(meta.kind), "id":original, "integer":meta.integer}))
+      };
+      let mut sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();
+      if sources.is_empty() && item["row"].is_number() {
+        sources.push(None);
+      }
       item["sources"] = json!(sources);
     }
   }

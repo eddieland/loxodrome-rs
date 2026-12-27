@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Batch, Cells, Holds, Kind, Map, MissingTarget, NOT_HERE, Thing};
+use super::{Batch, Cells, Holds, Kind, Map, MissingTarget, NOT_HERE, TableId, Thing};
 
 #[derive(Debug)]
 pub(crate) struct Defect {
@@ -46,6 +46,9 @@ pub(crate) struct Omitted {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
   pub finding: Value,
+  // A duplicate id does not identify a single table row.
+  #[serde(skip)]
+  source: Option<TableId>,
   #[serde(skip)]
   pub repair: Option<Box<crate::rows::Repair>>,
 }
@@ -84,6 +87,7 @@ impl Omitted {
       missing: Vec::new(),
       bad_targets: Vec::new(),
       finding: Value::Null,
+      source: None,
       repair: None,
     };
     omitted.describe(kind, row, defect, edit);
@@ -154,6 +158,40 @@ impl Omitted {
 }
 
 impl Map {
+  /// Remember each rejected claimant by its original one-based row, before any
+  /// edits.
+  pub fn remember_rejected(&mut self, kind: u8, prefix_bytes: u8, integer_ids: &[bool]) {
+    for row in self.omitted.iter_mut().filter(|row| row.kind == kind) {
+      if let Some(index) = row.finding["row"].as_u64()
+        && let Some(&integer) = integer_ids.get(index as usize - 1)
+      {
+        row.source = Some(TableId {
+          kind,
+          prefix_bytes,
+          integer,
+        });
+      }
+    }
+  }
+
+  /// Map id, schema finding key and original table identity for each named
+  /// rejection.
+  pub fn rejected_sources(&self) -> impl Iterator<Item = (&str, &str, TableId)> {
+    self.omitted.iter().filter_map(|row| {
+      let id = row.finding["subjects"][0].as_str()?;
+      let source = row.source.or_else(|| {
+        // A later edit can make an originally valid link point to the wrong
+        // kind.
+        let thing = self.ids.find(id)?;
+        self
+          .table_ids
+          .get(thing as usize)?
+          .filter(|source| source.kind == row.kind)
+      })?;
+      Some((id, row.finding["key"].as_str()?, source))
+    })
+  }
+
   /// One job per first id, including ambiguous ids claimed by several
   /// kinds that the same rule covers. Never deduplicate the links of a job.
   pub fn subjects(&self, kinds: &[u8]) -> Vec<Thing> {
@@ -208,14 +246,19 @@ impl Map {
     if there != NOT_HERE {
       return there;
     }
+    self.omitted_target(target, to).map_or(NOT_HERE, |row| row.kind)
+  }
+
+  // The diagnostic must name the same claimant as the link checker.
+  pub(super) fn omitted_target(&self, target: Thing, to: &[u8]) -> Option<&Omitted> {
     let id = self.ids.name(target);
-    let mut kinds = self.omitted.iter().filter(|o| o.id == id).map(|o| o.kind);
-    let first = kinds.next().unwrap_or(NOT_HERE);
-    if to.contains(&first) {
+    let mut rows = self.omitted.iter().filter(|row| row.id == id);
+    let first = rows.next()?;
+    Some(if to.contains(&first.kind) {
       first
     } else {
-      kinds.find(|kind| to.contains(kind)).unwrap_or(first)
-    }
+      rows.find(|row| to.contains(&row.kind)).unwrap_or(first)
+    })
   }
 
   /// Decide against the same set of destinations for every source. Hiding
@@ -245,6 +288,7 @@ impl Map {
                 missing: Vec::new(),
                 bad_targets: Vec::new(),
                 finding: Value::Null,
+                source: None,
                 repair: None,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();

@@ -1,8 +1,7 @@
 # Data in, verdicts out
 
-A landing has 25 cm of sand. Is that enough? Start with two pits in the
-west of the [park](../example/nightly/schema.toml). Work out the answers
-before loading the rest.
+A landing has 25 cm of sand. Is that enough? Start with two pits in the west of the [park](../example/nightly/schema.toml).
+Work out the answers before loading the rest.
 
 ## One kind, one rule
 
@@ -10,8 +9,7 @@ From a checkout, run `uv sync` and `source .venv/bin/activate` at the
 repository root. Keep that environment active when you move to an empty
 folder. Save the linked park schema there as `schema.toml`. Make a `rules`
 directory beside the schema and save this as `rules/pit_depth.py`.
-The docstring describes the check. Use uppercase `EXAMPLES`. A lowercase
-list gave our second park **zero examples**.
+Use a docstring and uppercase `EXAMPLES`. A lowercase list gave our second park **zero examples**.
 
 ```python
 from kinds import Pit
@@ -47,9 +45,7 @@ Run this beside your schema. It generates `kinds.py` and checks two examples.
 lox check .
 ```
 
-Return to the repository root and run the next two Python blocks in the
-same session with Loxodrome installed. Both use the checkout's
-[park files](../example/nightly).
+Return to the repository root. Run the west and two-night examples in one session with the checkout's [park files](../example/nightly).
 
 ```python
 import sqlite3
@@ -76,23 +72,29 @@ with closing(Map.of_rows(park.schema, rows)) as on:
 
 ## Bring in the rest
 
-Write one function per kind like [pits](../example/nightly/source.py).
-It turns landing A into a dictionary with `id`, `geometry` and `depth`.
-Use your schema's own names.
-Copying `geometry` into a park with `foot` and `path` broke all five rows.
-Write `[longitude, latitude]` in integer nanodegrees. Multiply
-`sand_cm` by ten for `depth`. Omitting the map's `units` gave
-`schema.missing_unit` even though the schema says mm.
+**Objects already in memory?** With `uv pip install shapely`, pass [columns](tables.md) of Shapely points and lines in degrees.
+For your own lists `pits` and `chutes` numbered separately, leave the pit ids in `into` alone. The loader prefixes links too.
 
-A mat has **no sand depth** (write `"depth": None`), even if the export
-still has an old depth. An SQL NULL on sand means **unknown** (omit the
-key). This gives a gap on PD.
-For uniform nulls use [tables](tables.md) with `recover=True`.
-Follow a gap's `cause` to the schema finding in `on.findings`.
+```python
+from loxodrome.ext.tables import Table, open_map
 
-Both source tables had an A. Give the pit id PA and the chute CA.
-Sort the three track rows by slide and sequence before grouping. The
-exit came first in the file. Make one line with `"into": "PA"`.
+
+def columns(rows, *names):
+    return {name: [getattr(row, name) for row in rows] for name in ("id", "geometry", *names)}
+
+
+points = Table(columns(pits, "depth_mm"), prefix="P", crs="OGC:CRS84", nulls={"depth_mm": "none"})
+lines = Table(columns(chutes, "into"), prefix="C", crs="OGC:CRS84")
+with closing(open_map(park.schema, recover=True, pit=points, chute=lines)) as on:
+    issues = on.findings
+```
+
+Here a null depth means a mat. Judge inside the block as above. When a gap has a `cause`, find that `key` in `issues`. For a [window](coverage.md), keep every row touching it, with full drawings and links. Add `covers={"shell": corners}` in integer nanodegrees to declare the extent.
+
+For JSON rows write one function per kind like [pits](../example/nightly/source.py). Use your schema's names. Copying `geometry` into a park with `foot` and `path` broke all five rows.
+Write `[longitude, latitude]` in integer nanodegrees. Multiply `sand_cm` by ten for `depth`. Omitting the map's `units` gave `schema.missing_unit` even though the schema says mm.
+A mat has **no sand depth** (write `"depth": None`), even if the export still has an old depth. An SQL NULL on sand means **unknown** (omit the key). This gives a gap on PD.
+Both source tables had an A. Give the pit id PA and the chute CA. Sort track rows by slide and sequence before grouping. The exit came first in the file. Make one line with `"into": "PA"`.
 
 The [nightly program](../example/nightly/run.py) asks the register only
 about pits named by `pit.depth` findings. Outside the engine, save one
@@ -135,6 +137,7 @@ keeping repeats. A key is new, still there, changed or gone.
 **Gone alone never means fixed.** A passing pit, a deleted pit and a mat
 gave identical ordinary reports. Save `passed` and require a matching
 active pass for each occurrence under unchanged terms.
+For a window of the same survey, record passes on both runs. With `from collections import Counter`, `Counter(window.passed) - Counter(whole.passed)` must be empty.
 Only a strictly newer survey (`data_utc`) can prove a fix. Equal, older or missing survey times leave it unconfirmed.
 
 Schedule `python -m example.nightly target/nights`. Pass the printed path

@@ -204,6 +204,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("version", integer),
             ("key", text),
             ("subjects", pa.list_(text)),
+            ("row", integer),
             ("sources", pa.list_(pa.struct([("kind", text), ("id", text), ("integer", pa.bool_())]))),
             ("severity", text),
             ("measured", integer),
@@ -237,7 +238,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             dict(
                 item,
                 status="finding",
-                **item["at"],
+                **(item["at"] or {}),
                 shown=shown,
                 limit_name=limit["name"],
                 limit_value=limit["value"],
@@ -282,6 +283,6 @@ def report(outcome: Outcome, geometry: bool) -> Any:
         }
         schema = schema.append(field).with_metadata({"geo": json.dumps(geo)})
         for row in rows:
-            if row["status"] == "finding":
+            if row["status"] == "finding" and row["at"] is not None:
                 row["geometry"] = struct.pack("<BIdd", 1, 1, row["lon_ndeg"] / 1e9, row["lat_ndeg"] / 1e9)
     return pa.Table.from_pylist(rows, schema=schema)

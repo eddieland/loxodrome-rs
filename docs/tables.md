@@ -119,7 +119,7 @@ Use `Table(posts, prefix="P:", crs="OGC:CRS84")` and `Table(slides, prefix="S:",
 Leave source ids and links alone. Slide 5 becomes `S:5` and its `posts = [5]` leads to `P:5`.
 A prefix is literal and counts towards the 64-character limit. For a link to a base kind, exactly one compatible table must have that source id. Two matches are ambiguous. Use the map ids for later row edits and settings that name things.
 
-Findings and gaps have `sources` in the same order as `subjects`, including repeats. For those two rows Python gives `[{"kind": "slide", "id": 5}, {"kind": "post", "id": 5}]`. Arrow stores each id as text with an `integer` flag to preserve both large numbers and strings such as `"05"`. Rows added outside the tables have no source entry and leave a null in their place.
+Findings and gaps have `sources` in the same order as `subjects`, including repeats. For those two rows Python gives `[{"kind": "slide", "id": 5}, {"kind": "post", "id": 5}]`. Arrow stores each id as text with an `integer` flag to preserve both large numbers and strings such as `"05"`. An id with no source row, such as a missing link target, leaves a null in its place.
 
 ## Two posts
 
@@ -187,6 +187,7 @@ The default is strict. For a [nightly run](in-and-out.md) use
 `on.findings` once for the map and each judge's findings and gaps separately.
 Follow `gap["cause"]` to the [schema finding](results.md#schema-problems)
 with that key. Its `row` is **one-based in the source table**, across chunks.
+Even a rejected row keeps its original kind and id in `sources` on the schema finding and on rule gaps naming it. Rows sharing an id each have their own finding. A gap for a written link names the row that supplied it. An unreadable id leaves a null entry and the finding keeps its `row`.
 The strict adapter's error messages use zero-based indices.
 
 Recovery builds JSON rows in memory and sends all kinds through one edit.
@@ -226,7 +227,8 @@ Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguou
 
 The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and native point, linestring and polygon fields with separated or interleaved double coordinates. It reads registered extensions and ordinary Arrow fields carrying extension metadata. Plain binary or large binary is WKB. Both byte orders, ISO XYZ and the common extended Z flag work. Embedded SRIDs and non-planar edge declarations are rejected. For [GeoParquet 1.x](https://geoparquet.org/releases/v1.1.0/), use `pyarrow.parquet.read_table(path)` and keep the schema metadata. Declare CRS84 explicitly in the metadata or on `Table`. A null or missing CRS alone cannot identify the axes. A projected declaration cannot be overridden.
 
-`to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason`, `about` and `cause`. For a finding, `limit_certain` says whether the named limit always breaks and `limit_alternatives` lists the other possible breaches. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` only a finding gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
+To include schema findings once, add `outcome.findings.extend(on.findings)` before export. Arrow keeps their one-based `row` and original `sources`. A finding without a trusted position has null coordinates and geometry.
+`to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason`, `about` and `cause`. For a finding, `limit_certain` says whether the named limit always breaks and `limit_alternatives` lists the other possible breaches. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` a finding with a position gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
 
 ```python
 import pyarrow.parquet as pq

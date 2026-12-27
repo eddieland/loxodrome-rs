@@ -26,7 +26,7 @@ or an absent column.
 lox fuzz rules/tree_load.py
 lox fuzz . --seed 42 --cases 200 --seconds 60
 lox fuzz rules/tree_load.py --against earlier.wasm
-lox fuzz rules/tree_load.py --against 'cmd:python old.py' --tolerance-mm 2
+lox fuzz rules/tree_load.py --against 'cmd:python old.py'
 ```
 
 Run from the folder where imports begin. Give a rule in `rules/`, its folder, the folder with `schema.toml`
@@ -135,13 +135,15 @@ Both get the same map. Comparison preserves repeated keys and crossing stations.
 explicit passes, gaps and absent columns. An exact reading differs from a lower or upper bound at the same value.
 A command receives one JSON [row map](../README.md#a-map) on stdin per invocation and has up to three seconds.
 On POSIX a timeout or Ctrl-C ends the worker process group, including children of the command.
-It returns just findings on stdout, either an array or an object containing `findings`.
+It returns just findings on stdout, either an array or an object containing `findings`. With `cmd:`, only finding keys, multiplicities and readings are compared.
 
 ```json
 [{"key":"post.rope/t3_1","measured":18000,"unit":"mm"}]
 ```
 
-Omitting the unit uses the main limit's unit. Only lengths get a tolerance. A failed command or malformed output
+Omitting the unit uses the main limit's unit. For lengths, `--tolerance-mm 1` is a good start when comparing with an old check.
+The foot of `nearest` lies on a 0.1 mm grid. A distance to it can be off by up to 0.1 mm and round to the other side of a limit.
+Tolerance allows a difference between lengths on the same key. A missing finding still fails. A failed command or malformed output
 makes the run incomplete. To accept a deliberate change, copy the exact reported differences into a JSON array
 and pass `--differences intended.json`. A different value on the same key still fails.
 
