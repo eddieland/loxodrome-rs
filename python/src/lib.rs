@@ -73,6 +73,11 @@ mod rules {
     loxodrome_schema::print(what, file).map_err(PyValueError::new_err)
   }
 
+  #[pyfunction]
+  fn expectations(layout: &str, module: &[u8], measures: Vec<Vec<u8>>) -> PyResult<String> {
+    loxodrome_profile::expectations::read(layout, module, &measures).map_err(PyValueError::new_err)
+  }
+
   /// Apply the same declaration and measurement checks as lox-schema fill.
   #[pyfunction]
   fn fill_for_compiler(schema: &str, said: &str, settings: &str) -> PyResult<String> {

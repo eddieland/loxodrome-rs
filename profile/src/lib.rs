@@ -9,6 +9,7 @@ pub mod branches;
 pub mod command;
 mod compare;
 mod cost;
+pub mod expectations;
 mod flame;
 mod growth;
 mod hints;

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { loadCore } from "../page/core.mjs";
 import { Measures, ask, openMap, report, Rule, start } from "../page/rules.mjs";
@@ -77,6 +77,39 @@ for (const rule of swings) {
 
 // Links, exceptions by links, quantities of the schema, texts, whole numbers.
 const park = readFileSync("target/park.json", "utf8");
+// Check the same edits against ordinary release modules, without their sources.
+{
+  const old = mkdtempSync("target/schema-change-");
+  try {
+    mkdirSync(`${old}/rules`);
+    mkdirSync(`${old}/measures`);
+    copyFileSync(MEASURES, `${old}/measures/park-measures.wasm`);
+    copyFileSync("tests/park/schema.toml", `${old}/schema.toml`);
+    const schema = readFileSync(`${old}/schema.toml`, "utf8");
+    for (const ending of LANGUAGES) {
+      for (const name of ["net_tested", "post_near", "post_load", "post_clear", "post_pair", "post_rope", "chute_drops"]) {
+        copyFileSync(`target/${name}.${ending}.wasm`, `${old}/rules/${name}.wasm`);
+      }
+      for (const [before, after, affected, exit = 0] of [
+        ["Who it is made for.", "Who rode it.", ["net.tested", "post.load", "post.near"]],
+        ["How deep the sand is", "The minimum depth", ["chute.drops"]],
+        ["The chute as surveyed", "The chute as built", ["chute.drops", "post.rope"]],
+        ["No rule reads it.", "Unused.", []],
+        ["Post.age_group", "Post.year_group", ["post.load", "post.near"], 1],
+        ["[kind.Post]", '[kind.Swing]\nis = "Frame"\nabout = "A swing."\n[kind.Post]', ["post.clear", "post.load", "post.near", "post.rope"]],
+      ]) {
+        writeFileSync(`${old}/new.toml`, schema.replace(before, after));
+        const result = spawnSync(".venv/bin/lox", ["schema-change", old, `${old}/new.toml`, "--json"], { encoding: "utf8" });
+        assert.equal(result.status, exit, result.stderr || result.stdout);
+        const status = exit ? "BUILD AGAIN CANNOT HELP" : "LOOK AT IT";
+        const touched = JSON.parse(result.stdout).rules.filter((r) => r.status === status);
+        assert.deepEqual(touched.map((r) => r.id), affected, `${ending} ${before}`);
+      }
+    }
+  } finally {
+    rmSync(old, { recursive: true });
+  }
+}
 checked(park, "target/net_tested", 8);
 checked(park, "target/post_near", 8);
 checked(park, "target/post_room", 3);

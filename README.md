@@ -10,6 +10,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 **To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
 
 [Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. The search clock starts after the build.
+[Check a proposed schema with `lox schema-change OLD NEW`](docs/schema-change.md) to see which rules and loaders need work before merging.
 
 **To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**
 
