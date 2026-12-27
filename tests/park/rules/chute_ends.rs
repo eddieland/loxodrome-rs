@@ -51,6 +51,6 @@ pub fn examples() -> Vec<Example> {
     )
     .no_verdict("C", "missing_value"),
     example("Nobody measured how high it is", [dry(), pit(4.0)]).no_verdict("C", "missing_height"),
-    example("There is no such pit", [chute(1.0)]).no_verdict("C", "missing_thing"),
+    example("There is no such pit", [chute(1.0)]).no_verdict("C", "schema"),
   ]
 }

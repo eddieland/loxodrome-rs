@@ -194,7 +194,7 @@ page: types page/engine.wasm ## Build what the page needs, then open page/index.
 	$(call module,example/playground/rules/swing_room.py,page/swing_room.py.wasm)
 
 .PHONY: test-wasm
-test-wasm: test-try test-typescript page measures ## Judge the small map with what a page loads, in Node, and compare with Python
+test-wasm: test-say-more test-try test-typescript page measures ## Judge the small map with what a page loads, in Node, and compare with Python
 	cargo run -q --locked -p loxodrome-schema -- layout tests/park/schema.toml > target/park.json
 	$(call module,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
 	$(call module,tests/park/rules/post_near.py,target/post_near.py.wasm)
@@ -202,6 +202,9 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
+	$(call module,tests/park/rules/chute_band.py,target/chute_band.py.wasm)
+	$(call rust,tests/park,chute_band,target/chute_band.rs.wasm)
+	$(call script,tests/park,chute_band,target/chute_band.ts.wasm)
 	$(call module,tests/park/rules/chute_run.py,target/chute_run.py.wasm)
 	$(call module,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
@@ -261,6 +264,13 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
+say_more = chute_crossings chute_surveys post_depth frame_posts post_pair post_apron
+.PHONY: test-say-more
+test-say-more: types measures
+	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true
+	$(foreach name,$(say_more),$(call rust,tests/park,$(name),target/$(name).rs.wasm) && ) true
+	$(foreach name,$(say_more),$(call script,tests/park,$(name),target/$(name).ts.wasm) && ) true
+
 .PHONY: test-random-rules
 test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
 	uv sync -q --locked
@@ -275,7 +285,7 @@ test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-r
 	node tests/numbers.mjs
 	.venv/bin/python -m tests.test_combinations > target/combinations.json
 	node tests/combinations.mjs
-	node tests/pieces.mjs
+	node --experimental-strip-types tests/pieces.mjs
 	node tests/bad-rows.mjs
 	node tests/bad-row-pairs.mjs
 	node tests/coverage-pairs.mjs

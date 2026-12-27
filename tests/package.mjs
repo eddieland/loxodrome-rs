@@ -33,6 +33,10 @@ for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
   const subjects: string[] = answer.subjects;
 }
+const bound: "lower" | "upper" | undefined = report.findings[0]?.bound;
+const equality: boolean | undefined = report.findings[0]?.limit.break_at;
+const high: number | undefined = report.findings[0]?.limit.upper?.value;
+const where: string | null | undefined = report.findings[0]?.limit.upper?.where.corner;
 const certain: boolean | undefined = report.findings[0]?.limit.certain;
 const others: string[] | undefined = report.findings[0]?.limit.alternatives;
 // @ts-expect-error A gap names its subjects together.
@@ -58,8 +62,10 @@ for (const end of ["py", "rs", "ts"]) {
 }
 // A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
 for (const [fieldName, version, diagnosis] of [
-  ['"format":3', 2, /rebuild for format 3/],
+  ['"format":3', 1, /rebuild for format 3/],
   ['"words_of_core":3', 0, /rebuild for revision 3/],
+  ['"words_of_core":3', 2, /rebuild for revision 3/],
+  ['"format":3', 2, /rebuild for format 3/],
   ['"words_of_core":3', 4, /rebuild for revision 3/],
 ]) {
   const bytes = readFileSync("page/swing_room.py.wasm");

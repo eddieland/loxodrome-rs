@@ -28,6 +28,16 @@ pub struct Word {
 }
 
 const ALL: &[Word] = &[
+  word("emit_begin", "starts a measurement for one partner", &[Thing, Place]),
+  word(
+    "emit_gap",
+    "records a gap for one partner",
+    &[Other, Other, Other, Other],
+  ),
+  asks("knows_height", "whether a height was measured", &[Other, Place]),
+  asks("written", "counts the ids written in a link list", &[Thing, Other]),
+  asks("precedes", "orders two things for a symmetric rule", &[Thing, Thing]),
+  word("rule_bound", "marks a lower or upper bound", &[Other, Other, Thing]),
   word("emit", "measures for one other thing", &[Thing, Other, Place]),
   word("emit_show", "shows another place on that measurement", &[Other, Place]),
   word("natural_log", "the natural logarithm of a number", &[Other]),

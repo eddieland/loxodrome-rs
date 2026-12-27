@@ -7,6 +7,7 @@ import { loadCore } from "../page/core.mjs";
 import { Measures, Rule, openMap, report } from "../page/rules.mjs";
 import { judge } from "../page/index.mjs";
 import { Pieces } from "../page/pieces.mjs";
+import { sayMore } from "./say-more.mjs";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
 const plain = await loadCore(readFileSync("page/engine.wasm"));
@@ -294,8 +295,10 @@ for (const language of ["py", "rs", "ts"]) {
 }
 plain.drop_map(map);
 
-async function recording(names, snapshot, passed, tried = []) {
-  const modules = names.map(name => `target/${name}.py.wasm`);
+sayMore(plain, core, schema, cases);
+
+async function recording(names, snapshot, passed, tried = [], language = "py") {
+  const modules = names.map(name => `target/${name}.${language}.wasm`);
   const bytes = modules.map(file => readFileSync(file));
   const data = JSON.stringify(snapshot);
   const options = { recordPasses: true };
@@ -317,6 +320,20 @@ async function recording(names, snapshot, passed, tried = []) {
   ordinary.close();
   worker.close();
   return report;
+}
+
+// Each endpoint of the open band passes once, while the third crossing fails.
+for (const language of ["py", "ts", "rs"]) {
+  await recording(["chute_band"], {
+    crs: "OGC:CRS84",
+    chute: [
+      { id: "A", staffed: false, geometry: [[0, 0, 4000], [40000, 0, 4000]] },
+      { id: "B", geometry: [[10000, -9000, 3000], [10000, 9000, 3000]] },
+      { id: "C", geometry: [[20000, -9000, 1000], [20000, 9000, 1000]] },
+      { id: "D", geometry: [[30000, -9000, 1100], [30000, 9000, 1100]] },
+    ],
+  }, ["chute.band/A@B", "chute.band/A@C"], [], language);
+  assert.deepEqual(cases.at(-1).report.findings.map(f => f.key), ["chute.band/A@D"]);
 }
 
 // Only the passing target remains. Q's empty search adds nothing.

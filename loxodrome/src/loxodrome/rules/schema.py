@@ -250,6 +250,17 @@ class Thing:
                 return False
         return True
 
+    def precedes(self, other: Thing) -> bool:
+        """Whether this end owns the pair in a symmetric search."""
+        return core.precedes(self._n, other._n) == 1
+
+    def written(self, link: Any, /) -> int:
+        """Count entries of a forward list, even when a target is missing."""
+        count = core.written(self._n, link.number)
+        if count < 0:
+            raise link.missing(self, "missing_link")
+        return count
+
     def links_to(self, link: Any, other: Thing, /) -> bool:
         """Whether the link names this thing, without reading any other target."""
         answer = core.links_to(self._n, link.number, other._n)

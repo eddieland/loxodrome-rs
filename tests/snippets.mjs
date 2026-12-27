@@ -38,6 +38,16 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Slide", "return it.written(Frame.posts);"),
+  count("Slide", 'return it.knows("corner") ? 1 : 0;'),
+  count("Chute", "return it.geometry.knowsHeight(it.start()) ? 1 : 0;"),
+  count("Post", "for (const p of near(Post, it, meters(2))) if (it.precedes(p)) emit(p, { value: 1 }); return null;"),
+  count("Post", 'return { value: 1, upperBound: ["missing_link", it] };'),
+  count("Post", 'return { value: 1, lowerBound: ["missing_link", it] };'),
+  count("Slide", 'for (const p of it.posts) emit(p, () => ({ value: p.ageGroup === "all" ? 1 : 0 })); return null;'),
+  count("Slide", 'for (const p of it.posts) { emit(p, () => ({ value: 1 }), it.start()); emit(p, () => ({ value: 2 }), it.end()); } return null;'),
+  count("Slide", 'for (const p of it.posts) emit(p, () => ({ value: 1, upperBound: ["missing_link", p] })); return null;'),
+  size("Slide", 'for (const p of it.posts) emit(p, () => ({ value: mm(squareRoot(-1, p)) })); return null;'),
   count("Post", "let n = 0; for (const frame of near(Frame, it, meters(2))) if (frame.linksTo(Frame.posts, it)) n += 1; return n;"),
   count("Chute", "return it.linksTo(Chute.into, it.into) ? 1 : 0;"),
   // Profiles are kept in the engine. A section and a list both survive other questions.
@@ -138,6 +148,19 @@ export const SAME = [
   count("Slide", "const [first, ...rest] = it.posts; return first ? rest.length : -1;"),
   count("Slide", "const n = [4, 5, 6][it.posts.length] ?? 9; return n;"),
   count("Slide", "const n = [0, 0][it.posts.length - 1] ?? 9; return n;"),
+  count("Slide", `const widths = it.posts.map((post): [number, Post] => [post.carries.length, post]);
+    let widest = widths[0];
+    if (widest === undefined) return null;
+    for (const one of widths) { if (one[0] > widest[0]) widest = one; }
+    return Math.round(widest[0]);`),
+  count("Slide", `let widest = it.posts[0];
+    if (widest === undefined) return null;
+    let i = 0;
+    while (i < it.posts.length) {
+      const one = it.posts[i]; i++;
+      if (one !== undefined && one.carries.length > widest.carries.length) widest = one;
+    }
+    return widest.carries.length;`),
   count("Slide", "let last: Post | null = null; for (const post of it.posts) last = post; return last ? 1 : 0;"),
   count("Slide", "let last: Post | null = null; for (const post of it.posts) if (last === null) last = post; if (last === null) return 0; return last.carries.length;"),
   size("Chute", "return it.into.depth ?? mm(-5);"),
@@ -266,6 +289,19 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", `let widest: Post | null = it.posts[0] ?? null;
+    if (widest === null) return null;
+    for (const one of it.posts) {
+      if (one.carries.length > widest.carries.length) widest = one;
+      if (one.ageGroup === null) widest = null;
+    }
+    return 1;`, "if (widest === null)"),
+  no("Slide", `let widest = it.posts[0];
+    if (widest === undefined) return null;
+    for (const one of it.posts) {
+      if (widest.carries.length > 0) widest = one.carries[0]?.posts[0];
+    }
+    return 1;`, "if (widest === undefined)"),
   no("Slide", "return it.geometry.start().heightUm();", "does not exist"),
   no("Slide", "return it.start().height();", "does not exist"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),
@@ -333,7 +369,7 @@ export const REFUSED = [
   no("Slide", "return it.posts[it.posts.length / 2] ? 1 : 0;", "a position is a whole number"),
   no("Slide", "return it.length().base;", "ask a quantity for `.count("),
   no("Slide", "return new Length(3).count(\"mm\") > 1 ? 1 : 0;", "say the unit"),
-  no("Slide", "return it.knows(\"posts\") ? 1 : 0;", "only for a value, and not for a link"),
+  no("Slide", "return it.knows(\"posts\") ? 1 : 0;", "knows needs a value or single link"),
   no("Slide", "return seen.length;", "stand at the top of a rule|stays as it is written", "const seen: string[] = []; seen.push(\"a\");"),
   no("Slide", "return count(3);", "calls itself|needs a loop", "function count(n: number): number { return n > 0 ? count(n - 1) : 0; }"),
   no("Slide", "return pick([1]) ?? 0;", "without `<T>`", "function pick<T>(all: T[]): T | undefined { return all[0]; }"),

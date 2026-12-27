@@ -55,7 +55,7 @@ pub fn examples() -> Vec<Example> {
     example(
       "The corner is not on the map",
       [tested(kg(80.0)).with(Frame::CORNER, Some("new".into()))],
-    ),
+    ).no_verdict("N", "schema"),
     example("Nobody tested it", [net()]).no_verdict("N", "missing_value"),
   ]
 }

@@ -20,11 +20,29 @@ P stands about 11 cm inside the east edge of a survey. A second post Q stands 1 
 
 The two-meter search from P now gives a gap about `post` with reason `outside_coverage`. At I the search fits and the answer is known. For a gate with no drawing that links to P, the search from P has the same gap whichever worker owns the gate. For a path, include every segment in the survey, even where the boundary bends inward between two surveyed vertices.
 
+## What if a slide names a missing post?
+
+Slide F lists P and Q. Only P has a row. The [installation test](../tests/test_windows.py) changes the survey without editing F.
+
+| Scope of `post` | `post.near/F/Q` | Schema finding |
+| --- | --- | --- |
+| Windowed, including a per-kind outline | `outside_coverage` about `post` | None |
+| Global, including `"world"` | `schema` about `Q` | `schema.missing_target/F@posts` |
+| Q arrives, even as an extra row outside the outline | Compare the measured distance | None |
+
+`frame.posts/F` counts two in every case. F and P can still pass their own comparisons. For a link to several possible kinds, a single windowed destination leaves room for the absent id. A wrong kind or a supplied row that fails validation still has its own evidence.
+
+## What if one search runs out of map?
+
+[Post apron](../tests/park/rules/post_apron.py) finds three slides near P. For each one it looks for pits within a meter of the nearest point. When only the search on R leaves the pit survey, the report contains a finding on `post.apron/P@L`, a gap on `post.apron/P@R` and `post.apron/P@C` in `passed`. Narrow the slide survey so the first search no longer fits and the only result is a gap on `post.apron/P`.
+
+[Post pair](../tests/park/rules/post_pair.py) needs the complete search before it can choose an owner. If A is outside and only Z remains, the gap on `post.pair/Z` warns that even the nearest post could be missing. The engine cannot name A from that search. When both ends are supplied, the earlier one still owns the pair even if its search gets a gap. Moving the job with `owners` has no effect on that choice.
+
 ## Can anything outside link in?
 
 A long slide can reach an interior post. The rule that counts frames needs no spatial search, so its declared search distance cannot answer this question. If the host can guarantee that every frame comes within 3 m of every post it names, `incoming_m` above suffices to count frames at I. P still needs more survey. The key names the forward property where it was declared, including any kinds that inherit it. Never estimate this bound from the rows that happened to arrive.
 
-If no bound is known, leave it out. Every reverse read with a windowed source then gets a gap, including at I. Alternatively, supply the entire source tables and declare `"kinds":{"net":"world","slide":"world"}` inside `covers`. Each table can also give its own shell. Omit the table itself and it is still unknown. Supply every unlocated source, every shape touching the promised region and any rows needed by links. The host bears responsibility for the claim. [Full header and edit semantics](../contract.md#map-coverage).
+If no bound is known, leave it out. Every reverse read with a windowed source then gets a gap, including at I. Alternatively, supply the entire source tables and declare `"kinds":{"net":"world","slide":"world"}` inside `covers`. Each table can also give its own shell. Omit the table itself and it is still unknown. Supply every unlocated source and every shape touching the promised region. Add other linked rows to settle the reads that need them. The host bears responsibility for the claim. [Full header and edit semantics](../contract.md#map-coverage).
 
 If S1 names P and S2 omits `posts`, neither a window nor a bound can fill in the blank. `post.load` gets `unknown_incoming` about S2. An explicit `"posts":[]` settles it. Similarly, an inspection with a missing link could be the very record a rule requires.
 
@@ -63,46 +81,52 @@ taskset -c 2 cargo test --release -p loxodrome-engine --lib survey_cost -- --ign
 
 ## Paired parks
 
-[The test](../tests/windows.mjs) uses seed `0x5eed` to draw complete parks and compare them with cuts from the same parks. Every cut drops edge rows. Some cuts also omit a list, omit a whole table, or narrow the post window and remove an interior row. Jobs are keyed by rule and surviving first id. A false pass means the cut passed a job for which the complete park gave a different status. A missing first row contributes no job. Each run checks ordinary report bytes against a join in reverse delivery order.
+[The test](../tests/windows.mjs) uses seed `0x5eed` to draw complete parks and compare them with cuts from the same parks. Every cut drops edge rows. Some cuts also omit a list, omit a whole table, or narrow the post window and remove an interior row. The rules include a symmetric pair, a count of written entries and a walk whose second branch can leave the survey.
 
-| 1,000 pairs, 15,888 surviving jobs | 129ed49 without a window header | With the header |
+A job is one rule and one surviving first id. A false pass means the cut passed a job for which the complete park gave a different status. The test also compares the actual findings and passing keys, including those in jobs with gaps. Each run checks whole reports against a join in reverse delivery order.
+
+| 1,000 pairs, 35,019 surviving jobs | Without a window header | With the header |
 | --- | ---: | ---: |
-| False passes on `post.load` | 311 | 0 |
-| False passes on `post.clear` | 668 | 0 |
-| False passes on `post.room` | 668 | 0 |
-| Total false passes | 1,647 | 0 |
-| Jobs with no verdict | 7,035 | 9,096 |
+| False passes on `post.load` | 500 | 0 |
+| False passes on `post.clear` | 697 | 0 |
+| False passes on `post.room` | 697 | 0 |
+| False passes on `post.pair` | 768 | 0 |
+| False passes on `post.depth` and `frame.posts` | 0 | 0 |
+| Total false passes | 2,662 | **0** |
+| Jobs with a gap | 9,516 | 13,694 |
 
-The additional 2,061 gaps are the price of requiring sufficient evidence on these maps. All 6,792 remaining verdicts matched the complete job, including its findings. The complete reports in both builds had the same SHA-256 digest, `84b9336a9b4c5a41347225ef3aa3f130bbaed3ee9a0fdd9d7525cf6c9d9c3871`. These counts describe this sample, whose edge cases were chosen deliberately. Omitting the header on the new build reproduced all the base counts.
+All 21,325 definite window verdicts agreed with the complete parks. In 183 walks the known branch already exceeded the maximum. Another 250 reached the missing corner without proving a breach and correctly gave no passing key. Both runs recorded the same SHA-256 digest for the complete reports, `21e04bb26de6016bfff3e88ab3536356eee8048368c30733b349b97e437c0323`. The counts describe this deliberately chosen sample.
 
-Run `make whole` to build all the park modules, then run the following in the checkout. For the original engine, build `129ed49` separately, copy only `tests/windows.mjs` to that checkout and run the first command there. The base already returned the right gaps for omitted forward lists in both modes. Its direct Rust map reader could still expose a partial list.
+Run `make whole` to build the park modules, then compare the same cuts with and without their headers.
 
 ```sh
 PARK_CASES=1000 node tests/windows.mjs --blind
 PARK_CASES=1000 node tests/windows.mjs
 ```
 
-A separate check, `PARK_CASES=256 node tests/coverage-pairs.mjs`, exercises the existing missing-row, list and table cases without survey windows. Across 11,644 surviving jobs it found zero false passes. The two samples have different rules and damage patterns.
+The earlier three-rule sample at `5f98c70` had 15,888 surviving jobs. It found 1,647 false passes without a header and zero with one. The expanded sample changes the rows as well as the rules.
+
+A separate check, `PARK_CASES=256 node tests/coverage-pairs.mjs`, exercises missing rows, lists and tables without survey windows. It found zero false passes across 11,644 surviving jobs.
 
 ## Independent check on another 1,000 parks
 
 A second author wrote a [new generator and oracle](../host/tests/independent_windows.rs) without seeing the first generator. Each park starts a SplitMix64 stream at `0x5a7c430d12570000` plus the zero-based park number. The windows are 666 diamonds and 334 convex 24-sided outlines. Of these, 200 are wider than 20 km, including 50 drawn 300–560 km wide. Every seventh park centers on 180°.
 
-The generator clips trees and seats with a 1 cm fringe. It keeps whole trails, including one that crosses with both ends out, and keeps linked kiosks and markers. Six rules search from a place, along a trail, through one and two links, count seats from the reverse list at a kiosk, and apply a limit chosen by the neighbouring kiosk's zone.
+The generator clips trees and seats with a 1 cm fringe. It keeps whole trails, including one that crosses with both ends out, and keeps linked kiosks and markers. Eight rules search from a place, along a trail, through one and two links, count seats from the reverse list at a kiosk, apply a limit chosen by the neighbouring kiosk's zone, search inside an emission for a kiosk and count written signs for trees beyond the survey. The sign list can name the same tree several times.
 
 The oracle scans **all rows of the complete park** with its own unrounded WGS84 calculations. It predicts the comparison keys, counts, limits, locations and verdicts. For each complete park and its window, workers answer cuts in reverse delivery order. The joined and whole reports must match byte for byte. The counts below apply to each mode, with each job counted once.
 
 | Result | Complete parks | Windows |
 | --- | ---: | ---: |
-| Jobs | 55,348 | 35,228 |
-| Passes | 23,603 | 10,198 |
-| Findings | 31,745 | 13,703 |
-| Gaps | 0 | 11,327 |
-| Wrong answers among definite verdicts | 0 / 55,348 | **0 / 23,901** |
+| Jobs | 72,435 | 47,285 |
+| Passes | 30,845 | 15,132 |
+| Findings | 41,590 | 19,560 |
+| Gaps | 0 | 12,593 |
+| Wrong answers among definite verdicts | 0 / 72,435 | **0 / 34,692** |
 
-Blindly using the cropped counts would have changed 4,175 findings into passes. The windows gave **0 unnecessary gaps in 20,861 certain jobs deep inside**. Deep means at least 10 m to spare beyond the 6 m search disk or tube, or beyond the 12 m guaranteed range of incoming links. The first point and any intermediate link point also need 10 m inside. These jobs included 4,253 place searches, 2,034 line searches, 4,176 one-link searches, 4,218 two-link searches, 2,004 reverse counts and 4,176 comparisons with a neighbour-dependent limit.
+Blindly using the cropped counts would have changed 4,590 findings into passes. The windows gave **0 unnecessary gaps in 27,356 certain jobs deep inside**. Deep means at least 10 m to spare beyond the 6 m search disk or tube, or beyond the 12 m guaranteed range of incoming links. The first point and any intermediate link point also need 10 m inside. The 2,319 deep written counts need only the first point.
 
-The oracle checks the convex windows by signed distances to their sides, with a 2 mm guard for the different projections and rounding. All 23,900 clearly covered jobs got a verdict and all 11,325 clearly unsupported jobs got a gap. Three more fell within the guard band. Two got a gap and one got a verdict, checked against the complete park like every other definite answer.
+The oracle checks the convex windows by signed distances to their sides, with a 2 mm guard for the different projections and rounding. All 34,691 clearly covered jobs got a verdict and all 12,591 clearly unsupported jobs got a gap. Three more fell within the guard band. Two got a gap and one got a verdict, checked against the complete park like every other definite answer.
 
 ```sh
 cargo test -p loxodrome-host --test independent_windows -- --ignored --nocapture

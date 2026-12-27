@@ -142,10 +142,10 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
   if rules.iter().any(|r| r.schema != map.schema.digest) {
     return Err("wrong schema".into());
   }
-  rows::partial(&mut map, &data.to_string())?;
+  rows::edit(&mut map, &data.to_string())?;
   if !piece.omitted.is_empty() {
     map.omitted.clone_from(&piece.omitted);
-    map.connect_rows(true);
+    map.connect();
   }
   map.incomplete.clone_from(&piece.incomplete);
   map.piece_columns.clone_from(&piece.columns);
@@ -248,7 +248,7 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
       .map(|n| n.as_u64().unwrap_or(u64::MAX) as u32)
       .filter(|&t| map.omission(t).is_none())
       .map(|t| map.id(t))
-      .find(|id| !contains(id))
+      .find(|id| !contains(id) && !job.absent.iter().any(|absent| absent == id))
       .map(str::to_owned)
   });
   if let Some(id) = outside {

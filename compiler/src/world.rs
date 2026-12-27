@@ -123,10 +123,12 @@ const MEASURES: [&str; 8] = [
   "holds",
   "square_meters",
 ];
-const TAKEN: [&str; 22] = [
+const TAKEN: [&str; 24] = [
   "id",
   "knows",
   "links_to",
+  "written",
+  "precedes",
   "name_in_finding",
   "place",
   "start",
@@ -148,7 +150,7 @@ const TAKEN: [&str; 22] = [
   "_n",
 ];
 
-const LOX: [&str; 56] = [
+const LOX: [&str; 59] = [
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -169,6 +171,9 @@ const LOX: [&str; 56] = [
   "Area",
   "AtLeast",
   "AtMost",
+  "Band",
+  "Above",
+  "Below",
   "Drawn",
   "Example",
   "Length",

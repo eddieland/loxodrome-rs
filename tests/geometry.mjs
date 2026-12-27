@@ -10,6 +10,8 @@ import { nativeReport } from "./same.mjs";
 const schema = "target/survey.json";
 const read = file => readFileSync(file, "utf8");
 const profile = "tests/survey/check.toml";
+const layoutFormat = JSON.parse(read(schema)).format;
+assert.equal(layoutFormat, 3);
 // Native and page hosts expose the same word list to compiled guests.
 // They cannot run a nested judgement or reset a failed read.
 const core = await loadCore(readFileSync("page/engine.wasm"));
@@ -67,7 +69,7 @@ for (const name of ["park", "repair"]) {
         const wasm = new WebAssembly.Module(code);
         const [header] = WebAssembly.Module.customSections(wasm, "rule");
         const section = JSON.parse(new TextDecoder().decode(header));
-        assert.equal(section.format, 3);
+        assert.equal(section.format, layoutFormat);
         assert.equal(section.needs, undefined);
         assert.ok(section.reads.includes("vertex_height"));
       }

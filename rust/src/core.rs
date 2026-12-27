@@ -23,6 +23,12 @@ macro_rules! imports {
 imports! {
   "core" {
     name(thing: i32) -> i32;
+    emit_begin(other: i32, along: i32) -> i32;
+    emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32;
+    knows_height(ticket: i32, place: i32) -> i32;
+    written(thing: i32, property: i32) -> i32;
+    precedes(one: i32, other: i32) -> i32;
+    rule_bound(direction: i32, reason: i32, subject: i32) -> i32;
       emit(other: i32, value: f64, place: i32) -> i32;
       emit_show(label: i32, place: i32) -> i32;
     kind(thing: i32) -> i32;

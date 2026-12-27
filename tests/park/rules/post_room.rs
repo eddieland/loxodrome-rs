@@ -6,6 +6,7 @@ use crate::kinds::{Frame, Post, Slide};
 
 pub const RULE: Rule<Length> = Rule::new("post.room", 1, AtLeast("min_room_mm"))
   .reach(meters(2.1))
+  .horizon(meters(2.1))
   .shows(&["post"]);
 
 pub fn judge(post: Post) -> Judged<Length> {

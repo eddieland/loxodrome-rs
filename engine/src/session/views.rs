@@ -34,7 +34,7 @@ impl Session {
     if self.call.invalid {
       2
     } else {
-      i32::from(self.call.blocked.is_some())
+      i32::from(self.call.scope.is_none() && self.call.blocked.is_some() && !self.call.unfinished_walk)
     }
   }
 
@@ -95,15 +95,14 @@ impl Session {
   }
 }
 
-// No failed result passes the host import wrapper. An invalid ticket is a
-// module fault, never a gap. Only an explicitly absent sample gives NaN.
+// A malformed ticket always stops the rule, including after a missing
+// sample in the same callback. Survey failures use the NaN marker and
+// leave their reason with the judgement or the open emission.
 fn checked<T>(failed: T, f: impl FnOnce(&mut Session) -> Option<T>) -> T {
   with(|s| match f(s) {
     Some(value) => value,
     None => {
-      if s.call.blocked.is_none() {
-        s.call.invalid = true;
-      }
+      s.call.invalid = true;
       failed
     }
   })
@@ -157,7 +156,9 @@ pub fn vertex_height(place: i32, survey: i32) -> f64 {
     if point.thing != v.owner || !matches!(survey, 1 | 2) || survey != v.survey {
       return None;
     }
-    s.check_promise(v.owner, v.column)?;
+    if s.check_promise(v.owner, v.column).is_none() {
+      return Some(f64::NAN);
+    }
     let h = s.map()?.geometry(v.owner, v.column)?.height(point.index);
     h.map(|n| n as f64).or_else(|| (survey == 2).then_some(f64::NAN))
   })
@@ -165,13 +166,27 @@ pub fn vertex_height(place: i32, survey: i32) -> f64 {
 
 /// A derived position has a height only relative to its own survey.
 pub fn geometry_height(ticket: i32, place: i32) -> f64 {
+  survey_height(ticket, place, true)
+}
+
+/// Probe the same survey without consuming a missing or rejected sample.
+pub fn knows_height(ticket: i32, place: i32) -> i32 {
+  i32::from(survey_height(ticket, place, false).is_finite())
+}
+
+fn survey_height(ticket: i32, place: i32, require: bool) -> f64 {
   checked(f64::NAN, |s| {
     let v = s.view(ticket)?;
     let point = s.place(place)?;
     if point.thing != v.owner || !matches!(v.survey, 1 | 2) {
       return None;
     }
-    s.check_promise(v.owner, v.column)?;
+    if !require && s.map()?.failure(v.owner, v.column).is_some() {
+      return Some(f64::NAN);
+    }
+    if s.check_promise(v.owner, v.column).is_none() {
+      return Some(f64::NAN);
+    }
     point
       .height_um(s.map()?)
       .or_else(|| (v.survey == 2).then_some(f64::NAN))

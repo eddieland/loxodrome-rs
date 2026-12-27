@@ -8,6 +8,7 @@ from tests.park.kinds import Frame, Net, Post, Slide
     version=1,
     limit=AtLeast("min_room_mm", Length),
     reach=meters(2),
+    horizon=meters(2),
 )
 def post_clear(post: Post) -> Measured:
     """A post stands apart from other posts and from what it does not carry."""

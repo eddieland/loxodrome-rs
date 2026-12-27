@@ -71,7 +71,7 @@ function bare(node) {
   return node;
 }
 /** What an arrow function gives if it is one value, also in `{ return … }`. */
-function given(node) {
+function arrowValue(node) {
   if (node.body.kind !== Is.Block) return node.body;
   const [only, more] = node.body.statements;
   return !more && only?.kind === Is.ReturnStatement ? only.expression : null;
@@ -389,6 +389,7 @@ class Body {
         }
         if (called.kind !== Is.PropertyAccessExpression) return false;
         const name = called.name.text;
+        if (name === "written" && this.isThing(this.sortOf(called.expression))) return true;
         if (name === "heightUm" && ["Surveyed", "MaybeSurveyed"].includes(this.sortOf(called.expression))) return true;
         if (this.isBuiltIn(called.expression, "Math")) {
           if (["floor", "ceil", "trunc", "round"].includes(name)) return true;
@@ -417,7 +418,7 @@ class Body {
     // What it has so far is whole if all that comes to it is.
     return this.supposed(key, () => {
       const begins = start ? this.isWhole(start) : this.holdsWhole(node.expression.expression);
-      const value = FUNCTIONS.includes(by?.kind) && given(by);
+      const value = FUNCTIONS.includes(by?.kind) && arrowValue(by);
       return begins && Boolean(value) && this.isWhole(value);
     });
   }
@@ -442,7 +443,7 @@ class Body {
     if (name === "map") {
       const [by] = all;
       if (by?.kind === Is.Identifier) return this.measureOf(by)?.gives === "whole number" || this.passedWhole(by, called.expression);
-      const value = FUNCTIONS.includes(by?.kind) && given(by);
+      const value = FUNCTIONS.includes(by?.kind) && arrowValue(by);
       return Boolean(value) && this.isWhole(value);
     }
     if (name === "concat" && !all.every((one) => this.holdsWhole(one))) return false;
@@ -835,7 +836,7 @@ class Body {
     };
     if (grows) {
       const sign = node.operator === Is.PlusPlusToken ? "+" : "-";
-      return [this.make(node, "assign", name(target), this.make(node, "math", sign, name(target), this.make(node, "int", 1)))];
+      return [this.make(node, "set_present", name(target), this.make(node, "math", sign, name(target), this.make(node, "int", 1)))];
     }
     const sign = node.kind === Is.BinaryExpression && node.operatorToken.kind;
     const whole = (one) => (this.isList(one) ? this.valueOf(one, "holdsWhole") : this.isWhole(one));
@@ -850,9 +851,14 @@ class Body {
         this.make(from, "tuple", others.map((one, at) => this.fit(one, whole(ones[at])))),
       )];
     }
-    if (sign === Is.EqualsToken) return [this.make(node, "assign", name(target), this.fit(node.right, whole(target)))];
+    if (sign === Is.EqualsToken) {
+      // The loop may come back here with the new value. Keep the checker’s
+      // proof about the right hand side, even if the variable allows null.
+      const what = this.can(node.right, NONE) ? "assign" : "set_present";
+      return [this.make(node, what, name(target), this.fit(node.right, whole(target)))];
+    }
     if (CHANGES.has(sign) && this.sortOf(target) === "number" && this.sortOf(node.right) === "number") {
-      return [this.make(node, "assign", name(target), this.make(node, "math", CHANGES.get(sign), name(target), this.expr(node.right)))];
+      return [this.make(node, "set_present", name(target), this.make(node, "math", CHANGES.get(sign), name(target), this.expr(node.right)))];
     }
     if (sign >= Is.FirstAssignment && sign <= Is.LastAssignment) {
       throw new Refused(node, "write this out, as in `count = count ?? 0` or `half = half / 2`");
@@ -916,10 +922,10 @@ class Body {
   measurement(value) {
     const parts = this.parts(value);
     for (const name of parts.keys()) {
-      if (!["value", "at", "show"].includes(name)) throw new Refused(parts.get(name), "`judge` returns `value`, `at` and `show`");
+      if (!["value", "at", "show", "lowerBound", "upperBound"].includes(name)) throw new Refused(parts.get(name), "`judge` returns `value`, optional `at` and `show`, and at most one of `lowerBound` or `upperBound`");
     }
     // JavaScript works them out as they are written, and the first that is not known is told.
-    const order = ["value", "at", "show"].filter((name) => parts.has(name));
+    const order = ["value", "at", "show", "lowerBound", "upperBound"].filter((name) => parts.has(name));
     const last = [...parts.keys()].findLast((name, at) => name !== order[at]);
     if (last && ![...parts.values()].every((one) => bare(one).kind === Is.Identifier || bare(one).kind === Is.ObjectLiteralExpression)) {
       throw new Refused(value, "write `value`, `at` and `show` in this order: the first that is not known is told");
@@ -933,6 +939,14 @@ class Body {
       });
       const show = this.make(value, "attribute", made, "show");
       if (places.length) made = this.make(value, "call", show, [], places);
+    }
+    for (const name of ["lowerBound", "upperBound"]) {
+      if (!parts.has(name)) continue;
+      const bound = bare(parts.get(name));
+      if (bound.kind !== Is.ArrayLiteralExpression || bound.elements.length !== 2) {
+        throw new Refused(bound, "give the reason and thing together, e.g. ['missing_link', frame]");
+      }
+      made = this.call(bound, made, snake(name), ...bound.elements.map(one => this.expr(one)));
     }
     return made;
   }
@@ -1367,20 +1381,21 @@ class Body {
     }
     if (this.isThing(sort)) {
       if (name === "equals") return this.make(node, "compare", this.expr(owner), [["==", this.expr(given[0])]]);
-      if (name === "linksTo") {
+      if (name === "precedes") return this.call(node, this.expr(owner), word, this.expr(given[0]));
+      if (name === "linksTo" || name === "written") {
         const link = bare(given[0]);
         const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
         const property = this.kinds.get(ownerKind)?.get(link.name.text);
         if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
         const part = this.make(link, "attribute", this.lox(link, ownerKind), property.name);
-        return this.call(node, this.expr(owner), word, part, this.expr(given[1]));
+        return this.call(node, this.expr(owner), word, part, ...given.slice(1).map(one => this.expr(one)));
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
     }
     if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
       return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
     }
-    const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
+    const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || name === "knowsHeight" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
     if (!isKnown) throw new Refused(called.name, `a compiled rule cannot ask ${sort === "?" ? "this" : `a ${sort}`} for \`${name}\``);
     return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
   }
@@ -1388,7 +1403,7 @@ class Body {
   known_(node, sort) {
     const own = bare(node).kind === Is.StringLiteral && this.kinds.get(sort)?.get(bare(node).text);
     if (!own) throw new Refused(node, "write the name of a property here, in quotes");
-    if (own.link) throw new Refused(node, "a compiled rule asks so only for a value, and not for a link");
+    if (own.link === "several") throw new Refused(node, "knows needs a value or single link of this kind");
     return this.make(node, "attribute", this.lox(node, sort), own.name);
   }
   named(node, called, given) {
@@ -1400,8 +1415,18 @@ class Body {
       return this.make(node, "call", this.lox(called, snake(this.symbolOf(called).name)), given.map((one) => this.expr(one)), []);
     }
     if (this.isLox(called, "emit")) {
-      const [other, answer] = given;
-      return this.make(node, "call", this.lox(called, "emit"), [this.expr(other), this.measurement(bare(answer))], []);
+      const [other, answer, along] = given;
+      const fn = bare(answer);
+      const args = [this.expr(other)];
+      if (fn.kind === Is.ArrowFunction) {
+        const result = arrowValue(fn);
+        if (fn.parameters.length || !result) throw new Refused(fn, "give emit () => ({ value, at })");
+        args.push(this.make(fn, "lambda", this.measurement(bare(result))));
+      } else {
+        args.push(this.measurement(fn));
+      }
+      if (along) args.push(this.expr(along));
+      return this.make(node, "call", this.lox(called, "emit"), args, []);
     }
     if (this.isLox(called, "setting", "also")) {
       const name = this.symbolOf(called).name;
@@ -1511,7 +1536,7 @@ class Body {
         : this.make(node, "call", this.lox(node, measure.name, "kinds"), names, []));
       return { names, value: call, test: call, whole };
     }
-    const value = [Is.ArrowFunction, Is.FunctionExpression].includes(node?.kind) ? given(node) : null;
+    const value = [Is.ArrowFunction, Is.FunctionExpression].includes(node?.kind) ? arrowValue(node) : null;
     if (!value) throw new Refused(node, "write this as `(one) => value`, or write a loop");
     if (node.parameters.length > most) throw new Refused(node.parameters[most], "a compiled rule has no such value here");
     const names = node.parameters.map((own) => {
@@ -1583,7 +1608,7 @@ class Body {
   /** `(a, b) => a - b`, or the same with what a quantity counts. */
   sorts(node, owner, by) {
     const usage = "a compiled rule sorts numbers with `(a, b) => a - b`, and quantities with `(a, b) => a.count(\"mm\") - b.count(\"mm\")`. For the least of some things use `reduce`";
-    const value = FUNCTIONS.includes(by?.kind) && by.parameters.length === 2 ? bare(given(by)) : null;
+    const value = FUNCTIONS.includes(by?.kind) && by.parameters.length === 2 ? bare(arrowValue(by)) : null;
     if (value?.kind !== Is.BinaryExpression || value.operatorToken.kind !== Is.MinusToken) throw new Refused(by ?? node, usage);
     const names = by.parameters.map((one) => one.name.text);
     const units = [];
@@ -1614,6 +1639,6 @@ class Body {
     }
     if (by.parameters[0].name.kind !== Is.Identifier) throw new Refused(by.parameters[0], "write a plain name here");
     const type = this.type(this.typeAt(by.parameters[0].name), by, whole);
-    return this.make(node, "fold", before.at(-1), type, one, source, begins, this.fit(given(by), whole));
+    return this.make(node, "fold", before.at(-1), type, one, source, begins, this.fit(arrowValue(by), whole));
   }
 }

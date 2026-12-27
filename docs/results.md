@@ -8,7 +8,9 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
-For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A comparison that runs outside coverage contributes no key to `passed`, whether judged whole or in pieces.
+The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
+
+For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
 
 ## When a finding disappears
 
@@ -26,6 +28,7 @@ comparisons. An absent list means the evidence was never requested.
 | Where | How to opt in |
 | --- | --- |
 | Python | `judge.all(record_passes=True).passed` or `example.judge.judge(..., record_passes=True)` |
+| Python edits | `Live(on, rules, record_passes=True).outcome().passed` gives the current keys after each `change`. |
 | Command | `lox judge . --json --record-passes` or `lox-judge --record-passes …` |
 | Rust | `report_recording(schema, rows, rules, profile, true)`, `report_open_recording(rules, profile, true)` or `rule.all_recording(true)` |
 | Page | `judge(layout, rows, modules, { recordPasses: true })` or `rule.all({ recordPasses: true })` |
@@ -62,11 +65,66 @@ the keys to Python and exclude opening the map and writing the file.
 
 ## One call, several measurements
 
-Call `emit(other, measurement)` once per other thing and finish with the ordinary empty return. Each measurement gets its own value, place, shown places and names. Its key adds the target after `@`, as in `post.room/P@A`. A repeated target or mixing emissions with a single return stops the rule. A gap raised by the rule cancels the pending measurements for that call. Uncertainty in a comparison affects only that measurement.
+Use `emit(other, measurement)` once per partner and finish with the ordinary empty return. A missing answer while computing that argument still ends the call. To give each partner its own chance, put the reads inside the emission.
 
-To read any key, split once at `@`, then split each side at `/`. The left side gives the rule and judged ids. The right side gives the targets. A missing right side means no targets. Keep empty fields. Decode each part once, replacing `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. That keeps the link `post.near/A/B` distinct from the emission `post.near/A@B`.
+| Language | Read just for this partner |
+| --- | --- |
+| Python | `emit(other, lambda: Measured(height(other)).at(at))` |
+| TypeScript | `emit(other, () => ({ value: height(other), at }))` |
+| Rust | `RULE.emit_with(other, \|\| Ok(measured(height(other)?).at(at)))` |
 
-Two alternatives lose information. A list of bare values cannot say which thing or place to mark. Numbering by loop position gives a different neighbour the key after an edit or a change of search order.
+On [this map](../tests/park/say-more.json) the [crossings rule](../tests/park/rules/chute_crossings.py) measures 1499 mm for B and lacks a height for A. It gives a finding on `chute.crossings/C@B#0:20000:0` and a gap on `chute.crossings/C@A#0:10000:0`, in either order of visits. A local gap has the same key and subjects as a measurement would, including any extra names. A rejected sample can still give `cause`. A missing column here gives a keyed `not_in_data` gap. A missing answer outside the callback cancels **all** pending answers for that call. Traps and invalid answers stop the rule. So do a nested emission, an empty callback result and mixing emissions with an ordinary measured return.
+
+## Two places for one partner
+
+For [two crossings](../tests/park/rules/chute_surveys.ts), pass the place along the first judged thing as a third argument to `emit` with a callback. In Rust write `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. The place supplied to the emission identifies the occurrence. The measurement's `at` is the pin to display and may be elsewhere. For one target in a call, supply a distinct place every time or omit it and emit just once. This includes gaps and passes. An unlocated duplicate, a repeated place or a place on the wrong thing stops the rule.
+
+For example, `chute.surveys/R%23@S%23%25%2F%40#1:130000:0` identifies chute `R#` and frame `S#%/@`. [Split the key](../tests/keys.ts) in this order.
+
+1. Separate the optional suffix at the literal `#`. It only occurs after a target. `#i` names drawn vertex `i`. `#i:lon:lat` names a position inside the segment starting at vertex `i`, with signed integer longitude and latitude in nanodegrees. Indices start at zero. Keep the segment even when the line visits the same coordinates twice.
+2. Split the remaining string once at `@`, then split each side at `/`. The left gives the rule and judged ids. The right gives the targets. An absent right side means no targets. A trailing `@` names one empty target. Keep empty fields.
+3. Decode each id exactly once. Replace `%23` with `#`, `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. Thus `post.near/A/B` and `post.near/A@B` remain distinct.
+
+A [table prefix](tables.md) is part of the id. Escape it together with the original id. In the [two-crossing test](../tests/test_say_more.py), prefix `ride#/@%` and id `B` give target `ride%23%2F%40%25B`. Two different `#` suffixes distinguish its crossings. The table report keeps the original `B` in `sources`. For pieces, send the resolved ids on the rows to keep the same keys.
+
+Editing a third thing or reversing the order of a search cannot renumber these crossings. Changing the judged drawing itself can change a vertex or segment index. Keep repeated keys from separate judgements of a repeated link.
+
+## A bound can settle the question
+
+[Post depth](../tests/park/rules/post_depth.py) can follow one branch for three levels. Even if another branch is unknown, the longest is at least three. With a maximum of two, the finding gives `"measured": 3, "bound": "lower"`. With a maximum of three the same evidence gives a gap, naming the unfinished branch in `about`. At an explicitly declared stopping distance or depth the reason can be `horizon`. An upper bound works the other way. With a minimum of 1500 mm, an upper bound of 1499 fails and a lower bound of 1500 passes.
+
+If a branch leads to a missing id in a windowed table, an inconclusive bound gives `outside_coverage` with the table in `about`. The [window tests](../tests/test_windows.py) move from a certain finding through a gap to a pass when the last corner arrives.
+
+Read `bound` with `measured`. A missing field means the reported reading is exact. The same limit, severity and selector rules apply over all possible completions. See [declaring the horizon](numbers.md#bounds-and-horizons).
+
+## Counting and choosing one end
+
+[Frame posts](../tests/park/rules/frame_posts.py) uses `frame.written(Frame.posts)` to count the entries on the sheet. Repeats count. An explicit empty list gives zero. An absent list gives a gap. Following the list, including taking its length as things, still needs the destinations.
+
+When frame `S` names `["P", "Q", "P"]` and `Q` has no row, the sheet gives
+three entries. A rule can also read other columns on `S`. Following the list
+as a whole on a complete map gives a gap about `Q` with `cause` set to `schema.missing_target/S@posts`.
+With a window on `post` the same read gives `outside_coverage` about `post`.
+It has no `cause` and there is no schema finding.
+The [per-link rule](../tests/park/rules/post_near.py) judges `S/P` twice
+and gives a gap only on `S/Q`. With complete source tables, the reverse
+list at `P` contains `S` once. Adding
+`Q` by an edit clears the schema finding. A wrong-kind target still rejects
+the source. See [the same rows drawn and loaded](../tests/test_missing_targets.py).
+
+[Post pair](../tests/park/rules/post_pair.rs) uses `post.precedes(other)`
+when both directions find the same candidates and have the same limits and
+exceptions. Only the earlier end reports. With `P` before `Q`, selecting only
+`Q` in Python's `Judge.some` or `Judge.again` gives a gap on `post.pair/P@Q`
+with `reason` set to `owner_not_selected` and `about` set to `P`. No pass is
+recorded. Live edits and pieces cover a whole map. A neighbour across a cut
+can be read, and its own job supplies its verdict. A lost owner job leaves
+a delivery gap.
+
+If the survey cuts off the search from `Q`, the gap is on `post.pair/Q`
+with `outside_coverage` about `post`. The search cannot identify a missing
+partner. If `P` is supplied and its search leaves the survey, that search
+also gets its own gap. Neither case contributes a passing pair key.
 
 ## When measurement fails
 
@@ -77,9 +135,10 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 A finding means every possible setting breaks at least one limit. Prefer a
 limit that always fails, then declaration order. `limit.certain` says whether
 that named limit always breaks. `limit.alternatives` lists the other limits
-that can break. Severity is the highest among actual failures. See the
+that can break. Severity is the highest among possible failures. See the
 [ride that fails either way](numbers.md#when-the-flag-is-missing). A gap
-from a comparison names a selector that can change the verdict by itself.
+from a comparison names the unfinished measurement if completing it could
+change the verdict, or a selector that can change the verdict by itself.
 
 ## Keep the limit in the engine
 
@@ -87,7 +146,7 @@ There may be two ends, several possible exceptions or an off switch. Reading a l
 
 The live cache keeps verdicts and dependencies. Passing measurements are discarded. A map edit replaces all results for each affected first thing using recorded reads and reach. A profile change needs fresh judgements and piece plans.
 
-For settings review on an unchanged whole map, [opt into retaining measurements](numbers.md#when-to-run-again). This keeps every candidate, including passing ones, with its target, readings, names and coordinates. Replaying the comparisons can turn a pass into a gap or resolve a gap. A gap returned by the rule itself still cancels pending emissions, and the cache retains that gap.
+For settings review on an unchanged whole map, [opt into retaining measurements](numbers.md#when-to-run-again). This keeps every candidate, including passing ones, with its target, readings, names and coordinates. Replaying the comparisons can turn a pass into a gap or resolve a gap. A gap from a callback stays with its candidate. Bounds retain the reason and subject for a future comparison. A gap returned for the whole call cancels pending emissions and is itself retained.
 
 ## Schema problems
 

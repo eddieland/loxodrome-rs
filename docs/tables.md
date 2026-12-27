@@ -113,6 +113,14 @@ max_fall_mm_for_each_m = 700
 why = "Children reach the end sitting."
 ```
 
+## When each table starts at 1
+
+Use `Table(posts, prefix="P:", crs="OGC:CRS84")` and `Table(slides, prefix="S:", crs="OGC:CRS84")`.
+Leave source ids and links alone. Slide 5 becomes `S:5` and its `posts = [5]` leads to `P:5`.
+A prefix is literal and counts towards the 64-character limit. For a link to a base kind, exactly one compatible table must have that source id. Two matches are ambiguous. Use the map ids for later row edits and settings that name things.
+
+Findings and gaps have `sources` in the same order as `subjects`, including repeats. For those two rows Python gives `[{"kind": "slide", "id": 5}, {"kind": "post", "id": 5}]`. Arrow stores each id as text with an `integer` flag to preserve both large numbers and strings such as `"05"`. Rows added outside the tables have no source entry and leave a null in their place.
+
 ## Two posts
 
 Start with two WKB points about 11 cm apart. Here the owner says a null age group means the post has no assigned group.
@@ -206,7 +214,7 @@ The same choices apply to Python columns and Arrow fields. Give Python columns i
 
 A present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
 
-* **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. An absent or wrong-kind link target fails this strict import. With [recovery](#keep-the-other-rows) the rejected source gets a schema finding and affected judgements get a gap.
+* **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. A wrong-kind target or a target missing from a complete map fails strict import. With [recovery](#keep-the-other-rows) a wrong kind rejects the source. A missing target leaves the source available. A target missing from a complete map gives a schema finding on the property. In both modes an absent target that could be outside the survey gives `outside_coverage` on a dependent read and no schema finding. Both modes apply table prefixes to ids and links. An absent id takes the target table's prefix when unambiguous. Several possible prefixes with no matching row stop import.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. Use the current property name. The schema's display unit is no default for input. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.
 * **Survey window**. Pass `covers={"shell": corners}` to `open_map` alongside the named tables, including with `recover=True`. Give `corners` as longitude and latitude in **integer nanodegrees**, even when the table itself uses degrees. For per-table outlines, incoming links and the host guarantee see [map coverage](../contract.md#map-coverage).
 * **Positions** are x longitude then y latitude in WGS84 degrees. Supply `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.

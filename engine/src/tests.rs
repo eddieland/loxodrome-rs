@@ -65,7 +65,7 @@ pub(crate) fn schema() -> Value {
   right["is"] = json!(["both", "has_point"]);
   let thing = kind(Some(2), "thing", "none", all);
   signed(
-    json!({"format": 3, "crs":"OGC:CRS84", "name": "s", "version": 1, "words": {}, "limits_by": [],
+    json!({"format": crate::FORMAT, "crs":"OGC:CRS84", "name": "s", "version": 1, "words": {}, "limits_by": [],
     "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
     "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right,
     drawing(7,"has_line","line_maybe_z"),drawing(8,"has_area","polygon"),drawing(9,"has_point","point")]}),
@@ -348,7 +348,8 @@ fn a_dangling_link_leaves_other_reverse_lists_certain() {
   let b = map.ids.find("b").unwrap();
   let c = map.ids.find("c").unwrap();
   assert_eq!(map.validation("").unwrap().findings[0]["property"], "elsewhere");
-  assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", "a".into())));
+  assert_eq!(map.blocked_link(b, 3), None);
+  assert_eq!(map.links(b, 3), Some([map.ids.find("a").unwrap()].as_slice()));
   assert_eq!(map.links(c, 3), Some([].as_slice()));
   assert_eq!(map.blocked_link(c, 3), None);
 }

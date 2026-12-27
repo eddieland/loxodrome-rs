@@ -201,12 +201,29 @@ pub enum Text<'a> {
   Unknown,
 }
 
+/// Recover a table id without keeping a second copy of its text.
+#[derive(Debug, Clone, Copy)]
+pub struct TableId {
+  pub kind: u8,
+  pub prefix_bytes: u8,
+  pub integer: bool,
+}
+
+/// A forward id without a row. Only a complete survey can establish a fault.
+#[derive(Debug)]
+enum MissingTarget {
+  Outside(u8),
+  Fault(serde_json::Value),
+}
+
 /// Everything on one map.
 #[derive(Debug, Default)]
 pub struct Map {
   pub schema: Arc<Schema>,
   /// Ids of things, on the map or only linked to. The number is the [`Thing`].
   pub ids: Names,
+  /// Indexed by thing for a map imported from tables. Empty for row maps.
+  pub table_ids: Vec<Option<TableId>>,
   /// Texts of all columns.
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
@@ -232,6 +249,9 @@ pub struct Map {
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
   pub(crate) omitted: Vec<Omitted>,
+  /// One diagnosis per forward property with absent targets. Rebuilt on
+  /// connect.
+  missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
@@ -340,6 +360,26 @@ impl Map {
     (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
   }
 
+  /// Give an actual rejection priority over a possible absence elsewhere
+  /// in the same list. Each occurrence can have a different cause.
+  pub(crate) fn link_failure(
+    &self,
+    source: Thing,
+    property: usize,
+    target: Thing,
+  ) -> (&'static str, String, Option<String>) {
+    let problem = match self.omission(target) {
+      Some(row) => Some(&row.finding),
+      None => match self.missing_targets.get(&(source, property)) {
+        Some(MissingTarget::Outside(k)) => return ("outside_coverage", self.schema.table(*k).into(), None),
+        Some(MissingTarget::Fault(finding)) => Some(finding),
+        None => None,
+      },
+    };
+    let cause = problem.and_then(|p| p["key"].as_str()).map(str::to_owned);
+    ("missing_thing", self.id(target).into(), cause)
+  }
+
   // Membership needs evidence about incoming links even if it can
   // ignore the state of individual targets.
   pub(crate) fn blocked_incoming(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
@@ -353,12 +393,12 @@ impl Map {
     Some(("outside_coverage", self.schema.table(kind).to_owned()))
   }
 
-  // Counting links reads the whole set, even if the rule never follows one.
+  // Resolving the list needs every target, unlike counting written entries.
   pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
     if let Some(gap) = self.blocked_incoming(t, p) {
       return Some(gap);
     }
-    if self.omitted.is_empty() {
+    if self.omitted.is_empty() && !self.missing_targets.contains_key(&(t, p)) {
       return None;
     }
     let missing = self
@@ -737,13 +777,9 @@ impl Map {
   ///
   /// Returns the things whose reverse links changed.
   pub fn connect(&mut self) -> Vec<Thing> {
-    self.connect_rows(false)
-  }
-
-  pub(crate) fn connect_rows(&mut self, partial: bool) -> Vec<Thing> {
     let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
-    self.check_targets(&layout, partial);
+    self.check_targets(&layout);
     self.incomplete.clear();
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {

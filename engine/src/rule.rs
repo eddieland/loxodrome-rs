@@ -21,13 +21,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::FORMAT;
 use crate::example::Example;
 use crate::grid::MAX_EXTENT_M;
 use crate::rows::whole;
 use crate::schema::Schema;
-
-/// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 3;
 /// Goes up when a word in [`each_word`](crate::each_word) goes or means
 /// something else, but not for a new one.
 pub const WORDS: u32 = 3;
@@ -87,10 +85,15 @@ pub(crate) struct Declared {
   pub link: Option<String>,
   pub limit: Limit,
   pub numbers: Vec<Number>,
+  /// Upper ends in declaration order. They have settings but no reading slot.
+  #[serde(default)]
+  pub ends: Vec<Number>,
   #[serde(default)]
   exceptions: Vec<Except>,
   /// How far it looks for what is near, a length.
   reach: Option<Value>,
+  /// Largest supported primary limit, in the measurement quantity.
+  pub horizon: Option<Value>,
   pub severity: Option<Severity>,
   /// What others may set as the limit, in its unit.
   pub range: Option<[f64; 2]>,
@@ -134,6 +137,10 @@ pub(crate) struct Limit {
   pub value: Value,
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub stricter: i8,
+  pub upper: Option<String>,
+  pub shared: Option<String>,
+  #[serde(default)]
+  pub break_at: bool,
   why: String,
 }
 
@@ -144,6 +151,10 @@ pub(crate) struct Number {
   pub name: String,
   pub of: Option<String>,
   pub stricter: i8,
+  pub upper: Option<String>,
+  pub shared: Option<String>,
+  #[serde(default)]
+  pub break_at: bool,
   pub value: Option<i64>,
   pub why: Option<String>,
   pub range: Option<[i64; 2]>,
@@ -155,6 +166,9 @@ impl Number {
   pub fn check(&mut self, schema: &Schema) -> Result<(), String> {
     let name = &self.name;
     self.unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
+    if self.break_at && (self.stricter == 0 || self.upper.is_some()) {
+      return Err(format!("Use break_at on a single limit, not {name}"));
+    }
     if !(-1..=1).contains(&self.stricter) {
       return Err(format!("{name}: stricter must be -1, 0 or 1"));
     }
@@ -166,21 +180,30 @@ impl Number {
   }
 
   pub fn check_value(&self, value: i64, profile: bool) -> Result<(), String> {
-    let name = &self.name;
-    if (value as f64 * self.unit.factor).abs() >= crate::rows::TOO_LARGE {
-      return Err(format!("{name} is too large in its smallest unit"));
-    }
-    match self.range {
-      None if profile => Err(format!("nobody else may set {name}: its file has no range")),
-      Some([low, high]) if low >= high || !(low..=high).contains(&value) => {
-        Err(format!("{name} = {value}, and it can be {low} to {high}"))
-      }
-      _ => Ok(()),
-    }
+    check_value(&self.name, &self.unit, self.range, value, profile)
   }
 }
 
-pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), String> {
+pub(crate) fn check_value(
+  name: &str,
+  unit: &Unit,
+  range: Option<[i64; 2]>,
+  value: i64,
+  profile: bool,
+) -> Result<(), String> {
+  if (value as f64 * unit.factor).abs() >= crate::rows::TOO_LARGE {
+    return Err(format!("{name} is too large in its smallest unit"));
+  }
+  match range {
+    None if profile => Err(format!("nobody else may set {name}: its file has no range")),
+    Some([low, high]) if low >= high || !(low..=high).contains(&value) => {
+      Err(format!("{name} = {value}, and it can be {low} to {high}"))
+    }
+    _ => Ok(()),
+  }
+}
+
+pub(crate) fn check_names<'a>(primary: &'a str, numbers: impl IntoIterator<Item = &'a Number>) -> Result<(), String> {
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
@@ -226,7 +249,7 @@ struct Except {
 #[derive(Debug, Clone)]
 pub(crate) struct Exception {
   /// The selectors named by this exception.
-  pub place: BTreeMap<String, String>,
+  pub place: BTreeMap<String, crate::schema::Answer>,
   pub limit: Option<f64>,
   pub numbers: BTreeMap<String, i64>,
   pub off: Option<bool>,
@@ -352,6 +375,9 @@ impl Section {
     }
     let mut section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
+    if id == "shared" {
+      return Err("Choose another rule id because [shared] holds folder settings".into());
+    }
     if id.starts_with("schema.") {
       return Err("Rule names beginning with schema. belong to the engine.".into());
     }
@@ -395,15 +421,70 @@ impl Section {
     if ![-1, 1].contains(&section.rule.limit.stricter) {
       return Err(format!("{id}: `stricter` is 1 or -1"));
     }
-    check_names(&section.rule.limit.name, &section.rule.numbers)?;
-    for number in &mut section.rule.numbers {
-      number.check(schema)?;
-    }
+    section.rule.check_numbers(schema)?;
     Ok(section)
   }
 }
 
 impl Declared {
+  pub(crate) fn check_horizon(
+    &self,
+    schema: &Schema,
+    unit: &Unit,
+    name: &str,
+    limits: impl IntoIterator<Item = f64>,
+  ) -> Result<(), String> {
+    let Some(value) = &self.horizon else { return Ok(()) };
+    let end = unit.count(schema, value).map_err(|why| format!("horizon: {why}"))?;
+    if end <= 0. {
+      return Err("a horizon must be positive".into());
+    }
+    if unit.of == "Length" && self.reach(schema)?.is_some_and(|reach| end * unit.factor > reach) {
+      return Err("the search horizon is beyond reach".into());
+    }
+    if let Some(value) = limits.into_iter().find(|&v| v > end) {
+      return Err(format!("{name} = {value} is beyond the horizon of {end} {}", unit.name));
+    }
+    Ok(())
+  }
+
+  pub fn check_numbers(&mut self, schema: &Schema) -> Result<(), String> {
+    let rule = self;
+    check_names(&rule.limit.name, rule.numbers.iter().chain(&rule.ends))?;
+    for number in rule.numbers.iter_mut().chain(&mut rule.ends) {
+      number.check(schema)?;
+    }
+    let unit = rule.unit(schema)?;
+    if rule.limit.break_at && rule.limit.upper.is_some() {
+      return Err("Use break_at on a single limit".into());
+    }
+    let mut ends = rule.ends.iter();
+    for (name, upper, direction, unit) in
+      std::iter::once((&rule.limit.name, &rule.limit.upper, rule.limit.stricter, &unit))
+        .chain(rule.numbers.iter().map(|n| (&n.name, &n.upper, n.stricter, &n.unit)))
+    {
+      if let Some(upper) = upper {
+        let end = ends
+          .next()
+          .ok_or_else(|| format!("Give the band {name} an upper end {upper}"))?;
+        if direction != 1
+          || end.stricter != -1
+          || end.break_at
+          || end.upper.is_some()
+          || end.name != *upper
+          || unit.name != end.unit.name
+          || unit.of != end.unit.of
+        {
+          return Err(format!("Declare {name} and {upper} as a band in the same unit"));
+        }
+      }
+    }
+    if ends.next().is_some() {
+      return Err("Declare each upper end in a band".into());
+    }
+    Ok(())
+  }
+
   /// How far it looks, in micrometers.
   ///
   /// # Errors

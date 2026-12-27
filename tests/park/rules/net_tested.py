@@ -34,6 +34,8 @@ EXAMPLES = [
         [*CORNERS, _net(tested_with=Weight(19, "kg"), corner="new", age_group="toddlers")],
         fails("N", Weight(19, "kg"), at=(0, 0)),
     ),
-    Example("The corner is not on the map", [_net(tested_with=Weight(80, "kg"), corner="new")]),
+    Example(
+        "The corner is not on the map", [_net(tested_with=Weight(80, "kg"), corner="new")], no_verdict("N", "schema")
+    ),
     Example("Nobody tested it", [_net()], no_verdict("N", "missing_value")),
 ]

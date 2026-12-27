@@ -1,4 +1,4 @@
-//! Six small rules that return one comparison per job. The capacity rule
+//! Eight small rules that return one comparison per job. The capacity rule
 //! asks the engine to apply the limit at both ends of the link.
 use loxodrome_engine::schema::Schema;
 use serde_json::{Value, json};
@@ -31,6 +31,9 @@ about = "Use of the picnic site."
 [kind.Kiosk.marker]
 link = "Marker"
 about = "Assembly point."
+[kind.Kiosk.signs]
+links = "Tree"
+about = "Trees on the notice board, one entry per sign."
 [kind.Kiosk.seats]
 links = "Seat"
 reverse = "kiosk"
@@ -68,6 +71,8 @@ pub fn modules() -> (String, Vec<Vec<u8>>) {
     "seat.capacity",
     "trail.side",
     "kiosk.load",
+    "kiosk.signs",
+    "seat.partner",
   ]
   .map(|id| module(&schema, id));
   (layout, bytes.into())
@@ -79,6 +84,9 @@ fn example(id: &str, n: usize, zone: &str) -> Value {
     json!({"kind":"marker","id":"M","values":{"geometry":[2,0]}}),
     json!({"kind":"trail","id":"T","values":{"geometry":[[0,0],[4,0]]}}),
   ];
+  if id == "kiosk.signs" {
+    things[0]["values"]["signs"] = json!(vec!["p0"; n]);
+  }
   let load = id == "kiosk.load";
   if !load || n > 1 {
     things.push(json!({"kind":"seat","id":"B","values":{"geometry":[0,0],"kiosk":"K"}}));
@@ -87,7 +95,8 @@ fn example(id: &str, n: usize, zone: &str) -> Value {
     things.push(json!({"kind":"tree","id":format!("p{i}"),"values":{"geometry":[1,i]}}));
   }
   let (on, at) = match id {
-    "kiosk.load" => ("K", [1, 0]),
+    "kiosk.load" | "kiosk.signs" => ("K", [1, 0]),
+    "seat.partner" => ("B@K", [0, 0]),
     "trail.side" => ("T", [0, 0]),
     "seat.capacity" => ("B/K", [0, 0]),
     _ => ("B", [0, 0]),
@@ -119,7 +128,14 @@ fn module(schema: &Schema, id: &str) -> Vec<u8> {
       .unwrap()
       .number
   };
-  let count = if id == "kiosk.load" {
+  let mut partner = None;
+  let count = if id == "kiosk.signs" {
+    imports.push_str(r#"(import "core" "written" (func $written (param i32 i32) (result i32)))"#);
+    format!(
+      "(call $written (local.get $first) (i32.const {}))",
+      property("kiosk", "signs")
+    )
+  } else if id == "kiosk.load" {
     rule["limit"]["value"] = json!(0);
     imports.push_str(r#"(import "core" "link_count" (func $count (param i32 i32) (result i32)))"#);
     format!(
@@ -142,6 +158,16 @@ fn module(schema: &Schema, id: &str) -> Vec<u8> {
         rule["exceptions"] = json!([{"where":{"zone":"quiet"}, "limit":1}]);
         examples.push(example(id, 2, "open"));
         ("near_thing", "(local.get $second)".to_owned())
+      }
+      "seat.partner" => {
+        imports.push_str(
+          r#"
+          (import "core" "link_at" (func $at (param i32 i32 i32) (result i32)))
+          (import "core" "emit_begin" (func $begin (param i32 i32) (result i32)))
+          (import "core" "emit" (func $emit (param i32 f64 i32) (result i32)))"#,
+        );
+        partner = Some(property("seat", "kiosk"));
+        ("near_thing", "(local.get $partner)".to_owned())
       }
       "seat.kiosk" | "seat.marker" => {
         imports.push_str(r#"(import "core" "link_at" (func $at (param i32 i32 i32) (result i32)))"#);
@@ -175,8 +201,25 @@ fn module(schema: &Schema, id: &str) -> Vec<u8> {
       (call $count (call $find {from} (local.get $kinds) (f64.const 6000000))))"#
     )
   };
+  let answer = if let Some(kiosk) = partner {
+    format!(
+      r#"
+      (local $partner i32)
+      (local.set $partner (call $at (local.get $first) (i32.const {kiosk}) (i32.const 0)))
+      (drop (call $begin (local.get $partner) (i32.const -1)))
+      (drop (call $emit (i32.const -1) (f64.convert_i32_s {count}) (i32.const -1)))
+      (i32.const 1)"#
+    )
+  } else {
+    format!(
+      r#"
+      (i32.store (i32.const 24) (i32.const -1))
+      (i64.store (i32.const 16) (i64.extend_i32_s {count}))
+      (i32.const 0)"#
+    )
+  };
   let data = json!({
-    "format": 3, "words_of_core": 3, "schema": schema.digest,
+    "format": loxodrome_engine::FORMAT, "words_of_core": loxodrome_engine::rule::WORDS, "schema": schema.digest,
     "properties": properties, "rule":rule, "examples":examples
   })
   .to_string()
@@ -187,9 +230,7 @@ fn module(schema: &Schema, id: &str) -> Vec<u8> {
     (memory (export "memory") 1)
     (func (export "judge") (param $first i32) (param $second i32) (result i32)
       (local $kinds i32)
-      (i32.store (i32.const 24) (i32.const -1))
-      (i64.store (i32.const 16) (i64.extend_i32_s {count}))
-      (i32.const 0))
+      {answer})
     (@custom "rule" "{data}"))"#
   ))
   .unwrap()

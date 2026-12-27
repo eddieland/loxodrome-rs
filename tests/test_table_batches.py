@@ -11,7 +11,7 @@ from typing import Any, Literal
 import pytest
 from loxodrome.ext.tables import Table, open_map
 from loxodrome.rules import SchemaError, core
-from loxodrome.rules.load import Use
+from loxodrome.rules.load import Use, schema_at
 from loxodrome.rules.run import Judge, Map
 
 park = Use(Path("tests/park"))
@@ -101,7 +101,13 @@ def _report(on: Map) -> list[Any]:
         answer = []
         for name in ("chute.steep", "chute.ends", "pit.size", "post.near", "post.clear", "post.load", "net.tested"):
             with closing(Judge(schema, park.rule(name))) as j:
-                answer.append(vars(j.all().sorted()))
+                out = j.all().sorted()
+                for item in out.findings + out.gaps:
+                    if "sources" in item:
+                        sources = item.pop("sources")
+                        assert [one["id"] for one in sources] == item["subjects"]
+                        assert all(one["kind"] for one in sources)
+                answer.append(vars(out))
         return answer
 
 
@@ -214,3 +220,52 @@ def test_text_null_keeps_its_policy_when_read_once() -> None:
     with closing(open_map(schema, property=Table(data, nulls={"fields": "none"}))):
         assert core.text_of(0, fields) == -2
         assert core.text(core.text_of(1, fields)) == "ok"
+
+
+def test_prefixes_are_part_of_the_checked_id() -> None:
+    with pytest.raises(SchemaError, match="prefix"):
+        open_map(schema, corner=Table({"id": []}, prefix="bad prefix"))
+    with pytest.raises(SchemaError, match="prefix.*64"):
+        open_map(schema, corner=Table({"id": ["0" * 64]}, prefix="C"))
+    with pytest.raises(SchemaError, match="twice"):
+        open_map(schema, corner=Table({"id": [5]}, prefix="C"), property={"id": ["C5"]})
+    with pytest.raises(SchemaError, match="missing corner"):
+        open_map(schema, corner=Table({"id": [1], "part_of": ["C1"]}, prefix="C"))
+    with closing(
+        open_map(schema, corner=Table({"id": [1, 2], "part_of": [2, None]}, prefix="C", nulls={"part_of": "none"}))
+    ):
+        prop = schema.module.Corner.part_of.number
+        assert core.id_of(core.link_at(0, prop, 0)) == "C2"
+        assert core.link_count(1, prop) == 0
+
+
+def test_resolve_a_link_to_a_base_kind_by_source_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "many_targets"
+    folder.mkdir()
+    (folder / "schema.toml").write_text("""
+name = "rides"
+version = 1
+crs = "OGC:CRS84"
+[kind.Frame]
+about = "A ride."
+[kind.Net]
+is = "Frame"
+about = "A net."
+[kind.Slide]
+is = "Frame"
+about = "A slide."
+[kind.Post]
+about = "A support."
+[kind.Post.rides]
+links = "Frame"
+about = "Rides hanging from this post."
+""")
+    rides = schema_at(folder)
+    post = Table({"id": [5], "rides": [[5, 6, 5]]}, prefix="P")
+    net = Table({"id": ["5"]}, prefix="N")
+    with closing(open_map(rides, post=post, net=net, slide=Table({"id": [6]}, prefix="S"))):
+        [p] = core.things(rides.kinds.index(rides.module.Post))
+        assert [core.id_of(core.link_at(p, rides.module.Post.rides.number, i)) for i in range(3)] == ["N5", "S6", "N5"]
+    with pytest.raises(SchemaError, match="post.rides row 0 link 0.*ambiguous.*N5.*S5"):
+        open_map(rides, post=post, net=net, slide=Table({"id": [5, 6]}, prefix="S"))

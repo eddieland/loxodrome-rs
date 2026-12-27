@@ -32,6 +32,10 @@ Start with one snapshot and the **compiled** rules, even in Python. A survey win
 
 ## Read both answers
 
+`written` counts entries on the source alone. Taking the length after following the links requires the destination rows. A job lists ids already absent at the source in `absent`. Only a read that needs one gives a gap. A row in `need` that fails to arrive gives a delivery gap.
+
+With `precedes` the earlier end owns a symmetric pair. Workers belong to a whole sweep, so processing a single job creates no selection gap. If the earlier end was supplied, its job owns the pair even when the host moves it to another worker. An uncovered search gives a gap on the searching end before it can identify partners.
+
 With complete evidence, well-behaved rules and successful execution in both modes, expect the same report bytes in that host. Read `jobs` too. A job can be `passed`, `findings` or `no_verdict`. A gap on one occurrence wins over a finding on another in the job status. `said` keeps that finding. A stopped rule loses its partial findings and passes across workers in the report.
 
 For comparison keys, enable `record_passes=True` in Python, `recordPasses: true` in JavaScript or `pieces.record_passes(true)` in Rust on every participant. Read `report.passed` and `report.tried.passed` after joining. A successful job can have zero keys for an empty search or several for links and emitted targets.
@@ -41,8 +45,8 @@ For comparison keys, enable `record_passes=True` in Python, `recordPasses: true`
 | A worker never returned | Omit its receipt. Look for `missing_piece`. A source gap survives the loss. |
 | A row or answer was lost | `missing_rows` lists absent inputs. `missing_reply` signals a missing answer with inputs accounted for. |
 | A first row was rejected | Check `schema` or `missing_thing` and match the id to `report.findings`. |
-| Expansion could not finish | `missing_thing` or `input_budget`. Check `missing` for ids. |
-| A search or incoming link could leave the survey | `outside_coverage` names the table. Extend the survey or provide a justified link bound. Moving the job cannot add evidence. |
+| Expansion could not finish | `input_budget` names the id that exceeded the budget. |
+| A search or link could leave the survey | `outside_coverage` names the table. Extend the survey or, for reverse reads, provide a justified link bound. Moving the job cannot add evidence. |
 | The map lacks evidence | `missing_table` names the absent list. For `unknown_incoming`, the manifest identifies a source whose destinations are unknown even outside this piece. The worker checks when the rule reads the reverse list. |
 
 ## Five jobs that change the answer

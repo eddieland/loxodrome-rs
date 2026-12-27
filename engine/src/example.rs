@@ -12,7 +12,7 @@ use serde_json::{Map as Object, Value, json};
 use crate::judge::on;
 use crate::map::Map;
 use crate::measure::{Home, drawn_at};
-use crate::rows::partial as edit;
+use crate::rows::edit;
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
@@ -116,10 +116,12 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
     // Examples may deliberately demonstrate a blocked read.
     for problem in map.validation("")?.findings {
-      if !example
-        .expect
-        .iter()
-        .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
+      // Missing targets affect only rules that follow those links.
+      if problem["rule"] != "schema.missing_target"
+        && !example
+          .expect
+          .iter()
+          .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
       {
         return Err(example.about(
           number,
@@ -150,15 +152,24 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
     let (example, home) = rule.example(number)?;
     let mut differs = example.differs(rule, home, &said).err();
     let declared = &rule.section.rule;
-    if differs.is_none() && !declared.numbers.is_empty() && number + 1 == rule.section.examples.len() * HOMES.len() {
-      let names = declared.numbers.iter().filter(|n| n.stricter != 0).map(|n| &n.name);
-      for name in std::iter::once(&declared.limit.name).chain(names) {
+    if differs.is_none()
+      && (!declared.numbers.is_empty() || !declared.ends.is_empty() || declared.limit.break_at)
+      && number + 1 == rule.section.examples.len() * HOMES.len()
+    {
+      let names = declared
+        .numbers
+        .iter()
+        .chain(&declared.ends)
+        .filter(|n| n.stricter != 0)
+        .map(|n| (&n.name, n.break_at));
+      for (name, break_at) in std::iter::once((&declared.limit.name, declared.limit.break_at)).chain(names) {
         let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
         if !at || !beyond {
-          let what = if at {
-            "a finding one unit beyond"
-          } else {
-            "a pass exactly at"
+          let what = match (break_at, at) {
+            (true, true) => "a finding exactly at",
+            (true, false) => "a pass one unit inside",
+            (false, true) => "a finding one unit beyond",
+            (false, false) => "a pass exactly at",
           };
           differs = Some(format!("add an example with {what} {name}"));
           break;
@@ -358,7 +369,13 @@ impl Example {
     if !findings.is_empty() {
       return Err(format!("a finding that is not expected. It says: {told}"));
     }
-    if !gaps.is_empty() || absent {
+    if let Some(gap) = gaps.first() {
+      let (key, reason, about) = (text(&gap["key"]), text(&gap["reason"]), text(&gap["about"]));
+      return Err(format!(
+        "unexpected gap on {key} ({reason}, {about}). If intended, expect this gap in the example."
+      ));
+    }
+    if absent {
       return Err(format!("no verdict where one is expected. It says: {told}"));
     }
     Ok(())

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dis
 import json
 import math
 import traceback
@@ -13,7 +12,7 @@ from typing import Any, Literal, TypedDict
 from typing_extensions import NotRequired
 
 from loxodrome.rules import core
-from loxodrome.rules.errors import NoVerdict, SchemaError, told
+from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
@@ -21,19 +20,6 @@ from loxodrome.rules.rule import Measured, _emitted_type, _numbers
 from loxodrome.rules.schema import Schema, Thing, _judged
 
 Said = dict[str, Any]
-
-
-def _divided_by_zero(error: Exception) -> bool:
-    """Recognise division, including in a helper, without catching a user-raised exception."""
-    if type(error) is not ZeroDivisionError:
-        return False
-    frame = error.__traceback__
-    if frame is None:
-        return False
-    while frame.tb_next is not None:
-        frame = frame.tb_next
-    code = frame.tb_frame.f_code
-    return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
 
 
 class Outline(TypedDict):
@@ -211,7 +197,7 @@ class Judge:
         if record_passes:
             core.judge_passes(self.number, 1)
         try:
-            self.some(core.subjects(self.judges))
+            self._batch(core.subjects(self.judges))
             return self.said()[0]
         finally:
             if record_passes:
@@ -225,7 +211,10 @@ class Judge:
 
     def some(self, things: Iterable[int]) -> None:
         """Judge some things. What comes of it waits for `said`."""
-        core.judge_enter(self.number)
+        self._batch(list(things), selected=True)
+
+    def _batch(self, things: list[int], *, selected: bool = False) -> None:
+        core.judge_enter(self.number, things if selected else None)
         try:
             with self.asked.here():
                 token = _emitted_type.set(self.rule.rule.limit.of or int)
@@ -260,6 +249,12 @@ class Judge:
         out = Outcome()
         out.passed = said.get("passed")
         out.findings, out.gaps = said["findings"], said["gaps"]
+        # The core carries decimal text so even a 64-digit table id is lossless.
+        for items in (out.findings, out.gaps):
+            for item in items:
+                for source in item.get("sources", ()):
+                    if source and source.pop("integer"):
+                        source["id"] = int(source["id"])
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
         return out, said.get("reads", [])
 
@@ -315,6 +310,7 @@ class Judge:
         for name, place in measured.shown.items():
             self._take(core.judge_shows_said, name, place._n)
         base = value._base if isinstance(value, Quantity) else value
+        measured._send_bound()
         if core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n) < 0:
             self.said()
 
@@ -337,8 +333,10 @@ class Judge:
 class Live:
     """A map that is edited. It keeps what each judgement read, so an edit asks only those again."""
 
-    def __init__(self, on: Map, rules: list[Loaded]) -> None:
+    def __init__(self, on: Map, rules: list[Loaded], *, record_passes: bool = False) -> None:
+        """With record_passes, keep the current comparison keys across edits."""
         self.on = on
+        self._record_passes = record_passes
         self.judges = [Judge(on.schema, rule) for rule in rules]
         self.said: dict[tuple[int, int], Outcome] = {}
         self.reads: dict[tuple[int, int], list[int]] = {}
@@ -374,6 +372,8 @@ class Live:
     def outcome(self) -> Outcome:
         """Everything that holds now."""
         out = Outcome()
+        if self._record_passes:
+            out.passed = []
         out.findings.extend(self.on.findings)
         for said in self.said.values():
             out.add(said)
@@ -393,7 +393,12 @@ class Live:
         judge = self.judges[index]
         if not self._applies(judge, thing):
             return
-        out, reads = judge.again(thing)
+        # The other jobs of this whole-map sweep may already be up to date.
+        core.judge_reads(judge.number, 1)
+        if self._record_passes:
+            core.judge_passes(judge.number, 1)
+        judge._batch([thing])
+        out, reads = judge.said()
         self.said[key], self.reads[key] = out, reads
         for read in reads:
             self.readers.setdefault(read, set()).add(key)

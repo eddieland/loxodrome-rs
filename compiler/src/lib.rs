@@ -183,7 +183,7 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
 
 fn written(world: &World, said: &Value, words: Value, times: u8, lines: bool) -> Result<Vec<u8>, Problem> {
   let rule = declare::rule(world)?;
-  let differs = ["id", "version", "kind", "link", "limit", "numbers", "reach"]
+  let differs = ["id", "version", "kind", "link", "limit", "numbers", "reach", "horizon"]
     .into_iter()
     .find(|part| !within(&rule.said[part], &said["rule"][part]));
   if let Some(part) = differs {

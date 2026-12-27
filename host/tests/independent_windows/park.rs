@@ -229,10 +229,11 @@ pub fn generate(index: usize) -> Park {
   trails.push([[-w, -70.], [-w + 15., 0.], [-w, 70.]].map(position));
   trees.push(position([w + 4., 0.]));
 
-  // Crop only point tables, keeping a 1 cm fringe and all targets
-  // of both forward links. Crossing lines survive intact.
+  // Crop trees and seats with a 1 cm fringe. Keep the kiosks, markers
+  // and crossing lines, including when a sign points to a cropped tree.
   let chart = View::new(shell[0], &shell);
   let keep = |p| chart.clearance(p) >= -0.01;
+  assert!(!keep(*trees.last().unwrap()));
   let visible: Vec<_> = trees.iter().copied().filter(|&p| keep(p)).collect();
   let [a, b, c] = *trails.last().unwrap();
   assert!(!keep(a) && keep(b) && !keep(c));
@@ -246,10 +247,23 @@ pub fn generate(index: usize) -> Park {
   }
   for (i, &(at, marker, quiet)) in kiosks.iter().enumerate() {
     let zone = if quiet { "quiet" } else { "open" };
+    // The last tree is outside. Its repeated entries still count.
+    let signs = vec![format!("t{}", trees.len() - 1); (index + i) % 4];
+    jobs.push(Job {
+      rule: "kiosk.signs",
+      key: format!("kiosk.signs/K%2F{i}"),
+      at,
+      limit: 1,
+      measured: signs.len(),
+      cropped: signs.len(),
+      retained: true,
+      margin_m: f64::INFINITY,
+      deep: chart.clearance(at) >= DEEP_M,
+    });
     data["kiosk"]
       .as_array_mut()
       .unwrap()
-      .push(json!({"id":format!("K/{i}"),"geometry":at,"marker":format!("M{i}"),"zone":zone}));
+      .push(json!({"id":format!("K/{i}"),"geometry":at,"marker":format!("M{i}"),"zone":zone,"signs":signs}));
     data["marker"]
       .as_array_mut()
       .unwrap()
@@ -277,11 +291,16 @@ pub fn generate(index: usize) -> Park {
     for (rule, center) in [
       ("seat.place", at),
       ("seat.kiosk", kiosk),
+      ("seat.partner", kiosk),
       ("seat.marker", marker),
       ("seat.capacity", kiosk),
     ] {
       let pair = rule == "seat.capacity";
-      let suffix = if pair { format!("/K%2F{k}") } else { String::new() };
+      let suffix = match rule {
+        "seat.capacity" => format!("/K%2F{k}"),
+        "seat.partner" => format!("@K%2F{k}"),
+        _ => String::new(),
+      };
       let margin = view.clearance(center) - 6.;
       let via = rule != "seat.marker" || view.clearance(kiosk) >= DEEP_M;
       jobs.push(Job {

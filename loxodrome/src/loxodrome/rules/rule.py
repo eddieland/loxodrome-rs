@@ -12,9 +12,9 @@ from math import isfinite, log, sqrt
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
-from loxodrome.rules.errors import NoVerdict, SchemaError
+from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
 from loxodrome.rules.measure import Ground
-from loxodrome.rules.measurement import editions
+from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
 
@@ -36,6 +36,8 @@ class Limit:
 
     #: 1 if a smaller limit is stricter, -1 if a larger one is.
     stricter = 1
+    upper: str | None = None
+    break_at = False
 
     def __init__(self, name: str, of: type[Quantity] | None = None) -> None:
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
@@ -55,6 +57,26 @@ class AtLeast(Limit):
     """The smallest allowed value."""
 
     stricter = -1
+
+
+class Below(AtMost):
+    """The measurement must be below this value. Equality fails."""
+
+    break_at = True
+
+
+class Above(AtLeast):
+    """The measurement must be above this value. Equality fails."""
+
+    break_at = True
+
+
+class Band(Limit):
+    """Fail strictly between the two named values in the same unit."""
+
+    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None) -> None:
+        super().__init__(name, of)
+        self.upper = upper
 
 
 class Input(Limit):
@@ -112,10 +134,11 @@ class Rule:
         judge: Judge,
         *,
         version: int,
-        limit: AtMost | AtLeast,
+        limit: AtMost | AtLeast | Band,
         numbers: Iterable[Limit] = (),
         each: Any = None,
         reach: Length | None = None,
+        horizon: Value | None = None,
     ) -> None:
         self.id = id
         self.judge = judge
@@ -124,6 +147,7 @@ class Rule:
         self.numbers = tuple(numbers)
         #: How far from what it judges it may look with `near`.
         self.reach = reach
+        self.horizon = horizon
         #: The kind that is judged, or the one that a link begins at.
         self.kind: type[Thing]
         self.link: Property | None
@@ -137,10 +161,11 @@ def rule(
     id: str,
     *,
     version: int,
-    limit: AtMost | AtLeast,
+    limit: AtMost | AtLeast | Band,
     numbers: Iterable[Limit] = (),
     each: Any = None,
     reach: Length | None = None,
+    horizon: Value | None = None,
 ) -> Callable[[_Judge], _Judge]:
     """Make a function a rule. It judges each thing of the kind that is the type of its parameter.
 
@@ -166,7 +191,9 @@ def rule(
                 and (before.id, before.judge.__code__.co_firstlineno) != (id, code.co_firstlineno)
             ):
                 raise SchemaError(f"the file has a rule `{judge.__name__}` already: {before.id}. Nobody would judge it")
-            made = Rule(id, judge, version=version, limit=limit, numbers=numbers, each=each, reach=reach)
+            made = Rule(
+                id, judge, version=version, limit=limit, numbers=numbers, each=each, reach=reach, horizon=horizon
+            )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
         setattr(judge, _NOTE, made)
@@ -229,12 +256,39 @@ def _judged(judge: Judge, each: Any) -> tuple[type[Thing], Property | None]:
 class Measured:
     """What a rule measured. The run compares it with the limit."""
 
-    __slots__ = ("value", "place", "shown")
+    __slots__ = ("value", "place", "shown", "_bound")
 
     def __init__(self, value: Value | None) -> None:
         self.value = value
         self.place: Ground | None = None
         self.shown: dict[str, Ground] = {}
+        self._bound: tuple[int, int, int] | None = None
+
+    def lower_bound(self, reason: str, about: Thing) -> Measured:
+        """The full value may be higher. Say why and where."""
+        return self._limit(1, reason, about)
+
+    def upper_bound(self, reason: str, about: Thing) -> Measured:
+        """The full value may be lower. Say why and where."""
+        return self._limit(-1, reason, about)
+
+    def _limit(self, direction: int, reason: str, about: Thing) -> Measured:
+        if self._bound is not None or self.value is None:
+            raise SchemaError("give one bound on a measurement")
+        if reason == "horizon":
+            code = 10
+        elif reason in NoVerdict.REASONS and reason != "not_in_data":
+            code = NoVerdict.REASONS.index(reason)
+            if code >= 6:
+                code += 2
+        else:
+            raise SchemaError("unknown reason for a bound")
+        self._bound = direction, code, about._n
+        return self
+
+    def _send_bound(self) -> None:
+        if self._bound and core.rule_bound(*self._bound) < 0:
+            raise SchemaError("invalid bound")
 
     @classmethod
     def nothing(cls) -> Measured:
@@ -270,19 +324,45 @@ def square_root(value: float, thing: Thing) -> float:
 _emitted_type: ContextVar[type[Quantity] | type[int]] = ContextVar("emitted_type")
 
 
-def emit(other: Thing, measured: Measured) -> None:
+def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Ground | None = None) -> None:
     """Give a separate measurement for this other thing. Finish with Measured.nothing().
 
+    Give a zero-argument lambda to keep an unanswered read on this partner.
+    For repeated visits give a distinct place along the first judged thing.
     Raises SchemaError if used outside a judgement or with the wrong type.
     """
     expected = _emitted_type.get(None)
     if expected is None:
         raise SchemaError("emit belongs inside a judgement")
+    target = other._n
+    if callable(measured):
+        if core.emit_begin(target, -1 if along is None else _place(along)._n) < 0:
+            raise SchemaError("invalid or nested emission")
+        target = -1
+        try:
+            measured = measured()
+        except Unknown as gap:
+            core.emit_gap(gap.AS_SAID, 0, gap.said, -1)
+            return
+        except NoVerdict as gap:
+            about = gap.about.id if isinstance(gap.about, Thing) else str(gap.about)
+            core.emit_gap_said(gap.reason, about)
+            return
+        except ZeroDivisionError as error:
+            if not _divided_by_zero(error):
+                raise
+            core.emit_gap_said("arithmetic", other.id)
+            return
+    elif along is not None:
+        raise SchemaError("for a station use emit(other, lambda: Measured(value), place)")
+    if not isinstance(measured, Measured):
+        raise SchemaError("emit needs a measurement")
     value = measured.value
     if value is None or type(value) is not expected:
         raise SchemaError(f"emit needs a measurement of type {expected.__name__}")
     base = value._base if isinstance(value, Quantity) else value
-    if core.emit(other._n, base, -1 if measured.place is None else measured.place._n) < 0:
+    measured._send_bound()
+    if core.emit(target, base, -1 if measured.place is None else measured.place._n) < 0:
         raise SchemaError("invalid or repeated measurement in emit")
     for name, place in measured.shown.items():
         if core.emit_show_said(name, place._n) < 0:
@@ -385,7 +465,10 @@ def no_verdict(on: str, reason: str) -> Expected:
 
 def section(schema: Schema, rule: Rule, examples: list[Example], measures: Iterable[str] = ()) -> str:
     """What a rule says about itself, without the file beside it."""
-    limit = rule.limit
+
+    def declaration(n: Limit) -> dict[str, Any]:
+        return dict(name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__)
+
     said: dict[str, Any] = {
         "format": 3,
         "words_of_core": core.WORDS_OF_CORE,
@@ -396,8 +479,9 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "text": rule.text,
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
-            "limit": {"name": limit.name, "stricter": limit.stricter, "of": limit.of and limit.of.__name__},
-            "numbers": [dict(name=n.name, stricter=n.stricter, of=n.of and n.of.__name__) for n in rule.numbers],
+            "limit": declaration(rule.limit),
+            "numbers": [declaration(n) for n in rule.numbers],
+            **({} if rule.horizon is None else {"horizon": _plain(rule.horizon)}),
             **({} if rule.reach is None else {"reach": _plain(rule.reach)}),
         },
         "examples": [
@@ -451,6 +535,9 @@ def _plain(value: Any) -> Any:
 __all__ = [
     "AtLeast",
     "AtMost",
+    "Above",
+    "Band",
+    "Below",
     "Input",
     "also",
     "setting",

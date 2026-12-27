@@ -39,7 +39,8 @@ Put this in `park/data/park.json`. Every map and edit needs the same
 Positions give **longitude, latitude** in integer billionths of a degree.
 Use at least two distinct positions for a line. Keep longitude in [−180°, 180°)
 and latitude in [−90°, 90°]. Use longitude zero at a pole. Keep all vertices
-within 20 km of the first. An omitted or different
+within 20 km of the first. In Python, `position()` checks the combined east
+and north offset against the same 20 km bound. An omitted or different
 coordinate system refuses the map. Flat coordinates are reserved for later.
 
 | holds | data for one vertex | type of a height in Python |
@@ -80,6 +81,11 @@ gives the measured value and the pin in drawing meters. `height_um()` always
 returns micrometers. For a place between vertices use `run.height_at(place)`
 for a Length, or `run.heightAt(place)` in TypeScript. A missing sample
 needed for interpolation gives a gap. The place must belong to this survey.
+Use `run.knows_height(place)` in Python or Rust, `run.knowsHeight(place)`
+in TypeScript, to check first. Zero is a known height. At an original
+vertex only that observation matters. Between vertices both must be
+known. A rejected survey still has its schema finding. The probe alone
+adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
 

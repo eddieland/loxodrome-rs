@@ -54,6 +54,8 @@ The [park rule](https://github.com/eddieland/loxodrome-rs/tree/main/tests/park/r
 
 Choose `nearest_gap` or `paired_gap` in Rust, `nearestGap` or `pairedGap` in TypeScript. The first compares every place with the closest on the other bank. The second pairs equal fractions of the lengths. Both support `first` for a required length and `up_to` (`upTo`) to accept less. Write an 850 mm threshold as `mm(850.0)` in Rust and `mm(850)` in TypeScript.
 
+A check on a local variable holds through a loop when every reassignment gives it a value. After `if (widest === undefined) return null`, a loop over `widths` can compare `one[0]` with `widest[0]` and set `widest = one`. A lookup such as `widths[i]` can give `undefined` again. Check the result before keeping it.
+
 ## One more language
 
 The engine asks for nothing but the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md). For a language that people write rules in, you need four things.

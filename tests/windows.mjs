@@ -1,5 +1,5 @@
 // Surviving jobs are the denominator. A missing first row is never a pass.
-// Run with --blind on the base revision, which has no covers header.
+// Run with --blind to see the effect of leaving out the covers header.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync as read } from "node:fs";
@@ -9,16 +9,18 @@ import { Pieces } from "../page/pieces.mjs";
 
 const layout = read("target/park.json", "utf8");
 const core = await loadCore(read("page/engine.wasm"));
-const names = ["post_load", "post_clear", "post_room"];
+const postRules = ["post_load", "post_clear", "post_room", "post_pair", "post_depth"];
+const names = [...postRules, "frame_posts"];
+const options = {recordPasses: true};
 const bytes = names.map(name => read("target/" + name + ".rs.wasm"));
 const rules = bytes.map(b => new Rule(core, layout, b));
-const worker = new Pieces(await loadCore(read("page/pieces.wasm")), layout, bytes);
+const worker = new Pieces(await loadCore(read("page/pieces.wasm")), layout, bytes, options);
 
 const complete = createHash("sha256");
 function jobs(rows, cuts, full = false) {
   const data = JSON.stringify(rows);
   const map = openMap(core, layout, data);
-  const whole = report(core, rules);
+  const whole = report(core, rules, "", [], options);
   if (full) complete.update(JSON.stringify(whole));
   core.drop_map(map);
   assert.deepEqual(whole.stopped, []);
@@ -26,13 +28,15 @@ function jobs(rows, cuts, full = false) {
   const replies = cut.plan.pieces.map((p, i) => worker.work(p, cut.rows[i]));
   const joined = worker.join(cut.plan, replies.reverse());
   assert.equal(JSON.stringify(joined.report), JSON.stringify(whole));
-  assert.equal(joined.jobs.length, rows.post.length * names.length);
+  const frames = (rows.net?.length ?? 0) + (rows.slide?.length ?? 0);
+  assert.equal(joined.jobs.length, rows.post.length * postRules.length + frames);
+  if (rows.covers) assert.ok(!whole.findings.some(f => f.rule === "schema.missing_target"));
   return new Map(joined.jobs.map(job => [names[job.rule] + "/" + job.first, job]));
 }
 
 const crs = "OGC:CRS84";
 const point = (id, geometry) => ({ id, geometry });
-const frame = (id, geometry, posts) => ({ id, geometry, posts, age_group: "toddlers" });
+const frame = (id, geometry, posts) => ({ id, geometry, posts, corner: null, age_group: "toddlers" });
 const post = [point("P", [0, 0])];
 const first = frame("S1", [[0, 0], [1000, 0]], ["P"]);
 for (const posts of [undefined, [], ["P"]]) {
@@ -64,7 +68,7 @@ function pick(n) {
 }
 const blind = process.argv.includes("--blind");
 const parks = Number(process.env.PARK_CASES ?? 96);
-let compared = 0, missed = 0, retained = 0, gaps = 0;
+let compared = 0, missed = 0, retained = 0, gaps = 0, certain = 0, undecided = 0;
 const falsePasses = Object.fromEntries(names.map(n => [n, 0]));
 for (let sample = 0; sample < parks; sample++) {
   const x = pick(1000000000), y = pick(1000000000);
@@ -91,8 +95,15 @@ for (let sample = 0; sample < parks; sample++) {
       rows.push(frame(id + "-" + j, [at(a,b), at(a+pick(9000),b+3000)], [id]));
     }
   }
-  const full = jobs({crs, post, slide, net}, cuts, true);
-  const window = {crs, post: post.filter(p => p.id !== "Q"), slide: slide.filter(s => s.id !== "B"), net: net.slice(1)};
+  // One known branch and one that can leave the survey. The latter is
+  // short on the full map. The window can only rely on the former.
+  const [a, b] = post[2].geometry;
+  const support = [[a,b], [a+1000,b]];
+  slide.push({...frame("known", support, ["I0"]), corner: sample % 2 ? "c1" : "c2"});
+  slide.push({...frame("remote", support, ["I0","I0","I0"]), corner: "away"});
+  const corner = [{id:"c1",part_of:"c2"}, {id:"c2",part_of:"c3"}, {id:"c3",part_of:null}];
+  const full = jobs({crs, post, slide, net, corner: [...corner, {id:"away",part_of:null}]}, cuts, true);
+  const window = {crs, corner, post: post.filter(p => p.id !== "Q"), slide: slide.filter(s => s.id !== "B"), net: net.slice(1)};
   if (!blind) window.covers = covers;
   if (sample % 4 === 1) delete window.slide[pick(window.slide.length)].posts;
   if (sample % 4 === 2) delete window[pick(2) ? "slide" : "net"];
@@ -111,12 +122,33 @@ for (let sample = 0; sample < parks; sample++) {
       missed++;
       falsePasses[names[now.rule]]++;
     }
+    if (!blind) {
+      // A partial job may retain findings and passes beside its gaps.
+      for (const pass of now.said?.passed ?? []) assert.ok(was.said?.passed.includes(pass), pass);
+      for (const finding of now.said?.findings ?? []) {
+        const original = was.said.findings.find(f => f.key === finding.key);
+        if (finding.bound === "lower") {
+          assert.equal(finding.rule, "post.depth");
+          assert.ok(finding.measured <= original.measured && finding.measured > finding.limit.value);
+          certain++;
+        } else assert.deepEqual(finding, original);
+      }
+      if (key === "post_depth/I0" && now.said?.gaps[0]?.about === "corner") {
+        assert.equal(now.reason, "outside_coverage");
+        assert.deepEqual(now.said.passed, []);
+        undecided++;
+      }
+    }
     if (now.status === "no_verdict") {
       assert.ok(["outside_coverage", "missing_table", "unknown_incoming", "missing_link", "schema"].includes(now.reason), key + ": " + now.reason);
       gaps++;
     } else if (!blind) {
       assert.equal(now.status, was.status, key);
-      assert.deepEqual(now.said, was.said, key);
+      // The same depth may be a proven lower bound in the cut.
+      if (now.said?.findings[0]?.bound === "lower") {
+        const {bound, ...finding} = now.said.findings[0];
+        assert.deepEqual({...now.said, findings:[finding]}, was.said, key);
+      } else assert.deepEqual(now.said, was.said, key);
       retained++;
     }
   }
@@ -126,6 +158,8 @@ console.log("SHA-256 of complete reports", complete.digest("hex"));
 if (!blind) {
   assert.equal(missed, 0);
   assert.ok(retained > 0 && gaps > 0);
+  if (parks >= 8) assert.ok(certain > 0 && undecided > 0);
+  console.log(certain, "certain lower bounds,", undecided, "unfinished walks without a verdict");
 
   // Exercise the prepared grid and the edge bands in both Wasm hosts.
   // A 2,000-corner survey around the pole starts on the date line.
@@ -133,7 +167,7 @@ if (!blind) {
   const covers = {shell, incoming_m: {"frame.posts": 3}};
   const posts = [point("center", [0, 90e9]), point("rim", shell[0])];
   const polar = jobs({crs, covers, post: posts, slide: [], net: []}, [[0], []]);
-  for (const name of names) {
+  for (const name of postRules) {
     assert.equal(polar.get(name + "/center").status, "passed");
     assert.equal(polar.get(name + "/rim").reason, "outside_coverage");
   }

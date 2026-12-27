@@ -351,16 +351,6 @@ pub type Changed = (Vec<Thing>, Vec<Thing>);
 /// # Errors
 /// Says what does not fit.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
-  apply(map, text, false)
-}
-
-// Examples deliberately test an absent end. Workers receive partial tables
-// whose links have already been checked against the complete source.
-pub(crate) fn partial(map: &mut Map, text: &str) -> Result<Changed, String> {
-  apply(map, text, true)
-}
-
-fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   // Only the general reader retains the original field values for
   // comparison with an earlier anonymous row.
   let pending = map.omitted.iter().any(|o| o.repair.is_some());
@@ -453,7 +443,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   }
   changed.extend(&came);
   map.edit += 1;
-  changed.extend(map.connect_rows(partial));
+  changed.extend(map.connect());
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.
   if new_window || first_table || previous != map.incomplete || was_incomplete || !map.omitted.is_empty() {

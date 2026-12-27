@@ -3,7 +3,7 @@
  *
  * Those of which nobody knows for whom they are count too.
  */
-import { atMost, draw, example, fails, noVerdict, rule } from "loxodrome/rules";
+import { below, draw, example, fails, noVerdict, rule } from "loxodrome/rules";
 import { Post, Slide } from "../kinds.ts";
 
 const slide = (id: string, values: typeof Slide._values) => draw(Slide, id, [[0, 0], [4, 0]], { posts: ["P"], ...values });
@@ -13,7 +13,7 @@ export default rule({
   id: "post.load",
   version: 1,
   each: Post,
-  limit: atMost("max_frames"),
+  limit: below("crowded_at"),
 
   judge(post) {
     const small = post.carries.filter((frame) => frame.ageGroup !== "all");

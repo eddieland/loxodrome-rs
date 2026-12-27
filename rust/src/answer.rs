@@ -11,6 +11,7 @@ use crate::rule::Rule;
 #[derive(Debug, Clone)]
 pub struct Measured<T> {
   value: Option<T>,
+  bound: Option<(i32, Reason, i32)>,
   place: Option<Place>,
   shown: Vec<(&'static str, Place)>,
 }
@@ -24,6 +25,7 @@ pub const fn measured<T: Value>(value: T) -> Measured<T> {
     value: Some(value),
     place: None,
     shown: Vec::new(),
+    bound: None,
   }
 }
 
@@ -36,10 +38,43 @@ pub const fn nothing<T>() -> Judged<T> {
     value: None,
     place: None,
     shown: Vec::new(),
+    bound: None,
   })
 }
 
 impl<T> Measured<T> {
+  /// The true value could be greater.
+  ///
+  /// # Panics
+  /// If empty or already bounded.
+  pub fn lower_bound(self, reason: Reason, about: impl Thing) -> Self {
+    self.limit(1, reason, about)
+  }
+  /// The true value could be smaller.
+  ///
+  /// # Panics
+  /// If empty or already bounded.
+  pub fn upper_bound(self, reason: Reason, about: impl Thing) -> Self {
+    self.limit(-1, reason, about)
+  }
+  fn limit(mut self, direction: i32, reason: Reason, about: impl Thing) -> Self {
+    assert!(
+      self.bound.is_none() && self.value.is_some(),
+      "give one bound on a measurement"
+    );
+    self.bound = Some((direction, reason, about.number()));
+    self
+  }
+  fn send_bound(&self) {
+    if let Some((direction, reason, subject)) = self.bound {
+      assert_eq!(
+        crate::core::rule_bound(direction, reason as i32, subject),
+        0,
+        "invalid bound"
+      );
+    }
+  }
+
   /// Where a finding points.
   pub fn at(mut self, place: impl Into<crate::Ground>) -> Self {
     self.place = Some(place.into().0);
@@ -59,10 +94,46 @@ impl<T: Value> Rule<T> {
   /// # Panics
   /// If a measurement is empty, repeats a thing, or shows an undeclared label.
   pub fn emit(&self, other: impl Thing, one: Measured<T>) {
+    self.stage(other.number(), one);
+  }
+
+  /// Keep a missing read on this partner alone.
+  ///
+  /// # Panics
+  /// As for [Self::emit], or if callbacks are nested.
+  pub fn emit_with(&self, other: impl Thing, measure: impl FnOnce() -> Judged<T>) {
+    self.scoped(other, -1, measure);
+  }
+
+  /// Distinguish several measurements along the judged thing.
+  ///
+  /// # Panics
+  /// As for [Self::emit_with], or if the station belongs to another thing.
+  pub fn emit_at(&self, other: impl Thing, along: impl Into<crate::Ground>, measure: impl FnOnce() -> Judged<T>) {
+    self.scoped(other, along.into().0.number(), measure);
+  }
+
+  fn scoped(&self, other: impl Thing, along: i32, measure: impl FnOnce() -> Judged<T>) {
+    assert_eq!(crate::core::emit_begin(other.number(), along), 0, "invalid emission");
+    match measure() {
+      Ok(one) => self.stage(-1, one),
+      Err(gap) => {
+        let [reason, about, subject, property] = gap.said;
+        assert_eq!(
+          crate::core::emit_gap(reason, about, subject, property),
+          0,
+          "invalid emission gap"
+        );
+      }
+    }
+  }
+
+  fn stage(&self, other: i32, one: Measured<T>) {
+    one.send_bound();
     let value = one.value.expect("emit needs a measurement");
     let place = one.place.map_or(-1, Place::number);
     assert_eq!(
-      crate::core::emit(other.number(), value.base(), place),
+      crate::core::emit(other, value.base(), place),
       0,
       "invalid or repeated measurement in emit"
     );
@@ -196,6 +267,7 @@ pub fn run<T: Value, Taken>(
     }
   };
   let Some(value) = said.value else { return 1 };
+  said.send_bound();
   if T::NAME.is_empty() {
     put(VALUE, value.base() as i64);
   } else {

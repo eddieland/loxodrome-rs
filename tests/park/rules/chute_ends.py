@@ -58,5 +58,5 @@ EXAMPLES = [
         [draw(Chute, "C", [(0, 0), (4, 0)], into="P", is_wet=False), _pit(4)],
         no_verdict("C", "missing_height"),
     ),
-    Example("There is no such pit", [_chute(1)], no_verdict("C", "missing_thing")),
+    Example("There is no such pit", [_chute(1)], no_verdict("C", "schema")),
 ]

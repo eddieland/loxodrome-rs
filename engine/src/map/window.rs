@@ -109,6 +109,12 @@ impl Window {
     None
   }
 
+  /// Without a position the destination could belong to any windowed
+  /// table allowed by this link, even when the source is far inside.
+  pub(super) fn destination(&self, to: &[u8]) -> Option<u8> {
+    to.iter().copied().find(|&k| self.tables[k as usize].is_some())
+  }
+
   pub(super) fn incoming(&self, map: &Map, target: Thing, property: usize) -> Option<u8> {
     let reverse = map.schema.properties.get(property)?;
     reverse.reverse_of.as_ref()?;
@@ -301,6 +307,37 @@ mod tests {
     start("inner");
     assert_eq!(session::links_to(inner, 2, edge), 1);
     session::drop_map(handle);
+  }
+
+  #[test]
+  fn every_possible_destination_must_be_complete_to_report_a_missing_target() {
+    let mut layout = schema();
+    layout["kinds"][2]["properties"][2]["type"] = json!("both");
+    layout["kinds"][2]["properties"][3]["reverse_of"] = Value::Null;
+    let mut map = Map::new(Schema::read(&signed(layout).to_string()).unwrap()).unwrap();
+    let rows = json!({
+      "crs":"OGC:CRS84", "covers":{"shell":square(),"kinds":{"left":"world"}},
+      "thing":[{"id":"F","likes":["away"]}], "left":[], "right":[]
+    });
+    edit(&mut map, &rows.to_string()).unwrap();
+    assert!(map.validation("").unwrap().findings.is_empty());
+    let source = map.ids.find("F").unwrap();
+    let other = map.ids.find("away").unwrap();
+    assert_eq!(
+      map.link_failure(source, 2, other),
+      ("outside_coverage", "right".into(), None)
+    );
+    let whole = json!({"crs":"OGC:CRS84", "covers":{"shell":square(),"kinds":{"left":"world","right":"world"}}});
+    edit(&mut map, &whole.to_string()).unwrap();
+    assert_eq!(map.validation("").unwrap().findings[0]["rule"], "schema.missing_target");
+    assert_eq!(map.links(source, 2), Some([other].as_slice()));
+    let wrong = json!({"crs":"OGC:CRS84", "covers":{"shell":square()},"thing":[{"id":"away"}]});
+    edit(&mut map, &wrong.to_string()).unwrap();
+    assert_eq!(
+      map.validation("").unwrap().findings[0]["rule"],
+      "schema.wrong_link_kind"
+    );
+    assert_eq!(map.kind(source), crate::map::NOT_HERE);
   }
 
   #[test]

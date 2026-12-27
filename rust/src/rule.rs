@@ -14,6 +14,8 @@ pub struct Limit<T> {
   pub(crate) name: &'static str,
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub(crate) stricter: i32,
+  pub(crate) upper: Option<&'static str>,
+  pub(crate) break_at: bool,
   of: PhantomData<T>,
 }
 
@@ -23,6 +25,8 @@ pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
     name,
     stricter: 1,
+    upper: None,
+    break_at: false,
     of: PhantomData,
   }
 }
@@ -33,7 +37,36 @@ pub const fn AtLeast<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
     name,
     stricter: -1,
+    upper: None,
+    break_at: false,
     of: PhantomData,
+  }
+}
+
+/// The measurement must be below this value. Equality fails.
+#[allow(non_snake_case)]
+pub const fn Below<T: Value>(name: &'static str) -> Limit<T> {
+  Limit {
+    break_at: true,
+    ..AtMost(name)
+  }
+}
+
+/// The measurement must be above this value. Equality fails.
+#[allow(non_snake_case)]
+pub const fn Above<T: Value>(name: &'static str) -> Limit<T> {
+  Limit {
+    break_at: true,
+    ..AtLeast(name)
+  }
+}
+
+/// Fail strictly between the named ends, both in the same unit.
+#[allow(non_snake_case)]
+pub const fn Band<T: Value>(name: &'static str, upper: &'static str) -> Limit<T> {
+  Limit {
+    upper: Some(upper),
+    ..AtMost(name)
   }
 }
 
@@ -43,6 +76,8 @@ pub struct Number {
   pub(crate) name: &'static str,
   pub(crate) of: &'static str,
   pub(crate) stricter: i32,
+  pub(crate) upper: Option<&'static str>,
+  pub(crate) break_at: bool,
 }
 
 /// A number the rule reads while measuring.
@@ -51,6 +86,8 @@ pub const fn input<T: Value>(name: &'static str) -> Number {
     name,
     of: T::NAME,
     stricter: 0,
+    upper: None,
+    break_at: false,
   }
 }
 
@@ -61,6 +98,8 @@ impl<T: Value> Limit<T> {
       name: self.name,
       of: T::NAME,
       stricter: self.stricter,
+      upper: self.upper,
+      break_at: self.break_at,
     }
   }
 }
@@ -77,6 +116,7 @@ pub struct Rule<T: 'static> {
   pub(crate) ends: &'static [i32],
   pub(crate) shows: &'static [&'static str],
   pub(crate) reach: Option<Length>,
+  pub(crate) horizon: Option<T>,
 }
 
 impl<T: Value> Rule<T> {
@@ -91,6 +131,7 @@ impl<T: Value> Rule<T> {
       ends: &[],
       shows: &[],
       reach: None,
+      horizon: None,
     }
   }
   /// Inputs and further limits, in tie-breaking order.
@@ -148,6 +189,11 @@ impl<T: Value> Rule<T> {
   /// of a map needs that much around it.
   pub const fn reach(mut self, reach: Length) -> Self {
     self.reach = Some(reach);
+    self
+  }
+  /// Largest allowed limit when the walk can stop early.
+  pub const fn horizon(mut self, end: T) -> Self {
+    self.horizon = Some(end);
     self
   }
   /// Names of the other places that a finding shows.

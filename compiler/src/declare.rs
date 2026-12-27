@@ -187,13 +187,14 @@ pub fn rule(world: &World) -> Done<Rule> {
     return Err(wants("limit"));
   };
   let stricter = match read.known(function) {
-    "AtMost" => 1,
-    "AtLeast" => -1,
+    "AtMost" | "Band" | "Below" => 1,
+    "AtLeast" | "Above" => -1,
     _ => return Err(wants("limit")),
   };
   let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
   // The number is in the file beside the rule. The code says what it counts.
-  let of = argument(limit, "of", 1).filter(|value| !matches!(value.kind, Kind::Nothing));
+  let band = read.known(function) == "Band";
+  let of = argument(limit, "of", 1 + usize::from(band)).filter(|value| !matches!(value.kind, Kind::Nothing));
   let of = match of.map(|value| (value.at, &value.kind)) {
     None => None,
     Some((at, Kind::Name(name))) => match world.item(0, name) {
@@ -229,8 +230,12 @@ pub fn rule(world: &World) -> Done<Rule> {
     "limit": {
       "name": name,
       "stricter": stricter,
+      "break_at":matches!(read.known(function), "Above" | "Below"),
     },
   });
+  if band {
+    said["limit"]["upper"] = json!(read.text(argument(limit, "upper", 1).ok_or_else(|| wants("limit"))?)?);
+  }
   if let Some(number) = of {
     said["limit"]["value"] = json!({ "of": world.quantities[number].name });
   }
@@ -240,7 +245,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     let Kind::List(list) = &read.named(extra).kind else {
       return Err(Problem::new(
         extra.at,
-        "write numbers as a list of Input, AtLeast or AtMost",
+        "write numbers as a list of Input, Band, Above, Below, AtLeast or AtMost",
       ));
     };
     for one in list {
@@ -249,13 +254,14 @@ pub fn rule(world: &World) -> Done<Rule> {
         return Err(wants("numbers"));
       };
       let stricter = match read.known(function) {
-        "AtMost" => 1,
-        "AtLeast" => -1,
+        "AtMost" | "Band" | "Below" => 1,
+        "AtLeast" | "Above" => -1,
         "Input" => 0,
         _ => return Err(wants("numbers")),
       };
       let name = read.text(argument(one, "name", 0).ok_or_else(|| wants("numbers"))?)?;
-      let quantity = match argument(one, "of", 1) {
+      let band = read.known(function) == "Band";
+      let quantity = match argument(one, "of", 1 + usize::from(band)) {
         None => None,
         Some(value) => match &value.kind {
           Kind::Name(n) => match world.item(0, n) {
@@ -270,7 +276,12 @@ pub fn rule(world: &World) -> Done<Rule> {
           }
         },
       };
-      declarations.push(json!({"name":name,"stricter":stricter,"of":quantity.map(|q|&world.quantities[q].name)}));
+      let mut declared = json!({"name":name,"stricter":stricter,"of":quantity.map(|q|&world.quantities[q].name)});
+      declared["break_at"] = json!(matches!(read.known(function), "Above" | "Below"));
+      if band {
+        declared["upper"] = json!(read.text(argument(one, "upper", 1).ok_or_else(|| wants("numbers"))?)?);
+      }
+      declarations.push(declared);
       numbers.push(Number {
         name,
         kind: quantity.map_or(Type::Int, |q| world.quantity_type(q)),
@@ -285,6 +296,16 @@ pub fn rule(world: &World) -> Done<Rule> {
       return Err(Problem::new(reach.at, "`reach` is a length"));
     }
     said["reach"] = plain(&length);
+  }
+  if let Some(horizon) = argument(rule, "horizon", 9).filter(|v| !matches!(v.kind, Kind::Nothing)) {
+    let amount = read.amount(horizon)?;
+    if amount.kind != limit_type {
+      return Err(Problem::new(
+        horizon.at,
+        "give the horizon in the same quantity as the limit",
+      ));
+    }
+    said["horizon"] = plain(&amount);
   }
   Ok(Rule {
     at: rule.at,

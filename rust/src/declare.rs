@@ -131,14 +131,19 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
     "limit": {
       "name": rule.limit.name,
       "stricter": rule.limit.stricter,
+      "upper": rule.limit.upper,
+      "break_at":rule.limit.break_at,
       "of": T::NAME,
     },
   });
   said["numbers"] = rule
     .numbers
     .iter()
-    .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
+    .map(|n| json!({"name":n.name,"upper":n.upper,"break_at":n.break_at,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
     .collect();
+  if let Some(end) = rule.horizon {
+    said["horizon"] = plain(end);
+  }
   if let Some(reach) = rule.reach {
     said["reach"] = plain(reach);
   }

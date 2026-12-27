@@ -33,7 +33,7 @@ def key_map() -> dict[str, Any]:
     rng = Random(489)
     ids = ["/", "@", "%", "%40", "a/b", "a%2Fb", "a@b", "a%40b"]
     while len(ids) < 192:
-        name = "".join(rng.choices("AB/%@25F40", k=rng.randrange(1, 24)))
+        name = "".join(rng.choices("AB/%@#25F40", k=rng.randrange(1, 24)))
         if name not in ids:
             ids.append(name)
     rng.shuffle(ids)

@@ -26,6 +26,8 @@ A measurement cannot import another measurement. A rule asks about nearby things
 
 A result code distinguishes one returned measurement, an empty return and no verdict. For an empty return, the host calls `judge_emitted` to finish any values staged with `emit`. Only a zero result from `judge_emitted` calls for `judge_nothing`. This lets the engine distinguish a completed search with no targets from one whose readings all passed. For a returned measurement or a gap, the host reads the accompanying numbers from memory. The engine decides what to report. A negative result, trap or unreadable answer stops the rule. Earlier findings from that rule are discarded. See the [memory layout](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has).
 
+A scoped callback opens `emit_begin` with a target and optional place on the judged thing. Close it with `emit` or `emit_gap`. An unanswered read in that interval leaves a gap with this target's key. A return of no verdict for the whole call still discards all staged answers. `rule_bound` supplies the direction, reason and subject of a bounded reading. The engine retains that information when replaying a measurement for another profile.
+
 The host starts a new instance for each map, including after an edit, and for each example map. **Calls on the same map can share one instance and its linear memory.** Keep no state between judgements. Places, lists and reasons are temporary. Examples run in both orders to expose state leaks, but no example proves independence on every path.
 
 ## The price of running a loop

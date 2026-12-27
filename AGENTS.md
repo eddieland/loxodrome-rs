@@ -1,9 +1,17 @@
 # Write a rule
 
-**With the Python package** start with the [four files in the wheel README](loxodrome/README.md#rules-on-a-map-of-your-own).
-From a new directory run `uv init --bare`, then `uv add loxodrome==0.1.0` after release, or `uv add /path/to/the.whl`
-for a local build. From the folder with `schema.toml`, import the generated classes from `kinds`. The commands below
-have these equivalents without a checkout.
+For changes to the engine, libraries or tools, read [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Start with one rule
+
+1. Read your folder's `schema.toml` and [choose an example](#which-one-to-copy). Starting from scratch? Follow the [wheel README](loxodrome/README.md#rules-on-a-map-of-your-own) for `schema.toml`, `rules/tree_load.py` and `rules/tree_load.toml`. Use underscores in Python folder names. The build generates `kinds`.
+2. Copy the rule and its matching TOML file into `rules/`. Put one rule in each source file. Code names the limit and its quantity, as in `AtMost("max_gap_mm", Length)` or `AtMost("max_posts")` for a count. The file gives the value, `why` and `severity` (`error`, `warning` or `info`). Use `trial = true` to report findings without counting them. Give a `range` for local overrides. See [numbers](docs/numbers.md) for bands, shared values, inputs and profiles.
+3. Work out examples by hand. Test a pass and a failure one unit apart at **each** edge. A band passes at either end and fails one unit inside. `Above` and `Below` fail at equality. Test every exception and an unknown read. In an optional choice or link, `where = { style = false }` selects explicit `null`. An omitted field is unknown. It gives a gap if it can change the verdict.
+4. Run `try` on the examples, then on a [map](tests/park/chutes.json). Fix each `wrong` and investigate each `look`. If the rule and the example disagree, check both against the request. Explain what you decided and what remains unknown.
+
+Only run source commands on code you trust. They import the rule. Ruff can rewrite Python files to format them and fix lint errors, including removing unused imports. Rebuild the schema and modules together when the contract changes.
+
+**With the Python package**, run `uv init --bare` and `uv add /path/to/the.whl` (after release, `uv add loxodrome==0.1.0`). Import from `kinds` in the folder with `schema.toml`. Add a map for `judge` and `profile`.
 
 ```bash
 uv run lox try rules/tree_load.py
@@ -13,68 +21,43 @@ uv run lox compile rules/tree_load.py --out out/tree_load.wasm
 uv run lox profile rules/tree_load.py --against clean
 ```
 
-The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
-4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+`compile` writes `schema.json` beside the module. Pass `--map FILE` to choose a map and `--profile FILE` to override settings for `judge`.
+
 For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
-Use [the park survey guide](docs/geometry.md) for named geometry. Give every map and edit `"crs":"OGC:CRS84"` with longitude first. A schema finding appears once. Follow a gap’s `cause` to its key.
-Give an explicit empty table for a kind known to have no members. Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
 
-`compile` puts `schema.json` beside the module. `--profile FILE` sets overrides for `judge`. Pass `--map FILE` to choose
-a map. The wheel compiles Python rules. Use the checkout for Rust and TypeScript sources, building custom measurements
-and `make show`. Only run source commands on code that you trust. They import your rule and can reformat it.
-
-*To change the engine, a library or a tool of this repository, read [`CONTRIBUTING.md`](CONTRIBUTING.md) instead.*
-
-Use the current schema, modules and report fields together. The project does not maintain backward compatibility.
-
-All that you need to write one rule, for a person or an agent. Read `schema.toml` of your folder, this page and the one example that is nearest to your rule. You need no source of the engine.
-
-1. Copy the example with the shape of your rule into `rules/` of your folder, and change it. One rule to a file. For several limits or a number used while measuring, follow [the guide to numbers](docs/numbers.md).
-2. Copy the `.toml` of the same name with it. **The code names the limit and what it is**, `AtMost("max_gap_mm", Length)`, or `AtMost("max_posts")` for a count. The file has the number, `severity` (`error`, `warning` or `info`) and `why` the number is this one. Add `trial = true`: what a new rule finds is seen and counts for nothing until somebody takes that out. Add `range = [100, 500]` if somebody else may want another number.
-3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at each limit, one beyond each by one unit of its name, one for each exception, and one where nobody knows the value if a read can be unknown. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
-4. Run it. A warm build takes a few seconds. A first build can spend several minutes compiling dependencies without printing anything. It looks at types and lints (and sets the format, in Python), builds the module, checks the examples, and judges a map if it finds one. In a new folder add `map=FILE` to try more than the examples.
+**In a checkout**, use these commands for Python, TypeScript or Rust. A first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
 
 ```bash
 make try rule=example/playground/rules/swing_room.py
-```
-
-5. Correct what stands behind `wrong`. Think about what stands behind `look`, and about the numbers above: does it find what you see on the map?
-6. Say in your answer what you decided for whoever asked, and what the map does not know.
-
-For a folder `tests/park`, Python imports the generated kinds from `tests.park.kinds`. Replace the slashes of your folder with dots. TypeScript uses `../kinds.ts`. Import `Length`, `mm` and the rule helpers from `loxodrome.rules` in Python or `loxodrome/rules` in TypeScript. Use a quantity like `mm(299)` in `fails` for a length and a bare number for a count. Draw an area with one position per corner. The engine closes it. The default finding points at the first position.
-
-An ending `.rs` or `.ts` works the same, and `map=FILE` takes another map, of the form of [`chutes.json`](tests/park/chutes.json): what no example can say, such as the names in a finding, is seen there. A Rust file also needs its name in `loxodrome_rules::rules!(…)` of `lib.rs`, and a new folder with rules in Rust its name in `members` of `Cargo.toml`. You need none of the other commands, and no script of your own.
-
-With several rules, judge the map with all of them at once, or look at it in a page, with each finding on it:
-
-```bash
 make judge use=example/playground
-```
-
-```bash
 make show use=example/playground
-```
-
-Both take `map=FILE` and `profile=FILE`, and any folder that has `schema.toml` and `rules/`. They build each rule as `make try` does, so they set the format of rules in Python too, and stop at a rule that cannot be built.
-
-[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
-
-## If it is slow
-
-```bash
 make profile rule=example/playground/rules/swing_room.py map=FILE
 ```
 
-It says which lines take the time, which things on the map are the slow ones, what the rule asks the engine how often, and at `Try next` what the numbers show. Take a map as large as the real ones: on a small one there is nothing to see. The first run builds for a few minutes, and each later one compares itself with the last: `finds the same` has to stand there, or what differs is what you meant, and the rule gets a new `version`. Change one thing at a time, and nothing if `Nothing stands out`. `json=1` prints everything, for a program.
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
+
+From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
+
+Give each map and edit `"crs":"OGC:CRS84"` with longitude first. Give an empty table for a kind known to have no members. See the [park survey guide](docs/geometry.md) for named geometry. In examples draw one position per corner. The engine closes an area. A finding points at the first position by default. In `fails` use `mm(299)` for a length and a plain number for a count.
+
+Judge exit codes in priority order are 2 for setup or usage errors, 3 for a refused map, 1 for a rule set aside, 4 for findings and 0 otherwise. A refused map gives a fatal problem and no verdicts. Trial rules leave the status unchanged. Read `gaps` even on 0.
+
+## If it is slow
+
+Profile a representative map. The report shows the busiest lines, slowest things, calls to the engine and suggestions under `Try next`. Change one thing at a time. Look for `finds the same` on the next run. If the change in results is intentional, give the rule a new `version`. Use `json=1` for machine-readable output.
 
 ## Which one to copy
 
 | Your rule | Copy, as `.py`, `.rs` or `.ts` |
 | --- | --- |
+| A fault between two values | [`chute_band`](tests/park/rules/chute_band.py) |
 | Two flag alternatives, a length to check and a limit at each end | [`chute_run`](docs/numbers.md) |
 | A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
+| Something must never happen | Count occurrences as in `post_load` and use `AtMost("max_faults")` with `max_faults = 0`. |
+| A kind with no drawing | Omit geometry as for [`Corner`](tests/park/schema.toml), use `draw(Corner, "C")` and pin the measurement with `.at(…)` on a linked thing. |
+| Compare two versions of a map | Put old and new rows with distinct ids in one snapshot. Link each new row to its old one and compare the pair as in [`post_near`](tests/park/rules/post_near.py). |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
 | The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
 | The size of an area | [`pit_size`](tests/park/rules/pit_size.py) |
@@ -82,6 +65,12 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
 | A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| A search for each partner, including at a survey edge | [`post_apron`](tests/park/rules/post_apron.py) |
+| A gap on just one crossing partner | [`chute_crossings`](tests/park/rules/chute_crossings.py) |
+| Each crossing of a pair, with or without heights | [`chute_surveys`](tests/park/rules/chute_surveys.py) |
+| A walk along links that can cycle or stop early | [`post_depth`](tests/park/rules/post_depth.py) |
+| Count entries even when a target is missing | [`frame_posts`](tests/park/rules/frame_posts.py) |
+| Report a symmetric pair once | [`post_pair`](tests/park/rules/post_pair.py) |
 | Cannot measure here, or a division that may fail | [`chute_grade`](tests/park/rules/chute_grade.py) |
 | What lies near, linked or not | [`post_clear`](tests/park/rules/post_clear.py) |
 | A direction, or a turn between two | [`chute_shade`](tests/park/rules/chute_shade.py) |
@@ -91,18 +80,24 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
 | A property | `net.tested_with` | `net.testedWith` | `net.tested_with()?` |
-| Does it have one? | `is None` | `=== null` | `None` of an `Option` |
+| Is the property known? | `frame.knows(Frame.corner)` | `frame.knows("corner")` | `frame.corner().is_ok()` |
+| Explicitly none | `is None` | `=== null` | `None` of an `Option` |
 | Each link, with both ends, by the kind that declares it | `each=Frame.posts` | `each: Frame.posts` | `.each(Frame::POSTS)` |
 | Does this link name that thing? | `frame.links_to(Frame.posts, post)` | `frame.linksTo(Frame.posts, post)` | `frame.links_to(Frame::POSTS, post)?` |
 | Places of a point and a line | `.place()`, `.start()`, `.end()`, `.places()` | the same | the same |
 | Between places, and from a line | `.distance_to(place)`, `.nearest(place)` | `.distanceTo(place)`, `.nearest(place)` | `.distance_to(place)`, `.nearest(place)?` |
 | Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
+| Is the height known here? | `run.knows_height(place)` | `run.knowsHeight(place)` | `run.knows_height(place)` |
+| Count written entries | `frame.written(Frame.posts)` | `frame.written(Frame.posts)` | `frame.written(Frame::POSTS)?` |
+| Earlier end of a symmetric pair | `post.precedes(other)` | `post.precedes(other)` | `post.precedes(other)` |
 | Interpolated height on a survey | `run.height_at(place)` | `run.heightAt(place)` | `run.height_at(place)?` |
 | An area, and its corners | `.holds(place)`, `.square_meters()`, `.places()` | `.holds(place)`, `.squareMeters()`, `.places()` | `.holds(place)`, `.square_meters()`, `.places()` |
 | Quantities | `a + b`, `a * 2`, `a.part_of(b)`, `max(a, b)`, `abs(a)` | `a.plus(b)`, `a.times(2)`, `a.partOf(b)`, `a.max(b)`, `a.abs()` | `a + b`, `a * 2.0`, `a.part_of(b)`, `a.max(b)`, `a.abs()` |
 | Which one is more | `a > b`, `a == b` | `a > b`, `a.equals(b)` | `a > b`, `a == b` |
 | As a plain number | `a.count("mm")` | `a.count("mm")` | `a.count("mm")` |
 | The limit, in the unit of its name | `AtMost("max_gap_mm", Length)`, `AtLeast(…)` | `atMost("max_gap_mm", Length)`, `atLeast(…)` | `Rule<Length>` and `AtMost("max_gap_mm")`, `AtLeast(…)` |
+| Failure inside a band | `Band("level_mm", "room_mm", Length)` | `band("level_mm", "room_mm", Length)` | `Band("level_mm", "room_mm")` on `Rule<Length>` |
+| Equality also fails | `Below("crowded_at")`, `Above(…)` | `below("crowded_at")`, `above(…)` | `Below("crowded_at")`, `Above(…)` |
 | Not for this rule | `return Measured.nothing()` | `return null` | `return nothing()` |
 | The answer | `Measured(value).at(place)` | `{ value, at: place }` | `Ok(measured(value).at(place))` |
 | One answer for each other thing | `emit(other, Measured(value).at(place))` | `emit(other, { value, at: place })` | `RULE.emit(other, measured(value).at(place))` |
@@ -115,15 +110,17 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 **A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
 
-Use `links_to` when you only need to check membership. A frame can name a different post whose height or age is wrong. The answer still holds. An unknown or too short list leaves a gap. Reading the targets themselves still needs those rows.
+## Links and searches
 
-**`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
+Use `links_to` to check membership and `written` to count forward entries, including repeats. Following the targets, even for `len`, needs their rows. An omitted list gives a gap. If an id has no row, you can still count entries, read other columns and judge the available ends with `each`. A wrong-kind target still rejects the source row.
 
-**A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Reach starts at the judged thing, so a search from a linked thing has less left. Going beyond that allowance gives `beyond_reach`. Exercise the farthest search in an example.
 
-**On [pieces](contract.md#checked-pieces) the same rule file works.** Give `make try` a small example that exercises the farthest search. The engine checks `reach` there and again on the real map. It works out which links to follow from the compiled rule and its measurements. A search around a list member can need rows far from the first member. The native host checks aggregate fuel separately on each piece.
+**A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. If the search for partners runs outside, the gap belongs to the searching end. Put a second search inside `emit` to keep its gap on one partner. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
 
-For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
+For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. In a Python selection (`some` or `again`), judging only the later end gives an `owner_not_selected` gap on the usual pair key. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+
+A line ending between drawn points can miss a second line by 0.1 mm on the grid. Use `crossings` for exact contact. If a millimetre counts as joined, search a little farther and test `end.distance_to(line.nearest(end)) <= mm(1)`. Draw a T with the end midway along the other line and another stopping 2 mm short. For two whole lines use [the whole walk](#room-all-along-a-strip).
 
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
@@ -133,19 +130,39 @@ Lengths, distances, `nearest` and `place_along` use the plan. A line needs two d
 
 ## More than one answer
 
-Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. An empty return with no emissions gives no comparison key.
+Give every candidate. The engine applies the limits and exceptions. An empty return with no emissions gives no comparison key. For each `emit` give a measurement, any extra names and places, and each additional reading with `also`. Inputs stay the same throughout the call. Finish with `return Measured.nothing()`, `return null` or `nothing()` in Rust. Mixing emissions with a returned measurement stops the rule.
 
-The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P@A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P@B", …)` for B. Use `S/P` for a finding or gap on the link from S to P, and `S/P@A` for an emission about A. The key follows those ids even when the search order changes. In every expected key write `%25` for `%`, `%2F` for `/` and `%40` for `@` inside an id. Keep the original ids when drawing the map.
+**Choose where a missing answer ends the work.** An unanswered read outside an emission discards all pending answers for this call. To keep the gap on one partner, read inside a callback.
 
-When a rule has additional limits, supply each `also` reading before **each** `emit`. The readings belong to that target alone. An input such as a search distance stays the same throughout the call. See [how a limit change affects three readings](docs/numbers.md#three-readings-from-one-post).
+| Python | TypeScript | Rust |
+| --- | --- | --- |
+| `emit(other, lambda: Measured(value_for(other)))` | `emit(other, () => ({ value: valueFor(other) }))` | `RULE.emit_with(other, \|\| Ok(measured(value_for(other)?)))` |
 
-**Give every candidate.** A rule cannot ask which limit holds. The engine compares each measurement, even where the limit depends on something unknown. Search far enough for the highest distance in the range of profiles. See [`post_room`](tests/park/rules/post_room.py) on [this map](tests/park/results.json) with [another limit](tests/park/room.toml).
+Return a measurement inside the callback. A probe followed by `continue` could silently skip that partner. For [two crossings](tests/park/rules/chute_crossings.py), give each distinct place along the first judged thing as the third argument, or use `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. Repeating a place stops the rule.
 
-**A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. Leave missing data to the engine.
+In examples `P@A` means an emission about A, `S/P` judges a link, and `S/P@A` does both. Add `#1` for vertex 1. Inside ids escape `%`, `/`, `@` and `#` as `%25`, `%2F`, `%40` and `%23` in expected keys. Draw the original ids. See [how to split a key](docs/results.md#two-places-for-one-partner).
 
-**One judgement gives a complete answer.** If a rule emits readings for A and B and then cannot measure C, the engine reports one gap for that judgement and discards both earlier readings. Keeping them would make the report depend on the order of the search. Once the rule finishes successfully, uncertainty about the limit for one reading affects only that comparison.
+## Gaps and bounds
 
-Use `square_root(value, post)` and `logarithm(value, post)` for a root and natural logarithm. TypeScript spells the first `squareRoot`. In Rust use the Python names with `?` and `f64` values. These helpers give `arithmetic` for a negative root input or a nonpositive logarithm input. A bare Python `ValueError` stops the interpreted rule, including one raised by `math.sqrt` or `math.log`. Division by zero gives `arithmetic` in Python and compiled TypeScript. In Rust use `divide(a, b, post)?` to request the same gap. A panic or bad index still stops the rule.
+A gap means no verdict. Follow `cause` to the schema finding if given.
+
+| What the rule needs | Reason |
+| --- | --- |
+| A value the row omits | `missing_value` |
+| An unknown link or too few links | `missing_link` |
+| A named target missing from a complete survey | `schema`, with cause `schema.missing_target` on the source property |
+| An absent target that could be outside a window | `outside_coverage` about a possible destination table |
+| An earlier partner outside the selection | `owner_not_selected` |
+| A height the survey lacks | `missing_height` |
+| A property absent from the live columns | `not_in_data`, counted by property outside an emission |
+
+For your own reason use `cannot_measure` as above and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`.
+
+For a [walk with an unfinished branch](tests/park/rules/post_depth.rs), return `Measured(n).lower_bound("missing_link", frame)`, `{ value: n, lowerBound: ["missing_link", frame] }` or `measured(n).lower_bound(Reason::MissingLink, frame)`. Use `upper_bound` or `upperBound` for an upper bound. If completing the branch could change the verdict, the engine gives a gap about that frame. If the walk left the survey through a forward link, the gap names the uncovered table instead.
+
+Declare `horizon=4`, `horizon: 4` or `.horizon(4)` when stopping after four steps. Give `horizon` as the reason. For a search distance, cover the largest allowed limit and declare that search radius as the horizon. [Bounds and horizons](docs/numbers.md#bounds-and-horizons) covers both ends of a band and shared numbers.
+
+Use `square_root(value, post)` and `logarithm(value, post)` for a root and natural logarithm. TypeScript spells the first `squareRoot`. In Rust use the Python names with `?` and `f64` values. These helpers give `arithmetic` for a negative root input or a nonpositive logarithm input. A bare Python `ValueError` stops the interpreted rule, including one raised by `math.sqrt` or `math.log`.
 
 In Rust use `checked_round(grade, chute)?` from `loxodrome_rules` for a whole count, as in [chute grade](tests/park/rules/chute_grade.rs). It rounds halves away from zero. NaN or infinity gives an `arithmetic` gap. With `grade.round() as i64`, Rust turns NaN into zero and the rule can silently pass. A finite count outside the `i64` range stops the rule with the checked helper.
 
@@ -182,17 +199,16 @@ Check intermediate results too. A count can overflow or lose precision before th
 
 - **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
 - **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
+- Check `let widest = widths[0]` with `if (widest === undefined) return null` before the loop. Each `widest = one` keeps that check if `one` is present. Check a possibly absent candidate before assigning it.
 - **`!` stops the rule if there is nothing**, behind `list[0]`, `at` and `find`. It is refused behind anything else: ask with `if`.
 
 ## What goes wrong most
 
 - **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
-- **Do not catch or replace what nobody knows.** Read the value: if it is missing, the rule ends there and says "no verdict", on the thing that is judged and with its reason (`missing_value`, `missing_link`, `missing_thing`, `missing_height`). What a row leaves out is not known. `null` is an answer, "it has none", and only that you compare.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
 - **Give an example all that the rule reads**, also in the linked things. Examples supply every table, even empty ones. A link turned around (`reverse` in the schema) needs the forward field on every possible source. An explicit `[]` is known. An omitted field gives `unknown_incoming` and names the source.
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.
 - **A check that you translate from somewhere else can be wrong.** Write what it was meant to do, which its text says. Give an example for each place where it does something else, and list the things on the map on which both differ.
 - **It takes too many steps, or too much memory.** Mostly that is a loop in a loop, or one that does not end: mend it. If the rule has a real reason, write what the message says into `budgets.toml` beside `schema.toml`, with a `why` that a reviewer can judge, and tell whoever asked.
-- **Never make an example fit** what `make try` said. If the two differ, work it out again by hand: one of them is wrong.

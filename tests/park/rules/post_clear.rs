@@ -9,7 +9,8 @@ pub const RULE: Rule<Length> = Rule::new(
   1,
   AtLeast("min_room_mm"),
 )
-.reach(meters(2.0));
+.reach(meters(2.0))
+.horizon(meters(2.0));
 
 pub fn judge(post: Post) -> Judged<Length> {
   let place = post.place();

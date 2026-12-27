@@ -241,7 +241,7 @@ impl Body<'_, '_> {
       Kind::Lambda(..) => {
         return Err(Problem::new(
           at,
-          "a compiled rule has `lambda` only as `key=` of `min` and `max`",
+          "use `lambda` in `emit` or as `key=` of `min` and `max`",
         ));
       }
       Kind::Star(_) => return Err(Problem::new(at, "`*` can stand only among names that get a value")),
@@ -997,6 +997,40 @@ impl Body<'_, '_> {
     self.shared.world.property_of(*owner, name).ok_or_else(wrong)
   }
 
+  /// A count needs the source list alone.
+  pub(super) fn written_links(&mut self, kind: usize, link: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+    let n = self.named_property(link)?;
+    let p = &self.shared.world.properties[n];
+    if !matches!(p.holds, Holds::Links(_, true))
+      || p.reverse_of.is_some()
+      || !self.shared.world.kinds[kind].kinds.is(p.owner)
+    {
+      return Err(Problem::new(link.at, "give a forward link list of this kind"));
+    }
+    self.strange(kind, &p.name, link.at)?;
+    let place = self.used(n);
+    let from = self.local(ValType::I32);
+    let count = self.local(ValType::I32);
+    out.extend([tee(from), Op::Property(place)]);
+    Self::word("written", out);
+    out.extend([
+      tee(count),
+      Op::W(W::I32Const(0)),
+      Op::W(W::I32LtS),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.miss(
+      "missing_link",
+      ABOUT_PROPERTY,
+      get(from),
+      Op::W(W::I32Const(place as i32)),
+      link.at,
+      out,
+    );
+    out.extend([Op::W(W::End), get(count), Op::W(W::I64ExtendI32U)]);
+    Ok(Type::Int)
+  }
+
   /// Ask for membership without constructing a list of live targets.
   pub(super) fn links_to(&mut self, kind: usize, link: &Expr, other: &Expr, out: &mut Vec<Op>) -> Done<Type> {
     let found = self.named_property(link)?;
@@ -1046,14 +1080,35 @@ impl Body<'_, '_> {
       let own = &self.shared.world.properties[found];
       let fits = self.shared.world.kinds[kind].kinds.is(own.owner) || kind == THING;
       let holds = &own.holds;
-      if !fits || matches!(holds, Holds::Links(..)) {
-        let text = "a compiled rule asks so only for a value of this kind, and not for a link";
+      if !fits || matches!(holds, Holds::Links(_, true)) {
+        let text = "knows needs a value or single link of this kind";
         return Err(Problem::new(value.at, text));
       }
       let text = matches!(holds, Holds::Value(kind) if kind.is_text());
+      let link = if let Holds::Links(to, false) = holds {
+        Some((*to, own.optional))
+      } else {
+        None
+      };
       let place = self.used(found);
       out.extend([get(thing), Op::Property(place)]);
-      if text {
+      if let Some((to, optional)) = link {
+        // The single-link helper can fail only with a missing list or
+        // target. An explicitly absent optional end is known.
+        let covers = self.covers(to);
+        out.extend([
+          Op::W(W::I32Const(place as i32)),
+          Op::W(W::I32Const(optional.into())),
+          covers,
+          Op::W(W::I32Const(code(Fault::Missing, value.at))),
+          Op::Own(Own::One),
+          Op::W(W::Drop),
+          Op::W(W::GlobalGet(super::FAILED)),
+          Op::W(W::I32Eqz),
+          Op::W(W::I32Const(0)),
+          Op::W(W::GlobalSet(super::FAILED)),
+        ]);
+      } else if text {
         Self::word("text_of", out);
         out.extend([Op::W(W::I32Const(-1)), Op::W(W::I32Ne)]);
       } else {
