@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <title>loxodrome · Scout · salmon on light</title>
+  <g transform="rotate(-38 100 100) translate(0 -4)">
+    <g fill="#ff9977">
+      <path id="scout-light-body" d="M32 100L49 90Q46 82 52 79Q57 77 62 82L80 71Q78 60 72 53Q90 47 108 60C149 54 159 74 183 73Q199 68 200 84Q200 92 195 98C192 121 163 140 132 135Q97 132 77 126L65 133 65 124Q43 114 32 116Q14 135 -4 133Q7 109 -4 82Q14 80 32 100Z"/>
+    </g>
+    <path fill="#fffaf1" d="M116 132Q155 130 195 98C192 121 163 140 132 135Z"/>
+    <path fill="none" stroke="#073846" stroke-width="8" stroke-linecap="round" d="M115.3 131.7C109.8 129.5 105.3 126 102 122 98.8 118 96.7 113.4 95.9 108.9 95.1 104.4 95.5 100 96.7 96.2 98 92.4 100.2 89.1 102.8 86.7 105.4 84.3 108.5 82.7 111.5 82 114.5 81.2 117.6 81.3 120.3 82 122.9 82.7 125.2 84 127 85.7 128.8 87.4 130 89.4 130.6 91.5 131.3 93.5 131.4 95.6 131 97.5 130.6 99.4 129.8 101 128.7 102.3 127.6 103.6 126.3 104.5 124.9 105"/>
+    <path fill="none" stroke="#073846" stroke-width="7" stroke-linecap="round" d="M195 98Q179 115 161 104"/>
+    <use href="#scout-light-body" fill="none" stroke="#073846" stroke-width="8" stroke-linejoin="round"/>
+    <circle fill="#073846" cx="161" cy="88" r="7.5"/>
+    <circle fill="#073846" cx="124" cy="72" r="4.2"/>
+    <circle fill="#073846" cx="105" cy="73" r="4.4"/>
+    <circle fill="#073846" cx="89" cy="81" r="3.7"/>
+  </g>
+</svg>

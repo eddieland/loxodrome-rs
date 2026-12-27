@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A salmon for lox · loxodrome</title>
+<style>
+:root {
+  --sea: #073846;
+  --salmon: #ff9977;
+  --shell: #fffaf1;
+  --paper: #f7f6f1;
+  --line: #cdd3ce;
+  --muted: #496268;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+}
+* { box-sizing: border-box }
+html { color: var(--sea); background: var(--paper); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
+body, h1, h2, h3, p, figure, pre, blockquote { margin: 0 }
+main { max-width: 1336px; margin: auto; padding: 0 clamp(20px, 5vw, 68px) 44px }
+svg, img { display: block; flex: none }
+.definitions { position: absolute; width: 0; height: 0; overflow: hidden }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px }
+a:hover { text-decoration: underline 2px }
+code, pre, .label, .count, .size, .numbers { font-family: var(--mono); font-variant-numeric: tabular-nums }
+.label { font-size: 12px; line-height: 1.35; text-transform: uppercase; letter-spacing: .08em }
+.topline, .intro, .section-title, .signoff, .topline nav, .size, .samples, .row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.topline { padding: 22px 0; border-bottom: 1px solid var(--sea) }
+.topline b { font-size: 19px; letter-spacing: -.6px }
+.topline nav { gap: 26px; font-size: 14px }
+.topline a { text-decoration: none }
+.topline a:hover { text-decoration: underline }
+.intro { padding: 46px 0 38px; align-items: flex-end }
+h1, h2, h3, blockquote { font-family: var(--serif); font-weight: 400; text-wrap: balance }
+h1 { font-size: clamp(58px, 6.6vw, 95px); line-height: 1; letter-spacing: -.055em }
+.intro p { max-width: 365px; margin-bottom: 3px; font-size: 17px; line-height: 1.45 }
+h2 { font-size: 44px; line-height: 1.08; letter-spacing: -.04em }
+h3 { font-size: 33px; line-height: 1.1; letter-spacing: -.035em }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px }
+.marks { background: var(--line); gap: 1px; border: 1px solid var(--line); overflow: hidden; border-radius: 5px }
+.marks article { display: flex; flex-direction: column; background: var(--shell) }
+.marks h3 { display: flex; gap: 12px; align-items: baseline; padding: 21px 24px 0 }
+.count { font-size: 13px; color: var(--muted); letter-spacing: .02em }
+.portrait { display: grid; place-items: center; padding: 22px 0 20px }
+.marks p { margin: auto 16px 23px; text-align: center; font-size: 15px }
+.swim { background: var(--sea); display: grid; place-items: center; padding: 20px 0 }
+.samples { background: white; justify-content: center; gap: 0 }
+.size { padding: 16px 0; flex: 1; flex-direction: column; font-size: 11px; line-height: 1; color: var(--muted); gap: 10px }
+.size > div { height: 38px; display: flex; align-items: center; gap: 13px }
+.size.inverse { background: var(--sea); color: var(--shell); border-top: 1px solid #38606a }
+.size.ink { border-right: 1px solid var(--line); color: #111 }
+.caption { color: var(--muted); font-size: 14px; margin-top: 12px }
+section + section { margin-top: 62px }
+.section-title { padding-top: 22px; border-top: 1px solid var(--sea); align-items: baseline; margin-bottom: 24px }
+.section-title p { font-size: 15px; max-width: 53ch }
+h3.label { margin: 0 0 12px; color: var(--muted) }
+.stack { display: flex; flex-direction: column; gap: 12px }
+.stack > h3 { margin: 0 }
+.example {
+  --bg: #fff; --ink: #1f2328; --soft: #59636e; --accent: #0969da; --edge: #d1d9e0;
+  background: var(--bg); color: var(--ink); border: 1px solid var(--edge); border-radius: 7px;
+  font-size: 14px; line-height: 1.45; overflow: hidden;
+}
+.night { --bg: #0d1117; --ink: #f0f6fc; --soft: #b0bac5; --accent: #58a6ff; --edge: #30363d }
+.row { gap: 9px; justify-content: flex-start }
+.fine { font-size: 12px; color: var(--soft) }
+.repo, .wiki-nav { border-bottom: 1px solid var(--edge); padding: 11px 16px; gap: 5px; font-size: 13px }
+.repo b, .readme span, .wiki span, .repo-name { color: var(--accent) }
+.public { border: 1px solid var(--edge); border-radius: 16px; padding: 0 7px; font-size: 12px; margin-left: 3px; color: var(--soft) }
+.readme, .wiki-copy { padding: 14px 18px 18px }
+.readme-title { font-size: 25px; font-weight: 600; letter-spacing: -.7px; border-bottom: 1px solid var(--edge); padding: 10px 0 }
+.readme p, .wiki-copy p { padding-top: 10px }
+.avatars { padding: 14px 18px }
+.avatars .row { padding: 6px 0; gap: 12px }
+.repo-name { font-weight: 600 }
+.repo-name small { margin-left: auto; font-weight: 400 }
+.tile { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; overflow: hidden; flex-shrink: 0 }
+.wiki-nav { color: var(--soft); gap: 10px }
+.wiki-nav b { color: var(--ink) }
+.wiki-copy .row { font-weight: 600; font-size: 21px; letter-spacing: -.6px }
+.terminal { color: #f4f5f5; background: #191e23; padding: 16px 18px; border-radius: 6px; font-size: 14px; line-height: 1.65 }
+.report { --bg: #f7f7f7; --ink: #262626; --edge: #d6d6d6; --err: #b1382a; --soft: #555; --bar: #e3e3e3 }
+.report.night { --bg: #252525; --ink: #f4f4f4; --edge: #474747; --err: #ff9f8f; --soft: #cacaca; --bar: #181818 }
+.tabs { background: var(--bar); padding: 6px 6px 0; display: flex; justify-content: space-evenly; font-size: 12px; color: var(--soft) }
+.tabs .row { height: 32px; padding: 0 9px; gap: 7px; white-space: nowrap }
+.tabs .active { background: var(--bg); border-radius: 7px 7px 0 0; color: var(--ink) }
+.tabs .close { margin-left: 6px; font-size: 15px }
+.report-body { padding: 20px }
+.report-body h4 { font-size: 18px; line-height: 24px; margin: 0 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--edge) }
+.error { color: var(--err); font-size: 14px; display: flex; align-items: center; gap: 10px }
+.error strong { border-left: 3px solid; padding-left: 8px }
+.report-body p { margin-top: 6px }
+.print-sample { background: white; color: #111; padding: 12px 18px; border: 1px solid var(--line); font-size: 14px; justify-content: space-between }
+.numbers { font-size: 12px; color: var(--muted) }
+.print-icon { display: none }
+.note { padding: 24px 0 0; display: grid; gap: 10px 24px; grid-template-columns: repeat(2,1fr); font-size: 15px }
+.note b, .swatch b { display: block; margin-bottom: 4px }
+.swatch { display: flex; justify-content: space-between; align-items: baseline; padding: 20px; border-radius: 4px }
+.swatch b { margin: 0; font-size: 18px }
+.swatch code { font-size: 14px }
+.salmon { background: var(--salmon) }
+.sea { background: var(--sea); color: var(--shell) }
+.shell { background: var(--shell); border: 1px solid var(--line) }
+.rules { padding-top: 16px; font-size: 15px }
+.rules p { margin-top: 4px }
+blockquote { font-size: clamp(26px, 3.3vw, 44px); line-height: 1.16; letter-spacing: -.025em; max-width: 46ch }
+.citations { margin-top: 20px; font-size: 14px; color: var(--muted); line-height: 1.7 }
+.sketches { display: grid; grid-template-columns: repeat(auto-fit, minmax(258px,1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line) }
+.sketches figure { padding: 14px 4px 16px; background: var(--shell) }
+.sketches .row { justify-content: center; gap: 18px }
+figcaption { text-align: center; margin-top: 10px; font: 13px var(--mono) }
+.signoff { border-top: 1px solid var(--sea); margin-top: 40px; padding-top: 18px; font-size: 14px }
+@media screen and (max-width: 1100px) {
+  main { padding-inline: 22px }
+  .trio:not(.marks) { gap: 10px }
+  .tabs .row { padding: 0 6px }
+  .tabs .close { display: none }
+  .intro p { max-width: 315px }
+}
+@media screen and (max-width: 930px) {
+  .intro { align-items: start; flex-direction: column; padding: 30px 0 }
+  .intro p { max-width: 52ch }
+  .trio:not(.marks, .palette) { grid-template-columns: 1fr; gap: 28px }
+  .stack { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .stack h3, .print-sample, .terminal, .numbers { grid-column: 1/-1 }
+  .marks h3 { padding-left: 14px }
+  .size > div { gap: 6px }
+  .marks p { min-height: 3em; margin-inline: 8px }
+  .swatch { flex-direction: column }
+  .section-title { align-items: flex-start; flex-direction: column }
+}
+@media screen and (max-width: 735px) {
+  .topline { flex-wrap: wrap; gap: 12px; padding: 16px 0 }
+  .topline nav { flex-wrap: wrap; gap: 6px 16px }
+  main { padding-inline: 15px; max-width: 540px }
+  .trio, .stack, .note { grid-template-columns: 1fr }
+  .samples .size > div { gap: 12px }
+  .marks p { min-height: 0 }
+  .swatch { flex-direction: row }
+  h1 { font-size: clamp(42px, 12.8vw, 66px) }
+  h2 { font-size: 36px }
+  .intro p { font-size: 16px }
+  .section-title { gap: 10px; padding-top: 16px; margin-bottom: 16px }
+  .signoff { align-items: start; flex-direction: column }
+  section + section { margin-top: 42px }
+  .stack { gap: 9px }
+}
+@page { size: 420mm 594mm; margin: 16mm }
+@media print {
+  * { print-color-adjust: exact }
+  html { background: white }
+  main { padding: 0; max-width: none }
+  .topline, .signoff, #sketches, #marks .caption, #reports .print-sample, #reports .numbers { display: none }
+  h1 { font-size: 64px }
+  h2 { font-size: 32px }
+  .portrait, .swim { padding: 6px 0 }
+  .marks p { margin-bottom: 12px }
+  .stack { gap: 8px }
+  .print-icon { display: block }
+  .report.night .print-icon { color: white }
+  .report .screen-icon { display: none }
+  .swatch { padding: 12px }
+  .intro { padding: 0 0 16px }
+  .section-title { padding-top: 8px; margin-bottom: 8px }
+  .marks h3 { font-size: 26px; padding: 10px 16px 0 }
+  .swim svg { width: 96px; height: 96px }
+  .size { padding: 8px 0; gap: 6px }
+  section + section { margin-top: 16px }
+  .example { font-size: 13px }
+  .repo, .wiki-nav { padding: 5px 14px }
+  .readme, .wiki-copy, .avatars, .terminal, .report-body { padding: 8px 14px }
+  .readme-title { padding: 3px 0; font-size: 22px }
+  .readme p, .wiki-copy p { padding-top: 4px }
+  .avatars .row { padding: 2px 0 }
+  .terminal { line-height: 1.4 }
+  .report-body h4 { margin-bottom: 7px; padding-bottom: 7px }
+  .report-body p { margin-top: 3px }
+  .note, .rules, .caption { font-size: 13px; margin-top: 4px; padding-top: 4px }
+  .section-title p { max-width: none; font-size: 14px }
+  #studies { border-top: 1px solid var(--sea); padding-top: 8px }
+  #studies .section-title, .citations p:last-child { display: none }
+  blockquote { max-width: none; font-size: 20px }
+  blockquote::before { content: "Proposed README line  "; font: bold 13px Arial, sans-serif; margin-right: 10px }
+  .citations { display: flex; gap: 24px; margin-top: 4px; font-size: 12px }
+}
+</style>
+</head>
+<body>
+<!-- Each specimen uses the paths from its standalone SVG. The report tab uses
+     the data URI and the title uses the same SVG inline, as in an offline file. -->
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="definitions">
+<defs>
+<symbol id="wake-light" viewBox="0 0 200 200">
+  <title>loxodrome · Wake · salmon on light</title>
+  <path fill="none" stroke="#073846" stroke-width="16" stroke-linecap="round" d="M30.9 92.7C29.3 107.8 31.6 122.5 36.9 135.2 42.2 147.9 50.3 158.7 60.1 166.6 69.8 174.5 80.9 179.5 92.1 181.6 103.3 183.7 114.4 182.9 124.2 179.8 134 176.6 142.5 171.2 149 164.4 155.5 157.6 159.9 149.6 162.2 141.4 164.5 133.2 164.5 124.9 162.8 117.4 161 109.8 157.5 103.1 152.8 97.9 148.2 92.6 142.5 88.8 136.5 86.6 130.5 84.5 124.3 83.9 118.6 84.7 112.9 85.6 107.6 87.8 103.4 91 99.2 94.1 96 98.2 94.1 102.5 92.1 106.8 91.3 111.4 91.5 115.7 91.8 120.1 93.2 124.1 95.3 127.4 97.3 130.7 100.2 133.4 103.3 135.1 106.4 136.9 109.8 137.7 113 137.8"/>
+  <g fill="#ff9977">
+    <path id="wake-light-body" d="M32 83Q36 76 33 68Q30 60 38 60L44 61Q52 50 62 42Q63 31 56 17Q72 16 88 28C116 19 132 24 150 30Q165 35 175 31C187 25 195 38 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Q62 99 60 119Q44 116 30 103Q19 115 7 118Q6 96 32 83Z"/>
+  </g>
+  <path fill="#fffaf1" d="M50 86C76 34 135 66 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Z"/>
+  <path fill="none" stroke="#073846" stroke-width="6" stroke-linecap="round" d="M186 48Q173 57 155 45"/>
+  <use href="#wake-light-body" fill="none" stroke="#073846" stroke-width="8" stroke-linejoin="round"/>
+  <circle fill="#073846" cx="143" cy="39" r="5"/>
+  <circle fill="#073846" cx="111" cy="36" r="3.8"/>
+  <circle fill="#073846" cx="97" cy="42" r="3.6"/>
+  <circle fill="#073846" cx="82" cy="41" r="3.2"/>
+</symbol>
+<symbol id="wake-dark" viewBox="0 0 200 200">
+  <title>loxodrome · Wake · salmon on dark</title>
+  <path fill="none" stroke="#fffaf1" stroke-width="16" stroke-linecap="round" d="M30.9 92.7C29.3 107.8 31.6 122.5 36.9 135.2 42.2 147.9 50.3 158.7 60.1 166.6 69.8 174.5 80.9 179.5 92.1 181.6 103.3 183.7 114.4 182.9 124.2 179.8 134 176.6 142.5 171.2 149 164.4 155.5 157.6 159.9 149.6 162.2 141.4 164.5 133.2 164.5 124.9 162.8 117.4 161 109.8 157.5 103.1 152.8 97.9 148.2 92.6 142.5 88.8 136.5 86.6 130.5 84.5 124.3 83.9 118.6 84.7 112.9 85.6 107.6 87.8 103.4 91 99.2 94.1 96 98.2 94.1 102.5 92.1 106.8 91.3 111.4 91.5 115.7 91.8 120.1 93.2 124.1 95.3 127.4 97.3 130.7 100.2 133.4 103.3 135.1 106.4 136.9 109.8 137.7 113 137.8"/>
+  <g fill="#ff9977">
+    <path id="wake-dark-body" d="M32 83Q36 76 33 68Q30 60 38 60L44 61Q52 50 62 42Q63 31 56 17Q72 16 88 28C116 19 132 24 150 30Q165 35 175 31C187 25 195 38 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Q62 99 60 119Q44 116 30 103Q19 115 7 118Q6 96 32 83Z"/>
+  </g>
+  <path fill="#fffaf1" d="M50 86C76 34 135 66 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Z"/>
+  <path fill="none" stroke="#073846" stroke-width="6" stroke-linecap="round" d="M186 48Q173 57 155 45"/>
+  <use href="#wake-dark-body" fill="none" stroke="#fffaf1" stroke-width="8" stroke-linejoin="round"/>
+  <circle fill="#073846" cx="143" cy="39" r="5"/>
+  <circle fill="#073846" cx="111" cy="36" r="3.8"/>
+  <circle fill="#073846" cx="97" cy="42" r="3.6"/>
+  <circle fill="#073846" cx="82" cy="41" r="3.2"/>
+</symbol>
+<symbol id="wake-mono" viewBox="0 0 200 200">
+  <title>loxodrome · Wake · one ink</title>
+  <mask id="cut-wake">
+    <rect width="200" height="200" fill="white"/>
+    <circle fill="#000" cx="143" cy="39" r="5"/>
+    <circle fill="#000" cx="111" cy="36" r="3.8"/>
+    <circle fill="#000" cx="97" cy="42" r="3.6"/>
+    <circle fill="#000" cx="82" cy="41" r="3.2"/>
+    <path fill="none" stroke="#000" stroke-width="7" stroke-linecap="round" d="M193 46Q173 59 155 45"/>
+  </mask>
+  <g mask="url(#cut-wake)">
+    <path fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" d="M30.9 92.7C29.3 107.8 31.6 122.5 36.9 135.2 42.2 147.9 50.3 158.7 60.1 166.6 69.8 174.5 80.9 179.5 92.1 181.6 103.3 183.7 114.4 182.9 124.2 179.8 134 176.6 142.5 171.2 149 164.4 155.5 157.6 159.9 149.6 162.2 141.4 164.5 133.2 164.5 124.9 162.8 117.4 161 109.8 157.5 103.1 152.8 97.9 148.2 92.6 142.5 88.8 136.5 86.6 130.5 84.5 124.3 83.9 118.6 84.7 112.9 85.6 107.6 87.8 103.4 91 99.2 94.1 96 98.2 94.1 102.5 92.1 106.8 91.3 111.4 91.5 115.7 91.8 120.1 93.2 124.1 95.3 127.4 97.3 130.7 100.2 133.4 103.3 135.1 106.4 136.9 109.8 137.7 113 137.8"/>
+    <path fill="currentColor" stroke="currentColor" stroke-width="8" stroke-linejoin="round" d="M32 83Q36 76 33 68Q30 60 38 60L44 61Q52 50 62 42Q63 31 56 17Q72 16 88 28C116 19 132 24 150 30Q165 35 175 31C187 25 195 38 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Q62 99 60 119Q44 116 30 103Q19 115 7 118Q6 96 32 83Z"/>
+  </g>
+</symbol>
+<symbol id="wake-light-16" viewBox="0 0 32 32">
+  <title>loxodrome · Wake · 16 px on light</title>
+  <path fill="none" stroke="#073846" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="2" stroke-linejoin="round" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+  <circle fill="#073846" cx="23" cy="7" r="1.65"/>
+</symbol>
+<symbol id="wake-light-32" viewBox="0 0 32 32">
+  <title>loxodrome · Wake · 32 px on light</title>
+  <path fill="none" stroke="#073846" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="2" stroke-linejoin="round" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+  <circle fill="#073846" cx="23" cy="7" r="1.65"/>
+  <circle fill="#073846" cx="17" cy="6" r="1"/>
+  <circle fill="#073846" cx="13" cy="7" r="1"/>
+  <path fill="none" stroke="#073846" stroke-width="1.5" stroke-linecap="round" d="M29 8L27 8"/>
+</symbol>
+<symbol id="wake-dark-16" viewBox="0 0 32 32">
+  <title>loxodrome · Wake · 16 px on dark</title>
+  <path fill="none" stroke="#fffaf1" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+  <path fill="#ff9977" stroke="#fffaf1" stroke-width="2" stroke-linejoin="round" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+  <circle fill="#073846" cx="23" cy="7" r="1.65"/>
+</symbol>
+<symbol id="wake-dark-32" viewBox="0 0 32 32">
+  <title>loxodrome · Wake · 32 px on dark</title>
+  <path fill="none" stroke="#fffaf1" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+  <path fill="#ff9977" stroke="#fffaf1" stroke-width="2" stroke-linejoin="round" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+  <circle fill="#073846" cx="23" cy="7" r="1.65"/>
+  <circle fill="#073846" cx="17" cy="6" r="1"/>
+  <circle fill="#073846" cx="13" cy="7" r="1"/>
+  <path fill="none" stroke="#073846" stroke-width="1.5" stroke-linecap="round" d="M29 8L27 8"/>
+</symbol>
+<symbol id="wake-avatar" viewBox="-24 -24 248 248">
+  <title>loxodrome · Wake · avatar</title>
+  <rect x="-24" y="-24" width="248" height="248" fill="#073846"/>
+  <path fill="none" stroke="#fffaf1" stroke-width="16" stroke-linecap="round" d="M30.9 92.7C29.3 107.8 31.6 122.5 36.9 135.2 42.2 147.9 50.3 158.7 60.1 166.6 69.8 174.5 80.9 179.5 92.1 181.6 103.3 183.7 114.4 182.9 124.2 179.8 134 176.6 142.5 171.2 149 164.4 155.5 157.6 159.9 149.6 162.2 141.4 164.5 133.2 164.5 124.9 162.8 117.4 161 109.8 157.5 103.1 152.8 97.9 148.2 92.6 142.5 88.8 136.5 86.6 130.5 84.5 124.3 83.9 118.6 84.7 112.9 85.6 107.6 87.8 103.4 91 99.2 94.1 96 98.2 94.1 102.5 92.1 106.8 91.3 111.4 91.5 115.7 91.8 120.1 93.2 124.1 95.3 127.4 97.3 130.7 100.2 133.4 103.3 135.1 106.4 136.9 109.8 137.7 113 137.8"/>
+  <g fill="#ff9977">
+    <path id="wake-avatar-body" d="M32 83Q36 76 33 68Q30 60 38 60L44 61Q52 50 62 42Q63 31 56 17Q72 16 88 28C116 19 132 24 150 30Q165 35 175 31C187 25 195 38 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Q62 99 60 119Q44 116 30 103Q19 115 7 118Q6 96 32 83Z"/>
+  </g>
+  <path fill="#fffaf1" d="M50 86C76 34 135 66 187 48Q182 51 184 56C169 72 148 69 133 65Q123 62 111 62L91 71L94 61Q67 61 50 86Z"/>
+  <path fill="none" stroke="#073846" stroke-width="6" stroke-linecap="round" d="M186 48Q173 57 155 45"/>
+  <use href="#wake-avatar-body" fill="none" stroke="#fffaf1" stroke-width="8" stroke-linejoin="round"/>
+  <circle fill="#073846" cx="143" cy="39" r="5"/>
+  <circle fill="#073846" cx="111" cy="36" r="3.8"/>
+  <circle fill="#073846" cx="97" cy="42" r="3.6"/>
+  <circle fill="#073846" cx="82" cy="41" r="3.2"/>
+</symbol>
+<symbol id="wake-report-print" viewBox="0 0 32 32">
+  <title>loxodrome · Wake · report in one ink</title>
+  <mask id="cut-wake-print">
+    <rect width="32" height="32" fill="white"/>
+    <ellipse fill="#000" cx="23" cy="7" rx="1.65" ry="1.65"/>
+  </mask>
+  <g mask="url(#cut-wake-print)">
+    <path fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+    <path fill="currentColor" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+  </g>
+</symbol>
+<symbol id="bend-light" viewBox="0 0 200 200">
+  <title>loxodrome · Bend · salmon on light</title>
+  <path fill="#073846" d="M142 149Q123 136 126 106Q144 110 155 149Q178 148 194 136C192 157 172 171 156 170C122 194 86 190 58 170Q48 175 42 165Q40 161 43 157Q25 136 21 112Q4 96 6 65Q15 70 28 67C46 16 109 -6 154 29Q164 37 174 53Q178 58 185 56C193 52 196 63 191 69Q166 78 153 56C151 53 145 56 148 60Q160 79 182 78Q181 84 174 85C154 88 146 78 130 73C104 64 76 72 69 98C60 128 94 172 142 149Z"/>
+  <path fill="none" stroke="#ff9977" stroke-width="11" stroke-linecap="round" d="M146.8 163.7C133.3 168.9 119.1 170.3 105.8 168.2 92.6 166.1 80.5 160.6 70.8 152.9 61.1 145.1 53.9 135 49.6 124.3 45.4 113.5 44.2 102.1 45.8 91.5 47.4 80.8 51.8 71.1 58 63.3 64.2 55.4 72.2 49.6 80.8 46.1 89.4 42.7 98.6 41.7 107.1 42.9 115.6 44.1 123.5 47.6 129.8 52.5"/>
+  <circle fill="#fffaf1" cx="159" cy="47" r="5.6"/>
+  <circle fill="#fffaf1" cx="61" cy="40" r="3.6"/>
+  <circle fill="#fffaf1" cx="78" cy="32" r="4.3"/>
+  <circle fill="#fffaf1" cx="97" cy="29" r="3.6"/>
+  <circle fill="#fffaf1" cx="48" cy="54" r="3.2"/>
+  <circle fill="#fffaf1" cx="118" cy="32" r="3.4"/>
+</symbol>
+<symbol id="bend-dark" viewBox="0 0 200 200">
+  <title>loxodrome · Bend · salmon on dark</title>
+  <path fill="#ff9977" d="M142 149Q123 136 126 106Q144 110 155 149Q178 148 194 136C192 157 172 171 156 170C122 194 86 190 58 170Q48 175 42 165Q40 161 43 157Q25 136 21 112Q4 96 6 65Q15 70 28 67C46 16 109 -6 154 29Q164 37 174 53Q178 58 185 56C193 52 196 63 191 69Q166 78 153 56C151 53 145 56 148 60Q160 79 182 78Q181 84 174 85C154 88 146 78 130 73C104 64 76 72 69 98C60 128 94 172 142 149Z"/>
+  <path fill="none" stroke="#073846" stroke-width="11" stroke-linecap="round" d="M146.8 163.7C133.3 168.9 119.1 170.3 105.8 168.2 92.6 166.1 80.5 160.6 70.8 152.9 61.1 145.1 53.9 135 49.6 124.3 45.4 113.5 44.2 102.1 45.8 91.5 47.4 80.8 51.8 71.1 58 63.3 64.2 55.4 72.2 49.6 80.8 46.1 89.4 42.7 98.6 41.7 107.1 42.9 115.6 44.1 123.5 47.6 129.8 52.5"/>
+  <circle fill="#073846" cx="159" cy="47" r="5.6"/>
+  <circle fill="#073846" cx="61" cy="40" r="3.6"/>
+  <circle fill="#073846" cx="78" cy="32" r="4.3"/>
+  <circle fill="#073846" cx="97" cy="29" r="3.6"/>
+  <circle fill="#073846" cx="48" cy="54" r="3.2"/>
+  <circle fill="#073846" cx="118" cy="32" r="3.4"/>
+</symbol>
+<symbol id="bend-mono" viewBox="0 0 200 200">
+  <title>loxodrome · Bend · one ink</title>
+  <mask id="cut-bend">
+    <rect width="200" height="200" fill="white"/>
+    <circle fill="#000" cx="159" cy="47" r="5.6"/>
+    <circle fill="#000" cx="61" cy="40" r="3.6"/>
+    <circle fill="#000" cx="78" cy="32" r="4.3"/>
+    <circle fill="#000" cx="97" cy="29" r="3.6"/>
+    <circle fill="#000" cx="48" cy="54" r="3.2"/>
+    <circle fill="#000" cx="118" cy="32" r="3.4"/>
+    <path fill="none" stroke="#000" stroke-width="11" stroke-linecap="round" d="M146.8 163.7C133.3 168.9 119.1 170.3 105.8 168.2 92.6 166.1 80.5 160.6 70.8 152.9 61.1 145.1 53.9 135 49.6 124.3 45.4 113.5 44.2 102.1 45.8 91.5 47.4 80.8 51.8 71.1 58 63.3 64.2 55.4 72.2 49.6 80.8 46.1 89.4 42.7 98.6 41.7 107.1 42.9 115.6 44.1 123.5 47.6 129.8 52.5"/>
+  </mask>
+  <g mask="url(#cut-bend)">
+    <path fill="currentColor" d="M142 149Q123 136 126 106Q144 110 155 149Q178 148 194 136C192 157 172 171 156 170C122 194 86 190 58 170Q48 175 42 165Q40 161 43 157Q25 136 21 112Q4 96 6 65Q15 70 28 67C46 16 109 -6 154 29Q164 37 174 53Q178 58 185 56C193 52 196 63 191 69Q166 78 153 56C151 53 145 56 148 60Q160 79 182 78Q181 84 174 85C154 88 146 78 130 73C104 64 76 72 69 98C60 128 94 172 142 149Z"/>
+  </g>
+</symbol>
+<symbol id="bend-light-16" viewBox="0 0 32 32">
+  <title>loxodrome · Bend · 16 px on light</title>
+  <path fill="#073846" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+  <path fill="none" stroke="#ff9977" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  <circle fill="#fffaf1" cx="24.5" cy="8" r="1.6"/>
+</symbol>
+<symbol id="bend-light-32" viewBox="0 0 32 32">
+  <title>loxodrome · Bend · 32 px on light</title>
+  <path fill="#073846" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+  <path fill="none" stroke="#ff9977" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  <circle fill="#fffaf1" cx="24.5" cy="8" r="1.6"/>
+  <circle fill="#fffaf1" cx="13" cy="5" r="1"/>
+  <circle fill="#fffaf1" cx="9" cy="8" r="1"/>
+  <path fill="none" stroke="#fffaf1" stroke-width="1.5" stroke-linecap="round" d="M29 11.5L25 11"/>
+</symbol>
+<symbol id="bend-dark-16" viewBox="0 0 32 32">
+  <title>loxodrome · Bend · 16 px on dark</title>
+  <path fill="#ff9977" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+  <path fill="none" stroke="#073846" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  <circle fill="#073846" cx="24.5" cy="8" r="1.6"/>
+</symbol>
+<symbol id="bend-dark-32" viewBox="0 0 32 32">
+  <title>loxodrome · Bend · 32 px on dark</title>
+  <path fill="#ff9977" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+  <path fill="none" stroke="#073846" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  <circle fill="#073846" cx="24.5" cy="8" r="1.6"/>
+  <circle fill="#073846" cx="13" cy="5" r="1"/>
+  <circle fill="#073846" cx="9" cy="8" r="1"/>
+  <path fill="none" stroke="#073846" stroke-width="1.5" stroke-linecap="round" d="M29 11.5L25 11"/>
+</symbol>
+<symbol id="bend-avatar" viewBox="-24 -24 248 248">
+  <title>loxodrome · Bend · avatar</title>
+  <rect x="-24" y="-24" width="248" height="248" fill="#073846"/>
+  <path fill="#ff9977" d="M142 149Q123 136 126 106Q144 110 155 149Q178 148 194 136C192 157 172 171 156 170C122 194 86 190 58 170Q48 175 42 165Q40 161 43 157Q25 136 21 112Q4 96 6 65Q15 70 28 67C46 16 109 -6 154 29Q164 37 174 53Q178 58 185 56C193 52 196 63 191 69Q166 78 153 56C151 53 145 56 148 60Q160 79 182 78Q181 84 174 85C154 88 146 78 130 73C104 64 76 72 69 98C60 128 94 172 142 149Z"/>
+  <path fill="none" stroke="#073846" stroke-width="11" stroke-linecap="round" d="M146.8 163.7C133.3 168.9 119.1 170.3 105.8 168.2 92.6 166.1 80.5 160.6 70.8 152.9 61.1 145.1 53.9 135 49.6 124.3 45.4 113.5 44.2 102.1 45.8 91.5 47.4 80.8 51.8 71.1 58 63.3 64.2 55.4 72.2 49.6 80.8 46.1 89.4 42.7 98.6 41.7 107.1 42.9 115.6 44.1 123.5 47.6 129.8 52.5"/>
+  <circle fill="#073846" cx="159" cy="47" r="5.6"/>
+  <circle fill="#073846" cx="61" cy="40" r="3.6"/>
+  <circle fill="#073846" cx="78" cy="32" r="4.3"/>
+  <circle fill="#073846" cx="97" cy="29" r="3.6"/>
+  <circle fill="#073846" cx="48" cy="54" r="3.2"/>
+  <circle fill="#073846" cx="118" cy="32" r="3.4"/>
+</symbol>
+<symbol id="bend-report-print" viewBox="0 0 32 32">
+  <title>loxodrome · Bend · report in one ink</title>
+  <mask id="cut-bend-print">
+    <rect width="32" height="32" fill="white"/>
+    <ellipse fill="#000" cx="24.5" cy="8" rx="1.6" ry="1.6"/>
+    <path fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  </mask>
+  <g mask="url(#cut-bend-print)">
+    <path fill="currentColor" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+  </g>
+</symbol>
+<symbol id="scout-light" viewBox="0 0 200 200">
+  <title>loxodrome · Scout · salmon on light</title>
+  <g transform="rotate(-38 100 100) translate(0 -4)">
+    <g fill="#ff9977">
+      <path id="scout-light-body" d="M32 100L49 90Q46 82 52 79Q57 77 62 82L80 71Q78 60 72 53Q90 47 108 60C149 54 159 74 183 73Q199 68 200 84Q200 92 195 98C192 121 163 140 132 135Q97 132 77 126L65 133 65 124Q43 114 32 116Q14 135 -4 133Q7 109 -4 82Q14 80 32 100Z"/>
+    </g>
+    <path fill="#fffaf1" d="M116 132Q155 130 195 98C192 121 163 140 132 135Z"/>
+    <path fill="none" stroke="#073846" stroke-width="8" stroke-linecap="round" d="M115.3 131.7C109.8 129.5 105.3 126 102 122 98.8 118 96.7 113.4 95.9 108.9 95.1 104.4 95.5 100 96.7 96.2 98 92.4 100.2 89.1 102.8 86.7 105.4 84.3 108.5 82.7 111.5 82 114.5 81.2 117.6 81.3 120.3 82 122.9 82.7 125.2 84 127 85.7 128.8 87.4 130 89.4 130.6 91.5 131.3 93.5 131.4 95.6 131 97.5 130.6 99.4 129.8 101 128.7 102.3 127.6 103.6 126.3 104.5 124.9 105"/>
+    <path fill="none" stroke="#073846" stroke-width="7" stroke-linecap="round" d="M195 98Q179 115 161 104"/>
+    <use href="#scout-light-body" fill="none" stroke="#073846" stroke-width="8" stroke-linejoin="round"/>
+    <circle fill="#073846" cx="161" cy="88" r="7.5"/>
+    <circle fill="#073846" cx="124" cy="72" r="4.2"/>
+    <circle fill="#073846" cx="105" cy="73" r="4.4"/>
+    <circle fill="#073846" cx="89" cy="81" r="3.7"/>
+  </g>
+</symbol>
+<symbol id="scout-dark" viewBox="0 0 200 200">
+  <title>loxodrome · Scout · salmon on dark</title>
+  <g transform="rotate(-38 100 100) translate(0 -4)">
+    <g fill="#ff9977">
+      <path id="scout-dark-body" d="M32 100L49 90Q46 82 52 79Q57 77 62 82L80 71Q78 60 72 53Q90 47 108 60C149 54 159 74 183 73Q199 68 200 84Q200 92 195 98C192 121 163 140 132 135Q97 132 77 126L65 133 65 124Q43 114 32 116Q14 135 -4 133Q7 109 -4 82Q14 80 32 100Z"/>
+    </g>
+    <path fill="#fffaf1" d="M116 132Q155 130 195 98C192 121 163 140 132 135Z"/>
+    <path fill="none" stroke="#073846" stroke-width="8" stroke-linecap="round" d="M115.3 131.7C109.8 129.5 105.3 126 102 122 98.8 118 96.7 113.4 95.9 108.9 95.1 104.4 95.5 100 96.7 96.2 98 92.4 100.2 89.1 102.8 86.7 105.4 84.3 108.5 82.7 111.5 82 114.5 81.2 117.6 81.3 120.3 82 122.9 82.7 125.2 84 127 85.7 128.8 87.4 130 89.4 130.6 91.5 131.3 93.5 131.4 95.6 131 97.5 130.6 99.4 129.8 101 128.7 102.3 127.6 103.6 126.3 104.5 124.9 105"/>
+    <path fill="none" stroke="#073846" stroke-width="7" stroke-linecap="round" d="M195 98Q179 115 161 104"/>
+    <use href="#scout-dark-body" fill="none" stroke="#fffaf1" stroke-width="8" stroke-linejoin="round"/>
+    <circle fill="#073846" cx="161" cy="88" r="7.5"/>
+    <circle fill="#073846" cx="124" cy="72" r="4.2"/>
+    <circle fill="#073846" cx="105" cy="73" r="4.4"/>
+    <circle fill="#073846" cx="89" cy="81" r="3.7"/>
+  </g>
+</symbol>
+<symbol id="scout-mono" viewBox="0 0 200 200">
+  <title>loxodrome · Scout · one ink</title>
+  <g transform="rotate(-38 100 100) translate(0 -4)">
+    <mask id="cut-scout">
+      <rect x="-12" y="0" width="224" height="200" fill="white"/>
+      <circle fill="#000" cx="161" cy="88" r="7.5"/>
+      <circle fill="#000" cx="124" cy="72" r="4.2"/>
+      <circle fill="#000" cx="105" cy="73" r="4.4"/>
+      <circle fill="#000" cx="89" cy="81" r="3.7"/>
+      <path fill="none" stroke="#000" stroke-width="7" stroke-linecap="round" d="M201 93Q179 115 161 104"/>
+      <path fill="none" stroke="#000" stroke-width="8" stroke-linecap="round" d="M115.3 131.7C109.8 129.5 105.3 126 102 122 98.8 118 96.7 113.4 95.9 108.9 95.1 104.4 95.5 100 96.7 96.2 98 92.4 100.2 89.1 102.8 86.7 105.4 84.3 108.5 82.7 111.5 82 114.5 81.2 117.6 81.3 120.3 82 122.9 82.7 125.2 84 127 85.7 128.8 87.4 130 89.4 130.6 91.5 131.3 93.5 131.4 95.6 131 97.5 130.6 99.4 129.8 101 128.7 102.3 127.6 103.6 126.3 104.5 124.9 105"/>
+    </mask>
+    <g mask="url(#cut-scout)">
+      <path fill="currentColor" stroke="currentColor" stroke-width="8" stroke-linejoin="round" d="M32 100L49 90Q46 82 52 79Q57 77 62 82L80 71Q78 60 72 53Q90 47 108 60C149 54 159 74 183 73Q199 68 200 84Q200 92 195 98C192 121 163 140 132 135Q97 132 77 126L65 133 65 124Q43 114 32 116Q14 135 -4 133Q7 109 -4 82Q14 80 32 100Z"/>
+    </g>
+  </g>
+</symbol>
+<symbol id="scout-light-16" viewBox="0 0 32 32">
+  <title>loxodrome · Scout · 16 px on light</title>
+  <path fill="#ff9977" stroke="#073846" stroke-width="2" stroke-linejoin="round" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+  <path fill="none" stroke="#073846" stroke-width="2.1" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  <circle fill="#073846" cx="25.2" cy="8.4" r="1.7"/>
+</symbol>
+<symbol id="scout-light-32" viewBox="0 0 32 32">
+  <title>loxodrome · Scout · 32 px on light</title>
+  <path fill="#ff9977" stroke="#073846" stroke-width="2" stroke-linejoin="round" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+  <path fill="none" stroke="#073846" stroke-width="2.1" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  <circle fill="#073846" cx="25.2" cy="8.4" r="1.7"/>
+  <circle fill="#073846" cx="16.9" cy="9.1" r="0.85"/>
+  <circle fill="#073846" cx="12.5" cy="12.3" r="1"/>
+  <path fill="none" stroke="#073846" stroke-width="1.5" stroke-linecap="round" d="M29 9Q28 12 26 12"/>
+</symbol>
+<symbol id="scout-dark-16" viewBox="0 0 32 32">
+  <title>loxodrome · Scout · 16 px on dark</title>
+  <path fill="#ff9977" stroke="#fffaf1" stroke-width="2" stroke-linejoin="round" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+  <path fill="none" stroke="#073846" stroke-width="2.1" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  <circle fill="#073846" cx="25.2" cy="8.4" r="1.7"/>
+</symbol>
+<symbol id="scout-dark-32" viewBox="0 0 32 32">
+  <title>loxodrome · Scout · 32 px on dark</title>
+  <path fill="#ff9977" stroke="#fffaf1" stroke-width="2" stroke-linejoin="round" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+  <path fill="none" stroke="#073846" stroke-width="2.1" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  <circle fill="#073846" cx="25.2" cy="8.4" r="1.7"/>
+  <circle fill="#073846" cx="16.9" cy="9.1" r="0.85"/>
+  <circle fill="#073846" cx="12.5" cy="12.3" r="1"/>
+  <path fill="none" stroke="#073846" stroke-width="1.5" stroke-linecap="round" d="M29 9Q28 12 26 12"/>
+</symbol>
+<symbol id="scout-avatar" viewBox="-24 -24 248 248">
+  <title>loxodrome · Scout · avatar</title>
+  <rect x="-24" y="-24" width="248" height="248" fill="#073846"/>
+  <g transform="rotate(-38 100 100) translate(0 -4)">
+    <g fill="#ff9977">
+      <path id="scout-avatar-body" d="M32 100L49 90Q46 82 52 79Q57 77 62 82L80 71Q78 60 72 53Q90 47 108 60C149 54 159 74 183 73Q199 68 200 84Q200 92 195 98C192 121 163 140 132 135Q97 132 77 126L65 133 65 124Q43 114 32 116Q14 135 -4 133Q7 109 -4 82Q14 80 32 100Z"/>
+    </g>
+    <path fill="#fffaf1" d="M116 132Q155 130 195 98C192 121 163 140 132 135Z"/>
+    <path fill="none" stroke="#073846" stroke-width="8" stroke-linecap="round" d="M115.3 131.7C109.8 129.5 105.3 126 102 122 98.8 118 96.7 113.4 95.9 108.9 95.1 104.4 95.5 100 96.7 96.2 98 92.4 100.2 89.1 102.8 86.7 105.4 84.3 108.5 82.7 111.5 82 114.5 81.2 117.6 81.3 120.3 82 122.9 82.7 125.2 84 127 85.7 128.8 87.4 130 89.4 130.6 91.5 131.3 93.5 131.4 95.6 131 97.5 130.6 99.4 129.8 101 128.7 102.3 127.6 103.6 126.3 104.5 124.9 105"/>
+    <path fill="none" stroke="#073846" stroke-width="7" stroke-linecap="round" d="M195 98Q179 115 161 104"/>
+    <use href="#scout-avatar-body" fill="none" stroke="#fffaf1" stroke-width="8" stroke-linejoin="round"/>
+    <circle fill="#073846" cx="161" cy="88" r="7.5"/>
+    <circle fill="#073846" cx="124" cy="72" r="4.2"/>
+    <circle fill="#073846" cx="105" cy="73" r="4.4"/>
+    <circle fill="#073846" cx="89" cy="81" r="3.7"/>
+  </g>
+</symbol>
+<symbol id="scout-report-print" viewBox="0 0 32 32">
+  <title>loxodrome · Scout · report in one ink</title>
+  <mask id="cut-scout-print">
+    <rect width="32" height="32" fill="white"/>
+    <ellipse fill="#000" cx="25.2" cy="8.4" rx="1.7" ry="1.7"/>
+    <path fill="none" stroke="#000" stroke-width="2.3" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  </mask>
+  <g mask="url(#cut-scout-print)">
+    <path fill="currentColor" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+  </g>
+</symbol>
+<symbol id="repository" viewBox="0 0 16 16">
+  <path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M3 13V3Q3 1 5 1H13V14H11M3 13Q3 11 5 11H13M6 14H4Q3 14 3 13M6 4H10M8 13V16"/>
+</symbol>
+<symbol id="book" viewBox="0 0 16 16">
+  <path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M1 2Q5 1 8 3Q11 1 15 2V13Q11 12 8 14Q5 12 1 13ZM8 3V14"/>
+</symbol>
+<symbol id="map" viewBox="0 0 16 16">
+  <path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M1 3L6 1L10 3L15 1V13L10 15L6 13L1 15ZM6 1V13M10 3V15"/>
+</symbol>
+<symbol id="neighbour-a" viewBox="0 0 32 32">
+  <rect width="32" height="32" fill="#e1e7dd"/><path fill="#416753" d="M3 24L14 8L24 24ZM19 14L23 10L30 24H26Z"/>
+</symbol>
+<symbol id="neighbour-b" viewBox="0 0 32 32">
+  <rect width="32" height="32" fill="#d8dff4"/><path fill="none" stroke="#4e609f" stroke-width="2" d="M0 12Q9 12 10 0M0 18Q14 18 16 0M0 24Q20 24 22 0M0 30Q26 30 28 0"/>
+</symbol>
+<symbol id="rough-1" viewBox="0 0 200 200">
+  <title>01 / Wake</title>
+  <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M32.5 55.7C26.5 71.3 24.9 87.5 27 102.3 29.2 117.1 35 130.5 43.2 141.2 51.3 151.8 61.8 159.8 72.8 164.5 83.9 169.3 95.5 171 106.3 169.9 117 168.8 126.9 165 134.8 159.4 142.8 153.8 148.8 146.6 152.6 138.7 156.4 130.9 157.9 122.5 157.5 114.7 157 106.9 154.6 99.7 150.8 93.8 147 87.9 141.9 83.3 136.4 80.3 130.8 77.4 124.8 76 119.2 76.1 113.6 76.2 108.3 77.8 103.9 80.3 99.5 82.8 96.1 86.4 93.7 90.3 91.4 94.2 90.3 98.5 90.2 102.6 90.1 106.6 91 110.5 92.7 113.7 94.4 117 96.9 119.6 99.6 121.4"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M30 81Q30 59 49 44L42 26Q61 23 74 30Q120 6 164 36Q183 36 189 49L180 55 184 60Q165 73 139 62Q125 58 108 58L88 71 91 57Q56 58 42 83L58 97 28 89 11 103 17 75Z"/>
+  <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M187 47Q179 59 161 51"/>
+  <circle fill="#073846" cx="157" cy="41" r="5"/>
+  <circle fill="#073846" cx="124" cy="33" r="3"/>
+  <circle fill="#073846" cx="107" cy="36" r="4"/>
+  <circle fill="#073846" cx="91" cy="34" r="3"/>
+</symbol>
+<symbol id="rough-2" viewBox="0 0 200 200">
+  <title>02 / Bend</title>
+  <path fill="#073846" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M161 155Q125 200 64 174Q46 169 36 146L22 147 28 129Q14 106 23 76L7 60 37 45Q80 -6 143 30L164 41 171 57 158 61 157 70Q146 79 117 66Q57 53 61 109Q69 179 151 142L143 107 166 118 193 106 178 132 186 164Z"/>
+  <path fill="none" stroke="#ff9977" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M178.7 138C170.4 149.5 159.4 158.5 147.2 164.2 135 169.9 121.7 172.3 108.9 171.5 96.2 170.7 84 166.6 73.8 160 63.6 153.5 55.4 144.5 50 134.4 44.5 124.3 41.8 113.1 41.9 102.2 41.9 91.3 44.8 80.8 49.9 71.8 54.9 62.8 62.2 55.3 70.5 50.2 78.8 45 88.2 42.2 97.5 41.7 106.8 41.2 115.9 43.1 123.8 47"/>
+  <circle fill="#fffaf1" cx="146" cy="45" r="5"/>
+  <circle fill="#fffaf1" cx="64" cy="39" r="4"/>
+  <circle fill="#fffaf1" cx="78" cy="31" r="3"/>
+  <circle fill="#fffaf1" cx="96" cy="31" r="3"/>
+  <circle fill="#fffaf1" cx="37" cy="81" r="3"/>
+  <path fill="none" stroke="#fffaf1" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M170 55L146 56"/>
+</symbol>
+<symbol id="rough-3" viewBox="0 0 200 200">
+  <title>03 / Scout</title>
+  <g transform="rotate(-19 100 100)">
+    <path fill="#ff9977" stroke="#073846" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" d="M42 104Q49 89 62 79L59 69Q66 61 80 64L83 61 75 43Q95 36 112 48C143 37 187 63 185 96Q200 103 180 119Q171 144 124 147Q83 144 44 121Q18 143 7 138L18 110 7 82Q23 83 42 104Z"/>
+    <path fill="none" stroke="#073846" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" d="M122.3 152.5C113.4 152 105.4 149.3 98.9 145.3 92.4 141.3 87.4 135.9 84.2 130.2 80.9 124.5 79.4 118.4 79.3 112.8 79.3 107.2 80.6 102 82.9 97.7 85.2 93.5 88.3 90.1 91.8 87.9 95.3 85.6 99 84.4 102.6 84.1 106.1 83.8 109.4 84.5 112.2 85.7 115 87 117.2 88.8 118.8 90.9 120.4 93 121.3 95.3 121.6 97.5 121.9 99.8 121.7 101.9 121 103.7 120.3 105.5 119.2 107 118 108 116.7 109.1 115.3 109.8 113.9 110.1"/>
+    <circle fill="#073846" cx="147" cy="84" r="8"/>
+    <circle fill="#073846" cx="116" cy="65" r="4"/>
+    <circle fill="#073846" cx="96" cy="70" r="5"/>
+    <circle fill="#073846" cx="83" cy="79" r="3"/>
+    <path fill="none" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M186 99Q166 119 144 106"/>
+  </g>
+</symbol>
+<symbol id="rough-4" viewBox="0 0 200 200">
+  <title>04 / Pin</title>
+  <path fill="#073846" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M97 190C89 168 26 129 26 81A72 72 0 0 1 170 81Q166 129 97 190Z"/>
+  <path fill="none" stroke="#ff9977" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" d="M103.1 183.9C85.8 179.5 71.1 171 60.1 160.4 49.1 149.8 41.9 137.2 38.3 124.8 34.7 112.3 34.8 99.9 37.5 89.2 40.1 78.4 45.4 69.3 52 62.5 58.5 55.8 66.3 51.3 74 49.1 81.7 46.9 89.4 46.9 96 48.5 102.7 50.2 108.3 53.5 112.5 57.5 116.7 61.6 119.5 66.4 120.8 71.2 122.2 75.9 122.2 80.7 121.2 84.8 120.1 88.9 118.1 92.4 115.6 95"/>
+  <path fill="#fffaf1" d="M82 91Q102 64 125 82L143 94Q135 94 131 101Q118 118 82 100L66 111 69 97 62 80Z"/>
+  <circle fill="#073846" cx="122" cy="90" r="4"/>
+</symbol>
+<symbol id="rough-5" viewBox="0 0 200 200">
+  <title>05 / School</title>
+  <path fill="none" stroke="#073846" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M183.2 127.6C182.3 111.2 177.3 96.9 170.1 85.7 162.9 74.5 153.5 66.4 143.9 61.4 134.3 56.4 124.5 54.5 115.8 54.9 107 55.2 99.3 57.8 93.3 61.6 87.3 65.4 83 70.3 80.2 75.4 77.5 80.4 76.5 85.7 76.6 90.3 76.7 95 78.1 99.1 80 102.3 82 105.5 84.6 107.9 87.3 109.4 90 110.8 92.8 111.5 95.2 111.4"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M89 62Q133 22 169 55L189 44 183 74 165 89 160 76Q132 49 89 62Z"/>
+  <circle fill="#073846" cx="169" cy="66" r="5"/>
+  <path fill="#073846" d="M92 106L65 107 63 136 92 121Z"/>
+  <g transform="rotate(180 100 100)">
+    <path fill="none" stroke="#073846" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M183.2 127.6C182.3 111.2 177.3 96.9 170.1 85.7 162.9 74.5 153.5 66.4 143.9 61.4 134.3 56.4 124.5 54.5 115.8 54.9 107 55.2 99.3 57.8 93.3 61.6 87.3 65.4 83 70.3 80.2 75.4 77.5 80.4 76.5 85.7 76.6 90.3 76.7 95 78.1 99.1 80 102.3 82 105.5 84.6 107.9 87.3 109.4 90 110.8 92.8 111.5 95.2 111.4"/>
+    <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M89 62Q133 22 169 55L189 44 183 74 165 89 160 76Q132 49 89 62Z"/>
+    <circle fill="#073846" cx="169" cy="66" r="5"/>
+    <path fill="#073846" d="M92 106L65 107 63 136 92 121Z"/>
+  </g>
+</symbol>
+<symbol id="rough-6" viewBox="0 0 200 200">
+  <title>06 / Tail loop</title>
+  <g transform="rotate(-22 100 100)">
+    <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M71.5 72.2C62.4 74 54.5 78 48.4 83.2 42.3 88.4 38.1 94.8 35.7 101.2 33.3 107.7 32.8 114.3 33.8 120.2 34.8 126.1 37.2 131.3 40.5 135.3 43.7 139.3 47.7 142.1 51.9 143.7 56 145.3 60.2 145.8 64 145.2 67.8 144.7 71.2 143.2 73.8 141.2 76.4 139.2 78.3 136.7 79.4 134 80.5 131.4 80.9 128.7 80.6 126.3 80.3 123.8 79.4 121.7 78.2 119.9"/>
+    <path fill="#ff9977" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M61 76L32 55Q28 83 58 101Q102 146 152 119Q181 116 187 94L175 84Q140 54 97 67L80 51 75 68Z"/>
+    <path fill="#073846" d="M66 78Q87 77 112 90Q89 87 69 96Z"/>
+    <circle fill="#073846" cx="157" cy="94" r="6"/>
+    <circle fill="#073846" cx="127" cy="79" r="4"/>
+    <circle fill="#073846" cx="112" cy="81" r="3"/>
+    <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M186 97L165 101"/>
+  </g>
+</symbol>
+<symbol id="rough-7" viewBox="0 0 200 200">
+  <title>07 / Lowercase l</title>
+  <path fill="none" stroke="#073846" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" d="M16.9 94.7C17.5 110.5 22.2 125.1 29.5 136.9 36.9 148.6 46.9 157.6 57.6 163.4 68.4 169.1 79.9 171.6 90.6 171.2 101.3 170.8 111.2 167.6 119.1 162.6 127.1 157.7 133.2 150.9 137 143.7 140.9 136.4 142.6 128.6 142.3 121.4 142.1 114.1 139.9 107.5 136.6 102.1 133.2 96.7 128.6 92.6 123.7 90 118.8 87.4 113.5 86.2 108.7 86.4 103.8 86.6 99.3 88 95.6 90.3 92 92.6 89.2 95.7 87.4 99"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M10 114Q0 61 39 20L54 9 68 18Q76 76 25 112L44 142 20 132 3 146Z"/>
+  <circle fill="#073846" cx="45" cy="35" r="5"/>
+  <path fill="none" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M56 16L54 35"/>
+</symbol>
+<symbol id="rough-8" viewBox="0 0 200 200">
+  <title>08 / Check</title>
+  <path fill="none" stroke="#073846" stroke-width="15" stroke-linejoin="round" stroke-linecap="round" d="M14 78L45 111"/>
+  <path fill="none" stroke="#073846" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" d="M41 104.8C48.8 117.1 59 126.3 69.8 132 80.5 137.7 91.7 140 101.9 139.7 112.1 139.3 121.1 136.3 128.3 131.8 135.5 127.3 140.9 121.4 144.2 115.1 147.5 108.8 148.9 102.3 148.7 96.4 148.5 90.5 146.7 85.2 144.1 81 141.5 76.8 138 73.7 134.4 71.7"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M41 101L22 127 50 126 59 150 66 128C104 102 87 55 148 36L181 20 181 49Q143 116 97 125L80 150 80 128Z"/>
+  <circle fill="#073846" cx="159" cy="49" r="6"/>
+  <circle fill="#073846" cx="129" cy="58" r="4"/>
+  <circle fill="#073846" cx="117" cy="70" r="4"/>
+  <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M182 40L161 67"/>
+</symbol>
+<symbol id="rough-9" viewBox="0 0 200 200">
+  <title>09 / Magnetic spots</title>
+  <path fill="#073846" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M16 156Q5 76 50 47L40 20 82 33C131 17 177 72 166 108Q192 119 184 138L150 121 137 121Q109 146 81 154L60 181 55 149Z"/>
+  <g stroke-dasharray="0.3 19">
+    <path fill="none" stroke="#ff9977" stroke-width="11" stroke-linejoin="round" stroke-linecap="round" d="M31.7 152C26.3 138 25 123.9 26.7 111.4 28.5 98.9 33.3 88 39.7 79.5 46.1 71.1 54.1 65.1 62.2 61.5 70.4 57.9 78.7 56.7 86.1 57.4 93.6 58.1 100.1 60.7 105.3 64.2 110.5 67.8 114.3 72.3 116.6 77 119 81.7 119.9 86.6 119.7 91 119.5 95.4 118.2 99.4 116.2 102.6 114.3 105.7 111.7 108.1 109 109.6 106.3 111.1 103.4 111.8 100.8 111.8 98.2 111.8 95.8 111.2 93.9 110.1 92 109 90.5 107.6 89.5 106"/>
+  </g>
+  <circle fill="#fffaf1" cx="145" cy="81" r="8"/>
+  <path fill="none" stroke="#fffaf1" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M178 126L136 104"/>
+</symbol>
+<symbol id="rough-10" viewBox="0 0 200 200">
+  <title>10 / lox ligature</title>
+  <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M58.3 66.4C55.8 78.2 56.3 89.9 59.3 100.1 62.2 110.4 67.5 119.3 74 126.1 80.6 132.9 88.4 137.7 96.3 140.3 104.3 142.9 112.3 143.4 119.7 142.2 127 140.9 133.5 138 138.7 133.9 143.9 129.9 147.8 124.9 150.2 119.6 152.6 114.3 153.5 108.8 153.2 103.6 152.9 98.5 151.4 93.8 149 89.9 146.6 86 143.5 82.9 140 80.9 136.5 78.8 132.8 77.7 129.2 77.5 125.6 77.4 122.2 78.1 119.4 79.4 116.5 80.8 114.1 82.7 112.5 85"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M45 115L45 28Q65 15 74 45Q84 79 54 109L33 135 17 110Z"/>
+  <circle fill="#073846" cx="56" cy="42" r="4"/>
+  <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M136 75L182 131M134 130L181 72"/>
+</symbol>
+<symbol id="rough-11" viewBox="0 0 200 200">
+  <title>11 / Needle</title>
+  <path fill="none" stroke="#073846" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" d="M111 184.7C124.3 180.4 135.7 172.8 144.1 163.7 152.6 154.5 158.1 143.7 160.6 132.9 163.2 122.2 162.7 111.4 160 102 157.3 92.5 152.3 84.4 146.1 78.3 139.8 72.1 132.4 68 124.9 66 117.4 63.9 109.9 64 103.2 65.7 96.5 67.4 90.7 70.7 86.2 74.9 81.8 79.1 78.7 84.2 77.1 89.4 75.5 94.6 75.4 99.9 76.4 104.6 77.4 109.4 79.6 113.5 82.5 116.7 85.3 120 88.9 122.2 92.5 123.5"/>
+  <path fill="#073846" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M80 146L44 181 48 145 21 128 65 123 74 88 61 70 90 63 161 13 153 54 140 97 106 118Z"/>
+  <path fill="#ff9977" d="M44 151L131 47 72 138Z"/>
+  <circle fill="#fffaf1" cx="132" cy="53" r="6"/>
+  <path fill="none" stroke="#fffaf1" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M161 23L145 54"/>
+</symbol>
+<symbol id="rough-12" viewBox="0 0 200 200">
+  <title>12 / S bend</title>
+  <path fill="none" stroke="#073846" stroke-width="19" stroke-linejoin="round" stroke-linecap="round" d="M131.4 126.8C136.4 115.6 138.2 104.2 137.6 93.9 137.1 83.5 134 74.2 129.6 66.6 125.1 59 119.2 53.1 112.9 49.1 106.6 45.1 99.8 42.9 93.5 42.4 87.2 41.8 81.3 42.8 76.3 44.8 71.3 46.9 67.2 49.9 64.2 53.4 61.2 56.9 59.3 60.8 58.4 64.5 57.5 68.3 57.6 72 58.4 75.2 59.1 78.4 60.6 81.2 62.5 83.3"/>
+  <g transform="rotate(180 100 100)">
+    <path fill="none" stroke="#073846" stroke-width="19" stroke-linejoin="round" stroke-linecap="round" d="M131.4 126.8C136.4 115.6 138.2 104.2 137.6 93.9 137.1 83.5 134 74.2 129.6 66.6 125.1 59 119.2 53.1 112.9 49.1 106.6 45.1 99.8 42.9 93.5 42.4 87.2 41.8 81.3 42.8 76.3 44.8 71.3 46.9 67.2 49.9 64.2 53.4 61.2 56.9 59.3 60.8 58.4 64.5 57.5 68.3 57.6 72 58.4 75.2 59.1 78.4 60.6 81.2 62.5 83.3"/>
+  </g>
+  <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M119 110Q131 97 126 73Q150 86 149 120Q143 159 110 167Q59 185 32 159L57 153 57 135Q91 146 119 110Z"/>
+  <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M57 101Q29 55 72 25Q111 1 159 34L154 45 165 52Q149 75 102 56Q66 54 76 95Z"/>
+  <circle fill="#073846" cx="134" cy="35" r="6"/>
+  <circle fill="#073846" cx="100" cy="29" r="4"/>
+  <circle fill="#073846" cx="84" cy="34" r="3"/>
+  <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M155 47L137 47"/>
+</symbol>
+</defs>
+</svg>
+<main id="top">
+  <header>
+    <div class="topline">
+      <b>loxodrome</b>
+      <nav aria-label="On this sheet"><a href="#marks">Marks</a><a href="#in-use">In use</a><a href="#reports">Reports</a><a href="#colour">Colour</a><a href="#sketches">Sketches</a></nav>
+    </div>
+    <div class="intro">
+      <h1>A salmon for <em>lox</em></h1>
+      <p>Each spiral follows a single compass bearing towards a pole. That course is called a loxodrome.</p>
+    </div>
+  </header>
+  <section id="marks" aria-label="Three proposed marks">
+<div class="trio marks">
+<article>
+  <h3><span class="count">01</span>Wake</h3>
+  <div class="portrait"><svg role="img" aria-label="Leaping salmon trailing a spiral" width="200" height="200"><use href="#wake-light"/></svg></div>
+  <p>The tail leaves a spiral wake.</p>
+  <div class="swim"><svg aria-hidden="true" width="120" height="120"><use href="#wake-dark"/></svg></div>
+  <div class="samples">
+    <div class="size ink"><div><svg aria-hidden="true" width="40" height="40"><use href="#wake-mono"/></svg></div>One ink</div>
+    <div class="size"><div><svg aria-hidden="true" width="32" height="32"><use href="#wake-light-32"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#wake-light-16"/></svg></div>32 / 16 px</div>
+    <div class="size inverse"><div><svg aria-hidden="true" width="32" height="32"><use href="#wake-dark-32"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#wake-dark-16"/></svg></div>32 / 16 px</div>
+  </div>
+</article>
+<article>
+  <h3><span class="count">02</span>Bend</h3>
+  <div class="portrait"><svg role="img" aria-label="Salmon curved into an open circle with a spiral stripe" width="200" height="200"><use href="#bend-light"/></svg></div>
+  <p>The course follows the lateral line.</p>
+  <div class="swim"><svg aria-hidden="true" width="120" height="120"><use href="#bend-dark"/></svg></div>
+  <div class="samples">
+    <div class="size ink"><div><svg aria-hidden="true" width="40" height="40"><use href="#bend-mono"/></svg></div>One ink</div>
+    <div class="size"><div><svg aria-hidden="true" width="32" height="32"><use href="#bend-light-32"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#bend-light-16"/></svg></div>32 / 16 px</div>
+    <div class="size inverse"><div><svg aria-hidden="true" width="32" height="32"><use href="#bend-dark-32"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#bend-dark-16"/></svg></div>32 / 16 px</div>
+  </div>
+</article>
+<article>
+  <h3><span class="count">03</span>Scout</h3>
+  <div class="portrait"><svg role="img" aria-label="Salmon swimming up and to the right with a spiral gill" width="200" height="200"><use href="#scout-light"/></svg></div>
+  <p>The spiral turns into a gill.</p>
+  <div class="swim"><svg aria-hidden="true" width="120" height="120"><use href="#scout-dark"/></svg></div>
+  <div class="samples">
+    <div class="size ink"><div><svg aria-hidden="true" width="40" height="40"><use href="#scout-mono"/></svg></div>One ink</div>
+    <div class="size"><div><svg aria-hidden="true" width="32" height="32"><use href="#scout-light-32"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#scout-light-16"/></svg></div>32 / 16 px</div>
+    <div class="size inverse"><div><svg aria-hidden="true" width="32" height="32"><use href="#scout-dark-32"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#scout-dark-16"/></svg></div>32 / 16 px</div>
+  </div>
+</article>
+</div>
+    <p class="caption">Full marks at 200 px on shell and 120 px on deep sea. At 32 px the spots remain. At 16 px the silhouette, eye and course carry the design.</p>
+  </section>
+  <section id="in-use">
+    <div class="section-title"><h2>On the project</h2><p>GitHub README, repository list, wiki home and terminal. Neighbouring repositories are illustrative.</p></div>
+<div class="trio">
+<article class="stack">
+  <h3 class="label">01 &nbsp; Wake</h3>
+  <div class="example">
+    <div class="row repo"><svg aria-hidden="true" width="16" height="16"><use href="#repository"/></svg> eddieland / <b>loxodrome-rs</b> <span class="public">Public</span></div>
+    <div class="readme">
+      <div class="fine row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> README.md</div>
+      <div class="row readme-title"><svg aria-hidden="true" width="44" height="44"><use href="#wake-light"/></svg> loxodrome</div>
+      <p>Distances on the Earth, and rules on a map of your own.</p>
+      <p><b>Start without a checkout</b> with the <span>Python package example</span>.</p>
+    </div>
+  </div>
+  <div class="example night">
+    <div class="row repo"><svg aria-hidden="true" width="16" height="16"><use href="#repository"/></svg> eddieland / <b>loxodrome-rs</b> <span class="public">Public</span></div>
+    <div class="readme">
+      <div class="fine row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> README.md</div>
+      <div class="row readme-title"><svg aria-hidden="true" width="44" height="44"><use href="#wake-dark"/></svg> loxodrome</div>
+      <p>Distances on the Earth, and rules on a map of your own.</p>
+      <p><b>Start without a checkout</b> with the <span>Python package example</span>.</p>
+    </div>
+  </div>
+  <div class="example avatars">
+    <div class="fine">Repositories</div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#neighbour-a"/></svg></div>hillshade <small class="fine">Rust</small></div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#wake-avatar"/></svg></div>loxodrome-rs <small class="fine">Rust</small></div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#neighbour-b"/></svg></div>contours <small class="fine">Python</small></div>
+  </div>
+  <div class="example wiki">
+    <div class="row wiki-nav"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki / <b>Home</b></div>
+    <div class="wiki-copy">
+      <div class="row"><svg aria-hidden="true" width="32" height="32"><use href="#wake-light-32"/></svg> loxodrome</div>
+      <p>A rule asks how much room a post has. The answer is 1&nbsp;m. The minimum is 1.5&nbsp;m. Where should a map put the mark? <span><b>Start with A tour</b></span>.</p>
+    </div>
+  </div>
+  <pre class="terminal">$ lox --version
+lox 0.1.0  &gt;&lt;((o&gt;</pre>
+</article>
+<article class="stack">
+  <h3 class="label">02 &nbsp; Bend</h3>
+  <div class="example">
+    <div class="row repo"><svg aria-hidden="true" width="16" height="16"><use href="#repository"/></svg> eddieland / <b>loxodrome-rs</b> <span class="public">Public</span></div>
+    <div class="readme">
+      <div class="fine row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> README.md</div>
+      <div class="row readme-title"><svg aria-hidden="true" width="44" height="44"><use href="#bend-light"/></svg> loxodrome</div>
+      <p>Distances on the Earth, and rules on a map of your own.</p>
+      <p><b>Start without a checkout</b> with the <span>Python package example</span>.</p>
+    </div>
+  </div>
+  <div class="example night">
+    <div class="row repo"><svg aria-hidden="true" width="16" height="16"><use href="#repository"/></svg> eddieland / <b>loxodrome-rs</b> <span class="public">Public</span></div>
+    <div class="readme">
+      <div class="fine row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> README.md</div>
+      <div class="row readme-title"><svg aria-hidden="true" width="44" height="44"><use href="#bend-dark"/></svg> loxodrome</div>
+      <p>Distances on the Earth, and rules on a map of your own.</p>
+      <p><b>Start without a checkout</b> with the <span>Python package example</span>.</p>
+    </div>
+  </div>
+  <div class="example avatars">
+    <div class="fine">Repositories</div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#neighbour-a"/></svg></div>hillshade <small class="fine">Rust</small></div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#bend-avatar"/></svg></div>loxodrome-rs <small class="fine">Rust</small></div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#neighbour-b"/></svg></div>contours <small class="fine">Python</small></div>
+  </div>
+  <div class="example wiki">
+    <div class="row wiki-nav"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki / <b>Home</b></div>
+    <div class="wiki-copy">
+      <div class="row"><svg aria-hidden="true" width="32" height="32"><use href="#bend-light-32"/></svg> loxodrome</div>
+      <p>A rule asks how much room a post has. The answer is 1&nbsp;m. The minimum is 1.5&nbsp;m. Where should a map put the mark? <span><b>Start with A tour</b></span>.</p>
+    </div>
+  </div>
+  <pre class="terminal">$ lox --version
+lox 0.1.0  &gt;&lt;((o&gt;</pre>
+</article>
+<article class="stack">
+  <h3 class="label">03 &nbsp; Scout</h3>
+  <div class="example">
+    <div class="row repo"><svg aria-hidden="true" width="16" height="16"><use href="#repository"/></svg> eddieland / <b>loxodrome-rs</b> <span class="public">Public</span></div>
+    <div class="readme">
+      <div class="fine row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> README.md</div>
+      <div class="row readme-title"><svg aria-hidden="true" width="44" height="44"><use href="#scout-light"/></svg> loxodrome</div>
+      <p>Distances on the Earth, and rules on a map of your own.</p>
+      <p><b>Start without a checkout</b> with the <span>Python package example</span>.</p>
+    </div>
+  </div>
+  <div class="example night">
+    <div class="row repo"><svg aria-hidden="true" width="16" height="16"><use href="#repository"/></svg> eddieland / <b>loxodrome-rs</b> <span class="public">Public</span></div>
+    <div class="readme">
+      <div class="fine row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> README.md</div>
+      <div class="row readme-title"><svg aria-hidden="true" width="44" height="44"><use href="#scout-dark"/></svg> loxodrome</div>
+      <p>Distances on the Earth, and rules on a map of your own.</p>
+      <p><b>Start without a checkout</b> with the <span>Python package example</span>.</p>
+    </div>
+  </div>
+  <div class="example avatars">
+    <div class="fine">Repositories</div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#neighbour-a"/></svg></div>hillshade <small class="fine">Rust</small></div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#scout-avatar"/></svg></div>loxodrome-rs <small class="fine">Rust</small></div>
+    <div class="row repo-name"><div class="tile"><svg aria-hidden="true" width="32" height="32"><use href="#neighbour-b"/></svg></div>contours <small class="fine">Python</small></div>
+  </div>
+  <div class="example wiki">
+    <div class="row wiki-nav"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki / <b>Home</b></div>
+    <div class="wiki-copy">
+      <div class="row"><svg aria-hidden="true" width="32" height="32"><use href="#scout-light-32"/></svg> loxodrome</div>
+      <p>A rule asks how much room a post has. The answer is 1&nbsp;m. The minimum is 1.5&nbsp;m. Where should a map put the mark? <span><b>Start with A tour</b></span>.</p>
+    </div>
+  </div>
+  <pre class="terminal">$ lox --version
+lox 0.1.0  &gt;&lt;((o&gt;</pre>
+</article>
+</div>
+    <p class="caption">One ASCII fish on the version line in an interactive terminal only. Leave pipes, progress, errors, rule names and findings alone.</p>
+  </section>
+  <section id="reports">
+    <div class="section-title"><h2>One report icon</h2><p>The same drawing at 16 px in the tab and 20 px beside the title. Only the error uses red.</p></div>
+<div class="trio">
+<article class="stack">
+  <h3 class="label">01 &nbsp; Wake</h3>
+  <div class="example report">
+    <div class="tabs">
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki</div>
+      <div class="row active"><img class="screen-icon" width="16" height="16" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIj4KICA8dGl0bGU+bG94b2Ryb21lIMK3IFdha2UgwrcgcmVwb3J0PC90aXRsZT4KICA8cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI3IiBmaWxsPSIjMDczODQ2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMSAxKSBzY2FsZSguOTM3NSkiPgogICAgPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmYWYxIiBzdHJva2Utd2lkdGg9IjMuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNNS4xIDE2QzQuOCAyMC4zIDYuNiAyNC4yIDkuMyAyNi41IDEyIDI4LjggMTUuNSAyOS41IDE4LjQgMjguOCAyMS4yIDI4LjEgMjMuNSAyNi4xIDI0LjQgMjMuOSAyNS40IDIxLjYgMjUuMSAxOS4xIDI0LjEgMTcuMyAyMy4xIDE1LjYgMjEuMyAxNC41IDE5LjYgMTQuMyAxNy45IDE0LjIgMTYuMyAxNC44IDE1LjMgMTUuOSAxNC4zIDE3IDE0IDE4LjQgMTQuMyAxOS41IDE0LjUgMjAuNyAxNS4zIDIxLjYgMTYuMiAyMiIvPgogICAgPHBhdGggZmlsbD0iI2ZmZmFmMSIgZD0iTTUgMTJMNSA5TDggOUwxMSA2TDEwIDJMMTYgNFEyMSAyIDI2IDRRMzEgMyAzMCA4UTI5IDEzIDIyIDExUTEzIDggOSAxM0wxMCAxOEw1IDE2TDEgMThRMSAxNCA1IDEyWiIvPgogICAgPGVsbGlwc2UgZmlsbD0iIzA3Mzg0NiIgY3g9IjIzIiBjeT0iNyIgcng9IjEuNjUiIHJ5PSIxLjY1Ii8+CiAgPC9nPgo8L3N2Zz4K"><svg aria-hidden="true" width="16" height="16" class="print-icon"><use href="#wake-report-print"/></svg> Park report <span class="close">×</span></div>
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#map"/></svg> Map</div>
+    </div>
+    <div class="report-body">
+      <h4 class="row"><span class="screen-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="20" height="20">
+  <title>loxodrome · Wake · report</title>
+  <rect width="32" height="32" rx="7" fill="#073846"/>
+  <g transform="translate(1 1) scale(.9375)">
+    <path fill="none" stroke="#fffaf1" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+    <path fill="#fffaf1" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+    <ellipse fill="#073846" cx="23" cy="7" rx="1.65" ry="1.65"/>
+  </g>
+</svg></span><svg aria-hidden="true" width="20" height="20" class="print-icon"><use href="#wake-report-print"/></svg> Park report</h4>
+      <div class="error"><strong>Error</strong> <code>post.clear</code></div>
+      <p>Post P has 1&nbsp;m of room. It needs 1.5&nbsp;m.</p>
+    </div>
+  </div>
+  <div class="example report night">
+    <div class="tabs">
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki</div>
+      <div class="row active"><img class="screen-icon" width="16" height="16" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIj4KICA8dGl0bGU+bG94b2Ryb21lIMK3IFdha2UgwrcgcmVwb3J0PC90aXRsZT4KICA8cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI3IiBmaWxsPSIjMDczODQ2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMSAxKSBzY2FsZSguOTM3NSkiPgogICAgPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmYWYxIiBzdHJva2Utd2lkdGg9IjMuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNNS4xIDE2QzQuOCAyMC4zIDYuNiAyNC4yIDkuMyAyNi41IDEyIDI4LjggMTUuNSAyOS41IDE4LjQgMjguOCAyMS4yIDI4LjEgMjMuNSAyNi4xIDI0LjQgMjMuOSAyNS40IDIxLjYgMjUuMSAxOS4xIDI0LjEgMTcuMyAyMy4xIDE1LjYgMjEuMyAxNC41IDE5LjYgMTQuMyAxNy45IDE0LjIgMTYuMyAxNC44IDE1LjMgMTUuOSAxNC4zIDE3IDE0IDE4LjQgMTQuMyAxOS41IDE0LjUgMjAuNyAxNS4zIDIxLjYgMTYuMiAyMiIvPgogICAgPHBhdGggZmlsbD0iI2ZmZmFmMSIgZD0iTTUgMTJMNSA5TDggOUwxMSA2TDEwIDJMMTYgNFEyMSAyIDI2IDRRMzEgMyAzMCA4UTI5IDEzIDIyIDExUTEzIDggOSAxM0wxMCAxOEw1IDE2TDEgMThRMSAxNCA1IDEyWiIvPgogICAgPGVsbGlwc2UgZmlsbD0iIzA3Mzg0NiIgY3g9IjIzIiBjeT0iNyIgcng9IjEuNjUiIHJ5PSIxLjY1Ii8+CiAgPC9nPgo8L3N2Zz4K"><svg aria-hidden="true" width="16" height="16" class="print-icon"><use href="#wake-report-print"/></svg> Park report <span class="close">×</span></div>
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#map"/></svg> Map</div>
+    </div>
+    <div class="report-body">
+      <h4 class="row"><span class="screen-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="20" height="20">
+  <title>loxodrome · Wake · report</title>
+  <rect width="32" height="32" rx="7" fill="#073846"/>
+  <g transform="translate(1 1) scale(.9375)">
+    <path fill="none" stroke="#fffaf1" stroke-width="3.6" stroke-linecap="round" d="M5.1 16C4.8 20.3 6.6 24.2 9.3 26.5 12 28.8 15.5 29.5 18.4 28.8 21.2 28.1 23.5 26.1 24.4 23.9 25.4 21.6 25.1 19.1 24.1 17.3 23.1 15.6 21.3 14.5 19.6 14.3 17.9 14.2 16.3 14.8 15.3 15.9 14.3 17 14 18.4 14.3 19.5 14.5 20.7 15.3 21.6 16.2 22"/>
+    <path fill="#fffaf1" d="M5 12L5 9L8 9L11 6L10 2L16 4Q21 2 26 4Q31 3 30 8Q29 13 22 11Q13 8 9 13L10 18L5 16L1 18Q1 14 5 12Z"/>
+    <ellipse fill="#073846" cx="23" cy="7" rx="1.65" ry="1.65"/>
+  </g>
+</svg></span><svg aria-hidden="true" width="20" height="20" class="print-icon"><use href="#wake-report-print"/></svg> Park report</h4>
+      <div class="error"><strong>Error</strong> <code>post.clear</code></div>
+      <p>Post P has 1&nbsp;m of room. It needs 1.5&nbsp;m.</p>
+    </div>
+  </div>
+  <div class="print-sample row"><b class="row"><svg aria-hidden="true" width="20" height="20"><use href="#wake-report-print"/></svg> Park report</b> <span class="label">One ink</span></div>
+  <p class="numbers">SVG 762 B &nbsp;·&nbsp; Data URI 1042 B</p>
+</article>
+<article class="stack">
+  <h3 class="label">02 &nbsp; Bend</h3>
+  <div class="example report">
+    <div class="tabs">
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki</div>
+      <div class="row active"><img class="screen-icon" width="16" height="16" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIj4KICA8dGl0bGU+bG94b2Ryb21lIMK3IEJlbmQgwrcgcmVwb3J0PC90aXRsZT4KICA8cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI3IiBmaWxsPSIjMDczODQ2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMSAxKSBzY2FsZSguOTM3NSkiPgogICAgPHBhdGggZmlsbD0iI2ZmZmFmMSIgZD0iTTIwIDE3UTE5IDIxIDIyIDIzQzEwIDI3IDggMTAgMTggMTJDMjUgMTMgMzAgMTcgMzEgOVEyOSAxMCAyNyA3QzIxIDAgMTAgMSA1IDEwSDFRMSAxNSAzIDE4TDYgMjRRNSAyOCAxMCAyN0MyMCAzNCAzMCAyOCAzMSAyMUwyNSAyM1oiLz4KICAgIDxlbGxpcHNlIGZpbGw9IiMwNzM4NDYiIGN4PSIyNC41IiBjeT0iOCIgcng9IjEuNiIgcnk9IjEuNiIvPgogICAgPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDczODQ2IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMjMuMyAyNi40QzE5IDI4IDE0LjMgMjcuMSAxMS4zIDI0LjYgOC4yIDIyLjIgNi44IDE4LjMgNy4zIDE0LjkgNy44IDExLjUgMTAuMSA4LjggMTIuOCA3LjcgMTUuNiA2LjYgMTguNiA3LjIgMjAuNiA4LjciLz4KICA8L2c+Cjwvc3ZnPgo="><svg aria-hidden="true" width="16" height="16" class="print-icon"><use href="#bend-report-print"/></svg> Park report <span class="close">×</span></div>
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#map"/></svg> Map</div>
+    </div>
+    <div class="report-body">
+      <h4 class="row"><span class="screen-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="20" height="20">
+  <title>loxodrome · Bend · report</title>
+  <rect width="32" height="32" rx="7" fill="#073846"/>
+  <g transform="translate(1 1) scale(.9375)">
+    <path fill="#fffaf1" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+    <ellipse fill="#073846" cx="24.5" cy="8" rx="1.6" ry="1.6"/>
+    <path fill="none" stroke="#073846" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  </g>
+</svg></span><svg aria-hidden="true" width="20" height="20" class="print-icon"><use href="#bend-report-print"/></svg> Park report</h4>
+      <div class="error"><strong>Error</strong> <code>post.clear</code></div>
+      <p>Post P has 1&nbsp;m of room. It needs 1.5&nbsp;m.</p>
+    </div>
+  </div>
+  <div class="example report night">
+    <div class="tabs">
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki</div>
+      <div class="row active"><img class="screen-icon" width="16" height="16" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIj4KICA8dGl0bGU+bG94b2Ryb21lIMK3IEJlbmQgwrcgcmVwb3J0PC90aXRsZT4KICA8cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI3IiBmaWxsPSIjMDczODQ2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMSAxKSBzY2FsZSguOTM3NSkiPgogICAgPHBhdGggZmlsbD0iI2ZmZmFmMSIgZD0iTTIwIDE3UTE5IDIxIDIyIDIzQzEwIDI3IDggMTAgMTggMTJDMjUgMTMgMzAgMTcgMzEgOVEyOSAxMCAyNyA3QzIxIDAgMTAgMSA1IDEwSDFRMSAxNSAzIDE4TDYgMjRRNSAyOCAxMCAyN0MyMCAzNCAzMCAyOCAzMSAyMUwyNSAyM1oiLz4KICAgIDxlbGxpcHNlIGZpbGw9IiMwNzM4NDYiIGN4PSIyNC41IiBjeT0iOCIgcng9IjEuNiIgcnk9IjEuNiIvPgogICAgPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDczODQ2IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMjMuMyAyNi40QzE5IDI4IDE0LjMgMjcuMSAxMS4zIDI0LjYgOC4yIDIyLjIgNi44IDE4LjMgNy4zIDE0LjkgNy44IDExLjUgMTAuMSA4LjggMTIuOCA3LjcgMTUuNiA2LjYgMTguNiA3LjIgMjAuNiA4LjciLz4KICA8L2c+Cjwvc3ZnPgo="><svg aria-hidden="true" width="16" height="16" class="print-icon"><use href="#bend-report-print"/></svg> Park report <span class="close">×</span></div>
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#map"/></svg> Map</div>
+    </div>
+    <div class="report-body">
+      <h4 class="row"><span class="screen-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="20" height="20">
+  <title>loxodrome · Bend · report</title>
+  <rect width="32" height="32" rx="7" fill="#073846"/>
+  <g transform="translate(1 1) scale(.9375)">
+    <path fill="#fffaf1" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+    <ellipse fill="#073846" cx="24.5" cy="8" rx="1.6" ry="1.6"/>
+    <path fill="none" stroke="#073846" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  </g>
+</svg></span><svg aria-hidden="true" width="20" height="20" class="print-icon"><use href="#bend-report-print"/></svg> Park report</h4>
+      <div class="error"><strong>Error</strong> <code>post.clear</code></div>
+      <p>Post P has 1&nbsp;m of room. It needs 1.5&nbsp;m.</p>
+    </div>
+  </div>
+  <div class="print-sample row"><b class="row"><svg aria-hidden="true" width="20" height="20"><use href="#bend-report-print"/></svg> Park report</b> <span class="label">One ink</span></div>
+  <p class="numbers">SVG 677 B &nbsp;·&nbsp; Data URI 930 B</p>
+</article>
+<article class="stack">
+  <h3 class="label">03 &nbsp; Scout</h3>
+  <div class="example report">
+    <div class="tabs">
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki</div>
+      <div class="row active"><img class="screen-icon" width="16" height="16" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIj4KICA8dGl0bGU+bG94b2Ryb21lIMK3IFNjb3V0IMK3IHJlcG9ydDwvdGl0bGU+CiAgPHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA3Mzg0NiIvPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEgMSkgc2NhbGUoLjkzNzUpIj4KICAgIDxwYXRoIGZpbGw9IiNmZmZhZjEiIGQ9Ik03IDIwTDggMThRNSAxNSA5IDE1TDEwIDE0TDcgMTFRMTEgNyAxNSA4UTE5IDQgMjUgNFEzMSAwIDMwIDdRMzMgMTcgMTUgMjJMMTAgMjRRMTAgMjkgNCAzMVE2IDI1IDEgMjFRMyAyMCA3IDIwWiIvPgogICAgPGVsbGlwc2UgZmlsbD0iIzA3Mzg0NiIgY3g9IjI1LjIiIGN5PSI4LjQiIHJ4PSIxLjciIHJ5PSIxLjciLz4KICAgIDxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzA3Mzg0NiIgc3Ryb2tlLXdpZHRoPSIyLjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTIxLjQgMTkuN0MxOS4zIDE5LjcgMTcuNSAxOC44IDE2LjUgMTcuNCAxNS40IDE2LjEgMTUuMiAxNC41IDE1LjYgMTMuMyAxNiAxMiAxNyAxMS4yIDE3LjkgMTAuOCAxOC45IDEwLjUgMTkuOSAxMC43IDIwLjUgMTEuMiAyMS4yIDExLjcgMjEuNSAxMi40IDIxLjUgMTMuMSIvPgogIDwvZz4KPC9zdmc+Cg=="><svg aria-hidden="true" width="16" height="16" class="print-icon"><use href="#scout-report-print"/></svg> Park report <span class="close">×</span></div>
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#map"/></svg> Map</div>
+    </div>
+    <div class="report-body">
+      <h4 class="row"><span class="screen-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="20" height="20">
+  <title>loxodrome · Scout · report</title>
+  <rect width="32" height="32" rx="7" fill="#073846"/>
+  <g transform="translate(1 1) scale(.9375)">
+    <path fill="#fffaf1" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+    <ellipse fill="#073846" cx="25.2" cy="8.4" rx="1.7" ry="1.7"/>
+    <path fill="none" stroke="#073846" stroke-width="2.3" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  </g>
+</svg></span><svg aria-hidden="true" width="20" height="20" class="print-icon"><use href="#scout-report-print"/></svg> Park report</h4>
+      <div class="error"><strong>Error</strong> <code>post.clear</code></div>
+      <p>Post P has 1&nbsp;m of room. It needs 1.5&nbsp;m.</p>
+    </div>
+  </div>
+  <div class="example report night">
+    <div class="tabs">
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#book"/></svg> Wiki</div>
+      <div class="row active"><img class="screen-icon" width="16" height="16" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIj4KICA8dGl0bGU+bG94b2Ryb21lIMK3IFNjb3V0IMK3IHJlcG9ydDwvdGl0bGU+CiAgPHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA3Mzg0NiIvPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEgMSkgc2NhbGUoLjkzNzUpIj4KICAgIDxwYXRoIGZpbGw9IiNmZmZhZjEiIGQ9Ik03IDIwTDggMThRNSAxNSA5IDE1TDEwIDE0TDcgMTFRMTEgNyAxNSA4UTE5IDQgMjUgNFEzMSAwIDMwIDdRMzMgMTcgMTUgMjJMMTAgMjRRMTAgMjkgNCAzMVE2IDI1IDEgMjFRMyAyMCA3IDIwWiIvPgogICAgPGVsbGlwc2UgZmlsbD0iIzA3Mzg0NiIgY3g9IjI1LjIiIGN5PSI4LjQiIHJ4PSIxLjciIHJ5PSIxLjciLz4KICAgIDxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzA3Mzg0NiIgc3Ryb2tlLXdpZHRoPSIyLjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTIxLjQgMTkuN0MxOS4zIDE5LjcgMTcuNSAxOC44IDE2LjUgMTcuNCAxNS40IDE2LjEgMTUuMiAxNC41IDE1LjYgMTMuMyAxNiAxMiAxNyAxMS4yIDE3LjkgMTAuOCAxOC45IDEwLjUgMTkuOSAxMC43IDIwLjUgMTEuMiAyMS4yIDExLjcgMjEuNSAxMi40IDIxLjUgMTMuMSIvPgogIDwvZz4KPC9zdmc+Cg=="><svg aria-hidden="true" width="16" height="16" class="print-icon"><use href="#scout-report-print"/></svg> Park report <span class="close">×</span></div>
+      <div class="row"><svg aria-hidden="true" width="16" height="16"><use href="#map"/></svg> Map</div>
+    </div>
+    <div class="report-body">
+      <h4 class="row"><span class="screen-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="20" height="20">
+  <title>loxodrome · Scout · report</title>
+  <rect width="32" height="32" rx="7" fill="#073846"/>
+  <g transform="translate(1 1) scale(.9375)">
+    <path fill="#fffaf1" d="M7 20L8 18Q5 15 9 15L10 14L7 11Q11 7 15 8Q19 4 25 4Q31 0 30 7Q33 17 15 22L10 24Q10 29 4 31Q6 25 1 21Q3 20 7 20Z"/>
+    <ellipse fill="#073846" cx="25.2" cy="8.4" rx="1.7" ry="1.7"/>
+    <path fill="none" stroke="#073846" stroke-width="2.3" stroke-linecap="round" d="M21.4 19.7C19.3 19.7 17.5 18.8 16.5 17.4 15.4 16.1 15.2 14.5 15.6 13.3 16 12 17 11.2 17.9 10.8 18.9 10.5 19.9 10.7 20.5 11.2 21.2 11.7 21.5 12.4 21.5 13.1"/>
+  </g>
+</svg></span><svg aria-hidden="true" width="20" height="20" class="print-icon"><use href="#scout-report-print"/></svg> Park report</h4>
+      <div class="error"><strong>Error</strong> <code>post.clear</code></div>
+      <p>Post P has 1&nbsp;m of room. It needs 1.5&nbsp;m.</p>
+    </div>
+  </div>
+  <div class="print-sample row"><b class="row"><svg aria-hidden="true" width="20" height="20"><use href="#scout-report-print"/></svg> Park report</b> <span class="label">One ink</span></div>
+  <p class="numbers">SVG 697 B &nbsp;·&nbsp; Data URI 958 B</p>
+</article>
+</div>
+    <div class="note">
+      <p><b>Keep the icon separate from the verdict.</b>Use one cream fish on deep sea for every outcome, in both themes. Print the silhouette in one ink. In the report’s hashed stylesheet, give the heading a flex row and its SVG a fixed width of 20 px to override the general 100% width.</p>
+      <p><b>Keep the report offline.</b>The current policy allows inline <code>report.svg</code>. Its <code>default-src 'none'</code> blocks the favicon. At adoption, add <code>img-src data:</code> to allow <code>report.uri</code> in the icon link. Keep style hashing and all other restrictions.</p>
+    </div>
+  </section>
+  <section id="colour">
+    <div class="section-title"><h2>Colour and contrast</h2><p>WCAG contrast ratios from linearised sRGB luminance.</p></div>
+    <div class="trio palette">
+      <div class="swatch salmon"><b>Salmon</b><code>#FF9977</code></div>
+      <div class="swatch sea"><b>Deep sea</b><code>#073846</code></div>
+      <div class="swatch shell"><b>Shell</b><code>#FFFAF1</code></div>
+    </div>
+    <div class="trio rules">
+      <div><b>Salmon on deep sea · 6.06∶1</b><p>Normal text passes AA. Use salmon for a short name or accent outside reports.</p></div>
+      <div><b>Deep sea on shell · 12.14∶1</b><p>Use for body text and outlines. The report fish reverses this pair at the same contrast.</p></div>
+      <div><b>Salmon on shell · 2.00∶1</b><p>On shell or white (2.08∶1), use salmon only inside a dark outline. It fails even the 3∶1 threshold for large text.</p></div>
+    </div>
+    <p class="caption">The report’s dark-theme red (#FF9F8F) and salmon measure just 1.05∶1 against each other. These proposals omit salmon even from the permitted icon. Never use it in findings, drawings or status text.</p>
+  </section>
+  <section id="studies">
+    <div class="section-title"><h2>A line for the README</h2><p>Proposed copy for all three marks</p></div>
+    <blockquote>“Salmon can use Earth’s magnetic field as a map to find their way, so we chose one for <code>lox</code>, the command that checks maps.”</blockquote>
+    <div class="citations">
+      <p>Putman et al. (2014), <cite>An inherited magnetic map guides ocean navigation in juvenile Pacific salmon</cite>, Current Biology. <b>Unchecked.</b></p>
+      <p>Scanlan et al. (2018), <cite>Magnetic map in nonanadromous Atlantic salmon</cite>, PNAS. <b>Unchecked.</b></p>
+      <p>The spiral illustrates the project’s name. The studies concern magnetic orientation and do not establish that salmon follow a constant bearing.</p>
+    </div>
+  </section>
+  <section id="sketches">
+    <div class="section-title"><h2>Twelve starts</h2><p>Each rough drawing at 200 and 16 px. We kept the first three.</p></div>
+    <div class="sketches">
+<figure><div class="row"><svg role="img" aria-label="01 / Wake" width="200" height="200"><use href="#rough-1"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-1"/></svg></div><figcaption>01 / Wake</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="02 / Bend" width="200" height="200"><use href="#rough-2"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-2"/></svg></div><figcaption>02 / Bend</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="03 / Scout" width="200" height="200"><use href="#rough-3"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-3"/></svg></div><figcaption>03 / Scout</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="04 / Pin" width="200" height="200"><use href="#rough-4"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-4"/></svg></div><figcaption>04 / Pin</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="05 / School" width="200" height="200"><use href="#rough-5"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-5"/></svg></div><figcaption>05 / School</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="06 / Tail loop" width="200" height="200"><use href="#rough-6"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-6"/></svg></div><figcaption>06 / Tail loop</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="07 / Lowercase l" width="200" height="200"><use href="#rough-7"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-7"/></svg></div><figcaption>07 / Lowercase l</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="08 / Check" width="200" height="200"><use href="#rough-8"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-8"/></svg></div><figcaption>08 / Check</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="09 / Magnetic spots" width="200" height="200"><use href="#rough-9"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-9"/></svg></div><figcaption>09 / Magnetic spots</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="10 / lox ligature" width="200" height="200"><use href="#rough-10"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-10"/></svg></div><figcaption>10 / lox ligature</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="11 / Needle" width="200" height="200"><use href="#rough-11"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-11"/></svg></div><figcaption>11 / Needle</figcaption></figure>
+<figure><div class="row"><svg role="img" aria-label="12 / S bend" width="200" height="200"><use href="#rough-12"/></svg><svg aria-hidden="true" width="16" height="16"><use href="#rough-12"/></svg></div><figcaption>12 / S bend</figcaption></figure>
+    </div>
+    <div class="note">
+      <p><b>How the course was drawn</b>Starting at the equator, <code>course.py</code> follows one compass bearing on a sphere, then projects the route from the south pole. Wake, Bend and Scout use 79°, 278° and 284° clockwise from north. Each keeps its bearing at every size.</p>
+      <p><b>What might look familiar</b>Wake’s loose coil recalls Debian’s swirl. Bend wraps an animal around a circle like Firefox. Scout shares a smiling fish profile with Glitch’s fish. These are visual comparisons only.</p>
+    </div>
+  </section>
+  <footer class="signoff"><span>loxodrome &nbsp; / &nbsp; Design study</span><a href="#top">Back to the marks</a></footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1104 720" width="1104" height="720">
+  <title>loxodrome · Twelve salmon sketches at 200 and 16 pixels</title>
+  <defs>
+    <symbol id="rough-1" viewBox="0 0 200 200">
+      <title>01 / Wake</title>
+      <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M32.5 55.7C26.5 71.3 24.9 87.5 27 102.3 29.2 117.1 35 130.5 43.2 141.2 51.3 151.8 61.8 159.8 72.8 164.5 83.9 169.3 95.5 171 106.3 169.9 117 168.8 126.9 165 134.8 159.4 142.8 153.8 148.8 146.6 152.6 138.7 156.4 130.9 157.9 122.5 157.5 114.7 157 106.9 154.6 99.7 150.8 93.8 147 87.9 141.9 83.3 136.4 80.3 130.8 77.4 124.8 76 119.2 76.1 113.6 76.2 108.3 77.8 103.9 80.3 99.5 82.8 96.1 86.4 93.7 90.3 91.4 94.2 90.3 98.5 90.2 102.6 90.1 106.6 91 110.5 92.7 113.7 94.4 117 96.9 119.6 99.6 121.4"/>
+      <path fill="#ff9977" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M30 81Q30 59 49 44L42 26Q61 23 74 30Q120 6 164 36Q183 36 189 49L180 55 184 60Q165 73 139 62Q125 58 108 58L88 71 91 57Q56 58 42 83L58 97 28 89 11 103 17 75Z"/>
+      <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M187 47Q179 59 161 51"/>
+      <circle fill="#073846" cx="157" cy="41" r="5"/>
+      <circle fill="#073846" cx="124" cy="33" r="3"/>
+      <circle fill="#073846" cx="107" cy="36" r="4"/>
+      <circle fill="#073846" cx="91" cy="34" r="3"/>
+    </symbol>
+    <symbol id="rough-2" viewBox="0 0 200 200">
+      <title>02 / Bend</title>
+      <path fill="#073846" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M161 155Q125 200 64 174Q46 169 36 146L22 147 28 129Q14 106 23 76L7 60 37 45Q80 -6 143 30L164 41 171 57 158 61 157 70Q146 79 117 66Q57 53 61 109Q69 179 151 142L143 107 166 118 193 106 178 132 186 164Z"/>
+      <path fill="none" stroke="#ff9977" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M178.7 138C170.4 149.5 159.4 158.5 147.2 164.2 135 169.9 121.7 172.3 108.9 171.5 96.2 170.7 84 166.6 73.8 160 63.6 153.5 55.4 144.5 50 134.4 44.5 124.3 41.8 113.1 41.9 102.2 41.9 91.3 44.8 80.8 49.9 71.8 54.9 62.8 62.2 55.3 70.5 50.2 78.8 45 88.2 42.2 97.5 41.7 106.8 41.2 115.9 43.1 123.8 47"/>
+      <circle fill="#fffaf1" cx="146" cy="45" r="5"/>
+      <circle fill="#fffaf1" cx="64" cy="39" r="4"/>
+      <circle fill="#fffaf1" cx="78" cy="31" r="3"/>
+      <circle fill="#fffaf1" cx="96" cy="31" r="3"/>
+      <circle fill="#fffaf1" cx="37" cy="81" r="3"/>
+      <path fill="none" stroke="#fffaf1" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M170 55L146 56"/>
+    </symbol>
+    <symbol id="rough-3" viewBox="0 0 200 200">
+      <title>03 / Scout</title>
+      <g transform="rotate(-19 100 100)">
+        <path fill="#ff9977" stroke="#073846" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" d="M42 104Q49 89 62 79L59 69Q66 61 80 64L83 61 75 43Q95 36 112 48C143 37 187 63 185 96Q200 103 180 119Q171 144 124 147Q83 144 44 121Q18 143 7 138L18 110 7 82Q23 83 42 104Z"/>
+        <path fill="none" stroke="#073846" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" d="M122.3 152.5C113.4 152 105.4 149.3 98.9 145.3 92.4 141.3 87.4 135.9 84.2 130.2 80.9 124.5 79.4 118.4 79.3 112.8 79.3 107.2 80.6 102 82.9 97.7 85.2 93.5 88.3 90.1 91.8 87.9 95.3 85.6 99 84.4 102.6 84.1 106.1 83.8 109.4 84.5 112.2 85.7 115 87 117.2 88.8 118.8 90.9 120.4 93 121.3 95.3 121.6 97.5 121.9 99.8 121.7 101.9 121 103.7 120.3 105.5 119.2 107 118 108 116.7 109.1 115.3 109.8 113.9 110.1"/>
+        <circle fill="#073846" cx="147" cy="84" r="8"/>
+        <circle fill="#073846" cx="116" cy="65" r="4"/>
+        <circle fill="#073846" cx="96" cy="70" r="5"/>
+        <circle fill="#073846" cx="83" cy="79" r="3"/>
+        <path fill="none" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M186 99Q166 119 144 106"/>
+      </g>
+    </symbol>
+    <symbol id="rough-4" viewBox="0 0 200 200">
+      <title>04 / Pin</title>
+      <path fill="#073846" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M97 190C89 168 26 129 26 81A72 72 0 0 1 170 81Q166 129 97 190Z"/>
+      <path fill="none" stroke="#ff9977" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" d="M103.1 183.9C85.8 179.5 71.1 171 60.1 160.4 49.1 149.8 41.9 137.2 38.3 124.8 34.7 112.3 34.8 99.9 37.5 89.2 40.1 78.4 45.4 69.3 52 62.5 58.5 55.8 66.3 51.3 74 49.1 81.7 46.9 89.4 46.9 96 48.5 102.7 50.2 108.3 53.5 112.5 57.5 116.7 61.6 119.5 66.4 120.8 71.2 122.2 75.9 122.2 80.7 121.2 84.8 120.1 88.9 118.1 92.4 115.6 95"/>
+      <path fill="#fffaf1" d="M82 91Q102 64 125 82L143 94Q135 94 131 101Q118 118 82 100L66 111 69 97 62 80Z"/>
+      <circle fill="#073846" cx="122" cy="90" r="4"/>
+    </symbol>
+    <symbol id="rough-5" viewBox="0 0 200 200">
+      <title>05 / School</title>
+      <path fill="none" stroke="#073846" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M183.2 127.6C182.3 111.2 177.3 96.9 170.1 85.7 162.9 74.5 153.5 66.4 143.9 61.4 134.3 56.4 124.5 54.5 115.8 54.9 107 55.2 99.3 57.8 93.3 61.6 87.3 65.4 83 70.3 80.2 75.4 77.5 80.4 76.5 85.7 76.6 90.3 76.7 95 78.1 99.1 80 102.3 82 105.5 84.6 107.9 87.3 109.4 90 110.8 92.8 111.5 95.2 111.4"/>
+      <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M89 62Q133 22 169 55L189 44 183 74 165 89 160 76Q132 49 89 62Z"/>
+      <circle fill="#073846" cx="169" cy="66" r="5"/>
+      <path fill="#073846" d="M92 106L65 107 63 136 92 121Z"/>
+      <g transform="rotate(180 100 100)">
+        <path fill="none" stroke="#073846" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M183.2 127.6C182.3 111.2 177.3 96.9 170.1 85.7 162.9 74.5 153.5 66.4 143.9 61.4 134.3 56.4 124.5 54.5 115.8 54.9 107 55.2 99.3 57.8 93.3 61.6 87.3 65.4 83 70.3 80.2 75.4 77.5 80.4 76.5 85.7 76.6 90.3 76.7 95 78.1 99.1 80 102.3 82 105.5 84.6 107.9 87.3 109.4 90 110.8 92.8 111.5 95.2 111.4"/>
+        <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M89 62Q133 22 169 55L189 44 183 74 165 89 160 76Q132 49 89 62Z"/>
+        <circle fill="#073846" cx="169" cy="66" r="5"/>
+        <path fill="#073846" d="M92 106L65 107 63 136 92 121Z"/>
+      </g>
+    </symbol>
+    <symbol id="rough-6" viewBox="0 0 200 200">
+      <title>06 / Tail loop</title>
+      <g transform="rotate(-22 100 100)">
+        <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M71.5 72.2C62.4 74 54.5 78 48.4 83.2 42.3 88.4 38.1 94.8 35.7 101.2 33.3 107.7 32.8 114.3 33.8 120.2 34.8 126.1 37.2 131.3 40.5 135.3 43.7 139.3 47.7 142.1 51.9 143.7 56 145.3 60.2 145.8 64 145.2 67.8 144.7 71.2 143.2 73.8 141.2 76.4 139.2 78.3 136.7 79.4 134 80.5 131.4 80.9 128.7 80.6 126.3 80.3 123.8 79.4 121.7 78.2 119.9"/>
+        <path fill="#ff9977" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M61 76L32 55Q28 83 58 101Q102 146 152 119Q181 116 187 94L175 84Q140 54 97 67L80 51 75 68Z"/>
+        <path fill="#073846" d="M66 78Q87 77 112 90Q89 87 69 96Z"/>
+        <circle fill="#073846" cx="157" cy="94" r="6"/>
+        <circle fill="#073846" cx="127" cy="79" r="4"/>
+        <circle fill="#073846" cx="112" cy="81" r="3"/>
+        <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M186 97L165 101"/>
+      </g>
+    </symbol>
+    <symbol id="rough-7" viewBox="0 0 200 200">
+      <title>07 / Lowercase l</title>
+      <path fill="none" stroke="#073846" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" d="M16.9 94.7C17.5 110.5 22.2 125.1 29.5 136.9 36.9 148.6 46.9 157.6 57.6 163.4 68.4 169.1 79.9 171.6 90.6 171.2 101.3 170.8 111.2 167.6 119.1 162.6 127.1 157.7 133.2 150.9 137 143.7 140.9 136.4 142.6 128.6 142.3 121.4 142.1 114.1 139.9 107.5 136.6 102.1 133.2 96.7 128.6 92.6 123.7 90 118.8 87.4 113.5 86.2 108.7 86.4 103.8 86.6 99.3 88 95.6 90.3 92 92.6 89.2 95.7 87.4 99"/>
+      <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M10 114Q0 61 39 20L54 9 68 18Q76 76 25 112L44 142 20 132 3 146Z"/>
+      <circle fill="#073846" cx="45" cy="35" r="5"/>
+      <path fill="none" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M56 16L54 35"/>
+    </symbol>
+    <symbol id="rough-8" viewBox="0 0 200 200">
+      <title>08 / Check</title>
+      <path fill="none" stroke="#073846" stroke-width="15" stroke-linejoin="round" stroke-linecap="round" d="M14 78L45 111"/>
+      <path fill="none" stroke="#073846" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" d="M41 104.8C48.8 117.1 59 126.3 69.8 132 80.5 137.7 91.7 140 101.9 139.7 112.1 139.3 121.1 136.3 128.3 131.8 135.5 127.3 140.9 121.4 144.2 115.1 147.5 108.8 148.9 102.3 148.7 96.4 148.5 90.5 146.7 85.2 144.1 81 141.5 76.8 138 73.7 134.4 71.7"/>
+      <path fill="#ff9977" stroke="#073846" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M41 101L22 127 50 126 59 150 66 128C104 102 87 55 148 36L181 20 181 49Q143 116 97 125L80 150 80 128Z"/>
+      <circle fill="#073846" cx="159" cy="49" r="6"/>
+      <circle fill="#073846" cx="129" cy="58" r="4"/>
+      <circle fill="#073846" cx="117" cy="70" r="4"/>
+      <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M182 40L161 67"/>
+    </symbol>
+    <symbol id="rough-9" viewBox="0 0 200 200">
+      <title>09 / Magnetic spots</title>
+      <path fill="#073846" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M16 156Q5 76 50 47L40 20 82 33C131 17 177 72 166 108Q192 119 184 138L150 121 137 121Q109 146 81 154L60 181 55 149Z"/>
+      <g stroke-dasharray="0.3 19">
+        <path fill="none" stroke="#ff9977" stroke-width="11" stroke-linejoin="round" stroke-linecap="round" d="M31.7 152C26.3 138 25 123.9 26.7 111.4 28.5 98.9 33.3 88 39.7 79.5 46.1 71.1 54.1 65.1 62.2 61.5 70.4 57.9 78.7 56.7 86.1 57.4 93.6 58.1 100.1 60.7 105.3 64.2 110.5 67.8 114.3 72.3 116.6 77 119 81.7 119.9 86.6 119.7 91 119.5 95.4 118.2 99.4 116.2 102.6 114.3 105.7 111.7 108.1 109 109.6 106.3 111.1 103.4 111.8 100.8 111.8 98.2 111.8 95.8 111.2 93.9 110.1 92 109 90.5 107.6 89.5 106"/>
+      </g>
+      <circle fill="#fffaf1" cx="145" cy="81" r="8"/>
+      <path fill="none" stroke="#fffaf1" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M178 126L136 104"/>
+    </symbol>
+    <symbol id="rough-10" viewBox="0 0 200 200">
+      <title>10 / lox ligature</title>
+      <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M58.3 66.4C55.8 78.2 56.3 89.9 59.3 100.1 62.2 110.4 67.5 119.3 74 126.1 80.6 132.9 88.4 137.7 96.3 140.3 104.3 142.9 112.3 143.4 119.7 142.2 127 140.9 133.5 138 138.7 133.9 143.9 129.9 147.8 124.9 150.2 119.6 152.6 114.3 153.5 108.8 153.2 103.6 152.9 98.5 151.4 93.8 149 89.9 146.6 86 143.5 82.9 140 80.9 136.5 78.8 132.8 77.7 129.2 77.5 125.6 77.4 122.2 78.1 119.4 79.4 116.5 80.8 114.1 82.7 112.5 85"/>
+      <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M45 115L45 28Q65 15 74 45Q84 79 54 109L33 135 17 110Z"/>
+      <circle fill="#073846" cx="56" cy="42" r="4"/>
+      <path fill="none" stroke="#073846" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" d="M136 75L182 131M134 130L181 72"/>
+    </symbol>
+    <symbol id="rough-11" viewBox="0 0 200 200">
+      <title>11 / Needle</title>
+      <path fill="none" stroke="#073846" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" d="M111 184.7C124.3 180.4 135.7 172.8 144.1 163.7 152.6 154.5 158.1 143.7 160.6 132.9 163.2 122.2 162.7 111.4 160 102 157.3 92.5 152.3 84.4 146.1 78.3 139.8 72.1 132.4 68 124.9 66 117.4 63.9 109.9 64 103.2 65.7 96.5 67.4 90.7 70.7 86.2 74.9 81.8 79.1 78.7 84.2 77.1 89.4 75.5 94.6 75.4 99.9 76.4 104.6 77.4 109.4 79.6 113.5 82.5 116.7 85.3 120 88.9 122.2 92.5 123.5"/>
+      <path fill="#073846" stroke="#073846" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M80 146L44 181 48 145 21 128 65 123 74 88 61 70 90 63 161 13 153 54 140 97 106 118Z"/>
+      <path fill="#ff9977" d="M44 151L131 47 72 138Z"/>
+      <circle fill="#fffaf1" cx="132" cy="53" r="6"/>
+      <path fill="none" stroke="#fffaf1" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M161 23L145 54"/>
+    </symbol>
+    <symbol id="rough-12" viewBox="0 0 200 200">
+      <title>12 / S bend</title>
+      <path fill="none" stroke="#073846" stroke-width="19" stroke-linejoin="round" stroke-linecap="round" d="M131.4 126.8C136.4 115.6 138.2 104.2 137.6 93.9 137.1 83.5 134 74.2 129.6 66.6 125.1 59 119.2 53.1 112.9 49.1 106.6 45.1 99.8 42.9 93.5 42.4 87.2 41.8 81.3 42.8 76.3 44.8 71.3 46.9 67.2 49.9 64.2 53.4 61.2 56.9 59.3 60.8 58.4 64.5 57.5 68.3 57.6 72 58.4 75.2 59.1 78.4 60.6 81.2 62.5 83.3"/>
+      <g transform="rotate(180 100 100)">
+        <path fill="none" stroke="#073846" stroke-width="19" stroke-linejoin="round" stroke-linecap="round" d="M131.4 126.8C136.4 115.6 138.2 104.2 137.6 93.9 137.1 83.5 134 74.2 129.6 66.6 125.1 59 119.2 53.1 112.9 49.1 106.6 45.1 99.8 42.9 93.5 42.4 87.2 41.8 81.3 42.8 76.3 44.8 71.3 46.9 67.2 49.9 64.2 53.4 61.2 56.9 59.3 60.8 58.4 64.5 57.5 68.3 57.6 72 58.4 75.2 59.1 78.4 60.6 81.2 62.5 83.3"/>
+      </g>
+      <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M119 110Q131 97 126 73Q150 86 149 120Q143 159 110 167Q59 185 32 159L57 153 57 135Q91 146 119 110Z"/>
+      <path fill="#ff9977" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M57 101Q29 55 72 25Q111 1 159 34L154 45 165 52Q149 75 102 56Q66 54 76 95Z"/>
+      <circle fill="#073846" cx="134" cy="35" r="6"/>
+      <circle fill="#073846" cx="100" cy="29" r="4"/>
+      <circle fill="#073846" cx="84" cy="34" r="3"/>
+      <path fill="none" stroke="#073846" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M155 47L137 47"/>
+    </symbol>
+  </defs>
+  <rect width="1104" height="720" fill="#fffaf1"/>
+  <g transform="translate(0 0)">
+    <use href="#rough-1" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-1" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(276 0)">
+    <use href="#rough-2" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-2" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(552 0)">
+    <use href="#rough-3" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-3" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(828 0)">
+    <use href="#rough-4" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-4" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(0 240)">
+    <use href="#rough-5" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-5" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(276 240)">
+    <use href="#rough-6" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-6" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(552 240)">
+    <use href="#rough-7" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-7" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(828 240)">
+    <use href="#rough-8" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-8" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(0 480)">
+    <use href="#rough-9" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-9" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(276 480)">
+    <use href="#rough-10" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-10" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(552 480)">
+    <use href="#rough-11" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-11" x="231" y="112" width="16" height="16"/>
+  </g>
+  <g transform="translate(828 480)">
+    <use href="#rough-12" x="12" y="20" width="200" height="200"/>
+    <use href="#rough-12" x="231" y="112" width="16" height="16"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+  <title>loxodrome · Bend · 16 px on light</title>
+  <path fill="#073846" d="M20 17Q19 21 22 23C10 27 8 10 18 12C25 13 30 17 31 9Q29 10 27 7C21 0 10 1 5 10H1Q1 15 3 18L6 24Q5 28 10 27C20 34 30 28 31 21L25 23Z"/>
+  <path fill="none" stroke="#ff9977" stroke-width="2.5" stroke-linecap="round" d="M23.3 26.4C19 28 14.3 27.1 11.3 24.6 8.2 22.2 6.8 18.3 7.3 14.9 7.8 11.5 10.1 8.8 12.8 7.7 15.6 6.6 18.6 7.2 20.6 8.7"/>
+  <circle fill="#fffaf1" cx="24.5" cy="8" r="1.6"/>
+</svg>
