@@ -1,8 +1,15 @@
 """One fresh judgement, including the edges that do not appear in a report."""
 
+import hashlib
 import json
+import os
+import shutil
 import subprocess
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -32,7 +39,7 @@ def one(key: str, rows: Path, status: str, profile: Path | None = None) -> dict[
     [answer] = result["occurrences"]
     assert isinstance(answer, dict)
     assert answer["status"] == status
-    assert "<svg" in page(result)
+    assert ('class="plan"' in page(result)) == any(t["points"] for t in answer["things"])
     assert key in next(lines(result))
     return answer
 
@@ -294,25 +301,163 @@ def test_stripped_module_does_not_borrow_a_source_location(tmp_path: Path) -> No
     assert answer["ends"][0]["cases"][0]["limits"][0]["source"] is None
     text = "\n".join(lines(result))
     assert "No source line recorded" in text and "post_near.toml" not in text
+    hint = answer["source_help"]
+    assert hint in text and hint in page(result)
+    assert "--rule" in hint and "make explain" in hint and hint.count(".") == 1
+
+
+def test_plain_plan_and_comparison() -> None:
+    result = explain("post.room/P@C", PARK, RESULTS, PARK / "room.toml")
+    html = page(result)
+    assert "<header" not in html and "track" not in html and html.count("<svg") == 1
+    assert 'class="distance"' in html and 'class="north"' in html and ">N</text>" in html
+    assert "Requires at least 1800 mm. 1659 mm fails." in html
+
+
+def test_reading_targets_do_not_prescribe_a_map_edit(tmp_path: Path) -> None:
+    swing = explain("swing.room/by-the-gate", Path("example/playground"), Path("example/data/playground.json"))
+    rows = write(
+        tmp_path,
+        slide=[dict(id="S", geometry=[[0, 0], [1000, 0]], posts=["P"] * 100)],
+        post=[dict(id="P", geometry=[0, 0])],
+    )
+    count = explain("frame.posts/S", PARK, rows)
+    for result, summary in ((swing, "by-the-gate.seats = 3"), (count, "S.posts (100 entries)")):
+        [answer] = result["occurrences"]
+        assert answer["map_edit"] is None
+        for output in ("\n".join(lines(result)), page(result)):
+            assert "The exact map edit is unknown" in output and summary in output
+    assert count["occurrences"][0]["changes"][0]["delta"] == -98
+    assert "length of by-the-gate" in page(swing)
+    assert "which to change" in page(count)
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_private_build_and_cleanup(tmp_path: Path, locked: bool) -> None:
+    root = tmp_path / "project"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    shutil.copytree(
+        "example/playground", root / "example/playground", ignore=shutil.ignore_patterns("__pycache__", "kinds.*")
+    )
+    shutil.copytree("example/data", root / "example/data")
+    kinds = root / "example/playground/kinds.py"
+    kinds.write_text("out of date")
+    env = dict(os.environ, TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
+    command: list[str | Path] = [
+        Path(".venv/bin/lox").resolve(),
+        "explain",
+        "swing.room/by-the-gate",
+        "example/playground",
+        "--json",
+    ]
+    with readonly(root) if locked else nullcontext():
+        before = tree(root)
+        run = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
+        assert run.returncode == 0, run.stderr
+        assert json.loads(run.stdout)["status"] == "finding" and str(scratch) not in run.stdout
+        assert tree(root) == before and not list(scratch.iterdir())
+        error = subprocess.run(
+            [*command, "--rule", "example/playground/rules/missing.py"],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
+        assert error.returncode == 2 and "missing.py" in error.stderr
+        assert tree(root) == before and not list(scratch.iterdir())
+
+
+def test_both_subcommands_in_help() -> None:
+    help_text = subprocess.check_output([".venv/bin/lox", "--help"], text=True)
+    for command, option in (("schema-change", "OLD NEW"), ("explain", "--html FILE")):
+        assert command in help_text
+        assert option in subprocess.check_output([".venv/bin/lox", command, "--help"], text=True)
+
+
+def tree(root: Path) -> dict[Path, str]:
+    """Include generated files and empty directories, even when ignored by git."""
+    return {
+        p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "directory"
+        for p in root.rglob("*")
+    }
+
+
+@contextmanager
+def readonly(root: Path) -> Iterator[None]:
+    modes = {p: p.stat().st_mode for p in [root, *root.rglob("*")] if not p.is_symlink()}
+    try:
+        for p, mode in modes.items():
+            p.chmod(mode & ~0o222)
+        yield
+    finally:
+        for p, mode in modes.items():
+            p.chmod(mode)
 
 
 def languages() -> None:
-    """Under make test-native the checkout can also build Rust and TypeScript."""
-    for language in ("py", "rs", "ts"):
-        source = PARK / f"rules/chute_crossings.{language}"
-        for key, status in [(CROSSING, "finding"), ("chute.crossings/C@A#0:10000:0", "gap")]:
+    """The checkout builds two copies of the same rule at once, including the park's measurements."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp) / "checkout"
+        root.mkdir()
+        scratch = Path(tmp) / "builds"
+        scratch.mkdir()
+        for path in ("Makefile", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tsconfig.json", "package.json"):
+            shutil.copyfile(path, root / path)
+        for path in (
+            "engine",
+            "schema",
+            "compiler",
+            "digest",
+            "profile",
+            "host",
+            "python",
+            "rust",
+            "loxodrome-rs",
+            "example/playground",
+            "tests/park",
+            "tests/survey",
+            "typescript",
+        ):
+            shutil.copytree(
+                path, root / path, ignore=shutil.ignore_patterns("__pycache__", "*.wasm", "kinds.py", "kinds.ts")
+            )
+        for name in ("node_modules", ".venv"):
+            (root / name).symlink_to(Path(name).resolve(), target_is_directory=True)
+        for name in ("kinds.py", "kinds.ts"):
+            (root / PARK / name).write_text("stale and invalid!")
+        env = dict(os.environ, TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch))
+
+        def check(key: str, status: str) -> None:
             command = ["make", "-s", "explain", "json=1", f"key={key}", f"map={MORE}", f"rule={source}"]
-            result = json.loads(subprocess.check_output(command))
-            assert result["status"] == status
+            process = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
+            assert process.returncode == 0, process.stderr
+            assert str(scratch) not in process.stdout
+            result = json.loads(process.stdout)
+            assert result["status"] == status, result
             [answer] = result["occurrences"]
             if status == "finding":
                 site = answer["code"]
                 assert site["file"].endswith(source.name)
-                assert "abs" in source.read_text().splitlines()[site["line"] - 1].lower()
+                assert "abs" in (root / source).read_text().splitlines()[site["line"] - 1].lower()
                 assert answer["changes"][0]["delta"] == 1
             else:
                 assert answer["missing"]["sample"] == "height"
                 assert answer["missing"]["id"] == "A"
+
+        with readonly(root), ThreadPoolExecutor(max_workers=2) as pool:
+            original = tree(root)
+            for language in ("py", "ts", "rs"):
+                source = PARK / f"rules/chute_crossings.{language}"
+                pair = [
+                    pool.submit(check, CROSSING, "finding"),
+                    pool.submit(check, "chute.crossings/C@A#0:10000:0", "gap"),
+                ]
+                for job in pair:
+                    job.result()
+                assert tree(root) == original
+                assert not list(scratch.iterdir()), list(scratch.iterdir())
+                print(f"Two concurrent {language} explanations left the read-only checkout unchanged", flush=True)
     stopped = subprocess.run(
         [".venv/bin/lox", "explain", "post.stops/P", PARK, "--map", MORE, "--make", "--json"],
         text=True,

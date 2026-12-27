@@ -26,7 +26,10 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   With `use=FOLDER` the first language per stem wins as for `make judge`. Add `profile=FILE`,
   `json=1` or `html=FILE`. The wheel can also take `--rule FILE.wasm` from any language.
   Ship its matching schema, measurement modules and settings beside the module as for the native judge.
-  A stripped module may lack source lines. Keep the modules from `target/explain` to retain the answer lines.
+  For a stripped module, rerun from source as above to get the answer line.
+- Each invocation builds in its own temporary directory and removes it even on an error.
+  Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
+  with `uv sync --locked`. Keep the temporary directory and any requested HTML output writable.
 - Keep the complete `@partner` and `#station`. Inside ids use `%25`, `%2F`, `%40`, `%23`
   for `%`, `/`, `@`, `#`. An unrelated occurrence of a crossing is a different key.
 - The selected rule runs through its examples and the map. A later stop discards earlier answers.
@@ -34,10 +37,9 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   It separates partner callbacks, restricts searches to the relevant results and drops redundant
   selector alternatives. This records dependencies observed on that path. It cannot prove which
   individual edits to arbitrary rule code or geometry would keep the path unchanged.
-- Text goes to stdout. `--html FILE` adds a self-contained page with a local plan and rulers.
-  The north arrow and scale apply to the plan. Each ruler has its own scale shared by its
-  reading and limits. Green marks passing ranges. A dashed segment shows a recorded plan distance.
-  A default pin is just the first position.
+- Text goes to stdout. `--html FILE` adds a self-contained page with the comparison beside the plan.
+  Use the north arrow and scale bar for horizontal distances. A dashed segment shows a recorded
+  plan distance. Heights are given in words. A default pin is just the first position.
   Exit 0 includes explained findings and absences, 1 a stopped rule, 2 bad setup, 3 a refused map.
 
 ## JSON, format 1
@@ -56,7 +58,8 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `no_comparison` means no such comparison on that call and `off` means disabled by settings.
 - Each occurrence gives `subjects`, `origin`, accepted `things` (`kind`, one-based `row`, `id`,
   `shape`, `points`), optional survey `window`, pin `at`, whether `explicit`, other `shown` points
-  by label and `code` where the answer was formed. A rejected shape never substitutes for a reading.
+  by label and `code` where the answer was formed. When that line is missing, `source_help` tells
+  how to rerun from source. A rejected shape never substitutes for a reading.
 - `readings` gives each limit `name`, `unit` (empty for a whole number), rounded `measured` when
   known, optional `code` and `sense`. Passing comparisons are `at_most` ≤, `below` <, `at_least` ≥,
   `above` >, or `band` ≤ the low edge **or** ≥ the high edge. The first reading may have a
@@ -76,6 +79,8 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
 - `changes` are independent reversals tested with the same comparison, nearest first per reading.
   Each gives `name`, signed `delta`, `to`, `unit`. `together` requires complete readings and all
   listed changes. With a bound its delta is relative to the bound. The true change is unknown.
+  A null `map_edit` means only the reading was tested. Check `reads` for the inputs. A count
+  of 100 links cannot tell you which links to change.
 - A gap's `missing` can locate a `table`, `kind`, `row`, `id`, `property`, height `sample`, `at` or
   `within_mm`. `problem` gives the schema finding. For one missing flag or up to four choices,
   `alternatives` gives the `value`, resulting `status` and possible `reason` or `why` after

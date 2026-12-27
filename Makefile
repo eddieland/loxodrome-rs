@@ -85,9 +85,11 @@ modules:
 judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]
 	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)")
 
+# An installed CLI can read a checkout without syncing or writing bytecode there.
+explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)
 .PHONY: explain
-explain: ## Explain one key: make explain key=KEY use=FOLDER [map=FILE] [profile=FILE] [html=FILE] [json=1]
-	@$(call lox,explain) "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)")
+explain: ## Explain one key: make explain key=KEY use=FOLDER [rule=FILE] [map=FILE] [profile=FILE] [html=FILE] [json=1]
+	@PYTHONDONTWRITEBYTECODE=1 $(explain_cli) explain --make "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)")
 
 showing = target/show/$(use)
 .PHONY: show
@@ -120,7 +122,7 @@ lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled
 	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
-lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),$(if $(explain),--explain,--lines))
+lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 
 .PHONY: test-profile
 test-profile: ## Profile one rule in each language, and look for the names of its author

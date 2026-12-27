@@ -30,7 +30,7 @@ class Builds:
         self.out.mkdir(exist_ok=True)
         self.prepared: set[Path] = set()
 
-    def stage(self, use: Path, source_folder: Path | None = None) -> None:
+    def stage(self, use: Path, source_folder: Path | None = None, *, measures: bool | None = None) -> None:
         """Copy inputs once and generate kinds out of the source tree."""
         if use in self.prepared:
             return
@@ -43,7 +43,10 @@ class Builds:
             if init.is_file():
                 shutil.copyfile(init, self.root / init)
         for source in original.iterdir():
-            if source.is_file() and source.suffix in (".py", ".ts", ".toml", ".rs") and source.stem != "kinds":
+            if source.is_file() and (
+                source.name.startswith("words.")
+                or (source.suffix in (".py", ".ts", ".toml", ".rs") and source.stem != "kinds")
+            ):
                 shutil.copyfile(source, folder / source.name)
         for sub in ("rules", "measures"):
             for source in (original / sub).rglob("*"):
@@ -51,7 +54,11 @@ class Builds:
                     dest = folder / source.relative_to(original)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)
-        if (folder / "measures/Cargo.toml").is_file() and not any((folder / "measures").glob("*.wasm")):
+        # A wheel uses the supplied modules. A checkout can ask for a fresh
+        # edition. All later readers, including the judge, need the same copy.
+        if measures is None:
+            measures = not any((folder / "measures").glob("*.wasm"))
+        if measures and (folder / "measures/Cargo.toml").is_file():
             self._make("own-measures", folder)
         # The compiler follows Python imports on disk as well as loading
         # their declarations. Both must see the same generated definitions.
@@ -71,7 +78,7 @@ class Builds:
             sys.path.remove(str(self.root))
             os.chdir(self.origin)
 
-    def _make(self, target: str, path: Path) -> None:
+    def _make(self, target: str, path: Path, *, explain: bool = False) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9_./-]+", path.as_posix()):
             raise SchemaError(f"cannot build this path with make {path}")
         if not (self.origin / "Makefile").is_file():
@@ -81,12 +88,21 @@ class Builds:
         if target == "own-measures":
             args.append(f"use={path}")
         else:
-            args.extend([f"rule={path}", f"profiling={self.out}", f"lines_target={self.work / 'lines'}"])
+            args.extend(
+                [
+                    f"rule={path}",
+                    f"use={path.parent.parent}",
+                    f"profiling={self.out}",
+                    f"lines_target={cargo}",
+                ]
+            )
+            if explain:
+                args.append("explain=1")
         subprocess.run(
             args, cwd=self.origin, env=dict(os.environ, CARGO_TARGET_DIR=str(cargo)), stdout=sys.stderr, check=True
         )
 
-    def module(self, file: Path, *, use: Path | None = None) -> bytes:
+    def module(self, file: Path, *, use: Path | None = None, explain: bool = False) -> bytes:
         """Read a module or build it with line information."""
         if file.suffix == ".wasm":
             return file.read_bytes()
@@ -101,10 +117,10 @@ class Builds:
         base = self.out / file.name
         module = Path(f"{base}.wasm")
         if file.suffix == ".rs":
-            self._make("foreign-lines", self.root / file)
+            self._make("foreign-lines", self.root / file, explain=explain)
         else:
             with self.inside():
-                _compile(self.origin, file, base, module)
+                _compile(self.origin, file, base, module, explain=explain)
         return module.read_bytes()
 
     def variant(self, file: Path, number: Record, other: float) -> bytes | None:
@@ -142,10 +158,10 @@ class Builds:
             source.write_text(text, encoding="utf-8")
 
 
-def _compile(origin: Path, file: Path, base: Path, module: Path) -> None:
+def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False) -> None:
     folder = file.parent.parent
     if file.suffix == ".py":
-        status = build._compile(folder, file, base, module, True)
+        status = build._compile(folder, file, base, module, True, explain=explain)
     else:
         origin = _typescript(origin, base.parent.parent)
         schema = folder / "schema.toml"
@@ -168,7 +184,15 @@ def _compile(origin: Path, file: Path, base: Path, module: Path) -> None:
         said.write_text(filled, encoding="utf-8")
         times = core.budgets(str(folder / "budgets.toml")).get(json.loads(filled)["rule"]["id"], (1, ""))[0]
         status = core.command(
-            "compile", ["--lines", f"{base}.tree.json", str(folder / "kinds.py"), str(said), str(module), str(times)]
+            "compile",
+            [
+                "--explain" if explain else "--lines",
+                f"{base}.tree.json",
+                str(folder / "kinds.py"),
+                str(said),
+                str(module),
+                str(times),
+            ],
         )
     if status:
         raise SchemaError(f"could not build {file}")

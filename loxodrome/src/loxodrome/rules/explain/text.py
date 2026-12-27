@@ -20,7 +20,7 @@ STATUS = {
     "not_judged": "Nobody judged this key",
     "no_comparison": "No comparison for this key",
 }
-SENSE = {"at_most": "≤", "at_least": "≥", "below": "<", "above": ">"}
+SENSE = {"at_most": "at most", "at_least": "at least", "below": "less than", "above": "more than"}
 
 
 def lines(result: Record) -> Iterator[str]:
@@ -74,13 +74,13 @@ def sections(a: Record) -> Iterator[tuple[str, list[str]]]:
         sites = [r["name"] + " · " + _location(r["code"]) for r in a.get("readings", []) if r.get("code")]
         heading = "Gap recorded at" if a["status"] == "gap" else "Answer formed at"
         yield heading, [_location(code), *sites]
-    elif a.get("readings"):
-        yield "Answer formed at", ["No source line recorded."]
+    elif a.get("source_help"):
+        yield "Source", [a["source_help"]]
 
 
 def amount(value: Any, unit: str = "") -> str:
     """Keep original units for rounded readings. Counts have no implied physical unit."""
-    return f"{_value(value)} {unit or 'count'}"
+    return f"{_value(value)} {unit}" if unit else _value(value)
 
 
 def point(p: Record) -> str:
@@ -102,7 +102,8 @@ def _measurement(a: Record) -> Iterator[str]:
                 b = a["bound"]
                 prefix = "at least " if b["direction"] == "lower" else "at most "
                 yield f"{b['direction'].capitalize()} bound only · {b['reason']} on {b['about']}"
-            yield f"Measured {prefix}" + amount(r["measured"], r["unit"]) + f" against {r['name']}"
+            action = "Measured" if r["unit"] else "Counted"
+            yield f"{action} {prefix}" + amount(r["measured"], r["unit"]) + f" against {r['name']}"
     if a.get("at"):
         label = "Marked" if a["explicit"] else "Default map pin (first position only)"
         pins = [f"{label} {point(a['at'])}"] + [f"{k} {point(v)}" for k, v in a["shown"].items()]
@@ -113,7 +114,7 @@ def condition(r: Record, limit: Record) -> str:
     """The passing side of a comparison, including equality."""
     v = amount(limit["value"], r["unit"])
     if "upper" in limit:
-        return f"≤ {v} or ≥ {amount(limit['upper']['value'], r['unit'])}"
+        return f"at most {v} or at least {amount(limit['upper']['value'], r['unit'])}"
     return f"{SENSE[r['sense']]} {v}"
 
 
@@ -138,9 +139,14 @@ def _limits(a: Record) -> Iterator[str]:
                 yield f"{subject} · {state} by " + _origin(switch)
             if case.get("off") or case.get("result") == "off":
                 continue
-            for r, limit in zip(a.get("readings", []), case.get("limits", [])):
-                outcome = f" → {limit['result']}" if "result" in limit else ""
-                yield f"{subject} · pass if {r['name']} {condition(r, limit)}{outcome}"
+            for i, (r, limit) in enumerate(zip(a.get("readings", []), case.get("limits", []))):
+                comparison = f"{subject} · Requires {condition(r, limit)}."
+                if "result" in limit and "measured" in r:
+                    result = {"pass": "passes", "finding": "fails", "gap": "leaves the answer open"}[limit["result"]]
+                    bound = a.get("bound", {}).get("direction") if i == 0 else None
+                    prefix = {"lower": "At least ", "upper": "At most "}.get(str(bound), "")
+                    comparison += f" {prefix}{amount(r['measured'], r['unit'])} {result}."
+                yield comparison
                 yield "  " + _origin(limit)
                 if "upper" in limit:
                     yield "  " + _origin(limit["upper"])
@@ -210,6 +216,7 @@ def _change(a: Record) -> Iterator[str]:
             yield "Complete the measurement first. Moving this bound alone cannot prove the opposite verdict."
         else:
             yield "No single rounded reading can reverse this verdict with all others fixed."
+        yield from _edit(a)
         return
     if status == "finding":
         for read in a["reads"]:
@@ -225,8 +232,38 @@ def _change(a: Record) -> Iterator[str]:
             yield f"{lead} aim for a complete reading of {target}. The known bound is already {distance} away."
             continue
         direction = "increase" if delta > 0 else "decrease"
-        yield f"{lead} {direction} the rounded measurement{name} by {amount(abs(delta), change['unit'])}, to {target}."
-    yield "These targets assume the same comparison and limits. The map edit needed to reach them is unknown."
+        quantity = "rounded measurement" if change["unit"] else "count"
+        yield f"{lead} {direction} the {quantity}{name} by {amount(abs(delta), change['unit'])}, to {target}."
+    yield from _edit(a)
+
+
+def _edit(a: Record) -> Iterator[str]:
+    """A target for the result does not identify the inputs that one should change."""
+    yield "The exact map edit is unknown. Recheck the comparison and its limits after any edit."
+    reads = a["reads"]
+    # A count does not identify entries to remove. Keep every actual lookup
+    # below, including repeated ids at different indices.
+    for read in reads:
+        if read["op"] in ("written", "link_count") and read["known"] and read["value"] > 1:
+            name = f"{read['id']}.{read['property']}"
+            yield f"The rule read the size of {name} ({read['value']} entries). The count cannot say which to change."
+            return
+    # Show the inputs of a calculation without guessing the formula from
+    # matching values. The evidence section retains the full trace.
+    inputs = []
+    for read in reads:
+        if read["op"] in ("number_of", "text_of", "geometry_length", "line_length", "geometry_height", "vertex_height"):
+            if read.get("known") is False:
+                continue
+            if read["op"] in ("number_of", "text_of"):
+                inputs.append(f"{read['id']}.{_read(read)}")
+            elif read["op"] in ("geometry_length", "line_length"):
+                label = "constructed line" if read.get("constructed") else str(read["id"])
+                inputs.append(f"length of {label} = {amount(read['value'], read['unit'])}")
+            else:
+                inputs.append(_read(read))
+    if 1 < len(inputs) <= 3:
+        yield "The rule read " + ", ".join(inputs[:-1]) + " and " + inputs[-1] + "."
 
 
 def _possibilities(a: Record) -> Iterator[str]:
@@ -277,6 +314,8 @@ def _value(value: Any) -> str:
 
 def _reads(a: Record) -> Iterator[str]:
     reads = a.get("reads", [])
+    if not reads and a.get("readings"):
+        yield "No map reads were recorded for this comparison."
     by_id: dict[str, list[str]] = {}
     for r in reads:
         label = _read(r)

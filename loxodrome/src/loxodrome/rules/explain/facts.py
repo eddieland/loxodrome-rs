@@ -40,6 +40,14 @@ def complete(result: Record, ids: list[str], data: Record, schema: Record) -> No
                 for reading in answer.get("readings", []):
                     if reading["name"] == read["property"]:
                         reading["code"] = read["code"]
+        if answer["status"] in ("finding", "pass"):
+            # The judge probes rounded readings. It never solves for map coordinates or edits to links.
+            answer["map_edit"] = None
+        if answer.get("readings") and not answer.get("code"):
+            answer["source_help"] = (
+                "No source line recorded — rerun lox explain with --rule pointing to the Python source "
+                "or use make explain with rule=FILE for Rust or TypeScript."
+            )
         if "gap" in answer:
             answer["missing"] = _missing(answer, rows)
         for end in answer.get("ends", []):

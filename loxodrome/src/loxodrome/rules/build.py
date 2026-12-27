@@ -24,7 +24,11 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     ):
         parser = commands.add_parser(name, help=help, description=help)
         if name == "explain":
-            parser.add_argument("key", help="exact comparison key, including escapes and any station")
+            parser.epilog = (
+                "Builds in a private temporary directory. Use trusted Python source or a compiled module. "
+                "In a checkout, use make explain for Rust and TypeScript sources."
+            )
+            parser.add_argument("key", metavar="KEY", help="exact comparison key, including escapes and any station")
             parser.add_argument("--rule", type=Path, help="choose one source or a compiled .wasm rule")
             parser.add_argument("--html", type=Path, metavar="FILE", help="write a self-contained page")
         if name == "judge":
@@ -47,7 +51,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("-o", "--out", type=Path, help="output .wasm file (schema.json goes beside it)")
         else:
             parser.add_argument("--map", type=Path, help="JSON map (default: first in data/)")
-            parser.add_argument("--json", action="store_true", help="print the full report")
+            detail = "the evidence for this key" if name == "explain" else "the full report"
+            parser.add_argument("--json", action="store_true", help=f"print {detail} as JSON")
         # Only the Makefile opts in to executing source builds in the checkout.
         parser.add_argument("--make", action="store_true", help=argparse.SUPPRESS)
 

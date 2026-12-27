@@ -8,7 +8,7 @@ import math
 from html import escape
 from typing import Any
 
-from .text import STATUS, amount, condition, context, sections
+from .text import STATUS, amount, context, sections
 
 Record = dict[str, Any]
 XY = tuple[float, float]
@@ -28,13 +28,10 @@ def page(result: Record) -> str:
 base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{status} · {key}</title><style>{_STYLE}</style></head>
-<body class="{badge}"><header><b><svg viewBox="0 0 36 36" aria-hidden="true">
-<path d="M4 12Q10 0 21 4T33 20Q30 33 17 32T4 12Z M9 15Q13 5 21 9T28 21Q24 29 16 27T9 15Z
-M14 16Q17 10 21 14T22 22Q14 26 14 16Z"/></svg>Loxodrome</b><span>Rule explanation</span></header>
-<main><div class="label"><strong>{status}</strong> <code>{key}</code></div>"""
+<body class="{badge}"><main><div class="label"><strong>{status}</strong> <code>{key}</code></div>"""
     ]
     if title:
-        out.append(f"<small>What the rule checks</small><h1>{escape(title)}</h1>")
+        out.append(f"<h1>{escape(title)}</h1>")
     if more:
         out.append(f"<p>{escape(more)}</p>")
     for item in context(result):
@@ -42,7 +39,7 @@ M14 16Q17 10 21 14T22 22Q14 26 14 16Z"/></svg>Loxodrome</b><span>Rule explanatio
     for i, a in enumerate(result.get("occurrences", []), 1):
         if len(result["occurrences"]) > 1:
             out.append(f"<h2>Occurrence {i} · {escape(STATUS[a['status']])}</h2>")
-        out.append('<article><div class="visual">' + _plan(a) + _rulers(a) + "</div><div>")
+        out.append('<article><div class="visual">' + _plan(a) + "</div><div>")
         for heading, items in sections(a):
             if not items:
                 continue
@@ -53,68 +50,6 @@ M14 16Q17 10 21 14T22 22Q14 26 14 16Z"/></svg>Loxodrome</b><span>Rule explanatio
             out.append("</section>")
         out.append("</div></article>")
     return "".join(out) + "</main></body></html>\n"
-
-
-def _rulers(a: Record) -> str:
-    out = []
-    for i, reading in enumerate(a.get("readings", [])):
-        limits: list[Record] = []
-        for end in a["ends"]:
-            for case in end["cases"]:
-                if not case.get("limits"):
-                    continue
-                limit = case["limits"][i]
-                if condition(reading, limit) not in [condition(reading, item) for item in limits]:
-                    limits.append(limit)
-        if not limits:
-            continue
-        unit = reading["unit"]
-        bound = a.get("bound", {}).get("direction") if i == 0 else None
-        outcomes = {case["limits"][i].get("result") for end in a["ends"] for case in end["cases"] if case.get("limits")}
-        certain = next(iter(outcomes)) if len(outcomes) == 1 else None
-        if any(case.get("off") for end in a["ends"] for case in end["cases"]):
-            certain = None
-        prefix = {"lower": "At least ", "upper": "At most "}.get(str(bound), "")
-        prefix = {"pass": "Pass · ", "finding": "Finding · "}.get(str(certain), "Reading · ") + prefix
-        marks = []
-        color = {"pass": "passed", "finding": "actual"}.get(str(certain), "uncertain")
-        if "measured" in reading:
-            value = reading["measured"]
-            marks.append((prefix + amount(value, unit), value, value, color))
-        for limit in limits:
-            low = limit["value"]
-            high = limit.get("upper", limit)["value"]
-            marks.append(("Pass " + condition(reading, limit), low, high, "limit"))
-        minimum = min(0, *(m[1] for m in marks))
-        maximum = max(0, *(m[2] for m in marks))
-
-        if reading["sense"] in ("band", "above", "at_least"):
-            maximum += max(1, (maximum - minimum) * 0.15)
-
-        def x(n: float) -> float:
-            return 14 + 392 * (n - minimum) / max(maximum - minimum, 1)
-
-        out.append(f"<figure><figcaption>{escape(reading['name'])}</figcaption>")
-        for label, lo, hi, tone in marks:
-            ranges = [(0, hi)]
-            if tone == "limit":
-                if reading["sense"] == "band":
-                    ranges = [(minimum, lo), (hi, maximum)]
-                elif reading["sense"] in ("above", "at_least"):
-                    ranges = [(lo, maximum)]
-                else:
-                    ranges = [(minimum, lo)]
-            path = " ".join(
-                f"M{x(start):.3f} 11H{x(end):.3f} M{x(start):.3f} 5v12 M{x(end):.3f} 5v12" for start, end in ranges
-            )
-            out.append(
-                f'<p class="{tone}">{escape(label)}</p>'
-                f'<svg viewBox="0 0 420 22" aria-label="{escape(label)}" role="img">'
-                f'<path class="track" d="M14 11H406"/><path class="{tone}" '
-                f'd="{path}"/></svg>'
-            )
-        out.append("</figure>")
-    return "".join(out)
 
 
 def _xy(p: Record) -> XY:
@@ -248,7 +183,7 @@ _STYLE = """
   --page: #f7f8f4; --paper: #fff; --ink: #192f2b; --muted: #536962; --line: #dce3dc;
   --green: #12634f; --tint: #e4efe7; --blue: #426ba1; --red: #b1382a; --rose: #fcece6;
   --ochre: #955309; --sand: #fcf1d9; --grid: #dce7df; --plan: #f2f6f1; --edge: #869e93;
-  --hatch: #e2eae1; --plot: #d4e9dd;
+  --plot: #d4e9dd;
   font: 16px/1.55 system-ui, sans-serif;
 }
 @media screen and (prefers-color-scheme:dark) {
@@ -256,7 +191,7 @@ _STYLE = """
     --page: #101c1b; --paper: #182826; --ink: #edf6ef; --muted: #adc1ba; --line: #354a44;
     --green: #89debf; --tint: #203e35; --blue: #a0c6ff; --red: #ff9f8f; --rose: #482d29;
     --ochre: #ffc775; --sand: #433521; --grid: #293e39; --plan: #11201e; --edge: #829a92;
-    --hatch: #2a4139; --plot: #234f41;
+    --plot: #234f41;
   }
 }
 * {box-sizing:border-box}
@@ -264,24 +199,20 @@ body{max-width:1060px;margin:auto;padding:0 4vw 4rem;background:var(--page);colo
 .good{--alarm:var(--green);--tint2:var(--tint)}
 .bad{--alarm:var(--red);--tint2:var(--rose)}
 .unsure{--alarm:var(--ochre);--tint2:var(--sand)}
-header,header b,.label{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
-header{min-height:72px;border-bottom:1px solid var(--line);color:var(--muted)}
-header b{font-size:1.18rem;color:var(--ink)}
-header svg{width:36px;stroke:var(--green);fill:none;stroke-width:2.2}
-.label{margin:1.7rem 0 .7rem}
+.label{display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap;margin:1.5rem 0 .6rem}
 strong{color:var(--alarm);background:var(--tint2);padding:4px 10px;border-radius:7px}
 code{font:.97rem ui-monospace,monospace;min-width:0}
-h1{font:500 clamp(2rem,4vw,3.2rem)/1.1 Georgia,serif;letter-spacing:-.035em;max-width:28em;margin:.5rem 0}
+h1{font:500 clamp(1.6rem,3.6vw,2.55rem)/1.15 Georgia,serif;letter-spacing:-.035em;max-width:28em;margin:.5rem 0}
 h2{font-size:1.2rem;letter-spacing:-.02em;margin:0 0 .4rem}
 p{margin:.26rem 0} small,main>p,figcaption{display:block;color:var(--muted)}
 article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:start;
-background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:2rem;margin-top:1.4rem}
+border-top:1px solid var(--line);padding-top:1.3rem;margin-top:1.3rem}
 figure{margin:0 0 1rem} figcaption{font-size:.92rem;margin:.3rem 0}
 section+section{margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem}
-section p,figure p{font-variant-numeric:tabular-nums;font-weight:550}
+section p{font-variant-numeric:tabular-nums} section small{padding-left:1rem}
 small{font-size:.9rem;margin-bottom:.45rem}
 svg{display:block;width:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.plan{border-radius:10px;border:1px solid var(--line);background-color:var(--plan);
+.plan{border:1px solid var(--line);background-color:var(--plan);
 background-image:linear-gradient(var(--grid) 1px,transparent 1px),
 linear-gradient(90deg,var(--grid) 1px,transparent 1px);
 background-size:10% 14.57%;stroke-width:4}
@@ -292,9 +223,6 @@ text-anchor:middle}
 circle.search{stroke:var(--ochre);stroke-dasharray:5 6;fill:none;stroke-width:3}
 .distance,.pin{stroke:var(--alarm)}.distance{stroke-dasharray:6 6}
 circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:2.5}
-.track{stroke:var(--line);stroke-width:3}.limit,.passed{color:var(--green)}
-.actual{color:var(--red)}.uncertain{color:var(--ochre)}
-path.limit,path.actual,path.passed,path.uncertain{stroke:currentColor;stroke-width:4}
-@media(max-width:750px){article{display:block;padding:1rem}header{font-size:.9rem}}
+@media(max-width:750px){article{display:block}.visual{margin:0 auto 1.2rem;max-width:30rem}}
 @media print{article{display:block;border:0;padding:0}.visual{max-width:26rem}figure,section{break-inside:avoid}}
 """

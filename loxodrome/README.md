@@ -143,13 +143,14 @@ why = "Protect young branches."
 {"crs":"OGC:CRS84","tree":[{"id":"A","geometry":[0,0],"apples":3},{"id":"B","geometry":[10000,0],"apples":4},{"id":"C","geometry":[20000,0]}]}
 ```
 
-Run from this directory. `kinds.py` is generated beside the schema before the first import.
+Run from this directory. `try` and `judge` generate `kinds.py` beside the schema before the first import.
 No Rust, Node, make or source checkout is needed.
 
 ```bash
 uv run lox try rules/tree_load.py
 uv run lox fuzz rules/tree_load.py
 uv run lox judge . --json
+uv run lox explain tree.load/B
 uv run lox compile rules/tree_load.py
 uv run lox profile rules/tree_load.py --map data/rows.json
 ```
@@ -157,7 +158,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 - `try` checks the types, formats and lints the source, compiles it, tests the examples and tries the map. Fix
   `wrong` and consider `look`. Write examples by hand first. A finding needs `fails`, a pass needs no third argument.
 - [`fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) draws small maps from your schema and prints a reduced example when a check fails.
-- [`lox explain KEY`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) checks one key again. Use `--html FILE` for an offline drawing.
+- [`lox explain KEY`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) checks one key again in a temporary directory, leaving the source tree unchanged. Use `--html FILE` for an offline drawing.
 - `judge` runs every rule. A passes, B has 4 apples and C has no verdict (`missing_value`). See `tried.findings`
   and `tried.gaps` while `trial = true`. Remove that line when ready to count the findings.
   A finding is a result. A stopped rule appears under `stopped` and makes the command fail unless on trial.
@@ -165,7 +166,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
   [JavaScript package](https://github.com/eddieland/loxodrome-rs/tree/main/page) together with the map. Rebuild with matching packages
   if a host refuses the rule's format, engine words or schema.
 - `profile` saves timings under `target/profile` and compares with the last run. Use a larger map to draw conclusions.
-  Pass `--against clean` to start afresh. `try`, `judge` and `profile` take `--map FILE` and `--json`.
+  Pass `--against clean` to start afresh. `try`, `judge`, `explain` and `profile` take `--map FILE` and `--json`.
   The default map is the first JSON file by name in `data/`. `judge --profile FILE` applies TOML overrides.
 
 ### Read and write results

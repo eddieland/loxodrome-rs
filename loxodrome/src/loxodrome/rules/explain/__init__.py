@@ -5,15 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import redirect_stdout
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import unquote
 
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import Use, printed
 
 Record = dict[str, Any]
@@ -34,8 +36,6 @@ def run(args: argparse.Namespace) -> int:
     assert rows is not None
     if args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
-    if args.make and (use / "measures/Cargo.toml").is_file():
-        build._make("own-measures", f"use={use}")
     try:
         result = explain(args.key, use, rows, args.profile, args.rule, args.make)
     except ValueError as wrong:
@@ -53,26 +53,36 @@ def explain(
 ) -> Record:
     """Return the same evidence for text, JSON and the page."""
     selected, ids = _parts(key)
-    schema = use / "schema.toml"
-    layout = printed("layout", schema)
+    use = build._relative(use)
     raw = rows.read_text(encoding="utf-8")
-    files: Record = {"schema": _source(schema)}
+    files: Record = {}
     if profile:
         files["profile"] = _source(profile)
     modules: list[bytes] = []
     times = 1
-    if not selected.startswith("schema."):
-        built = _build(use, selected, rule, make)
+    # Layout, rule and measurements must describe the same edition. Read
+    # them all before releasing this invocation's private working tree.
+    with TemporaryDirectory(prefix="lox_explain_") as temp, redirect_stdout(sys.stderr):
+        builds = Builds(Path(temp).resolve())
+        folder = use
+        built = None
+        if not selected.startswith("schema."):
+            if rule is None or rule.suffix != ".wasm":
+                builds.stage(use, measures=make)
+                folder = builds.root / use
+            built = _build(builds, use, selected, rule, make)
+        layout = printed("layout", folder / "schema.toml")
+        files["schema"] = _source(folder / "schema.toml", use / "schema.toml")
         if built:
             source, module = built
             beside = source.with_suffix(".toml")
             override = beside if source.suffix == ".wasm" else Path("target/try", use, beside.name)
             if override.is_file():
                 files["override"] = files["rule"] = _source(override)
-            elif source.suffix != ".wasm" and beside.is_file():
-                files["rule"] = _source(beside)
-            times = core.budgets(str(use / "budgets.toml")).get(selected, (1, ""))[0]
-            modules = [module] + [p.read_bytes() for p in sorted((use / "measures").glob("*.wasm"))]
+            elif source.suffix != ".wasm" and (builds.root / beside).is_file():
+                files["rule"] = _source(builds.root / beside, beside)
+            times = core.budgets(str(folder / "budgets.toml")).get(selected, (1, ""))[0]
+            modules = [module] + [p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm"))]
     sources = json.dumps(files)
 
     def judge(snapshot: str) -> Record:
@@ -141,13 +151,11 @@ def _parts(key: str) -> tuple[str, list[str]]:
     return unquote(rule), list(map(unquote, ids))
 
 
-def _source(path: Path) -> Record:
-    return {"file": str(path), "text": path.read_text(encoding="utf-8")}
+def _source(path: Path, original: Path | None = None) -> Record:
+    return {"file": str(original or path), "text": path.read_text(encoding="utf-8")}
 
 
-def _build(use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Path, bytes] | None:
-    work = Path("target/explain", use)
-    work.mkdir(parents=True, exist_ok=True)
+def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Path, bytes] | None:
     if rule:
         files = [rule if rule.suffix == ".wasm" else build._relative(rule)]
     else:
@@ -165,40 +173,19 @@ def _build(use: Path, selected: str, rule: Path | None, make: bool) -> tuple[Pat
     for file in files:
         if not file.is_file():
             raise SchemaError(f"there is no rule {file}")
-        base = work / file.name
-        module = Path(f"{base}.wasm")
-        if file.suffix == ".wasm":
-            module = file
-        elif file.parent != use / "rules":
+        if file.suffix != ".wasm" and file.parent != use / "rules":
             raise SchemaError(f"give a source in {use / 'rules'}")
-        elif file.suffix == ".py":
-            loaded = Use(use, file).rule(str(file))
-            if loaded.rule.id != selected:
-                continue
-            if build._compile(use, file, base, module, True, explain=True):
-                raise SchemaError(f"could not compile {file}")
+        if file.suffix == ".py":
+            with builds.inside():
+                if Use(use, file).rule(str(file)).rule.id != selected:
+                    continue
         elif file.suffix in (".rs", ".ts"):
             if not make:
                 skipped = True
                 continue
             if not rule and not file.with_suffix(".toml").is_file():
                 continue
-            subprocess.run(
-                [
-                    "make",
-                    "-s",
-                    "--no-print-directory",
-                    "foreign-lines",
-                    f"rule={file}",
-                    f"profiling={work}",
-                    "explain=1",
-                ],
-                check=True,
-                stdout=sys.stderr,
-            )
-        else:
-            raise SchemaError("give a .py, .rs, .ts or .wasm rule")
-        data = module.read_bytes()
+        data = builds.module(file, explain=True)
         declaration = json.loads(core.rule_section(data))
         if not isinstance(declaration, dict) or not isinstance(declaration.get("rule"), dict):
             raise SchemaError(f"{file} has no rule declaration")
