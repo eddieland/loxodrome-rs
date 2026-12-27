@@ -6,8 +6,9 @@ import base64
 import hashlib
 import math
 from html import escape
-from pathlib import Path
 from typing import Any
+
+from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 
 from .text import PLAN_DISTANCES, STATUS, amount, context, distance_label, sections
 
@@ -17,7 +18,7 @@ XY = tuple[float, float]
 
 def page(result: Record) -> str:
     """Render only escaped text and numeric drawing primitives. No external resources."""
-    style = _style()
+    style = palette(automatic=True) + _PAGE
     style_hash = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
     key = escape(result["key"])
     status = escape(STATUS[result["status"]])
@@ -27,13 +28,14 @@ def page(result: Record) -> str:
         f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{style_hash}';
-base-uri 'none'; form-action 'none'">
+base-uri 'none'; form-action 'none'; img-src data:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{status} · {key}</title><style>{style}</style></head>
-<body class="{badge}"><main><div class="label"><strong>{status}</strong> <code>{key}</code></div>"""
+<title>{status} · {key}</title>{FAVICON}<style>{style}</style></head>
+<body class="{badge}"><main><div class="label">
+<strong>{"" if title else TITLE_MARK_SVG}{status}</strong> <code>{key}</code></div>"""
     ]
     if title:
-        out.append(f"<h1>{escape(title)}</h1>")
+        out.append(f"<h1>{TITLE_MARK_SVG}{escape(title)}</h1>")
     if more:
         out.append(f"<p>{escape(more)}</p>")
     for item in context(result):
@@ -209,12 +211,6 @@ def _plan(a: Record) -> str:
         out.append("<small>Heights at the crossing · " + escape(" and ".join(values)) + "</small>")
     out.append("</figure>")
     return "".join(out)
-
-
-def _style() -> str:
-    palette = Path(__file__).parents[1].joinpath("palette.css").read_text(encoding="utf-8")
-    light, dark = palette.split(':root[data-theme="dark"]')
-    return light + "@media screen and (prefers-color-scheme:dark){:root" + dark + "}" + _PAGE
 
 
 _PAGE = """

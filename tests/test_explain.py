@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from loxodrome.rules import core
+from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.explain import explain
 from loxodrome.rules.explain.page import page
@@ -417,6 +418,8 @@ def test_command_and_inert_page(tmp_path: Path) -> None:
     html = output.read_text()
     assert html == page(result)
     assert "default-src 'none'" in html and "&lt;script&gt;" in html
+    assert "img-src data:" in html and html.count(FAVICON) == 1 and html.count(TITLE_MARK_SVG) == 1
+    html = html.replace(FAVICON, "")
     assert not any(token in html for token in ("<script", " src=", " href=", "url(", "http:", "https:"))
 
 
@@ -530,7 +533,7 @@ def test_stripped_module_does_not_borrow_a_source_location(tmp_path: Path) -> No
 def test_plain_plan_and_comparison() -> None:
     result = explain("post.room/P@C", PARK, RESULTS, PARK / "room.toml")
     html = page(result)
-    assert "<header" not in html and "track" not in html and html.count("<svg") == 1
+    assert "<header" not in html and "track" not in html and html.replace(TITLE_MARK_SVG, "").count("<svg") == 1
     assert 'class="distance"' in html and 'class="north"' in html and ">N</text>" in html
     assert "Requires at least 1800 mm. 1659 mm fails." in html
     assert "rounded map points" not in html

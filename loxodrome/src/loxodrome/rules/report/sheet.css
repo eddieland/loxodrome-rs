@@ -5,7 +5,7 @@
   position:absolute;left:-300mm;top:0;width:187mm;
 }
 #sheets #height {height:254mm}
-#sheets header {display:flex;border-top:3px solid;border-color:black;padding:1.8mm 0;gap:3mm;font-size:8pt}
+#sheets header {display:flex;border-top:3px solid;border-color:black;padding:1.4mm 0;gap:3mm;font-size:8pt}
 #sheets header strong {font-size:9pt}
 #sheets h1 {font-size:12pt}
 #sheets h2 {display:inline;font-size:14pt;letter-spacing:-.03em}

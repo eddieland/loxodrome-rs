@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from loxodrome.rules import brand
 from loxodrome.rules.report import page
 from loxodrome.rules.report.data import KEEP, snapshot
 
@@ -80,6 +81,20 @@ def read(raw: bytes) -> dict[str, Any]:
     return data
 
 
+def test_title_mark_and_favicon() -> None:
+    approved = Path(__file__).resolve().parents[2] / "docs/brand"
+    source = Path(brand.__file__).with_name("icon.svg").read_bytes()
+    assert source == (approved / "icon.svg").read_bytes()
+    assert source.replace(b"#02243d", b"#f7f1e6") == (approved / "icon-dark.svg").read_bytes()
+    [encoded] = re.findall(r'href="data:image/svg[+]xml;base64,([^"]+)"', brand.FAVICON)
+    tab = base64.b64decode(encoded, validate=True)
+    assert b"<rect " in tab and b'fill="#f7f1e6"' in tab
+    paths = re.findall(rb"<path [^>]+>", source)
+    assert len(paths) == 2
+    for svg in (brand.TITLE_MARK_SVG.encode(), tab):
+        assert re.findall(rb"<path [^>]+>", svg) == paths
+
+
 def test_saved_survey(tmp_path: Path) -> None:
     survey(tmp_path)
     report = tmp_path / "report.html"
@@ -140,6 +155,10 @@ def test_detached_file(tmp_path: Path) -> None:
         [content] = re.findall(b"<" + tag + b">(.*?)</" + tag + b">", html, re.S)
         expected = base64.b64encode(hashlib.sha256(content).digest())
         assert tag + b"-src 'sha256-" + expected + b"'" in html
+    assert b"img-src data:;" in html
+    assert html.count(brand.FAVICON.encode()) == html.count(brand.TITLE_MARK_SVG.encode()) == 1
+    html = html.replace(brand.FAVICON.encode(), b"").replace(brand.TITLE_MARK_SVG.encode(), b"")
+    assert b"#ee3b20" not in html.lower()
     for token in (b"<img", b" src=", b" href=", b"url(", b"fetch(", b"localStorage", b"sessionStorage", b"eval("):
         assert token not in html
     assert b"&lt;/template&gt;" in html

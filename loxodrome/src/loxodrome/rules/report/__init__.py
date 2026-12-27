@@ -11,12 +11,10 @@ from html import escape
 from pathlib import Path
 
 from loxodrome.rules import core
+from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 from loxodrome.rules.errors import SchemaError
 
 from .data import Record, snapshot
-
-# The one trusted title mark. Supply a self-contained SVG here for both sizes.
-TITLE_MARK_SVG = ""
 
 
 def write(
@@ -48,9 +46,7 @@ def write(
 
 def page(data: Record) -> bytes:
     """Keep all input in one inert text node. Both hashes cover only packaged sources."""
-    style = Path(__file__).parents[1].joinpath("palette.css").read_text(encoding="utf-8") + _join(
-        "report.css", "list.css", "table.css", "map.css", "sheet.css"
-    )
+    style = palette() + _join("report.css", "list.css", "table.css", "map.css", "sheet.css")
     script = _join("report.js", "plan.js", "list.js", "table.js", "map.js", "sheet.js")
     script = '"use strict";\n(async () => {\n' + script + "\n})();\n"
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False, sort_keys=True)
@@ -58,18 +54,15 @@ def page(data: Record) -> bytes:
     if packed:
         payload = _base64(zlib.compress(payload.encode()))
     policy = (
-        f"default-src 'none'; base-uri 'none'; form-action 'none'; style-src {_hash(style)}; script-src {_hash(script)}"
+        "default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; "
+        f"style-src {_hash(style)}; script-src {_hash(script)}"
     )
-    icon = ""
-    if TITLE_MARK_SVG:
-        policy += "; img-src data:"
-        icon = f'<link rel="icon" href="data:image/svg+xml;base64,{_base64(TITLE_MARK_SVG.encode())}">'
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(data["name"])} · Inspection</title>{icon}
+<title>{escape(data["name"])} · Inspection</title>{FAVICON}
 <style>{style}</style>
 <body class="table">
 <noscript>Enable JavaScript to read this inspection.</noscript>

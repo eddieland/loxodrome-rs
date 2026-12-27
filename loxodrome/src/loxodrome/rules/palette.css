@@ -5,7 +5,11 @@
   --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   font:14px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums;
 }
+svg.title-mark {display:inline-block;vertical-align:-4px;width:20px;height:20px;margin-right:7px}
+.title-mark path[fill="#02243d"] {fill:var(--mark-ink,#02243d)}
+@media print {svg.title-mark path[fill] {fill:black}}
 :root[data-theme="dark"] {
+  --mark-ink:#f7f1e6;
   color-scheme:dark;
   --paper:#191a1c; --ink:#eeeff0; --sub:#b0b3b7; --faint:#202123;
   --line:#37393c; --edge:#616369; --band:#2b2d30;

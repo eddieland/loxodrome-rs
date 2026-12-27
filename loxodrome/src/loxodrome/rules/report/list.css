@@ -63,7 +63,6 @@ dialog::backdrop {background:#0006}
 dialog h3 {margin:18px 0 4px;border-top:1px solid var(--edge);padding-top:8px}
 dialog p {margin:8px 0}
 dialog button {float:right}
-h1 svg {display:inline-block;vertical-align:middle;width:1.2em;height:1.2em;margin-right:.4em}
 @media(max-width:1120px){.note{display:none}}
 @media(max-width:780px){.options{flex-basis:100%;justify-content:flex-end}.sample{font-size:12px}}
 #pager:not([hidden]) {display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 10px;border-bottom:1px solid var(--line)}

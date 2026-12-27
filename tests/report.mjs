@@ -22,7 +22,7 @@ try {
   const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--profile", profile, "--out", out]);
   assert.equal(result.status, 4, result.stderr.toString());
   const file = readFileSync(out, "utf8");
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ colorScheme: "light", viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
   const faults = [];
   page.on("pageerror", e => faults.push(e.message));
@@ -33,6 +33,12 @@ try {
   await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, file);
   const report = page.frameLocator("iframe");
   const current = report.locator("#list [aria-current]");
+  const mark = report.locator("header h1 .title-mark");
+  const inks = el => [...el.querySelectorAll("path")].map(p => getComputedStyle(p).fill);
+  assert.deepEqual(await mark.evaluate(inks), ["rgb(238, 59, 32)", "rgb(2, 36, 61)"]);
+  assert.equal((await mark.boundingBox()).width, 20);
+  await report.locator("#theme").click();
+  assert.deepEqual(await mark.evaluate(inks), ["rgb(238, 59, 32)", "rgb(247, 241, 230)"]);
   assert.equal(await report.locator("[data-set=Findings] code").innerText(), "3");
   // 505 mm is also the difference. Round the reading first so the displayed numbers add up.
   assert.deepEqual((await current.locator("td").allInnerTexts()).slice(3), ["0.51 m", "≥ 1.01 m", "0.50 m short"]);
@@ -46,6 +52,7 @@ try {
   await report.locator("#switch").click();
   assert.equal(await current.locator(".num").innerText(), number);
   assert.equal(await report.locator("#rule").inputValue(), "swing.room");
+  assert.equal(await mark.count(), 1);
   await report.locator("#focus").click();
   assert.equal(await report.locator("#drawing .subject").count(), 1);
   await report.locator("#switch").click();
@@ -68,6 +75,10 @@ try {
   const body = report.locator("body");
   await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
   assert.equal(await report.locator("#sheets .fault[data-fault]").count(), 3);
+  await page.emulateMedia({ media: "print" });
+  const onPaper = report.locator("#sheets h1 .title-mark");
+  assert.deepEqual(await onPaper.first().evaluate(inks), ["rgb(0, 0, 0)", "rgb(0, 0, 0)"]);
+  await page.emulateMedia({ media: "screen" });
   await body.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.equal(await report.locator("#sheets article").count(), 0);
   assert.equal(await report.locator("#query").inputValue(), "onload");
