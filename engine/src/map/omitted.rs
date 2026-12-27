@@ -47,6 +47,8 @@ pub(crate) struct Omitted {
   pub bad_targets: Vec<usize>,
   #[serde(skip)]
   pub problem: Value,
+  #[serde(skip)]
+  pub anonymous_row: Option<usize>,
 }
 
 impl Omitted {
@@ -77,6 +79,7 @@ impl Omitted {
       missing_tables: Vec::new(),
       bad_targets: Vec::new(),
       problem: Value::Null,
+      anonymous_row: None,
     };
     omitted.describe(kind, row, defect);
     omitted
@@ -131,6 +134,7 @@ impl Omitted {
       "text":text,
     });
     if anonymous {
+      self.anonymous_row = Some(row);
       // A legal id cannot contain a space.
       self.id = format!("{} row {}", kind.name, row + 1);
     }
@@ -241,6 +245,7 @@ impl Map {
                 missing_tables: Vec::new(),
                 bad_targets: Vec::new(),
                 problem: Value::Null,
+                anonymous_row: None,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
               let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});

@@ -154,3 +154,18 @@ def test_an_unknown_unit_costs_only_the_column() -> None:
         live.change({"units": {"net": {"tested_with": "kg"}}, "net": [net]})
         assert not on.problems and not live.outcome().gaps
         assert len(live.outcome().findings) == 2
+
+
+def test_an_edit_restores_the_id_of_an_anonymous_row() -> None:
+    rows = json.loads(Path("tests/park/single.json").read_text())
+    rows["net"] = []
+    slide = rows["slide"][0].copy()
+    del rows["slide"][0]["id"]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        live = Live(on, [PARK.rule("post.near"), PARK.rule("post.load")])
+        assert on.problems[0]["id"] is None
+        live.change({"slide": [], "post": rows["post"]})
+        assert on.problems and live.outcome().gaps
+        live.change({"slide": [slide]})
+        assert not on.problems and not live.outcome().gaps
+        assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]

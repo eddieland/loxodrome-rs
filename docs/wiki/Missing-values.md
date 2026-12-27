@@ -53,3 +53,5 @@ The engine orders neighbours by distance and then id. A direct loop over `near` 
 ## Unknown unit
 
 If net N declares `stones` for `tested_with`, its problem records the supplied unit and the accepted units. A read of that value gets `invalid_unit`. The same net can still take part in `post.near`. An edit can restore the value by supplying N with a recognised unit.
+
+An anonymous row has no id to match during an edit. Send its replacement at the same row number in the same table. The engine retires the anonymous problem and checks the replacement. Sending an empty table leaves existing rows alone.

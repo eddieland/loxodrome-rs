@@ -518,7 +518,16 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   let was_incomplete = !map.omitted.is_empty();
   map.restore_sources();
   edited.extend(&removed);
-  map.omitted.retain(|o| !edited.contains(o.id.as_str()));
+  // An anonymous row has no id to replace. Its key uses the table and
+  // source ordinal. A patch to another table or an empty list leaves it alone.
+  map.omitted.retain(|o| {
+    if let Some(row) = o.anonymous_row {
+      return !tables
+        .iter()
+        .any(|(batch, _)| batch.kind == o.kind && row < batch.ids.len());
+    }
+    !edited.contains(o.id.as_str())
+  });
   map
     .bad_units
     .retain(|(thing, _), _| !edited.contains(map.ids.name(*thing)));
