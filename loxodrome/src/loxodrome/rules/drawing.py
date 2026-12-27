@@ -1,6 +1,7 @@
 """Geometry values of the park schema."""
 
 from loxodrome.rules import core
+from loxodrome.rules.errors import NoVerdict
 from loxodrome.rules.measure import Ground
 from loxodrome.rules.quantities import Length
 
@@ -45,7 +46,16 @@ class GeoLine(Geometry):
         return Ground(core.geometry_vertex(self._n, -1))
 
 
-class GeoLineZ(GeoLine):
+class _Survey(GeoLine):
+    def height_at(self, place: Ground) -> Length:
+        """Interpolate on this survey. An unknown sample leaves a gap."""
+        height = core.geometry_height(self._n, place._n)
+        if height != height:
+            raise NoVerdict("missing_height", core.id_of(core.place_thing(place._n)))
+        return Length.of_base(height)
+
+
+class GeoLineZ(_Survey):
     """One path with heights throughout."""
 
     def start(self) -> Surveyed:
@@ -66,7 +76,7 @@ class MaybeSurveyed(Ground):
         return None if h != h else int(h)
 
 
-class GeoLineMaybeZ(GeoLine):
+class GeoLineMaybeZ(_Survey):
     """The survey can leave out heights."""
 
     def start(self) -> MaybeSurveyed:

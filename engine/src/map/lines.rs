@@ -103,6 +103,15 @@ impl Line<'_> {
     self.slot.length_um
   }
 
+  /// Whole micrometers, only for a sound survey with an observation here.
+  #[inline]
+  pub fn height_um(self, index: usize) -> Option<i64> {
+    if self.map.failure(self.thing, self.slot.property).is_some() {
+      return None;
+    }
+    self.height(index)
+  }
+
   pub(crate) fn height(self, index: usize) -> Option<i64> {
     let lines = &self.map.lines;
     if self.slot.first_z == usize::MAX || index >= self.map.count[self.thing as usize] as usize {

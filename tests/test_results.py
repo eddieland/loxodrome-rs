@@ -37,7 +37,7 @@ def key_map() -> dict[str, Any]:
         if name not in ids:
             ids.append(name)
     rng.shuffle(ids)
-    rows: dict[str, Any] = {"crs": "OGC:CRS84", "post": [], "slide": []}
+    rows: dict[str, Any] = {"crs": "OGC:CRS84", "net": [], "post": [], "slide": []}
     for i in range(0, len(ids), 3):
         x = i * 100000
         post, slide, support = ids[i : i + 3]
@@ -167,7 +167,7 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
     # Keep one judged post. Both frames must still be readable by the search
     # so the test reaches the failure after the second emission.
     slides = [{**row, "posts": ["P"]} for row in ROWS["slide"][:2]]
-    on = Map.of_rows(USE.schema, {"crs": "OGC:CRS84", "post": ROWS["post"][:1], "slide": slides})
+    on = Map.of_rows(USE.schema, {"crs": "OGC:CRS84", "net": [], "post": ROWS["post"][:1], "slide": slides})
     assert not on.findings
     one = Judge(USE.schema, rule)
     if problem in {"domain", "log", "divide", "declined"}:

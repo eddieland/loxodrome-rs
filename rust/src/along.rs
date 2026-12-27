@@ -8,6 +8,9 @@ use crate::measure::{Passed, measured};
 use crate::{Known, Length, Line, NoVerdict, Place, Value, core};
 
 /// A line or several consecutive lines, each drawn in either direction.
+pub trait WithSurvey: Line {}
+
+/// A line or a chain of lines.
 pub trait Side<T: Line> {
   #[doc(hidden)]
   fn lines(self) -> i32;
@@ -61,7 +64,7 @@ pub fn paired_gap<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -> 
 /// # Errors
 /// As for [`paired_gap`]. A question that needs an unknown height gives no
 /// verdict.
-pub fn height_above<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -> Known<Profile> {
+pub fn height_above<L: WithSurvey, R: WithSurvey>(left: impl Side<L>, right: impl Side<R>) -> Known<Profile> {
   known(core::along_open(1, left.lines(), right.lines())).map(Profile)
 }
 
@@ -69,7 +72,7 @@ pub fn height_above<L: Line, R: Line>(left: impl Side<L>, right: impl Side<R>) -
 ///
 /// # Errors
 /// As for [`height_above`].
-pub fn heights<L: Line>(line: impl Side<L>) -> Known<Profile> {
+pub fn heights<L: WithSurvey>(line: impl Side<L>) -> Known<Profile> {
   known(core::along_open(2, line.lines(), -1)).map(Profile)
 }
 

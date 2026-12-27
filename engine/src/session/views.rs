@@ -165,6 +165,21 @@ pub fn vertex_height(place: i32, survey: i32) -> f64 {
   })
 }
 
+/// A derived position has a height only relative to its own survey.
+pub fn geometry_height(ticket: i32, place: i32) -> f64 {
+  checked(f64::NAN, |s| {
+    let v = s.view(ticket)?;
+    let point = s.place(place)?;
+    if point.thing != v.owner || !matches!(v.survey, 1 | 2) {
+      return None;
+    }
+    s.check_promise(v.owner, v.column)?;
+    point
+      .height_um(s.map()?)
+      .or_else(|| (v.survey == 2).then_some(f64::NAN))
+  })
+}
+
 pub fn geometry_size(ticket: i32) -> f64 {
   checked(f64::NAN, |s| {
     let v = s.view(ticket)?;

@@ -15,8 +15,8 @@ export default rule({
 
   judge(chute) {
     if (mm(Math.round(chute.geometry.length().count("mm"))) < setting("min_run_mm", Length)) return null;
-    also("max_end_mm", chute.end().height());
-    return chute.start().height();
+    also("max_end_mm", chute.geometry.heightAt(chute.end()));
+    return chute.geometry.heightAt(chute.start());
   },
 
   examples: [

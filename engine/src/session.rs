@@ -348,7 +348,7 @@ macro_rules! each_word {
       link_at(thing: i32, property: i32, at: i32) -> i32;
       position_count(thing: i32) -> i32;
       place_on(thing: i32, position: i32) -> i32;
-      place_height(place: i32) -> f64;
+      geometry_height(ticket: i32, place: i32) -> f64;
       place_distance(one: i32, other: i32) -> f64;
       place_thing(place: i32) -> i32;
       area_holds(area: i32, place: i32) -> i32;
@@ -715,6 +715,7 @@ pub fn place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_
 }
 
 /// In micrometers. No number without heights.
+#[cfg(test)]
 pub fn place_height(place: i32) -> f64 {
   number(with(|session| {
     let point = session.place(place)?;

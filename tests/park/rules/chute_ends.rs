@@ -22,7 +22,7 @@ pub fn judge(chute: Chute) -> Judged<Length> {
   let Some(depth) = pit.depth()? else {
     return nothing();
   };
-  let mut height = end.height()?;
+  let mut height = chute.geometry().height_at(end)?;
   if chute.is_wet()? {
     height = height * 2.0;
   }

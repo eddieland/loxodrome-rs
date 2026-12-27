@@ -310,10 +310,7 @@ impl Map {
       return line.height_um(index);
     }
     let property = self.geometry_property(thing)?;
-    if self.failure(thing, property).is_some() {
-      return None;
-    }
-    self.geometry(thing, property)?.height(index)
+    self.geometry(thing, property)?.height_um(index)
   }
 
   fn column(&self, thing: Thing, property: usize) -> Option<(&Column, usize)> {

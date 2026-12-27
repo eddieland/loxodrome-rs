@@ -10,7 +10,7 @@ pub fn judge(chute: Chute) -> Judged<i64> {
   if chute.is_wet()? {
     return Err(NoVerdict::on(Reason::CannotMeasure, chute));
   }
-  let fall = chute.start().height()? - chute.end().height()?;
+  let fall = chute.geometry().height_at(chute.start())? - chute.geometry().height_at(chute.end())?;
   let grade = divide(fall.count("mm"), chute.length().count("m"), chute)?;
   Ok(measured(checked_round(grade, chute)?))
 }

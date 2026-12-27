@@ -23,7 +23,7 @@ export default rule({
     let [worst, at, to] = [-1, chute.start(), chute.end()];
     for (const [index, next] of places.slice(1).entries()) {
       const one = places[index]!;
-      const fall = next.height().minus(one.height()).abs();
+      const fall = chute.geometry.heightAt(next).minus(chute.geometry.heightAt(one)).abs();
       const steep = Math.round(fall.partOf(one.distanceTo(next).max(mm(1))) * 1000);
       if (steep > worst) [worst, at, to] = [steep, one, next];
     }

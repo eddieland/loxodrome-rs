@@ -135,7 +135,14 @@ export class GeoLine extends Geometry {
   end(): Ground { return new Ground(core.geometry_vertex(this._number, -1)); }
   length(): Length { return new Length(core.geometry_length(this._number)); }
 }
-export class GeoLineZ extends GeoLine {
+class Survey extends GeoLine {
+  heightAt(point: Ground): Length {
+    const h = core.geometry_height(this._number, point._number);
+    if (Number.isNaN(h)) throw new _Unknown("missing_height", core.place_thing(point._number));
+    return new Length(h);
+  }
+}
+export class GeoLineZ extends Survey {
   override start(): Surveyed { return new Surveyed(core.geometry_vertex(this._number, 0)); }
   override end(): Surveyed { return new Surveyed(core.geometry_vertex(this._number, -1)); }
 }
@@ -145,7 +152,7 @@ export class MaybeSurveyed extends Ground {
     return Number.isNaN(h) ? null : h;
   }
 }
-export class GeoLineMaybeZ extends GeoLine {
+export class GeoLineMaybeZ extends Survey {
   override start(): MaybeSurveyed { return new MaybeSurveyed(core.geometry_vertex(this._number, 0)); }
   override end(): MaybeSurveyed { return new MaybeSurveyed(core.geometry_vertex(this._number, -1)); }
 }
@@ -154,14 +161,7 @@ export class GeoPolygon extends Geometry {
   squareMeters(): number { return core.geometry_size(this._number); }
 }
 
-export class Place extends Ground {
-  /** Height above zero. Between two positions it is in proportion. */
-  height(): Length {
-    const height = core.place_height(this._number);
-    if (Number.isNaN(height)) throw new _Unknown("missing_height", core.place_thing(this._number));
-    return new Length(height);
-  }
-}
+export class Place extends Ground {}
 
 /** Something with an id. The kinds of a schema are classes below it. */
 export class Thing {
@@ -663,6 +663,8 @@ export function _said(rule: Rule, about: Files) {
   };
 }
 type Side = Line | readonly Line[];
+type WithSurvey = Line & { readonly _survey: true };
+type SurveySide = WithSurvey | readonly WithSurvey[];
 
 function side(lines: Side): number {
   const all = lines instanceof Line ? [lines] : lines;
@@ -692,12 +694,12 @@ export function pairedGap(left: Side, right: Side): Profile {
 }
 
 /** Signed height of the first bank above the second, paired as for pairedGap. */
-export function heightAbove(left: Side, right: Side): Profile {
+export function heightAbove(left: SurveySide, right: SurveySide): Profile {
   return new Profile(knownProfile(core.along_open(1, side(left), side(right))));
 }
 
 /** Height above zero. Its rate of change is the signed slope. */
-export function heights(line: Side): Profile {
+export function heights(line: SurveySide): Profile {
   return new Profile(knownProfile(core.along_open(2, side(line), -1)));
 }
 

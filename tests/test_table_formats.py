@@ -58,7 +58,10 @@ def test_interleaved_and_big_endian_heights() -> None:
         pa.table({"id": [0], "geometry": pa.array([wkb], type=pa.large_binary())}),
     ]:
         with closing(open_map(schema, chute=Table(data, crs="OGC:CRS84", z="m"))):
-            assert [core.place_height(core.place_on(0, i)) for i in (0, 1)] == [-1000, 1000]
+            assert [
+                core.geometry_height(core.geometry_of(0, schema.module.Chute.geometry.number, 2), core.place_on(0, i))
+                for i in (0, 1)
+            ] == [-1000, 1000]
     bad = pa.array([coords, [coords[0], (1.0, 1.0, None)]], type=lines.type)
     with pytest.raises(SchemaError, match="chute.geometry row 2.*height"):
         open_map(schema, chute=Table(_native("linestring", pa.chunked_array([lines, bad])), z="m"))

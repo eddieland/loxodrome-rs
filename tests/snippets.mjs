@@ -40,9 +40,9 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 export const SAME = [
   // Profiles are kept in the engine. A section and a list both survive other questions.
   size("Slide", "const p = pairedGap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
-  size("Slide", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
-  count("Slide", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
-  size("Slide", "const p = heightAbove(it, [it]); return p.length().plus(p.max().value).minus(p.min().value);"),
+  size("Chute", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
+  count("Chute", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
+  size("Chute", "const p = heightAbove(it, [it]); return p.length().plus(p.max().value).minus(p.min().value);"),
   size("Slide", "return nearestGap(it, []).mean();"),
   size("Slide", "return nearestGap(it, [it]).upTo(meters(12)).mean();"),
   count("Slide", "return Math.round(nearestGap(it, it).upTo(meters(12)).trim(meters(1)).shareBelow(mm(850)) * 100);"),
@@ -192,7 +192,7 @@ export const SAME = [
   // The words of `loxodrome.rules`.
   size("Slide", "return it.length();"),
   size("Slide", "return { value: it.start().distanceTo(it.end()), at: it.end() };"),
-  size("Slide", "return { value: it.start().height(), at: it.start() };"),
+  size("Chute", "return { value: it.geometry.heightAt(it.start()), at: it.start() };"),
   { ...size("Slide", "return it.length().dividedBy(it.posts.length - 1);"), arithmetic: it => it.posts.length === 1 },
   size("Slide", "return mm(it.length().partOf(mm(0)) + it.length().partOf(meters(3)) * 1000);"),
   size("Slide", "return it.length().times(-1).abs().plus(mm(5)).minus(mm(7));"),
@@ -264,6 +264,9 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", "return it.geometry.start().heightUm();", "does not exist"),
+  no("Slide", "return it.start().height();", "does not exist"),
+  no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),
   // What runs while the file is read can change a constant too.
   no("Slide", "return D[0]!;", "stays as it is written", "const D = [3, 1, 2]; export const S = D.sort((a, b) => a - b);"),

@@ -40,7 +40,7 @@ imports! {
     link_at(thing: i32, property: i32, at: i32) -> i32;
     position_count(thing: i32) -> i32;
     place_on(thing: i32, position: i32) -> i32;
-    place_height(place: i32) -> f64;
+    geometry_height(ticket: i32, place: i32) -> f64;
     place_distance(one: i32, other: i32) -> f64;
     place_thing(place: i32) -> i32;
     area_holds(area: i32, place: i32) -> i32;

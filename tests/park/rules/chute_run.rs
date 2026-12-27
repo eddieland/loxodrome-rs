@@ -11,8 +11,8 @@ pub fn judge(chute: Chute) -> Judged<Length> {
   if mm(chute.geometry().length().count("mm").round()) < RULE.setting::<Length>("min_run_mm") {
     return nothing();
   }
-  RULE.also("max_end_mm", chute.end().height()?);
-  Ok(measured(chute.start().height()?))
+  RULE.also("max_end_mm", chute.geometry().height_at(chute.end())?);
+  Ok(measured(chute.geometry().height_at(chute.start())?))
 }
 
 pub fn examples() -> Vec<Example> {

@@ -30,7 +30,7 @@ const SHAPES = ["Thing", "Point", "Line", "Area"];
 const QUANTITY = { plus: "+", minus: "-", times: "*", dividedBy: "/" };
 const GEOMETRIES = ["GeoLineMaybeZ","MaybeSurveyed","GeoLine","GeoLineZ","GeoPoint","GeoPolygon","Ground","Surveyed"];
 const OF_THINGS = ["nameInFinding", "place", "start", "end", "places", "length", "nearest", "distanceTo", "holds", "squareMeters"];
-const OF_PLACES = ["distanceTo", "height"];
+const OF_PLACES = ["distanceTo"];
 const SIGNS = new Map([
   [Is.PlusToken, "+"], [Is.MinusToken, "-"], [Is.AsteriskToken, "*"], [Is.SlashToken, "/"],
   [Is.LessThanToken, "<"], [Is.LessThanEqualsToken, "<="], [Is.GreaterThanToken, ">"], [Is.GreaterThanEqualsToken, ">="],
@@ -1372,7 +1372,7 @@ class Body {
     if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {
       return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
     }
-    const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
+    const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
     if (!isKnown) throw new Refused(called.name, `a compiled rule cannot ask ${sort === "?" ? "this" : `a ${sort}`} for \`${name}\``);
     return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
   }

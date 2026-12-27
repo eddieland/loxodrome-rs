@@ -24,7 +24,7 @@ def chute_ends(chute: Chute) -> Measured:
     depth = pit.depth
     if depth is None:
         return Measured.nothing()
-    height = end.height()
+    height = chute.geometry.height_at(end)
     if chute.is_wet:
         height = height * 2
     return Measured(max(height - depth, mm(0))).at(end)

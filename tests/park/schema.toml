@@ -133,7 +133,7 @@ about = "No rule reads it."
 
 [measure.drops]
 about = "How far each part of a line goes down, from one drawn position to the next. Below 0 if it goes up."
-takes = { line = "Line" }
+takes = { line = "Chute" }
 gives = { list = "Length" }
 
 [measure.steepest]

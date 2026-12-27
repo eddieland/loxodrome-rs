@@ -1,8 +1,8 @@
 //! Typed views of required columns. Only a surveyed vertex has height_um.
 
-use crate::core;
 use crate::map::{Held, Place};
 use crate::quantity::Length;
+use crate::{Known, NoVerdict, Reason, core};
 
 macro_rules! views {
   ($($name:ident=$survey:literal),+) => {$(
@@ -83,6 +83,24 @@ macro_rules! line {
 line!(GeoLine, Ground);
 line!(GeoLineZ, Surveyed);
 line!(GeoLineMaybeZ, MaybeSurveyed);
+macro_rules! interpolate {
+  ($line:ident) => {
+    impl $line {
+      /// Height on this survey, interpolated between drawn vertices.
+      pub fn height_at(self, at: impl Into<Ground>) -> Known<Length> {
+        let point = at.into().0.number();
+        let height = core::geometry_height(self.0, point);
+        if height.is_nan() {
+          return Err(NoVerdict::about(Reason::MissingHeight, core::place_thing(point)));
+        }
+        Ok(Length::of_base(height))
+      }
+    }
+  };
+}
+interpolate!(GeoLineZ);
+interpolate!(GeoLineMaybeZ);
+
 /// The survey can omit the height here.
 #[derive(Clone, Copy)]
 pub struct MaybeSurveyed(Place);

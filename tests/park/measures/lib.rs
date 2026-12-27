@@ -22,15 +22,18 @@ kinds::make!(
   closest
 );
 
-pub fn drops(line: AnyLine) -> Known<Vec<Length>> {
-  let heights: Vec<Length> = line.places().map(Place::height).collect::<Known<_>>()?;
+pub fn drops(line: Chute) -> Known<Vec<Length>> {
+  let heights: Vec<Length> = line
+    .places()
+    .map(|p| line.geometry().height_at(p))
+    .collect::<Known<_>>()?;
   Ok(heights.windows(2).map(|two| two[0] - two[1]).collect())
 }
 
 pub fn steepest(chute: Chute) -> Known<Option<Place>> {
   let mut most = meters(0.0);
   let mut found = None;
-  for (drop, place) in drops(AnyLine::of(chute))?.into_iter().zip(chute.places()) {
+  for (drop, place) in drops(chute)?.into_iter().zip(chute.places()) {
     if drop > most {
       (most, found) = (drop, Some(place));
     }

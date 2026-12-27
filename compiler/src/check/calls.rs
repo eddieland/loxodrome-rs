@@ -57,9 +57,10 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
       "length",
       "readings",
     ],
-    Type::Place => vec!["distance_to", "height"],
+    Type::Place => vec!["distance_to"],
     Type::Geometry("GeoPoint") => vec!["place"],
-    Type::Geometry("GeoLine" | "GeoLineZ" | "GeoLineMaybeZ") => vec!["start", "end", "length"],
+    Type::Geometry("GeoLine") => vec!["start", "end", "length"],
+    Type::Geometry("GeoLineZ" | "GeoLineMaybeZ") => vec!["start", "end", "length", "height_at"],
     Type::Geometry("GeoPolygon") => vec!["holds", "square_meters"],
     Type::Ground => vec!["distance_to"],
     Type::Surveyed | Type::MaybeSurveyed => vec!["distance_to", "height_um"],
@@ -759,7 +760,7 @@ impl Body<'_, '_> {
       (Type::Thing(_), "nearest" | "distance_to") | (Type::Thing(_), "holds") => &[Type::Place],
       (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to")
       | (Type::Measured, "at")
-      | (Type::Geometry(_), "holds") => &[Type::Ground],
+      | (Type::Geometry(_), "holds" | "height_at") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
       (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
@@ -916,11 +917,11 @@ impl Body<'_, '_> {
         Self::word("place_distance", out);
         return Ok(Type::length());
       }
-      (Type::Place, "height") => {
-        let place = self.keep(kind, out)[0];
+      (Type::Geometry(_), "height_at") => {
+        let place = self.keep(&Type::Ground, out)[0];
         let height = self.local(ValType::F64);
         out.push(get(place));
-        Self::word("place_height", out);
+        Self::word("geometry_height", out);
         out.extend([
           tee(height),
           get(height),

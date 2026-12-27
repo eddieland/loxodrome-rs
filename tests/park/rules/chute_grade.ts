@@ -13,7 +13,7 @@ export default rule({
 
   judge(chute) {
     if (chute.isWet) throw noVerdictOn("cannot_measure", chute);
-    const fall = chute.start().height().minus(chute.end().height());
+    const fall = chute.geometry.heightAt(chute.start()).minus(chute.geometry.heightAt(chute.end()));
     return Math.round(fall.count("mm") / chute.length().count("m"));
   },
 

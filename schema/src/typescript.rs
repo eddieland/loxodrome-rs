@@ -105,8 +105,15 @@ fn held_one(what: &str) -> String {
 
 fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   let class = &kind.class;
+  let conflicts = kind.properties.keys().any(|name| {
+    matches!(
+      name.as_str(),
+      "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
+    )
+  });
   let base = kind.is.first().map_or_else(
     || match kind.shape.as_str() {
+      _ if conflicts => "lox.Thing".to_owned(),
       "none" => "lox.Thing".to_owned(),
       shape => format!("lox.{}", camel(shape)),
     },
@@ -142,6 +149,9 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let _ = writeln!(out, "    readonly {}?: {said}{};", low(name), or_null(one));
   }
   out.push_str("  };\n");
+  if kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+    out.push_str("  declare readonly _survey: true;\n");
+  }
   let own = || kind.properties.iter().filter(|(_, one)| one.of == table);
   for (name, one) in own().filter(|(_, one)| !one.link.is_empty()) {
     let to = &layout.kinds[&one.holds].class;

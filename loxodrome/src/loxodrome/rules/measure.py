@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from loxodrome.rules import core
-from loxodrome.rules.errors import NoVerdict, SchemaError
+from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Length
 
 if TYPE_CHECKING:
@@ -26,23 +26,16 @@ class Ground:
 
 
 class Place(Ground):
-    """A place on a legacy shape with potentially unknown heights."""
+    """A drawn or interpolated position."""
 
     __slots__ = ()
-
-    def height(self) -> Length:
-        """Height above zero. Between two positions it is in proportion."""
-        height = core.place_height(self._n)
-        if height != height:
-            raise NoVerdict("missing_height", core.id_of(core.place_thing(self._n)))
-        return Length.of_base(height)
 
     def __repr__(self) -> str:
         return f"place at {core.place_lat_ndeg(self._n) / 1e9:.7f}, {core.place_lon_ndeg(self._n) / 1e9:.7f}"
 
 
 def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tuple[int, int]:
-    """Latitude and longitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
+    """Longitude and latitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
     place = core.place_at(lat_deg, lon_deg, 0, east.count("m"), north.count("m"))
     if place < 0:
         raise SchemaError(f"{lat_deg}, {lon_deg} is no place, or beyond 89 degrees north or south")

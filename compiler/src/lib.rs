@@ -395,7 +395,7 @@ class Post(Point):
   fn asks(line: &str, editions: &Value) -> Result<Vec<String>, String> {
     let kinds = "\
 from collections.abc import Iterable
-from loxodrome.rules import Length, Line, Place, Point, Schema, Thing, measurement
+from loxodrome.rules import GeoLineZ, Length, Line, Place, Point, Schema, Thing, measurement, value
 
 SCHEMA = Schema(\"some\", version=1)
 
@@ -404,6 +404,7 @@ class Post(Point):
 
 class Rope(Line):
     \"\"\"It hangs.\"\"\"
+    path: GeoLineZ = value()
 
 @measurement
 def sag(rope: Thing, times: int) -> Length | None:

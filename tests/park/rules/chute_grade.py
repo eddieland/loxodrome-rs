@@ -8,7 +8,7 @@ def chute_grade(chute: Chute) -> Measured:
     """Check the average fall of a chute. A wet surface needs a separate survey."""
     if chute.is_wet:
         raise NoVerdict("cannot_measure", chute)
-    fall = chute.start().height() - chute.end().height()
+    fall = chute.geometry.height_at(chute.start()) - chute.geometry.height_at(chute.end())
     return Measured(round(fall.count("mm") / chute.length().count("m")))
 
 

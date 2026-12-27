@@ -14,8 +14,8 @@ def chute_run(chute: Chute) -> Measured:
     """Both ends of a ride must be low enough."""
     if chute.geometry.length().rounded("mm") < setting("min_run_mm", Length):
         return Measured.nothing()
-    also("max_end_mm", chute.end().height())
-    return Measured(chute.start().height())
+    also("max_end_mm", chute.geometry.height_at(chute.end()))
+    return Measured(chute.geometry.height_at(chute.start()))
 
 
 def _ride(start: int, end: int, **flags: bool) -> Drawn:

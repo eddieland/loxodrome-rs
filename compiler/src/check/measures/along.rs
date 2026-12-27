@@ -36,6 +36,21 @@ impl Body<'_, '_> {
         Type::Tuple(kinds) => self.gather(&kinds, value.at, out)?,
         one => self.gather(&[one], value.at, out)?,
       };
+      if matches!(field, 1 | 2)
+        && let Type::Thing(kinds) = &of
+      {
+        let has_survey = self.shared.world.properties.iter().any(|p| {
+          kinds.is(p.owner)
+            && !p.optional
+            && matches!(
+              p.holds,
+              crate::world::Holds::Value(Type::Geometry("GeoLineZ" | "GeoLineMaybeZ"))
+            )
+        });
+        if !has_survey {
+          return Err(Problem::new(value.at, "height profiles require a surveyed line"));
+        }
+      }
       sides.push(Source::List(slot, of));
     }
     let line = Type::Thing(self.shared.world.kinds[LINE].kinds.clone());

@@ -24,7 +24,7 @@ def chute_enters(chute: Chute) -> Measured:
     after = place_along(chute, length_before(chute, place) + meters(1))
     if after is None:
         after = chute.end()
-    return Measured(place.height() - after.height()).at(place)
+    return Measured(chute.geometry.height_at(place) - chute.geometry.height_at(after)).at(place)
 
 
 def chute(at: list[tuple[float, float]], heights: list[float]) -> Drawn:
