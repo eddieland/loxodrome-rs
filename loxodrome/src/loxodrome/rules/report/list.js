@@ -1,9 +1,23 @@
 // Shared filters and selection. Keep the engine occurrence, even when two
 // records have the same key. Sorting never changes a finding's sheet number.
+let onMap = false;
 let section = "Findings", shown = [], selected;
 const narrow = matchMedia("(max-width:780px)");
 const dark = matchMedia("(prefers-color-scheme:dark)");
 const folded = new Set();
+const batch = 1000;
+let start = 0;
+function paging() {
+  const pager = $("#pager");
+  pager.hidden = shown.length<=batch;
+  if (pager.hidden) return;
+  const end = Math.min(shown.length,start+batch);
+  put(pager,html`<button aria-label="Previous page" ${start?"":"disabled"}>←</button>
+    <span>${start+1}–${end} of ${shown.length} included</span>
+    <button aria-label="Next page" ${end<shown.length?"":"disabled"}>→</button>`);
+  pager.firstElementChild.onclick=()=>choose(shown[start-batch],true);
+  pager.lastElementChild.onclick=()=>choose(shown[end],true);
+}
 function mount(content) {
   const nav = Object.keys(sets).map(name=>html`<button data-set="${name}">${name} <code>${sizes[name]}</code></button>`);
   if (fatal) {
@@ -12,7 +26,7 @@ function mount(content) {
   }
   put(document.body,html`${heading()}${omissions()}
     <nav aria-label="Results">${nav}<span class="note">A gap means no verdict.</span>
-      <div class="options"><button id="run">Run details</button>${units}<button id="theme"></button></div></nav>
+      <div class="options"><button id="switch">Map</button><button id="run">Run details</button>${units}<button id="theme"></button></div></nav>
     <main>${content}</main>
     <dialog aria-label="Run details"></dialog>`);
   $("h1").prepend(mark.cloneNode(true));
@@ -23,6 +37,16 @@ function mount(content) {
     $("#close").onclick=()=>panel.close();
   };
 
+  $("#switch").onclick=()=>{
+    onMap = !onMap;
+    document.body.className = onMap ? "map" : "table";
+    $("#switch").textContent = onMap ? "List" : "Map";
+    $("#results").inert = false;
+    $("aside").classList.remove("expanded");
+    if (selected) folded.delete(selected.rule);
+    if (onMap) resize();
+    refresh();
+  };
   function theme(on) {
     document.documentElement.dataset.theme = on?"dark":"light";
     $("#theme").textContent = on ? "Light" : "Dark";
@@ -77,9 +101,7 @@ function mount(content) {
 const filters = html`<div class="tools">
   <input type="search" id="query" placeholder="Find ID, rule or kind" aria-label="Find ID, rule or kind" aria-keyshortcuts="/">
   <select id="rule" aria-label="Rule"></select>
-  <select id="severity" aria-label="Severity">
-
-  </select>
+  <select id="severity" aria-label="Severity"></select>
   <output id="total"></output></div>`;
 function openSet(name, target) {
   section = name;
@@ -99,16 +121,26 @@ function openSet(name, target) {
 }
 function filtered() {
   const term = $("#query").value.trim().toLowerCase();
-  return sets[section].filter(f=>(!$("#rule").value || f.rule === $("#rule").value)
-    && (!$("#severity").value || f.severity === $("#severity").value)
-    && [f.key,f.rule,ids(f),f.kind,title(f),f.detail,cause(f)].join(" ").toLowerCase().includes(term));
+  const rule = $("#rule").value, severity = $("#severity").value;
+  return sets[section].filter(f=>(!rule || f.rule === rule)
+    && (!severity || f.severity === severity)
+    && (!term || [f.key,f.rule,ids(f),f.kind,title(f),f.detail,cause(f)].join(" ").toLowerCase().includes(term)));
 }
 function refresh(reset=true) {
   const rows = filtered();
-  shown = rows.filter(f=>!folded.has(f.rule));
+  if (reset) scope = null;
+  const groups = grouped(rows);
+  shown = onMap ? mapRows(rows,reset) :
+    [...groups.values()].filter(g=>!folded.has(g[0].rule)).flatMap(g=>g.sort(compare));
   if (!shown.includes(selected)) selected = shown[0];
-  renderList(rows,reset);
-  if (!sets[section].length) put($("#list"),html`<p class="empty">No ${section.toLowerCase()} results.</p>`);
+  start = Math.floor(Math.max(0,shown.indexOf(selected))/batch)*batch;
+  paging();
+  put($("#notice"),notice());
+  bindNotice();
+  $("#where").hidden=!onMap || !scope;
+  if (onMap) renderMapList();
+  else renderList(rows,groups);
+  if (!sets[section].length) put($("#list"),html`<p class="empty">${section==="Trial"?"No trial findings, gaps or stops.":"No "+section.toLowerCase()+"."}</p>`);
   else if (!rows.length) put($("#list"),html`<p class="empty">No matches. <button id="clear">Clear filters</button></p>`);
   if ($("#clear")) $("#clear").onclick = () => openSet(section);
   if (reset) $("#list").scrollTop = 0;
@@ -116,19 +148,22 @@ function refresh(reset=true) {
 }
 function choose(f,focus=false,open=false) {
   selected = f;
+  const pos = shown.indexOf(f);
+  if (pos>=0 && (pos<start || pos>=start+batch)) refresh(false);
   const prev = $("#list [aria-current]");
   if (prev) {
     prev.removeAttribute("aria-current");
     prev.tabIndex = -1;
   }
-  const row = $(`[data-pos="${shown.indexOf(f)}"]`);
+  const row = $(`[data-pos="${pos}"]`);
   if (row) {
     row.setAttribute("aria-current","true");
     row.tabIndex = 0;
     if (focus && !$("#drawing:focus")) row.focus({preventScroll:true});
     if (focus || !prev) row.scrollIntoView({block:"nearest"});
   }
-  detail(f,focus,open);
+  if (onMap) mapDetail(f,focus);
+  else detail(f,focus,open);
 }
 function step(direction) {
   const f = shown[shown.indexOf(selected)+direction];

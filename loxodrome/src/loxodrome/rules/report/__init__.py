@@ -48,8 +48,8 @@ def write(
 
 def page(data: Record) -> bytes:
     """Keep all input in one inert text node. Both hashes cover only packaged sources."""
-    style = _join("report.css", "list.css", "table.css")
-    script = _join("report.js", "plan.js", "list.js", "table.js")
+    style = _join("report.css", "list.css", "table.css", "map.css")
+    script = _join("report.js", "plan.js", "list.js", "table.js", "map.js")
     script = '"use strict";\n(async () => {\n' + script + "\n})();\n"
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False, sort_keys=True)
     packed = len(payload) > 3_000_000

@@ -128,7 +128,7 @@ function heading() {
     ${time?html`<time>${time}</time>`:""}<strong>${fatal?"Map refused":(incomplete?"Incomplete":"Checked")+" · "+plural(findings,"finding")}</strong></header>`;
 }
 function omissions() {
-  return omitted || omittedDrawings ? html`<p class="sample">Sample · ${omitted.toLocaleString("en-US")} results omitted${omittedDrawings?" · "+omittedDrawings+" drawings omitted":""} · Totals cover the full run.</p>` : "";
+  return omitted || omittedDrawings ? html`<p class="sample">${omitted?"Sample · "+omitted.toLocaleString("en-US")+" results omitted · ":""}${omittedDrawings?omittedDrawings.toLocaleString("en-US")+" drawings omitted · ":""}Totals cover the full run.</p>` : "";
 }
 function coverage() {
   return html`${missing.map(([table,list])=>html`<p>Missing table <code>${table}</code> · ${list.join(", ")}</p>`)}

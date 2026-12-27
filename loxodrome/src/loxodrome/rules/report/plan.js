@@ -48,6 +48,18 @@ function shape(t,to,cls) {
     ${ps.map(p => dot(p,ps.length === 1 ? 4.5 : 2.6,"vertex"))}</g>`;
 }
 const midpoint = ([x,y],[u,v]) => [(x+u)/2,(y+v)/2];
+// Keep dense context faint and cheap to pan. A single SVG path can
+// contain many separate moves, with a round cap for each isolated point.
+function surroundings(rows,to,cls) {
+  if (rows.length<500) return rows.map(t=>shape(t,to,cls));
+  const dots=[], lines=[];
+  for (const t of rows) {
+    const ps=t.points.map(to);
+    if (ps.length===1) dots.push("M"+ps[0]+"h0");
+    else lines.push("M"+ps.join("L")+(t.shape==="polygon"?"Z":""));
+  }
+  return html`<g class="${cls}"><path d="${lines.join("")}"/><path class="points" d="${dots.join("")}"/></g>`;
+}
 function scaleBar(k,w,h) {
   const step = 10**Math.floor(Math.log10(85/k));
   const size = [5,2,1].find(n => n*k*step <= 85) * step;
@@ -67,14 +79,20 @@ function evidence(f) {
   return {things,places,ends,pin:ends[0]};
 }
 for (const f of all) f.plan = evidence(f);
-const extent = plan=>plan.ends.concat(...plan.things.map(t=>t.points));
+const extent = plan=>plan.ends.concat(plan.things.flatMap(t=>t.points));
 const local = all.every(f=>!f.plan || Math.hypot(...f.plan.pin)<20000);
 const offsets = p=>p.map(x=>x.toFixed(3)).join(" m E, ")+" m N";
 
 // Shows are named places. Their separation need not be the reading.
-function measure(f,to,k,small=false) {
+function span(f) {
+  const [p,q,...more] = f.plan.ends;
+  if (!q || more.length || !f.limit || f.bound) return false;
+  const factor = get({mm:1000,cm:100,m:1,km:.001},f.unit);
+  return Math.round(Math.hypot(p[0]-q[0],p[1]-q[1])*factor)===f.measured;
+}
+function measure(f,to,small=false) {
   const [p,...others] = f.plan.ends.map(to);
-  return [others.length===1 ? path([p,others[0]],"distance") : "",
+  return [span(f) ? path([p,others[0]],"distance") : "",
     others.map(q=>dot(q,small?3:4,"end")),dot(p,small?3:5,"pin")];
 }
 // Place type after the marks, never move an endpoint to make room for it.
@@ -105,7 +123,7 @@ function labels(f,to,w,h,obstacles=[]) {
     }
     return "";
   }
-  return [ends.slice(1).map((pt,i)=>place(to(pt),f.plan.places[i+1][0],true)),things.map(t=>place(to(t.points[0]),t.id))];
+  return [span(f)?place(midpoint(p,q),reading(f),true):"",ends.slice(1).map((pt,i)=>place(to(pt),f.plan.places[i+1][0],true)),things.map(t=>place(to(t.points[0]),t.id))];
 }
 function grid(view,w,h) {
   const step = 10**Math.floor(Math.log10(95/view.k));
@@ -120,18 +138,25 @@ function grid(view,w,h) {
 }
 function plan(f,small=false) {
   if (!f.plan) return small ? html`<span></span>` : "";
+  // Fit distant groups in their own tangent plane, independently of the overview.
+  if (!local) {
+    const near = plane(f.plan.places[0][1]);
+    const ends = f.plan.places.map(([,pt])=>near(pt));
+    const things = f.plan.things.map(t=>({...t,points:t.coords.map(near)}));
+    f = {...f,plan:{...f.plan,things,ends}};
+  }
   const {things} = f.plan;
   const [w,h,pad] = small ? [170,88,13] : [420,286,46];
   const view = fit(extent(f.plan),w,h,pad), to = project(view,w,h);
-  const around = small ? [] : land.filter(t=>!things.includes(t) && t.points.some(p=>{
+  const around = small || !local ? [] : land.filter(t=>!things.includes(t) && t.points.some(p=>{
     const [x,y]=to(p);
     return x>=12 && y>=18 && x<=w-12 && y<=h-28;
   }));
   return html`<svg viewBox="0 0 ${w} ${h}" class="plan" role="img" aria-label="Plan of ${full(f)}. ${summary(f)}">
     ${small ? "" : grid(view,w,h)}
-    ${around.map(t=>shape(t,to,"context"))}
+    ${surroundings(around,to,"context")}
     ${things.map(t=>shape(t,to,"subject"))}
-    ${measure(f,to,view.k,small)}
+    ${measure(f,to,small)}
     ${small ? "" : [labels(f,to,w,h),scaleBar(view.k,w,h)]}
   </svg>`;
 }

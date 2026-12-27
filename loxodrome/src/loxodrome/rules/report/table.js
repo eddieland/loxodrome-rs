@@ -1,6 +1,6 @@
 const compact = matchMedia("(max-width:970px)");
-compact.onchange=()=>refresh(false);
-narrow.onchange=()=>refresh(false);
+compact.onchange=()=>!fatal && refresh(false);
+narrow.onchange=()=>!fatal && refresh(false);
 let sortKey = "number", direction = 1;
 const columns = {number:"#", subjects:"Subjects", kind:"Kind", measured:"Measured", limit:"Limit", off:"Difference"};
 const sortValue = f => sortKey==="limit"?f.limit?.value : sortKey==="subjects"?ids(f):f[sortKey];
@@ -8,7 +8,7 @@ function compare(a,b) {
   const x=sortValue(a), y=sortValue(b);
   return direction * (x < y ? -1 : x > y ? 1 : 0);
 }
-function renderList(rows) {
+function renderList(rows,groups) {
   const allClosed = rows.length && !shown.length;
   put($("#total"),html`${rows.length===sets[section].length ? "" : rows.length+" matches "}
     <button class="jump" id="fold" aria-label="${allClosed?"Expand":"Collapse"} all rules">${allClosed?"Expand":"Collapse"} all</button>`);
@@ -19,20 +19,20 @@ function renderList(rows) {
     refresh();
     $("#fold").focus();
   };
-  put($("#notice"),notice());
-  bindNotice();
   const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
   const head = heads.map(([key,label])=>{
     const active = key===sortKey;
     return html`<th aria-sort="${active?(direction>0?"ascending":"descending"):"none"}"><button data-sort="${key}"
       title="Sort within each rule by ${label}">${label}${active?(direction>0?" ↑":" ↓"):""}</button></th>`;
   });
-  const groups = [...grouped(rows)];
-  shown = [];
-  const bodies = groups.map(([rule,members],i)=>{
-    const f = members[0], collapsed = folded.has(rule);
-    const data = collapsed ? [] : members.sort(compare).map(item=>{
-      const pos = shown.push(item)-1;
+  let offset = 0, index = 0;
+  const bodies = [...groups].map(([rule,members])=>{
+    const f = members[0], collapsed = folded.has(rule), begin = offset;
+    if (!collapsed) offset+=members.length;
+    if (offset<=start && !collapsed || begin>=start+batch) return "";
+    const i=index++, first=Math.max(0,start-begin);
+    const data = collapsed ? [] : members.slice(first,start+batch-begin).map((item,j)=>{
+      const pos = begin+first+j;
       return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${level(item)} ${item.number}, ${item.rule}, ${full(item)}, ${summary(item)}">
         <td class="${item.severity}">${item.number}</td><td>${ids(item)||"—"}</td><td>${item.kind||"—"}</td>
         ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}</td><td>${delta(item)}</td>` :
@@ -48,7 +48,7 @@ function renderList(rows) {
   for (const b of document.querySelectorAll("[data-sort]")) b.onclick = () => {
     direction = sortKey === b.dataset.sort ? -direction : b.dataset.sort==="off"?-1:1;
     sortKey = b.dataset.sort;
-    selected = shown.filter(f=>f.rule===shown[0]?.rule).sort(compare)[0];
+    selected = shown.filter(f=>f.rule===selected?.rule).sort(compare)[0];
     refresh();
     $(`[data-sort="${sortKey}"]`).focus({preventScroll:true});
   };
@@ -66,7 +66,7 @@ function detail(f,focus,open) {
   panel.scrollTop = 0;
   if (!f) {
     panel.classList.remove("expanded");
-    $("section").inert = false;
+    $("#results").inert = false;
     put(panel,html`<p class="empty">${folded.size?"Open a rule to inspect its results.":"No result selected."}</p>`);
     return;
   }
@@ -98,7 +98,7 @@ function detail(f,focus,open) {
       ${links.length?html`<h3>Related findings${omitted?" in sample":""}</h3>${links.slice(0,30).map(g=>html`<button class="related" data-link="${g.number}">
         <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
     </div>`);
-  $("section").inert = expanded;
+  $("#results").inert = expanded;
   bindSteps();
   $("#expand").onclick = () => toggle(!expanded);
   for (const link of document.querySelectorAll("[data-link]")) link.onclick = () => openSet("Findings",sets.Findings[link.dataset.link-1]);
@@ -111,12 +111,9 @@ function toggle(on) {
 }
 document.addEventListener("keydown",e=>{
   if (e.key==="Escape" && $("aside").classList.contains("expanded")) toggle(false);
-  if (e.target.matches("[data-pos]") && ["Enter"," "].includes(e.key)) {
+  if (!onMap && e.target.matches("[data-pos]") && ["Enter"," "].includes(e.key)) {
     e.preventDefault();
     if (narrow.matches) toggle(true);
     else $("#inspection button:enabled")?.focus();
   }
 });
-mount(html`<section>${filters}<div id="list"></div>
-  <footer><div id="notice"></div><span>↑ ↓ Select &nbsp; / Find</span></footer></section>
-  <aside aria-label="Selected result" aria-live="polite"></aside>`);

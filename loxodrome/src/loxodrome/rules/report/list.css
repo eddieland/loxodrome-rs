@@ -66,3 +66,5 @@ dialog button {float:right}
 h1 svg {display:inline-block;vertical-align:middle;width:1.2em;height:1.2em;margin-right:.4em}
 @media(max-width:990px){.note{display:none}}
 @media(max-width:780px){.options{flex-basis:100%;justify-content:flex-end}.sample{font-size:12px}}
+#pager:not([hidden]) {display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 10px;border-bottom:1px solid var(--line)}
+.points {stroke-width:4;stroke-linecap:round}
