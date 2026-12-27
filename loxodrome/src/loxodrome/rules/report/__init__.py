@@ -1,0 +1,125 @@
+"""Capture a whole judgement and write a single offline inspection file."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import zlib
+from html import escape
+from pathlib import Path
+
+from loxodrome.rules import core
+from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
+from loxodrome.rules.errors import SchemaError
+
+from .data import Record, snapshot
+
+
+def write(
+    args: argparse.Namespace, layout: Path, rows: Path, modules: list[Path], files: list[str], sources: dict[str, str]
+) -> int:
+    """Use the same compiled files and exit codes as judge, including on refusal."""
+    if any(args.out.resolve() == p.resolve() for p in [rows, layout, args.report, args.profile, *modules] if p):
+        raise SchemaError("Choose a separate output file for the report.")
+    saved = _read(args.report) if args.report else None
+    passes = "passed" in saved if saved is not None else args.record_passes
+    try:
+        run = json.loads(core.judge_files(files, sources, passes))
+    except ValueError as wrong:
+        raise SchemaError(str(wrong)) from None
+    raw = rows.read_bytes()
+    digest = core.digest(raw)
+    if run.setdefault("map_digest", digest) != digest:
+        raise SchemaError("The map changed while it was being judged. Run the report again.")
+    if saved is not None:
+        _check(saved, run)
+    refused = bool(run["problems"])
+    schema = json.loads(layout.read_bytes())
+    rules = {} if refused else _declarations(modules, run["builds"])
+    data = snapshot(run, schema, {} if refused else json.loads(raw), rules)
+    data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
+    args.out.write_bytes(page(data))
+    return 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
+
+
+def page(data: Record) -> bytes:
+    """Keep all input in one inert text node. Both hashes cover only packaged sources."""
+    style = palette() + _join("report.css", "list.css", "table.css", "map.css", "sheet.css")
+    script = _join("report.js", "plan.js", "list.js", "table.js", "map.js", "sheet.js")
+    script = '"use strict";\n(async () => {\n' + script + "\n})();\n"
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False, sort_keys=True)
+    packed = len(payload) > 3_000_000
+    if packed:
+        payload = _base64(zlib.compress(payload.encode()))
+    policy = (
+        "default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; "
+        f"style-src {_hash(style)}; script-src {_hash(script)}"
+    )
+    return f"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(data["name"])} · Inspection</title>{FAVICON}
+<style>{style}</style>
+<body class="table">
+<noscript>Enable JavaScript to read this inspection.</noscript>
+<template id="mark">{TITLE_MARK_SVG}</template>
+<template id="snapshot" data-packed="{int(packed)}">{escape(payload, quote=False)}</template>
+<script>{script}</script>
+</body>
+</html>
+""".encode()
+
+
+def _read(file: Path) -> Record:
+    try:
+        saved = json.loads(file.read_bytes())
+        if isinstance(saved, dict) and isinstance(saved.get("builds"), dict):
+            return saved
+    except ValueError:
+        pass
+    raise SchemaError("Give a JSON report from lox judge with its recorded builds.")
+
+
+def _check(saved: Record, run: Record) -> None:
+    if saved.get("map_digest", run["map_digest"]) != run["map_digest"]:
+        raise SchemaError("The saved run belongs to a different map.")
+    if saved["builds"] != run["builds"]:
+        raise SchemaError("The saved run used different rule builds. Use the original folder and map.")
+    # Older reports carry no map identity. Compare every occurrence as well,
+    # including repeated keys, stops, trial results and profile notes.
+    if {**saved, "map_digest": run["map_digest"]} != run:
+        raise SchemaError("The saved results do not match this map and profile.")
+
+
+def _declarations(modules: list[Path], builds: Record) -> Record:
+    rules = {}
+    for path in modules:
+        module = path.read_bytes()
+        try:
+            rule = json.loads(core.rule_section(module))["rule"]
+        except (ValueError, KeyError):
+            continue  # The host reports a module it couldn't open under stopped.
+        name = rule["id"]
+        if builds.get(name, {}).get("module") != core.digest(module):
+            continue
+        rules[name] = {
+            "text": rule.get("text", ""),
+            "sense": {n["name"]: n["stricter"] for n in [rule["limit"], *rule.get("numbers", [])]},
+        }
+    return rules
+
+
+def _join(*names: str) -> str:
+    return "\n".join(Path(__file__).with_name(name).read_text(encoding="utf-8") for name in names)
+
+
+def _base64(content: bytes) -> str:
+    return base64.b64encode(content).decode("ascii")
+
+
+def _hash(text: str) -> str:
+    return "'sha256-" + _base64(hashlib.sha256(text.encode()).digest()) + "'"

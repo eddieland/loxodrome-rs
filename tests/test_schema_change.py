@@ -195,6 +195,9 @@ def test_tell_both_sides_to_update_an_optional_measurement(tmp_path: Path) -> No
 
 def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     old = park(tmp_path, "net_tested")
+    # An old build takes precedence over any sources beside it.
+    (old / "rules/net_tested.py").write_text('raise AssertionError("unexpected import")')
+    shutil.copyfile(PARK / "rules/net_tested.toml", old / "rules/net_tested.toml")
     schema = old / "schema.toml"
     edit = schema.read_text() + '\n[kind.Lamp]\nabout = "A light."\n'
     assert compare(old, edit)["net.tested"]["status"] == "FITS"

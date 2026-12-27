@@ -27,7 +27,7 @@ _BLIND = (
 def run(old: Path, new: Path, as_json: bool) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
-    files = build._rules(old, modules=True) if old.is_dir() else []
+    files = build._rules(old, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True) if old.is_dir() else []
     reports: dict[str, Record] = {}
     inputs: dict[Path, tuple[str, list[bytes]]] = {}
     with TemporaryDirectory(prefix="lox_change_") as work:

@@ -75,7 +75,8 @@ def comparable(report: Record) -> Record:
     for name, build in report["builds"].items():
         assert len(build["module"]) == 16
         builds[name] = {key: value for key, value in build.items() if key != "module"}
-    return dict(report, builds=builds)
+    # Watch can ingest edits in memory, without an original map file.
+    return {**{k: v for k, v in report.items() if k != "map_digest"}, "builds": builds}
 
 
 def changes(result: Record) -> list[tuple[str, str, str]]:

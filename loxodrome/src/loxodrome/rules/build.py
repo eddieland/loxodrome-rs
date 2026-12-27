@@ -21,6 +21,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("watch", "Build one trusted rule on save and show what changed"),
         ("explain", "Judge one comparison key again and show the evidence"),
         ("judge", "Compile the rules of a folder and judge its map"),
+        ("report", "Judge a map and write one offline HTML file"),
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
@@ -36,14 +37,18 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("--rule", type=Path, help="choose one source or a compiled .wasm rule")
             parser.add_argument("--report", type=Path, metavar="FILE", help="compare the rule build with a JSON report")
             parser.add_argument("--html", type=Path, metavar="FILE", help="write a self-contained page")
-        if name == "judge":
-            parser.add_argument("--record-passes", action="store_true", help="include passing comparison keys in JSON")
+        if name == "report":
+            parser.add_argument("--report", type=Path, metavar="FILE", help="verify a saved judge JSON run")
+            parser.add_argument("--time", default="", help="run time to print verbatim (default: omit)")
+            parser.add_argument("--out", type=Path, default=Path("report.html"), help="default: report.html")
+        if name in ("judge", "report"):
+            parser.add_argument("--record-passes", action="store_true", help="include passing comparison keys")
             parser.epilog = (
-                "Exit codes in priority order are 2 for usage or setup, 3 for a refused map (JSON), "
+                "Exit codes in priority order are 2 for usage or setup, 3 for a refused map, "
                 "1 for a rule set aside, 4 for findings and 0 otherwise. Trial rules do not count. "
                 "Check problems, gaps, not_in_data and missing_tables even on 0."
             )
-        if name in ("judge", "explain", "watch"):
+        if name in ("judge", "report", "explain", "watch"):
             parser.add_argument(
                 "use",
                 type=Path,
@@ -57,6 +62,12 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("rule", type=Path, help="Python file under rules/")
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
+        if name == "report":
+            parser.add_argument(
+                "--map", type=Path, metavar="FILE", help="JSON map (with --report defaults to adjacent map.json)"
+            )
+            parser.set_defaults(make=False)
+            continue
         if name == "compile":
             parser.add_argument("-o", "--out", type=Path, help="output .wasm file (schema.json goes beside it)")
         else:
@@ -69,13 +80,18 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def run(args: argparse.Namespace) -> int:
     """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
-    multi = args.command == "judge"
+    export = args.command == "report"
+    if export and not args.map:
+        if not args.report:
+            raise SchemaError("Give the map to judge with --map FILE.")
+        args.map = args.report.with_name("map.json")
+    multi = args.command == "judge" or export
     lines = args.command == "profile"
     use = _relative(args.use if multi else args.rule.parent.parent)
     if multi:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        files = _rules(use)
+        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
     else:
         rule = _relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
@@ -84,6 +100,8 @@ def run(args: argparse.Namespace) -> int:
     for file in files:
         if file.suffix == ".py":
             python_folder(use)
+        if export and (file.suffix == ".wasm" or (args.report and file.suffix in (".ts", ".rs"))):
+            continue
         if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
             raise SchemaError(f"{file}: the wheel compiles Python rules. For Rust or TypeScript use make in a checkout")
     work = Path("target", "profile" if lines else "try", use)
@@ -106,11 +124,19 @@ def run(args: argparse.Namespace) -> int:
     sources = {}
     for file in files:
         base = work / (file.name if lines else file.stem)
-        module = getattr(args, "out", None) or Path(f"{base}.wasm")
+        if file.suffix == ".wasm":
+            modules.append(file)
+            continue
+        module = (args.out if args.command == "compile" else None) or Path(f"{base}.wasm")
         if file.suffix == ".py":
             status = _compile(use, file, base, module, lines, coverage=args.command == "try")
             if status:
                 return status
+        elif export:
+            # A saved make judge run already has the foreign module. Verify
+            # both digests below, without rebuilding it or invoking Node.
+            if not module.is_file():
+                raise SchemaError(f"Use the compiled module {module} from the saved run.")
         else:
             target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
             _make(target, f"rule={file}")
@@ -128,12 +154,16 @@ def run(args: argparse.Namespace) -> int:
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
     loaded = [str(path) for path in modules + measures]
     if multi:
+        if args.profile:
+            flags.extend(["--profile", str(args.profile)])
+        if export:
+            from loxodrome.rules.report import write
+
+            return write(args, layout, rows, modules, [*flags, str(layout), str(rows), *loaded], sources)
         if args.record_passes:
             flags.append("--record-passes")
         elif not args.json:
             flags.append("--text")
-        if args.profile:
-            flags.extend(["--profile", str(args.profile)])
         status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources)
         # Make treats every nonzero code as a failed build.
         return 0 if args.make and status == 4 else status
@@ -153,14 +183,15 @@ def _relative(path: Path) -> Path:
         ) from None
 
 
-def _rules(use: Path, *, modules: bool = False) -> list[Path]:
+def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False) -> list[Path]:
+    """Choose one file per stem in the caller's order of preference."""
     folder = use / "rules"
     by_name: dict[str, Path] = {}
-    for suffix in ((".wasm",) if modules else ()) + (".py", ".rs", ".ts"):
+    for suffix in suffixes:
         for file in folder.glob(f"*{suffix}"):
             if file.name != "__init__.py" and file.is_file():
                 by_name.setdefault(file.stem, file)
-    if not by_name and not modules:
+    if not by_name and not allow_empty:
         raise SchemaError(f"{folder} has no rules. Add a Python file and its .toml")
     return [by_name[name] for name in sorted(by_name)]
 

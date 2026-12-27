@@ -370,6 +370,7 @@ def test_compiled_park_matches_the_saved_report(tmp_path: Path) -> None:
     for rule in Use(PARK).rules:
         module = Path("target/try") / PARK / rule.file.with_suffix(".wasm").name
         saved["report"]["builds"][rule.rule.id]["module"] = core.digest(module.read_bytes())
+    saved["report"]["map_digest"] = core.digest(data.read_bytes())
     assert json.loads(full.stdout) == saved["report"]
     del saved["report"]["passed"], saved["report"]["tried"]["passed"]
     assert json.loads(ordinary.stdout) == saved["report"]

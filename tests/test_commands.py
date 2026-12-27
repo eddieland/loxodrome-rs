@@ -114,7 +114,9 @@ def test_judge_distinguishes_absent_and_empty_tables(tmp_path: Path) -> None:
     assert missing.pop("missing_tables") == {"slide": ["slide.offset"]}
     assert missing["findings"] == missing["gaps"] == missing["passed"] == []
     data.write_text(json.dumps({"crs": "OGC:CRS84", "slide": []}))
-    assert report() == missing
+    empty = report()
+    assert empty.pop("map_digest") != missing.pop("map_digest")
+    assert empty == missing
     slides = [dict(id=id, geometry=[[0, 0], [1000, 0]], posts=["P"]) for id in ("F", "G")]
     data.write_text(json.dumps(dict(crs="OGC:CRS84", slide=slides)))
     out = subprocess.check_output(cmd, cwd=tmp_path, text=True)

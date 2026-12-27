@@ -316,7 +316,8 @@ test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-r
 .PHONY: test-page
 test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
 	$(MAKE) -s show use=example/playground
-	NODE_PATH=$$(npm root -g) node tests/page.mjs
+	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/page.mjs
+	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/report.mjs
 
 .PHONY: bench bench-build
 bench: bench-build ## Time opening, judging and one edit on three maps, native and WebAssembly

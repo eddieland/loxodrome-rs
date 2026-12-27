@@ -76,6 +76,18 @@ mod rules {
       .map_err(PyValueError::new_err)
   }
 
+  /// Keep the judgement in memory for the standalone HTML writer.
+  #[pyfunction]
+  fn judge_files(
+    args: Vec<String>,
+    sources: std::collections::BTreeMap<String, String>,
+    passes: bool,
+  ) -> PyResult<String> {
+    loxodrome_host::judging::from_files(args, &sources, false, passes)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
   #[pyo3(signature = (name, args, sources=None))]

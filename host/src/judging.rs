@@ -30,6 +30,10 @@ use serde_json::{Value, json};
 
 use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, report_open_recording};
 
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+    Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
+    Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
+
 /// Run the command with the arguments after its name and return its exit
 /// status.
 pub fn command(given: Vec<String>) -> u8 {
@@ -39,9 +43,6 @@ pub fn command(given: Vec<String>) -> u8 {
 /// As [command], with digests supplied by the builder for this invocation's
 /// modules.
 pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) -> u8 {
-  const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
-    Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
-    Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
   if given == ["--help"] || given == ["-h"] {
     println!("{USAGE}");
     return 0;
@@ -56,14 +57,7 @@ pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) 
   given.retain(|one| one != "--record-passes");
   let record_passes = given.len() < before;
   let has_budgets = given.iter().any(|one| one == "--budgets");
-  let files = budgets_given(&mut given)
-    .and_then(|budgets| Ok(((budgets, grants_given(&mut given)?), profile_given(&mut given)?)));
-  let [schema, rows, modules @ ..] = given.as_slice() else {
-    eprintln!("{USAGE}");
-    return 2;
-  };
-  match files.and_then(|(asked, profile)| run(schema, rows, (modules, sources), cost, &asked, &profile, record_passes))
-  {
+  match from_files(given, sources, cost, record_passes) {
     Ok(said) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
@@ -217,6 +211,25 @@ fn lines(report: &Value) -> String {
   out + &sums
 }
 
+/// Judge the same files for a command that consumes the result in memory.
+///
+/// # Errors
+/// Invalid arguments, configuration or unreadable modules. A refused map
+/// gives a report, just as it does on the command line.
+pub fn from_files(
+  mut given: Vec<String>,
+  sources: &BTreeMap<String, String>,
+  cost: bool,
+  record_passes: bool,
+) -> Result<Value, String> {
+  let asked = (budgets_given(&mut given)?, grants_given(&mut given)?);
+  let profile = profile_given(&mut given)?;
+  let [schema, rows, modules @ ..] = given.as_slice() else {
+    return Err(USAGE.into());
+  };
+  run(schema, rows, (modules, sources), cost, &asked, &profile, record_passes)
+}
+
 fn run(
   schema: &str,
   map_file: &str,
@@ -304,8 +317,19 @@ fn run(
     Ok(text) => text,
     Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
   };
+  // A source run can travel separately from the map. Identify the bytes
+  // actually read, including a refused map, before returning the result.
+  let identify = |mut report: Value| {
+    if !sources.is_empty() {
+      report["map_digest"] = loxodrome_digest::digest(data.as_bytes()).into();
+    }
+    report
+  };
   if let Err(error) = rows::edit(&mut map, &data) {
-    return Ok(crate::refused(rows::refused(&schema, &data, &error), record_passes));
+    return Ok(identify(crate::refused(
+      rows::refused(&schema, &data, &error),
+      record_passes,
+    )));
   }
   let map = with(|session| session.hold_map(map));
   let said = report_open_recording(&mut all, profile, record_passes);
@@ -339,7 +363,7 @@ fn run(
       );
     }
   }
-  Ok(said)
+  Ok(identify(said))
 }
 
 /// A rule that says what its examples expect.

@@ -1,0 +1,143 @@
+"""Count the entire run before choosing rows and looking up their drawings."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+from loxodrome.rules.explain import _parts
+
+Record = dict[str, Any]
+KEEP = 1500
+VERTICES = 300_000
+_DRAWINGS = {"point", "line", "line_z", "line_maybe_z", "polygon"}
+_LIVE = {"schema.height", "schema.required", "schema.invalid_unit", "schema.missing_target"}
+
+
+def snapshot(run: Record, schema: Record, rows: Record, rules: Record) -> Record:
+    """Collect portable evidence without copying private attributes or rule code."""
+    main = _select(run)
+    trial = _select(run["tried"])
+    wanted: set[str] = set()
+    for part in (main, trial):
+        for f in part["findings"] + part["gaps"]:
+            wanted.update(f["subjects"])
+        for key in part.get("passed", []):
+            wanted.update(_parts(key)[1])
+    rejected = {(f["kind"], f["row"]) for f in main["findings"] if f.get("rejected")}
+    things, context, omitted = _drawings(schema, rows, wanted, rejected)
+    # In particular a fatal problem can repeat the entire rejected input in "found".
+    problems = [{k: p[k] for k in ("key", "fatal", "text")} for p in run.get("problems", [])]
+    return {
+        "run": {**run, **main, "tried": trial, "problems": problems},
+        "schema": {k: schema[k] for k in ("name", "version", "digest")},
+        "about": {k["name"]: k["about"] for k in schema["kinds"]},
+        "fields": {k["name"]: {p["name"]: p["about"] for p in _fields(schema, k)} for k in schema["kinds"]},
+        "rules": rules,
+        "things": things,
+        "context": context,
+        "omittedDrawings": omitted,
+        "bound": KEEP,
+    }
+
+
+def _select(run: Record) -> Record:
+    part: Record = {"counts": {}, "omitted": 0, "not_in_data": run["not_in_data"]}
+    for name in ("findings", "gaps", "stopped", "passed"):
+        if name not in run:
+            continue
+        source = run[name]
+        groups: dict[str, list[int]] = defaultdict(list)
+        counts: dict[str, Counter[str]] = defaultdict(Counter)
+        keep = set()
+        for i, item in enumerate(source):
+            if name == "passed":
+                rule, level = unquote(item.split("/", 1)[0]), "passed"
+            else:
+                rule, level = item.get("rule") or "", item.get("severity", name)
+            counts[rule][level] += 1
+            if name == "stopped" or level == "error" or (name == "findings" and item.get("row")):
+                keep.add(i)
+            else:
+                groups[rule].append(i)
+        # Round-robin stops at short groups. Retain original order and repeats.
+        budget = max(KEEP, len(groups))
+        for n, group in enumerate(sorted(groups.values(), key=len)):
+            take = min(len(group), budget // (len(groups) - n))
+            keep.update(group[:take])
+            budget -= take
+        selected = []
+        for i in sorted(keep):
+            item = source[i]
+            if name == "findings" and item.get("row"):
+                item = dict(item, limit=None, rejected=item["rule"] not in _LIVE)
+            elif name == "stopped" and item.get("file"):
+                item = {
+                    "rule": item.get("rule"),
+                    "file": Path(item["file"]).name,
+                    "why": item["why"].removeprefix(item["file"] + ": "),
+                }
+            selected.append(item)
+        part[name] = selected
+        part["counts"][name] = counts
+        part["omitted"] += len(source) - len(selected)
+    return part
+
+
+def _fields(schema: Record, kind: Record) -> Iterator[Record]:
+    for owner in schema["kinds"]:
+        if owner["name"] == kind["name"] or owner["name"] in kind["is"]:
+            yield from owner["properties"]
+
+
+def _cell(point: list[int]) -> tuple[int, int, int]:
+    """A small neighbourhood in three dimensions works across the date line and at a pole."""
+    lon, lat = (math.radians(v / 1e9) for v in point)
+    r = 63710 * math.cos(lat)
+    return round(r * math.cos(lon)), round(r * math.sin(lon)), round(63710 * math.sin(lat))
+
+
+def _drawings(
+    schema: Record, rows: Record, wanted: set[str], rejected: set[tuple[str, int]]
+) -> tuple[Record, list[Record], int]:
+    things: Record = {}
+    context: list[Record] = []
+    nearby: set[tuple[int, int, int]] = set()
+    left, omitted = VERTICES, 0
+    for subjects in (True, False):
+        for kind in schema["kinds"]:
+            name = kind["name"]
+            column = next((p for p in _fields(schema, kind) if not p["link"] and p["type"] in _DRAWINGS), None)
+            for i, row in enumerate(rows.get(name, []), 1):
+                if not isinstance(row, dict) or (name, i) in rejected or not isinstance(row.get("id"), str):
+                    continue
+                key = row["id"]
+                if (key in wanted) != subjects:
+                    continue
+                if subjects:
+                    things[key] = {"kind": name, "row": i}
+                if not column or not (raw := row.get(column["name"])):
+                    continue
+                shape = column["type"]
+                points = [raw] if shape == "point" else raw["shell"] if shape == "polygon" else raw
+                if len(points) > left:
+                    omitted += int(subjects)
+                    continue
+                plan = [p[:2] for p in points]
+                drawing = {"shape": shape, "points": plan}
+                if subjects:
+                    things[key].update(drawing)
+                    nearby.update(map(_cell, plan))
+                elif any(_cell(p) in nearby for p in plan):
+                    # Surroundings carry neither a name nor any other columns.
+                    context.append(drawing)
+                    if len(context) >= 500:
+                        return things, context, omitted
+                else:
+                    continue
+                left -= len(points)
+    return things, context, omitted

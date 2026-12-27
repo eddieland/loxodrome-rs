@@ -9,6 +9,7 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
 The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
+Use [`lox report`](report-file.md) for an offline list, map and printed inspection sheet.
 
 For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A read that needs an absent table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
 
@@ -19,6 +20,8 @@ An explicit `"chute": []` gives no notice. Older reports lack this field, so che
 ## Which build ran?
 
 Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, the digest of the loaded `module` and, when built from source, the digest of the rule file (`source`). The latter ignores paths and excludes helpers and settings. Ordinary Rust builds trim local paths. Compiler versions, targets and debug information can change the module bytes. Use [`lox explain KEY --report run.json`](explain.md) to compare the available fields. Older reports may have none.
+
+Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
 
 ## When a finding disappears
 
