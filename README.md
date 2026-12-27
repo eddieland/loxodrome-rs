@@ -1,5 +1,9 @@
 # loxodrome
 
+[`nearest_unlinked`](docs/wiki/Missing-values.md#checking-one-id) tests unknown support lists both ways and keeps a clearance finding or pass when every completion gives the same written answer.
+It adds about 700 lines across the engine, compiler, libraries and tests, and 100,000 plain searches took 4.65% longer in the initial comparison.
+Bring it back when a second rule needs it.
+
 Distances on the Earth, and rules on a map of your own.
 
 **Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
