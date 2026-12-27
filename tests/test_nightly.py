@@ -149,6 +149,19 @@ def test_cached_reply_has_its_original_age() -> None:
         assert bool(report["gaps"]) == (age != 86400)
 
 
+def test_mat_with_a_leftover_depth_does_not_prove_a_fix(tmp_path: Path) -> None:
+    source = tmp_path / "park.db"
+    seed(source)
+    night(source, tmp_path, NOW)
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE landing SET surface='mat', sand_cm=30 WHERE tag='A'")
+    run = json.loads(night(source, tmp_path, NOW + 1).read_text())
+    pit = next(row for row in run["rows"]["pit"] if row["id"] == "PA")
+    assert pit["depth"] is None
+    assert "pit.depth/PA" in run["changes"]["gone"]
+    assert "pit.depth/PA" not in run["changes"]["fixed"]
+
+
 def test_schema_and_trial_are_preserved(tmp_path: Path) -> None:
     source = tmp_path / "park.db"
     seed(source)

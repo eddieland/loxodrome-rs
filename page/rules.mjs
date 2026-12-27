@@ -224,7 +224,10 @@ export class Rule {
 
   /** Judge the open map. */
   all({ recordPasses = false } = {}) {
-    this.core.judge_passes(this.number, Number(recordPasses));
+    if (recordPasses && !this.core.judge_passes) {
+      throw new Error("This engine cannot record passing comparisons.");
+    }
+    this.core.judge_passes?.(this.number, Number(recordPasses));
     this.start();
     this.everything();
     return ask(this.core, "judge_said", "", this.number);
