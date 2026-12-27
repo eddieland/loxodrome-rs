@@ -70,7 +70,9 @@ A source outside the window could link to any post. To judge interior posts, sup
 
 Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. If a nearer frame or the first frame in a tie lacks its support list, even a certain `post.clear` finding waits until the list is filled in, with a `missing_link` gap naming the frame and no pass recorded in the meantime.
 
-Use `frame.knows(Frame.posts)` to check that the list supplies enough ids. In TypeScript write `frame.knows("posts")`. In Rust inspect `frame.links_to(Frame::POSTS, post)` before using `?`. In `post.room` each frame has its own answer. If its list is unknown, the callback gives the distance as a lower bound. A frame already far enough passes either way. Otherwise only that pair gets a gap. In `post.apron` each slide's callback finds its pin and counts nearby pits independently.
+Ask `frame.knows(Frame.posts)`, `frame.knows("posts")` in TypeScript or `frame.knows(Frame::POSTS)` in Rust. Only an omitted forward list gives false. [frame.sheet](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/frame_sheet.py) reports `missing_link` in that case. After true, `written` counts zero for `[]` and one for `["P"]`, even without a post table.
+
+Membership still needs enough ids. In `post.room` each frame has its own answer. If its list is missing or too short, the callback gives the distance as a lower bound. A frame already far enough passes either way. Otherwise only that pair gets a gap. In `post.apron` each slide's callback finds its pin and counts nearby pits independently.
 
 ## Unknown unit
 

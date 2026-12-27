@@ -21,7 +21,7 @@ def post_room(post: Post) -> Measured:
     """Leave room between a post and every frame it does not carry."""
     # Cover the full range of profiles. The engine tests each distance.
     for frame in near(Frame, post, meters(2.1)):
-        if not frame.knows(Frame.posts):
+        if not frame.knows(Frame.posts) or frame.written(Frame.posts) == 0:
             emit(frame, lambda: Measured(post.distance_to(frame)).lower_bound("missing_link", frame))
         elif not frame.links_to(Frame.posts, post):
             emit(
@@ -47,10 +47,17 @@ EXAMPLES = [
         fails("P@B", mm(1499), at=(0, -1.499), post=(0, 0)),
     ),
     Example(
-        "One missing list leaves the other finding intact",
-        [POST, OTHER, draw(Slide, "A", [(-1, 1), (1, 1)], posts=["Q"]), draw(Slide, "B", [(-1, 1), (1, 1)])],
+        "Missing and empty lists leave the other finding intact",
+        [
+            POST,
+            OTHER,
+            draw(Slide, "A", [(-1, 1), (1, 1)], posts=["Q"]),
+            draw(Slide, "B", [(-1, 1), (1, 1)]),
+            draw(Slide, "C", [(-1, 1), (1, 1)], posts=[]),
+        ],
         fails("P@A", mm(1000), at=(0, 1), post=(0, 0)),
         no_verdict("P@B", "missing_link"),
+        no_verdict("P@C", "missing_link"),
     ),
     Example("Far enough even if free", [POST, draw(Slide, "S", [(-1, 1.6), (1, 1.6)])]),
     Example("Its own frame", [POST, draw(Slide, "S", [(0, 0), (1, 0)], posts=["P"])]),

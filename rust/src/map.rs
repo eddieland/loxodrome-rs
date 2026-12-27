@@ -148,6 +148,11 @@ pub trait Thing: Copy + 'static {
     core::precedes(self.number(), other.number()) == 1
   }
 
+  /// Was this forward list supplied, even if empty?
+  fn knows<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> bool {
+    core::written(self.number(), link.number) >= 0
+  }
+
   /// Count entries of a forward list without following the links.
   ///
   /// # Errors

@@ -20,6 +20,7 @@ pub mod rules {
     chute_steep,
     chute_run,
     frame_posts,
+    frame_sheet,
     net_tested,
     pit_sides,
     pit_size,

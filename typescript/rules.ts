@@ -211,13 +211,13 @@ export class Thing {
     if (answer < 0) throw new _Unknown("missing_link", this._number, link.number);
     return answer !== 0;
   }
-  /** Check values or the written ids of a forward list, without following its targets. */
+  /** Check for supplied values or forward lists, including empty lists, without following their ids. */
   knows(...properties: (keyof this)[]): boolean {
     try {
       for (const name of properties) {
         const link = Reflect.get(this.constructor, name) as Link<Thing, Thing> | undefined;
         if (link?.minimum !== undefined) {
-          if (core.written(this._number, link.number) < link.minimum) return false;
+          if (core.written(this._number, link.number) < 0) return false;
         } else {
           void this[name];
         }

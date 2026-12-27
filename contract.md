@@ -432,10 +432,10 @@ property read on a worker as for `link_at`.
 included, without checking minimum length or resolving ids. An empty list
 gives zero, an absent list gives −1. Only the source is a dependency. This
 import alone adds no link expansion to piece inputs. For a forward list,
-`frame.knows(Frame.posts)` in Python and `frame.knows("posts")` in TypeScript
-compare the written count with the schema minimum. This tests whether the
-ids suffice for membership even when another target row is missing. In Rust
-inspect the result of `frame.links_to(Frame::POSTS, post)` directly.
+`frame.knows(Frame.posts)` in Python, `frame.knows("posts")` in TypeScript and
+`frame.knows(Frame::POSTS)` in Rust test whether `written` is nonnegative.
+They give false for an omitted list and true even for an empty list.
+Membership still requires the schema minimum.
 
 When every possible destination table is supplied (even as `[]`) and global,
 report `schema.missing_target`

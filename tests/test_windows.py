@@ -126,6 +126,18 @@ def installations() -> Rows:
     )
 
 
+def sheets() -> Rows:
+    frame = dict(id="F", geometry=[[0, 0], [1000, 0]])
+    return timeline(
+        ["frame.sheet"],
+        dict(slide=[frame], net=[]),
+        dict(slide=[dict(frame, posts=[])]),
+        dict(slide=[dict(frame, posts=["P"])]),
+        dict(covers=dict(shell=SHELL), post=[]),
+        dict(slide=[frame]),
+    )
+
+
 def bare_marks() -> Rows:
     # At the equator 179663 nanodegrees round to 20 m. The eastern
     # survey edges are just beyond 5 m and 15 m.
@@ -241,6 +253,17 @@ def test_a_windowed_destination_can_be_absent_without_a_data_fault() -> None:
     assert added["passed"] == [*cut["passed"], "post.near/F/Q"]
 
 
+def test_an_empty_sheet_is_supplied_even_without_a_post_table() -> None:
+    absent, blank, filled, cut, removed = replay(sheets())
+    assert absent == removed
+    assert not absent["passed"] and not absent["findings"]
+    assert [(g["key"], g["reason"], g["about"]) for g in absent["gaps"]] == [("frame.sheet/F", "missing_link", "F")]
+    assert [(f["key"], f["measured"]) for f in blank["findings"]] == [("frame.sheet/F", 0)]
+    assert not blank["passed"] and not blank["gaps"]
+    assert filled == cut
+    assert filled["passed"] == ["frame.sheet/F"] and not filled["findings"] and not filled["gaps"]
+
+
 def test_only_complete_circles_contribute_to_the_count() -> None:
     case = bare_marks()
     full, short, wide, supported, restored, absent = replay(case)
@@ -348,4 +371,4 @@ def test_the_earlier_post_can_be_outside_the_map() -> None:
 
 
 if __name__ == "__main__":
-    print(json.dumps([installations(), walks(), aprons(), pairs(), bare_marks()]))
+    print(json.dumps([installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))
