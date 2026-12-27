@@ -3,6 +3,7 @@ from loxodrome.rules import (
     Example,
     Length,
     Measured,
+    NoVerdict,
     draw,
     emit,
     fails,
@@ -16,18 +17,22 @@ from loxodrome.rules import (
 from tests.park.kinds import Frame, Post, Slide
 
 
-@rule("post.room", version=4, limit=AtLeast("min_room_mm", Length), reach=meters(2.1), horizon=meters(2.1))
+@rule("post.room", version=3, limit=AtLeast("min_room_mm", Length), reach=meters(2.1), horizon=meters(2.1))
 def post_room(post: Post) -> Measured:
     """Leave room between a post and every frame it does not carry."""
     # Cover the full range of profiles. The engine tests each distance.
     for frame in near(Frame, post, meters(2.1)):
-        if not frame.knows(Frame.posts):
-            emit(frame, lambda: Measured(post.distance_to(frame)).lower_bound("missing_link", frame))
-        elif not frame.links_to(Frame.posts, post):
-            emit(
-                frame, lambda: Measured(post.distance_to(frame)).at(frame.nearest(post.place())).show(post=post.place())
-            )
+        known = frame.knows(Frame.posts)
+        if known and frame.links_to(Frame.posts, post):
+            continue
+        emit(frame, lambda: Measured(_room(post, frame, known)).at(frame.nearest(post.place())).show(post=post.place()))
     return Measured.nothing()
+
+
+def _room(post: Post, frame: Frame, known: bool) -> Length:
+    if not known:
+        raise NoVerdict("missing_link", frame)
+    return post.distance_to(frame)
 
 
 POST = draw(Post, "P", [(0, 0)])
@@ -52,6 +57,5 @@ EXAMPLES = [
         fails("P@A", mm(1000), at=(0, 1), post=(0, 0)),
         no_verdict("P@B", "missing_link"),
     ),
-    Example("Far enough even if free", [POST, draw(Slide, "S", [(-1, 1.6), (1, 1.6)])]),
     Example("Its own frame", [POST, draw(Slide, "S", [(0, 0), (1, 0)], posts=["P"])]),
 ]

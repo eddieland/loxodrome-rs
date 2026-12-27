@@ -121,8 +121,7 @@ impl Reads {
           "near_thing" | "near_place" => {
             self.uncertain.insert("near".into());
           }
-          "number_of" | "text_of" | "written" | "link_count" | "links_to" | "nearest_unlinked" | "geometry_of"
-          | "link_at" => {
+          "number_of" | "text_of" | "written" | "link_count" | "links_to" | "geometry_of" | "link_at" => {
             self.uncertain.insert(word.into());
           }
           _ => {}
@@ -155,7 +154,7 @@ impl Reads {
           if let Some(&word) = imports.get(index) {
             // Only an immediate at the exact argument position proves a slot.
             let slot = match word {
-              "number_of" | "text_of" | "written" | "link_count" | "nearest_unlinked" => Some(&last),
+              "number_of" | "text_of" | "written" | "link_count" => Some(&last),
               "links_to" | "geometry_of" | "link_at"
                 if matches!(last, Operator::I32Const { .. } | Operator::LocalGet { .. }) =>
               {

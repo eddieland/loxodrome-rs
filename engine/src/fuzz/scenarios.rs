@@ -65,8 +65,7 @@ impl Generator {
         };
       }
       if edge.quantity == "Length" && self.schema.of(kind).any(|p| p.holds == "point") {
-        let unlinked = self.shared.contains(&edge.name)
-          && (self.words.contains("links_to") || self.words.contains("nearest_unlinked"));
+        let unlinked = self.shared.contains(&edge.name) && self.words.contains("links_to");
         if self.words.contains("precedes") || unlinked {
           let close = if i == 0 && edge.role == Role::Reach {
             self

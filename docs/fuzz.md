@@ -53,7 +53,7 @@ no Example for that change. If a finding disappears because the rule returns not
 that a fault goes unseen. If the rule substitutes zero and passes the same key, fuzz fails and proposes
 an Example expecting a gap.
 Swapping the pins of a gap in `post.passage` warrants one line of advice. The search continues.
-At seed 61, renaming frames used to hide a certain finding in `post.clear`. Version 4 keeps the finding when the nearest possible and certain distances round to the same millimetre.
+At seed 61, renaming frames used to hide a certain finding in `post.clear`. Version 3 keeps the finding when a tied frame omits its supports.
 The same seed found repeated links to one post in `slide.offset`. Version 2 emits once per post.
 
 ## How maps are drawn

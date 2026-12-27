@@ -3,7 +3,6 @@
 use super::{End, Gap, Held, Rule, Severity};
 use crate::session::Bound;
 
-#[derive(Clone, Copy)]
 pub(super) struct Reading<'a> {
   pub name: &'a str,
   pub unit: &'a str,
@@ -76,31 +75,6 @@ impl Reading<'_> {
 }
 
 impl Rule {
-  // A candidate below the certain minimum matters only if it can fail.
-  // All later candidates pass once the first passing distance is reached.
-  pub(super) fn decisive_lists(&self, bound: &Bound, reading: &Reading<'_>) -> Vec<String> {
-    let matters = |&(distance, _): &(f64, crate::map::Thing)| {
-      let count = crate::rows::whole(distance / self.unit.factor);
-      let candidate = Reading { count, ..*reading };
-      self
-        .ends
-        .iter()
-        .flat_map(|e| e.choices(0))
-        .flatten()
-        .any(|&held| matches!(candidate.failure(held, None), Failure::Certain))
-    };
-    crate::session::with(|session| {
-      let map = session.map().expect("a judgement has a map");
-      bound
-        .candidates
-        .iter()
-        .copied()
-        .take_while(matters)
-        .map(|(_, thing)| map.id(thing).to_owned())
-        .collect()
-    })
-  }
-
   pub(super) fn verdict(&self, readings: &[Reading<'_>], bound: Option<&Bound>) -> Result<Option<Breach>, Gap> {
     let mut depends_on_bound = false;
     let mut possible = vec![false; readings.len()];

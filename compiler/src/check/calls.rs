@@ -181,7 +181,6 @@ impl Body<'_, '_> {
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
       }
-      Some(Item::Known("nearest_unlinked")) => return self.nearest_unlinked(values, named, at, out),
       Some(Item::Known("near")) => return self.near(values, named, at, out),
       Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
       Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),
@@ -687,56 +686,6 @@ impl Body<'_, '_> {
     Self::word("emit_gap", out);
     self.fail_if(code(Fault::Measured, at), out);
     out.extend([Op::W(W::End), Op::W(W::I32Const(0)), Op::W(W::GlobalSet(FAILED))]);
-  }
-
-  fn nearest_unlinked(&mut self, values: &[Expr], named: Named<'_>, at: Span, out: &mut Vec<Op>) -> Done<Type> {
-    let ([point, link, within], []) = (values, named) else {
-      return Err(Problem::new(at, "write nearest_unlinked(post, Frame.posts, meters(2))"));
-    };
-    let n = self.named_property(link)?;
-    let p = &self.shared.world.properties[n];
-    let crate::world::Holds::Links(to, true) = p.holds else {
-      return Err(Problem::new(link.at, "nearest_unlinked needs a forward list"));
-    };
-    if p.reverse_of.is_some()
-      || !self.shared.world.kinds[p.owner].kinds.is(LINE)
-      || !self.shared.world.kinds[to].kinds.is(POINT)
-      || self.shared.limit != Type::length()
-    {
-      return Err(Problem::new(
-        at,
-        "nearest_unlinked needs a list of points on a line and a length limit",
-      ));
-    }
-    self.covers(p.owner);
-    let target = Type::Thing(self.shared.world.kinds[to].kinds.clone());
-    let slot = self.used(n);
-    Self::word("why", out);
-    out.push(Op::W(W::Drop));
-    self.fitting(point, &target, "this link leads to", out)?;
-    self.fitting(within, &Type::length(), "nearest_unlinked takes", out)?;
-    out.push(Op::Property(slot));
-    Self::word("nearest_unlinked", out);
-    let result = self.local(ValType::I32);
-    out.push(set(result));
-    self.unless_known(result, &Type::Measured, Fault::Reach, at, out);
-    let address = self.new_measured(0, at, out);
-    out.push(get(result));
-    Self::word("list_count", out);
-    out.push(Op::W(W::If(BlockType::Empty)));
-    out.extend([get(address), Op::W(W::I32Const(1)), Op::W(W::I32Store(offset(IS, 2)))]);
-    out.extend([get(address), get(result), Op::W(W::I32Const(0))]);
-    Self::word("list_at", out);
-    out.push(Op::W(W::F64Store(offset(VALUE, 3))));
-    out.extend([get(address), get(result), Op::W(W::I32Const(1))]);
-    Self::word("list_at", out);
-    out.extend([
-      Op::W(W::I32TruncF64S),
-      Op::W(W::I32Store(offset(AT, 2))),
-      Op::W(W::End),
-      get(address),
-    ]);
-    Ok(Type::Measured)
   }
 
   /// `Measured(value)`, of the type of the limit.

@@ -1,12 +1,13 @@
 //! A post stands apart from other posts and from what it does not carry.
 
 use loxodrome_rules::{
-  AtLeast, Example, Judged, Length, Point, Rule, example, measured, meters, mm, near, nearest_unlinked,
+  AtLeast, Example, Judged, Length, Line, NoVerdict, Point, Reason, Rule, Thing, example, measured, meters, mm, near,
+  nothing,
 };
 
 use crate::kinds::{Frame, Net, Post, Slide};
 
-pub const RULE: Rule<Length> = Rule::new("post.clear", 4, AtLeast("min_room_mm"))
+pub const RULE: Rule<Length> = Rule::new("post.clear", 3, AtLeast("min_room_mm"))
   .reach(meters(2.0))
   .horizon(meters(2.0));
 
@@ -16,7 +17,32 @@ pub fn judge(post: Post) -> Judged<Length> {
   if near::<Post>(place, mm(300.0))?.len() > 1 {
     return Ok(measured(mm(0.0)).at(place));
   }
-  nearest_unlinked(post, Frame::POSTS, meters(2.0))
+  for frame in near::<Frame>(post, meters(2.0))? {
+    if matches!(frame.links_to(Frame::POSTS, post), Ok(true)) {
+      continue;
+    }
+    let gap = post.distance_to(frame)?;
+    // Pin a tie on the post even if a support list changes or goes missing.
+    let mut certain = false;
+    let mut tied = false;
+    for other in near::<Frame>(post, gap)? {
+      if other != frame && post.distance_to(other)? == gap {
+        tied = true;
+      }
+      if matches!(other.links_to(Frame::POSTS, post), Ok(false)) {
+        certain = true;
+      }
+    }
+    if !certain {
+      return Err(NoVerdict::on(Reason::MissingLink, frame));
+    }
+    if tied {
+      return Ok(measured(gap).at(place));
+    }
+    frame.name_in_finding();
+    return Ok(measured(gap).at(frame.nearest(place)?));
+  }
+  nothing()
 }
 
 pub fn examples() -> Vec<Example> {
@@ -34,21 +60,6 @@ pub fn examples() -> Vec<Example> {
     .fails("u0000", mm(0.), (0., 0.))
     .no_verdict("u0001", "missing_link")
     .north_up(),
-    example(
-      "Every choice writes zero millimetres",
-      [
-        post("P", (0., 0.)),
-        post("Q", (9., 0.)),
-        Net::draw("A", &[(-1., 0.), (1., 0.)]),
-        Slide::draw("B", &[(-1., 0.), (1., 0.)]),
-        Slide::draw("C", &[(-1., 0.0001), (1., 0.0001)]).with(Frame::POSTS, "Q"),
-      ],
-    )
-    .fails("P", mm(0.), (0., 0.)),
-    example(
-      "The nearest possible frame is already far enough",
-      [post("P", (0., 0.)), Net::draw("A", &[(-1., 1.6), (1., 1.6)])],
-    ),
     example(
       "An unknown first cannot hide a known fault",
       [

@@ -483,19 +483,6 @@ export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: 
   throw new _Unknown("as_said", why);
 }
 
-/** Minimum clearance to lines not listing this point. A tie in the limit's unit pins to the point. */
-export function nearestUnlinked<T extends Point>(point: T, link: Link<Line, T>, within: Length): Measured<Length> | null {
-  core.why();
-  const found = core.nearest_unlinked(point._number, passed(within), link.number);
-  if (found < 0) {
-    const why = core.why();
-    if (why < 0) return fault("nearestUnlinked needs a forward list, a minimum length and sufficient reach");
-    throw new _Unknown("as_said", why);
-  }
-  if (!core.list_count(found)) return null;
-  return { value: new Length(core.list_at(found, 0)), at: new Place(core.list_at(found, 1)) };
-}
-
 // What a rule says about itself.
 
 export type Value = Quantity<string, never> | number;

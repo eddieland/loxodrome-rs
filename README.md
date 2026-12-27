@@ -252,14 +252,10 @@ for place in crossings(chute, pit):  # where the chute comes over the border of 
 `near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
 
 ```python
-@rule("post.clear", version=4, limit=AtLeast("min_room_mm", Length), reach=meters(2), horizon=meters(2))
+@rule("post.clear", version=3, limit=…, reach=meters(2))
 def post_clear(post: Post) -> Measured:
-    if len(near(Post, post.place(), mm(300))) > 1:
-        return Measured(mm(0)).at(post.place())
-    return nearest_unlinked(post, Frame.posts, meters(2))
+    for frame in near(Frame, post, meters(2)):
 ```
-
-`nearest_unlinked` measures to the nearest line whose list excludes the point. It compares the nearest possible and nearest certain distances in the unit of the limit. If both pass, the rule passes. If both give the same written finding, it stands. Otherwise the gap names the lists that could change it. See [the worked example](docs/wiki/Missing-values.md#checking-one-id).
 
 An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.
 

@@ -42,7 +42,7 @@ def test_single_millimetre(tmp_path: Path) -> None:
     # Remove the two boundary examples to exercise the original coverage hole.
     source = (
         source[: source.index('    Example(\n        "Just inside')]
-        + source[source.index('    Example(\n        "The nearest one of any kind') :]
+        + source[source.index('    Example(\n        "The nearest') :]
     )
     original = run(source)["literals"]["numbers"][0]
     below = next(s for s in original["suggestions"] if 299 in s["alternatives"])

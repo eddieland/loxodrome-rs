@@ -1000,7 +1000,7 @@ impl Rule {
           cause: one.cause.clone(),
         });
       }
-      self.note_cause(first, gap, Some((&one.target, &one.named)), one.cause, &[]);
+      self.note_cause(first, gap, Some((&one.target, &one.named)), one.cause);
       return Ok(2);
     }
     self.shown.clear();
@@ -1034,9 +1034,6 @@ impl Rule {
     self.map_epoch = with(|session| {
       session.start(first, second);
       session.look(self.reach);
-      let limit = &self.section.rule.limit;
-      session.call.minimum_unit =
-        (self.unit.of == "Length" && limit.stricter == -1 && limit.upper.is_none()).then_some(self.unit.factor);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.call.numbers.extend(numbers.iter().map(|n| {
         if n.stricter == 0 {
@@ -1136,7 +1133,7 @@ impl Rule {
         });
         self.look_up(&[thing], thing);
         if !self.blocked() && !self.is_off() {
-          self.note_cause(thing, (reason.into(), about), None, cause, &[]);
+          self.note_cause(thing, (reason.into(), about), None, cause);
         }
         return NEXT;
       }
@@ -1192,17 +1189,10 @@ impl Rule {
   }
 
   fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>) {
-    self.note_cause(thing, (reason, about), emitted, None, &[]);
+    self.note_cause(thing, (reason, about), emitted, None);
   }
 
-  fn note_cause(
-    &mut self,
-    thing: i32,
-    (reason, about): Gap,
-    emitted: Option<Target<'_>>,
-    cause: Option<String>,
-    missing: &[String],
-  ) {
+  fn note_cause(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>, cause: Option<String>) {
     if reason == NOT_IN_DATA && emitted.is_none() {
       *self.not_in_data.entry(about).or_default() += 1;
       return;
@@ -1213,9 +1203,6 @@ impl Rule {
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
       "reason": reason, "about": about,
     });
-    if !missing.is_empty() {
-      gap["missing"] = json!(missing);
-    }
     let cause = with(|s| {
       cause.or_else(|| s.cause()).or_else(|| {
         if !matches!(reason.as_str(), "missing_thing" | "unknown_incoming") {
@@ -1373,15 +1360,7 @@ impl Rule {
     }
     let breach = match verdict {
       Err(gap) => {
-        // Re-evaluate which lists can affect a finding even on profile replay.
-        if let Some(bound) = &bound
-          && !bound.candidates.is_empty()
-        {
-          let missing = self.decisive_lists(bound, &readings[0]);
-          self.note_cause(first, gap, emitted, None, &missing);
-        } else {
-          self.note(first, gap, emitted);
-        }
+        self.note(first, gap, emitted);
         return Ok(2);
       }
       Ok(None) => {

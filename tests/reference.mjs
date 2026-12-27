@@ -86,7 +86,6 @@ const inNode = (run) => class extends Rule {
       number_of: (thing, at) => core.number_of(thing, facts.properties[at]),
       text_of: (thing, at) => core.text_of(thing, facts.properties[at]),
       written: (thing, at) => core.written(thing, facts.properties[at]),
-      nearest_unlinked: (thing, within, at) => core.nearest_unlinked(thing, within, facts.properties[at]),
       links_to: (thing, at, other) => core.links_to(thing, facts.properties[at], other),
       link_count: (thing, at) => core.link_count(thing, facts.properties[at]),
       link_at: (thing, at, one) => core.link_at(thing, facts.properties[at], one),

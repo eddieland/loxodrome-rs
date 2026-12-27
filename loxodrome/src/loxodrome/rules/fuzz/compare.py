@@ -113,8 +113,6 @@ def answers(report: Record, undo: dict[str, str] | None = None) -> Record:
                 # the lexically first one. Keep the reason and judgement.
                 item.pop("about", None)
                 if group == "gaps":
-                    if item["reason"] == "missing_link" and "missing" in item:
-                        item["missing"] = sorted(undo.get(s, s) for s in item["missing"])
                     # Only the names visited before an early stop are available.
                     item["subjects"] = []
             # Names supplied for a reader are a set. The key fixes the roles.

@@ -446,7 +446,7 @@ impl Told {
     };
     let mut reasons = BTreeMap::new();
     for one in &gaps {
-      let why = format!("{} ({})", text(&one["reason"]), crate::judging::gap_about(one));
+      let why = format!("{} ({})", text(&one["reason"]), text(&one["about"]));
       *reasons.entry(why).or_insert(0_u64) += 1;
     }
     self.0["map"] = json!({

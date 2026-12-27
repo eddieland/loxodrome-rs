@@ -3,12 +3,12 @@ from loxodrome.rules import (
     Example,
     Length,
     Measured,
+    NoVerdict,
     draw,
     fails,
     meters,
     mm,
     near,
-    nearest_unlinked,
     no_verdict,
     rule,
 )
@@ -18,7 +18,7 @@ from tests.park.kinds import Frame, Net, Post, Slide
 
 @rule(
     "post.clear",
-    version=4,
+    version=3,
     limit=AtLeast("min_room_mm", Length),
     reach=meters(2),
     horizon=meters(2),
@@ -29,7 +29,25 @@ def post_clear(post: Post) -> Measured:
     # The post itself is there too.
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
-    return nearest_unlinked(post, Frame.posts, meters(2))
+    for frame in near(Frame, post, meters(2)):
+        if frame.knows(Frame.posts) and frame.links_to(Frame.posts, post):
+            continue
+        gap = post.distance_to(frame)
+        # Pin a tie on the post even if a support list changes or goes missing.
+        certain = False
+        tied = False
+        for other in near(Frame, post, gap):
+            if other != frame and post.distance_to(other) == gap:
+                tied = True
+            if other.knows(Frame.posts) and not other.links_to(Frame.posts, post):
+                certain = True
+        if not certain:
+            raise NoVerdict("missing_link", frame)
+        if tied:
+            return Measured(gap).at(place)
+        frame.name_in_finding()
+        return Measured(gap).at(frame.nearest(place))
+    return Measured.nothing()
 
 
 EXAMPLES = [
@@ -44,21 +62,6 @@ EXAMPLES = [
         fails("u0000", mm(0), at=(0, 0)),
         no_verdict("u0001", "missing_link"),
         north_up=True,
-    ),
-    Example(
-        "Every choice writes zero millimetres",
-        [
-            draw(Post, "P", [(0, 0)]),
-            draw(Post, "Q", [(9, 0)]),
-            draw(Net, "A", [(-1, 0), (1, 0)]),
-            draw(Slide, "B", [(-1, 0), (1, 0)]),
-            draw(Slide, "C", [(-1, 0.0001), (1, 0.0001)], posts=["Q"]),
-        ],
-        fails("P", mm(0), at=(0, 0)),
-    ),
-    Example(
-        "The nearest possible frame is already far enough",
-        [draw(Post, "P", [(0, 0)]), draw(Net, "A", [(-1, 1.6), (1, 1.6)])],
     ),
     Example(
         "An unknown first cannot hide a known fault",

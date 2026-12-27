@@ -131,7 +131,6 @@ pub(crate) struct Judgement {
   pub(crate) selection: Option<HashSet<Thing>>,
   pub(crate) skipped: Vec<Thing>,
   pub(crate) bound: Option<Bound>,
-  pub(crate) minimum_unit: Option<f64>,
   /// Inputs and additional readings, in declaration order and base units.
   pub(crate) numbers: Vec<(Slot, Option<f64>)>,
   pub(crate) number_error: Option<(i32, &'static str)>,
@@ -190,8 +189,6 @@ pub(crate) struct Bound {
   /// uncovered link.
   pub at_horizon: bool,
   pub gap: (String, String),
-  /// Unknown lists that could lower the written minimum, in distance order.
-  pub candidates: Vec<(f64, Thing)>,
 }
 
 /// Identifies a candidate even when its measurement cannot be made.
@@ -392,7 +389,6 @@ impl Session {
   pub(crate) fn clear(&mut self) {
     self.call.invalid = false;
     self.call.cause = None;
-    self.call.minimum_unit = None;
     self.call.numbers.clear();
     self.call.bound = None;
     self.call.number_error = None;
@@ -601,7 +597,6 @@ macro_rules! each_word {
       reading_place(reading: i32, side: i32) -> i32;
       near_place(place: i32, kinds: i32, within: f64) -> i32;
       near_thing(thing: i32, kinds: i32, within: f64) -> i32;
-      nearest_unlinked(thing: i32, within: f64, property: i32) -> i32;
       line_new() -> i32;
       line_add(line: i32, place: i32) -> i32;
       list_new() -> i32;
@@ -965,7 +960,6 @@ pub fn rule_bound(direction: i32, reason: i32, subject: i32) -> i32 {
     };
     s.call.bound = Some(Bound {
       direction,
-      candidates: Vec::new(),
       at_horizon: why == "horizon",
       gap,
     });

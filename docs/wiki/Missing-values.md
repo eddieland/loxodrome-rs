@@ -62,17 +62,9 @@ A source outside the window could link to any post. To judge interior posts, sup
 
 ## Checking one id
 
-Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. The written ids still establish that P does not support A. If Q has no trusted position, it might be within 300 mm of P and the opening search for posts gets a gap.
+Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. An absent or too short list of supports on another frame at 498 mm leaves that finding intact. At a smaller distance the unknown list could change the answer and gives a gap. If all the nearest frames name P, keep looking.
 
-For a point and a forward list on lines, use `nearest_unlinked(post, Frame.posts, meters(2))`, `nearestUnlinked(post, Frame.posts, meters(2))` or `nearest_unlinked(post, Frame::POSTS, meters(2.0))`. Return it directly from a rule with a minimum length limit. It searches every kind that inherits the list. Missing lists and lists shorter than the schema minimum leave membership unknown.
-
-Imagine first that every unknown list excludes P, then that every unknown list includes P. The second choice can only remove candidates. Every completion therefore gives a minimum between those two distances, taking an empty set as infinity. Rounding to the limit's unit preserves that order. If the lower distance passes, every completion passes. If the two written distances agree below the limit, every completion gives that finding. Otherwise the extremes themselves prove that the result can change.
-
-Two frames touch P and omit their lists. A third is 0.111 mm away and names only Q. Both extremes write 0 mm. The nearest frame can change, so the finding names only P and pins to P. The helper uses that same pin whenever several drawings share the winning written distance, even when some list P. This keeps the pin stable as lists are filled in. With one drawing at the winning distance, the rule names it and pins to its nearest place.
-
-Move the third frame to 0.6 mm. Now the two extremes write 0 and 1 mm. Both fail a 1500 mm limit, but they give different findings. The `missing_link` gap lists both unknown frames in `missing`. Each could change the result with the other one carried. A list matters exactly when its frame could fail and its written distance is below the first certain candidate's, or there is no certain candidate and it could fail.
-
-For `post.room` every frame has its own answer. A missing list makes that frame's distance a lower bound. If it already passes, that pair is clear either way. Otherwise the callback leaves a gap just for that pair. In `post.apron` the count depends on the slide's pin and the pits near it. Keep both reads in its callback.
+Use `frame.knows(Frame.posts)` to check that the list supplies enough ids. In TypeScript write `frame.knows("posts")`. In Rust inspect `frame.links_to(Frame::POSTS, post)` before using `?`. For `post.room` each frame has its own answer. The callback keeps a missing list on that frame's key so other findings survive.
 
 ## Unknown unit
 

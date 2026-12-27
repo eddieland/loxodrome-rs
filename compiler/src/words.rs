@@ -73,7 +73,6 @@ pub const WORDS: &[Word] = &[
   word("reading_place", &[I, I], I),
   word("near_place", &[I, I, F], I),
   word("near_thing", &[I, I, F], I),
-  word("nearest_unlinked", &[I, F, I], I),
   word("list_new", &[], I),
   word("list_add", &[I, F], I),
   word("list_count", &[I], I),

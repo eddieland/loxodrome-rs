@@ -180,8 +180,6 @@ class _Rule:
             if slot not in self.old.slots:
                 raise SchemaError(f"unknown property number {slot} in {rule['id']}")
             p = self.old.slots[slot]
-            if "nearest_unlinked" in section.get("reads", []) and p["link"] == "several":
-                self.scope.add(p["owner"])
             self.read(p["owner"], p["name"])
         for kind in sorted(self.scope):
             self.cover(kind)
@@ -200,7 +198,7 @@ class _Rule:
         if not words:
             return
         old, new = self.old, self.new
-        if "near" in words or "nearest_unlinked" in words:
+        if "near" in words:
             for kind in sorted(old.kinds.keys() - self.scope):
                 if not any(p["type"] in GEOMETRY and not p["link"] for p in old.fields[kind].values()):
                     continue
@@ -213,7 +211,7 @@ class _Rule:
             if key in self.columns:
                 continue
             if p["link"]:
-                possible = bool(words & {"link_at", "link_count", "written", "links_to", "nearest_unlinked"})
+                possible = bool(words & {"link_at", "link_count", "written", "links_to"})
             elif p["type"] in GEOMETRY:
                 possible = bool(words & {"geometry_of", "near", p["type"]})
             else:

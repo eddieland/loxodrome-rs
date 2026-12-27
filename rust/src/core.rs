@@ -65,7 +65,6 @@ imports! {
     reading_place(reading: i32, side: i32) -> i32;
     near_place(place: i32, kinds: i32, within: f64) -> i32;
     near_thing(thing: i32, kinds: i32, within: f64) -> i32;
-      nearest_unlinked(thing: i32, within: f64, property: i32) -> i32;
     line_new() -> i32;
     line_add(line: i32, place: i32) -> i32;
     list_new() -> i32;

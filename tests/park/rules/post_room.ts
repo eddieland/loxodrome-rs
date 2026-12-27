@@ -1,13 +1,18 @@
 /** Leave room between a post and every frame it does not carry. */
-import { Length, atLeast, draw, emit, example, fails, meters, mm, near, noVerdict, rule } from "loxodrome/rules";
+import { Length, atLeast, draw, emit, example, fails, meters, mm, near, noVerdict, noVerdictOn, rule } from "loxodrome/rules";
 import { Frame, Post, Slide } from "../kinds.ts";
 
 const post = draw(Post, "P", [[0, 0]]);
 const frame = (id: string, y: number) => draw(Slide, id, [[-1, y], [1, y]], { posts: ["Q"] });
 
+function room(post: Post, frame: Frame, known: boolean): Length {
+  if (!known) throw noVerdictOn("missing_link", frame);
+  return post.distanceTo(frame);
+}
+
 export default rule({
   id: "post.room",
-  version: 4,
+  version: 3,
   each: Post,
   limit: atLeast("min_room_mm", Length),
   reach: meters(2.1),
@@ -16,13 +21,11 @@ export default rule({
 
   judge(post) {
     for (const frame of near(Frame, post, meters(2.1))) {
-      if (!frame.knows("posts")) {
-        emit(frame, () => ({ value: post.distanceTo(frame), lowerBound: ["missing_link", frame] }));
-      } else if (!frame.linksTo(Frame.posts, post)) {
-        emit(frame, () => ({
-          value: post.distanceTo(frame), at: frame.nearest(post.place()), show: { post: post.place() },
-        }));
-      }
+      const known = frame.knows("posts");
+      if (known && frame.linksTo(Frame.posts, post)) continue;
+      emit(frame, () => ({
+        value: room(post, frame, known), at: frame.nearest(post.place()), show: { post: post.place() },
+      }));
     }
     return null;
   },
@@ -37,7 +40,6 @@ export default rule({
     example("One missing list leaves the other finding intact",
       [post, draw(Post, "Q", [[9, 0]]), frame("A", 1), draw(Slide, "B", [[-1, 1], [1, 1]])],
       fails("P@A", mm(1000), [0, 1], { post: [0, 0] }), noVerdict("P@B", "missing_link")),
-    example("Far enough even if free", [post, draw(Slide, "S", [[-1, 1.6], [1, 1.6]])]),
     example("Its own frame", [post, draw(Slide, "S", [[0, 0], [1, 0]], { posts: ["P"] })]),
   ],
 });

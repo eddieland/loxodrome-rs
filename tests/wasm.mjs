@@ -112,7 +112,7 @@ const park = readFileSync("target/park.json", "utf8");
 }
 checked(park, "target/net_tested", 8);
 checked(park, "target/post_near", 8);
-checked(park, "target/post_room", 4);
+checked(park, "target/post_room", 3);
 checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
@@ -167,7 +167,7 @@ checked(park, "target/pit_sides", 3);
 // Measurements of the engine, which need no module.
 checked(park, "target/chute_enters", 8);
 checked(park, "target/chute_shade", 6);
-const clearances = checked(park, "target/post_clear", 11);
+const clearances = checked(park, "target/post_clear", 9);
 const sloping = openMap(core, park, JSON.stringify({
   crs: "OGC:CRS84", net: [],
   post: [{ id: "P", geometry: [0, 14592] }, { id: "Q", geometry: [100000, 0] }],
