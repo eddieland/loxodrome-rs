@@ -40,7 +40,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
     .unwrap_or_default();
   Ok(Module {
     edition: digest(bytes),
-    links: has("link_count") || has("link_at"),
+    links: has("link_count") || has("link_at") || has("links_to"),
     search: has("near_thing") || has("near_place"),
     texts,
   })

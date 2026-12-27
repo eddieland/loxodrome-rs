@@ -137,6 +137,12 @@ export class Thing {
   nameInFinding(): void {
     core.name(this._number);
   }
+  /** Whether a link names this thing, without reading the other targets. */
+  linksTo<B extends Thing>(link: Link<Thing, B>, other: B): boolean {
+    const answer = core.links_to(this._number, link.number, other._number);
+    if (answer < 0) throw new _Unknown("missing_link", this._number, link.number);
+    return answer !== 0;
+  }
   /** Whether the data has all of these, such as `slide.knows("height")`. None is known. */
   knows(...properties: (keyof this)[]): boolean {
     try {
@@ -217,6 +223,7 @@ export interface Kind<T extends Thing = Thing> {
 
 /** A property that leads from one kind to another. */
 export interface Link<A extends Thing, B extends Thing> {
+  readonly number: number;
   readonly name: string;
   readonly from: Kind<A>;
   to(): Kind<B>;

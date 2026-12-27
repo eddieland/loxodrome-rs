@@ -149,13 +149,15 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
 /// links. `T` is what it holds.
 #[derive(Debug)]
 pub struct Property<T> {
+  pub(crate) number: i32,
   pub(crate) name: &'static str,
   holds: PhantomData<T>,
 }
 
 impl<T> Property<T> {
-  pub const fn new(name: &'static str) -> Self {
+  pub const fn new(name: &'static str, number: i32) -> Self {
     Self {
+      number,
       name,
       holds: PhantomData,
     }

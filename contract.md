@@ -268,6 +268,13 @@ a new valid id can replace one occurrence of the same kind with a matching trust
 outline, heights and remaining fields. Otherwise keep the evidence until a new snapshot. A gap names the affected judgement and why it has no verdict.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
+The core import `links_to(thing, property, other) -> i32` takes three i32 values.
+It tests membership by id, returning 1 for yes, 0 for no and −1 for unknown.
+The link must be supplied and meet its minimum length. A reverse list requires
+the same coverage evidence as a count. The other targets can be rejected.
+Counting or following the list still needs the targets. Plan and record the
+property read on a worker as for `link_at`.
+
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
 

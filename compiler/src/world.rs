@@ -123,9 +123,10 @@ const MEASURES: [&str; 8] = [
   "holds",
   "square_meters",
 ];
-const TAKEN: [&str; 21] = [
+const TAKEN: [&str; 22] = [
   "id",
   "knows",
+  "links_to",
   "name_in_finding",
   "place",
   "start",

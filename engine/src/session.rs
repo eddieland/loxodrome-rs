@@ -315,6 +315,7 @@ macro_rules! each_word {
       text_of(thing: i32, property: i32) -> i32;
       link_count(thing: i32, property: i32) -> i32;
       link_at(thing: i32, property: i32, at: i32) -> i32;
+      links_to(thing: i32, property: i32, other: i32) -> i32;
       position_count(thing: i32) -> i32;
       place_on(thing: i32, position: i32) -> i32;
       place_height(place: i32) -> f64;
@@ -642,6 +643,31 @@ pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
     let target = *links.get(at as usize)? as i32;
     session.touch(target)?;
     Some(target)
+  }))
+}
+
+/// Whether a known list names this id. This does not follow the other
+/// links. As with link_count, an unknown list gives -1.
+pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
+  handle(with(|session| {
+    let from = session.touch(thing)?;
+    let to = session.touch(other)?;
+    let p = usize::try_from(property).ok()?;
+    let map = session.map()?;
+    if map.incomplete.contains_key(&p) {
+      // A reverse list must account for sources outside this piece too.
+      session.read_links(thing, property)?;
+      return None;
+    }
+    let one = map.schema.properties.get(p)?;
+    if !one.to.contains(&map.kind(to)) {
+      return None;
+    }
+    let links = map.links(from, p)?;
+    if links.len() < one.at_least as usize || (links.is_empty() && one.link == "one" && !one.optional) {
+      return None;
+    }
+    Some(i32::from(links.contains(&to)))
   }))
 }
 
