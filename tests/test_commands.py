@@ -46,7 +46,12 @@ def test_build_in_the_schema_directory(tmp_path: Path) -> None:
     rule = "rules/swing_room.py"
     # try needs no map and must not import a broken neighbour.
     (folder / "broken.py").write_text("raise RuntimeError()")
-    tried = json.loads(subprocess.check_output([lox, "try", rule, "--json"], cwd=tmp_path))
+    source_file = tmp_path / rule
+    source_file.write_text("import os\n" + source_file.read_text())
+    result = subprocess.run([lox, "try", rule, "--json"], cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert "may rewrite" in result.stderr and "unused imports" in result.stderr
+    assert "import os" not in source_file.read_text()
+    tried = json.loads(result.stdout)
     assert tried["budget"]["times"] == 2
     assert "wrong" not in tried
     assert any("--map FILE" in hint for hint in tried["look"])
@@ -54,3 +59,17 @@ def test_build_in_the_schema_directory(tmp_path: Path) -> None:
     assert b"words.py" in module and str(tmp_path).encode() not in module
     failed = subprocess.run([lox, "judge"], cwd=tmp_path, capture_output=True, text=True)
     assert failed.returncode == 2 and "--map FILE" in failed.stderr
+
+
+def test_hyphen_in_python_folder_is_diagnosed_before_import(tmp_path: Path) -> None:
+    folder = tmp_path / "water-park"
+    (folder / "rules").mkdir(parents=True)
+    (folder / "rules/test.py").write_text("raise AssertionError()")
+    (folder / "schema.toml").touch()
+    for command in (["check", "water-park"], ["try", "water-park/rules/test.py"]):
+        result = subprocess.run(
+            [Path(".venv/bin/lox").resolve(), *command], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert result.returncode == 2
+        assert "water_park" in result.stderr and "Python cannot import a folder with a hyphen" in result.stderr
+        assert not (folder / "kinds.py").exists()

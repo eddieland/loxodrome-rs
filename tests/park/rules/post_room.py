@@ -3,7 +3,7 @@ from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fail
 from tests.park.kinds import Frame, Post, Slide
 
 
-@rule("post.room", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(2.1))
+@rule("post.room", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(2.1), horizon=meters(2.1))
 def post_room(post: Post) -> Measured:
     """Leave room between a post and every frame it does not carry."""
     # Cover the full range of profiles. The engine tests each distance.

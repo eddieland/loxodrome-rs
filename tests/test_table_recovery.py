@@ -200,3 +200,33 @@ def test_anonymous_and_duplicate_frames_block_the_same_links_and_searches_as_jso
         post=Table(posts, crs=crs),
     )
     assert {(f["kind"], f["row"]) for f in found} == {("slide", 2), ("slide", 3), ("slide", 4), ("net", 1)}
+
+
+def test_prefixed_links_survive_recovery_until_a_post_arrives() -> None:
+    s = pytest.importorskip("shapely")
+    post = Table({"id": [1], "geometry": [s.Point(0, 0)]}, prefix="P/", crs=crs)
+    slide = Table(
+        {"id": [1], "geometry": [s.LineString([(0, 0), (0.00001, 0)])], "posts": [[1, 2, 1]], "corner": [1]},
+        prefix="S@",
+        crs=crs,
+    )
+    corner = Table({"id": [1]}, prefix="C")
+    with (
+        closing(open_map(park.schema, recover=True, post=post, slide=slide, corner=corner)) as on,
+        closing(Judge(park.schema, park.rule("post.near"))) as near,
+        closing(Judge(park.schema, park.rule("frame.posts"))) as count,
+    ):
+        [issue] = on.findings
+        assert issue["key"] == "schema.missing_target/S%401@posts"
+        [finding] = count.all().findings
+        assert finding["sources"] == [{"kind": "slide", "id": 1}]
+        assert finding["measured"] == 3
+        before = near.all(record_passes=True)
+        assert before.passed == ["post.near/S%401/P%2F1"] * 2
+        [gap] = before.gaps
+        assert gap["cause"] == issue["key"]
+        assert gap["about"] == "P/2"
+        assert gap["sources"] == [{"kind": "slide", "id": 1}, None]
+        on.change({"crs": crs, "post": [{"id": "P/2", "geometry": [0, 0]}]})
+        assert not on.findings
+        assert near.all(record_passes=True).passed == [*before.passed, "post.near/S%401/P%2F2"]

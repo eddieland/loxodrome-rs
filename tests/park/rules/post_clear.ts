@@ -10,6 +10,7 @@ export default rule({
   each: Post,
   limit: atLeast("min_room_mm", Length),
   reach: meters(2),
+  horizon: meters(2),
 
   judge(post) {
     const place = post.place();

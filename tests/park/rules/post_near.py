@@ -39,7 +39,7 @@ EXAMPLES = [
         no_verdict("S/P", "too_short"),
     ),
     Example("No post is given", [_slide(posts=[])], no_verdict("S", "missing_link")),
-    Example("The post is not there", [_slide()], no_verdict("S/P", "missing_thing")),
+    Example("The post is not there", [_slide()], no_verdict("S/P", "schema")),
     Example(
         "Nobody knows for whom",
         [draw(Slide, "S", [(0, 0), (4, 0)], posts=["P"]), _post(0.3)],

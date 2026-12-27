@@ -125,8 +125,10 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       assert_eq!(bare["problems"], json!([]));
       assert_eq!(bare["findings"][0]["subjects"][0], "t8");
       assert_eq!(bare["gaps"].as_array().unwrap().len(), 9);
-      assert_eq!(bare["gaps"][0]["about"], "t8");
-      assert_eq!(bare["gaps"][8]["about"], "t9");
+      for gap in bare["gaps"].as_array().unwrap() {
+        assert_eq!(gap["about"], "t9");
+        assert_eq!(gap["cause"], "schema.missing_target/t8@next");
+      }
       assert_eq!(bare["stopped"], json!([]));
     }
     let mut cut = worker.cut(&data, &cuts, 32).unwrap();

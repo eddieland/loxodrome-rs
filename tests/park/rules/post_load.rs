@@ -2,11 +2,11 @@
 //!
 //! Those of which nobody knows for whom they are count too.
 
-use loxodrome_rules::{AtMost, Drawn, Example, Judged, Rule, Thing, example, measured};
+use loxodrome_rules::{Below, Drawn, Example, Judged, Rule, Thing, example, measured};
 
 use crate::kinds::{Frame, FrameAgeGroup, Post, Slide};
 
-pub const RULE: Rule<i64> = Rule::new("post.load", 1, AtMost("max_frames"));
+pub const RULE: Rule<i64> = Rule::new("post.load", 1, Below("crowded_at"));
 
 pub fn judge(post: Post) -> Judged<i64> {
   let mut count = 0;

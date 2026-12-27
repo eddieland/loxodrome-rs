@@ -86,6 +86,10 @@ line!(GeoLineMaybeZ, MaybeSurveyed);
 macro_rules! interpolate {
   ($line:ident) => {
     impl $line {
+      /// Does this survey have a usable height at this place?
+      pub fn knows_height(self, at: impl Into<Ground>) -> bool {
+        core::knows_height(self.0, at.into().0.number()) == 1
+      }
       /// Height on this survey, interpolated between drawn vertices.
       pub fn height_at(self, at: impl Into<Ground>) -> Known<Length> {
         let point = at.into().0.number();

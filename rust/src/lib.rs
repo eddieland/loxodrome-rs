@@ -22,7 +22,7 @@ pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground
 pub use map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, near};
 pub use quantity::{Length, Value, meters, mm};
-pub use rule::{AtLeast, AtMost, Limit, Number, Rule, input};
+pub use rule::{Above, AtLeast, AtMost, Band, Below, Limit, Number, Rule, input};
 pub use serde_json::Value as Json;
 
 /// What the printed kinds are made of.

@@ -25,7 +25,7 @@ export default rule({
       [...corners, net({ testedWith: kg(19), corner: "new", ageGroup: "toddlers" })],
       fails("N", kg(19), [0, 0]),
     ),
-    example("The corner is not on the map", [net({ testedWith: kg(80), corner: "new" })]),
+    example("The corner is not on the map", [net({ testedWith: kg(80), corner: "new" })], noVerdict("N", "schema")),
     example("Nobody tested it", [net({})], noVerdict("N", "missing_value")),
   ],
 });

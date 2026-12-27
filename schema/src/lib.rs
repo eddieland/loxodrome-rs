@@ -94,5 +94,8 @@ pub fn read(file: &str, text: &str) -> Result<Layout, String> {
     let line = lines.get(&name).or_else(|| lines.get(kind)).copied().unwrap_or(1);
     format!("{file}:{line}: {error}")
   })?;
+  if !layout.shared.is_empty() {
+    loxodrome_engine::schema::Schema::read(&layout.json()).map_err(|e| format!("{file}: {e}"))?;
+  }
   Ok(layout)
 }

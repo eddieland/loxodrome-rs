@@ -1,4 +1,4 @@
-//! Layout 3. The frame belongs to the entire edit, including a removal.
+//! The frame belongs to the entire edit, including a removal.
 //! A bad survey with a sound plan is evidence on a live row.
 use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};

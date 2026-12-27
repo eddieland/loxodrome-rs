@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dis
 import traceback
 from pathlib import Path
 
@@ -51,6 +52,19 @@ class NoVerdict(Exception):
         super().__init__(reason, about)
         self.reason = reason
         self.about = about
+
+
+def _divided_by_zero(error: Exception) -> bool:
+    """Recognise division, including in a helper, without catching a user-raised exception."""
+    if type(error) is not ZeroDivisionError:
+        return False
+    frame = error.__traceback__
+    if frame is None:
+        return False
+    while frame.tb_next is not None:
+        frame = frame.tb_next
+    code = frame.tb_frame.f_code
+    return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
 
 
 def told(wrong: Exception) -> str:

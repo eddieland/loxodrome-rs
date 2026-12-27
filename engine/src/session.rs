@@ -98,6 +98,11 @@ struct SuspendedJudgement {
 /// caller must never bring back a view that has expired.
 #[derive(Default)]
 pub(crate) struct Judgement {
+  // A selection spans a batch. A full sweep (including Live and checked
+  // pieces) has no selection even when the host runs one job at a time.
+  pub(crate) selection: Option<HashSet<Thing>>,
+  pub(crate) skipped: Vec<Thing>,
+  pub(crate) bound: Option<Bound>,
   /// Inputs and additional readings, in declaration order and base units.
   pub(crate) numbers: Vec<(Slot, Option<f64>)>,
   pub(crate) number_error: Option<(i32, &'static str)>,
@@ -107,7 +112,10 @@ pub(crate) struct Judgement {
   names: HashSet<Thing>,
   judged: usize,
   pub(crate) emitted: Vec<Emission>,
-  others: HashSet<Thing>,
+  // An empty set marks a single unlocated emission. Only allocate the
+  // inner table for a partner with explicit places.
+  others: std::collections::HashMap<Thing, HashSet<String>>,
+  scope: Option<Destination>,
   whole_emissions: bool,
   emission_labels: usize,
   /// Everything that was read, also what is not on the map.
@@ -118,8 +126,12 @@ pub(crate) struct Judgement {
   /// Preserve the first missing dependency even if a module ignores the
   /// sentinel or finishes with no measurements.
   pub(crate) blocked: Option<(&'static str, String)>,
+  // A walk can continue down another branch after a forward link leaves
+  // the survey. Only an explicit bound can settle this unanswered read.
+  unfinished_walk: bool,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
+  near_error: Option<String>,
   invalid: bool,
   cause: Option<String>,
 }
@@ -141,9 +153,34 @@ pub(crate) enum Slot {
   Quantity,
 }
 
+/// Direction of the unknown remainder and what was left unmeasured.
+#[derive(Clone)]
+pub(crate) struct Bound {
+  pub direction: i32,
+  /// Validate the author's stopping point even if the gap names an earlier
+  /// uncovered link.
+  pub at_horizon: bool,
+  pub gap: (String, String),
+}
+
+/// Identifies a candidate even when its measurement cannot be made.
+#[derive(Clone)]
+pub(crate) struct Destination {
+  pub other: i32,
+  pub station: Option<String>,
+}
+
+pub(crate) enum Failure {
+  Said(String, String),
+  Read(Unknown),
+}
+
 /// One candidate, pending until the rule completes this call.
 pub(crate) struct Emission {
-  pub other: i32,
+  pub target: Destination,
+  pub bound: Option<Bound>,
+  pub gap: Option<Failure>,
+  pub cause: Option<String>,
   pub value: f64,
   pub place: i32,
   pub named: Vec<Thing>,
@@ -229,6 +266,9 @@ impl Session {
   }
   pub(crate) fn take_emissions(&mut self) -> Vec<Emission> {
     self.call.others.clear();
+    if self.call.scope.take().is_some() {
+      self.call.wrong_look.get_or_insert("unfinished emission");
+    }
     std::mem::take(&mut self.call.emitted)
   }
   /// What the finding of this judgement names, the judged things first.
@@ -251,8 +291,13 @@ impl Session {
     self.call.emission_labels = labels;
   }
   /// Misuse of a search or an emission.
-  pub(crate) fn wrong_look(&self) -> Option<&'static str> {
-    self.call.wrong_look
+  pub(crate) fn wrong_look(&self) -> Option<String> {
+    self
+      .call
+      .near_error
+      .clone()
+      .or_else(|| self.call.wrong_look.map(str::to_owned))
+      .or_else(|| self.call.scope.as_ref().map(|_| "unfinished emission".to_owned()))
   }
 
   /// Enter a batch of interpreted calls.
@@ -260,14 +305,13 @@ impl Session {
   /// # Errors
   /// The judge owns the accumulating report, so recursive use of that
   /// very judge would mix two reports.
-  pub fn enter(&mut self, rule: i32) -> Result<(), &'static str> {
+  pub fn enter(&mut self, rule: i32, selection: Option<Vec<Thing>>) -> Result<(), &'static str> {
     if self.active == Some(rule) || self.parents.iter().any(|parent| parent.rule == rule) {
       return Err("the same judge is already running");
     }
     if let Some(rule) = self.active.replace(rule) {
       let mut call = std::mem::take(&mut self.call);
-      // Save pins already handed to the judge before retiring the rule's
-      // tickets.
+      // Save the judge's pins before retiring the rule's tickets.
       let emission_places = call.emission_pins().map(|pin| self.place(*pin)).collect();
       self.parents.push(SuspendedJudgement {
         rule,
@@ -276,10 +320,12 @@ impl Session {
       });
       self.retire();
     }
+    self.call.selection = selection.map(|things| things.into_iter().collect());
     Ok(())
   }
 
   pub(crate) fn leave(&mut self) {
+    self.call.selection = None;
     self.active = self.parents.pop().map(|mut parent| {
       self.retire();
       for (pin, place) in parent.call.emission_pins().zip(parent.emission_places) {
@@ -308,18 +354,23 @@ impl Session {
     self.call.invalid = false;
     self.call.cause = None;
     self.call.numbers.clear();
+    self.call.bound = None;
     self.call.number_error = None;
     self.call.named.clear();
     self.call.names.clear();
     self.call.judged = 0;
     self.call.emitted.clear();
     self.call.others.clear();
+    self.call.skipped.clear();
+    self.call.scope = None;
     self.emission_format(false, 0);
     self.call.touched.clear();
     self.call.home = None;
     self.call.reach = None;
     self.call.blocked = None;
+    self.call.unfinished_walk = false;
     self.call.wrong_look = None;
+    self.call.near_error = None;
     self.retire();
   }
 
@@ -351,9 +402,12 @@ impl Session {
   }
 
   fn block_read(&mut self, reason: &'static str, about: String) {
-    self.call.emitted.clear();
-    self.call.named.truncate(self.call.judged);
+    if self.call.scope.is_none() {
+      self.call.emitted.clear();
+      self.call.named.truncate(self.call.judged);
+    }
     self.call.blocked.get_or_insert((reason, about));
+    self.call.unfinished_walk = false;
   }
 
   fn full_list(&mut self, list: i32) -> Option<&Vec<f64>> {
@@ -373,9 +427,19 @@ impl Session {
       map.blocked_link(thing, property as usize)
     };
     if let Some((reason, target)) = gap {
-      if matches!(reason, "missing_thing" | "unknown_incoming")
-        && let Some(t) = self.map()?.ids.find(&target)
-        && self.map()?.omission(t).is_some()
+      if reason == "missing_thing" {
+        let t = map.ids.find(&target)?;
+        let (why, about, cause) = map.link_failure(thing, property as usize, t);
+        let can_bound = self.call.blocked.is_none() || self.call.unfinished_walk;
+        if self.call.blocked.is_none() {
+          self.call.cause = cause;
+        }
+        self.block_read(why, about);
+        self.call.unfinished_walk = can_bound && why == "outside_coverage";
+        self.touch(t as i32);
+      } else if reason == "unknown_incoming"
+        && let Some(t) = map.ids.find(&target)
+        && map.omission(t).is_some()
       {
         self.block(reason, t);
       } else {
@@ -442,6 +506,12 @@ macro_rules! each_word {
   ($with:ident) => {
     $with! {
       name(thing: i32) -> i32;
+      emit_begin(other: i32, along: i32) -> i32;
+      emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      knows_height(ticket: i32, place: i32) -> i32;
+      written(thing: i32, property: i32) -> i32;
+      precedes(one: i32, other: i32) -> i32;
+      rule_bound(direction: i32, reason: i32, subject: i32) -> i32;
       emit(other: i32, value: f64, place: i32) -> i32;
       emit_show(label: i32, place: i32) -> i32;
       natural_log(value: f64) -> f64;
@@ -600,71 +670,160 @@ pub fn name(thing: i32) -> i32 {
   })
 }
 
-/// Stage a measurement for another thing, in base units. Names since the
-/// previous emission belong to this one. Any misuse invalidates the rule.
-pub fn emit(other: i32, value: f64, place: i32) -> i32 {
+/// Open a callback before any of its reads. Only a measurement or an
+/// explicit gap can close it. A station belongs to the first judged thing.
+pub fn emit_begin(other: i32, along: i32) -> i32 {
   with(|s| {
-    let thing = other as Thing;
-    if s.call.judged == 0
-      || !s.map().is_some_and(|m| m.kind(thing) != crate::map::NOT_HERE)
-      || !value.is_finite()
-      || place < -1
-      || place >= 0 && s.place(place).is_none()
-    {
-      s.call.wrong_look = Some("invalid thing, value or place in emit");
+    if s.call.unfinished_walk && s.call.scope.is_none() {
+      // An earlier read belongs to the entire call, never this callback.
+      s.call.unfinished_walk = false;
       return -1;
     }
-    if s.call.whole_emissions && value.fract() != 0.0 {
-      s.call.wrong_look = Some("emit needs a whole number for this limit");
-      return -1;
+    if s.call.scope.is_some() || s.call.blocked.is_some() || !s.valid_target(other) {
+      return s.bad_answer("invalid or nested emission");
     }
-    // Check the complete target now. A later gap may discard this batch
-    // before comparison, but it must not hide a malformed measurement.
-    if s
-      .call
-      .numbers
-      .iter()
-      .any(|(slot, reading)| *slot != Slot::Input && reading.is_none())
-    {
-      s.call.wrong_look = Some("missing additional reading in emit. Supply it with also");
-      return -1;
+    let station = if along == -1 {
+      None
+    } else {
+      let Some(p) = s.place(along).filter(|p| Some(&p.thing) == s.call.named.first()) else {
+        return s.bad_answer("the emission place must be on the judged thing");
+      };
+      // Match crossings' own identity, including a second visit to the
+      // same grid position. Drawn vertices need no geographic coordinates.
+      Some(if p.part == 0. {
+        p.index.to_string()
+      } else {
+        format!("{}:{}:{}", p.index, p.position.lon_ndeg, p.position.lat_ndeg)
+      })
+    };
+    s.call.scope = Some(Destination { other, station });
+    0
+  })
+}
+
+/// Close a callback with a reason in the same form as a returned gap.
+pub fn emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
+  with(|s| {
+    s.stage(
+      -1,
+      0.,
+      -1,
+      Some(Failure::Read(Unknown {
+        reason,
+        about,
+        subject,
+        property,
+      })),
+    )
+  })
+}
+
+/// The same for an interpreted rule.
+pub fn emit_gap_said(reason: String, about: String) -> i32 {
+  with(|s| s.stage(-1, 0., -1, Some(Failure::Said(reason, about))))
+}
+
+/// Stage a measurement. A target of -1 closes the current callback.
+pub fn emit(other: i32, value: f64, place: i32) -> i32 {
+  with(|s| s.stage(other, value, place, None))
+}
+
+impl Session {
+  fn valid_target(&self, other: i32) -> bool {
+    self.call.judged > 0
+      && self
+        .map()
+        .is_some_and(|m| m.kind(other as Thing) != crate::map::NOT_HERE)
+  }
+
+  fn bad_answer(&mut self, why: &'static str) -> i32 {
+    self.call.wrong_look = Some(why);
+    -1
+  }
+
+  fn stage(&mut self, other: i32, value: f64, place: i32, mut gap: Option<Failure>) -> i32 {
+    let mut cause = None;
+    let target = match self.call.scope.take() {
+      Some(target) if other == -1 => {
+        if let Some((reason, about)) = self.call.blocked.take() {
+          self.call.unfinished_walk = false;
+          cause = self.call.cause.take();
+          gap = Some(Failure::Said(reason.into(), about));
+        }
+        target
+      }
+      None if gap.is_none() && self.valid_target(other) => Destination { other, station: None },
+      _ => return self.bad_answer("invalid or nested emission"),
+    };
+    if gap.is_none() {
+      if !value.is_finite() || place < -1 || place >= 0 && self.place(place).is_none() {
+        return self.bad_answer("invalid value or place in emit");
+      }
+      if self.call.whole_emissions && value.fract() != 0. {
+        return self.bad_answer("emit needs a whole number for this limit");
+      }
+      if self
+        .call
+        .numbers
+        .iter()
+        .any(|(slot, reading)| *slot != Slot::Input && reading.is_none())
+      {
+        return self.bad_answer("missing additional reading in emit. Supply it with also");
+      }
     }
-    if !s.call.others.insert(thing) {
-      s.call.wrong_look = Some("emit names the same thing twice in one call");
-      return -1;
+    let thing = target.other as Thing;
+    use std::collections::hash_map::Entry;
+    let fresh = match self.call.others.entry(thing) {
+      Entry::Vacant(entry) => {
+        entry.insert(target.station.iter().cloned().collect());
+        true
+      }
+      Entry::Occupied(mut entry) => {
+        !entry.get().is_empty()
+          && target
+            .station
+            .as_ref()
+            .is_some_and(|station| entry.get_mut().insert(station.clone()))
+      }
+    };
+    if !fresh {
+      return self.bad_answer("emit names the same thing twice in one call at the same place");
     }
-    s.touch(other);
-    let mut named = s.call.named[..s.call.judged].to_vec();
+    self.touch(target.other);
+    let mut named = self.call.named[..self.call.judged].to_vec();
     if !named.contains(&thing) {
       named.push(thing);
     }
-    for extra in s.call.named.drain(s.call.judged..) {
-      s.call.names.remove(&extra);
+    for extra in self.call.named.drain(self.call.judged..) {
+      self.call.names.remove(&extra);
       if extra != thing {
         named.push(extra);
       }
     }
     // An input belongs to the rule. An `also` belongs to just the next
     // emission, so the next candidate must supply its own readings.
-    let numbers = s
+    let numbers = self
       .call
       .numbers
       .iter_mut()
       .map(|(slot, value)| (*slot, if *slot == Slot::Input { *value } else { value.take() }))
       .collect();
-    s.call.emitted.push(Emission {
+    self.call.emitted.push(Emission {
+      bound: self.call.bound.take(),
       numbers,
-      other,
+      target,
+      gap,
+      cause,
       value,
       place,
       named,
       shown: Vec::new(),
     });
     0
-  })
+  }
 }
 
-/// Show a place on the last emission, by the index of its label.
+/// Show another place on the last measurement.
 pub fn emit_show(label: i32, place: i32) -> i32 {
   show_on_last(Label::Index(label), place)
 }
@@ -738,6 +897,35 @@ pub fn rule_input(slot: i32) -> f64 {
   })
 }
 
+/// The true primary reading can be higher (+1) or lower (-1).
+/// Bind the reason to this candidate, without changing the comparison.
+pub fn rule_bound(direction: i32, reason: i32, subject: i32) -> i32 {
+  with(|s| {
+    let Some(why) = crate::judge::reason_of(reason).filter(|&r| r != "not_in_data") else {
+      return s.bad_answer("invalid reason for a bound");
+    };
+    let Some(id) = s.map().and_then(|m| m.known_id(subject as Thing)).map(str::to_owned) else {
+      return s.bad_answer("a bound must name a thing");
+    };
+    if !matches!(direction, 1 | -1) || s.call.bound.is_some() {
+      return s.bad_answer("give one direction for a bound");
+    }
+    s.touch(subject);
+    let gap = if std::mem::take(&mut s.call.unfinished_walk) {
+      let (reason, table) = s.call.blocked.take().expect("unfinished link");
+      (reason.into(), table)
+    } else {
+      (why.into(), id)
+    };
+    s.call.bound = Some(Bound {
+      direction,
+      at_horizon: why == "horizon",
+      gap,
+    });
+    0
+  })
+}
+
 /// Supply one additional reading in base units. A duplicate invalidates the
 /// answer.
 pub fn rule_also(slot: i32, value: f64) -> i32 {
@@ -789,6 +977,39 @@ pub fn text_of(thing: i32, property: i32) -> i32 {
     })
   })
   .unwrap_or(-1)
+}
+
+/// Count a forward list as written, including repetitions and missing ids.
+/// Only the source is a dependency, even when there are no target rows.
+pub fn written(thing: i32, property: i32) -> i32 {
+  handle(with(|s| {
+    let t = s.touch(thing)?;
+    let m = s.map()?;
+    let p = m.schema.properties.get(property as usize)?;
+    let kind = m.kind(t);
+    if p.reverse_of.is_some() || p.link != "several" || !m.schema.of(kind).any(|own| own.number == p.number) {
+      s.call.wrong_look = Some("written needs a forward link list of this kind");
+      return None;
+    }
+    Some(m.links(t, p.number)?.len() as i32)
+  }))
+}
+
+/// Strict order of map identities, independent of row or handle order.
+pub fn precedes(one: i32, other: i32) -> i32 {
+  handle(with(|s| {
+    let (a, b) = (s.touch(one)?, s.touch(other)?);
+    let map = s.map()?;
+    let earlier = map.known_id(a)? < map.known_id(b)?;
+    if !earlier
+      && a != b
+      && s.call.named.first() == Some(&a)
+      && s.call.selection.as_ref().is_some_and(|owners| !owners.contains(&b))
+    {
+      s.call.skipped.push(b);
+    }
+    Some(i32::from(earlier))
+  }))
 }
 
 /// How many links, -1 if the data does not say.
@@ -1009,4 +1230,10 @@ pub fn unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
 /// The number of the last reason, once: whoever asks again gets -1.
 pub fn why() -> i32 {
   handle(with(|session| session.why.take()))
+}
+
+/// Why a search stopped this judgement. Read before leaving it, even on a guest
+/// trap.
+pub fn near_error() -> Option<String> {
+  with(|s| s.call.near_error.clone())
 }

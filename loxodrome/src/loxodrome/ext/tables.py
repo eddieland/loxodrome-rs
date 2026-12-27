@@ -28,11 +28,13 @@ class Table:
 
     Names in nulls and units are source column names. XY means longitude and
     latitude in degrees. Set z to require a height at every vertex.
+    prefix goes before each id and every link targeting this table.
     """
 
     data: Any
     _: KW_ONLY
     id: str = "id"
+    prefix: str = ""
     geometry: str = "geometry"
     crs: str | int | None = None
     z: Literal["m", "mm"] | None = None
@@ -63,30 +65,32 @@ def open_map(schema: Schema, **tables: Any) -> Map:
     # A table named recover remains a table. A flag cannot be table data.
     recover = tables.pop("recover") if isinstance(tables.get("recover"), bool) else False
     rows: dict[str, Any] | None = {"crs": "OGC:CRS84", "units": {}} if recover else None
-    seen: set[str] = set()
+    seen: dict[str, type[Thing]] = {}
     for name, data in sorted(tables.items()):
         if name not in kinds:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
-        batch = _read(schema, kinds[name], table, seen, rows)
-        if batch is not None:
-            batches.append(batch)
+        batches.append(_read(schema, kinds[name], table, seen, rows))
+    prefixed = any(batch.table.prefix for batch in batches)
+    if prefixed:
+        _connect(schema, batches, seen, rows, covers)
     previous = core.selected()
-    if rows is not None:
-        if covers is not None:
-            rows["covers"] = covers
-        try:
-            return Map.of_rows(schema, rows)
-        except BaseException:
-            core.select(previous)
-            raise
     on = Map(schema)
     try:
+        if rows is not None:
+            if covers is not None:
+                rows["covers"] = covers
+            on.change(rows)
+            if prefixed:
+                core.table_sources(batches)
+            return on
         edited()
         try:
             core.load_tables(batches)
         except ValueError as e:
             raise SchemaError(str(e)) from None
+        if covers is not None:
+            on.change({"crs": "OGC:CRS84", "covers": covers})
         if problems := on.findings:
             problem = problems[0]
             target = next(iter(problem["subjects"]), None)
@@ -97,8 +101,6 @@ def open_map(schema: Schema, **tables: Any) -> Map:
                         f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {problem['detail']}"
                     )
             raise SchemaError(problem["detail"])
-        if covers is not None:
-            on.change({"crs": "OGC:CRS84", "covers": covers})
         return on
     except BaseException:
         on.close()
@@ -110,7 +112,8 @@ def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
     """Findings, gaps and counts for absent data as one Arrow table.
 
     Findings and gaps share key and subjects. A finding carries limit_certain
-    and limit_alternatives. Counts have neither a key nor subjects.
+    and limit_alternatives. Table sources give the original kind, id text
+    and whether the id was an integer. Counts have neither a key nor subjects.
     Set geometry for a GeoArrow WKB point per finding and GeoParquet metadata.
     A gap has no known place. Its geometry is null.
     """
@@ -124,6 +127,8 @@ class _Batch:
     table: Table
     kind: type[Thing]
     ids: list[str]
+    prefix_bytes: int
+    integer_ids: list[bool]
     positions: Positions | None
     number: int
     names: dict[str, str] = field(default_factory=dict)
@@ -132,10 +137,52 @@ class _Batch:
     links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
 
 
+def _connect(
+    schema: Schema,
+    batches: list[_Batch],
+    seen: dict[str, type[Thing]],
+    recovered: dict[str, Any] | None,
+    covers: Covers | None,
+) -> None:
+    """Resolve source ids only after every concrete target table is known."""
+    for batch in batches:
+        for number, rows in batch.links:
+            prop = schema.properties[number]
+            assert issubclass(prop.type, Thing)
+            targets = [other for other in batches if issubclass(other.kind, prop.type)]
+            for i, row in enumerate(rows):
+                if not row:
+                    continue
+                for j, value in enumerate(row):
+                    matches = [
+                        other.table.prefix + value
+                        for other in targets
+                        if seen.get(other.table.prefix + value) is other.kind
+                    ]
+                    if not matches and (recovered is not None or covers is not None):
+                        # A missing id can still have an unambiguous namespace.
+                        prefixes = {other.table.prefix for other in targets}
+                        if len(prefixes) <= 1:
+                            matches = [next(iter(prefixes), "") + value]
+                    if len(matches) != 1:
+                        where = f"{batch.kind.table}.{batch.names[prop.name]} row {i} link {j}"
+                        if matches:
+                            raise SchemaError(f"{where}: ambiguous id {value!r} could mean {', '.join(matches)}")
+                        raise SchemaError(f"{where}: missing {prop.type.table} with source id {value!r}")
+                    row[j] = matches[0]
+                if recovered is not None:
+                    recovered[batch.kind.table][i][prop.name] = row if prop.several else row[0]
+        if recovered is not None:
+            # Only source metadata goes to the native column adapter.
+            batch.links.clear()
+
+
 def _read(
-    schema: Schema, kind: type[Thing], table: Table, seen: set[str], rows: dict[str, Any] | None
-) -> _Batch | None:
+    schema: Schema, kind: type[Thing], table: Table, seen: dict[str, type[Thing]], rows: dict[str, Any] | None
+) -> _Batch:
     name = kind.table
+    if not isinstance(table.prefix, str) or not re.fullmatch("[!-~]{0,63}", table.prefix):
+        raise SchemaError(f"{name}: prefix must be 0 to 63 printable ASCII characters without spaces")
     spatial = kind.shape != "none"
     data = table.data
     arrow = not isinstance(data, Mapping)
@@ -174,8 +221,7 @@ def _read(
     raw = column(data, name, table.id, None)[0] if arrow else data[table.id]
     fields = _fields(schema, kind, table, data, [key for key in names if key not in required])
     if rows is not None:
-        _recover(schema, kind, table, data, raw, fields, rows)
-        return None
+        return _recover(schema, kind, table, data, raw, fields, rows, seen)
 
     points = None
     if spatial:
@@ -190,15 +236,19 @@ def _read(
                 raise ImportError("Install loxodrome[shapely] to read Shapely objects") from e
     expected_ids = len(raw)
     ids = []
+    integer_ids = []
     for i, value in enumerate(raw):
-        key = _id(value, f"{name}.{table.id} row {i}")
+        key = table.prefix + _id(value, f"{name}.{table.id} row {i}")
+        if len(key) > 64:
+            raise SchemaError(f"{name}.{table.id} row {i}: id with prefix exceeds 64 characters")
+        integer_ids.append(not isinstance(value, str))
         if key in seen:
             raise SchemaError(f"{name}.{table.id} row {i}: {key} appears twice")
-        seen.add(key)
+        seen[key] = kind
         ids.append(key)
     if len(ids) != expected_ids:
         raise SchemaError(f"{name}.{table.id}: column length differs from its values")
-    batch = _Batch(table, kind, ids, points, schema.kinds.index(kind))
+    batch = _Batch(table, kind, ids, len(table.prefix), integer_ids, points, schema.kinds.index(kind))
     if points is not None and len(points.starts) != len(ids) + 1:
         raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
     for key, prop, values, units, policy in fields:
@@ -263,12 +313,28 @@ def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: l
 
 
 def _recover(
-    schema: Schema, kind: type[Thing], table: Table, data: Any, raw: Any, fields: Iterable[_Field], rows: dict[str, Any]
-) -> None:
+    schema: Schema,
+    kind: type[Thing],
+    table: Table,
+    data: Any,
+    raw: Any,
+    fields: Iterable[_Field],
+    rows: dict[str, Any],
+    seen: dict[str, type[Thing]],
+) -> _Batch:
     # Send every occurrence through the same edit. Dropping rows or opening
     # them separately loses duplicates, blocked links and search evidence.
     name = kind.table
-    output = [{"id": _row_id(value)} for value in raw]
+    batch = _Batch(table, kind, [], len(table.prefix), [], None, schema.kinds.index(kind))
+    output = []
+    for value in raw:
+        key = _row_id(value)
+        if isinstance(key, str) and key:
+            key = table.prefix + key
+            batch.ids.append(key)
+            batch.integer_ids.append(not isinstance(value, str))
+            seen[key] = kind
+        output.append({"id": key})
     rows[name] = output
     rows["units"][name] = {}
     if len(output) != len(raw):
@@ -299,6 +365,16 @@ def _recover(
             elif prop.links:
                 value = [_row_id(v) for v in value] if isinstance(value, (list, tuple)) else _row_id(value)
             row[prop.name] = _json_cell(value)
+        if prop.links:
+            batch.names[prop.name] = key
+            links: list[list[str] | None] = []
+            for row in output:
+                cell = row.get(prop.name)
+                ids: Any = cell if prop.several else [cell]
+                # Malformed links must reach the row reader unchanged.
+                links.append(ids if isinstance(ids, list) and all(isinstance(v, str) and v for v in ids) else None)
+            batch.links.append((prop.number, links))
+    return batch
 
 
 def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, str | None]:

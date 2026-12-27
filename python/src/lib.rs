@@ -34,6 +34,9 @@ mod rules {
   #[pymodule_export]
   const WORDS_OF_CORE: u32 = loxodrome_engine::rule::WORDS;
 
+  #[pymodule_export]
+  const MAX_EXTENT_M: f64 = loxodrome_engine::grid::MAX_EXTENT_M;
+
   /// The macro of the module does not see what another macro makes.
   #[pymodule_init]
   fn words(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -109,7 +112,14 @@ mod rules {
     on_map(|map| {
       map.connect();
       Ok(())
-    })
+    })?;
+    table_sources(tables)
+  }
+
+  /// Keep the source ids also when the row reader recovered the tables.
+  #[pyfunction]
+  fn table_sources(tables: Vec<super::columns::Columns>) -> PyResult<()> {
+    on_map(|map| tables.iter().try_for_each(|table| table.remember(map)))
   }
 
   /// Add, replace and take away things. Gives those that changed, and those
@@ -195,6 +205,12 @@ mod rules {
     judge::rule_texts(rule).map_err(PyValueError::new_err)
   }
 
+  /// The reason an interpreted callback could not measure its target.
+  #[pyfunction]
+  fn emit_gap_said(reason: String, about: String) -> i32 {
+    loxodrome_engine::session::emit_gap_said(reason, about)
+  }
+
   /// A named place in a measurement from Python.
   #[pyfunction]
   fn emit_show_said(label: String, place: i32) -> i32 {
@@ -220,8 +236,14 @@ mod rules {
   }
 
   #[pyfunction]
-  fn judge_enter(rule: i32) -> PyResult<()> {
-    with(|s| s.enter(rule)).map_err(PyValueError::new_err)
+  #[pyo3(signature = (rule, selection=None))]
+  fn judge_enter(rule: i32, selection: Option<Vec<u32>>) -> PyResult<()> {
+    with(|s| s.enter(rule, selection)).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  fn near_error() -> Option<String> {
+    loxodrome_engine::session::near_error()
   }
 
   #[pyfunction]
@@ -232,7 +254,12 @@ mod rules {
   /// JSON with everything that a rule said since the last time.
   #[pyfunction]
   fn judge_said(rule: i32) -> PyResult<String> {
-    let said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    let mut said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    with(|session| {
+      if let Some(map) = session.map() {
+        super::columns::sources(map, &mut said);
+      }
+    });
     Ok(said.to_string())
   }
 
@@ -356,8 +383,9 @@ mod numbers {
       $(
         #[pyfunction]
         pub fn $name($($value: $kind),*) -> PyResult<$gives> {
+          let word = loxodrome_engine::session::WORDS.contains(&stringify!($name));
           let result=loxodrome_engine::session::$name($($value),*);
-          if loxodrome_engine::session::WORDS.contains(&stringify!($name)) {
+          if word {
             match loxodrome_engine::session::read_status() {
               1=>return Err(pyo3::exceptions::PyValueError::new_err("blocked map read")),
               2=>return Err(pyo3::exceptions::PyValueError::new_err("invalid or expired geometry view")),

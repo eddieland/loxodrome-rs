@@ -163,6 +163,7 @@ unsafe extern "C" fn text_call(
         .and_then(|[schema, rule, file, profile]: [String; 4]| judge::open_rule(&schema, &rule, &file, &profile)),
     ),
     "rule_facts" => answer(judge::rule_facts(number)),
+    "near_error" => answer(Ok(crate::session::near_error())),
     "rule_notes" => answer(judge::rule_notes(number)),
     "strangers" => {
       answer(two(&given).and_then(|(profile, ids): (String, Vec<String>)| crate::settings::strangers(&profile, &ids)))

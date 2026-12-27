@@ -22,12 +22,12 @@ def main() -> None:
         answers = []
         with closing(Map.of_rows(use.schema, rows)) as data:
             for profile in profiles:
-                out = Lists()
+                out = Lists(record_passes=True)
                 out.out.findings.extend(data.findings)
                 with closing(Judge(use.schema, rule, profile)) as judge:
-                    out.out.add(judge.all())
+                    out.out.add(judge.all(record_passes=True))
                     assert not judge.notes()
-                answers.append({**out.said(), "tried": Lists().said(), "problems": [], "notes": []})
+                answers.append({**out.said(), "tried": Lists(record_passes=True).said(), "problems": [], "notes": []})
         path.with_suffix(".answers.json").write_text(json.dumps(answers))
 
 

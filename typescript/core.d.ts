@@ -1,5 +1,11 @@
 /** What `rules.ts` stands on: the words of the core, which take and give only numbers. */
 declare module "core" {
+  export function emit_begin(other: number, along: number): number;
+  export function emit_gap(reason: number, about: number, subject: number, property: number): number;
+  export function knows_height(ticket: number, place: number): number;
+  export function written(thing: number, property: number): number;
+  export function precedes(one: number, other: number): number;
+  export function rule_bound(direction: number, reason: number, subject: number): number;
   export function emit(other: number, value: number, place: number): number;
   export function emit_show(label: number, place: number): number;
   export function natural_log(value: number): number;

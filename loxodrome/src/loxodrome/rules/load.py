@@ -48,6 +48,7 @@ class Use:
 
     def __init__(self, folder: Path, only: Path | None = None) -> None:
         self.folder = folder
+        python_folder(folder)
         self.schema: Schema = schema_at(folder)
         found = [file for file in files(folder / "rules") if only in (None, file)]
         self.rules = [Loaded(self.module(f"rules/{file.name}"), file) for file in found]
@@ -68,6 +69,17 @@ class Use:
             if one.rule.id == id or one.file == Path(id):
                 return one
         raise SchemaError(f"there is no rule {id}. There are: {', '.join(one.rule.id for one in self.rules)}")
+
+
+def python_folder(folder: Path) -> None:
+    """Diagnose the import path before generating kinds or running the type checker."""
+    path = folder.resolve()
+    if path.is_relative_to(Path.cwd()):
+        for part in path.relative_to(Path.cwd()).parts or (path.name,):
+            if "-" in part:
+                raise SchemaError(
+                    f"Rename {part} to {part.replace('-', '_')} because Python cannot import a folder with a hyphen."
+                )
 
 
 def files(folder: Path) -> list[Path]:

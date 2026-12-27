@@ -60,9 +60,10 @@ def run() -> None:
             )
             cut = worker.cut(case["data"], case["cuts"], owners=case.get("owners"))
             if case.get("owners"):
-                assert [p["owner"] for p in cut["plan"]["pieces"]] == [[0, 1], [1, 1]]
+                assert [p["owner"] for p in cut["plan"]["pieces"]] == [p["owner"] for p in case["plan"]["pieces"]]
+                first = next(iter(case["owners"]))
                 try:
-                    worker.cut(case["data"], case["cuts"], owners={"P": (0, 2)})
+                    worker.cut(case["data"], case["cuts"], owners={first: (0, len(case["cuts"][1]) + 1)})
                 except ValueError as error:
                     assert "outside the cuts" in str(error)
                 else:

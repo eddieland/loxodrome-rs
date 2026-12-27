@@ -16,7 +16,10 @@ type Named<'e> = &'e [(String, Expr)];
 
 /// Bytes of what was measured: whether it is something, the value, the place,
 /// and the list of the places that it shows.
-const MEASURED: i32 = 24;
+const MEASURED: i32 = 32;
+const DIRECTION: u64 = 20;
+const REASON: u64 = 24;
+const SUBJECT: u64 = 28;
 const IS: u64 = 0;
 const AT: u64 = 4;
 const VALUE: u64 = 8;
@@ -26,7 +29,7 @@ const SHOWN: u64 = 16;
 fn words_of(kind: &Type) -> Vec<&'static str> {
   match kind {
     Type::Thing(kinds) => {
-      let mut all = vec!["name_in_finding", "knows", "links_to"];
+      let mut all = vec!["name_in_finding", "knows", "links_to", "precedes", "written"];
       for (base, words) in [
         (POINT, &["place"][..]),
         (
@@ -60,11 +63,11 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
     Type::Place => vec!["distance_to"],
     Type::Geometry("GeoPoint") => vec!["place"],
     Type::Geometry("GeoLine") => vec!["start", "end", "length"],
-    Type::Geometry("GeoLineZ" | "GeoLineMaybeZ") => vec!["start", "end", "length", "height_at"],
+    Type::Geometry("GeoLineZ" | "GeoLineMaybeZ") => vec!["start", "end", "length", "height_at", "knows_height"],
     Type::Geometry("GeoPolygon") => vec!["holds", "square_meters"],
     Type::Ground => vec!["distance_to"],
     Type::Surveyed | Type::MaybeSurveyed => vec!["distance_to", "height_um"],
-    Type::Measured => vec!["at", "show"],
+    Type::Measured => vec!["at", "show", "lower_bound", "upper_bound"],
     Type::List(_) => vec!["append", "sort"],
     _ => vec![],
   }
@@ -88,10 +91,10 @@ impl Body<'_, '_> {
       Some(Item::Strange(problem)) => return Err(problem),
       Some(Item::Known("NoVerdict")) => return Err(Problem::new(at, "write `raise` before it")),
       Some(Item::Known("emit")) => {
-        let ([other, measured], []) = (values, named) else {
+        let ([other, measured, rest @ ..], []) = (values, named) else {
           return Err(Problem::new(at, "write emit(other, Measured(value).at(place))"));
         };
-        return self.emit(other, measured, at, out);
+        return self.emit(other, measured, rest, at, out);
       }
       Some(Item::Known(word @ ("setting" | "also"))) => {
         let Some(Expr {
@@ -522,7 +525,7 @@ impl Body<'_, '_> {
   }
 
   /// Stage the same value and shown places that a single return would give.
-  fn emit(&mut self, other: &Expr, measured: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+  fn emit(&mut self, other: &Expr, measured: &Expr, rest: &[Expr], at: Span, out: &mut Vec<Op>) -> Done<Type> {
     let kind = self.value(other, out)?;
     if !matches!(kind, Type::Thing(_)) {
       return Err(Problem::new(
@@ -530,10 +533,59 @@ impl Body<'_, '_> {
         "emit needs a thing to identify this measurement",
       ));
     }
-    self.fitting(measured, &Type::Measured, "emit takes", out)?;
-    let address = self.keep(&Type::Measured, out)[0];
+    let address = self.local(ValType::I32);
+    let scoped = matches!(measured.kind, Kind::Lambda(..));
+    if let Kind::Lambda(args, body) = &measured.kind {
+      if !args.is_empty() || rest.len() > 1 {
+        return Err(Problem::new(
+          at,
+          "give emit a function with no arguments and optionally a place on the judged thing",
+        ));
+      }
+      let partner = self.local(ValType::I32);
+      out.extend([tee(partner)]);
+      if let [place] = rest {
+        self.fitting(place, &Type::Ground, "the station is", out)?;
+      } else {
+        out.push(Op::W(W::I32Const(-1)));
+      }
+      Self::word("emit_begin", out);
+      self.fail_if(code(Fault::Measured, at), out);
+      out.push(Op::W(W::Block(BlockType::Empty)));
+      let start = out.len();
+      self.fitting(body, &Type::Measured, "emit takes", out)?;
+      // An expression can only return early through leave(). Land here
+      // even when a helper passed a failure on from deeper in the call.
+      let mut depth = 0;
+      for op in &mut out[start..] {
+        match op {
+          Op::W(W::Block(_) | W::Loop(_) | W::If(_)) => depth += 1,
+          Op::W(W::End) => depth -= 1,
+          Op::W(W::Return) => *op = Op::W(W::Br(depth)),
+          _ => {}
+        }
+      }
+      out.extend([
+        set(address),
+        Op::W(W::End),
+        Op::W(W::GlobalGet(super::FAILED)),
+        Op::W(W::If(BlockType::Empty)),
+      ]);
+      self.emission_failure(partner, at, out);
+      out.extend([Op::W(W::Else), Op::W(W::I32Const(-1))]);
+    } else {
+      if !rest.is_empty() {
+        return Err(Problem::new(
+          at,
+          "for a station use emit(other, lambda: Measured(value), place)",
+        ));
+      }
+      self.fitting(measured, &Type::Measured, "emit takes", out)?;
+      out.push(set(address));
+    }
     out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
     self.fail_if(code(Fault::Measured, at), out);
+    self.send_bound(address, at, out);
     out.push(get(address));
     if self.shared.limit == Type::Int {
       out.extend([Op::W(W::I64Load(offset(VALUE, 3))), Op::W(W::F64ConvertI64S)]);
@@ -585,7 +637,49 @@ impl Body<'_, '_> {
       Op::W(W::End),
       Op::W(W::End),
     ]);
+    if scoped {
+      out.push(Op::W(W::End));
+    }
     Ok(Type::Nothing)
+  }
+
+  /// Convert only recognized gaps. Index errors, traps and budget
+  /// exhaustion must propagate to the host as before.
+  fn emission_failure(&self, partner: u32, at: Span, out: &mut Vec<Op>) {
+    use crate::code::{ABOUT, FAILED, PROPERTY, REASON, SUBJECT};
+    let is = |fault| {
+      [
+        W::GlobalGet(FAILED),
+        W::I32Const(24),
+        W::I32ShrU,
+        W::I32Const(fault),
+        W::I32Eq,
+      ]
+      .map(Op::W)
+    };
+    out.extend(is(super::MISSING));
+    out.push(Op::W(W::If(BlockType::Empty)));
+    for field in [REASON, ABOUT, SUBJECT, PROPERTY] {
+      out.extend([Op::W(W::I32Const(0)), Op::W(W::I32Load(offset(field, 2)))]);
+    }
+    Self::word("emit_gap", out);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.push(Op::W(W::Else));
+    let [zero, root] = super::ARITHMETIC;
+    out.extend(is(zero));
+    out.extend(is(root));
+    out.extend([Op::W(W::I32Or), Op::W(W::I32Eqz), Op::W(W::If(BlockType::Empty))]);
+    self.leave(out);
+    out.extend([
+      Op::W(W::End),
+      Op::W(W::I32Const(crate::words::reason("arithmetic"))),
+      Op::W(W::I32Const(ABOUT_THING)),
+      get(partner),
+      Op::W(W::I32Const(0)),
+    ]);
+    Self::word("emit_gap", out);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.extend([Op::W(W::End), Op::W(W::I32Const(0)), Op::W(W::GlobalSet(FAILED))]);
   }
 
   /// `Measured(value)`, of the type of the limit.
@@ -617,7 +711,7 @@ impl Body<'_, '_> {
   fn new_measured(&mut self, is: i32, at: Span, out: &mut Vec<Op>) -> u32 {
     out.push(Op::W(W::I32Const(MEASURED)));
     let address = self.help(Helper::Alloc, at, out);
-    for (to, value) in [(IS, is), (AT, -1), (SHOWN, 0)] {
+    for (to, value) in [(IS, is), (AT, -1), (SHOWN, 0), (DIRECTION, 0)] {
       out.extend([
         get(address),
         Op::W(W::I32Const(value)),
@@ -625,6 +719,22 @@ impl Body<'_, '_> {
       ]);
     }
     address
+  }
+
+  /// A measurement can be stored, passed through helpers or discarded.
+  /// Publish its bound only when the rule actually gives this reading.
+  pub(super) fn send_bound(&self, address: u32, at: Span, out: &mut Vec<Op>) {
+    out.extend([
+      get(address),
+      Op::W(W::I32Load(offset(DIRECTION, 2))),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    for field in [DIRECTION, REASON, SUBJECT] {
+      out.extend([get(address), Op::W(W::I32Load(offset(field, 2)))]);
+    }
+    Self::word("rule_bound", out);
+    self.fail_if(code(Fault::Measured, at), out);
+    out.push(Op::W(W::End));
   }
 
   fn extreme(&mut self, name: &str, values: &[Expr], out: &mut Vec<Op>) -> Done<Type> {
@@ -746,7 +856,63 @@ impl Body<'_, '_> {
       return Err(self.unknown_word(&kind, name, at));
     }
     match (&kind, name) {
+      (Type::Measured, "lower_bound" | "upper_bound") => {
+        let (
+          [
+            Expr {
+              kind: Kind::Text(reason),
+              ..
+            },
+            thing,
+          ],
+          [],
+        ) = (values, named)
+        else {
+          return Err(Problem::new(at, "name the reason and the thing left unknown"));
+        };
+        let code_of = match &**reason {
+          "horizon" => 10,
+          "not_in_data" => return Err(Problem::new(at, "give the reason for this particular bound")),
+          why if crate::words::REASONS.contains(&why) => crate::words::reason(why),
+          _ => return Err(Problem::new(at, "unknown reason for a bound")),
+        };
+        let address = self.keep(&kind, out)[0];
+        out.extend([get(address), Op::W(W::I32Load(offset(DIRECTION, 2)))]);
+        self.fail_if(code(Fault::Measured, at), out);
+        out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
+        self.fail_if(code(Fault::Measured, at), out);
+        let direction = if name == "lower_bound" { 1 } else { -1 };
+        for (field, n) in [(DIRECTION, direction), (REASON, code_of)] {
+          out.extend([
+            get(address),
+            Op::W(W::I32Const(n)),
+            Op::W(W::I32Store(offset(field, 2))),
+          ]);
+        }
+        out.push(get(address));
+        if !matches!(self.value(thing, out)?, Type::Thing(_)) {
+          return Err(Problem::new(thing.at, "a bound names a thing"));
+        }
+        out.extend([Op::W(W::I32Store(offset(SUBJECT, 2))), get(address)]);
+        return Ok(Type::Measured);
+      }
       (Type::Measured, "show") => return self.show(values, named, at, out),
+      (Type::Thing(kinds), "written") => {
+        let ([link], []) = (values, named) else {
+          return Err(Problem::new(at, "write frame.written(Frame.posts)"));
+        };
+        return self.written_links(kinds.number(), link, out);
+      }
+      (Type::Thing(_), "precedes") => {
+        let ([other], []) = (values, named) else {
+          return Err(Problem::new(at, "give precedes one other thing"));
+        };
+        if !matches!(self.value(other, out)?, Type::Thing(_)) {
+          return Err(Problem::new(at, "precedes takes a thing"));
+        }
+        Self::word("precedes", out);
+        return Ok(Type::Bool);
+      }
       (Type::Thing(kinds), "links_to") => {
         let [link, other] = values else {
           return Err(Problem::new(
@@ -772,7 +938,7 @@ impl Body<'_, '_> {
       (Type::Thing(_), "nearest" | "distance_to") | (Type::Thing(_), "holds") => &[Type::Place],
       (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to")
       | (Type::Measured, "at")
-      | (Type::Geometry(_), "holds" | "height_at") => &[Type::Ground],
+      | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
       (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
@@ -853,9 +1019,24 @@ impl Body<'_, '_> {
         return Ok(Type::Int.maybe());
       }
       (Type::Surveyed, "height_um") => {
-        out.push(number(1));
+        let point = self.local(ValType::I32);
+        let height = self.local(ValType::F64);
+        out.extend([tee(point), number(1)]);
         Self::word("vertex_height", out);
-        out.push(Op::W(W::I64TruncF64S));
+        // A broken required survey inside an emission remains a local
+        // schema gap. Do not trap converting the sentinel to an integer.
+        out.extend([
+          tee(height),
+          get(height),
+          Op::W(W::F64Ne),
+          Op::W(W::If(BlockType::Empty)),
+          get(point),
+        ]);
+        Self::word("place_thing", out);
+        let owner = self.local(ValType::I32);
+        out.push(set(owner));
+        self.miss("missing_height", ABOUT_THING, get(owner), number(0), at, out);
+        out.extend([Op::W(W::End), get(height), Op::W(W::I64TruncF64S)]);
         return Ok(Type::Int);
       }
       (Type::Thing(_), "place" | "start") => {
@@ -928,6 +1109,10 @@ impl Body<'_, '_> {
       (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to") => {
         Self::word("place_distance", out);
         return Ok(Type::length());
+      }
+      (Type::Geometry(_), "knows_height") => {
+        Self::word("knows_height", out);
+        return Ok(Type::Bool);
       }
       (Type::Geometry(_), "height_at") => {
         let place = self.keep(&Type::Ground, out)[0];

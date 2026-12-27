@@ -11,7 +11,10 @@ class Surveyed(Ground):
 
     def height_um(self) -> int:
         """The recorded whole micrometers."""
-        return int(core.vertex_height(self._n, 1))
+        height = core.vertex_height(self._n, 1)
+        if height != height:
+            raise NoVerdict("missing_height", core.id_of(core.place_thing(self._n)))
+        return int(height)
 
 
 class Geometry:
@@ -47,6 +50,10 @@ class GeoLine(Geometry):
 
 
 class _Survey(GeoLine):
+    def knows_height(self, place: Ground) -> bool:
+        """Whether this survey can give a height here, including between vertices."""
+        return core.knows_height(self._n, place._n) == 1
+
     def height_at(self, place: Ground) -> Length:
         """Interpolate on this survey. An unknown sample leaves a gap."""
         height = core.geometry_height(self._n, place._n)

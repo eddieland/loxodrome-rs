@@ -168,15 +168,28 @@ impl Session {
     let kinds = self.full_list(kinds)?.clone();
     // A `reach` is whole micrometers, so a third of a meter is not above
     // itself.
-    let left = self.call.reach.map(|reach| reach + 0.5 - within);
-    let Some(left) = left.filter(|&left| left >= 0.0) else {
-      self.call.wrong_look = Some("it looks farther than the `reach` that it says");
+    let distance = within / 1000.;
+    let Some(reach) = self.call.reach else {
+      self.call.near_error = Some(format!(
+        "near asks for {distance} mm but the rule declares no reach. Declare reach for the farthest search"
+      ));
       return None;
     };
+    let left = reach + 0.5 - within;
+    if !within.is_finite() || left < 0. {
+      self.call.near_error = Some(format!(
+        "near asks for {distance} mm but reach is {} mm. Increase reach or shorten the search",
+        reach / 1000.
+      ));
+      return None;
+    }
     // Parts of such a line lie where the map has nothing. After an edit there,
     // nobody could tell that this has to be judged again.
     if from.thing >= made::FIRST && from.thing != Thing::MAX {
-      self.call.wrong_look = Some("it looks around a line that is not on the map");
+      self.call.near_error = Some(format!(
+        "near asks for {distance} mm around a line that is not on the map. Use a place on the map from this judgement (reach {} mm)",
+        reach / 1000.
+      ));
       return None;
     }
     let home = self.home(from);
@@ -194,7 +207,7 @@ impl Session {
     }
     let requested = kinds.iter().map(|&k| k as u8);
     if let Some(name) = requested.clone().find_map(|k| map.missing_table(k)) {
-      self.call.blocked.get_or_insert(("missing_table", name.to_owned()));
+      self.block_read("missing_table", name.to_owned());
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
       return None;
     }
@@ -271,7 +284,17 @@ impl Session {
 /// micrometers, seen from above. `kinds` is a list with numbers of kinds.
 pub fn near_place(place: i32, kinds: i32, within: f64) -> i32 {
   handle(with(|session| {
-    let place = session.place(place)?;
+    let Some(place) = session.place(place) else {
+      let reach = session
+        .call
+        .reach
+        .map_or_else(|| "no reach declared".to_owned(), |v| format!("reach {} mm", v / 1000.));
+      session.call.near_error = Some(format!(
+        "near asks for {} mm from a place outside this judgement ({reach}). Get the place again in this call",
+        within / 1000.
+      ));
+      return None;
+    };
     let own = |_: &Map, home: &Home| {
       (
         (vec![home.plane_from(&place).project(place.ecef)], false),

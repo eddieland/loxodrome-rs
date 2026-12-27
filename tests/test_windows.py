@@ -1,14 +1,18 @@
 """A working snapshot can lose or gain a coverage claim even without row edits."""
 
+import json
 from contextlib import closing
+from copy import copy
 from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules import SchemaError
+from loxodrome.rules import SchemaError, core
 from loxodrome.rules.describe import typescript
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Covers, Judge, Live, Map
+
+from example.judge import judge
 
 PARK = Use(Path("tests/park"))
 CRS = "OGC:CRS84"
@@ -77,3 +81,185 @@ def test_the_generated_header_names_concrete_tables_and_the_forward_property() -
     assert 'incoming_m?: Partial<Record<"frame.posts", number>>' in types
     kinds = next(line for line in types.splitlines() if "kinds?: Partial" in line)
     assert '"net"' in kinds and '"slide"' in kinds and '"frame"' not in kinds
+
+
+Rows = dict[str, Any]
+
+
+def timeline(names: list[str], initial: Rows, *edits: Rows) -> Rows:
+    """Judge each snapshot afresh, and keep the small edits for the live hosts."""
+    use = copy(PARK)
+    use.rules = [PARK.rule(name) for name in names]
+    rows: Rows = {"crs": CRS}
+    steps = []
+    for change in (initial, *edits):
+        if "covers" in change:
+            rows["covers"] = change["covers"]
+        for table in sorted((rows.keys() | change.keys()) - {"covers", "removed", "crs"}):
+            things = {r["id"]: r for r in rows.get(table, []) if r["id"] not in change.get("removed", [])}
+            things.update((r["id"], r) for r in change.get(table, []))
+            rows[table] = list(things.values())
+        expected = judge(use, rows, record_passes=True)
+        assert not expected["stopped"]
+        steps.append(dict(edit={"crs": CRS, **change}, data=rows.copy(), expected=expected))
+    return dict(names=names, steps=steps)
+
+
+def installations() -> Rows:
+    frame = dict(id="F", geometry=[[98000, 0], [100000, 0]], posts=["P", "Q"], age_group=None)
+    return timeline(
+        ["frame.posts", "post.near"],
+        dict(post=[dict(id="P", geometry=[98000, 0], age_group=None)], slide=[frame]),
+        dict(covers=dict(shell=SHELL)),
+        dict(covers=dict(shell=SHELL, kinds={"post": "world"})),
+        dict(covers=dict(shell=SHELL), post=[dict(id="Q", geometry=[102000, 0], age_group=None)]),
+        dict(removed=["Q"]),
+        dict(covers=None),
+    )
+
+
+def walks() -> Rows:
+    # The missing branch comes first. The other branch still needs to be walked.
+    frame = dict(geometry=[[0, 0], [1000, 0]], posts=["P"])
+    good = dict(frame, id="B", corner="one")
+    remote = dict(frame, id="A", corner="away")
+    return timeline(
+        ["post.depth"],
+        dict(
+            covers=dict(shell=SHELL, incoming_m={"frame.posts": 2}),
+            post=[dict(id="P", geometry=[0, 0])],
+            net=[],
+            slide=[remote, good],
+            corner=[dict(id="one", part_of="two"), dict(id="two", part_of="three"), dict(id="three", part_of=None)],
+        ),
+        dict(slide=[dict(good, corner="two")]),
+        dict(corner=[dict(id="away", part_of=None)]),
+        dict(corner=[dict(id="away", part_of="one")]),
+        dict(removed=["away"]),
+        dict(covers=dict(shell=SHELL)),
+    )
+
+
+def aprons() -> Rows:
+    pit = dict(id="A", geometry={"shell": [[-1000, 0], [-2000, 0], [-2000, 1000]]})
+    east = [[-100000, -100000], [14500, -100000], [14500, 100000], [-100000, 100000]]
+    return timeline(
+        ["post.apron"],
+        dict(
+            post=[dict(id="P", geometry=[0, 0])],
+            slide=[
+                dict(id=key, geometry=[[x, -1000], [x, 1000]]) for key, x in [("L", -5000), ("R", 10000), ("C", -15000)]
+            ],
+            pit=[pit],
+        ),
+        dict(covers=dict(shell=SHELL, kinds={"pit": {"shell": east}})),
+        dict(covers=dict(shell=east)),
+        dict(covers=dict(shell=SHELL)),
+        dict(removed=["A"]),
+    )
+
+
+def pairs() -> Rows:
+    first = dict(id="A", geometry=[102000, 0])
+    return timeline(
+        ["post.pair"],
+        dict(post=[first, dict(id="Z", geometry=[98000, 0])]),
+        dict(covers=dict(shell=SHELL), removed=["A"]),
+        dict(post=[first]),
+        dict(covers=None),
+        dict(post=[dict(id="A", geometry=[110000, 0])]),
+        dict(covers=dict(shell=SHELL), post=[dict(id="A", geometry=[90000, 0]), dict(id="Z", geometry=[80000, 0])]),
+    )
+
+
+def replay(case: Rows) -> list[Rows]:
+    steps = case["steps"]
+    with closing(Map.of_rows(PARK.schema, steps[0]["data"])) as on:
+        live = Live(on, [PARK.rule(name) for name in case["names"]], record_passes=True)
+        try:
+            for i, step in enumerate(steps):
+                if i:
+                    live.change(step["edit"])
+                expected = step["expected"]
+                out = live.outcome()
+                assert out.findings == expected["findings"]
+                assert out.gaps == expected["gaps"]
+                assert out.passed == expected["passed"]
+        finally:
+            for rule in live.judges:
+                rule.close()
+    return [step["expected"] for step in steps]
+
+
+def test_a_windowed_destination_can_be_absent_without_a_data_fault() -> None:
+    bad, cut, world, added, gone, restored = replay(installations())
+    assert bad == world == restored
+    assert cut == gone
+    [issue] = bad["findings"]
+    assert issue["key"] == bad["gaps"][0]["cause"] == "schema.missing_target/F@posts"
+    assert not cut["findings"]
+    [gap] = cut["gaps"]
+    assert gap == dict(
+        rule="post.near", key="post.near/F/Q", subjects=["F", "Q"], reason="outside_coverage", about="post"
+    )
+    assert bad["passed"] == cut["passed"] == ["frame.posts/F", "post.near/F/P"]
+    assert not added["gaps"] and not added["findings"]
+    assert added["passed"] == [*cut["passed"], "post.near/F/Q"]
+
+
+def test_one_known_branch_can_settle_a_walk() -> None:
+    certain, short, known, longer, gone, incoming = replay(walks())
+    assert short == gone
+    for snapshot, n in [(certain, 3), (longer, 4)]:
+        [finding] = snapshot["findings"]
+        assert (finding["key"], finding["bound"], finding["measured"]) == ("post.depth/P", "lower", n)
+        assert not snapshot["gaps"] and not snapshot["passed"]
+    for snapshot, table in [(short, "corner"), (incoming, "net")]:
+        [gap] = snapshot["gaps"]
+        assert (gap["key"], gap["reason"], gap["about"]) == ("post.depth/P", "outside_coverage", table)
+        assert not snapshot["findings"] and not snapshot["passed"]
+    assert known["passed"] == ["post.depth/P"]
+
+
+def test_the_middle_search_alone_leaves_the_pit_survey() -> None:
+    full, cut, smaller, restored, clear = replay(aprons())
+    assert full == restored
+    assert full["passed"] == ["post.apron/P@C", "post.apron/P@R"]
+    assert cut["findings"] == full["findings"]
+    assert [f["key"] for f in cut["findings"]] == ["post.apron/P@L"]
+    assert cut["passed"] == ["post.apron/P@C"]
+    for snapshot, key, table in [(cut, "post.apron/P@R", "pit"), (smaller, "post.apron/P", "slide")]:
+        [gap] = snapshot["gaps"]
+        assert (gap["key"], gap["reason"], gap["about"]) == (key, "outside_coverage", table)
+    assert not smaller["passed"] and not smaller["findings"]
+    assert clear["passed"] == ["post.apron/P@C", "post.apron/P@L", "post.apron/P@R"]
+
+
+def test_the_earlier_post_can_be_outside_the_map() -> None:
+    case = pairs()
+    full, cut, extra, restored, apart, inner = replay(case)
+    assert full == restored
+    assert [f["key"] for f in full["findings"]] == ["post.pair/A@Z"]
+    for snapshot, ends in [(cut, "Z"), (extra, "AZ"), (inner, "A")]:
+        assert not snapshot["findings"] and not snapshot["passed"]
+        assert [(g["key"], g["reason"], g["about"]) for g in snapshot["gaps"]] == [
+            ("post.pair/" + end, "outside_coverage", "post") for end in ends
+        ]
+    assert apart["passed"] == ["post.pair/A@Z"]
+
+    # The inner search can see A. Selecting only Z is different from
+    # judging both ends in pieces, where A has a job of its own.
+    with (
+        closing(Map.of_rows(PARK.schema, case["steps"][-1]["data"])),
+        closing(Judge(PARK.schema, PARK.rule("post.pair"))) as rule,
+    ):
+        core.judge_passes(rule.number, 1)
+        later = next(t for t in core.subjects(rule.judges) if core.id_of(t) == "Z")
+        selected, _ = rule.again(later)
+        assert selected.passed == []
+        [gap] = selected.gaps
+        assert (gap["key"], gap["reason"], gap["about"]) == ("post.pair/A@Z", "owner_not_selected", "A")
+
+
+if __name__ == "__main__":
+    print(json.dumps([installations(), walks(), aprons(), pairs()]))

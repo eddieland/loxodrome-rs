@@ -22,6 +22,7 @@ export interface Job {
   first: string;
   ends?: string[];
   need: string[];
+  absent?: string[];
   blocked: { reason: string; missing: string[] } | null;
 }
 export interface Manifest {

@@ -742,6 +742,8 @@ impl Rule {
 
   fn stopped(&self, part: &Part, thing: i32, why: &str, line: i32) -> String {
     let id = with(|session| session.map().map(|map| map.ids.name(thing as u32).to_owned())).unwrap_or_default();
+    let search = loxodrome_engine::session::near_error();
+    let why = search.as_deref().unwrap_or(why);
     format!("{}: it stopped at {id}: {}{why}", self.id(), place(part, line))
   }
 }

@@ -26,9 +26,10 @@ export interface Finding extends Result {
   expected?: string;
   detail?: string;
   measured: number;
+  bound?: "lower" | "upper";
   unit: string;
   severity: "info" | "warning" | "error";
-  limit: { name: string; value: number; where: Record<string, unknown>; certain: boolean; alternatives: string[] };
+  limit: { name: string; value: number; break_at?: boolean; upper?: { name: string; value: number; where: Record<string, string | null> }; where: Record<string, string | null>; certain: boolean; alternatives: string[] };
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {

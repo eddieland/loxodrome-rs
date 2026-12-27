@@ -68,7 +68,7 @@ async function check({ layout, cases }, reducing) {
             assert.deepEqual(whole, answers[i]);
           }
           stage = `${lang} pieces ${i}`;
-          const worker = new Pieces(pieces, schema, [bytes], { profile });
+          const worker = new Pieces(pieces, schema, [bytes], { profile, recordPasses: true });
           try {
             const { plan, rows: parts } = worker.cut(rows, r.cuts);
             if (!reducing) assert.ok(plan.pieces.length > 1);
@@ -106,7 +106,7 @@ function differingField(actual, expected) {
 
 function run(core, rule, profile) {
   try {
-    const result = report(core, [rule], profile);
+    const result = report(core, [rule], profile, [], { recordPasses: true });
     assert.deepEqual(result.stopped, []);
     assert.deepEqual(result.tried.stopped, []);
     return result;
@@ -124,8 +124,11 @@ function languageAnswer(c, all, lang, i) {
     const row = c.r.park.slide.find(row => row.id === f.subjects[0]);
     f.measured = count(c.r, lang, row.posts.length);
     f.limit.value = c.limits[i];
-    return f.measured > f.limit.value;
+    if (f.measured > f.limit.value) return true;
+    expected.passed.push(f.key);
+    return false;
   });
+  expected.passed.sort();
   return expected;
 }
 

@@ -11,7 +11,7 @@ from typing import Any
 
 
 def _key(rule: str, subject: str) -> str:
-    return rule + "/" + subject.replace("%", "%25").replace("/", "%2F").replace("@", "%40")
+    return rule + "/" + subject.replace("%", "%25").replace("/", "%2F").replace("@", "%40").replace("#", "%23")
 
 
 def _hold(run: dict[str, Any], part: str, rule: str, allowed: set[str]) -> str:

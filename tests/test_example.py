@@ -23,7 +23,7 @@ from loxodrome.rules.schema import Line, Schema
 
 from example.judge import judge
 from example.playground.kinds import Swing
-from tests.park.kinds import Frame, Post
+from tests.park.kinds import Chute, Frame, Post
 
 USE = Use(Path("example/playground"))
 
@@ -46,9 +46,21 @@ def _with(rule: Loaded, **other: Any) -> Loaded:
 def test_a_gap_example_requires_the_whole_link_key() -> None:
     rule = PARK.rule("post.near")
     missing = next(one for one in rule.examples if one.name == "The post is not there")
-    partial = Example(missing.name, missing.things, no_verdict("S", "missing_thing"))
+    partial = Example(missing.name, missing.things, no_verdict("S", "schema"))
     [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, partial]))
-    assert "no missing_thing on S" in problem and "post.near/S/P" in problem
+    assert "no schema on S" in problem and "post.near/S/P" in problem
+
+
+def test_an_example_names_the_unexpected_crossing_gap() -> None:
+    rule = PARK.rule("chute.crossings")
+    one_gap = next(one for one in rule.examples if one.name == "Only the first partner lacks a survey")
+    another = draw(Chute, "X", [(3, -1), (3, 0), (3, 1)], is_wet=False)
+    two_gaps = Example("Two missing surveys", [*one_gap.things, another], *one_gap.expect)
+    [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, two_gaps]))
+    assert problem == (
+        "Two missing surveys: unexpected gap on chute.crossings/C@X#3 (missing_height, X). "
+        "If intended, expect this gap in the example."
+    )
 
 
 def test_a_wrong_example_is_told_once() -> None:
@@ -66,6 +78,10 @@ def test_place_messages_follow_longitude_latitude_order() -> None:
     assert repr(Place(core.place_at(4, 120, 0, 0, 0))) == "place at 120.0000000, 4.0000000"
     with pytest.raises(SchemaError, match="120, 90 is no place"):
         position(120, 90, meters(0), meters(0))
+    position(12, 34, meters(12000), meters(16000))
+    with pytest.raises(SchemaError, match="offset 25000.*20000 m") as error:
+        position(12, 34, meters(15000), meters(20000))
+    assert "12, 34" not in str(error.value)
 
 
 def test_the_small_map() -> None:

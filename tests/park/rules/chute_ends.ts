@@ -39,6 +39,6 @@ export default rule({
     example("There is no sand", [chute(1), pit(4, { depth: null })]),
     example("Nobody looked for sand", [chute(1), draw(Pit, "P", [[3, -1], [5, -1], [4, 1]])], noVerdict("C", "missing_value")),
     example("Nobody measured how high it is", [bare(), pit(4)], noVerdict("C", "missing_height")),
-    example("There is no such pit", [chute(1)], noVerdict("C", "missing_thing")),
+    example("There is no such pit", [chute(1)], noVerdict("C", "schema")),
   ],
 });

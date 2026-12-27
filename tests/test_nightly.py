@@ -428,8 +428,10 @@ def test_gate_checks_the_saved_list_even_when_a_rule_is_silent(
     seed(source)
     with closing(sqlite3.connect(source)) as db, db:
         db.execute("UPDATE landing SET sand_cm=30")
+        db.execute("UPDATE landing SET tag='B#1%23/@' WHERE tag='B'")
     path = night(source, tmp_path, NOW)
     run = json.loads(path.read_text())
+    assert "pit.depth/PB%231%2523%2F%40" in run["report"]["passed"]
     assert not run["rows"]["search"] and ready(path)
     assert not ready(path, ["chute.exit"], allow_off=["chute.exit"])
     assert "chute.exit is on trial" in capsys.readouterr().err

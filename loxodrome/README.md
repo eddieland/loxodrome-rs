@@ -63,7 +63,7 @@ back = from_shapely(there)
 
 It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geometry raises `TypeError`. A line with heights and a polygon that is no rectangle raise `InvalidGeometryError`.
 
-For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points.
+For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points. For numbering local to a kind use `Table(posts, prefix="P:", crs="OGC:CRS84")`. Links follow the target prefix. The report keeps the original kind and id in `sources`.
 
 For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md), `open_map(..., recover=True)` keeps schema findings on the map. `Judge.all(record_passes=True)` keeps each passing comparison key in `outcome.passed`, including emitted targets and replays. By default the attribute is `None`. For JSON use `lox judge . --json --record-passes`. Read `passed` and `tried.passed` separately. A missing key alone gives no verdict about a fix.
 
@@ -84,7 +84,7 @@ mkdir rules data
 ```
 
 Write these four files. One kind of thing, one rule and a map are enough. Only build Python files you trust.
-The commands import your code and can reformat it and fix lints.
+The commands import your code. `lox try` and other builds can rewrite your rule to format it and apply lint fixes, including removing unused imports.
 
 `schema.toml`
 
@@ -179,13 +179,27 @@ A refused map has one problem with `fatal: true`. It keeps the code and key, wit
 Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
 Keep repeated link occurrences. In a finding, `limit.certain` says whether that limit always fails.
 `limit.alternatives` lists the other limits that could break.
-An emitted target follows `@` in the key. Split at `@` and then `/` before applying `urllib.parse.unquote` to each part.
+An emitted target follows `@` in the key. First split off any `#vertex` or `#segment:longitude:latitude` suffix.
+Then split at `@` and `/` before applying `urllib.parse.unquote` to each id. A reported `bound` of `lower` or
+`upper` means the value is at least or at most `measured` respectively.
 A zero divisor gives an `arithmetic` gap on this judgement. Use `square_root(value, thing)` or `logarithm(value, thing)` for checked math. A bare `ValueError` stops the interpreted rule.
 To decline a measurement explicitly, import `NoVerdict` and raise `NoVerdict("cannot_measure", tree)`.
 Expect `no_verdict("B", "cannot_measure")` in an example. A gap never counts as a pass.
 
-When checking several neighbours, import `emit` and call `emit(other, Measured(value).at(place))` once per
-other thing. Finish with `return Measured.nothing()`. Each value meets the same limit independently.
+When checking several neighbours, import `emit` and call `emit(other, Measured(value).at(place))`.
+Finish with `return Measured.nothing()`. Each value meets the same limit independently.
+Use `emit(other, lambda: Measured(read(other)).at(place))` to keep an unanswered read on that neighbour's key.
+With two crossings, pass each distinct place on the judged thing as a third argument after the lambda.
+A missing answer outside the lambda still ends this call. Use `run.knows_height(place)` to probe a survey.
+
+A longest walk can already exceed a limit even when one branch is unknown.
+Return `Measured(longest).lower_bound("missing_link", branch)` to let the engine decide.
+Use `upper_bound` when the rest can only lower the value. Declare `horizon=4` if you stop at four levels.
+Use `frame.written(Frame.posts)` to count every entry, even if a post is absent. The frame stays
+available. Following the list on a complete map gives a gap with the source property's schema finding as its cause.
+If the missing post could be outside the survey, the gap gives `outside_coverage` about `post` instead.
+For a symmetric pair, guard `emit` with `if post.precedes(other)`. The earlier end owns the pair.
+Selecting only the later end with `Judge.some` or `Judge.again` gives an `owner_not_selected` gap.
 See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 ### Change the example

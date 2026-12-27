@@ -173,8 +173,7 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
             return _Neighbours(found, kinds)
         if (said := core.why()) >= 0:
             raise Unknown("near", said)
-        far = f"near looks {within!r} far, and the rule does not say `reach=` so far"
-        raise ValueError(f"{far}, or `to` is from another judgement or on a line that a measurement made")
+        raise ValueError(core.near_error() or f"near needs a place from this judgement to search {within!r}")
     except NoVerdict:
         raise
     except Exception as wrong:

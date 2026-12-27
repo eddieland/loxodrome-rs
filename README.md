@@ -29,7 +29,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 ## What there is on a map
 
 Start with [a surveyed slide in the park](docs/geometry.md) for a complete schema, map and rule.
-See [what layout 2 changes](bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
+Use format 3 for the schema layout, rules and measurements. See the [earlier layout 2 benchmarks](bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
 
 [`schema.toml`](example/playground/schema.toml) has a table for each kind of thing and for each property:
 
@@ -58,7 +58,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
-- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group.
+- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group. For an optional choice or link, `where = { age_group = false }` selects an explicit null.
 
 `kinds.py` beside it is printed from it by `lox check`, so run that after a change. A page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
 
@@ -90,7 +90,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
-- A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Both copies of a repeated id are rejected.
+- A link is an id or a list of ids. An id missing from a globally complete set of destinations gives a schema finding on the source property. A read that needs the absent or rejected target gives a gap. A wrong-kind target rejects the source row. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Use `frame.written(Frame.posts)` to count repeated entries even when an end is absent. Both rows claiming the same id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Keep each drawing within 20 km of its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
 - An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, or you open a fresh map. See [anonymous edits](docs/wiki/Missing-values.md#anonymous-edits).
@@ -100,6 +100,8 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 ## Judge a window
 
 Give [`covers.shell`](contract.md#map-coverage) alongside `crs` for a window cut from a larger map. Use the same longitude and latitude pairs as a drawing. Survey corners can be up to 600 km from the first corner. Each edge follows the shorter arc cut from WGS84 by a plane through both corners and Earth's center. Include every shape that touches the window. Use `covers.kinds` for a smaller or larger outline per table, or `"world"` for a complete table. Without `covers` the engine assumes global scope.
+
+When a slide names a post beyond the survey, the written count still includes it. Following an absent id gives `outside_coverage` about `post` if that table is windowed. Declaring `post` complete with `"world"` makes the same absence a `schema.missing_target` finding.
 
 A post half a meter inside the window needs more map for a two-meter search. The gap says `outside_coverage` and names the table. Even an interior post can carry a slide outside the window. If the host knows that every frame comes within 3 m of each post it names, give `"incoming_m": {"frame.posts": 3}` inside `covers` to allow interior counts. [Worked example and measurements](docs/coverage.md).
 
@@ -123,7 +125,9 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 ## Rules
 
-A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements gives no comparison key.
+A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
+
+The [park rules](docs/results.md) show how to keep a missing height local to one crossing, give two faults on one pair different keys, compare a bound, count the entries in a list and report a symmetric pair just once. Each example has Python, TypeScript and Rust sources in [tests/park/rules](tests/park/rules). A finding with `bound` gives a lower or upper bound on the reported value.
 
 Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Use `--record-passes` to keep each passing key in `passed`, including under `tried`. Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
@@ -182,7 +186,7 @@ the broken limit in a single finding. When a rule emits several measurements,
 a reviewer can [compare every target again](docs/numbers.md#three-readings-from-one-post)
 after a limit edit without repeating the search.
 
-[Three reviews](docs/limits.md) ·
+[Share a number across rules](docs/numbers.md#share-a-number) · [Three reviews](docs/limits.md) ·
 [Write and test the rule in Python, Rust or TypeScript](docs/numbers.md).
 
 ### Limits for others, and rules on trial

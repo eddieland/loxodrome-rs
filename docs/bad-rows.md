@@ -32,8 +32,14 @@ the surveyor left a sample unmeasured. A string there breaks the height
 promise. Giving the chute an id preserves that distinction. A scalar or a row
 without a usable outline needs a fresh snapshot.
 
-An absent or wrong-kind target rejects the source. If a rejected target has a permitted
-kind, the source stays available for independent checks and the link stays unresolved.
+A wrong-kind target rejects the source. If a destination could be outside
+[a survey window](coverage.md), following its id gives `outside_coverage`
+without a schema finding. With global scope a target with no row gives one
+`schema.missing_target` finding per affected source property. Following that
+link gives a gap with this finding as its `cause`. If a target of a permitted
+kind was itself rejected, its own finding explains the gap. In both cases
+the source and the written entries stay available. A known list naming an
+absent id still tells us exactly which present things it names.
 
 ## What could have been read
 
@@ -45,7 +51,7 @@ measurements can run.
 
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.
-A supplied table, even an empty one, covers only its own kind. Name an absent table in `missing_table` on searches, incoming counts and links to absent targets. Rule examples draw a complete population.
+A supplied table, even an empty one, covers only its own kind. Name an absent table in `missing_table` on searches and incoming counts. Rule examples draw a complete population.
 An unreadable destination can affect every reverse list for that property. Other
 link properties on the same row retain the destinations they name. Test the
 requested kinds and distance, even for empty searches. Without a usable location

@@ -61,7 +61,14 @@ export function problems({ program, checker }, files) {
     ...program.getSyntacticDiagnostics(files), ...program.getSemanticDiagnostics(files),
   ]) {
     const name = typeof one.file === "string" ? one.file : (one.file?.fileName ?? one.fileName);
-    said.push(name ? told(name, one.start ?? one.pos ?? 0, flat(one)) : flat(one));
+    let text = flat(one);
+    // Keep the check inside the loop, where a later assignment can undo it.
+    if ([18047, 18048, 18049].includes(one.code)) {
+      const subject = text.match(/^'([^']+)'/)?.[1] ?? "value";
+      const test = one.code === 18049 ? "== null" : one.code === 18048 ? "=== undefined" : "=== null";
+      text += `. Before this use write \`if (${subject} ${test}) …\` and handle that case, or check each new value before assigning it`;
+    }
+    said.push(name ? told(name, one.start ?? one.pos ?? 0, text) : text);
   }
   if (said.length) return said;
   const own = files ?? program.getSourceFileNames().filter((name) => !name.includes("/node_modules/") && !name.endsWith(".d.ts"));
