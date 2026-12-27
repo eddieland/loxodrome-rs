@@ -158,15 +158,24 @@ impl Body<'_, '_> {
   }
 
   /// Call `near(Kind, to, within)`.
-  pub(super) fn near(&mut self, values: &[Expr], named: &[(String, Expr)], at: Span, out: &mut Vec<Op>) -> Done<Type> {
-    let (answer, of) = self.search(values, named, at, out)?;
-    let gives = Type::List(Box::new(of));
+  pub(super) fn near(
+    &mut self,
+    if_covered: bool,
+    values: &[Expr],
+    named: &[(String, Expr)],
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<Type> {
+    let (answer, of) = self.search(if_covered, values, named, at, out)?;
+    let list = Type::List(Box::new(of));
+    let gives = if if_covered { list.maybe() } else { list };
     self.back(&gives, answer, at, out)?;
     Ok(gives)
   }
 
   pub(super) fn search(
     &mut self,
+    if_covered: bool,
     values: &[Expr],
     named: &[(String, Expr)],
     at: Span,
@@ -188,6 +197,8 @@ impl Body<'_, '_> {
     let number = number.ok_or_else(|| Problem::new(kind.at, "`near` takes a kind of the schema first"))?;
     let of = Type::Thing(self.shared.world.kinds[number].kinds.clone());
     let word = match self.value(to, out)? {
+      Type::Place if if_covered => "near_place_if_covered",
+      Type::Thing(_) if if_covered => "near_thing_if_covered",
       Type::Place => "near_place",
       Type::Thing(_) => "near_thing",
       other => {
@@ -347,7 +358,7 @@ impl Body<'_, '_> {
           _ => [get(answer), int(NONE), Op::W(W::I32Ne)],
         });
         out.extend([tee(is), Op::W(W::If(BlockType::Empty))]);
-        self.one_back(of, answer, at, out);
+        self.back(of, answer, at, out)?;
         store(&slots, out);
         out.extend([Op::W(W::End), get(is)]);
         gets(&slots, out);

@@ -278,7 +278,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
-say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts post_pair post_apron
+say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 .PHONY: test-say-more
 test-say-more: types measures
 	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true

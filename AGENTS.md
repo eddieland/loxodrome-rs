@@ -68,6 +68,7 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
 | A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| A count proved by earlier searches at a survey edge | [`chute_bare`](tests/park/rules/chute_bare.py) |
 | A search for each partner, including at a survey edge | [`post_apron`](tests/park/rules/post_apron.py) |
 | A gap on just one crossing partner | [`chute_crossings`](tests/park/rules/chute_crossings.py) |
 | Each crossing of a pair, with or without heights | [`chute_surveys`](tests/park/rules/chute_surveys.py) |
@@ -92,6 +93,7 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Distance to the border, and a pin on a line | `border_distance(pit, p)`, `line.nearest(p)` | `borderDistance(pit, p)`, `line.nearest(p)` | `border_distance(pit, p)?`, `line.nearest(p)?` |
 | Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
 | Is the height known here? | `run.knows_height(place)` | `run.knowsHeight(place)` | `run.knows_height(place)` |
+| Was the [list supplied](tests/park/rules/frame_sheet.py)? | `frame.knows(Frame.posts)` | `frame.knows("posts")` | `frame.knows(Frame::POSTS)` |
 | Count written entries | `frame.written(Frame.posts)` | `frame.written(Frame.posts)` | `frame.written(Frame::POSTS)?` |
 | Earlier end of a symmetric pair | `post.precedes(other)` | `post.precedes(other)` | `post.precedes(other)` |
 | Interpolated height on a survey | `run.height_at(place)` | `run.heightAt(place)` | `run.height_at(place)?` |
@@ -118,13 +120,15 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 ## Links and searches
 
-Use `links_to` for membership and `written` for all forward entries, including repeats. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
+For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 
 For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs":"OGC:CRS84","covers":{"shell":[[-200000,-200000],[200000,-200000],[200000,200000],[-200000,200000]],"kinds":{"net":{"shell":[[-200000,-200000],[100000,-200000],[100000,200000],[-200000,200000]]},"slide":"world"},"incoming_m":{"frame.posts":3}},"post":[{"id":"P","geometry":[99000,0]}],"slide":[],"net":[]}`
 
 **A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+
+When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScript, `near_if_covered::<Post>(place, meters(1.))?` in Rust). On `None` or `null`, stop before counting that circle. If the count can only grow, return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())`. An ignored search or an inconclusive [lower bound](docs/numbers.md#bounds-and-horizons) keeps the gap.
 
 For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 

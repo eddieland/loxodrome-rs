@@ -33,11 +33,11 @@ writeFileSync(`${FOLDER}/tsconfig.json`, JSON.stringify({
   include: [".", "../../typescript/core.d.ts"],
 }));
 
-const LOX = ["Length", "emit", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "noVerdictOn", "rule", "squareRoot"];
+const LOX = ["Length", "emit", "atMost", "nearestGap", "pairedGap", "heightAbove", "heights", "logarithm", "meters", "mm", "near", "nearIfCovered", "noVerdictOn", "rule", "squareRoot"];
 const KINDS = [...readFileSync(`${FOLDER}/kinds.ts`, "utf8").matchAll(/^export (?:class|const) ([A-Za-z]\w*)/gm)].map(([, name]) => name);
 const all = [...SAME, ...REFUSED].filter(({ body, top }) => `${top}${body}`.includes(word)).map((one, at) => {
   const { kind, body, top, limit } = one;
-  const isNear = body.includes("near(");
+  const isNear = body.includes("near(") || body.includes("nearIfCovered(");
   const code = `const it = 0; ${top}\n${body}`;
   const uses = (names, more) => names.filter((name) => more.includes(name) || new RegExp(String.raw`(?<![.\w"])${name}\b(?!")`).test(code));
   const file = `${FOLDER}/rules/s${at}.ts`;

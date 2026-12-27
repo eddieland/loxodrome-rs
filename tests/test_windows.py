@@ -7,12 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules import SchemaError, core
+from loxodrome.rules import Measured, SchemaError, core, meters, near_if_covered
 from loxodrome.rules.describe import typescript
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Covers, Judge, Live, Map
 
 from example.judge import judge
+from tests.park.kinds import Chute, Post
 
 PARK = Use(Path("tests/park"))
 CRS = "OGC:CRS84"
@@ -125,6 +126,35 @@ def installations() -> Rows:
     )
 
 
+def sheets() -> Rows:
+    frame = dict(id="F", geometry=[[0, 0], [1000, 0]])
+    return timeline(
+        ["frame.sheet"],
+        dict(slide=[frame], net=[]),
+        dict(slide=[dict(frame, posts=[])]),
+        dict(slide=[dict(frame, posts=["P"])]),
+        dict(covers=dict(shell=SHELL), post=[]),
+        dict(slide=[frame]),
+    )
+
+
+def bare_marks() -> Rows:
+    # At the equator 179663 nanodegrees round to 20 m. The eastern
+    # survey edges are just beyond 5 m and 15 m.
+    def window(east: int) -> Rows:
+        return dict(covers=dict(shell=[[-50000, -50000], [east, -50000], [east, 50000], [-50000, 50000]]))
+
+    return timeline(
+        ["chute.bare"],
+        dict(chute=[dict(id="C", geometry=[[0, 0, None], [179663, 0, None]])], post=[]),
+        window(45000),
+        window(134750),
+        dict(post=[dict(id="P", geometry=[4500, 0])]),
+        dict(covers=None),
+        dict(post=None),
+    )
+
+
 def walks() -> Rows:
     # The missing branch comes first. The other branch still needs to be walked.
     frame = dict(geometry=[[0, 0], [1000, 0]], posts=["P"])
@@ -223,6 +253,69 @@ def test_a_windowed_destination_can_be_absent_without_a_data_fault() -> None:
     assert added["passed"] == [*cut["passed"], "post.near/F/Q"]
 
 
+def test_an_empty_sheet_is_supplied_even_without_a_post_table() -> None:
+    absent, blank, filled, cut, removed = replay(sheets())
+    assert absent == removed
+    assert not absent["passed"] and not absent["findings"]
+    assert [(g["key"], g["reason"], g["about"]) for g in absent["gaps"]] == [("frame.sheet/F", "missing_link", "F")]
+    assert [(f["key"], f["measured"]) for f in blank["findings"]] == [("frame.sheet/F", 0)]
+    assert not blank["passed"] and not blank["gaps"]
+    assert filled == cut
+    assert filled["passed"] == ["frame.sheet/F"] and not filled["findings"] and not filled["gaps"]
+
+
+def test_only_complete_circles_contribute_to_the_count() -> None:
+    case = bare_marks()
+    full, short, wide, supported, restored, absent = replay(case)
+    key = "chute.bare/C"
+    for result, count in [(full, 21), (wide, 15), (supported, 13), (restored, 19)]:
+        [finding] = result["findings"]
+        assert (finding["key"], finding["measured"]) == (key, count)
+        assert finding.get("bound") == ("lower" if result in (wide, supported) else None)
+        assert not result["gaps"] and not result["passed"]
+    for result, reason in [(short, "outside_coverage"), (absent, "missing_table")]:
+        [gap] = result["gaps"]
+        assert (gap["key"], gap["reason"], gap["about"]) == (key, reason, "post")
+        assert not result["findings"] and not result["passed"]
+
+    for step in case["steps"]:
+        with (
+            closing(Map.of_rows(PARK.schema, step["data"])),
+            closing(Judge(PARK.schema, PARK.rule("chute.bare"))) as rule,
+        ):
+            rule.remember()
+            whole = rule.all(record_passes=True)
+            core.judge_passes(rule.number, 1)
+            [chute] = core.subjects(rule.judges)
+            rule.some([chute])
+            assert vars(rule.said()[0]) == vars(whole)
+            assert vars(rule.again(chute)[0]) == vars(whole)
+
+
+@pytest.mark.parametrize("answer", ["exact", "nothing", "upper", "other_lower", "discard"])
+def test_ignoring_an_uncovered_circle_keeps_the_gap(answer: str) -> None:
+    def careless(chute: Chute) -> Measured:
+        assert near_if_covered(Post, chute.end(), meters(1)) is None
+        if answer == "nothing":
+            return Measured.nothing()
+        if answer == "upper":
+            return Measured(0).upper_bound("missing_link", chute)
+        if answer == "other_lower":
+            return Measured(6).lower_bound("missing_link", chute)
+        if answer == "discard":
+            Measured(6).so_far()
+        return Measured(0)
+
+    loaded = copy(PARK.rule("chute.bare"))
+    loaded.judge = careless
+    rows = bare_marks()["steps"][1]["data"]
+    with closing(Map.of_rows(PARK.schema, rows)), closing(Judge(PARK.schema, loaded)) as rule:
+        out = rule.all(record_passes=True)
+        [gap] = out.gaps
+        assert (gap["reason"], gap["about"]) == ("outside_coverage", "post")
+        assert not out.findings and out.passed == []
+
+
 def test_one_known_branch_can_settle_a_walk() -> None:
     certain, short, known, longer, gone, incoming = replay(walks())
     assert short == gone
@@ -278,4 +371,4 @@ def test_the_earlier_post_can_be_outside_the_map() -> None:
 
 
 if __name__ == "__main__":
-    print(json.dumps([installations(), walks(), aprons(), pairs()]))
+    print(json.dumps([installations(), walks(), aprons(), pairs(), bare_marks(), sheets()]))
