@@ -31,14 +31,14 @@ class Place(Ground):
     __slots__ = ()
 
     def __repr__(self) -> str:
-        return f"place at {core.place_lat_ndeg(self._n) / 1e9:.7f}, {core.place_lon_ndeg(self._n) / 1e9:.7f}"
+        return f"place at {core.place_lon_ndeg(self._n) / 1e9:.7f}, {core.place_lat_ndeg(self._n) / 1e9:.7f}"
 
 
 def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tuple[int, int]:
     """Longitude and latitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
     place = core.place_at(lat_deg, lon_deg, 0, east.count("m"), north.count("m"))
     if place < 0:
-        raise SchemaError(f"{lat_deg}, {lon_deg} is no place, or beyond 89 degrees north or south")
+        raise SchemaError(f"{lon_deg}, {lat_deg} is no place, or beyond 89 degrees north or south")
     found = int(core.place_lon_ndeg(place)), int(core.place_lat_ndeg(place))
     core.begin(-1, -1)
     return found

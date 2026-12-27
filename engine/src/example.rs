@@ -17,15 +17,15 @@ use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
 
-/// Where examples are drawn: latitude, longitude, and by how much they are
+/// Where examples are drawn: longitude, latitude, and by how much they are
 /// turned to the left, all in degrees. Near the line where the date changes and
 /// far from the equator, a rule that measures by itself in degrees gives itself
 /// away.
 const HOMES: [[f64; 3]; 4] = [
   [0.0, 0.0, 0.0],
-  [45.0, 100.0, 90.0],
-  [-17.0, 179.999_9, 200.0],
-  [70.0, -40.0, 315.0],
+  [100.0, 45.0, 90.0],
+  [179.999_9, -17.0, 200.0],
+  [-40.0, 70.0, 315.0],
 ];
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
@@ -165,27 +165,28 @@ impl crate::judge::Rule {
   fn example(&self, number: usize) -> Result<(Example, [f64; 3]), String> {
     let example = self.section.examples.get(number / HOMES.len());
     let example = example.cloned().ok_or("there is no such example")?;
-    let [lat, lon, turned] = HOMES[number % HOMES.len()];
+    let [lon, lat, turned] = HOMES[number % HOMES.len()];
     let turned = if example.north_up { 0.0 } else { turned };
-    Ok((example, [lat, lon, turned]))
+    Ok((example, [lon, lat, turned]))
   }
 }
 
 impl Example {
-  /// A text about it, with where it was drawn if it holds at the first place.
+  /// A text about it, with where it was drawn away from the equator.
   fn about(&self, number: usize, text: &str) -> String {
     let at = number % HOMES.len();
-    let [lat, lon, turned] = HOMES[at];
+    let [lon, lat, turned] = HOMES[at];
     let place = if at == 0 {
       String::new()
     } else {
-      format!(", drawn at {lat}, {lon} and turned by {turned} degrees")
+      let turned = if self.north_up { 0.0 } else { turned };
+      format!(", drawn at {lon} longitude, {lat} latitude and turned by {turned} degrees")
     };
     format!("{}{place}: {text}", self.name)
   }
 
   /// The example as rows, each quantity in its smallest unit.
-  fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
+  fn draw(&self, schema: &Schema, [lon, lat, turned]: [f64; 3]) -> Result<Value, String> {
     // An example draws the entire population, including zero of a kind.
     let mut all = json!({ "crs":schema.crs,"units": {} });
     for table in schema.tables() {
@@ -359,9 +360,28 @@ fn text(value: &Value) -> &str {
   value.as_str().unwrap_or_default()
 }
 
-fn apart_um([lat, lon, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option<f64> {
+fn apart_um([lon, lat, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option<f64> {
   let one = drawn_at(lat, lon, turned, at)?;
   let degrees = |name: &str| Some(there[name].as_f64()? / 1e9);
   let other = drawn_at(degrees("lat_ndeg")?, degrees("lon_ndeg")?, 0.0, [0.0, 0.0])?;
   Some(Home::at(&one).distance_um(&one, &other))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::Example;
+
+  #[test]
+  fn an_example_reports_longitude_first_and_the_actual_turn() {
+    let example = Example {
+      name: "North up".into(),
+      things: Vec::new(),
+      expect: Vec::new(),
+      north_up: true,
+    };
+    assert_eq!(
+      example.about(2, "no finding"),
+      "North up, drawn at 179.9999 longitude, -17 latitude and turned by 0 degrees: no finding"
+    );
+  }
 }

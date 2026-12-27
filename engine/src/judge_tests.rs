@@ -538,12 +538,14 @@ fn examples_are_judged_like_any_map() {
     said[0],
     Ok("wide: no finding on a. It says: everything passes".to_owned())
   );
-  assert!(
-    said[1]
-      .as_ref()
-      .unwrap()
-      .starts_with("wide, drawn at 45, 100 and turned by 90 degrees: ")
-  );
+  for (message, (lon, lat, turn)) in
+    said[1..4]
+      .iter()
+      .zip([(100.0, 45.0, 90), (179.9999, -17.0, 200), (-40.0, 70.0, 315)])
+  {
+    let prefix = format!("wide, drawn at {lon} longitude, {lat} latitude and turned by {turn} degrees: ");
+    assert!(message.as_ref().unwrap().starts_with(&prefix));
+  }
   assert!(said[4].as_ref().unwrap().contains("a no verdict, missing_value (sort)"));
   for (thing, wrong) in [
     (json!({"kind": "units", "id": "a"}), "units"),

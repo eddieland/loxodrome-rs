@@ -15,8 +15,8 @@ from loxodrome.rules import core
 from loxodrome.rules.check import check
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
-from loxodrome.rules.measure import Place
-from loxodrome.rules.quantities import Length, mm
+from loxodrome.rules.measure import Place, position
+from loxodrome.rules.quantities import Length, meters, mm
 from loxodrome.rules.rule import AtMost, Example, Measured, draw, fails, rule
 from loxodrome.rules.run import Judge, Live, Map, Outcome
 from loxodrome.rules.schema import Line, Schema
@@ -52,6 +52,12 @@ def test_a_wrong_example_is_told_once() -> None:
     assert check(USE.schema, _with(rule, examples=[])) == [
         "there is no example. Write one that passes and one that fails"
     ]
+
+
+def test_place_messages_follow_longitude_latitude_order() -> None:
+    assert repr(Place(core.place_at(4, 120, 0, 0, 0))) == "place at 120.0000000, 4.0000000"
+    with pytest.raises(SchemaError, match="120, 90 is no place"):
+        position(120, 90, meters(0), meters(0))
 
 
 def test_the_small_map() -> None:
