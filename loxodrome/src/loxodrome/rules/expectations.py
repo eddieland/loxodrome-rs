@@ -1,0 +1,145 @@
+"""Build and inspect the original modules for schema-change and find."""
+
+from __future__ import annotations
+
+import ast
+import json
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from loxodrome.rules import build, core
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.fuzz.builds import Builds
+from loxodrome.rules.fuzz.maps import GEOMETRY, Record
+from loxodrome.rules.load import printed
+
+
+def rules(folder: Path) -> list[Path]:
+    """Prefer a supplied module, and distinguish sources from helpers by their settings."""
+    if not folder.is_dir():
+        return []
+    files = build._rules(folder, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True)
+    found = [f for f in files if f.suffix == ".wasm" or f.with_suffix(".toml").is_file()]
+    if files and not found:
+        raise SchemaError(f"{folder / 'rules'} has sources but no matching rule settings (.toml)")
+    return found
+
+
+def sections(schema: Schema, files: list[Path]) -> Iterator[tuple[Path, Record]]:
+    """Stage sources once. Only compiled modules supply the dependencies."""
+    inputs: dict[Path, tuple[str, list[bytes]]] = {}
+    names: set[str] = set()
+    with TemporaryDirectory(prefix="lox_rules_") as work:
+        builds = Builds(Path(work))
+        for file in files:
+            try:
+                use = _package(file)
+                # Source declarations can print. Keep stdout for the complete report.
+                with redirect_stdout(sys.stderr):
+                    module = builds.module(file, use=use)
+                folder = schema.folder if file.suffix == ".wasm" else builds.root / use
+                if folder not in inputs:
+                    layout = printed("layout", folder / "schema.toml")
+                    measures = [p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm"))]
+                    inputs[folder] = layout, measures
+                layout, measures = inputs[folder]
+                section = json.loads(core.expectations(layout, module, measures))
+            except (SyntaxError, ValueError, subprocess.CalledProcessError, SchemaError) as error:
+                raise SchemaError(f"{file}: {error}") from None
+            name = section["rule"]["id"]
+            if name in names:
+                raise SchemaError(f"two rules are called {name}")
+            names.add(name)
+            yield file, section
+
+
+class Schema:
+    """The original layout, with inherited properties indexed by table and by slot."""
+
+    def __init__(self, side: str, path: Path) -> None:
+        self.folder = path
+        self.file = path / "schema.toml" if path.is_dir() else path
+        source = json.loads(printed("source", self.file))
+        self.side = side
+        self.lines: dict[str, int] = source["lines"]
+        self.layout: Record = source["layout"]
+        self.kinds: dict[str, Record] = {k["name"]: k for k in self.layout["kinds"]}
+        self.tables = {name for name, k in self.kinds.items() if k["number"] is not None}
+        self.slots: dict[int, Record] = {}
+        self.fields: dict[str, dict[str, Record]] = {}
+        for name, kind in self.kinds.items():
+            fields = self.fields[kind["is"][0]].copy() if kind["is"] else {}
+            for p in kind["properties"]:
+                fields[p["name"]] = self.slots[p["number"]] = dict(p, owner=name)
+            self.fields[name] = fields
+
+    def below(self, kind: str) -> set[str]:
+        """Concrete tables included in a kind."""
+        return {k for k in self.tables if k == kind or kind in self.kinds[k]["is"]}
+
+    def parent(self, kind: str) -> str | None:
+        """The enclosing place a setting can follow."""
+        for name, p in self.fields.get(kind, {}).items():
+            if p["link"] == "one" and kind in self.below(p["type"]):
+                return name
+        return None
+
+    def ends(self, rule: Record) -> list[str]:
+        """Judged thing and, for each link, the other end."""
+        subject = rule["kind"]
+        return [subject, self.fields[subject][link]["type"]] if (link := rule.get("link")) else [subject]
+
+    def searched(self, numbers: list[int]) -> set[str]:
+        """The most general kinds covered by a set of concrete search targets."""
+        tables = {k for k in self.tables if self.kinds[k]["number"] in numbers}
+        covered = {k for k in self.kinds if self.below(k) <= tables}
+        return {k for k in covered if not covered.intersection(self.kinds[k]["is"])}
+
+    def measured(self, name: str) -> Iterator[str]:
+        """Kinds a measurement accepts or can give back."""
+        a = self.layout["measures"][name]
+        classes = {k["class"]: table for table, k in self.kinds.items()}
+        for held in [*a["takes"], a["gives"]]:
+            what = held["list"] if isinstance(held, dict) else held
+            if what in classes:
+                yield classes[what]
+        # A result can be any thing of the declared shape. The shared
+        # compiler imports the matching kind masks, but Rust has no imports.
+        result = a["gives"]
+        shape = result["list"] if isinstance(result, dict) else result
+        if shape == "Thing":
+            yield from self.kinds
+        elif shapes := {"Line": {"line", "line_z", "line_maybe_z"}, "Point": {"point"}, "Area": {"polygon"}}.get(shape):
+            for kind, fields in self.fields.items():
+                if any(p.get("required") and p["type"] in shapes for p in fields.values()):
+                    yield kind
+
+
+def selectors(rule: Record) -> set[str]:
+    """Properties on either end that can change a limit."""
+    return {name for e in rule.get("exceptions", []) for name in e["where"]}
+
+
+def possible(p: Record, words: set[str]) -> bool:
+    """Could a computed operand of one of these operations refer to this field?"""
+    if p["link"]:
+        return bool(words & {"link_at", "link_count", "written", "links_to"})
+    if p["type"] in GEOMETRY:
+        return bool(words & {"geometry_of", "near", p["type"]})
+    return ("text_of" if p["type"] == "str" else "number_of") in words
+
+
+def _package(file: Path) -> Path:
+    """Stage a copy of a rule folder at the import path the author used, even in a temporary checkout."""
+    if file.suffix == ".py":
+        for node in ast.parse(file.read_bytes(), filename=str(file)).body:
+            if isinstance(node, ast.ImportFrom) and node.module:
+                *package, name = node.module.split(".")
+                if name == "kinds":
+                    return Path(*package)
+        return Path(".")
+    return Path(file.parent.parent.resolve().name)
