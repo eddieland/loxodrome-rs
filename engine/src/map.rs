@@ -3,6 +3,7 @@
 
 mod lines;
 mod omitted;
+mod window;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -11,6 +12,7 @@ pub(crate) use lines::ABSENT;
 pub use lines::{Line, Survey};
 pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
+pub(crate) use window::Window;
 
 use crate::frame::{Ecef, chord_m, ecef};
 use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
@@ -114,8 +116,8 @@ enum Column {
 #[derive(Debug, Default)]
 struct Table {
   things: Vec<Thing>,
-  /// Rows of this kind came, or a list of them with nothing in it: then what is
-  /// not here is not there either, and nobody has to wonder.
+  /// The host supplied this table, possibly empty. A window can
+  /// further limit where that answer is complete.
   is_told: bool,
   columns: Vec<Option<Column>>,
 }
@@ -210,6 +212,7 @@ pub struct Map {
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
   pub(crate) incomplete: Coverage,
+  pub(crate) window: Option<Window>,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
@@ -337,20 +340,29 @@ impl Map {
     (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
   }
 
-  // Counting links reads the whole set, even if the rule never follows
-  // one. A reverse list can also be incomplete at a perfectly sound post.
-  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
+  // Membership needs evidence about incoming links even if it can
+  // ignore the state of individual targets.
+  pub(crate) fn blocked_incoming(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
     if let Some(why) = self.incomplete.get(&p) {
       return Some(match why {
         Incomplete::Table(name) => ("missing_table", name.clone()),
         Incomplete::Incoming(id) => ("unknown_incoming", id.clone()),
       });
     }
+    let kind = self.window.as_ref()?.incoming(self, t, p)?;
+    Some(("outside_coverage", self.schema.table(kind).to_owned()))
+  }
+
+  // Counting links reads the whole set, even if the rule never follows one.
+  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
+    if let Some(gap) = self.blocked_incoming(t, p) {
+      return Some(gap);
+    }
     if self.omitted.is_empty() {
       return None;
     }
     let missing = self
-      .links(t, p)?
+      .recorded_links(t, p)?
       .iter()
       .find(|&&target| self.kind(target) == NOT_HERE)?;
     Some(("missing_thing", self.id(*missing).into()))
@@ -378,6 +390,14 @@ impl Map {
 
   /// Things that a property links to. `None` if the data does not say.
   pub fn links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
+    if self.blocked_incoming(thing, property).is_some() {
+      return None;
+    }
+    self.recorded_links(thing, property)
+  }
+
+  // Internal storage, also used after checking the evidence for a read.
+  pub(crate) fn recorded_links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
     match self.column(thing, property) {
       Some((Column::Links(links), row)) => links.of(row),
       _ => None,
@@ -820,7 +840,7 @@ impl Map {
     };
     let differs = |&thing: &Thing| {
       let row = self.rows[thing as usize] as usize;
-      row >= old.first.len() || old.of(row) != self.links(thing, property)
+      row >= old.first.len() || old.of(row) != self.recorded_links(thing, property)
     };
     self.things(kind).filter(differs).collect()
   }

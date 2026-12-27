@@ -7,12 +7,12 @@ import re
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field
 from numbers import Integral
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
 from loxodrome.rules.measurement import edited
 from loxodrome.rules.quantities import whole
-from loxodrome.rules.run import Map, Outcome
+from loxodrome.rules.run import Covers, Map, Outcome
 from loxodrome.rules.schema import Property
 
 if TYPE_CHECKING:
@@ -39,12 +39,22 @@ class Table:
     units: Mapping[str, str] = field(default_factory=dict)
 
 
+@overload
+def open_map(schema: Schema, **tables: Table) -> Map: ...
+
+
+@overload
+def open_map(schema: Schema, *, covers: Covers | None = None, **tables: Any) -> Map: ...
+
+
 def open_map(schema: Schema, **tables: Any) -> Map:
     """Open a checked map. Give each table under its name in the schema.
 
+    Give covers in map coordinates (longitude, latitude in nanodegrees).
     Raises SchemaError before returning a map if any row would be lost.
     Close the map after use, for instance with contextlib.closing.
     """
+    covers = tables.pop("covers", None)
     kinds = {k.table: k for k in schema.kinds}
     batches = []
     seen: set[str] = set()
@@ -71,6 +81,8 @@ def open_map(schema: Schema, **tables: Any) -> Map:
                         f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {problem['detail']}"
                     )
             raise SchemaError(problem["detail"])
+        if covers is not None:
+            on.change({"crs": "OGC:CRS84", "covers": covers})
         return on
     except BaseException:
         on.close()

@@ -277,8 +277,12 @@ mod rules {
       serde_json::to_string(self.0.inputs()).map_err(invalid)
     }
 
-    fn cut(&self, data: &str, cuts: [Vec<i64>; 2], budget: usize) -> PyResult<String> {
-      let cut = self.0.cut(data, &cuts, budget).map_err(PyValueError::new_err)?;
+    fn cut(&self, data: &str, cuts: [Vec<i64>; 2], budget: usize, owners: &str) -> PyResult<String> {
+      let owners = serde_json::from_str(owners).map_err(invalid)?;
+      let cut = self
+        .0
+        .cut_with_owners(data, &cuts, budget, &owners)
+        .map_err(PyValueError::new_err)?;
       serde_json::to_string(&cut).map_err(invalid)
     }
 

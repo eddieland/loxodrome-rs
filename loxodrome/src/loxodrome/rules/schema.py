@@ -46,7 +46,7 @@ Links: TypeAlias = tuple[_T, ...]
 
 _EMPTY = math.inf
 #: Names in rows that are no kind.
-_NO_KIND = ("units", "removed")
+_NO_KIND = ("units", "removed", "crs", "covers")
 
 
 class Property:

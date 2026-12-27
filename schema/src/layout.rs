@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 
 /// The form of the JSON. It goes up when a program that reads it has to change.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// Units of a quantity, and what each one counts in the smallest.
 pub type Units = IndexMap<String, f64>;
@@ -562,7 +562,7 @@ impl Layout {
     let class = &kind.class;
     class_name(class)?;
     let name = table(class);
-    if TAKEN.contains(&name.as_str()) || ["crs", "removed", "units", "format"].contains(&name.as_str()) {
+    if TAKEN.contains(&name.as_str()) || ["crs", "covers", "removed", "units", "format"].contains(&name.as_str()) {
       return Err(format!(
         "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
       ));

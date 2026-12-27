@@ -27,6 +27,21 @@ about = "The outgoing path."
 links = "Dot"
 reverse = "next"
 about = "Who points here."
+[kind.Dot.entries]
+links = "Entry"
+reverse = "post"
+about = "Records for this post."
+[kind.Entry]
+about = "One inspection."
+[kind.Entry.post]
+link = "Dot"
+may_be_none = true
+about = "The post inspected."
+[kind.Gate]
+about = "An undrawn gate."
+[kind.Gate.posts]
+links = "Dot"
+about = "Two posts."
 [kind.Badge]
 
 about = "A badge."
@@ -52,7 +67,7 @@ fn layout() -> loxodrome_schema::Layout {
 fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Vec<u8> {
   let schema = layout();
   let mut section = json!({
-    "format": 2, "words_of_core": 2, "schema": schema.digest(), "properties": properties,
+    "format": 3, "words_of_core": 3, "schema": schema.digest(), "properties": properties,
     "rule": {"numbers": [],"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
       "limit": {"name": "max_count", "value": 0, "stricter": 1, "why": "Count them"}},
     "examples": [{"name": "One dot", "things": [
@@ -69,6 +84,15 @@ fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Ve
   };
   let at = if body.contains("$at") {
     r#"(import "core" "link_at" (func $at (param i32 i32 i32) (result i32)))"#
+  } else {
+    ""
+  };
+  let search = if body.contains("$near") {
+    r#"(import "core" "list_new" (func $list (result i32)))
+    (import "core" "list_add" (func $add (param i32 f64) (result i32)))
+    (import "core" "place_on" (func $place (param i32 i32) (result i32)))
+    (import "core" "near_thing" (func $near (param i32 i32 f64) (result i32)))
+    (import "core" "list_count" (func $size (param i32) (result i32)))"#
   } else {
     ""
   };
@@ -91,6 +115,7 @@ fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Ve
     (import "core" "text_of" (func $text (param i32 i32) (result i32)))
     (import "text" "number" (func $literal (param i32) (result i32)))
     {along}
+    {search}
     (memory (export "memory") 1)
     (func (export "judge") (param $first i32) (param $second i32) (result i32)
       (local $n i32) (local $i i32) (local $other i32)
@@ -611,4 +636,112 @@ fn collect_the_row_number_counterexample() {
   assert_eq!(expected["findings"][1]["measured"], 2);
   assert_eq!(got.report["findings"][1]["measured"], 1);
   assert_eq!(got.jobs[1].status, Status::Findings);
+}
+
+#[test]
+fn a_record_without_its_link_cannot_prove_an_inspection_is_missing() {
+  let schema = layout().json();
+  let p = property("dot", "entries");
+  let test = module(
+    "dot.inspected",
+    &[("dot", "entries")],
+    json!({}),
+    &format!("(local.set $n (i32.eqz (call $count (local.get $first) (i32.const {p}))))"),
+  );
+  let bytes = [test.as_slice()];
+  let mut host = opened(&schema, &bytes, "");
+  for (entry, expected) in [
+    (json!({"id":"inspection"}), Status::NoVerdict),
+    (json!({"id":"inspection","post":null}), Status::Findings),
+    (json!({"id":"inspection","post":"P"}), Status::Passed),
+  ] {
+    let data = json!({"crs":"OGC:CRS84","dot":[{"id":"P","geometry":[1000,0]}],"entry":[entry]}).to_string();
+    let cut = host.cut(&data, &[vec![0], vec![]], 3).unwrap();
+    let replies = receipts(&mut host, &cut);
+    let result = host.join(&cut.plan, replies).unwrap();
+    assert_eq!(result.report.to_string(), whole(&schema, &data, &bytes, "").to_string());
+    assert_eq!(result.jobs[0].status, expected);
+    if expected == Status::NoVerdict {
+      assert_eq!(result.jobs[0].missing, ["inspection"]);
+      assert_eq!(result.jobs[0].reason.as_deref(), Some("unknown_incoming"));
+      assert_eq!(result.report["findings"], json!([]));
+    }
+  }
+}
+
+#[test]
+fn move_undrawn_gates_without_moving_their_searches() {
+  let schema = layout().json();
+  let dot = loxodrome_engine::schema::Schema::read(&schema)
+    .unwrap()
+    .kind("dot")
+    .unwrap();
+  let posts = property("gate", "posts");
+  let test = module(
+    "gate.room",
+    &[("gate", "posts")],
+    json!({
+      "rule":{"numbers":[],"id":"gate.room","version":1,"kind":"gate","text":"No post near the first one.",
+        "reach":{"count":2,"unit":"m","of":"Length"},
+        "limit":{"name":"max_posts","value":0,"stricter":1,"why":"Make room"}},
+      "examples":[{"name":"Room","things":[
+        {"kind":"dot","id":"A","values":{"geometry":[0,0]}},
+        {"kind":"dot","id":"B","values":{"geometry":[5,0]}},
+        {"kind":"gate","id":"G","values":{"posts":["A","B"]}}],"expect":[]},
+        {"name":"Another post","things":[
+        {"kind":"dot","id":"A","values":{"geometry":[0,0]}},
+        {"kind":"dot","id":"B","values":{"geometry":[1,0]}},
+        {"kind":"gate","id":"G","values":{"posts":["A","B"]}}],
+        "expect":[{"on":"G","value":1,"at":[0,0],"shown":{}}]}]
+    }),
+    &format!(
+      r#"
+      (local.set $other (call $at (local.get $first) (i32.const {posts}) (i32.const 0)))
+      (local.set $i (call $list))
+      (i32.store (i32.const 24) (call $place (local.get $other) (i32.const 0)))
+      (drop (call $add (local.get $i) (f64.const {dot})))
+      (local.set $n (call $size (call $near (local.get $other) (local.get $i) (f64.const 2000000))))
+    "#
+    ),
+  );
+  let bytes = [test.as_slice()];
+  let mut host = opened(&schema, &bytes, "");
+  let mut park = json!({
+    "crs":"OGC:CRS84",
+    "dot":[{"id":"I","geometry":[0,0]},{"id":"P","geometry":[99000,0]},{"id":"Q","geometry":[108000,0]}],
+    "gate":[{"id":"west","posts":["I","P"]},{"id":"east","posts":["P","I"]}]
+  });
+  let cuts = [vec![0, 50000], vec![0]];
+  let owners = [("east".into(), [2, 1])].into();
+  for status in [Status::Findings, Status::NoVerdict] {
+    let data = park.to_string();
+    let plain = host.cut(&data, &cuts, 10).unwrap();
+    assert_eq!(plain.plan.pieces.len(), 1);
+    let moved = host.cut_with_owners(&data, &cuts, 10, &owners).unwrap();
+    assert_eq!(moved.plan.pieces.len(), 2);
+    for (i, piece) in moved.plan.pieces.iter().enumerate() {
+      assert_eq!(piece.owner, [[0, 0], [2, 1]][i]);
+      assert_eq!(piece.jobs[0].need, plain.plan.pieces[0].jobs[i].need);
+    }
+    let stale = receipts(&mut host, &plain);
+    assert!(host.join(&moved.plan, stale).is_err());
+    let replies = receipts(&mut host, &moved);
+    let got = host.join(&moved.plan, replies).unwrap();
+    assert_eq!(got.report.to_string(), whole(&schema, &data, &bytes, "").to_string());
+    assert_eq!(got.jobs[0].status, Status::Passed);
+    assert_eq!(got.jobs[1].status, status);
+    if status == Status::NoVerdict {
+      assert_eq!(got.jobs[1].reason.as_deref(), Some("outside_coverage"));
+      assert_eq!(got.jobs[1].missing, ["dot"]);
+    }
+    for (id, owner) in [("west", [3, 0]), ("east", [0, 2]), ("P", [0, 0])] {
+      assert!(
+        host
+          .cut_with_owners(&data, &cuts, 10, &[(id.into(), owner)].into())
+          .is_err()
+      );
+    }
+    park["dot"].as_array_mut().unwrap().truncate(2);
+    park["covers"] = json!({"shell":[[-100000,-100000],[100000,-100000],[100000,100000],[-100000,100000]]});
+  }
 }

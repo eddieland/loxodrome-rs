@@ -174,3 +174,13 @@ def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
         open_map(schema, net=Table(data.append_column("tested_with_kg", pa.array([1])), crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="tested_with_g.*unit"):
         open_map(schema, net=Table(data, crs="OGC:CRS84", units={"tested_with_g": "kg"}))
+
+
+def test_a_table_map_can_give_a_window_in_nanodegrees() -> None:
+    empty = Table({"id": [], "geometry": []}, crs="OGC:CRS84")
+    shell = [(-100000, -100000), (100000, -100000), (100000, 100000), (-100000, 100000)]
+    with closing(
+        open_map(schema, post=table(s.Point(0.000099, 0)), net=empty, slide=empty, covers={"shell": shell})
+    ) as on:
+        [gap] = judge(on, "post.clear").gaps
+        assert (gap["reason"], gap["about"]) == ("outside_coverage", "post")

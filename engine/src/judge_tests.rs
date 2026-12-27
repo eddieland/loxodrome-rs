@@ -26,7 +26,7 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 2, "words_of_core": 2, "schema": on()["digest"], "words": {},
+    "format": 3, "words_of_core": 3, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
     "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
@@ -465,8 +465,8 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(1), "rebuild for format"),
-    ("/format", json!(3), "rebuild for format"),
+    ("/format", json!(crate::rule::FORMAT - 1), "rebuild for format"),
+    ("/format", json!(crate::rule::FORMAT + 1), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -1273,12 +1273,12 @@ const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=
 fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
   let mut old = section();
   old["rule"].as_object_mut().unwrap().remove("numbers");
-  old["format"] = json!(1);
+  old["format"] = json!(2);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 1 is unsupported, rebuild for format 2."
+    "Rule format 2 is unsupported, rebuild for format 3."
   );
-  old["format"] = json!(2);
+  old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
 }
 

@@ -52,6 +52,12 @@ Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.
 
 The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. The rule checks the supports of each frame it visits. `post.room` needs both frames, so it gets a gap and its partial findings are discarded. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.
 
+## When the map ends
+
+A host can put a closed outline in `covers.shell`, longitude first in integer nanodegrees. Include every shape that meets that outline or its interior. Override the outline per table with `covers.kinds`. If any part of a search reaches outside the relevant window, the gap says `outside_coverage` and names the table. Even the nearest neighbour could be missing. Follow the place, line or area used for the search, including the far end of a link.
+
+A source outside the window could link to any post. To judge interior posts, supply a proven bound such as `"incoming_m":{"frame.posts":3}` in `covers`, or supply both source tables in full and declare them `"world"`. A missing field still counts as unknown. See the [two posts at the survey edge](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md).
+
 ## Checking one id
 
 Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. An absent or too short list of supports also gives no verdict.

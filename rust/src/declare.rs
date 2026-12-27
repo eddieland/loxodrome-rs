@@ -10,8 +10,8 @@ use crate::quantity::{Length, Value};
 use crate::rule::Rule;
 
 /// The form of the data, and the edition of the words in `core.rs`.
-const FORMAT: u32 = 2;
-const WORDS_OF_CORE: u32 = 2;
+const FORMAT: u32 = 3;
+const WORDS_OF_CORE: u32 = 3;
 
 /// A rule, to say what it is.
 pub struct Native {

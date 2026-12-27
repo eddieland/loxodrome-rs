@@ -261,7 +261,7 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
       .filter(|gap| {
         matches!(
           gap["reason"].as_str(),
-          Some("schema" | "missing_thing" | "unknown_incoming" | "missing_table")
+          Some("schema" | "missing_thing" | "unknown_incoming" | "missing_table" | "outside_coverage")
         )
       })
       .filter_map(|gap| gap["about"].as_str().map(str::to_owned))

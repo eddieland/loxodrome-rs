@@ -65,7 +65,7 @@ pub(crate) fn schema() -> Value {
   right["is"] = json!(["both", "has_point"]);
   let thing = kind(Some(2), "thing", "none", all);
   signed(
-    json!({"format": 2, "crs":"OGC:CRS84", "name": "s", "version": 1, "words": {}, "limits_by": [],
+    json!({"format": 3, "crs":"OGC:CRS84", "name": "s", "version": 1, "words": {}, "limits_by": [],
     "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
     "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right,
     drawing(7,"has_line","line_maybe_z"),drawing(8,"has_area","polygon"),drawing(9,"has_point","point")]}),

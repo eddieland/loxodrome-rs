@@ -8,6 +8,8 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
+For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id.
+
 ## One call, several measurements
 
 Call `emit(other, measurement)` once per other thing and finish with the ordinary empty return. Each measurement gets its own value, place, shown places and names. Its key adds the target after `@`, as in `post.room/P@A`. A repeated target or mixing emissions with a single return stops the rule. A gap raised by the rule cancels the pending measurements for that call. Uncertainty in a comparison affects only that measurement.
@@ -65,7 +67,7 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 | Property name | `unknown_property`, `reverse_property` |
 | Value | `invalid_choice`, `invalid_text`, `invalid_boolean`, `invalid_number`, `missing_unit`, `invalid_unit` |
 | Link | `invalid_link`, `wrong_link_kind`, `missing_target` |
-| Whole map | `crs`, `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `unknown_kind`, `invalid_table` |
+| Whole map | `crs`, `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `invalid_coverage`, `unknown_kind`, `invalid_table` |
 
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
 field is null. Rejected rows stay out of the live columns.

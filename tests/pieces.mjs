@@ -21,13 +21,13 @@ const files = ["net_tested","post_near","post_clear","post_load","post_passage",
 let seed = 454;
 const pick = (n) => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
 
-function check(ruleSet, rules, data, cuts) {
+function check(ruleSet, rules, data, cuts, owners = {}) {
   const map = openMap(plain,schema,data);
   const whole = report(plain,rules,profile);
   assert.deepEqual(whole.stopped, []);
   assert.deepEqual(whole.tried.stopped, []);
   const before=core.selected();
-  const {plan,rows}=ruleSet.cut(data,cuts);
+  const {plan,rows}=ruleSet.cut(data,cuts,4096,owners);
   const replies=plan.pieces.map((p,i)=>ruleSet.work(p,rows[i])).reverse();
   assert.equal(core.selected(),before);
   assert.equal(plain.selected(),map);
@@ -35,7 +35,7 @@ function check(ruleSet, rules, data, cuts) {
   assert.equal(result.jobs.length,plan.pieces.flatMap(p=>p.jobs).length);
   assert.equal(JSON.stringify(result.report),JSON.stringify(whole));
   plain.drop_map(map);
-  return {data,cuts,plan,rows,replies,report:result.report,profile};
+  return {data,cuts,owners,plan,rows,replies,report:result.report,profile};
 }
 
 for(const lang of ["py","rs","ts"]){
@@ -158,6 +158,44 @@ for(const lang of ["py","rs","ts"]){
   const unsure=worker.join(doubtful.plan,receipts).jobs.find(j=>j.rule===3 && j.first==="here");
   assert.equal(unsure.reason,"unknown_incoming");
   assert.deepEqual(unsure.missing,["unknown"]);
+  // Every host must receive the source window, even on an empty table.
+  // Both posts are in the common outline. Only P's net search leaves it.
+  const square = east => [[-200000,-200000],[east,-200000],[east,200000],[-200000,200000]];
+  const covers = {shell:square(300000), kinds:{net:{shell:square(100000)}}, incoming_m:{"frame.posts":3}};
+  const window = {crs:"OGC:CRS84", covers, post:[point("P",99000),point("I",0)], net:[], slide:[]};
+  const overrides = {P:[0,1]};
+  const borders = [[0,50000], [0]];
+  const snapshot = JSON.stringify(window);
+  const moved = check(worker,rules,snapshot,borders,overrides);
+  assert.deepEqual(moved.plan.pieces.map(p => p.owner), [[0,1],[1,1]]);
+  for (const p of moved.plan.pieces) {
+    assert.deepEqual(JSON.parse(p.header).covers, covers);
+    assert.ok(p.jobs.every(j => j.first === (p.owner[0] ? "I" : "P")));
+  }
+  const edge = moved.report.gaps.filter(g => g.reason === "outside_coverage");
+  assert.ok(edge.length > 0);
+  assert.ok(edge.every(g => g.about === "net" && g.subjects[0] === "P"));
+  assert.ok(edge.some(g => g.rule === "post.load"));
+  assert.ok(edge.some(g => g.rule === "post.room"));
+  const normal = check(worker,rules,snapshot,borders);
+  assert.equal(JSON.stringify(normal.report),JSON.stringify(moved.report));
+  assert.throws(() => worker.join(moved.plan,normal.replies), /stale|unexpected/);
+  for (const cell of [[-1,0],[3,0],[0,2],[0.5,1]]) {
+    assert.throws(() => worker.cut(snapshot,borders,4096,{P:cell}));
+  }
+  const bad = structuredClone(moved.plan.pieces[0]);
+  bad.header = JSON.stringify({...JSON.parse(bad.header),covers:null});
+  assert.throws(() => worker.work(bad,moved.rows[0]), /manifest/);
+  cases.push({...moved,modules});
+  delete window.net;
+  const absentNet = check(worker,rules,JSON.stringify(window),borders);
+  assert.ok(absentNet.report.gaps.some(g => g.reason === "missing_table" && g.about === "net"));
+  cases.push({...absentNet,modules});
+  const lone = {crs:"OGC:CRS84",post:[point("P",0)],net:[],
+    slide:[part("S1",["P"],0),part("S2",undefined,90000)]};
+  const partial = check(worker,rules,JSON.stringify(lone),borders);
+  assert.ok(partial.report.gaps.some(g => g.reason === "unknown_incoming" && g.about === "S2"));
+  cases.push({...partial,modules});
   const empty=check(worker,rules,JSON.stringify({crs:"OGC:CRS84"}),[[],[]]);
   assert.deepEqual(empty.replies,[]);
   for(const rule of rules)rule.close();

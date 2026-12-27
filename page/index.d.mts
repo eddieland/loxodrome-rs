@@ -1,4 +1,11 @@
 export type Bytes = ArrayBuffer | Uint8Array;
+/** A map header. Shell positions are [longitude, latitude] in nanodegrees. */
+export interface Covers {
+  shell: [number, number][];
+  kinds?: Record<string, { shell: [number, number][] } | "world">;
+  /** Maximum distance from a source to a target by forward property, in meters. */
+  incoming_m?: Record<string, number>;
+}
 export interface Place {
   lat_ndeg: number;
   lon_ndeg: number;

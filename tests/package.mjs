@@ -23,8 +23,11 @@ assert.ok(!pkg.scripts && !pkg.dependencies);
 const consumer = resolve(cwd, "consumer.mjs");
 writeFileSync(consumer, 'export { judge } from "loxodrome";');
 writeFileSync(resolve(cwd, "consumer.mts"), `
-import { judge, type Report } from "loxodrome";
-const report: Report = await judge("{}", "{}", [new Uint8Array()], { profile: "" });
+import { judge, type Covers, type Report } from "loxodrome";
+const covers: Covers = {
+  shell: [[0,0],[10000,0],[0,10000]], kinds: {slide: "world"}, incoming_m: {"frame.posts": 3}
+};
+const report: Report = await judge("{}", JSON.stringify({ covers }), [new Uint8Array()], { profile: "" });
 const value: number | undefined = report.findings[0]?.limit.value;
 for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
@@ -55,9 +58,9 @@ for (const end of ["py", "rs", "ts"]) {
 }
 // A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
 for (const [fieldName, version, diagnosis] of [
-  ['"format":2', 1, /rebuild for format 2/],
-  ['"words_of_core":2', 0, /rebuild for revision 2/],
-  ['"words_of_core":2', 3, /rebuild for revision 2/],
+  ['"format":3', 2, /rebuild for format 3/],
+  ['"words_of_core":3', 0, /rebuild for revision 3/],
+  ['"words_of_core":3', 4, /rebuild for revision 3/],
 ]) {
   const bytes = readFileSync("page/swing_room.py.wasm");
   const field = Buffer.from(fieldName);

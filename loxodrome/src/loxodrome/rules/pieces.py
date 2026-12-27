@@ -9,6 +9,7 @@ from typing import Any
 from loxodrome.rules import core
 
 Record = dict[str, Any]
+Owners = Mapping[str, tuple[int, int] | list[int]]
 
 
 class Pieces:
@@ -27,9 +28,13 @@ class Pieces:
         self._rules = core.Pieces(layout, list(modules), profile, settings)
         self.inputs: list[Record] = json.loads(self._rules.inputs())
 
-    def cut(self, rows: str, cuts: list[list[int]], max_rows: int = 4096) -> Record:
-        """Plan jobs by longitude and latitude cuts in units of 10⁻⁹ degrees. Bound rows per job."""
-        result: Record = json.loads(self._rules.cut(rows, cuts, max_rows))
+    def cut(self, rows: str, cuts: list[list[int]], max_rows: int = 4096, owners: Owners | None = None) -> Record:
+        """Cut at longitude and latitude boundaries in nanodegrees. Bound rows per job.
+
+        Map selected first ids to zero-based (longitude cell, latitude cell) pairs.
+        Other jobs use the first drawn position or (0, 0) for an undrawn thing.
+        """
+        result: Record = json.loads(self._rules.cut(rows, cuts, max_rows, json.dumps(dict(owners or {}))))
         return result
 
     def work(self, manifest: Record, rows: list[str]) -> Record:

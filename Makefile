@@ -272,6 +272,7 @@ test-native: test-wasm test-geometry test-profile page/pieces.wasm ## Judge with
 	node tests/bad-rows.mjs
 	node tests/bad-row-pairs.mjs
 	node tests/coverage-pairs.mjs
+	node tests/windows.mjs
 	cargo test -q --locked -p loxodrome-host --test pieces replay_ -- --ignored
 
 .PHONY: test-page

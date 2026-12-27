@@ -28,7 +28,7 @@ For both findings and gaps, use `key` and `subjects`. The same fields reach the 
 
 ## Checked pieces
 
-Read [[Judging in pieces]] first for ownership, missing rows and the native fuel limit. The [engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) plans one complete JSON snapshot. Use matching checked-host versions and open the same layout, modules in report order (measurements included), profile, newer files and budget multipliers at source, worker and merger. Use a separate instance per thread. Opening runs the examples in both orders. The rule source stays the same.
+Read [[Judging in pieces]] first for ownership, missing rows and the native fuel limit. The [engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) plans one JSON snapshot, including its [coverage claim](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage). Use matching checked-host versions and open the same layout, modules in report order (measurements included), profile, newer files and budget multipliers at source, worker and merger. Use a separate instance per thread. Opening runs the examples in both orders. The rule source stays the same.
 
 | Host | Open | See the requirements |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Read [[Judging in pieces]] first for ownership, missing rows and the native fuel
 
 Use layout and profile **text**, module **bytes**, and files and multipliers keyed by rule id. For the page build `make page/pieces.wasm` and use `loadCore` from `page/core.mjs` with those engine bytes. Call `host.close()` afterwards.
 
-1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, longitude then latitude in units of 10⁻⁹ degrees. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096.
+1. Call `cut(snapshot, cuts, max_rows)` with map JSON **text** and two increasing lists of cuts, longitude then latitude in units of 10⁻⁹ degrees. Rust takes `&cuts`. The row budget applies separately to each job. Python and TypeScript default to 4096. To assign selected first ids, use `host.cut(snapshot, cuts, 4096, {"G": [1, 0]})` in Python or TypeScript. In Rust call `host.cut_with_owners(snapshot, &cuts, 4096, &owners)?` with `owners` a `BTreeMap<String, [usize; 2]>`. Indices are zero-based, longitude then latitude. The high cell on each axis has the index of the number of cuts. An out-of-range index or an id without a job is refused.
 2. Keep `plan`. Send `plan.pieces[i]` and `rows[i]` together to one worker. Preserve all fields and keep each row as the original string. A worker needs neither the whole map nor another piece.
 3. Call `work(piece, rows)` and return the receipt intact. Rust borrows both arguments. Deliver receipts in any order.
 4. Call `join(plan, receipts)` at the source. Rust borrows the plan. Read `jobs` for individual verdicts and `report` for the ordinary report. The host sets deadlines and chooses when to retry. Submit one receipt per owner. Leave the receipt out when a worker dies. Cut again after an edit, even if a search used to find nothing.
@@ -117,6 +117,8 @@ The schema, rows and report cross the boundary as text through one function, `ca
 3. each new thing.
 
 The second one is easy to forget. A post that is put beside a frame was read by nobody. So the engine is asked with `judge_near`, and that works only because a rule says its `reach`. The test `test_any_edit_is_judged_like_a_new_map` makes edits at random and compares with a new map.
+
+Give an edit a new `covers` object to replace the survey window. Use `null` to restore global scope. Leaving it out preserves the existing claim. Reconsider all subjects on a coverage change, even if no row changed.
 
 If either side of an edit has rejected rows, reconsider all subjects. A repair can change an empty search or a count at a post that never saw the rejected row. Refusing a whole edit leaves the previous map intact.
 

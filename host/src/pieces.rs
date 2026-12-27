@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use loxodrome_engine::{judge, pieces, session, settings};
-pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Plan, Receipt, Status};
+pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Owner, Owners, Plan, Receipt, Status};
 use serde_json::{Value, json};
 use wasmtime::{Caller, Config};
 
@@ -115,6 +115,15 @@ impl Pieces {
   /// As [pieces::cut].
   pub fn cut(&self, data: &str, cuts: &Cuts, max_rows: usize) -> Result<Cut, String> {
     pieces::cut(&self.layout, data, &self.inputs, cuts, max_rows)
+  }
+
+  /// Assign some first ids to explicit cells, keeping the first position for
+  /// the rest.
+  ///
+  /// # Errors
+  /// As [pieces::cut_with_owners].
+  pub fn cut_with_owners(&self, data: &str, cuts: &Cuts, max_rows: usize, owners: &Owners) -> Result<Cut, String> {
+    pieces::cut_with_owners(&self.layout, data, &self.inputs, cuts, max_rows, owners)
   }
 
   /// Judge the covered jobs, stopping a failed rule on this piece only.
