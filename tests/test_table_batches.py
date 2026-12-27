@@ -80,8 +80,7 @@ def test_invalid_rows_never_reach_judgement() -> None:
                 crs="OGC:CRS84",
             ),
         )
-    # Unlike a JSON report this adapter promises to return a map only
-    # when every row could be imported.
+    # The default remains strict, including links to other tables.
     with pytest.raises(SchemaError, match="slide.posts row 0.*missing"):
         open_map(
             schema,
@@ -173,6 +172,7 @@ def test_random_maps(lat: float, lon: float) -> None:
                     units=units.get(name, {}),
                 )
             assert _report(open_map(schema, **tables)) == reference
+            assert _report(open_map(schema, recover=True, **tables)) == reference
 
 
 def test_maps_stay_selected_when_an_import_fails() -> None:

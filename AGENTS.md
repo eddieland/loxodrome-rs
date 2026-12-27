@@ -22,6 +22,8 @@ uv run lox profile rules/tree_load.py --against clean
 
 `compile` writes `schema.json` beside the module. Pass `--map FILE` to choose a map and `--profile FILE` to override settings for `judge`.
 
+For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
+
 **In a checkout**, use these commands for Python, TypeScript or Rust. A first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
 
 ```bash
@@ -106,11 +108,11 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 ## Links and searches
 
-Use `links_to` to check membership and `written` to count forward entries, including repeats. Following the targets, even for `len`, needs their rows. An omitted list gives a gap. A standalone count can use a list even when an absent target caused a schema finding. Keep it separate from reads of other columns.
+Use `links_to` to check membership and `written` to count forward entries, including repeats. Following the targets, even for `len`, needs their rows. An omitted list gives a gap. If an id has no row, you can still count entries, read other columns and judge the available ends with `each`. A wrong-kind target still rejects the source row.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Reach starts at the judged thing, so a search from a linked thing has less left. Going beyond that allowance gives `beyond_reach`. Exercise the farthest search in an example.
 
-For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. Judging only the later end skips the pair, even when the earlier one is visible. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. In a Python selection (`some` or `again`), judging only the later end gives an `owner_not_selected` gap on the usual pair key. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 
 A line ending between drawn points can miss a second line by 0.1 mm on the grid. Use `crossings` for exact contact. If a millimetre counts as joined, search a little farther and test `end.distance_to(line.nearest(end)) <= mm(1)`. Draw a T with the end midway along the other line and another stopping 2 mm short. For two whole lines use [the whole walk](#room-all-along-a-strip).
 
@@ -122,7 +124,7 @@ Lengths, distances, `nearest` and `place_along` use the plan. A line needs two d
 
 ## More than one answer
 
-Give every candidate. The engine applies the limits and exceptions. An empty return with no emissions passes. For each `emit` give a measurement, any extra names and places, and each additional reading with `also`. Inputs stay the same throughout the call. Finish with `return Measured.nothing()`, `return null` or `nothing()` in Rust. Mixing emissions with a returned measurement stops the rule.
+Give every candidate. The engine applies the limits and exceptions. An empty return with no emissions gives no comparison key. For each `emit` give a measurement, any extra names and places, and each additional reading with `also`. Inputs stay the same throughout the call. Finish with `return Measured.nothing()`, `return null` or `nothing()` in Rust. Mixing emissions with a returned measurement stops the rule.
 
 **Choose where a missing answer ends the work.** An unanswered read outside an emission discards all pending answers for this call. To keep the gap on one partner, read inside a callback.
 
@@ -142,7 +144,8 @@ A gap means no verdict. Follow `cause` to the schema finding if given.
 | --- | --- |
 | A value the row omits | `missing_value` |
 | An unknown link or too few links | `missing_link` |
-| A named target whose row is absent | `missing_thing` |
+| A named target whose row is absent | `schema`, with cause `schema.missing_target` on the source property |
+| An earlier partner outside the selection | `owner_not_selected` |
 | A height the survey lacks | `missing_height` |
 | A property absent from the live columns | `not_in_data`, counted by property outside an emission |
 
@@ -179,6 +182,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 | A half, rounded | To the even one: `round(2.5)` is 2 | Up: `Math.round(2.5)` is 3, of -2.5 it is -2 | Away from zero: 3, and -3 |
 | The rest of -7 by 3 | `-7 % 3` is 2 | Refused: write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
 | Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
+| A negative count divided | `-3 // 2` is -2, rounded down | `Math.trunc(-3 / 2)` is -1, towards zero. `Math.floor(-3 / 2)` is -2 | `-3 / 2` is -1 for integers. `(-3_i64).div_euclid(2)` is -2 |
 | Divided by zero | No verdict | No verdict in a compiled rule | `divide(a, b, post)?` gives no verdict. Plain integer division panics and floating point can give infinity or NaN |
 | A place that a list has not | Stops the rule | `list[0]` is `undefined`, and `list[0]!` stops the rule | Stops the rule, `.first()` gives an `Option` |
 | "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |

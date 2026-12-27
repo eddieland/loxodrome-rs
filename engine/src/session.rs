@@ -98,7 +98,10 @@ struct SuspendedJudgement {
 /// caller must never bring back a view that has expired.
 #[derive(Default)]
 pub(crate) struct Judgement {
-  pub(crate) source_list: Option<ListSource>,
+  // A selection spans a batch. A full sweep (including Live and checked
+  // pieces) has no selection even when the host runs one job at a time.
+  pub(crate) selection: Option<HashSet<Thing>>,
+  pub(crate) skipped: Vec<Thing>,
   pub(crate) bound: Option<Bound>,
   /// Inputs and additional readings, in declaration order and base units.
   pub(crate) numbers: Vec<(Slot, Option<f64>)>,
@@ -137,35 +140,6 @@ impl Judgement {
       .iter_mut()
       .flat_map(|one| std::iter::once(&mut one.place).chain(one.shown.iter_mut().map(|(_, place)| place)))
   }
-}
-
-/// Evidence of a list on a source rejected for an absent destination.
-/// It grants no access to the other columns of the rejected row.
-pub(crate) struct ListSource {
-  pub thing: Thing,
-  pub kind: u8,
-  pub read: bool,
-}
-
-pub(crate) fn list_word(word: &str) -> bool {
-  matches!(word, "written" | "rule_bound" | "rule_also" | "rule_input")
-}
-
-/// Interpreted code has no module import list. Check each access before
-/// returning to the interpreter on a source with only list evidence.
-pub fn interpreted_read(word: &str) -> bool {
-  if list_word(word) || matches!(word, "kind" | "has_column" | "read_status") {
-    return true;
-  }
-  with(|s| {
-    let Some(source) = &mut s.call.source_list else {
-      return true;
-    };
-    source.read = false;
-    let t = source.thing;
-    s.block("schema", t);
-    false
-  })
 }
 
 /// Additional numbers declared by the rule. An input survives every emit.
@@ -325,7 +299,7 @@ impl Session {
   /// # Errors
   /// The judge owns the accumulating report, so recursive use of that
   /// very judge would mix two reports.
-  pub fn enter(&mut self, rule: i32) -> Result<(), &'static str> {
+  pub fn enter(&mut self, rule: i32, selection: Option<Vec<Thing>>) -> Result<(), &'static str> {
     if self.active == Some(rule) || self.parents.iter().any(|parent| parent.rule == rule) {
       return Err("the same judge is already running");
     }
@@ -340,10 +314,12 @@ impl Session {
       });
       self.retire();
     }
+    self.call.selection = selection.map(|things| things.into_iter().collect());
     Ok(())
   }
 
   pub(crate) fn leave(&mut self) {
+    self.call.selection = None;
     self.active = self.parents.pop().map(|mut parent| {
       self.retire();
       for (pin, place) in parent.call.emission_pins().zip(parent.emission_places) {
@@ -373,13 +349,13 @@ impl Session {
     self.call.cause = None;
     self.call.numbers.clear();
     self.call.bound = None;
-    self.call.source_list = None;
     self.call.number_error = None;
     self.call.named.clear();
     self.call.names.clear();
     self.call.judged = 0;
     self.call.emitted.clear();
     self.call.others.clear();
+    self.call.skipped.clear();
     self.call.scope = None;
     self.emission_format(false, 0);
     self.call.touched.clear();
@@ -435,8 +411,11 @@ impl Session {
     if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
       if reason != "missing_table"
         && let Some(t) = self.map()?.ids.find(&target)
-        && self.map()?.omission(t).is_some()
+        && (reason == "missing_thing" || self.map()?.omission(t).is_some())
       {
+        if reason == "missing_thing" && self.call.blocked.is_none() {
+          self.call.cause = self.map()?.link_cause(thing, property as usize, t);
+        }
         self.block(reason, t);
       } else {
         if self.call.scope.is_none() {
@@ -448,10 +427,6 @@ impl Session {
       return None;
     }
     self.map()?.links(thing, property as usize)
-  }
-
-  pub(crate) fn interpreting(&self) -> bool {
-    self.active.is_some()
   }
 
   fn touch(&mut self, thing: i32) -> Option<Thing> {
@@ -604,6 +579,7 @@ macro_rules! each_step {
       judge_emitted(rule: i32) -> i32;
       judge_measured(rule: i32, value: f64, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      judge_passes(rule: i32, yes: i32) -> i32;
       judge_remember(rule: i32, yes: i32) -> i32;
       judge_reuse(previous: i32, next: i32) -> i32;
       judge_nothing(rule: i32) -> i32;
@@ -860,11 +836,6 @@ pub fn kind(thing: i32) -> i32 {
     let Some(thing) = session.touch(thing) else {
       return NOTHING;
     };
-    if let Some(source) = &session.call.source_list
-      && source.thing == thing
-    {
-      return i32::from(source.kind);
-    }
     let kind = session.map().map(|map| map.kind(thing));
     kind
       .filter(|&kind| kind != crate::map::NOT_HERE)
@@ -981,18 +952,10 @@ pub fn written(thing: i32, property: i32) -> i32 {
     let t = s.touch(thing)?;
     let m = s.map()?;
     let p = m.schema.properties.get(property as usize)?;
-    let raw = s.call.source_list.as_ref().filter(|source| source.thing == t);
-    let kind = raw.map_or_else(|| m.kind(t), |source| source.kind);
+    let kind = m.kind(t);
     if p.reverse_of.is_some() || p.link != "several" || !m.schema.of(kind).any(|own| own.number == p.number) {
       s.call.wrong_look = Some("written needs a forward link list of this kind");
       return None;
-    }
-    if raw.is_some() {
-      let n = m.omission(t)?.links.get(&p.number).map(|list| list.len() as i32);
-      if let Some(source) = &mut s.call.source_list {
-        source.read = s.call.blocked.is_none();
-      }
-      return n;
     }
     Some(m.links(t, p.number)?.len() as i32)
   }))
@@ -1003,7 +966,15 @@ pub fn precedes(one: i32, other: i32) -> i32 {
   handle(with(|s| {
     let (a, b) = (s.touch(one)?, s.touch(other)?);
     let map = s.map()?;
-    Some(i32::from(map.known_id(a)? < map.known_id(b)?))
+    let earlier = map.known_id(a)? < map.known_id(b)?;
+    if !earlier
+      && a != b
+      && s.call.named.first() == Some(&a)
+      && s.call.selection.as_ref().is_some_and(|owners| !owners.contains(&b))
+    {
+      s.call.skipped.push(b);
+    }
+    Some(i32::from(earlier))
   }))
 }
 

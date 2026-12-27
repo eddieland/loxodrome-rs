@@ -11,7 +11,12 @@ export interface Result {
 export interface Finding extends Result {
   version: number;
   at: Place | null;
+  /** One-based source row for a schema finding. */
+  row?: number;
+  kind?: string;
   property?: string;
+  found?: unknown;
+  expected?: string;
   detail?: string;
   measured: number;
   bound?: "lower" | "upper";
@@ -30,6 +35,8 @@ export interface Gap extends Result {
 export interface Results {
   findings: Finding[];
   gaps: Gap[];
+  /** One key per passing comparison, with repeats, when recordPasses is enabled. */
+  passed?: string[];
   not_in_data: Record<string, number>;
   stopped: { rule: string | null; why: string }[];
 }
@@ -44,5 +51,5 @@ export function judge(
   layout: string,
   rows: string,
   modules: readonly Bytes[],
-  options?: { profile?: string; engine?: Bytes }
+  options?: { profile?: string; engine?: Bytes; recordPasses?: boolean }
 ): Promise<Report>;

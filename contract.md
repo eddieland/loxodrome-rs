@@ -221,6 +221,7 @@ The engine works it out for each schema that it opens, and refuses one with anot
 This is an optional host protocol. The module format, words and ordinary whole-map calls stay the same. The source has a complete JSON snapshot. Rules must be deterministic, use handles only as handles and retain no state between judgements. A worker cannot prove that the source itself saw every row. The participants are trusted. [Digests](#what-a-digest-is) detect mix-ups.
 
 * Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check both link words at run time, including a count of zero. A breach during work stops the rule on that piece.
+* To collect [passing keys](#reports), set `record_passes: true` in each rule's inputs before cutting. Omit it by default. The plan, workers and merger must agree. Keep a job's `said.passed` even for a job with only passes. A job with no measurements can have status `passed` and no keys. Use the joined report for the final list.
 * `inputs` describes each effective rule by id, version, schema, edition, trial status and numbers of first kinds. `each` is a single link property, if any. Follow `links` in any order until there is no new id. They come from module imports and property globals. Embedded numbers without globals and opaque measurements can require all link properties. Include the parents used by `limits_by` on both ends. Keep full rows, including complete shapes for walks along two sides.
 * `cut` takes two increasing lists of boundaries, longitude then latitude in integer nanodegrees. It enumerates a job for each rule and first id, including every occurrence of an `each` link in that job. For a link job, `ends` preserves the known target ids in order, including repeated links. The reader can therefore name both subjects of a delivery gap even if no worker replied. The first drawn position owns it. A tie goes north or east, a thing without positions to piece (0, 0). Include all spatial candidates around the whole shape within `reach_um` plus 1 mm, and links from those candidates. With no anchor, search from reachable shapes too. The source checks the forward lists behind reverse links. A missing target or unknown incoming list can block a job even when the code would have skipped that branch.
 * Keep the returned plan. Each manifest binds the snapshot, cuts, budget, rules and owner to jobs, expected ids and revisions. It carries the source's column presence, the declared texts in use and evidence for omitted rows. This includes ids, kinds, usable outlines and known links. Every worker can therefore check negative search results and reverse links across cuts. Rebuild plans when updating workers. Send it with its list of opaque JSON strings, one per row. Keep receipt fields in the order the worker returns them, including the evidence for notes. `work` checks rows before running a job and checks its reads afterwards. `join` checks the inventory and the digest of each answer against its manifest. Stale, extra, repeated, changed and misplaced deliveries are errors. Replan after edits.
@@ -285,7 +286,7 @@ The emission words return zero on success. Bad arguments, nesting, an unfinished
 
 `knows_height(ticket, place) -> i32` checks the same survey and owner as `geometry_height`. It gives 1 when the sample or interpolation exists, 0 for missing or rejected survey data, without creating a gap. A wrong ticket or foreign place is an error.
 
-`precedes(one, other) -> i32` compares map identities in ascending UTF-8 byte order, returning 1 for strict precedence and 0 otherwise. It reveals no id. A symmetric search guards its emissions with this test. Only the earlier end owns the pair, even in a window or when a worker has just one job. A neighbour in a piece can be read without being judged. There is no fallback to the other end.
+`precedes(one, other) -> i32` compares map identities in ascending UTF-8 byte order, returning 1 for strict precedence and 0 otherwise. It reveals no id. A symmetric search guards its emissions with this test. Only the earlier end owns the pair. For an explicit selection, Python's `Judge.some` and `Judge.again` give the session the selected first ids for that batch. If the judged end is later and the owner is outside the selection, the engine records a gap on the owner's usual pair key with `reason` equal to `owner_not_selected` and the owner id in `about`. This never creates a passing key. Selected calls bypass whole-map replay. Whole sweeps, incremental updates and workers have no such selection. A neighbour in a piece can be read without being judged there.
 
 A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result.
 
@@ -349,19 +350,20 @@ missing or insufficient reach, or identifies an invalid search origin.
 Keep `beyond_reach` for a valid origin too far from the judged thing.
 
 5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
-6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin` except for the written-list case below. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
+6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
 
 The engine adds each broken promise once to `findings` with a `schema.` rule,
 `key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
-A rejected row includes its one-based source `row`. A gap caused by the finding
-names its key in `cause`. A usable plan can still be measured after a bad survey.
+Both rejected rows and unreadable cells on live rows carry the one-based
+source `row`. A gap caused by the finding names its key in `cause`. A usable plan can still be measured after a bad survey.
 
 Each anonymous occurrence has its own key. Later submissions include the
 edit number because row numbers start again. A new valid id accounts for one
 occurrence of the same kind with an exact match on all other fields, including
 the named drawing and every height. Without a usable drawing the evidence
 remains until the next snapshot.
+
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 The core import `links_to(thing, property, other) -> i32` takes three i32 values.
@@ -376,16 +378,18 @@ included, without checking minimum length or resolving ids. An empty list
 gives zero, an absent list gives −1. Only the source is a dependency. This
 import alone adds no link expansion to piece inputs.
 
-A full snapshot can reject an otherwise readable source because an id in
-its list is absent. Preserve the `schema.missing_target` finding. A rule
-that only counts written entries can still use the recorded list and
-default pin. It has no `each` link, search, selector lookup or separate
-measurement module. Its core imports consist of `written` and optionally
-`rule_input`, `rule_also` and `rule_bound`. The planner records this in
-`entries_only`. The existing signed evidence carries these lists to the
-worker. The ordinary row remains unavailable to rules that follow links.
-An interpreted rule must also read the list, and attempting to read any
-unavailable column keeps the schema gap.
+For each forward property naming an absent id, report `schema.missing_target`
+once with the source id, row and property. Keep the source, its drawing and
+every written entry. A read requiring an absent target gives a `schema` gap
+about the target with the finding's key in `cause`. For a rejected target of
+a permitted kind, use that target's own finding. With `each`, judge the other
+occurrences independently. A known id cannot introduce uncertainty about
+incoming links to another id. A wrong-kind target still rejects the source.
+
+Drawn examples use the same checks. A piece job includes absent ids encountered
+in link expansion in `absent`. They need no row. The worker checks reads against
+these ids as well as `need` and the manifest's rejected rows. A missing delivery
+from `need` still prevents the job from running.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
@@ -397,6 +401,10 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
 
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
+
+By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
+
+Each passing comparison contributes exactly the key a finding would have had. This includes each linked occurrence, each emitted target with its optional station and each reading compared again under current settings. A band gives one key for a passing value. A bound contributes a pass only when every completion passes. A disabled check, an empty return with no emissions, a gap and an absent column give no key. A later rule gap cancels pending emissions. A gap comparing one completed emission leaves the others intact. Discard the entire rule's list on a stop, including results from other pieces. Schema checks never contribute keys.
 
 In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).
 

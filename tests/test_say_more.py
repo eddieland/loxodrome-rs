@@ -59,7 +59,9 @@ def test_two_crossings_and_one_gap_under_an_exception_for_none() -> None:
         assert f["limit"]["value"] == 1600
     [gap] = out["gaps"]
     assert (gap["key"], gap["about"], gap["reason"]) == (stem + "A#0:20000:0", PREFIX + "A", "missing_height")
-    assert not judge(USE, rows)["findings"]
+    clear = judge(USE, rows, record_passes=True)
+    assert not clear["findings"]
+    assert clear["passed"] == [stem + "B#0:10000:0", stem + "B#0:30000:0"]
     del rows["chute"][0]["corner"]
     unknown = judge(USE, rows, EXCEPTION)
     assert not unknown["findings"]
@@ -182,8 +184,39 @@ def test_the_written_list_survives_an_absent_post() -> None:
 def test_a_window_does_not_transfer_the_pair() -> None:
     with closing(Map.of_rows(USE.schema, ROWS)), closing(Judge(USE.schema, USE.rule("post.pair"))) as rule:
         posts = {core.id_of(post): post for post in core.subjects(rule.judges)}
-        assert not rule.again(posts["Q"])[0].findings
+        rule.remember()
+        expected = rule.all(record_passes=True)
+        assert expected.passed == [] and not expected.gaps
+        rule.some(iter([posts["Q"]]))
+        window, _ = rule.said()
+        assert not window.findings
+        assert window.gaps == [
+            dict(rule="post.pair", key="post.pair/P@Q", subjects=["P", "Q"], reason="owner_not_selected", about="P")
+        ]
+        assert rule.again(posts["Q"])[0].gaps == window.gaps
+        rule.some([posts["Q"], posts["P"]])
+        assert vars(rule.said()[0]) == vars(rule.all())
         assert [f["key"] for f in rule.again(posts["P"])[0].findings] == ["post.pair/P@Q"]
+
+
+def test_selected_end_can_own_another_pair_and_keep_the_gap() -> None:
+    rows = deepcopy(ROWS)
+    rows["post"].append(dict(id="A/@#", geometry=[1992000, 0]))
+    with closing(Map.of_rows(USE.schema, rows)), closing(Judge(USE.schema, USE.rule("post.pair"))) as rule:
+        posts = {core.id_of(post): post for post in core.subjects(rule.judges)}
+        rule.remember()
+        core.judge_passes(rule.number, 1)
+        rule.some([posts["P"]])
+        out, _ = rule.said()
+        assert out.passed == []
+        assert [f["key"] for f in out.findings] == ["post.pair/P@Q"]
+        assert [(g["key"], g["reason"], g["about"]) for g in out.gaps] == [
+            ("post.pair/A%2F%40%23@P", "owner_not_selected", "A/@#")
+        ]
+        whole = rule.all(record_passes=True)
+        assert not whole.gaps
+        assert whole.passed == ["post.pair/A%2F%40%23@Q"]
+        assert [f["key"] for f in whole.findings] == ["post.pair/A%2F%40%23@P", "post.pair/P@Q"]
 
 
 def test_upper_bound_and_edge() -> None:
@@ -247,7 +280,7 @@ def test_horizon_rejects_a_longer_walk() -> None:
 
 if __name__ == "__main__":
     cases: list[dict[str, Any]] = [
-        dict(data=rows, profile=profile, expected=judge(USE, rows, profile))
+        dict(data=rows, profile=profile, expected=judge(USE, rows, profile, record_passes=True))
         for rows in [*snapshots(), damaged_survey()]
         for profile in ("", REVIEW, REVIEW.replace("max_levels=3", "max_levels=4"))
     ]
@@ -260,7 +293,7 @@ if __name__ == "__main__":
                 dict(
                     data=rows,
                     profile=profile,
-                    expected=judge(USE, rows, profile),
+                    expected=judge(USE, rows, profile, record_passes=True),
                     fresh=known and not profile,
                     no_corner=known and bool(profile),
                 )

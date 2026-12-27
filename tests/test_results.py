@@ -141,7 +141,7 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
     def partial(post: Post) -> Measured:
         first, second = near(Frame, post, meters(2.1))
         emit(first, Measured(mm(1)))
-        emit(second, Measured(mm(2)))
+        emit(second, Measured(mm(2000)))
         if problem == "domain":
             return Measured(mm(square_root(-1, post)))
         if problem == "log":
@@ -174,14 +174,15 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
     assert not on.findings
     one = Judge(USE.schema, rule)
     if problem in {"domain", "log", "divide", "declined"}:
-        out = one.all()
+        out = one.all(record_passes=True)
+        assert out.passed == []
         assert not out.findings
         assert [(g["key"], g["reason"], g["about"]) for g in out.gaps] == [
             ("post.room/P", "cannot_measure" if problem == "declined" else "arithmetic", "P")
         ]
     else:
         with pytest.raises(SchemaError):
-            one.all()
+            one.all(record_passes=True)
         assert not one.said()[0].findings
     one.close()
     on.close()

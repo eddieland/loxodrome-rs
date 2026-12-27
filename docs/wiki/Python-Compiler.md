@@ -56,6 +56,7 @@ With `--lines` the module also says for each instruction which line it comes fro
 ## If you change it
 
 - **Python is right.** `make test-wasm` and `make test-native` judge the same maps with the module and with plain Python, and compare the whole reports.
+- **Try new combinations** with `make test-random-rules seed=48 count=500`. The [generator](https://github.com/eddieland/loxodrome-rs/tree/main/tests/random_rules) checks the same rule against Python, Node and Rust, on a whole park and on joined pieces.
 - **To accept more of Python**, first ask whether it does the same in each version that `pyproject.toml` allows. If not, refuse it, and say what to write.
 - **A new reason to stop** needs a number in `Fault`, and its text in [`lox-try.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/bin/lox-try.rs). A host shows only the number.
 - **A new word of the engine** goes into [`words.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/words.rs) only if the library in Python has it too.

@@ -22,12 +22,19 @@ from loxodrome.rules.run import Judge, Map, Outcome
 SECONDS = 60
 
 
-def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, Any]:
+def judge(
+    use: Use,
+    rows: dict[str, Any] | str,
+    profile: str = "",
+    *,
+    record_passes: bool = False,
+    finished: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Findings, what could not be judged, and what is wrong with the rows themselves.
 
     A rule that stops is set aside, and the others go on: `stopped` says which ones and why. What rules on trial say
     stands in `tried`. `profile` is the text of a file that lies on top of those beside the rules, and `notes` says what
-    is odd about it.
+    is odd about it. Supply an empty `finished` to record even the rules that finished without a verdict.
     """
     try:
         on = Map.of_rows(use.schema, rows)
@@ -35,8 +42,11 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         text = rows if isinstance(rows, str) else json.dumps(rows)
         why = str(error).removeprefix("the data does not fit: ")
         refused: dict[str, Any] = json.loads(core.fatal(why, use.schema.layout, text))
+        if record_passes:
+            refused["passed"] = []
+            refused["tried"]["passed"] = []
         return refused
-    counts, tried = Lists(), Lists()
+    counts, tried = Lists(record_passes), Lists(record_passes)
     accepted: set[str] = set()
     checks = json.loads(core.validation(profile))
     counts.out.findings.extend(checks["findings"])
@@ -57,8 +67,10 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
                 accepted.add(rule.rule.id)
                 on.use()
                 with within(SECONDS, rule):
-                    lists.out.add(judge.all())
+                    lists.out.add(judge.all(record_passes=record_passes))
                 notes += [(rule.rule.id, text) for text in judge.notes()]
+                if finished is not None:
+                    finished[rule.rule.id] = "trial" if judge.trial else "active"
             finally:
                 judge.close()
         except SchemaError as why:
@@ -76,8 +88,10 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
 class Lists:
     """What rules said, in one."""
 
-    def __init__(self) -> None:
+    def __init__(self, record_passes: bool = False) -> None:
         self.out = Outcome()
+        if record_passes:
+            self.out.passed = []
         self.stopped: list[dict[str, str]] = []
 
     def said(self) -> dict[str, Any]:
@@ -87,6 +101,7 @@ class Lists:
         for (_, what), count in self.out.not_in_data.items():
             absent[what] = absent.get(what, 0) + count
         return {
+            **({"passed": self.out.passed} if self.out.passed is not None else {}),
             "findings": self.out.findings,
             "gaps": self.out.gaps,
             "stopped": self.stopped,
@@ -102,6 +117,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("map", type=Path)
     parser.add_argument("profile", type=Path, nargs="?")
+    parser.add_argument("--record-passes", action="store_true")
     args = parser.parse_args()
     try:
         profile = args.profile.read_text(encoding="utf-8") if args.profile else ""
@@ -113,8 +129,11 @@ if __name__ == "__main__":
         file = args.map.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as why:
         report = json.loads(core.fatal(str(why)))
+        if args.record_passes:
+            report["passed"] = []
+            report["tried"]["passed"] = []
     else:
-        report = judge(use, file, profile)
+        report = judge(use, file, profile, record_passes=args.record_passes)
     print(json.dumps(report, indent=1))
     if any(p.get("fatal") for p in report["problems"]):
         sys.exit(3)

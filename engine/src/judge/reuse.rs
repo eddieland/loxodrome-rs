@@ -59,7 +59,7 @@ pub(super) fn transfer(previous: i32, next: i32) -> i32 {
 
 impl Rule {
   pub(super) fn saving(&self) -> bool {
-    self.cache.is_some() && self.reads.is_none() && !self.is_drawn()
+    self.cache.is_some() && self.reads.is_none() && !self.is_drawn() && with(|s| s.call.selection.is_none())
   }
 
   pub(super) fn save(&mut self, reading: Saved) {

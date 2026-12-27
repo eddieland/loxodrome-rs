@@ -13,7 +13,7 @@ const snapshots = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test
 
 export function sayMore(plain, core, schema, cases) {
   function pieces(modules, data, profile, expected) {
-    const worker = new Pieces(core, schema, modules.map(file => readFileSync(file)), { profile });
+    const worker = new Pieces(core, schema, modules.map(file => readFileSync(file)), { profile, recordPasses: "passed" in expected });
     const { plan, rows } = worker.cut(data, cuts);
     const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();
     const joined = worker.join(plan, replies);
@@ -55,7 +55,7 @@ export function sayMore(plain, core, schema, cases) {
       } else if (i && !profile) ask(plain, "edit", data);
       for (const rule of rules) rule.lay({ profile });
       const before = calls;
-      const whole = report(plain, rules, profile);
+      const whole = report(plain, rules, profile, [], { recordPasses: true });
       assert.deepEqual(whole, expected, lang + " after edit " + i);
       if (profile) assert.equal(calls, before, "all five rules replay their measurements");
       const { jobs } = pieces(modules, data, profile, whole);
@@ -80,13 +80,15 @@ export function sayMore(plain, core, schema, cases) {
         ]);
         assert.equal(job(4, "P").status, "findings");
         assert.equal(job(4, "Q").status, "passed");
+        assert.equal(job(4, "Q").said, null);
+        assert.ok(!whole.passed.some(key => key.startsWith("post.pair/")));
       }
     }
     for (const rule of rules) rule.close();
     plain.drop_map(map);
 
     // Q exists outside the frame's piece. X was rejected. Z never arrived.
-    // The rejected source F's signed lists travel in the manifest.
+    // Each frame travels alone. The count needs no post rows.
     const data = JSON.stringify({
       crs: "OGC:CRS84",
       net: [],
@@ -107,7 +109,7 @@ export function sayMore(plain, core, schema, cases) {
     assert.deepEqual(whole.gaps.map(g => [g.key, g.reason]), [["frame.posts/G", "missing_link"]]);
     const { rows, jobs } = pieces([modules[3]], data, "", whole);
     assert.equal(jobs.find(j => j.first === "J").status, "passed");
-    assert.deepEqual(rows.flat().map(row => JSON.parse(row)[0]), ["slide", "slide", "slide"]);
+    assert.deepEqual(rows.flat().map(row => JSON.parse(row)[0]), ["slide", "slide", "slide", "slide"]);
     plain.drop_map(only);
     count.close();
   }

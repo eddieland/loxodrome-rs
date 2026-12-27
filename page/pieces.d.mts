@@ -7,10 +7,10 @@ export interface Inputs {
   kinds: number[];
   each: number | null;
   links: number[];
-  entries_only: boolean;
   limits_by: string[];
   reach_um: number | null;
   trial: boolean;
+  record_passes?: boolean;
   edition: string;
   schema: string;
 }
@@ -20,6 +20,7 @@ export interface Job {
   first: string;
   ends?: string[];
   need: string[];
+  absent?: string[];
   blocked: { reason: string; missing: string[] } | null;
 }
 export interface Manifest {
@@ -32,7 +33,7 @@ export interface Plan {
   rules: Inputs[];
   pieces: Manifest[];
 }
-type Said = Pick<Results, "findings" | "gaps" | "not_in_data">;
+type Said = Pick<Results, "passed" | "findings" | "gaps" | "not_in_data">;
 export interface Answer {
   ordinal: number;
   rule: number;
@@ -52,6 +53,7 @@ export interface Receipt {
 export class Pieces {
   constructor(core: object, layout: string, modules: Uint8Array[], options?: {
     profile?: string;
+    recordPasses?: boolean;
     files?: Record<string, string>;
     times?: Record<string, number>;
   });

@@ -74,7 +74,7 @@ def survey() -> str:
 
 
 def joined(module: bytes, profile: str) -> dict[str, Any]:
-    worker = Pieces(SCHEMA.layout, [module], profile)
+    worker = Pieces(SCHEMA.layout, [module], profile, record_passes=True)
     cut = worker.cut(survey(), [[0], []])
     plan = cut["plan"]
     assert len(plan["pieces"]) >= 2
@@ -93,10 +93,11 @@ def test_every_completion_of_the_bounded_reading(tmp_path: Path, kind: str) -> N
         judge.remember()
         for low, high, profile in [(1500, 3000, ""), (1600, 2500, SHARED + "passage_mm=1600\nheadroom_mm=2500")]:
             judge.lay(profile=profile)
-            actual = judge.all().sorted()
+            actual = judge.all(record_passes=True).sorted()
             report = joined(wasm, profile)
             assert actual.findings == report["findings"]
             assert actual.gaps == report["gaps"]
+            assert actual.passed is not None and actual.passed == report["passed"]
             findings = {f["subjects"][0]: f for f in actual.findings}
             gaps = {g["about"] for g in actual.gaps}
             assert all(g["reason"] == "missing_height" for g in actual.gaps)
@@ -110,6 +111,7 @@ def test_every_completion_of_the_bounded_reading(tmp_path: Path, kind: str) -> N
                 }
                 assert (name in gaps) == (len(outcomes) == 2)
                 assert (name in findings) == (outcomes == {True})
+                assert (f"chute.reading/{name}" in actual.passed) == (outcomes == {False})
                 if name in findings:
                     assert findings[name].get("bound") == (
                         "lower" if row["is_wet"] else "upper" if row["has_rail"] else None

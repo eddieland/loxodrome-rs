@@ -210,6 +210,12 @@ for (const language of ["py", "rs", "ts"]) {
   const modules = [`target/post_room.${language}.wasm`];
   const bytes = modules.map(file => readFileSync(file));
   const rule = new Rule(plain, schema, bytes[0]);
+  const olderCore = { ...plain };
+  delete olderCore.judge_passes;
+  const olderRule = new Rule(olderCore, schema, bytes[0]);
+  assert.equal(JSON.stringify(olderRule.all()), JSON.stringify(rule.all()));
+  assert.throws(() => olderRule.all({ recordPasses: true }), /cannot record passing comparisons/);
+  olderRule.close();
   rule.remember();
   let calls = 0;
   const one = rule.one.bind(rule);
@@ -220,10 +226,11 @@ for (const language of ["py", "rs", "ts"]) {
   let previous;
   for (const { profile, fresh } of reviews) {
     rule.lay({ profile });
-    assert.deepEqual(report(plain, [rule], profile), fresh);
+    assert.deepEqual(report(plain, [rule], profile, [], { recordPasses: true }), fresh);
+    assert.equal("passed" in rule.all(), false);
     assert.equal(calls, 2); // P@/% and the distant support Q, just once each
-    assert.deepEqual(await judge(schema, data, bytes, { profile }), fresh);
-    const worker = new Pieces(core, schema, bytes, { profile });
+    assert.deepEqual(await judge(schema, data, bytes, { profile, recordPasses: true }), fresh);
+    const worker = new Pieces(core, schema, bytes, { profile, recordPasses: true });
     const cuts = [[50000], []];
     const { plan, rows } = worker.cut(data, cuts);
     assert.ok(plan.pieces.length > 1);
@@ -240,12 +247,78 @@ for (const language of ["py", "rs", "ts"]) {
 plain.drop_map(map);
 
 sayMore(plain, core, schema, cases);
+
+async function recording(names, snapshot, passed, tried = [], language = "py") {
+  const modules = names.map(name => `target/${name}.${language}.wasm`);
+  const bytes = modules.map(file => readFileSync(file));
+  const data = JSON.stringify(snapshot);
+  const options = { recordPasses: true };
+  const report = await judge(schema, data, bytes, options);
+  assert.deepEqual(report.passed, passed);
+  assert.deepEqual(report.tried.passed, tried);
+  const cuts = [[50000], []];
+  const worker = new Pieces(core, schema, bytes, options);
+  const { plan, rows } = worker.cut(data, cuts);
+  const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();
+  assert.deepEqual(worker.join(plan, replies).report, report);
+  const missing = worker.join(plan, []).report;
+  assert.deepEqual(missing.passed, []);
+  assert.deepEqual(missing.tried.passed, []);
+  const ordinary = new Pieces(core, schema, bytes);
+  assert.throws(() => ordinary.work(plan.pieces[0], rows[0]), /rules/);
+  assert.throws(() => ordinary.join(plan, replies));
+  cases.push({ data, cuts, plan, rows, replies, profile: "", modules, report });
+  ordinary.close();
+  worker.close();
+}
+
+// Each endpoint of the open band passes once, while the third crossing fails.
+for (const language of ["py", "ts", "rs"]) {
+  await recording(["chute_band"], {
+    crs: "OGC:CRS84",
+    chute: [
+      { id: "A", staffed: false, geometry: [[0, 0, 4000], [40000, 0, 4000]] },
+      { id: "B", geometry: [[10000, -9000, 3000], [10000, 9000, 3000]] },
+      { id: "C", geometry: [[20000, -9000, 1000], [20000, 9000, 1000]] },
+      { id: "D", geometry: [[30000, -9000, 1100], [30000, 9000, 1100]] },
+    ],
+  }, ["chute.band/A@B", "chute.band/A@C"], [], language);
+  assert.deepEqual(cases.at(-1).report.findings.map(f => f.key), ["chute.band/A@D"]);
+}
+
+// Only the passing target remains. Q's empty search adds nothing.
+const frames = JSON.parse(data);
+frames.slide = frames.slide.slice(2);
+await recording(["post_room"], frames, ["post.room/P%40%2F%25@C%2F%252F%40"]);
+
+// A repeated link passes twice. Q carries two slides and passes a trial rule.
+await recording(["post_near", "post_passage", "post_room"], {
+  crs: "OGC:CRS84", net: [],
+  post: [{ id: "P@", geometry: [0, 0] }, { id: "Q", geometry: [100000, 0] }],
+  slide: [
+    { id: "S/%", geometry: [[0, 0], [10000, 0]], posts: ["P@", "P@"] },
+    { id: "A", geometry: [[100000, 0], [110000, 0]], posts: ["Q"] },
+    { id: "B", geometry: [[100000, 20000], [110000, 20000]], posts: ["Q"] },
+  ],
+}, ["post.near/A/Q", "post.near/S%2F%25/P%40", "post.near/S%2F%25/P%40"], ["post.passage/Q"]);
+
+// The old corner switches off N. A bad id gives a schema finding.
+await recording(["net_tested"], {
+  crs: "OGC:CRS84", units: { net: { tested_with: "kg" } },
+  corner: [{ id: "old", part_of: null }],
+  net: ["Z", "A", "N", "bad id"].map(id => ({
+    id, geometry: [[0, 0], [10000, 0]], age_group: "all", tested_with: 300, corner: id === "N" ? "old" : null,
+  })),
+}, ["net.tested/A", "net.tested/Z"]);
+
 const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
 const responses = replies.trim().split("\n");
 assert.equal(responses.length, cases.length);
 for(const [index,line] of responses.entries()){
   const sample=cases[index];
-  const reader=new Pieces(core,schema,sample.modules.map(f=>readFileSync(f)),{profile:sample.profile});
+  const reader = new Pieces(core, schema, sample.modules.map(f => readFileSync(f)), {
+    profile: sample.profile, recordPasses: "passed" in sample.report,
+  });
   assert.equal(JSON.stringify(reader.join(sample.plan,JSON.parse(line)).report),JSON.stringify(sample.report));
   reader.close();
 }

@@ -46,9 +46,9 @@ def _with(rule: Loaded, **other: Any) -> Loaded:
 def test_a_gap_example_requires_the_whole_link_key() -> None:
     rule = PARK.rule("post.near")
     missing = next(one for one in rule.examples if one.name == "The post is not there")
-    partial = Example(missing.name, missing.things, no_verdict("S", "missing_thing"))
+    partial = Example(missing.name, missing.things, no_verdict("S", "schema"))
     [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, partial]))
-    assert "no missing_thing on S" in problem and "post.near/S/P" in problem
+    assert "no schema on S" in problem and "post.near/S/P" in problem
 
 
 def test_an_example_names_the_unexpected_crossing_gap() -> None:

@@ -55,10 +55,11 @@ pub struct Inputs {
   pub kinds: Vec<u8>,
   pub each: Option<usize>,
   pub links: Vec<usize>,
-  pub entries_only: bool,
   pub limits_by: Vec<String>,
   pub reach_um: Option<u64>,
   pub trial: bool,
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub record_passes: bool,
   schema: String,
   edition: String,
   texts: Vec<String>,
@@ -109,10 +110,10 @@ pub fn inputs(
       kinds: rule.kinds.clone(),
       each: rule.link.as_ref().map(|one| one.number),
       links: links.map(|p| p.number).collect(),
-      entries_only: rule.entries_only() && section.reads.is_some(),
       limits_by: rule.settings.limits_by.clone(),
       reach_um: rule.reach.map(|v| v.ceil() as u64),
       trial: rule.settings.trial,
+      record_passes: false,
       schema: rule.schema.digest.clone(),
       edition: stamp(&(&module.edition, file, profile, times)),
       texts: texts.into_iter().collect(),
@@ -146,6 +147,9 @@ pub struct Job {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub ends: Vec<String>,
   pub need: Vec<String>,
+  /// Ids known to be absent from the source, never a delivery failure.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub absent: Vec<String>,
   pub blocked: Option<Hole>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub cause: Option<String>,
@@ -224,12 +228,27 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-  fn needed(&self, rule: &Inputs, first: Thing, rows: &mut Vec<Thing>, seen: &mut HashSet<Thing>) -> Result<(), Hole> {
+  fn needed(
+    &self,
+    rule: &Inputs,
+    first: Thing,
+    rows: &mut Vec<Thing>,
+    seen: &mut HashSet<Thing>,
+    absent: &mut Vec<String>,
+  ) -> Result<(), Hole> {
     let map = self.map;
     rows.clear();
     seen.clear();
     let mut take = |t, rows: &mut Vec<Thing>| {
       if seen.insert(t) {
+        if t != first && map.kind(t) == NOT_HERE {
+          // Evidence of a rejection already travels with the manifest.
+          // Neither a rejected nor an absent target needs a row.
+          if map.omission(t).is_none() {
+            absent.push(map.id(t).to_owned());
+          }
+          return Ok(());
+        }
         if rows.len() >= self.budget {
           return Err(Hole {
             reason: "input_budget".into(),
@@ -249,27 +268,19 @@ impl Source<'_> {
     }
     let ends = rows.len();
     let mut next = 0;
-    let mut missing = Vec::new();
     while next < rows.len() {
       let here = rows[next];
       let end = next < ends;
       next += 1;
       let kind = map.kind(here);
-      if kind == NOT_HERE {
-        if let Some(o) = map.omission(here) {
-          if here == first && !(rule.entries_only && o.finding["rule"] == "schema.missing_target") {
-            let (reason, missing) = o.reason();
-            return Err(Hole {
-              reason: reason.into(),
-              missing,
-            });
-          }
-          // Its evidence travels in the manifest. The worker checks
-          // whether the judgement actually reads it.
-          continue;
-        }
-        missing.push(map.id(here).to_owned());
-        continue;
+      if kind == NOT_HERE
+        && let Some(o) = map.omission(here)
+      {
+        let (reason, missing) = o.reason();
+        return Err(Hole {
+          reason: reason.into(),
+          missing,
+        });
       }
       if let Some(reach) = rule.reach_um
         && (here == first || !anchored)
@@ -294,14 +305,7 @@ impl Source<'_> {
         }
       }
     }
-    if missing.is_empty() {
-      Ok(())
-    } else {
-      Err(Hole {
-        reason: "missing_thing".into(),
-        missing,
-      })
-    }
+    Ok(())
   }
 }
 
@@ -393,6 +397,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
           .map(|&t| map.id(t).to_owned())
           .collect(),
         need: Vec::new(),
+        absent: Vec::new(),
         blocked: None,
         cause: map
           .omission(first)
@@ -402,13 +407,10 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       if map.kind(first) == NOT_HERE {
         job.ends = map.omitted_ends(first, rule.each);
       }
-      match source.needed(rule, first, &mut needed, &mut seen) {
+      match source.needed(rule, first, &mut needed, &mut seen, &mut job.absent) {
         Err(hole) => job.blocked = Some(hole),
         Ok(()) => {
           for &t in &needed {
-            if map.kind(t) == NOT_HERE {
-              continue;
-            }
             let id = map.id(t).to_owned();
             tile
               .expected

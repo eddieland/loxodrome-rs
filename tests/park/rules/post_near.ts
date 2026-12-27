@@ -34,7 +34,7 @@ export default rule({
       noVerdict("S/P", "too_short"),
     ),
     example("No post is given", [slide({ posts: [] })], noVerdict("S", "missing_link")),
-    example("The post is not there", [slide()], noVerdict("S/P", "missing_thing")),
+    example("The post is not there", [slide()], noVerdict("S/P", "schema")),
     example(
       "Nobody knows for whom",
       [draw(Slide, "S", [[0, 0], [4, 0]], { posts: ["P"] }), post(0.3)],

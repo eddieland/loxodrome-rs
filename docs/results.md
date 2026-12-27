@@ -10,6 +10,56 @@ The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, incl
 
 The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
 
+## When a finding disappears
+
+**An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)
+gets the same report for a pit with 300 mm of sand, a pit that was removed,
+and a mat for which the rule returned nothing. A list of counts per rule
+would still let one pit take the place of another. Even coverage by first id
+cannot say which link or emitted target passed. The [piece
+report](../contract.md#checked-pieces) has job statuses, at that coarser level.
+
+Ask for **`passed`** when saving the run. Both the main report and
+`tried` then contain sorted lists of keys. An empty list means no passing
+comparisons. An absent list means the evidence was never requested.
+
+| Where | How to opt in |
+| --- | --- |
+| Python | `judge.all(record_passes=True).passed` or `example.judge.judge(..., record_passes=True)` |
+| Command | `lox judge . --json --record-passes` or `lox-judge --record-passes …` |
+| Rust | `report_recording(schema, rows, rules, profile, true)`, `report_open_recording(rules, profile, true)` or `rule.all_recording(true)` |
+| Page | `judge(layout, rows, modules, { recordPasses: true })` or `rule.all({ recordPasses: true })` |
+| Pieces | Use `record_passes=True` in Python, `{ recordPasses: true }` in JavaScript or `pieces.record_passes(true)` in Rust on every participant before cutting, working or joining. |
+
+At 1500 mm the [third slide](../tests/park/three.json) clears the post.
+Look for `post.room/P%40%2F%25@C%2F%252F%40` in `passed`. Replay at
+1800 mm and that same key moves to `findings`. Keep repeated links.
+An empty search, a switched-off check and a measurement cancelled by a
+later gap contribute nothing. A stopped rule loses all its keys.
+
+The [nightly park](in-and-out.md) calls a disappearance fixed only when
+every previous occurrence was an active finding and the same number of
+passes comes back under the same schema, rule and settings. Schema
+findings have no corresponding pass. To check coverage you still need
+an inventory of expected checks and evidence of which ones ran.
+
+### Cost on 100,000 rows
+
+With recording off the engine skips construction and storage of pass keys.
+With it on, budget for one string per passing comparison. A single post can
+contribute many targets. Run [`python -m bench.passes`](../bench/passes.py)
+from the checkout to measure the nightly rule on one open map with
+100,000 passing pits, P00000 through P99999. The compact JSON list alone
+takes 1,900,001 bytes. CPython 3.12.14 retained 6,500,984 bytes for the
+list and its strings. Longer ids increase both figures.
+
+On one Xeon Platinum 8573C CPU, `Judge.all` went from 379.7 ± 3.4 ms
+to 469.5 ± 7.9 ms of CPU time with recording on, an extra 89.8 ms
+(24%). These are medians and median absolute deviations for 11 runs
+per setting after two warmups each, alternating order. The Python
+extension used a release build with LTO off. Times include returning
+the keys to Python and exclude opening the map and writing the file.
+
 ## One call, several measurements
 
 Use `emit(other, measurement)` once per partner and finish with the ordinary empty return. A missing answer while computing that argument still ends the call. To give each partner its own chance, put the reads inside the emission.
@@ -46,9 +96,22 @@ Read `bound` with `measured`. A missing field means the reported reading is exac
 
 [Frame posts](../tests/park/rules/frame_posts.py) uses `frame.written(Frame.posts)` to count the entries on the sheet. Repeats count. An explicit empty list gives zero. An absent list gives a gap. Following the list, including taking its length as things, still needs the destinations.
 
-On a whole map, a missing target still gets a `schema.missing_target` finding. The [standalone count](../tests/park/rules/frame_posts.rs) can use the recorded entries and the frame's first position even then. Keep this count separate from rules that need other columns, exception selectors, searches or resolved links. A worker can read the source list without any post rows. A malformed list or an otherwise rejected source cannot supply this count.
+When frame `S` names `["P", "Q", "P"]` and `Q` has no row, the sheet gives
+three entries. A rule can also read other columns on `S`. Following the list
+as a whole gives a gap about `Q` with `cause` set to `schema.missing_target/S@posts`.
+The [per-link rule](../tests/park/rules/post_near.py) judges `S/P` twice
+and gives a gap only on `S/Q`. A reverse list at `P` contains `S` once. Adding
+`Q` by an edit clears the schema finding. A wrong-kind target still rejects
+the source. See [the same rows drawn and loaded](../tests/test_missing_targets.py).
 
-[Post pair](../tests/park/rules/post_pair.rs) uses `post.precedes(other)` as its symmetry test. Only the earlier end reports. Use this when both directions find the same candidates and have the same limits and exceptions. Judging only the later end in a window gives no report for this pair. Include the earlier end among the things judged and the later end in search range. In pieces, the job for the earlier end owns the answer. A neighbour copied across a cut is available to read. It gains no second job there. A missing owner job leaves a delivery gap and ownership never transfers.
+[Post pair](../tests/park/rules/post_pair.rs) uses `post.precedes(other)`
+when both directions find the same candidates and have the same limits and
+exceptions. Only the earlier end reports. With `P` before `Q`, selecting only
+`Q` in Python's `Judge.some` or `Judge.again` gives a gap on `post.pair/P@Q`
+with `reason` set to `owner_not_selected` and `about` set to `P`. No pass is
+recorded. Live edits and pieces cover a whole map. A neighbour across a cut
+can be read, and its own job supplies its verdict. A lost owner job leaves
+a delivery gap.
 
 ## When measurement fails
 
@@ -105,5 +168,5 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
 field is null. Rejected rows stay out of the live columns.
 An invalid survey, unknown declared unit or missing required whole number is recorded against
-that column on a live row. A dependent gap has reason `schema` and names
+that column on a live row. Read the one-based source `row` on these findings too. A dependent gap has reason `schema` and names
 the finding by `cause`. Only map refusals appear under `problems`.

@@ -239,6 +239,8 @@ pub struct Map {
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
   pub(crate) omitted: Vec<Omitted>,
+  /// One finding per forward property with absent targets. Rebuilt on connect.
+  missing_targets: BTreeMap<(Thing, usize), serde_json::Value>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
@@ -347,8 +349,16 @@ impl Map {
     (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
   }
 
-  // Counting links reads the whole set, even if the rule never follows
-  // one. A reverse list can also be incomplete at a perfectly sound post.
+  pub(crate) fn link_cause(&self, source: Thing, property: usize, target: Thing) -> Option<String> {
+    let problem = match self.omission(target) {
+      Some(row) => &row.finding,
+      None => self.missing_targets.get(&(source, property))?,
+    };
+    problem["key"].as_str().map(str::to_owned)
+  }
+
+  // Resolving links reads the whole set. A reverse list can also be incomplete
+  // at a perfectly sound post.
   pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
     if let Some(why) = self.incomplete.get(&p) {
       return Some(match why {
@@ -356,7 +366,7 @@ impl Map {
         Incomplete::Incoming(id) => ("unknown_incoming", id.clone()),
       });
     }
-    if self.omitted.is_empty() {
+    if self.omitted.is_empty() && !self.missing_targets.contains_key(&(t, p)) {
       return None;
     }
     let missing = self
@@ -727,13 +737,9 @@ impl Map {
   ///
   /// Returns the things whose reverse links changed.
   pub fn connect(&mut self) -> Vec<Thing> {
-    self.connect_rows(false)
-  }
-
-  pub(crate) fn connect_rows(&mut self, partial: bool) -> Vec<Thing> {
     let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
-    self.check_targets(&layout, partial);
+    self.check_targets(&layout);
     self.incomplete.clear();
     let omitted = std::mem::take(&mut self.omitted);
     for o in &omitted {

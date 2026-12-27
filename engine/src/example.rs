@@ -12,7 +12,7 @@ use serde_json::{Map as Object, Value, json};
 use crate::judge::on;
 use crate::map::Map;
 use crate::measure::{Home, drawn_at};
-use crate::rows::partial as edit;
+use crate::rows::edit;
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
@@ -107,10 +107,12 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
     // Examples may deliberately demonstrate a blocked read.
     for problem in map.validation("")?.findings {
-      if !example
-        .expect
-        .iter()
-        .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
+      // Missing targets affect only rules that follow those links.
+      if problem["rule"] != "schema.missing_target"
+        && !example
+          .expect
+          .iter()
+          .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
       {
         return Err(example.about(
           number,

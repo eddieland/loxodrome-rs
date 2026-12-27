@@ -99,6 +99,7 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 | `missing_table` | A search or link needs a table that the map omits. See `about` for its name. |
 | `unknown_incoming` | A reverse list may be incomplete. See `about` for a source id. |
 | `missing_thing` | A missing dependency without a schema finding |
+| `owner_not_selected` | The earlier end of a symmetric pair lies outside a Python selection |
 | `schema` | A required read failed. Match `cause` to the key in `findings`. |
 | `too_short` | The requested place or stretch could not be made |
 | `horizon` | The rule stopped its walk at its declared maximum and the comparison needs more |

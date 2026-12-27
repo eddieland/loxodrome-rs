@@ -146,6 +146,7 @@ lint: types measures ## Check format, lints and types
 	uv run lox check example/playground
 	uv run lox check tests/park
 	uv run lox check tests/survey
+	uv run lox check example/nightly
 	uv run ruff check
 	uv run ruff format --check
 	uv run mypy
@@ -270,8 +271,14 @@ test-say-more: types measures
 	$(foreach name,$(say_more),$(call rust,tests/park,$(name),target/$(name).rs.wasm) && ) true
 	$(foreach name,$(say_more),$(call script,tests/park,$(name),target/$(name).ts.wasm) && ) true
 
+.PHONY: test-random-rules
+test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
+	uv sync -q --locked
+	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
+	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
+
 .PHONY: test-native
-test-native: test-wasm test-geometry test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs

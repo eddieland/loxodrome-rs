@@ -108,12 +108,18 @@ mod rules {
     for table in &mut tables {
       let batch = table.batch(py)?;
       on_map(|map| map.add(&batch).map(|_| ()))?;
-      on_map(|map| table.remember(map))?;
     }
     on_map(|map| {
       map.connect();
       Ok(())
-    })
+    })?;
+    table_sources(tables)
+  }
+
+  /// Keep the source ids also when the row reader recovered the tables.
+  #[pyfunction]
+  fn table_sources(tables: Vec<super::columns::Columns>) -> PyResult<()> {
+    on_map(|map| tables.iter().try_for_each(|table| table.remember(map)))
   }
 
   /// Add, replace and take away things. Gives those that changed, and those
@@ -230,8 +236,9 @@ mod rules {
   }
 
   #[pyfunction]
-  fn judge_enter(rule: i32) -> PyResult<()> {
-    with(|s| s.enter(rule)).map_err(PyValueError::new_err)
+  #[pyo3(signature = (rule, selection=None))]
+  fn judge_enter(rule: i32, selection: Option<Vec<u32>>) -> PyResult<()> {
+    with(|s| s.enter(rule, selection)).map_err(PyValueError::new_err)
   }
 
   #[pyfunction]
@@ -286,10 +293,13 @@ mod rules {
   impl Pieces {
     #[new]
     fn new(schema: &str, modules: Vec<Vec<u8>>, profile: &str, settings: &str) -> PyResult<Self> {
-      let (files, times) = serde_json::from_str(settings).map_err(invalid)?;
+      let (files, times, record_passes) = serde_json::from_str(settings).map_err(invalid)?;
       let bytes: Vec<_> = modules.iter().map(Vec::as_slice).collect();
       loxodrome_host::pieces::Pieces::new(schema, &bytes, profile, &files, &times)
-        .map(Self)
+        .map(|mut pieces| {
+          pieces.record_passes(record_passes);
+          Self(pieces)
+        })
         .map_err(PyValueError::new_err)
     }
 
@@ -370,9 +380,6 @@ mod numbers {
         #[pyfunction]
         pub fn $name($($value: $kind),*) -> PyResult<$gives> {
           let word = loxodrome_engine::session::WORDS.contains(&stringify!($name));
-          if word && !loxodrome_engine::session::interpreted_read(stringify!($name)) {
-            return Err(pyo3::exceptions::PyValueError::new_err("blocked map read"));
-          }
           let result=loxodrome_engine::session::$name($($value),*);
           if word {
             match loxodrome_engine::session::read_status() {

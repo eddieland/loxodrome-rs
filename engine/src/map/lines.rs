@@ -39,7 +39,7 @@ impl Survey {
       None => ("schema.required", p.severity, 0, 1, Value::Null, "values"),
     };
     let key = result_key(rule, [id], [p.name.as_str()]);
-    let finding = json!({"key":key,"rule":rule,"version":1,"subjects":[id],"kind":p.of,"property":p.name,
+    let finding = json!({"key":key,"rule":rule,"version":1,"subjects":[id],"kind":p.of,"row":row+1,"property":p.name,
       "found":found,"expected":expected,"measured":found,"unit":unit,
       "limit":{"name":"required","value":expected,"where":{},"certain":true,"alternatives":[]},
       "at":at,"severity":level.map(|s|s.name()).unwrap_or("error"),"shown":{},"detail":detail});
@@ -165,7 +165,7 @@ impl Map {
   /// # Errors
   /// Refuses invalid settings, including an exception without a reason.
   pub fn validation(&self, profile: &str) -> Result<crate::settings::Validation, String> {
-    let mut findings = Vec::new();
+    let mut findings: Vec<_> = self.missing_targets.values().cloned().collect();
     for (&t, failures) in &self.lines.failures {
       let mut kind = self.kind(t);
       if kind == super::NOT_HERE

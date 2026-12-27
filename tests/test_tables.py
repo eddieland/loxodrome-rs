@@ -221,7 +221,8 @@ def test_source_ids_on_both_ends_after_closing_the_table_map() -> None:
     assert finding["sources"][1]["id"] == 5
 
 
-def test_prefixed_crossings_keep_their_place_and_both_source_ids() -> None:
+@pytest.mark.parametrize("recover", [False, True])
+def test_prefixed_crossings_keep_their_place_and_both_source_ids(recover: bool) -> None:
     from tests.test_say_more import EXCEPTION, PREFIX, prefixed
 
     rows = prefixed()
@@ -239,7 +240,7 @@ def test_prefixed_crossings_keep_their_place_and_both_source_ids() -> None:
         nulls={"corner": "none"},
     )
     with (
-        closing(open_map(schema, chute=table)) as on,
+        closing(open_map(schema, chute=table, recover=recover)) as on,
         closing(Judge(schema, park.rule("chute.crossings"), EXCEPTION)) as rule,
     ):
         # The third chute is an unsurveyed row added after the XYZ table.

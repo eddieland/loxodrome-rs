@@ -29,6 +29,8 @@ class Outcome:
     """What rules said about some things."""
 
     def __init__(self) -> None:
+        #: Sorted comparison keys, with repeats. None unless recording passes.
+        self.passed: list[str] | None = None
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
         self.gaps: list[Said] = []
@@ -38,6 +40,10 @@ class Outcome:
 
     def add(self, other: Outcome) -> None:
         """Add what was said about other things."""
+        if other.passed is not None:
+            if self.passed is None:
+                self.passed = []
+            self.passed.extend(other.passed)
         self.findings += other.findings
         self.gaps += other.gaps
         for key, count in other.not_in_data.items():
@@ -45,6 +51,8 @@ class Outcome:
 
     def sorted(self) -> Outcome:
         """The same in the order of ids."""
+        if self.passed is not None:
+            self.passed.sort()
         self.findings.sort(key=lambda one: str(one["key"]))
         self.gaps.sort(key=lambda one: (one["rule"], one["key"], one["reason"], one["about"]))
         return self
@@ -165,14 +173,20 @@ class Judge:
         """What somebody should know who laid a profile on it. Ask after the whole map is judged."""
         return core.rule_notes(self.number)
 
-    def all(self) -> Outcome:
+    def all(self, *, record_passes: bool = False) -> Outcome:
         """Judge the whole map. Ask `check` about the rule before you believe it."""
         try:
             core.rule_texts(self.number)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
-        self.some(core.subjects(self.judges))
-        return self.said()[0]
+        if record_passes:
+            core.judge_passes(self.number, 1)
+        try:
+            self._batch(core.subjects(self.judges))
+            return self.said()[0]
+        finally:
+            if record_passes:
+                core.judge_passes(self.number, 0)
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
         """Judge one thing, and say what it read."""
@@ -182,7 +196,10 @@ class Judge:
 
     def some(self, things: Iterable[int]) -> None:
         """Judge some things. What comes of it waits for `said`."""
-        core.judge_enter(self.number)
+        self._batch(list(things), selected=True)
+
+    def _batch(self, things: list[int], *, selected: bool = False) -> None:
+        core.judge_enter(self.number, things if selected else None)
         try:
             with self.asked.here():
                 token = _emitted_type.set(self.rule.rule.limit.of or int)
@@ -215,6 +232,7 @@ class Judge:
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
         out = Outcome()
+        out.passed = said.get("passed")
         out.findings, out.gaps = said["findings"], said["gaps"]
         # The core carries decimal text so even a 64-digit table id is lossless.
         for items in (out.findings, out.gaps):
@@ -356,7 +374,10 @@ class Live:
         judge = self.judges[index]
         if not self._applies(judge, thing):
             return
-        out, reads = judge.again(thing)
+        # The other jobs of this whole-map sweep may already be up to date.
+        core.judge_reads(judge.number, 1)
+        judge._batch([thing])
+        out, reads = judge.said()
         self.said[key], self.reads[key] = out, reads
         for read in reads:
             self.readers.setdefault(read, set()).add(key)

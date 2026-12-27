@@ -348,7 +348,8 @@ fn a_dangling_link_leaves_other_reverse_lists_certain() {
   let b = map.ids.find("b").unwrap();
   let c = map.ids.find("c").unwrap();
   assert_eq!(map.validation("").unwrap().findings[0]["property"], "elsewhere");
-  assert_eq!(map.blocked_link(b, 3), Some(("missing_thing", "a".into())));
+  assert_eq!(map.blocked_link(b, 3), None);
+  assert_eq!(map.links(b, 3), Some([map.ids.find("a").unwrap()].as_slice()));
   assert_eq!(map.links(c, 3), Some([].as_slice()));
   assert_eq!(map.blocked_link(c, 3), None);
 }

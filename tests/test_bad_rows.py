@@ -43,8 +43,13 @@ def test_bad_edit_and_repair() -> None:
             live.change({"crs": "OGC:CRS84", "slide": [{**frame, **bad}]})
             assert len(on.findings) == 1
             outcome = live.outcome()
-            assert {g["rule"] for g in outcome.gaps} >= {"post.room", "post.load", "post.near"}
-            assert not any(f["rule"] == "post.room" and f["subjects"][0] == "P@/%" for f in outcome.findings)
+            gaps = {g["rule"] for g in outcome.gaps}
+            if bad == {"posts": ["gone"]}:
+                assert gaps == {"post.near"}
+                assert any(f["key"] == "post.room/P%40%2F%25@A%40%2F%25" for f in outcome.findings)
+            else:
+                assert gaps >= {"post.room", "post.load", "post.near"}
+                assert not any(f["rule"] == "post.room" and f["subjects"][0] == "P@/%" for f in outcome.findings)
             live.change({"crs": "OGC:CRS84", "slide": [frame]})
             assert not on.findings
             assert vars(live.outcome()) == vars(first)

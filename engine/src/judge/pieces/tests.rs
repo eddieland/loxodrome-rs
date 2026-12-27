@@ -8,10 +8,10 @@ fn spec(layout: &Value, links: Vec<usize>, reach_um: Option<u64>) -> Inputs {
     kinds: vec![0],
     each: None,
     links,
-    entries_only: false,
     limits_by: vec![],
     reach_um,
     trial: false,
+    record_passes: false,
     schema: layout["digest"].as_str().unwrap().into(),
     edition: "test".into(),
     texts: vec![],
@@ -90,11 +90,14 @@ fn a_list_with_an_unknown_member_never_shrinks() {
   let mut rule = spec(&layout, vec![], None);
   rule.kinds = vec![2];
   rule.each = Some(2);
-  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
+  // Two delivered rows suffice. A lost end does not use the row budget.
+  let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 2)
     .unwrap()
     .plan;
   let job = plan.pieces[0].jobs.iter().find(|j| j.first == "a").unwrap();
-  assert_eq!(job.blocked.as_ref().unwrap().missing, ["lost"]);
+  assert!(job.blocked.is_none());
+  assert_eq!(job.absent, ["lost"]);
+  assert_eq!(job.need, ["a", "b"]);
   assert_eq!(job.ends, ["b", "lost"]);
   let sound = plan.pieces[0].jobs.iter().find(|j| j.first == "b").unwrap();
   assert_eq!(sound.ends, ["c", "c"]);

@@ -125,8 +125,10 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       assert_eq!(bare["problems"], json!([]));
       assert_eq!(bare["findings"][0]["subjects"][0], "t8");
       assert_eq!(bare["gaps"].as_array().unwrap().len(), 9);
-      assert_eq!(bare["gaps"][0]["about"], "t8");
-      assert_eq!(bare["gaps"][8]["about"], "t9");
+      for gap in bare["gaps"].as_array().unwrap() {
+        assert_eq!(gap["about"], "t9");
+        assert_eq!(gap["cause"], "schema.missing_target/t8@next");
+      }
       assert_eq!(bare["stopped"], json!([]));
     }
     let mut cut = worker.cut(&data, &cuts, 32).unwrap();
@@ -235,14 +237,23 @@ fn replay_three_readings_whole_and_in_pieces() -> Result<(), Box<dyn std::error:
     for (i, profile) in [unknown, &higher, "", busy, unknown].into_iter().enumerate() {
       session::select(map);
       saved[0].lay(&schema, "", profile)?;
-      let replay = report_open(&mut saved, profile)?;
+      let replay = loxodrome_host::report_open_recording(&mut saved, profile, true)?;
       assert_eq!(saved[0].asked().judged, if i == 0 { 2 } else { 0 });
       let mut fresh = [Rule::new(&host, &schema, &bytes, &[])?];
       fresh[0].lay(&schema, "", profile)?;
-      let expected = report_open(&mut fresh, profile)?;
+      let expected = loxodrome_host::report_open_recording(&mut fresh, profile, true)?;
+      let keys = if i == 1 || i == 3 {
+        json!([])
+      } else {
+        json!(["post.room/P%40%2F%25@C%2F%252F%40"])
+      };
+      assert_eq!(expected["passed"], keys);
+      assert_eq!(expected["tried"]["passed"], json!([]));
+      assert!(report_open(&mut fresh, profile)?.get("passed").is_none());
       assert_eq!(expected["stopped"], json!([]));
       assert_eq!(replay, expected, "{language} review {i}");
       let mut worker = Pieces::new(&schema, &[&bytes], profile, &Default::default(), &Default::default())?;
+      worker.record_passes(true);
       let cut = worker.cut(data, &[vec![50000], vec![]], 32)?;
       assert!(cut.plan.pieces.len() > 1);
       let mut replies = Vec::new();

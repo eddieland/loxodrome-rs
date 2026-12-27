@@ -145,6 +145,7 @@ pub(crate) struct Rule {
   /// What holds for each of these.
   ends: Vec<End>,
   shown: Object<String, Value>,
+  passed: Option<Vec<Value>>,
   findings: Vec<Value>,
   gaps: Vec<Value>,
   gap_start: usize,
@@ -499,6 +500,16 @@ pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String
   })
 }
 
+/// Collect the keys of passing comparisons. Set before starting the run.
+/// Like findings, these are drained by judge_said, even on error.
+pub fn judge_passes(rule: i32, yes: i32) -> i32 {
+  on(rule, |r| {
+    r.passed = (yes != 0).then(Vec::new);
+    Ok(())
+  })
+  .map_or(-1, |()| 0)
+}
+
 /// Opt into retaining measurements on one map. Zero clears and disables it.
 pub fn judge_remember(rule: i32, yes: i32) -> i32 {
   on(rule, |r| {
@@ -597,6 +608,7 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
       reads.sort_unstable();
       reads.dedup();
     }
+    let passed = rule.passed.as_mut().map(std::mem::take);
     let mut findings = std::mem::take(&mut rule.findings);
     let mut gaps = std::mem::take(&mut rule.gaps);
     rule.gap_start = 0;
@@ -611,6 +623,10 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
     findings.sort_by_cached_key(|one| text(one, "key"));
     gaps.sort_by_cached_key(|one| ["key", "reason", "about"].map(|name| text(one, name)));
     let mut said = json!({});
+    if let Some(mut keys) = passed {
+      keys.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
+      said["passed"] = Value::Array(keys);
+    }
     said["findings"] = Value::Array(findings);
     said["gaps"] = Value::Array(gaps);
     said["not_in_data"] = json!(not_in_data);
@@ -714,12 +730,6 @@ fn pin(first: i32, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
   }
-  if let Some(at) = with(|s| {
-    let source = s.call.source_list.as_ref()?.thing;
-    Some(s.map()?.omission(source)?.finding["at"].clone())
-  }) {
-    return (!at.is_null()).then_some(at);
-  }
   position(session::place_on(first, 0))
 }
 
@@ -773,6 +783,7 @@ impl Rule {
       map_epoch: 0,
       ends: Vec::new(),
       shown: Object::new(),
+      passed: None,
       findings: Vec::new(),
       gaps: Vec::new(),
       gap_start: 0,
@@ -844,6 +855,23 @@ impl Rule {
       }
       if let Some(reads) = &mut self.reads {
         reads.extend(session.touched());
+      }
+      if !session.call.skipped.is_empty()
+        && let Some((first, _)) = self.now
+      {
+        session.call.skipped.sort_unstable();
+        session.call.skipped.dedup();
+        if let Some(map) = session.map() {
+          let later = map.id(first as Thing);
+          let rule = &self.section.rule.id;
+          for &owner in &session.call.skipped {
+            let earlier = map.id(owner);
+            self.gaps.push(json!({
+              "rule":rule, "key":result_key(rule, [earlier], [later]), "subjects":[earlier, later],
+              "reason":"owner_not_selected", "about":earlier,
+            }));
+          }
+        }
       }
       if !session.call.emitted.is_empty() {
         session.call.emitted.clear();
@@ -995,16 +1023,6 @@ impl Rule {
   }
 
   fn blocked(&mut self) -> bool {
-    if let Some(gaps) = with(|s| {
-      let source = s.call.source_list.as_ref().filter(|source| !source.read)?;
-      let o = s.map()?.omission(source.thing)?;
-      let mut gaps = source_gaps(&self.section.rule.id, &o.id, &[], "schema", &o.reason().1);
-      gaps[0]["cause"] = o.finding["key"].clone();
-      Some(gaps)
-    }) {
-      self.gaps.extend(gaps);
-      return true;
-    }
     let Some((reason, about)) = with(|s| s.call.blocked.clone()) else {
       return false;
     };
@@ -1013,19 +1031,6 @@ impl Rule {
     // This may be an exception lookup. Another profile may never read it.
     self.note(first, gap, None);
     true
-  }
-
-  // A source rejected solely for absent destinations still has a trusted
-  // written list. Its evidence cannot stand in for any other columns.
-  // An interpreted rule has no import list. Check its actual read at finish.
-  fn entries_only(&self) -> bool {
-    self.link.is_none()
-      && self.reach.is_none()
-      && self.settings.limits_by.is_empty()
-      && self.section.measures.is_empty()
-      && self.section.reads.as_ref().is_none_or(|reads| {
-        reads.iter().any(|name| name == "written") && reads.iter().all(|name| session::list_word(name))
-      })
   }
 
   fn begin(&mut self, thing: i32) -> i32 {
@@ -1039,12 +1044,6 @@ impl Rule {
         return None;
       }
       let o = map.omission(thing as Thing)?;
-      if self.entries_only()
-        && (self.section.reads.is_some() || s.interpreting())
-        && o.finding["rule"] == "schema.missing_target"
-      {
-        return None;
-      }
       let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
       let cause = Some(o.finding["key"].clone());
       Some((o.id.clone(), ends, o.reason(), cause))
@@ -1093,7 +1092,11 @@ impl Rule {
       let fits = u8::try_from(there).is_ok_and(|kind| self.link.as_ref().is_some_and(|link| link.to.contains(&kind)));
       if !fits {
         self.turn(thing, other);
-        self.unless_off(thing, (MISSING_THING.to_owned(), id(other)));
+        let cause = with(|s| s.map()?.link_cause(thing as Thing, number as usize, other as Thing));
+        self.look_up(&[thing], thing);
+        if !self.blocked() && !self.is_off() {
+          self.note_cause(thing, (MISSING_THING.to_owned(), id(other)), None, cause);
+        }
         return NEXT;
       }
     }
@@ -1102,19 +1105,6 @@ impl Rule {
     if self.blocked() || self.is_off() || (self.cache.is_some() && self.replay()) {
       return NEXT;
     }
-    with(|s| {
-      if let Some(map) = s.map()
-        && map.kind(thing as Thing) == crate::map::NOT_HERE
-        && let Some(o) = map.omission(thing as Thing)
-        && o.finding["rule"] == "schema.missing_target"
-      {
-        s.call.source_list = Some(session::ListSource {
-          thing: thing as Thing,
-          kind: o.kind,
-          read: false,
-        });
-      }
-    });
     other
   }
 
@@ -1197,19 +1187,25 @@ impl Rule {
   }
 
   /// The key names the judgement. Extra names are for readers only.
+  fn key(session: &session::Session, rule: &str, first: i32, second: i32, emitted: Option<Target<'_>>) -> String {
+    let name = |thing| session.map().map_or("", |map| map.id(thing));
+    let judged = [first, second]
+      .into_iter()
+      .filter(|&t| t >= 0)
+      .map(|t| name(t as Thing));
+    let target = emitted.map(|(other, _)| name(other.other as Thing));
+    let mut key = result_key(rule, judged, target);
+    if let Some(station) = emitted.and_then(|(target, _)| target.station.as_ref()) {
+      key.push('#');
+      key.push_str(station);
+    }
+    key
+  }
+
   fn identity(&self, first: i32, second: i32, emitted: Option<Target<'_>>) -> (String, Vec<String>) {
     with(|session| {
+      let key = Self::key(session, &self.section.rule.id, first, second, emitted);
       let name = |thing| session.map().map_or("", |map| map.id(thing));
-      let judged = [first, second]
-        .into_iter()
-        .filter(|&t| t >= 0)
-        .map(|t| name(t as Thing));
-      let target = emitted.map(|(other, _)| name(other.other as Thing));
-      let mut key = result_key(&self.section.rule.id, judged, target);
-      if let Some(station) = emitted.and_then(|(target, _)| target.station.as_ref()) {
-        key.push('#');
-        key.push_str(station);
-      }
       let named = emitted.map_or(session.named(), |(_, named)| named);
       let subjects = named.iter().map(|&t| name(t).to_owned()).collect();
       (key, subjects)
@@ -1252,7 +1248,8 @@ impl Rule {
   ) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
     let mut readings = Vec::new();
-    let own = if self.is_drawn() { &self.own } else { &self.settings };
+    let drawn = self.is_drawn();
+    let own = if drawn { &self.own } else { &self.settings };
     let rule = &self.section.rule;
     let primary = (
       &rule.limit.name,
@@ -1279,7 +1276,7 @@ impl Rule {
           with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
-    let checking = (!own.numbers.is_empty() || rule.limit.break_at) && self.is_drawn();
+    let checking = (!own.numbers.is_empty() || rule.limit.break_at) && drawn;
     for (name, unit, direction, break_at, default, upper, reading) in std::iter::once(primary).chain(others) {
       let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
       let count = crate::rows::whole(value / unit.factor);
@@ -1328,7 +1325,13 @@ impl Rule {
         self.note(first, gap, emitted);
         return Ok(2);
       }
-      Ok(None) => return Ok(0),
+      Ok(None) => {
+        if !drawn && let Some(passed) = &mut self.passed {
+          let key = with(|s| Self::key(s, &self.section.rule.id, first, second, emitted));
+          passed.push(Value::String(key));
+        }
+        return Ok(0);
+      }
       Ok(Some(breach)) => breach,
     };
     let held = breach.held;

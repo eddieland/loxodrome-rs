@@ -651,8 +651,8 @@ fn a_link_to_what_is_not_on_the_map() {
     &told,
     "look",
     &[concat!(
-      "2 schema findings. chute row 2 (id \"B\") was left out. ",
-      "It has {\"id\":\"pitt-1\",\"kind\":null} for into. Expected an id of an existing pit."
+      "2 schema findings. chute row 2 (id \"B\") has {\"id\":\"pitt-1\",\"kind\":null} for into. ",
+      "Expected an id of an existing pit. The target is unavailable."
     )],
   );
 }

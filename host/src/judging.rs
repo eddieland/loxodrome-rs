@@ -1,5 +1,5 @@
-//! `lox-judge [--text] [--cost] [--budgets FILE] [--grants N] [--profile FILE]
-//! SCHEMA.json MAP.json MODULE.wasm…`:
+//! `lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N]
+//! [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
 //! checks the examples of each rule, judges the map, and prints the report,
 //! with `--text` as lines for people. The
 //! modules are rules, and the measurements that they call. `--cost` says on the
@@ -27,12 +27,12 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
-use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, report_open};
+use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, report_open_recording};
 
 /// Run the command with the arguments after its name and return its exit
 /// status.
 pub fn command(mut given: Vec<String>) -> u8 {
-  const USAGE: &str = "usage: lox-judge [--text] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+  const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems and gaps even on 0.";
   if given == ["--help"] || given == ["-h"] {
@@ -45,6 +45,9 @@ pub fn command(mut given: Vec<String>) -> u8 {
   let before = given.len();
   given.retain(|one| one != "--text");
   let as_text = given.len() < before;
+  let before = given.len();
+  given.retain(|one| one != "--record-passes");
+  let record_passes = given.len() < before;
   let has_budgets = given.iter().any(|one| one == "--budgets");
   let files = budgets_given(&mut given)
     .and_then(|budgets| Ok(((budgets, grants_given(&mut given)?), profile_given(&mut given)?)));
@@ -52,7 +55,7 @@ pub fn command(mut given: Vec<String>) -> u8 {
     eprintln!("{USAGE}");
     return 2;
   };
-  match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile)) {
+  match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile, record_passes)) {
     Ok(said) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
@@ -203,6 +206,7 @@ fn run(
   cost: bool,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
+  record_passes: bool,
 ) -> Result<Value, String> {
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
   let schema = text(schema)?;
@@ -267,13 +271,13 @@ fn run(
   }
   let data = match text(map_file) {
     Ok(text) => text,
-    Err(error) => return Ok(rows::fatal(&error)),
+    Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
   };
   if let Err(error) = rows::edit(&mut map, &data) {
-    return Ok(rows::refused(&schema, &data, &error));
+    return Ok(crate::refused(rows::refused(&schema, &data, &error), record_passes));
   }
   let map = with(|session| session.hold_map(map));
-  let said = report_open(&mut all, profile);
+  let said = report_open_recording(&mut all, profile, record_passes);
   drop_map(map);
   let mut said = said?;
   if let Some(notes) = said["notes"].as_array_mut() {

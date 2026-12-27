@@ -43,7 +43,6 @@ pub(crate) struct Omitted {
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
-  pub missing_tables: Vec<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
   pub finding: Value,
@@ -83,7 +82,6 @@ impl Omitted {
       plan,
       links,
       missing: Vec::new(),
-      missing_tables: Vec::new(),
       bad_targets: Vec::new(),
       finding: Value::Null,
       repair: None,
@@ -93,9 +91,7 @@ impl Omitted {
   }
 
   pub(crate) fn reason(&self) -> (&'static str, Vec<String>) {
-    if !self.missing_tables.is_empty() {
-      ("missing_table", self.missing_tables.clone())
-    } else if self.missing.is_empty() {
+    if self.missing.is_empty() {
       ("bad_row", vec![self.id.clone()])
     } else {
       ("missing_thing", self.missing.clone())
@@ -131,7 +127,9 @@ impl Omitted {
       .map(|[lon, lat]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
     found.sort_all_objects();
     let where_ = format!("{} row {}{label}", kind.name, row + 1);
-    let text = if code == "invalid_unit" {
+    let text = if code == "missing_target" {
+      format!("{where_} has {found} for {property}. Expected {expected}. The target is unavailable.")
+    } else if code == "invalid_unit" {
       format!("{where_} has unit {found} for {property}. Expected {expected}. The value was left out.")
     } else {
       format!("{where_} was left out. It has {found} for {property}. Expected {expected}.")
@@ -190,7 +188,7 @@ impl Map {
   }
 
   /// Restore the stored columns before checking all links against the new
-  /// snapshot. This also lets an edit repair a dangling link at its target.
+  /// snapshot. A replacement target can now be of the right kind.
   pub(crate) fn restore_sources(&mut self) {
     self.omitted.retain(|o| {
       if o.missing.is_empty() {
@@ -222,20 +220,61 @@ impl Map {
 
   /// Decide against the same set of destinations for every source. Hiding
   /// them as we go would make a chain depend on table order.
-  pub(super) fn check_targets(&mut self, layout: &[Kind], partial: bool) {
+  pub(super) fn check_targets(&mut self, layout: &[Kind]) {
     let mut bad = BTreeMap::<Thing, Omitted>::new();
+    let mut missing = BTreeMap::new();
     for (k, kind) in layout.iter().enumerate() {
       for property in &kind.properties {
         let Holds::Links(to) = &property.holds else { continue };
         for thing in self.things(k as u8) {
           for &target in self.links(thing, property.number).unwrap_or_default() {
             let there = self.target_kind(target, to);
-            if to.contains(&there) || there == NOT_HERE && partial {
+            if to.contains(&there) {
               continue;
             }
             let id = self.ids.name(target);
+            let diagnostic = |code| {
+              let mut o = Omitted {
+                kind: k as u8,
+                id: self.ids.name(thing).into(),
+                links: BTreeMap::new(),
+                plan: self
+                  .range(thing)
+                  .map(|i| [self.lon_ndeg[i], self.lat_ndeg[i]])
+                  .collect(),
+                missing: Vec::new(),
+                bad_targets: Vec::new(),
+                finding: Value::Null,
+                repair: None,
+              };
+              let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
+              let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});
+              let defect = Defect::new(
+                code,
+                &property.name,
+                found,
+                format!("an id of an existing {}", expected.join(" or ")),
+              );
+              let row = self
+                .source_rows
+                .get(&thing)
+                .copied()
+                .unwrap_or(self.rows[thing as usize] as usize);
+              o.describe(kind, row, defect, 0);
+              o
+            };
+            if there == NOT_HERE {
+              missing.entry((thing, property.number)).or_insert_with(|| {
+                let mut finding = diagnostic("missing_target").finding;
+                let level = self.schema.properties[property.number].severity;
+                finding["severity"] = level.map_or("error", |v| v.name()).into();
+                finding
+              });
+              continue;
+            }
             let omitted = bad.entry(thing).or_insert_with(|| {
-              let links = kind
+              let mut o = diagnostic("wrong_link_kind");
+              o.links = kind
                 .properties
                 .iter()
                 .filter(|p| matches!(p.holds, Holds::Links(_)))
@@ -248,84 +287,43 @@ impl Map {
                   Some((p.number, ids))
                 })
                 .collect();
-              let mut o = Omitted {
-                kind: k as u8,
-                id: self.ids.name(thing).into(),
-                links,
-                plan: self
-                  .range(thing)
-                  .map(|i| [self.lon_ndeg[i], self.lat_ndeg[i]])
-                  .collect(),
-                missing: Vec::new(),
-                missing_tables: Vec::new(),
-                bad_targets: Vec::new(),
-                finding: Value::Null,
-                repair: None,
-              };
-              let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
-              let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});
-              let defect = Defect::new(
-                if there == NOT_HERE {
-                  "missing_target"
-                } else {
-                  "wrong_link_kind"
-                },
-                &property.name,
-                found,
-                format!("an id of an existing {}", expected.join(" or ")),
-              );
-              let row = self
-                .source_rows
-                .get(&thing)
-                .copied()
-                .unwrap_or(self.rows[thing as usize] as usize);
-              o.describe(kind, row, defect, 0);
               o
             });
-            if there == NOT_HERE {
-              for &k in to {
-                let name = &layout[k as usize].name;
-                if !self.tables[k as usize].is_told && !omitted.missing_tables.contains(name) {
-                  omitted.missing_tables.push(name.clone());
-                }
-              }
-            }
             omitted.missing.push(id.into());
           }
         }
       }
     }
+    self.missing_targets = missing;
     for (thing, omitted) in bad {
       self.kinds[thing as usize] = NOT_HERE;
       self.omitted.push(omitted);
     }
-    if !partial {
-      // A source can already have a diagnostic for another cell. Its link
-      // can still point to the wrong kind or to an id that is not on the map.
-      let bad_targets: Vec<Vec<usize>> = self
-        .omitted
-        .iter()
-        .map(|o| {
-          layout[o.kind as usize]
-            .properties
-            .iter()
-            .filter_map(|p| {
-              let Holds::Links(to) = &p.holds else { return None };
-              let targets = o.links.get(&p.number)?;
-              targets
-                .iter()
-                .any(|id| {
-                  let there = self.ids.find(id).map_or(NOT_HERE, |t| self.target_kind(t, to));
-                  !to.contains(&there)
-                })
-                .then_some(p.number)
-            })
-            .collect()
-        })
-        .collect();
-      for (o, targets) in self.omitted.iter_mut().zip(bad_targets) {
-        o.bad_targets = targets;
-      }
+    // A known id that has no row cannot add a link to another id.
+    // A wrong kind still makes the intended destination uncertain.
+    let bad_targets: Vec<Vec<usize>> = self
+      .omitted
+      .iter()
+      .map(|o| {
+        layout[o.kind as usize]
+          .properties
+          .iter()
+          .filter_map(|p| {
+            let Holds::Links(to) = &p.holds else { return None };
+            let targets = o.links.get(&p.number)?;
+            targets
+              .iter()
+              .any(|id| {
+                let there = self.ids.find(id).map_or(NOT_HERE, |t| self.target_kind(t, to));
+                there != NOT_HERE && !to.contains(&there)
+              })
+              .then_some(p.number)
+          })
+          .collect()
+      })
+      .collect();
+    for (o, targets) in self.omitted.iter_mut().zip(bad_targets) {
+      o.bad_targets = targets;
     }
   }
 }

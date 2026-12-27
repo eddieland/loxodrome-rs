@@ -46,7 +46,7 @@ A module imports only the measurements that `judge` reaches, as from the other l
 
 ### What would break it
 
-**Another version of TypeScript.** `read.mjs` asks its checker for types, by an interface that is not promised to stay. Run `make test-typescript` after an upgrade.
+**Another version of TypeScript.** `read.mjs` asks its checker for types, by an interface that is not promised to stay. Run `make test-typescript` after an upgrade. Use `make test-random-rules` for generated combinations that Node, Python and compiled modules judge on the same map.
 
 ## Along a line
 

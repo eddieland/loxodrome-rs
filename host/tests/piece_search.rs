@@ -282,10 +282,13 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
       let missing = missing.to_string();
       let cut = host.cut(&missing, &cuts, n + 1).unwrap();
       let replies = receipts(&mut host, &cut);
-      for job in host.join(&cut.plan, replies).unwrap().jobs {
-        if job.first == "d0" {
-          assert_eq!(job.reason.as_deref(), Some("missing_thing"));
+      let joined = host.join(&cut.plan, replies).unwrap();
+      let wanted = report(&schema, &missing, &mut baseline, profile).unwrap();
+      assert_eq!(joined.report, wanted, "sample {sample}: {missing}");
+      for job in joined.jobs {
+        if job.first == "d0" && job.reason.as_deref() == Some("schema") {
           assert_eq!(job.missing, ["absent"]);
+          assert_eq!(job.said.unwrap()["gaps"][0]["cause"], "schema.missing_target/d0@next");
           blocked += 1;
         }
       }
@@ -440,7 +443,7 @@ fn an_unplanned_read_stops_the_rule_on_the_piece() {
 }
 
 #[test]
-fn a_source_gap_survives_a_lost_worker() {
+fn a_missing_target_is_different_from_a_lost_worker() {
   let schema = layout().json();
   let next = property("dot", "next");
   let rule = module(
@@ -456,10 +459,14 @@ fn a_source_gap_survives_a_lost_worker() {
   let received = host
     .join(&cut.plan, receipts(&mut opened(&schema, &bytes, ""), &cut))
     .unwrap();
-  assert_eq!(received.jobs[0].missing, ["absent", "also-absent"]);
+  assert_eq!(received.jobs[0].reason.as_deref(), Some("schema"));
+  assert_eq!(received.jobs[0].missing, ["absent"]);
+  assert_eq!(received.report["gaps"][0]["cause"], "schema.missing_target/D@next");
+  assert_eq!(cut.plan.pieces[0].jobs[0].absent, ["absent", "also-absent"]);
   let answer = host.join(&cut.plan, vec![]).unwrap();
-  assert_eq!(answer.jobs[0].reason.as_deref(), Some("missing_thing"));
-  assert_eq!(answer.jobs[0].missing, ["absent", "also-absent"]);
+  assert_eq!(answer.jobs[0].reason.as_deref(), Some("missing_piece"));
+  assert_eq!(answer.jobs[0].missing, ["D"]);
+  assert_eq!(answer.report["findings"], received.report["findings"]);
 }
 
 #[test]
