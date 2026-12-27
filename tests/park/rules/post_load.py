@@ -1,4 +1,4 @@
-from loxodrome.rules import AtMost, Example, Measured, draw, fails, no_verdict, rule
+from loxodrome.rules import Below, Example, Measured, draw, fails, no_verdict, rule
 from loxodrome.rules.rule import Drawn
 
 from tests.park.kinds import Post, Slide
@@ -7,7 +7,7 @@ from tests.park.kinds import Post, Slide
 @rule(
     "post.load",
     version=1,
-    limit=AtMost("max_frames"),
+    limit=Below("crowded_at"),
 )
 def post_load(post: Post) -> Measured:
     """A post carries few frames for toddlers.

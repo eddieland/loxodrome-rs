@@ -59,6 +59,14 @@ A rule on a link holds each end against its own limit. If both are broken, the o
 
 A measurement can give a lower or upper bound and name an unfinished branch. The engine checks every possible completion. If the result depends on that branch, its reason and id go in a gap. A finding reports `bound` when the value shown is bounded. A declared horizon caps the default, exceptions, range and profiles.
 
+For a number reviewed once for the folder, see [shared settings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#share-a-number).
+
+In `where`, bare `false` selects an optional choice or link with an explicit null. For a flag it selects false.
+
+Use `Below` or `Above` when equality itself is a fault.
+
+For one measurement that fails strictly between two settings, use [a band](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#fail-between-two-values). The finding gives both ends.
+
 With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
 
 For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.

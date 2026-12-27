@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import hypot
 from typing import TYPE_CHECKING
 
 from loxodrome.rules import core
@@ -36,8 +37,13 @@ class Place(Ground):
 
 def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tuple[int, int]:
     """Longitude and latitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
-    place = core.place_at(lat_deg, lon_deg, 0, east.count("m"), north.count("m"))
+    x, y = east.count("m"), north.count("m")
+    place = core.place_at(lat_deg, lon_deg, 0, x, y)
     if place < 0:
+        if (distance := hypot(x, y)) > core.MAX_EXTENT_M:
+            raise SchemaError(
+                f"position() offset {distance} m (east {x} m, north {y} m) exceeds the {core.MAX_EXTENT_M:g} m bound"
+            )
         raise SchemaError(f"{lon_deg}, {lat_deg} is no place, or beyond 89 degrees north or south")
     found = int(core.place_lon_ndeg(place)), int(core.place_lat_ndeg(place))
     core.begin(-1, -1)

@@ -483,7 +483,7 @@ impl<'s, 'a> Body<'s, 'a> {
     }
     let parameters = body.locals.len();
     for statement in &function.body {
-      statement.walk(&mut |_| {}, &mut |target| targets(target, &mut body.own));
+      statement.walk(&mut |_| {}, &mut |target, _| targets(target, &mut body.own));
     }
     let mut ops = vec![Op::At(function.at)];
     let bill = body.pay(function.at, &mut ops);
@@ -620,15 +620,31 @@ impl<'s, 'a> Body<'s, 'a> {
     }
   }
 
-  /// Forget it for all variables that get a value in these lines, since a loop
-  /// comes here again.
+  /// A loop can come back with any of its writes. A present value stays
+  /// present if every write proves it. Its properties can still change.
   fn forget_stored(&mut self, body: &[Statement], target: Option<&Expr>) {
     let mut stored = HashSet::new();
+    let mut nullable = HashSet::new();
+    let mut record = |target: &Expr, present: bool| {
+      targets(target, &mut stored);
+      if !present {
+        targets(target, &mut nullable);
+      }
+    };
     for statement in body {
-      statement.walk(&mut |_| {}, &mut |target| targets(target, &mut stored));
+      statement.walk(&mut |_| {}, &mut record);
     }
-    target.iter().for_each(|target| targets(target, &mut stored));
-    stored.iter().for_each(|name| self.forget(name));
+    if let Some(target) = target {
+      record(target, false);
+    }
+    for name in stored {
+      let fact = format!("{name}?");
+      let stays = !nullable.contains(&name) && self.knows(&fact);
+      self.forget(&name);
+      if stays {
+        self.learn(fact);
+      }
+    }
   }
 
   /// The name under which it is known that something is not `None`.
@@ -866,6 +882,16 @@ impl<'s, 'a> Body<'s, 'a> {
         at,
       }) => return Err(Problem::new(*at, "this line does nothing with its value")),
       Do::Assign(target, kind, value) => self.assign(target, kind.as_ref(), value, out)?,
+      Do::SetPresent(target, value) => {
+        let got = self.value(value, out)?;
+        if matches!(got, Type::Maybe(_) | Type::Nothing) {
+          return Err(Problem::new(
+            value.at,
+            "this value can be absent. Check it with `if (value == null) …` before assigning it",
+          ));
+        }
+        self.unpack(target, &got, out)?;
+      }
       Do::Change(target, sign, value) => self.change(target, sign, value, out)?,
       Do::Expr(value) => {
         let Kind::Call(function, ..) = &value.kind else {

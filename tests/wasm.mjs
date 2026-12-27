@@ -1,6 +1,7 @@
 // A built rule says what Python says about the small map, and what its examples expect, whatever language it is written
 // in. `node tests/wasm.mjs`, from the folder above.
 
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -84,7 +85,8 @@ checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);
-checked(park, "target/chute_clearance", 2);
+checked(park, "target/chute_band", 7);
+checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
 checked(park, "target/frame_posts", 3);
@@ -109,7 +111,10 @@ const refuses = (text, call) => {
 };
 // Rules that call measurements in a module of their own.
 {
-  const measures = [new Measures(core, park, readFileSync(MEASURES))];
+  const file = readFileSync(MEASURES);
+  const [header] = WebAssembly.Module.customSections(new WebAssembly.Module(file), "measures");
+  assert.equal(JSON.parse(new TextDecoder().decode(header)).format, JSON.parse(park).format);
+  const measures = [new Measures(core, park, file)];
   const drops = checked(park, "target/chute_drops", 7, CALLING, measures);
   const totals = checked(park, "target/slide_total", 4, CALLING, measures);
   checked(park, "target/post_rope", 3, CALLING, measures);

@@ -41,7 +41,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 
 ### Package and engine versions
 
-Use layout format 2, rule and measurement format 3 and core revision 3.
+Use format 3 for schema layouts, rules and measurements, with core revision 3.
 The host refuses an older section before decoding its body. Rebuild the rule
 and keep its layout and measurements together. The author versions of the
 schema and rule are independent.
@@ -90,7 +90,11 @@ except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "w
 Each `except` has one nonempty `where` table (all entries) or one nonempty
 `any` list of such tables (any alternative). The reader expands alternatives
 in order. Use a TOML boolean for a flag, a string for a text or a single
-link id. The section carries the same types in `where`. The field
+link id. For an optional choice or single link only, boolean `false`
+matches explicit null. The string `"false"` is still text. The section
+carries the same types in `where`. A finding reports a matched absence
+as JSON null. An omitted selector admits every possible answer, including
+none where permitted. A known link with an unknown parent cannot be none. The field
 `limit.where` in a finding spells flag values as strings. A required flag
 can be true or false even when missing. An optional one can also be empty.
 Only possible matches enter the comparison. See [three files](docs/limits.md).
@@ -108,6 +112,32 @@ permitted range. Exceptions may change any limits by name. In the section
 additional overrides are a `numbers` object of names to whole values.
 Inputs hold throughout the rule.
 
+On a single limit, `break_at: true` makes equality fail. It is false
+by default. A finding includes `limit.break_at` when true. Examples then
+show a failure at the default and a pass one unit on the allowed side.
+
+A primary or additional limit with `stricter = 1` may name an `upper` end.
+The filled section lists these in `rule.ends` in declaration order as
+additional numbers with `stricter = -1`, the same quantity and unit and
+no reading slots. Both ends use the same rounded measurement. Fail only
+when it exceeds the lower end and falls below the upper end in the same
+selector assignment. Defaults and effective overrides must leave at least
+one whole value inside. Examples must pass at each default end and fail
+one unit inside each. Name the band by its lower end. A finding adds
+`limit.upper` with its own `name`, `value` and `where` from the same
+assignment as `limit.value`. For several failing pairs prefer the largest
+lower end, then the first pair in selector order.
+
+The layout's `shared` object maps names to whole `value`, required `why`,
+optional quantity `of` and optional `range`. It contributes to the schema
+digest. A limit or band end may name one shared number in place of its
+local settings. The filled entry records the name in `shared` and the
+resolved default, reason and range. Require the same quantity and unit.
+Inputs and shared definitions take literals only. A profile's reserved
+`[shared]` table requires the schema version and a reason. Validate all
+its names and whole values, apply them before rule-specific choices,
+then check the resulting bands. No reading depends on a shared value.
+
 Slots count from zero in declaration order in `numbers`, excluding the
 primary limit. `rule_input(i32) -> f64` reads an input in base units.
 `rule_also(i32, f64) -> i32` gives an additional reading in base units,
@@ -121,7 +151,10 @@ selectors fixed. All failures give one finding, even if the breach varies.
 `rule.horizon` is an optional positive count or quantity of the primary
 reading, in the same encoding as `rule.limit.value`. Reject a greater
 default, either range endpoint, exception or profile override, including
-a newer file. For a search distance declare a length horizon and `reach`.
+a newer file. For a primary band check both named ends, including the
+ranges and values resolved from shared numbers. Additional measurements
+have their own units and remain independent of this horizon.
+For a search distance declare a length horizon and `reach`.
 Reject a length horizon beyond the declared reach. Reach alone bounds
 searches, since the rule may measure something else entirely.
 
@@ -137,6 +170,14 @@ remainder can change the outcome, give the supplied reason and the id of
 `subject` as `about`. A reported bounded reading adds `bound` with the
 string `lower` or `upper`. Keep the bound and its explanation for replay.
 
+For `break_at`, an endpoint at the limit fails. A lower bound there
+proves failure of `Below`, and an upper bound proves failure of `Above`.
+For a band `(low, high)`, a lower bound less than `high` or an upper
+bound greater than `low` allows both a pass and a failure. Every other
+one-sided bound proves a pass for that band. Apply this test separately
+to each enabled pair of ends, keeping all readings on the same selector
+assignment. A certain breach of another limit still settles that choice.
+
 Prefer an individually certain breach, then the failing end with higher
 severity, then declaration order, primary first. `limit.certain` describes
 the named limit. `limit.alternatives` lists all other possible breaches
@@ -144,7 +185,7 @@ in declaration order. Report the named reading, unit and loosest threshold
 it broke at that end. Use the highest severity of any possible failure at
 either end. See [the worked example](docs/numbers.md#when-the-flag-is-missing).
 
-An expected failure may name its `limit`. For rules with additional numbers, examples
+An expected failure may name its `limit`. For ordinary limits on rules with additional numbers, examples
 must demonstrate a pass at each default limit and a finding for that limit
 one unit beyond.
 
@@ -302,6 +343,11 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 2. `open_rule` with the layout of the schema, the text above, a newer file beside the rule and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
 3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
+On a stopped search, read `near_error()` before leaving the judgement
+(the web command is `near_error`). It gives the search distance and the
+missing or insufficient reach, or identifies an invalid search origin.
+Keep `beyond_reach` for a valid origin too far from the judged thing.
+
 5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
 6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin` except for the written-list case below. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
@@ -349,6 +395,8 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 ### Reports
 
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
+
+For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
 
 In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).
 

@@ -1,4 +1,0 @@
-severity = "error"
-min_clearance_mm = 1500
-range = [1200, 1800]
-why = "Leave headroom under the first crossing of each water chute."

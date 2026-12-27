@@ -248,10 +248,7 @@ pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIt
   let found = to.near(kinds, within.out());
   if found < 0 {
     let why = core::why();
-    assert!(
-      why >= 0,
-      "`near` looks {within:?} far, and the rule does not say `reach` so far, or `to` is from another judgement or on a line that a measurement made"
-    );
+    assert!(why >= 0, "near needs a place from this judgement to search {within:?}");
     return Err(NoVerdict::as_said(why));
   }
   Ok(Neighbours(found, 0, std::marker::PhantomData::<T>))

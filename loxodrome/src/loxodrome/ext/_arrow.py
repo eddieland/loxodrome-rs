@@ -194,12 +194,17 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("version", integer),
             ("key", text),
             ("subjects", pa.list_(text)),
+            ("sources", pa.list_(pa.struct([("kind", text), ("id", text), ("integer", pa.bool_())]))),
             ("severity", text),
             ("measured", integer),
             ("bound", text),
             ("unit", text),
             ("limit_name", text),
             ("limit_value", integer),
+            ("limit_break_at", pa.bool_()),
+            ("upper_name", text),
+            ("upper_value", integer),
+            ("upper_where", pa.map_(text, text)),
             ("limit_certain", pa.bool_()),
             ("limit_alternatives", pa.list_(text)),
             ("limit_where", pa.map_(text, text)),
@@ -226,6 +231,10 @@ def report(outcome: Outcome, geometry: bool) -> Any:
                 shown=shown,
                 limit_name=limit["name"],
                 limit_value=limit["value"],
+                limit_break_at=limit.get("break_at", False),
+                upper_name=limit.get("upper", {}).get("name"),
+                upper_value=limit.get("upper", {}).get("value"),
+                upper_where=limit.get("upper", {}).get("where"),
                 limit_certain=limit["certain"],
                 limit_alternatives=limit["alternatives"],
                 limit_where=limit["where"],
@@ -239,6 +248,13 @@ def report(outcome: Outcome, geometry: bool) -> Any:
         dict(status="not_in_data", rule=rule, about=column, count=n)
         for (rule, column), n in sorted(outcome.not_in_data.items())
     )
+    # A list can mix strings with integers wider than 64 bits.
+    for row in rows:
+        if "sources" in row:
+            row["sources"] = [
+                dict(kind=s["kind"], id=str(s["id"]), integer=isinstance(s["id"], int)) if s else None
+                for s in row["sources"]
+            ]
     if geometry:
         crs = import_module("pyproj").CRS("OGC:CRS84").to_json_dict()
         field = pa.field(

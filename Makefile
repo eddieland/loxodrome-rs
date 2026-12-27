@@ -201,6 +201,9 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
+	$(call module,tests/park/rules/chute_band.py,target/chute_band.py.wasm)
+	$(call rust,tests/park,chute_band,target/chute_band.rs.wasm)
+	$(call script,tests/park,chute_band,target/chute_band.ts.wasm)
 	$(call module,tests/park/rules/chute_run.py,target/chute_run.py.wasm)
 	$(call module,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
@@ -260,7 +263,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
-say_more = chute_clearance chute_surveys post_depth frame_posts post_pair
+say_more = chute_crossings chute_surveys post_depth frame_posts post_pair
 .PHONY: test-say-more
 test-say-more: types measures
 	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true

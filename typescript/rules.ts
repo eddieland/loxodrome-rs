@@ -458,7 +458,7 @@ export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: 
     });
   }
   const why = core.why();
-  if (why < 0) return fault(`near looks ${within.count("mm")} mm far, and the rule does not say \`reach\` so far, or \`to\` is from another judgement or on a line that a measurement made`);
+  if (why < 0) return fault(`near needs a place from this judgement to search ${within.count("mm")} mm`);
   throw new _Unknown("as_said", why);
 }
 
@@ -472,6 +472,8 @@ export interface Limit<T extends Value> {
   /** The class of the quantity. Nothing for a whole number. */
   readonly of?: Of<T>;
   readonly stricter: 1 | -1;
+  readonly upper?: string;
+  readonly break_at?: boolean;
 }
 type Of<T> = new (count: number) => T;
 
@@ -487,6 +489,27 @@ export function atLeast(name: string): Limit<number>;
 export function atLeast<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
 export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
   return { name, stricter: -1, ...(of && { of }) };
+}
+
+/** The measurement must be below this value. Equality fails. */
+export function below(name: string): Limit<number>;
+export function below<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
+export function below(name: string, of?: Of<Value>): Limit<Value> {
+  return { name, stricter: 1, break_at: true, ...(of && { of }) };
+}
+
+/** The measurement must be above this value. Equality fails. */
+export function above(name: string): Limit<number>;
+export function above<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
+export function above(name: string, of?: Of<Value>): Limit<Value> {
+  return { name, stricter: -1, break_at: true, ...(of && { of }) };
+}
+
+/** Fail strictly between the named ends, both in the same unit. */
+export function band(name: string, upper: string): Limit<number>;
+export function band<T extends Quantity<string, never>>(name: string, upper: string, of: Of<T>): Limit<T>;
+export function band(name: string, upper: string, of?: Of<Value>): Limit<Value> {
+  return { name, upper, stricter: 1, ...(of && { of }) };
 }
 
 type NamedNumber = Omit<Limit<Value>, "stricter"> & { readonly stricter: 0 | 1 | -1 };

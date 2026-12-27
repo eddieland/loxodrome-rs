@@ -4,6 +4,62 @@ Read [the three reviews](limits.md) first. The settings for a rule live beside
 its source. All three languages share one TOML file. A **profile** is a
 separate file that chooses local values without changing the examples.
 
+## When equality fails
+
+Write the condition that passes. `AtMost` permits equality and `Below`
+requires less. `AtLeast` permits equality and `Above` requires more.
+The [post load](../tests/park/rules/post_load.py) rule uses
+`Below("crowded_at")` with `crowded_at = 2`. One passes and two fail.
+Give both examples. Rust uses the same names and TypeScript uses
+`below` and `above`. These also work in `numbers`.
+
+## Fail between two values
+
+At a crossing, up to 1 m counts as one level and 3 m leaves room to pass.
+Use `Band("level_mm", "room_mm", Length)` in Python,
+`band("level_mm", "room_mm", Length)` in TypeScript or
+`Band("level_mm", "room_mm")` on a Rust `Rule<Length>`.
+[The file](../tests/park/rules/chute_band.toml) sets the first end
+at the top and the second under `[numbers]`. Give each its own reason
+and range. An exception or profile can set either or both by name.
+Every pair must leave a whole value inside. Check exceptions together,
+including a place and its parent when the schema allows nested places.
+
+Return the clearance once. For an additional band use `also` with its first
+name. Test passes at 1000 and 3000 and findings at 1001 and 2999.
+With an unknown selector, try each possible pair together. A finding
+gives the lower end in `limit` and the matching upper end in `limit.upper`,
+each with the exception that set it.
+
+## Share a number
+
+Review walking space once in the folder's `schema.toml`.
+
+```toml
+[shared]
+passage_mm = { of = "Length", value = 1500, range = [500, 2000], why = "Walking space around a post" }
+```
+
+Both [post.room](../tests/park/rules/post_room.toml) and
+[post.clear](../tests/park/rules/post_clear.toml) write
+`min_room_mm = "passage_mm"`. Use a quoted name in place of the whole
+entry under `[numbers]` for another limit or a band's upper end.
+Keep `why` and `range` with the shared value. Omit `of` for counts.
+Names must match the quantity and unit. Use no expressions or chains.
+Rebuild after changing the schema.
+
+A profile changes both rules together. Use the **schema version** here.
+
+```toml
+[shared]
+version = 2
+passage_mm = 1800
+why = "More visitors at weekends"
+```
+
+A choice under a rule's own id overrides the shared default for that rule.
+Exceptions still apply. Examples keep the original values.
+
 ## Change a number
 
 Here is the entire file `rules/chute_run.toml` in the invented park.
@@ -71,7 +127,11 @@ either limit, both, severity or `off`. Profile exceptions extend the rule's
 list. At the same place only fields the profile sets replace earlier ones.
 For example, setting the platform limit for staff leaves the exit exception
 in force. Inputs apply to the whole rule.
-An explicit null on an optional flag matches neither boolean. An earlier
+Use `where = { style = false }` for a gate whose optional choice has no
+style, or `where = { corner = false }` for an optional link to no corner.
+A missing field still leaves all possible answers open, including none.
+A flag keeps its boolean meaning. An explicit null on an optional flag
+matches neither boolean. An earlier
 selector in `limits_by` takes precedence between two single-property matches.
 Naming both together takes precedence over either.
 
@@ -200,8 +260,8 @@ them and expects an explicit gap. A drawing can move by a fraction of a
 millimetre when rotated. Here the rule counts the run to the nearest
 millimetre before applying the cutoff, so 1 m reliably counts.
 
-For each limit show a pass exactly at its default and a finding one unit
-beyond. Keep the other limits satisfied. One pass can demonstrate two edges.
+For each `AtMost` or `AtLeast` show a pass at its default and a finding
+one unit beyond. Keep the other limits satisfied. One pass can demonstrate two edges.
 Test each exception, missing data, and the input's effect as well.
 `AtLeast` reverses the boundary. For counts omit `Length` in declarations
 and reads. A search with `near` still needs a fixed `reach` covering the
@@ -287,11 +347,26 @@ A maximum of four then gives a gap. A maximum of five is refused on
 loading, even as the upper end of a range, in an exception or in a profile.
 
 For an upper bound write `upper_bound` or `upperBound`. The primary reading
-may have one bound. Every additional reading stays exact. After rounding in
-the limit's unit, the engine checks the endpoint and the open end of the
-interval with the same settings. A pass or failure is certain only when
-every possible completion agrees. A finding reports `bound` if the reading
-shown is bounded. Replaying with a different limit can turn it into a gap.
+may have one bound. Every additional reading stays exact. After rounding
+in the limit's unit, a verdict holds only if every possible completion
+agrees. A finding reports `bound` if the reading shown is bounded.
+Replaying with a different limit can turn it into a gap.
+
+| Limit | Evidence | Verdict |
+| --- | --- | --- |
+| `Below` 1500 | At least 1500 | Finding, since equality fails |
+| `Above` 1500 | At most 1500 | Finding for the same reason |
+| Fail inside 1000 to 3000 | At least 1500 | Gap, since 3000 could still pass |
+| Fail inside 1000 to 3000 | At most 1500 | Gap, since 1000 could still pass |
+| Fail inside 1000 to 3000 | At least 3000 or at most 1000 | Pass |
+
+Even a lower bound of zero can leave that band open. The reading could
+be 1500. A single bound cannot prove the reading is *inside* a finite
+band. An additional reading can still prove a failure.
+
+The horizon applies to both ends of the primary band. A [shared
+number](#share-a-number) brings its entire range. If `headroom_mm`
+allows 4000, a horizon of 3500 is too short even with a default of 3000.
 
 For a distance obtained from a search, use the same length for the search,
 `reach` and `horizon` as in [post pair](../tests/park/rules/post_pair.ts).

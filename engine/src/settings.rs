@@ -10,10 +10,74 @@ use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
 use crate::rule::{Declared, Exception, Number, Section, Severity, Unit, check_names};
-use crate::schema::Schema;
+use crate::schema::{Answer, Schema};
 
 /// Times at which a rule can run, the earliest first.
 pub const TIMES: [&str; 4] = ["instant", "debounced", "on demand", "batch"];
+
+/// A number declared under `[shared]` in `schema.toml`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shared {
+  of: Option<String>,
+  pub(crate) value: i64,
+  range: Option<[i64; 2]>,
+  why: String,
+}
+
+/// Read one named number from the folder's schema.
+///
+/// # Errors
+/// Rejects expressions, nested references and unreviewed values.
+pub fn shared(name: &str, table: &DeTable<'_>) -> Result<Shared, String> {
+  if name.is_empty()
+    || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+    || matches!(name, "version" | "why")
+  {
+    return Err(format!(
+      "Give `{name}` a shared name with letters, digits and underscores"
+    ));
+  }
+  let mut entry = table.clone();
+  for key in table.keys() {
+    if !matches!(&**key.get_ref(), "of" | "value" | "why" | "range") {
+      return Err(format!("Use of, value, why and range for shared number {name}"));
+    }
+  }
+  let of = entry
+    .remove("of")
+    .map(|v| a_text(v.get_ref()).ok_or_else(|| format!("Name a quantity for {name}")))
+    .transpose()?;
+  let lines = Lines::of(&entry, "value", &[], false).map_err(|e| format!("{name}: {e}"))?;
+  Ok(Shared {
+    of,
+    value: lines.limit.ok_or_else(|| format!("{name} needs a whole value"))?,
+    why: lines.why.ok_or_else(|| format!("{name} needs why"))?,
+    range: lines.range,
+  })
+}
+
+impl Shared {
+  pub(crate) fn check(&self, schema: &Schema, name: &str, value: i64, profile: bool) -> Result<(), String> {
+    let unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
+    if self.why.trim().is_empty() {
+      return Err(format!("{name} needs why"));
+    }
+    crate::rule::check_value(name, &unit, self.range, value, profile)
+  }
+}
+
+fn reference<'a>(schema: &'a Schema, key: &str, name: &str, unit: &Unit) -> Result<&'a Shared, String> {
+  let shared = schema
+    .shared
+    .get(key)
+    .ok_or_else(|| format!("{name}: give a whole number or a name in [shared] of schema.toml, not {key:?}"))?;
+  let from = Unit::named(schema, key, shared.of.as_deref().unwrap_or_default())?;
+  if from.of != unit.of || from.name != unit.name {
+    return Err(format!("{name} and {key} must have the same quantity and unit"));
+  }
+  Ok(shared)
+}
 
 /// What holds for a rule, in the unit of its limit.
 #[derive(Debug, Clone)]
@@ -21,6 +85,10 @@ pub(crate) struct Settings {
   pub severity: Severity,
   pub limit: f64,
   pub numbers: Vec<Number>,
+  /// The first numbers have slots. Upper ends follow them.
+  slots: usize,
+  pub upper: Option<String>,
+  shared: Option<String>,
   /// Of two for the same place the later one holds.
   pub exceptions: Vec<Exception>,
   /// The properties that an exception names, as the schema orders them.
@@ -36,7 +104,7 @@ pub(crate) struct Settings {
   pub laid: usize,
 }
 
-type Place = BTreeMap<String, String>;
+type Place = BTreeMap<String, Answer>;
 
 /// One file, or what a profile has for one rule. Numbers are in the unit of the
 /// limit.
@@ -45,6 +113,7 @@ struct Lines {
   version: Option<i64>,
   severity: Option<Severity>,
   limit: Option<i64>,
+  shared: Option<String>,
   range: Option<[i64; 2]>,
   why: Option<String>,
   trial: Option<bool>,
@@ -80,16 +149,47 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let unit = Unit::named(&schema, &name, &of)?;
   let mut numbers: Vec<Number> = serde_json::from_value(rule["numbers"].clone())
     .map_err(|error| format!("Declare the rule's numbers as a list ({error})."))?;
+  let slots = numbers.len();
+  let ends = std::iter::once((rule["limit"]["upper"].as_str(), Some(of.as_str())))
+    .chain(numbers.iter().map(|n| (n.upper.as_deref(), n.of.as_deref())))
+    .filter_map(|(upper, of)| Some(json!({"name":upper?, "of":of,"stricter":-1})))
+    .collect::<Vec<_>>();
+  for end in ends {
+    numbers.push(serde_json::from_value(end).map_err(|e| e.to_string())?);
+  }
   check_names(&name, &numbers)?;
   let file = parsed(file)?;
-  let lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
+  let mut lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
+  if let Some(key) = &lines.shared {
+    let entry = reference(&schema, key, &name, &unit)?;
+    if lines.range.is_some() || lines.why.is_some() {
+      return Err(format!("Keep why and range with {key} in schema.toml"));
+    }
+    lines.limit = Some(entry.value);
+    lines.why = Some(entry.why.clone());
+    lines.range = entry.range;
+  }
   if !numbers.is_empty() {
     let table = file.get_ref().get("numbers").and_then(|all| all.get_ref().as_table());
     for number in &mut numbers {
       let name = &number.name;
-      let entry = table
-        .and_then(|all| all.get(name.as_str()))
-        .and_then(|one| one.get_ref().as_table())
+      let item = table.and_then(|all| all.get(name.as_str())).map(|one| one.get_ref());
+      number.shared = None;
+      if let Some(key) = item.and_then(DeValue::as_str) {
+        if number.stricter == 0 {
+          return Err(format!("Give input {name} its own value and why"));
+        }
+        let unit = Unit::named(&schema, name, number.of.as_deref().unwrap_or_default())?;
+        let entry = reference(&schema, key, name, &unit)?;
+        number.shared = Some(key.to_owned());
+        number.value = Some(entry.value);
+        number.why = Some(entry.why.clone());
+        number.range = entry.range;
+        number.check(&schema)?;
+        continue;
+      }
+      let entry = item
+        .and_then(DeValue::as_table)
         .ok_or_else(|| format!("Add {name} = {{ value = …, why = … }} under [numbers]"))?;
       for key in entry.keys() {
         if !matches!(&**key.get_ref(), "why" | "value" | "range") {
@@ -102,7 +202,8 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       number.range = values.range;
       number.check(&schema)?;
     }
-    rule["numbers"] = json!(numbers);
+    rule["numbers"] = json!(&numbers[..slots]);
+    rule["ends"] = json!(&numbers[slots..]);
   }
   for one in &lines.except {
     schema.place(&one.place)?;
@@ -127,7 +228,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   {
     return Err(format!("{name} = {beyond} lies outside of its own range"));
   }
-  rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "why": why });
+  rule["limit"] = json!({ "name": name, "value": plain(limit), "shared":lines.shared, "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
@@ -153,17 +254,11 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       }
     }
   }
-  if rule.get("horizon").is_some() {
-    let declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
-    declared.check_horizon(
-      &schema,
-      &unit,
-      [limit]
-        .into_iter()
-        .chain(lines.range.into_iter().flatten())
-        .chain(lines.except.iter().filter_map(|e| e.limit))
-        .map(|n| n as f64),
-    )?;
+  if slots != numbers.len() || rule.get("horizon").is_some() {
+    let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
+    declared.check_numbers(&schema)?;
+    let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
+    Settings::of(&schema, &declared, &unit, &kinds)?;
   }
   Ok(said.to_string())
 }
@@ -176,7 +271,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
 pub fn strangers(profile: &str, ids: &[String]) -> Result<Vec<(String, String)>, String> {
   let profile = many(profile)?;
   let named = profile.get_ref().keys().map(|id| id.get_ref().to_string());
-  let strange = named.filter(|id| !ids.contains(id));
+  let strange = named.filter(|id| id != "shared" && !ids.contains(id));
   Ok(
     strange
       .map(|id| {
@@ -208,11 +303,26 @@ impl Settings {
   /// ends of a link.
   pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
+    let numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
+    if let Some(key) = &rule.limit.shared {
+      reference(schema, key, &rule.limit.name, unit)?;
+    }
+    for n in &numbers {
+      if let Some(key) = &n.shared {
+        if n.stricter == 0 {
+          return Err(format!("Give input {} its own value and why", n.name));
+        }
+        reference(schema, key, &n.name, &n.unit)?;
+      }
+    }
     for one in &exceptions {
-      check_exception(&rule.numbers, &one.numbers, false)?;
+      check_exception(&numbers, &one.numbers, false)?;
     }
     let mut all = Self {
-      numbers: rule.numbers.clone(),
+      numbers,
+      slots: rule.numbers.len(),
+      upper: rule.limit.upper.clone(),
+      shared: rule.limit.shared.clone(),
       severity: rule.severity.unwrap_or_default(),
       limit: unit.count(schema, &rule.limit.value)?,
       laid: exceptions.len(),
@@ -229,18 +339,166 @@ impl Settings {
     rule.check_horizon(
       schema,
       unit,
+      &rule.limit.name,
       [all.limit]
         .into_iter()
         .chain(all.range.into_iter().flatten())
         .chain(all.exceptions.iter().filter_map(|e| e.limit)),
     )?;
+    if let Some(end) = all.end(&all.upper) {
+      rule.check_horizon(
+        schema,
+        unit,
+        &end.name,
+        end
+          .value
+          .into_iter()
+          .chain(end.range.into_iter().flatten())
+          .chain(all.exceptions.iter().filter_map(|e| e.numbers.get(&end.name).copied()))
+          .map(|value| value as f64),
+      )?;
+    }
     all.order(schema, kinds)?;
+    all.check_bands(schema, kinds, &rule.limit.name)?;
     Ok(all)
+  }
+
+  pub fn slots(&self) -> &[Number] {
+    &self.numbers[..self.slots]
+  }
+
+  pub fn end(&self, upper: &Option<String>) -> Option<&Number> {
+    let name = upper.as_ref()?;
+    self.numbers[self.slots..].iter().find(|n| n.name == *name)
+  }
+
+  pub(crate) fn matching(&self, places: &[Vec<Option<Answer>>]) -> impl Iterator<Item = usize> {
+    // Sort just the exceptions that match. Enumerating subsets of all the
+    // known flags doubles the work with every flag in an `any` line. Earlier
+    // selectors take precedence, then inner links, then later declarations.
+    let mut matches = Vec::new();
+    for (at, one) in self.exceptions.iter().enumerate() {
+      let rank: Option<Vec<_>> = places
+        .iter()
+        .zip(&self.limits_by)
+        .map(|(values, name)| {
+          let wanted = one.place.get(name);
+          values.iter().position(|value| value.as_ref() == wanted)
+        })
+        .collect();
+      if let Some(rank) = rank {
+        matches.push((rank, at));
+      }
+    }
+    matches.sort_unstable();
+    matches.into_iter().map(|(_, at)| at)
+  }
+
+  /// Two distinct link ids can both apply when one place is inside another.
+  /// Test both orders. A choice, flag or explicit absence excludes other
+  /// answers.
+  fn intersections(&self, schema: &Schema, kinds: &[u8], a: &Place, b: &Place) -> Vec<Vec<Vec<Option<Answer>>>> {
+    let mut cases: Vec<Vec<_>> = vec![Vec::new()];
+    for key in &self.limits_by {
+      let mut values = vec![None];
+      values.extend(a.get(key).or_else(|| b.get(key)).cloned().map(Some));
+      if let (Some(x), Some(y)) = (a.get(key), b.get(key))
+        && x != y
+      {
+        let nested = kinds
+          .iter()
+          .flat_map(|&kind| schema.of(kind))
+          .any(|p| p.name == *key && p.link == "one" && p.to.iter().any(|&to| schema.parent_link(to).is_some()));
+        if !nested || *x == Answer::None || *y == Answer::None {
+          return Vec::new();
+        }
+        values.push(Some(y.clone()));
+        let mut reverse = cases.clone();
+        for case in &mut reverse {
+          case.push(vec![None, Some(y.clone()), Some(x.clone())]);
+        }
+        for case in &mut cases {
+          case.push(values.clone());
+        }
+        cases.extend(reverse);
+      } else {
+        for case in &mut cases {
+          case.push(values.clone());
+        }
+      }
+    }
+    cases
+  }
+
+  /// A pair can come from two different exceptions. Check their intersection
+  /// with the same precedence as the judge, including a more specific repair.
+  fn check_bands(&self, schema: &Schema, kinds: &[u8], primary: &str) -> Result<(), String> {
+    let bands = std::iter::once((primary, self.limit, &self.upper)).chain(
+      self
+        .slots()
+        .iter()
+        .map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64, &n.upper)),
+    );
+    for (name, low, upper) in bands {
+      let Some(end) = self.end(upper) else { continue };
+      let high = end.value.unwrap_or_default() as f64;
+      let lower = |one: &Exception| {
+        if name == primary {
+          one.limit
+        } else {
+          one.numbers.get(name).map(|&v| v as f64)
+        }
+      };
+      let upper = |one: &Exception| one.numbers.get(&end.name).map(|&v| v as f64);
+      let empty = Place::new();
+      let places = |default, get: &dyn Fn(&Exception) -> Option<f64>| {
+        std::iter::once((&empty, default))
+          .chain(self.exceptions.iter().filter_map(|e| Some((&e.place, get(e)?))))
+          .collect::<Vec<_>>()
+      };
+      let highs = places(high, &upper);
+      for (a, first) in places(low, &lower) {
+        for &(b, last) in &highs {
+          if last - first >= 2.0 {
+            continue;
+          }
+          for case in self.intersections(schema, kinds, a, b) {
+            let (mut low, mut high) = (low, high);
+            for at in self.matching(&case) {
+              let one = &self.exceptions[at];
+              low = lower(one).unwrap_or(low);
+              high = upper(one).unwrap_or(high);
+            }
+            if high - low < 2.0 {
+              let where_ = if is_in(a, b) {
+                told(schema, b)
+              } else if is_in(b, a) {
+                told(schema, a)
+              } else {
+                format!("{} and {}", told(schema, a), told(schema, b))
+              };
+              return Err(format!(
+                "Leave at least one whole value between {name} = {low} and {} = {high} for {where_}",
+                end.name,
+              ));
+            }
+          }
+        }
+      }
+    }
+    Ok(())
   }
 
   /// Work out by what the exceptions go, and refuse those that hold nowhere.
   fn order(&mut self, schema: &Schema, kinds: &[u8]) -> Result<(), String> {
-    for name in self.exceptions.iter().flat_map(|one| one.place.keys()) {
+    for (name, value) in self.exceptions.iter().flat_map(|one| &one.place) {
+      if *value == Answer::None
+        && !kinds
+          .iter()
+          .any(|&kind| schema.of(kind).any(|p| p.name == *name && p.can_be_none()))
+      {
+        return Err(format!("{name} cannot be none on what this rule judges"));
+      }
       if !kinds
         .iter()
         .any(|&kind| schema.of(kind).any(|property| property.name == *name))
@@ -272,39 +530,16 @@ impl Settings {
   ) -> Result<(), String> {
     let rule = &section.rule;
     let profile = many(profile)?;
-    let Some((_, lines)) = profile.get_ref().iter().find(|(id, _)| *id.get_ref() == *rule.id) else {
-      return Ok(());
+    let tables = profile.get_ref();
+    let mut lines = match tables.get(rule.id.as_str()) {
+      Some(entry) => Lines::of(
+        entry.get_ref().as_table().ok_or("Expected a rule table")?,
+        &rule.limit.name,
+        &self.numbers,
+        true,
+      )?,
+      None => Lines::default(),
     };
-    let lines = lines.get_ref().as_table().ok_or("the profile has no table for it")?;
-    let lines = Lines::of(lines, &rule.limit.name, &self.numbers, true)?;
-    for number in &mut self.numbers {
-      if let Some(&value) = lines.numbers.get(&number.name) {
-        number.check_value(value, true)?;
-        number.value = Some(value);
-      }
-    }
-    for one in &lines.except {
-      check_exception(&self.numbers, &one.numbers, true)?;
-    }
-    let name = &rule.limit.name;
-    let mut limits = lines
-      .limit
-      .into_iter()
-      .chain(lines.except.iter().filter_map(|one| one.limit));
-    rule.check_horizon(schema, unit, limits.clone().map(|n| n as f64))?;
-    match self.range {
-      None if limits.next().is_some() => {
-        return Err(format!(
-          "nobody else may set {name}: its file has no `range`, because no other number makes sense"
-        ));
-      }
-      Some([least, most]) => {
-        if let Some(beyond) = limits.find(|&limit| (limit as f64) < least || (limit as f64) > most) {
-          return Err(format!("{name} = {beyond}, and it can be {least} to {most}"));
-        }
-      }
-      None => {}
-    }
     let sets = !lines.numbers.is_empty()
       || lines.limit.is_some()
       || lines
@@ -326,6 +561,81 @@ impl Settings {
       }
       _ => {}
     }
+    // A rule-specific choice takes precedence. Validate every shared edit,
+    // even when this particular rule uses only some of the folder's names.
+    if let Some(table) = tables.get("shared") {
+      let table = table.get_ref().as_table().ok_or("Use a [shared] table")?;
+      if table.get("version").and_then(|v| whole(v.get_ref())) != Some(i64::from(schema.version)) {
+        return Err(format!(
+          "Review [shared] for this schema and set version = {}",
+          schema.version
+        ));
+      }
+      if table.get("why").and_then(|v| a_text(v.get_ref())).is_none() {
+        return Err("Give [shared] a why for the review".into());
+      }
+      for (key, entry) in table {
+        let key = &**key.get_ref();
+        if matches!(key, "version" | "why") {
+          continue;
+        }
+        let shared = schema
+          .shared
+          .get(key)
+          .ok_or_else(|| format!("No shared number {key} in schema.toml"))?;
+        let value = whole(entry.get_ref()).ok_or_else(|| format!("Use a whole number for {key}"))?;
+        shared.check(schema, key, value, true)?;
+        if self.shared.as_deref() == Some(key) {
+          lines.limit.get_or_insert(value);
+        }
+        for n in &self.numbers {
+          if n.shared.as_deref() == Some(key) {
+            lines.numbers.entry(n.name.clone()).or_insert(value);
+          }
+        }
+      }
+    }
+    if let Some(end) = self.end(&self.upper) {
+      rule.check_horizon(
+        schema,
+        unit,
+        &end.name,
+        lines
+          .numbers
+          .get(&end.name)
+          .into_iter()
+          .chain(lines.except.iter().filter_map(|e| e.numbers.get(&end.name)))
+          .map(|&value| value as f64),
+      )?;
+    }
+    for number in &mut self.numbers {
+      if let Some(&value) = lines.numbers.get(&number.name) {
+        number.check_value(value, true)?;
+        number.value = Some(value);
+      }
+    }
+    for one in &lines.except {
+      check_exception(&self.numbers, &one.numbers, true)?;
+    }
+    let name = &rule.limit.name;
+    let mut limits = lines
+      .limit
+      .into_iter()
+      .chain(lines.except.iter().filter_map(|one| one.limit));
+    rule.check_horizon(schema, unit, name, limits.clone().map(|n| n as f64))?;
+    match self.range {
+      None if limits.next().is_some() => {
+        return Err(format!(
+          "nobody else may set {name}: its file has no `range`, because no other number makes sense"
+        ));
+      }
+      Some([least, most]) => {
+        if let Some(beyond) = limits.find(|&limit| (limit as f64) < least || (limit as f64) > most) {
+          return Err(format!("{name} = {beyond}, and it can be {least} to {most}"));
+        }
+      }
+      None => {}
+    }
     if let Some(limit) = lines.limit {
       self.limit = limit as f64;
     }
@@ -343,6 +653,7 @@ impl Settings {
     let more = more.collect::<Result<Vec<_>, String>>()?;
     self.exceptions.extend(more);
     self.order(schema, kinds)?;
+    self.check_bands(schema, kinds, &rule.limit.name)?;
     let everywhere = Exception {
       place: Place::new(),
       limit: lines.limit.map(|v| v as f64),
@@ -410,7 +721,7 @@ impl Settings {
     for line in [everywhere].into_iter().chain(&self.exceptions[self.laid..]) {
       for (at, own) in self.exceptions[..self.laid].iter().enumerate() {
         // It names that place, or both never hold at once.
-        let differs = |(name, is): (&String, &String)| line.place.get(name).is_some_and(|other| other != is);
+        let differs = |(name, is): (&String, &Answer)| line.place.get(name).is_some_and(|other| other != is);
         if is_in(&own.place, &line.place) || own.place.iter().any(differs) {
           continue;
         }
@@ -507,10 +818,13 @@ pub(crate) fn told(schema: &Schema, place: &Place) -> String {
     return "everywhere".to_owned();
   }
   // Keep a diagnostic usable as TOML, even for a text that happens to
-  // spell "true". The finding still carries only strings in its place.
+  // spell "true".
   let all: Vec<_> = place
     .iter()
     .map(|(name, is)| {
+      let Answer::Text(is) = is else {
+        return format!("{name} = false");
+      };
       if schema.properties.iter().any(|p| p.name == *name && p.holds == "bool") {
         format!("{name} = {is}")
       } else {
@@ -660,6 +974,13 @@ impl Lines {
           }
         }
         _ => {
+          if !is_profile
+            && name == limit
+            && let Some(key) = value.as_str()
+          {
+            all.shared = Some(key.to_owned());
+            continue;
+          }
           let value = whole(value).ok_or_else(|| format!("Use a whole number for `{name}` in its named unit"))?;
           if name == limit {
             all.limit = Some(value);

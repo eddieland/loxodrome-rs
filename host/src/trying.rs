@@ -48,7 +48,7 @@ const REASONS: [&str; 13] = [
   "a list has more or fewer entries than the names for them",
   "it is no number",
   "a measurement gave something that means nothing",
-  "it looks farther with `near` than its `reach` says, or from a place that is not of this judgement",
+  "near could not search from this place. Get a place on the map in this call",
 ];
 /// A value this near to the one that was meant is off by where it was drawn.
 const ALMOST: f64 = 0.01;
@@ -491,7 +491,9 @@ impl Told {
       self.0["cost"] = json!({ "steps": each(asked.own_steps()), "questions": each(asked.words) });
     }
 
-    self.look_at_unit(tried, &measured, &fails);
+    if tried.section["rule"]["limit"]["upper"].is_null() {
+      self.look_at_unit(tried, &measured, &fails);
+    }
     let count = measured.len();
     if judged == 0 {
       self.look(tried.judges_nothing(asked));
@@ -707,6 +709,17 @@ impl Tried<'_> {
     let mut section = self.section.clone();
     let rule = &mut section["rule"];
     rule["limit"]["name"] = json!(self.smallest());
+    rule["limit"]["shared"] = Value::Null;
+    // This probe forces a failure on every reading. A real upper end
+    // would hide the readings that pass above the band.
+    if let Some(upper) = rule["limit"]["upper"].take().as_str() {
+      rule["ends"].as_array_mut().expect("a band has ends").remove(0);
+      for one in rule["exceptions"].as_array_mut().into_iter().flatten() {
+        if let Some(numbers) = one["numbers"].as_object_mut() {
+          numbers.remove(upper);
+        }
+      }
+    }
     let exceptions = rule["exceptions"]
       .as_array_mut()
       .map(std::mem::take)

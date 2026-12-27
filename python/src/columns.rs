@@ -3,10 +3,11 @@
 
 use std::collections::HashSet;
 
-use loxodrome_engine::map::{Batch, Cells, Text};
+use loxodrome_engine::map::{Batch, Cells, Map, TableId, Text};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use serde_json::{Value, json};
 
 #[derive(FromPyObject)]
 struct Positions {
@@ -23,6 +24,8 @@ type LinkColumn = (usize, Vec<Option<Vec<String>>>);
 pub(crate) struct Columns {
   number: u8,
   ids: Vec<String>,
+  prefix_bytes: u8,
+  integer_ids: Vec<bool>,
   positions: Option<Positions>,
   numbers: Vec<(usize, Vec<f64>)>,
   texts: Vec<TextColumn>,
@@ -30,6 +33,23 @@ pub(crate) struct Columns {
 }
 
 impl Columns {
+  pub(crate) fn remember(&self, map: &mut Map) -> Result<(), String> {
+    if self.integer_ids.len() != self.ids.len() {
+      return Err("one source type per table id".into());
+    }
+    map.table_ids.resize(map.ids.count(), None);
+    for (id, &integer) in self.ids.iter().zip(&self.integer_ids) {
+      if let Some(thing) = map.ids.find(id) {
+        map.table_ids[thing as usize] = Some(TableId {
+          kind: self.number,
+          prefix_bytes: self.prefix_bytes,
+          integer,
+        });
+      }
+    }
+    Ok(())
+  }
+
   pub(crate) fn batch(&mut self, py: Python<'_>) -> PyResult<Batch<'_>> {
     let n = self.ids.len();
     let mut batch = Batch {
@@ -79,5 +99,28 @@ impl Columns {
     // The order of the link columns determines the numbers of their targets.
     batch.cells.sort_by_key(|(number, _)| *number);
     Ok(batch)
+  }
+}
+
+/// Resolve each occurrence while the map is open. Added rows can lack a source.
+pub(crate) fn sources(map: &Map, said: &mut Value) {
+  if map.table_ids.is_empty() {
+    return;
+  }
+  let source = |subject: &Value| -> Option<Value> {
+    let id = subject.as_str()?;
+    let thing = map.ids.find(id)?;
+    let meta = map.table_ids.get(thing as usize)?.as_ref()?;
+    if meta.kind != map.kind(thing) {
+      return None;
+    }
+    let original = id.get(usize::from(meta.prefix_bytes)..)?;
+    Some(json!({"kind":map.schema.table(meta.kind), "id":original, "integer":meta.integer}))
+  };
+  for field in ["findings", "gaps"] {
+    for item in said[field].as_array_mut().into_iter().flatten() {
+      let sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();
+      item["sources"] = json!(sources);
+    }
   }
 }

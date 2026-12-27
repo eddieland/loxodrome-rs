@@ -36,6 +36,8 @@ class Limit:
 
     #: 1 if a smaller limit is stricter, -1 if a larger one is.
     stricter = 1
+    upper: str | None = None
+    break_at = False
 
     def __init__(self, name: str, of: type[Quantity] | None = None) -> None:
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
@@ -55,6 +57,26 @@ class AtLeast(Limit):
     """The smallest allowed value."""
 
     stricter = -1
+
+
+class Below(AtMost):
+    """The measurement must be below this value. Equality fails."""
+
+    break_at = True
+
+
+class Above(AtLeast):
+    """The measurement must be above this value. Equality fails."""
+
+    break_at = True
+
+
+class Band(Limit):
+    """Fail strictly between the two named values in the same unit."""
+
+    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None) -> None:
+        super().__init__(name, of)
+        self.upper = upper
 
 
 class Input(Limit):
@@ -112,7 +134,7 @@ class Rule:
         judge: Judge,
         *,
         version: int,
-        limit: AtMost | AtLeast,
+        limit: AtMost | AtLeast | Band,
         numbers: Iterable[Limit] = (),
         each: Any = None,
         reach: Length | None = None,
@@ -139,7 +161,7 @@ def rule(
     id: str,
     *,
     version: int,
-    limit: AtMost | AtLeast,
+    limit: AtMost | AtLeast | Band,
     numbers: Iterable[Limit] = (),
     each: Any = None,
     reach: Length | None = None,
@@ -443,7 +465,10 @@ def no_verdict(on: str, reason: str) -> Expected:
 
 def section(schema: Schema, rule: Rule, examples: list[Example], measures: Iterable[str] = ()) -> str:
     """What a rule says about itself, without the file beside it."""
-    limit = rule.limit
+
+    def declaration(n: Limit) -> dict[str, Any]:
+        return dict(name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__)
+
     said: dict[str, Any] = {
         "format": 3,
         "words_of_core": core.WORDS_OF_CORE,
@@ -454,8 +479,8 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "text": rule.text,
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
-            "limit": {"name": limit.name, "stricter": limit.stricter, "of": limit.of and limit.of.__name__},
-            "numbers": [dict(name=n.name, stricter=n.stricter, of=n.of and n.of.__name__) for n in rule.numbers],
+            "limit": declaration(rule.limit),
+            "numbers": [declaration(n) for n in rule.numbers],
             **({} if rule.horizon is None else {"horizon": _plain(rule.horizon)}),
             **({} if rule.reach is None else {"reach": _plain(rule.reach)}),
         },
@@ -510,6 +535,9 @@ def _plain(value: Any) -> Any:
 __all__ = [
     "AtLeast",
     "AtMost",
+    "Above",
+    "Band",
+    "Below",
     "Input",
     "also",
     "setting",

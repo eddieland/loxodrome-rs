@@ -31,6 +31,9 @@ for (const answer of [...report.findings, ...report.gaps]) {
   const subjects: string[] = answer.subjects;
 }
 const bound: "lower" | "upper" | undefined = report.findings[0]?.bound;
+const equality: boolean | undefined = report.findings[0]?.limit.break_at;
+const high: number | undefined = report.findings[0]?.limit.upper?.value;
+const where: string | null | undefined = report.findings[0]?.limit.upper?.where.corner;
 const certain: boolean | undefined = report.findings[0]?.limit.certain;
 const others: string[] | undefined = report.findings[0]?.limit.alternatives;
 // @ts-expect-error A gap names its subjects together.

@@ -28,7 +28,7 @@ fn the_layout_binds_the_survey() {
   let layout = read("park", PARK).unwrap();
   let printed = layout.json();
   let parsed = Schema::read(&printed).unwrap();
-  assert_eq!(parsed.format, 2);
+  assert_eq!(parsed.format, 3);
   for (was, now) in [
     ("park-bench-1", "pool"),
     ("mm", "um"),

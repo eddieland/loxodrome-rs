@@ -23,7 +23,7 @@ height_severity = "warning"
 
 Choose a property name such as `run`. One kind has room for one drawing, including
 any it inherits. Each kind and property needs an `about`. The file's version
-is yours. The compiler writes layout 2. Use the same vertical datum for the
+is yours. The compiler writes layout 3. Use the same vertical datum for the
 park, with whole heights in `m`, `mm` or `um`. The range in mm is −2147483648
 through 2147483647. The engine does no datum conversion.
 
@@ -39,7 +39,8 @@ Put this in `park/data/park.json`. Every map and edit needs the same
 Positions give **longitude, latitude** in integer billionths of a degree.
 Use at least two distinct positions for a line. Keep longitude in [−180°, 180°)
 and latitude in [−90°, 90°]. Use longitude zero at a pole. Keep all vertices
-within 20 km of the first. An omitted or different
+within 20 km of the first. In Python, `position()` checks the combined east
+and north offset against the same 20 km bound. An omitted or different
 coordinate system refuses the map. Flat coordinates are reserved for later.
 
 | holds | data for one vertex | type of a height in Python |

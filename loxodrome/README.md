@@ -63,7 +63,7 @@ back = from_shapely(there)
 
 It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geometry raises `TypeError`. A line with heights and a polygon that is no rectangle raise `InvalidGeometryError`.
 
-For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points.
+For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points. For numbering local to a kind use `Table(posts, prefix="P:", crs="OGC:CRS84")`. Links follow the target prefix. The report keeps the original kind and id in `sources`.
 
 ## Rules on a map of your own
 
@@ -82,7 +82,7 @@ mkdir rules data
 ```
 
 Write these four files. One kind of thing, one rule and a map are enough. Only build Python files you trust.
-The commands import your code and can reformat it and fix lints.
+The commands import your code. `lox try` and other builds can rewrite your rule to format it and apply lint fixes, including removing unused imports.
 
 `schema.toml`
 

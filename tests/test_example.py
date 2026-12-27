@@ -66,6 +66,10 @@ def test_place_messages_follow_longitude_latitude_order() -> None:
     assert repr(Place(core.place_at(4, 120, 0, 0, 0))) == "place at 120.0000000, 4.0000000"
     with pytest.raises(SchemaError, match="120, 90 is no place"):
         position(120, 90, meters(0), meters(0))
+    position(12, 34, meters(12000), meters(16000))
+    with pytest.raises(SchemaError, match="offset 25000.*20000 m") as error:
+        position(12, 34, meters(15000), meters(20000))
+    assert "12, 34" not in str(error.value)
 
 
 def test_the_small_map() -> None:

@@ -8,6 +8,8 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
+The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
+
 ## One call, several measurements
 
 Use `emit(other, measurement)` once per partner and finish with the ordinary empty return. A missing answer while computing that argument still ends the call. To give each partner its own chance, put the reads inside the emission.
@@ -18,7 +20,7 @@ Use `emit(other, measurement)` once per partner and finish with the ordinary emp
 | TypeScript | `emit(other, () => ({ value: height(other), at }))` |
 | Rust | `RULE.emit_with(other, \|\| Ok(measured(height(other)?).at(at)))` |
 
-The [clearance rule](../tests/park/rules/chute_clearance.py) measures 1499 mm for B and lacks a height for A. It gives a finding on `chute.clearance/C@B` and a gap on `chute.clearance/C@A`, in either order of visits. A local gap has the same key and subjects as a measurement would, including any extra names. A rejected sample can still give `cause`. A missing column here gives a keyed `not_in_data` gap. A missing answer outside the callback cancels **all** pending answers for that call. Traps and invalid answers stop the rule. So do a nested emission, an empty callback result and mixing emissions with an ordinary measured return.
+On [this map](../tests/park/say-more.json) the [crossings rule](../tests/park/rules/chute_crossings.py) measures 1499 mm for B and lacks a height for A. It gives a finding on `chute.crossings/C@B#0:20000:0` and a gap on `chute.crossings/C@A#0:10000:0`, in either order of visits. A local gap has the same key and subjects as a measurement would, including any extra names. A rejected sample can still give `cause`. A missing column here gives a keyed `not_in_data` gap. A missing answer outside the callback cancels **all** pending answers for that call. Traps and invalid answers stop the rule. So do a nested emission, an empty callback result and mixing emissions with an ordinary measured return.
 
 ## Two places for one partner
 
@@ -29,6 +31,8 @@ For example, `chute.surveys/R%23@S%23%25%2F%40#1:130000:0` identifies chute `R#`
 1. Separate the optional suffix at the literal `#`. It only occurs after a target. `#i` names drawn vertex `i`. `#i:lon:lat` names a position inside the segment starting at vertex `i`, with signed integer longitude and latitude in nanodegrees. Indices start at zero. Keep the segment even when the line visits the same coordinates twice.
 2. Split the remaining string once at `@`, then split each side at `/`. The left gives the rule and judged ids. The right gives the targets. An absent right side means no targets. A trailing `@` names one empty target. Keep empty fields.
 3. Decode each id exactly once. Replace `%23` with `#`, `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. Thus `post.near/A/B` and `post.near/A@B` remain distinct.
+
+A [table prefix](tables.md) is part of the id. Escape it together with the original id. In the [two-crossing test](../tests/test_say_more.py), prefix `ride#/@%` and id `B` give target `ride%23%2F%40%25B`. Two different `#` suffixes distinguish its crossings. The table report keeps the original `B` in `sources`. For pieces, send the resolved ids on the rows to keep the same keys.
 
 Editing a third thing or reversing the order of a search cannot renumber these crossings. Changing the judged drawing itself can change a vertex or segment index. Keep repeated keys from separate judgements of a repeated link.
 
@@ -55,9 +59,10 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 A finding means every possible setting breaks at least one limit. Prefer a
 limit that always fails, then declaration order. `limit.certain` says whether
 that named limit always breaks. `limit.alternatives` lists the other limits
-that can break. Severity is the highest among actual failures. See the
+that can break. Severity is the highest among possible failures. See the
 [ride that fails either way](numbers.md#when-the-flag-is-missing). A gap
-from a comparison names a selector that can change the verdict by itself.
+from a comparison names the unfinished measurement if completing it could
+change the verdict, or a selector that can change the verdict by itself.
 
 ## Keep the limit in the engine
 

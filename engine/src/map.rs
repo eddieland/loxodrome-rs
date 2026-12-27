@@ -199,12 +199,22 @@ pub enum Text<'a> {
   Unknown,
 }
 
+/// Recover a table id without keeping a second copy of its text.
+#[derive(Debug, Clone, Copy)]
+pub struct TableId {
+  pub kind: u8,
+  pub prefix_bytes: u8,
+  pub integer: bool,
+}
+
 /// Everything on one map.
 #[derive(Debug, Default)]
 pub struct Map {
   pub schema: Arc<Schema>,
   /// Ids of things, on the map or only linked to. The number is the [`Thing`].
   pub ids: Names,
+  /// Indexed by thing for a map imported from tables. Empty for row maps.
+  pub table_ids: Vec<Option<TableId>>,
   /// Texts of all columns.
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.

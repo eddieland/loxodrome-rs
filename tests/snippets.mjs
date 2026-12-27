@@ -148,6 +148,19 @@ export const SAME = [
   count("Slide", "const [first, ...rest] = it.posts; return first ? rest.length : -1;"),
   count("Slide", "const n = [4, 5, 6][it.posts.length] ?? 9; return n;"),
   count("Slide", "const n = [0, 0][it.posts.length - 1] ?? 9; return n;"),
+  count("Slide", `const widths = it.posts.map((post): [number, Post] => [post.carries.length, post]);
+    let widest = widths[0];
+    if (widest === undefined) return null;
+    for (const one of widths) { if (one[0] > widest[0]) widest = one; }
+    return Math.round(widest[0]);`),
+  count("Slide", `let widest = it.posts[0];
+    if (widest === undefined) return null;
+    let i = 0;
+    while (i < it.posts.length) {
+      const one = it.posts[i]; i++;
+      if (one !== undefined && one.carries.length > widest.carries.length) widest = one;
+    }
+    return widest.carries.length;`),
   count("Slide", "let last: Post | null = null; for (const post of it.posts) last = post; return last ? 1 : 0;"),
   count("Slide", "let last: Post | null = null; for (const post of it.posts) if (last === null) last = post; if (last === null) return 0; return last.carries.length;"),
   size("Chute", "return it.into.depth ?? mm(-5);"),
@@ -276,6 +289,19 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", `let widest: Post | null = it.posts[0] ?? null;
+    if (widest === null) return null;
+    for (const one of it.posts) {
+      if (one.carries.length > widest.carries.length) widest = one;
+      if (one.ageGroup === null) widest = null;
+    }
+    return 1;`, "if (widest === null)"),
+  no("Slide", `let widest = it.posts[0];
+    if (widest === undefined) return null;
+    for (const one of it.posts) {
+      if (widest.carries.length > 0) widest = one.carries[0]?.posts[0];
+    }
+    return 1;`, "if (widest === undefined)"),
   no("Slide", "return it.geometry.start().heightUm();", "does not exist"),
   no("Slide", "return it.start().height();", "does not exist"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),

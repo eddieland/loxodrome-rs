@@ -29,7 +29,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 ## What there is on a map
 
 Start with [a surveyed slide in the park](docs/geometry.md) for a complete schema, map and rule.
-See [what layout 2 changes](bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
+Use format 3 for the schema layout, rules and measurements. See the [earlier layout 2 benchmarks](bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
 
 [`schema.toml`](example/playground/schema.toml) has a table for each kind of thing and for each property:
 
@@ -58,7 +58,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
-- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group.
+- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group. For an optional choice or link, `where = { age_group = false }` selects an explicit null.
 
 `kinds.py` beside it is printed from it by `lox check`, so run that after a change. A page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
 
@@ -113,7 +113,7 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 ## Rules
 
-A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
+A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements passes.
 
 The [park rules](docs/results.md) show how to keep a missing height local to one crossing, give two faults on one pair different keys, compare a bound, count the entries in a list and report a symmetric pair just once. Each example has Python, TypeScript and Rust sources in [tests/park/rules](tests/park/rules). A finding with `bound` gives a lower or upper bound on the reported value.
 
@@ -174,7 +174,7 @@ the broken limit in a single finding. When a rule emits several measurements,
 a reviewer can [compare every target again](docs/numbers.md#three-readings-from-one-post)
 after a limit edit without repeating the search.
 
-[Three reviews](docs/limits.md) ·
+[Share a number across rules](docs/numbers.md#share-a-number) · [Three reviews](docs/limits.md) ·
 [Write and test the rule in Python, Rust or TypeScript](docs/numbers.md).
 
 ### Limits for others, and rules on trial

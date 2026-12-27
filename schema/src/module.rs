@@ -172,8 +172,8 @@ pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<V
   // Whoever has no kinds cannot depend on those of a schema.
   let any = layout.kinds.is_empty();
   let said = json!({
-    "format": 3,
-    "words_of_core": 3,
+    "format": loxodrome_engine::FORMAT,
+    "words_of_core": loxodrome_engine::rule::WORDS,
     "schema": if any { Value::Null } else { layout.digest().into() },
     "properties": layout.all_properties().map(|(kind, name, _)| json!([kind, name])).collect::<Vec<_>>(),
     "kinds": [],

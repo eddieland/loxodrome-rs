@@ -60,11 +60,26 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
   let from = |name: &str| if name == "Length" { "loxodrome.rules" } else { KINDS };
   let (word, version) = (text(&said["id"])?, said["version"].as_i64().ok_or("no version")?);
   let limit = &said["limit"];
-  let mut given = vec![plain(Kind::Text(text(&limit["name"])?))];
+  let declaration = |n: &Value| {
+    let mut args = vec![plain(Kind::Text(text(&n["name"])?))];
+    let sort = if let Some(high) = n["upper"].as_str() {
+      args.push(plain(Kind::Text(high.to_owned())));
+      "Band"
+    } else {
+      match n["stricter"].as_i64() {
+        Some(1) if n["break_at"] == true => "Below",
+        Some(-1) if n["break_at"] == true => "Above",
+        Some(1) => "AtMost",
+        Some(-1) => "AtLeast",
+        _ => "Input",
+      }
+    };
+    Ok::<_, String>((sort, args))
+  };
+  let (sort, mut given) = declaration(limit)?;
   if let Some(of) = limit["value"]["of"].as_str() {
     given.push(name(from(of), of));
   }
-  let sort = if limit["stricter"] == 1 { "AtMost" } else { "AtLeast" };
   let limit = plain(Kind::Call(Box::new(name("loxodrome.rules", sort)), given, vec![]));
   let kind = name(KINDS, class);
   let each = match &said["link"] {
@@ -81,12 +96,7 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
     .ok_or("Declare the rule’s numbers as a list.")?;
   let mut all = Vec::new();
   for n in numbers {
-    let sort = match n["stricter"].as_i64() {
-      Some(1) => "AtMost",
-      Some(-1) => "AtLeast",
-      _ => "Input",
-    };
-    let mut given = vec![plain(Kind::Text(text(&n["name"])?))];
+    let (sort, mut given) = declaration(n)?;
     if let Some(of) = n["of"].as_str() {
       given.push(name(from(of), of));
     }
@@ -263,6 +273,7 @@ impl Reader {
         maybe(part(2), |one| self.expr(one))?,
         self.expr(part(1))?,
       ),
+      "set_present" => Do::SetPresent(self.expr(part(0))?, self.expr(part(1))?),
       "do" => Do::Expr(self.expr(part(0))?),
       "if" => Do::If(vec![(self.expr(part(0))?, body(part(1))?)], maybe(part(2), body)?),
       "while" => Do::While(self.expr(part(0))?, body(part(1))?),

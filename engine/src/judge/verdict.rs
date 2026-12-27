@@ -1,11 +1,14 @@
 //! An unknown selector chooses one complete set of limits. Its choices
 //! have the same order for every reading and include disabled settings.
 use super::{End, Gap, Held, Rule, Severity};
+use crate::session::Bound;
 
 pub(super) struct Reading<'a> {
   pub name: &'a str,
   pub unit: &'a str,
   pub direction: i8,
+  pub break_at: bool,
+  pub upper: Option<(&'a str, f64)>,
   pub default: f64,
   pub count: f64,
 }
@@ -42,67 +45,69 @@ impl End {
   }
 }
 
-impl Rule {
-  /// With fixed settings, failure is monotone in the primary reading.
-  /// Compare both extremes of the interval with all the same selectors.
-  pub(super) fn verdict(
-    &self,
-    readings: &mut [Reading<'_>],
-    bound: Option<&crate::session::Bound>,
-  ) -> Result<Option<Breach>, Gap> {
-    let Some(bound) = bound else {
-      return self.exact(readings);
-    };
-    let count = readings[0].count;
-    let endpoint = self.exact(readings);
-    readings[0].count = f64::from(bound.direction) * f64::INFINITY;
-    let unbounded = self.exact(readings);
-    readings[0].count = count;
-    let (best, worst) = if bound.direction == i32::from(readings[0].direction) {
-      (endpoint, unbounded)
-    } else {
-      (unbounded, endpoint)
-    };
-    match (best, worst) {
-      (Ok(Some(mut breach)), Ok(Some(other))) => {
-        // The best case proves the failure. The worst sees every
-        // possible additional breach, including a more severe one.
-        breach.held.severity = other.held.severity;
-        let name = readings[breach.slot].name;
-        breach.alternatives = readings
-          .iter()
-          .enumerate()
-          .filter(|(i, r)| r.name != name && (*i == other.slot || other.alternatives.iter().any(|n| n == r.name)))
-          .map(|(_, r)| r.name.to_owned())
-          .collect();
-        Ok(Some(breach))
-      }
-      (_, Ok(None)) => Ok(None),
-      (Err(a), Err(b)) if a == b => Err(a),
-      _ => Err(bound.gap.clone()),
-    }
-  }
+enum Failure {
+  Never,
+  Possible,
+  Certain,
+}
 
-  fn exact(&self, readings: &[Reading<'_>]) -> Result<Option<Breach>, Gap> {
+impl Reading<'_> {
+  // The endpoints of a band pass. A half-line can meet its interior
+  // even when both the observed value and the far end pass.
+  fn failure(&self, held: Held, bound: Option<&Bound>) -> Failure {
+    if let Some((high, _)) = held.upper {
+      return match bound {
+        Some(b) if b.direction == 1 && self.count < high => Failure::Possible,
+        Some(b) if b.direction == -1 && self.count > held.limit => Failure::Possible,
+        None if self.count > held.limit && self.count < high => Failure::Certain,
+        _ => Failure::Never,
+      };
+    }
+    let distance = (self.count - held.limit) * f64::from(self.direction);
+    let fails = distance > 0. || self.break_at && distance == 0.;
+    if let Some(b) = bound
+      && fails != (b.direction == i32::from(self.direction))
+    {
+      return Failure::Possible;
+    }
+    if fails { Failure::Certain } else { Failure::Never }
+  }
+}
+
+impl Rule {
+  pub(super) fn verdict(&self, readings: &[Reading<'_>], bound: Option<&Bound>) -> Result<Option<Breach>, Gap> {
+    let mut depends_on_bound = false;
     let mut possible = vec![false; readings.len()];
     let mut severity = Severity::Info;
     let mut unsure = None;
     let mut winner: Option<Breach> = None;
     for end in &self.ends {
       let mut failed = vec![false; end.can.len()];
+      let mut partial = Vec::new();
       let mut candidate: Option<Breach> = None;
       for (slot, reading) in readings.iter().enumerate() {
         let mut certain = true;
         let mut loosest: Option<Held> = None;
         let direction = f64::from(reading.direction);
-        for (failure, choice) in failed.iter_mut().zip(end.choices(slot)) {
-          let Some(held) = choice.filter(|h| (reading.count - h.limit) * direction > 0.) else {
+        let bound = bound.filter(|_| slot == 0);
+        for (i, &choice) in end.choices(slot).iter().enumerate() {
+          let Some(held) = choice else {
             certain = false;
             continue;
           };
-          possible[slot] = true;
-          *failure = true;
-          severity = severity.max(held.severity);
+          let failure = reading.failure(held, bound);
+          if !matches!(failure, Failure::Never) {
+            possible[slot] = true;
+            severity = severity.max(held.severity);
+          }
+          if !matches!(failure, Failure::Certain) {
+            if matches!(failure, Failure::Possible) {
+              partial.push(i);
+            }
+            certain = false;
+            continue;
+          }
+          failed[i] = true;
           if loosest.is_none_or(|other| (held.limit - other.limit) * direction > 0.) {
             loosest = Some(held);
           }
@@ -120,6 +125,9 @@ impl Rule {
           });
         }
       }
+      // A certain breach of an additional limit settles that choice
+      // even if the primary reading could still go either way.
+      depends_on_bound |= partial.into_iter().any(|i| !failed[i]);
       let Some(mut candidate) = candidate else { continue };
       if !failed.iter().all(|&failure| failure) {
         if unsure.is_none() {
@@ -152,6 +160,9 @@ impl Rule {
         }
       }
       return Ok(Some(breach));
+    }
+    if depends_on_bound && let Some(bound) = bound {
+      return Err(bound.gap.clone());
     }
     unsure.map_or(Ok(None), Err)
   }

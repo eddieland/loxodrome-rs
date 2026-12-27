@@ -255,9 +255,12 @@ def test_a_rule_that_looks_farther_than_it_says_is_stopped(monkeypatch: pytest.M
         Judge(PARK.schema, clear)
     # Without a measurement horizon the search itself still checks reach.
     monkeypatch.setattr(clear.rule, "horizon", None)
-    for reach in (meters(1.9), None):
+    for reach, message in [
+        (meters(1.9), "2000 mm but reach is 1900 mm"),
+        (None, "300 mm but the rule declares no reach"),
+    ]:
         monkeypatch.setattr(clear.rule, "reach", reach)
-        with pytest.raises(SchemaError, match="near looks .* does not say `reach=` so far"):
+        with pytest.raises(SchemaError, match=message):
             Judge(PARK.schema, clear).all()
     monkeypatch.setattr(clear.rule, "reach", mm(0))
     with pytest.raises(SchemaError, match="`reach` is a length above 0"):

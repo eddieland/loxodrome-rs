@@ -467,6 +467,7 @@ fn a_rule_that_does_not_fit_is_refused() {
   for (path, value, wrong) in [
     ("/format", json!(1), "rebuild for format"),
     ("/format", json!(2), "rebuild for format"),
+    ("/format", json!(4), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -679,8 +680,16 @@ fn a_rule_says_how_far_it_looks() {
   };
   assert!(look(near, 1e8).is_ok());
   // Also if nothing comes of it: it could have found something.
-  assert!(look(near, 1.01e8).unwrap_err().contains("farther than the `reach`"));
-  assert!(look(blind, 1.0).is_err());
+  assert!(
+    look(near, 1.01e8)
+      .unwrap_err()
+      .contains("101000 mm but reach is 100000 mm")
+  );
+  assert!(
+    look(blind, 1.0)
+      .unwrap_err()
+      .contains("0.001 mm but the rule declares no reach")
+  );
   let mut around = judge_near(near, 0).unwrap();
   around.sort_unstable();
   assert_eq!((around, judge_near(blind, 0).unwrap()), (vec![0, 1], vec![]));
@@ -1881,5 +1890,120 @@ fn inclusive_limits_compare_the_entire_half_line() {
         }
       }
     }
+  }
+}
+
+#[test]
+fn an_additional_band_has_one_slot_and_cannot_be_emptied() {
+  let mut said = numbered();
+  said["rule"]["numbers"][1]["upper"] = json!("enough_posts");
+  let file = format!("{NUMBERS}\nenough_posts={{value=5,why='support',range=[2,8]}}");
+  let fill = |file: &str| crate::settings::fill(&on().to_string(), &said.to_string(), file);
+  assert!(
+    fill(&file.replace("value=5", "value=3"))
+      .unwrap_err()
+      .contains("enough_posts")
+  );
+  let filled = fill(&file).unwrap();
+  let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  for value in 1..=6 {
+    assert_eq!(judge_at(rule, 1, 0), -1);
+    crate::session::rule_also(1, f64::from(value));
+    let fails = (3..=4).contains(&value);
+    assert_eq!(judge_measured(rule, 101_000., place_on(0, 0)), i32::from(fails));
+    let result = judge_said(rule).unwrap();
+    if fails {
+      assert_eq!(result["findings"][0]["limit"]["upper"]["value"], 5);
+    }
+  }
+}
+
+#[test]
+fn the_same_threshold_can_pass_or_fail_at_equality() {
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  for direction in [-1, 1] {
+    for break_at in [false, true] {
+      let mut said = section();
+      said["rule"]["limit"]["stricter"] = json!(direction);
+      said["rule"]["limit"]["break_at"] = json!(break_at);
+      said["rule"]["exceptions"] = json!([]);
+      let rule = open(&said).unwrap();
+      for delta in [-1, 0, 1] {
+        assert_eq!(judge_at(rule, 1, 0), -1);
+        let failure = delta * direction > 0 || break_at && delta == 0;
+        assert_eq!(
+          judge_measured(rule, f64::from(100 + delta) * 1000., place_on(0, 0)),
+          i32::from(failure)
+        );
+        let report = judge_said(rule).unwrap();
+        if failure {
+          assert_eq!(report["findings"][0]["limit"]["break_at"] == true, break_at);
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn none_is_a_choice_even_when_all_text_choices_have_exceptions() {
+  let mut said = section();
+  said["rule"]["limit"] = json!({"name":"max_count","value":2,"stricter":1,"why":"two"});
+  said["rule"]["exceptions"] = json!([
+    {"where":{"sort":"x"},"limit":0},
+    {"where":{"sort":"y"},"limit":0},
+    {"where":{"sort":false},"limit":0}
+  ]);
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"},{"id":"B","sort":null}]}));
+  for (threshold, mixed) in [(0, false), (2, true)] {
+    said["rule"]["exceptions"][2]["limit"] = json!(threshold);
+    let rule = open(&said).unwrap();
+    for thing in [1, 2] {
+      assert_eq!(judge_at(rule, thing, 0), -1);
+      let expected = if !mixed {
+        1
+      } else if thing == 1 {
+        2
+      } else {
+        0
+      };
+      assert_eq!(judge_measured(rule, 1., place_on(0, 0)), expected);
+      let out = judge_said(rule).unwrap();
+      if !mixed && thing == 2 {
+        assert_eq!(out["findings"][0]["limit"]["where"], json!({"sort":null}));
+      }
+    }
+  }
+  let mut layout = on();
+  layout["kinds"][2]["properties"][1]["optional"] = json!(false);
+  let layout = signed(layout);
+  said["schema"] = layout["digest"].clone();
+  assert!(
+    open_rule(&layout.to_string(), &said.to_string(), "", "")
+      .unwrap_err()
+      .contains("cannot select none")
+  );
+}
+
+#[test]
+fn a_possible_band_breach_cannot_hide_a_certain_breach_of_another_limit() {
+  let mut said = numbered();
+  said["rule"]["limit"]["stricter"] = json!(1);
+  said["rule"]["limit"]["upper"] = json!("high_mm");
+  let file = format!("{NUMBERS}\nhigh_mm={{value=300,why='clearance'}}");
+  let filled = crate::settings::fill(&on().to_string(), &said.to_string(), &file).unwrap();
+  let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  for (direction, start, possible) in [(1, 100, true), (1, 300, false), (-1, 300, true), (-1, 100, false)] {
+    assert_eq!(judge_at(rule, 1, 0), -1);
+    assert_eq!(crate::session::rule_also(1, 3.), 0);
+    assert_eq!(crate::session::rule_bound(direction, 1, 1), 0);
+    assert_eq!(judge_measured(rule, f64::from(start) * 1000., place_on(0, 0)), 1);
+    let report = judge_said(rule).unwrap();
+    let finding = &report["findings"][0];
+    assert_eq!(finding["limit"]["name"], "max_posts");
+    assert!(finding.get("bound").is_none());
+    let others = if possible { json!(["min_width_mm"]) } else { json!([]) };
+    assert_eq!(finding["limit"]["alternatives"], others);
   }
 }

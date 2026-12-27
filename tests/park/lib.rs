@@ -8,7 +8,8 @@ pub mod kinds {
 pub mod rules {
   loxodrome_rules::rules!(
     chute_drops,
-    chute_clearance,
+    chute_band,
+    chute_crossings,
     chute_surveys,
     chute_enters,
     chute_shade,

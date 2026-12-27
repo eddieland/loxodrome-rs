@@ -1,10 +1,8 @@
 //! A schema as plain data. Everything but the reader sees only this.
 
 use indexmap::IndexMap;
+use loxodrome_engine::FORMAT;
 use serde_json::{Value, json};
-
-/// The form of the JSON. It goes up when a program that reads it has to change.
-const FORMAT: u32 = 2;
 
 /// Units of a quantity, and what each one counts in the smallest.
 pub type Units = IndexMap<String, f64>;
@@ -17,6 +15,8 @@ pub struct Layout {
   pub version: u32,
   pub crs: String,
   pub limits_by: Vec<String>,
+  /// Numbers that several limits may name.
+  pub shared: IndexMap<String, loxodrome_engine::settings::Shared>,
   pub quantities: IndexMap<String, Units>,
   /// By the name in the data, such as `rope_net`.
   pub kinds: IndexMap<String, Kind>,
@@ -832,6 +832,7 @@ impl Layout {
       "name": self.name,
       "version": self.version,
       "limits_by": self.limits_by,
+      "shared":self.shared,
       "quantities": self.quantities,
       "kinds": kinds,
     });

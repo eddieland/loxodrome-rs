@@ -836,7 +836,7 @@ class Body {
     };
     if (grows) {
       const sign = node.operator === Is.PlusPlusToken ? "+" : "-";
-      return [this.make(node, "assign", name(target), this.make(node, "math", sign, name(target), this.make(node, "int", 1)))];
+      return [this.make(node, "set_present", name(target), this.make(node, "math", sign, name(target), this.make(node, "int", 1)))];
     }
     const sign = node.kind === Is.BinaryExpression && node.operatorToken.kind;
     const whole = (one) => (this.isList(one) ? this.valueOf(one, "holdsWhole") : this.isWhole(one));
@@ -851,9 +851,14 @@ class Body {
         this.make(from, "tuple", others.map((one, at) => this.fit(one, whole(ones[at])))),
       )];
     }
-    if (sign === Is.EqualsToken) return [this.make(node, "assign", name(target), this.fit(node.right, whole(target)))];
+    if (sign === Is.EqualsToken) {
+      // The loop may come back here with the new value. Keep the checker’s
+      // proof about the right hand side, even if the variable allows null.
+      const what = this.can(node.right, NONE) ? "assign" : "set_present";
+      return [this.make(node, what, name(target), this.fit(node.right, whole(target)))];
+    }
     if (CHANGES.has(sign) && this.sortOf(target) === "number" && this.sortOf(node.right) === "number") {
-      return [this.make(node, "assign", name(target), this.make(node, "math", CHANGES.get(sign), name(target), this.expr(node.right)))];
+      return [this.make(node, "set_present", name(target), this.make(node, "math", CHANGES.get(sign), name(target), this.expr(node.right)))];
     }
     if (sign >= Is.FirstAssignment && sign <= Is.LastAssignment) {
       throw new Refused(node, "write this out, as in `count = count ?? 0` or `half = half / 2`");

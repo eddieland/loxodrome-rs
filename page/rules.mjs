@@ -24,7 +24,12 @@ function answer(text) {
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
 /** Tie the displayed threshold to its limit and explain a variable breach. */
-export function describeLimit({ name, certain, alternatives }, threshold) {
+export function describeLimit({ name, upper, break_at, certain, alternatives }, threshold) {
+  if (break_at) threshold += " (equality fails)";
+  if (upper) {
+    name += `, ${upper.name}`;
+    threshold = `between ${threshold} and ${threshold.replace(/^-?\d+/, String(upper.value))}`;
+  }
   const others = alternatives.join(", ");
   if (certain) return `${threshold} (${name}${others ? `, possibly also ${others}` : ""})`;
   const possible = others ? ` Other possible breaches include ${others}.` : "";
@@ -342,6 +347,7 @@ export class Rule {
   }
 
   stopped(thing, why, line, { files } = this.facts) {
+    why = ask(this.core, "near_error", "", this.number) ?? why;
     const id = ask(this.core, "id_of", "", thing);
     const where = line & 0xffff ? `${files[line >> 16] ?? "the rule"}, line ${line & 0xffff}: ` : "";
     throw new Error(`${this.facts.id}: it stopped at ${id}: ${where}${why}`);

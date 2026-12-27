@@ -103,6 +103,9 @@ pub struct Statement {
 pub enum Do {
   /// Target, type if it is written, value.
   Assign(Expr, Option<Expr>, Expr),
+  /// A reassignment whose new value TypeScript knows is neither null nor
+  /// undefined.
+  SetPresent(Expr, Expr),
   Change(Expr, &'static str, Expr),
   Expr(Expr),
   If(Vec<(Expr, Vec<Statement>)>, Option<Vec<Statement>>),
@@ -237,13 +240,13 @@ impl Expr {
 
 impl Statement {
   /// Call something with every expression and every statement inside.
-  pub fn walk(&self, see: &mut dyn FnMut(&Expr), store: &mut dyn FnMut(&Expr)) {
+  pub fn walk(&self, see: &mut dyn FnMut(&Expr), store: &mut dyn FnMut(&Expr, bool)) {
     let mut each = |body: &[Self], see: &mut dyn FnMut(&Expr)| {
       body.iter().for_each(|statement| statement.walk(see, &mut *store));
     };
     match &self.kind {
-      Do::Assign(target, _, value) | Do::Change(target, _, value) => {
-        store(target);
+      Do::Assign(target, _, value) | Do::Change(target, _, value) | Do::SetPresent(target, value) => {
+        store(target, matches!(self.kind, Do::SetPresent(..)));
         target.walk(see);
         value.walk(see);
       }
@@ -261,7 +264,7 @@ impl Statement {
       }
       Do::For(target, list, body) => {
         each(body, see);
-        store(target);
+        store(target, false);
         list.walk(see);
       }
       Do::Return(None) | Do::Pass | Do::Break | Do::Continue => {}

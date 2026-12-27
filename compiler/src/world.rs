@@ -150,7 +150,7 @@ const TAKEN: [&str; 24] = [
   "_n",
 ];
 
-const LOX: [&str; 56] = [
+const LOX: [&str; 59] = [
   "GeoLine",
   "GeoLineZ",
   "GeoLineMaybeZ",
@@ -171,6 +171,9 @@ const LOX: [&str; 56] = [
   "Area",
   "AtLeast",
   "AtMost",
+  "Band",
+  "Above",
+  "Below",
   "Drawn",
   "Example",
   "Length",

@@ -6,6 +6,9 @@
 //! A [`rule`] is plain data too, and [`judge`] does everything around the
 //! measuring, which is all that a rule does itself, in whatever language.
 
+/// Shared by schema layouts, rules and measurement modules.
+pub const FORMAT: u32 = 3;
+
 mod along;
 pub mod example;
 mod fill;

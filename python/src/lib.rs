@@ -34,6 +34,9 @@ mod rules {
   #[pymodule_export]
   const WORDS_OF_CORE: u32 = loxodrome_engine::rule::WORDS;
 
+  #[pymodule_export]
+  const MAX_EXTENT_M: f64 = loxodrome_engine::grid::MAX_EXTENT_M;
+
   /// The macro of the module does not see what another macro makes.
   #[pymodule_init]
   fn words(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -105,6 +108,7 @@ mod rules {
     for table in &mut tables {
       let batch = table.batch(py)?;
       on_map(|map| map.add(&batch).map(|_| ()))?;
+      on_map(|map| table.remember(map))?;
     }
     on_map(|map| {
       map.connect();
@@ -231,6 +235,11 @@ mod rules {
   }
 
   #[pyfunction]
+  fn near_error() -> Option<String> {
+    loxodrome_engine::session::near_error()
+  }
+
+  #[pyfunction]
   fn judge_leave(rule: i32) {
     judge::judge_leave(rule);
   }
@@ -238,7 +247,12 @@ mod rules {
   /// JSON with everything that a rule said since the last time.
   #[pyfunction]
   fn judge_said(rule: i32) -> PyResult<String> {
-    let said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    let mut said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    with(|session| {
+      if let Some(map) = session.map() {
+        super::columns::sources(map, &mut said);
+      }
+    });
     Ok(said.to_string())
   }
 

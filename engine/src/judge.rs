@@ -20,7 +20,7 @@ use serde_json::{Map as Object, Value, json};
 
 use crate::map::{Shape, Thing};
 use crate::rule::{Number, Section, Severity, Unit};
-use crate::schema::{Kind, Property, Schema};
+use crate::schema::{Answer, Kind, Property, Schema};
 use crate::session::{self, Destination, Emission, Failure, Label, Slot, Unknown, with};
 use crate::settings::{self, Settings};
 
@@ -86,6 +86,7 @@ type Target<'a> = (&'a Destination, &'a [Thing]);
 #[derive(Debug, Clone, Copy)]
 struct Held {
   limit: f64,
+  upper: Option<(f64, Option<usize>)>,
   by: Option<usize>,
   severity: Severity,
 }
@@ -538,33 +539,17 @@ pub fn judge_reads(rule: i32, yes: i32) -> i32 {
 
 /// What holds where a thing is, or nothing if the rule is off. Beside it
 /// the exceptions that say something there, as [`Met`] has them.
-fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<String>>]) -> (Option<Held>, MetThere) {
+fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Answer>>]) -> (Option<Held>, MetThere) {
   let mut met = MetThere::new();
+  let upper = holds.end(number.map_or(&holds.upper, |n| &n.upper));
   let mut held = Held {
+    upper: upper.and_then(|n| n.value).map(|v| (v as f64, None)),
     limit: number.and_then(|n| n.value).map_or(holds.limit, |v| v as f64),
     by: None,
     severity: holds.severity,
   };
   let mut off = None;
-  // Sort just the exceptions that match. Enumerating subsets of all the
-  // known flags doubles the work with every flag in an `any` line. Earlier
-  // selectors take precedence, then inner links, then later declarations.
-  let mut matches = Vec::new();
-  for (at, one) in holds.exceptions.iter().enumerate() {
-    let rank: Option<Vec<_>> = places
-      .iter()
-      .zip(&holds.limits_by)
-      .map(|(values, name)| {
-        let wanted = one.place.get(name);
-        values.iter().position(|value| value.as_ref() == wanted)
-      })
-      .collect();
-    if let Some(rank) = rank {
-      matches.push((rank, at));
-    }
-  }
-  matches.sort_unstable();
-  for (_, at) in matches {
+  for at in holds.matching(places) {
     let one = &holds.exceptions[at];
     met.insert(at, None);
     off = one.off.map_or(off, |off| off.then_some(at));
@@ -575,6 +560,9 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Stri
     };
     if let Some(limit) = limit {
       (held.limit, held.by) = (limit, Some(at));
+    }
+    if let Some(value) = upper.and_then(|n| one.numbers.get(&n.name)) {
+      held.upper = Some((*value as f64, Some(at)));
     }
   }
   for (at, by) in &mut met {
@@ -852,7 +840,7 @@ impl Rule {
     self.collect_number_error();
     with(|session| {
       if let Some(wrong) = session.wrong_look() {
-        self.wrong.get_or_insert_with(|| wrong.to_owned());
+        self.wrong.get_or_insert(wrong);
       }
       if let Some(reads) = &mut self.reads {
         reads.extend(session.touched());
@@ -976,7 +964,7 @@ impl Rule {
     self.gap_start = self.gaps.len();
     self.now = Some((first, second));
     self.ends.clear();
-    let numbers = &self.holds().numbers;
+    let numbers = self.holds().slots();
     self.map_epoch = with(|session| {
       session.start(first, second);
       session.look(self.reach);
@@ -1270,11 +1258,13 @@ impl Rule {
       &rule.limit.name,
       &self.unit,
       rule.limit.stricter,
+      rule.limit.break_at,
       own.limit,
+      own.end(&own.upper),
       Some(value),
     );
     let others = own
-      .numbers
+      .slots()
       .iter()
       .enumerate()
       .filter(|(_, n)| n.stricter != 0)
@@ -1283,12 +1273,14 @@ impl Rule {
           &n.name,
           &n.unit,
           n.stricter,
+          n.break_at,
           n.value.unwrap_or_default() as f64,
+          own.end(&n.upper),
           with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
-    let checking = !own.numbers.is_empty() && self.is_drawn();
-    for (name, unit, direction, default, reading) in std::iter::once(primary).chain(others) {
+    let checking = (!own.numbers.is_empty() || rule.limit.break_at) && self.is_drawn();
+    for (name, unit, direction, break_at, default, upper, reading) in std::iter::once(primary).chain(others) {
       let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
       let count = crate::rows::whole(value / unit.factor);
       if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
@@ -1298,6 +1290,8 @@ impl Rule {
         name,
         unit: &unit.name,
         direction,
+        break_at,
+        upper: upper.map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64)),
         default,
         count,
       });
@@ -1306,21 +1300,26 @@ impl Rule {
     if bound.as_ref().is_some_and(|b| b.gap.0 == "horizon") && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
-    let verdict = self.verdict(&mut readings, bound.as_ref());
+    let verdict = self.verdict(&readings, bound.as_ref());
     if checking {
       for (slot, reading) in readings.iter().enumerate() {
-        let distance = (reading.count - reading.default) * f64::from(reading.direction);
-        let at_edge = distance == 0.0
-          && matches!(verdict, Ok(None))
-          && self.ends.iter().any(|e| {
-            e.choices(slot)
-              .iter()
-              .all(|v| v.is_some_and(|h| h.limit == reading.default))
-          });
-        let beyond = distance == 1.0
-          && matches!(&verdict, Ok(Some(b)) if b.certain && b.slot == slot && b.held.limit == reading.default);
-        if at_edge || beyond {
-          self.edges.entry(reading.name.to_owned()).or_default()[usize::from(beyond)] = true;
+        let defaults = |h: Held| h.limit == reading.default && h.upper.map(|(v, _)| v) == reading.upper.map(|(_, v)| v);
+        let pass = matches!(verdict, Ok(None))
+          && self
+            .ends
+            .iter()
+            .any(|e| e.choices(slot).iter().all(|v| v.is_some_and(defaults)));
+        let fail = matches!(&verdict, Ok(Some(b)) if b.certain && b.slot == slot && defaults(b.held));
+        let first = (
+          reading.name,
+          (reading.count - reading.default) * f64::from(reading.direction),
+        );
+        let second = reading.upper.map(|(name, limit)| (name, limit - reading.count));
+        for (name, distance) in std::iter::once(first).chain(second) {
+          let first_failure = if reading.break_at { 0. } else { 1. };
+          if (pass && distance == first_failure - 1.) || (fail && distance == first_failure) {
+            self.edges.entry(name.to_owned()).or_default()[usize::from(fail)] = true;
+          }
         }
       }
     }
@@ -1335,7 +1334,24 @@ impl Rule {
     let held = breach.held;
     let reading = &readings[breach.slot];
     let (name, unit, count) = (reading.name.to_owned(), reading.unit.to_owned(), reading.count);
-    self.meets(held.by.map(|at| (at, None)));
+    let source = |by: Option<usize>| by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place));
+    let mut limit = json!({
+      "name":name, "certain":breach.certain, "alternatives":breach.alternatives,
+      "value":held.limit as i64, "where":source(held.by),
+    });
+    if reading.break_at {
+      limit["break_at"] = json!(true);
+    }
+    if let Some((value, by)) = held.upper {
+      limit["upper"] = json!({"name":reading.upper.map(|(n,_)|n),"value":value as i64,"where":source(by)});
+    }
+    self.meets(
+      held
+        .by
+        .into_iter()
+        .chain(held.upper.and_then(|(_, by)| by))
+        .map(|at| (at, None)),
+    );
     let at = saved
       .unwrap_or_else(|| pin(first, place))
       .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
@@ -1350,13 +1366,7 @@ impl Rule {
       "measured": count as i64,
       "unit": unit,
       "severity": held.severity.name(),
-      "limit": {
-        "name": name,
-        "certain": breach.certain,
-        "alternatives": breach.alternatives,
-        "value": held.limit as i64,
-        "where": held.by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place)),
-      },
+      "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     });
     if breach.slot == 0
@@ -1375,7 +1385,14 @@ impl Rule {
       let place = held.by.map(|at| &self.holds().exceptions[at].place);
       let place = place.filter(|place| !place.is_empty());
       place.map_or("*".to_owned(), |place| {
-        place.values().map(String::as_str).collect::<Vec<_>>().join(",")
+        place
+          .values()
+          .map(|value| match value {
+            Answer::Text(s) => s.as_str(),
+            Answer::None => "false",
+          })
+          .collect::<Vec<_>>()
+          .join(",")
       })
     };
     let stricter = (one.limit - other.limit) * f64::from(direction);
@@ -1390,7 +1407,7 @@ impl Rule {
     let mut unknown = Vec::new();
     // One list for each property, the innermost place last, and several of
     // these if nobody knows a property.
-    let mut places: Vec<Vec<Vec<Option<String>>>> = vec![Vec::new()];
+    let mut places: Vec<Vec<Vec<Option<Answer>>>> = vec![Vec::new()];
     for name in &holds.limits_by {
       let kind = u8::try_from(session::kind(thing)).unwrap_or(crate::map::NOT_HERE);
       let property = self.schema.of(kind).find(|one| one.name == *name);
@@ -1400,15 +1417,23 @@ impl Rule {
       let mut can = vec![[&[None], &known[..]].concat()];
       if let Some((gap, property)) = gap.zip(property) {
         let named = holds.exceptions.iter().filter_map(|one| one.place.get(name));
-        let mut named: BTreeSet<&String> = named.collect();
+        let mut named: BTreeSet<&Answer> = named.collect();
+        // An unknown parent can add an outer place, but cannot undo
+        // a known direct link. Only the direct link can be absent.
+        if !known.is_empty() || !property.can_be_none() {
+          named.remove(&Answer::None);
+        }
         // Kinds can have different choices under the same name. An
         // unnamed choice or an explicit null can still take the default.
         if property.holds == "bool" && !property.optional && named.len() == 2 {
           can.clear();
         }
         if let Some(choices) = &property.choices {
-          named.retain(|value| choices.contains(value));
-          if !property.optional && choices.iter().all(|value| named.contains(value)) {
+          named.retain(|value| match value {
+            Answer::Text(s) => choices.contains(s),
+            Answer::None => true,
+          });
+          if named.len() == choices.len() + usize::from(property.optional) {
             can.clear();
           }
         }
@@ -1435,7 +1460,7 @@ impl Rule {
       one.into_iter().filter_map(both).collect()
     });
     let more = holds
-      .numbers
+      .slots()
       .iter()
       .filter(|n| n.stricter != 0)
       .map(|n| places.iter().map(|p| holds_at(holds, Some(n), p).0).collect())
@@ -1445,7 +1470,7 @@ impl Rule {
 
   /// What an exception can name for a property of a thing, the innermost last.
   /// And why nobody knows all of it: what is missing lies around the rest.
-  fn values(&self, thing: i32, property: Option<&Property>, judged: i32) -> (Vec<Option<String>>, Option<Gap>) {
+  fn values(&self, thing: i32, property: Option<&Property>, judged: i32) -> (Vec<Option<Answer>>, Option<Gap>) {
     let Some(one) = property else {
       return (Vec::new(), None);
     };
@@ -1456,14 +1481,14 @@ impl Rule {
       } else if value.is_infinite() {
         (Vec::new(), None)
       } else {
-        (vec![Some((value != 0.0).to_string())], None)
+        (vec![Some(Answer::Text((value != 0.0).to_string()))], None)
       };
     }
     if one.link.is_empty() {
       return match session::text_of(thing, one.number as i32) {
         -1 => (Vec::new(), Some(missing(one, thing, MISSING_VALUE, judged))),
-        -2 => (Vec::new(), None),
-        found => (vec![Some(text(found))], None),
+        -2 => (vec![Some(Answer::None)], None),
+        found => (vec![Some(Answer::Text(text(found)))], None),
       };
     }
     // What it is a part of, and what that is a part of in turn.
@@ -1475,6 +1500,7 @@ impl Rule {
           gap = Some(missing(property, thing, MISSING_LINK, judged));
           break;
         }
+        0 if up.is_empty() && one.optional => return (vec![Some(Answer::None)], None),
         0 => break,
         _ => here = session::link_at(here, property.number as i32, 0),
       }
@@ -1485,13 +1511,14 @@ impl Rule {
       let Ok(kind) = u8::try_from(session::kind(here)) else {
         break;
       };
-      let next = self
-        .schema
-        .of(kind)
-        .find(|one| one.link == "one" && one.to.contains(&kind));
-      let Some(next) = next else { break };
+      let Some(next) = self.schema.parent_link(kind) else {
+        break;
+      };
       property = next;
     }
-    (up.into_iter().rev().map(|one| Some(id(one))).collect(), gap)
+    (
+      up.into_iter().rev().map(|one| Some(Answer::Text(id(one)))).collect(),
+      gap,
+    )
   }
 }

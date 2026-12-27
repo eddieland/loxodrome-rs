@@ -7,7 +7,7 @@ import { Pieces } from "../page/pieces.mjs";
 import { Rule, ask, openMap, report } from "../page/rules.mjs";
 import { readKey } from "./keys.ts";
 
-const names = ["chute_clearance", "chute_surveys", "post_depth", "frame_posts", "post_pair"];
+const names = ["chute_crossings", "chute_surveys", "post_depth", "frame_posts", "post_pair"];
 const cuts = [[15000, 120000, 2005000], [0]];
 const snapshots = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_say_more"]));
 
@@ -45,23 +45,35 @@ export function sayMore(plain, core, schema, cases) {
         return once(...args);
       };
     }
-    const map = openMap(plain, schema, JSON.stringify(snapshots[0].data));
+    let map = openMap(plain, schema, JSON.stringify(snapshots[0].data));
     for (const [i, snapshot] of snapshots.entries()) {
       const { expected, profile } = snapshot;
       const data = JSON.stringify(snapshot.data);
-      if (i && !profile) ask(plain, "edit", data);
+      if (snapshot.fresh) {
+        plain.drop_map(map);
+        map = openMap(plain, schema, data);
+      } else if (i && !profile) ask(plain, "edit", data);
       for (const rule of rules) rule.lay({ profile });
       const before = calls;
       const whole = report(plain, rules, profile);
       assert.deepEqual(whole, expected, lang + " after edit " + i);
       if (profile) assert.equal(calls, before, "all five rules replay their measurements");
       const { jobs } = pieces(modules, data, profile, whole);
+      if (snapshot.no_corner) {
+        const pair = jobs.find(job => job.rule === 0 && job.first === "ride#/@%C");
+        assert.equal(pair.status, "no_verdict");
+        assert.deepEqual(pair.said.findings.map(f => readKey(f.key)), [
+          ["chute.crossings", ["ride#/@%C"], ["ride#/@%B"], "0:10000:0"],
+          ["chute.crossings", ["ride#/@%C"], ["ride#/@%B"], "0:30000:0"],
+        ]);
+        assert.equal(pair.said.gaps[0].about, "ride#/@%A");
+      }
       if (!i) {
         const job = (rule, id) => jobs.find(j => j.rule === rule && j.first === id);
         const mixed = job(0, "C");
         assert.equal(mixed.status, "no_verdict");
-        assert.equal(mixed.said.findings[0].key, "chute.clearance/C@B");
-        assert.equal(mixed.said.gaps[0].key, "chute.clearance/C@A");
+        assert.equal(mixed.said.findings[0].key, "chute.crossings/C@B#0:20000:0");
+        assert.equal(mixed.said.gaps[0].key, "chute.crossings/C@A#0:10000:0");
         assert.deepEqual(job(1, "R#").said.findings.map(f => readKey(f.key)), [
           ["chute.surveys", ["R#"], ["S#%/@"], "0:110000:0"],
           ["chute.surveys", ["R#"], ["S#%/@"], "1:130000:0"],
