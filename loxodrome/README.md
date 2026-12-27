@@ -82,7 +82,7 @@ mkdir rules data
 ```
 
 Write these four files. One kind of thing, one rule and a map are enough. Only build Python files you trust.
-The commands import your code and can reformat it and fix lints.
+The commands import your code. `lox try` and other builds can rewrite your rule to format it and apply lint fixes, including removing unused imports.
 
 `schema.toml`
 

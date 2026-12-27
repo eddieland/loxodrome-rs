@@ -19,7 +19,8 @@ Give an explicit empty table for a kind known to have no members. Read `gaps` ev
 
 `compile` puts `schema.json` beside the module. `--profile FILE` sets overrides for `judge`. Pass `--map FILE` to choose
 a map. The wheel compiles Python rules. Use the checkout for Rust and TypeScript sources, building custom measurements
-and `make show`. Only run source commands on code that you trust. They import your rule and can reformat it.
+and `make show`. Only run source commands on code that you trust. They import your rule.
+`lox try` and other Python builds can rewrite the file to format it and apply lint fixes, including removing unused imports.
 
 *To change the engine, a library or a tool of this repository, read [`CONTRIBUTING.md`](CONTRIBUTING.md) instead.*
 
@@ -30,7 +31,7 @@ All that you need to write one rule, for a person or an agent. Read `schema.toml
 1. Copy the example with the shape of your rule into `rules/` of your folder, and change it. One rule to a file. For several limits, a shared number or a number used while measuring, follow [the guide to numbers](docs/numbers.md).
 2. Copy the `.toml` of the same name with it. **The code names the limit and what it is**, `AtMost("max_gap_mm", Length)`, or `AtMost("max_posts")` for a count. The file has the number, `severity` (`error`, `warning` or `info`) and `why` the number is this one. Add `trial = true`: what a new rule finds is seen and counts for nothing until somebody takes that out. Add `range = [100, 500]` if somebody else may want another number.
 3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at each limit, one beyond each by one unit of its name, one for each exception (use `where = { style = false }` for an optional choice or link with no value), and one where nobody knows the value if a read can be unknown. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
-4. Run it. A warm build takes a few seconds. A first build can spend several minutes compiling dependencies without printing anything. It looks at types and lints (and sets the format, in Python), builds the module, checks the examples, and judges a map if it finds one. In a new folder add `map=FILE` to try more than the examples.
+4. Run it. A warm build takes a few seconds. A first build can spend several minutes compiling dependencies without printing anything. It looks at types and lints, builds the module, checks the examples, and judges a map if it finds one. In a new folder add `map=FILE` to try more than the examples.
 
 ```bash
 make try rule=example/playground/rules/swing_room.py
@@ -53,7 +54,7 @@ make judge use=example/playground
 make show use=example/playground
 ```
 
-Both take `map=FILE` and `profile=FILE`, and any folder that has `schema.toml` and `rules/`. They build each rule as `make try` does, so they set the format of rules in Python too, and stop at a rule that cannot be built.
+Both take `map=FILE` and `profile=FILE`, and any folder that has `schema.toml` and `rules/`. They build each rule as `make try` does, and stop at a rule that cannot be built.
 
 ## If it is slow
 

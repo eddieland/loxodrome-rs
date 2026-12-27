@@ -163,6 +163,11 @@ def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool) -> in
         )
         config = Path(__file__).with_name("rule.toml")
         ruff = [*run, "ruff", "--config", str(config)]
+        print(
+            f"Ruff may rewrite {file} to format it and apply lint fixes, including removing unused imports.",
+            file=sys.stderr,
+            flush=True,
+        )
         subprocess.run([*ruff, "format", "-q", file], check=True)
         subprocess.run([*ruff, "check", "-q", "--fix", "--output-format", "concise", file], check=True)
     loaded = Use(use, file)
