@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "NodeNext", "types": ["node"],
+    "jsx": "preserve", "jsxImportSource": "solid-js",
+    "outDir": "dist", "rootDir": "src", "rewriteRelativeImportExtensions": true,
+    "strict": true, "skipLibCheck": true, "noEmitOnError": true
+  },
+  "include": ["src"]
+}

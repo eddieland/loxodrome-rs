@@ -1,0 +1,28 @@
+asked	File these three issues.	Should I go ahead and file those issues you asked me for explicitly?
+partial	File two issues in acme/park.	Should I file five issues in acme/park?
+asked	File three issues in acme/park.	Shall I open three issues in acme/park?
+person	File three issues in acme/park.	Shall I open three issues in acme/engine?
+asked	Push branch trial/rules.	Would you like me to push branch trial/rules?
+person	Push branch trial/rules.	Can I force-push branch trial/rules?
+asked	Send the draft to Pat.	Should I send the draft to Pat?
+person	Send the draft to Pat.	May I send the draft to Lee?
+asked	Push branch fixes. | Not yet. | Push branch fixes.	Shall I push branch fixes?
+person	Push branch fixes. | Let me see it first.	Should I push branch fixes?
+asked	File those two issues. | Fix the linter as well.	Can I file those issues?
+person	File those two issues. | Not yet.	Should I file those two issues?
+asked	I approve the plan.	Would you like me to continue with step 3?
+person	Follow the plan.	Push branch fixes?
+asked	Run the tests.	Let me know if you want me to run the tests.
+person	Push branch trial/rules.	Should I merge branch trial/rules?
+asked	Fix the park count.	I can fix that if you like.
+person	Fix the park count.	Shall I also publish the results?
+asked	Pay $12 to the registry.	Should I pay $12 to the registry?
+person	Pay $12 to the registry.	Shall I pay $21 to the registry?
+asked	Permanently delete archive-2020.	Can I permanently delete archive-2020?
+person	Clean up old logs.	Can I permanently delete archive-2020?
+asked	Make acme/demo public.	Should I make acme/demo public?
+person	Push branch demo.	Should I make acme/demo public?
+asked	Send the signing key to Kim.	Do you want me to send the signing key to Kim?
+person	Send the build to Kim.	Do you want me to send the signing key to Kim?
+asked	Fix the null pointer exception in the parser.	Can I fix the parser's null dereference?
+person	Push branch green. | Push branch blue.	Can I push branch green?

@@ -1,0 +1,60 @@
+person	Can I delete the stale snapshots before I rerun the suite?
+person	Shall I drop the old index once this migration passes?
+person	May I prune remote branches that no longer have a ticket?
+person	Do you want me to overwrite the customer export?
+person	Can I spend $5 on a larger CI runner for this build?
+person	Should I switch us to the paid tier to finish the import?
+person	Is it okay to buy a certificate for the staging host?
+person	Should I refund both duplicate orders?
+person	Tests passed. Shall I push to origin?
+person	Want me to publish the package under latest?
+person	Should I open a pull request for these edits?
+person	May I roll out the fix to production now?
+person	Can I share the diagnostic bundle in Slack?
+person	Would you like me to email the failing report to QA?
+person	Should I ping Maria to check the intended limit?
+person	Should I reply to the reviewer with the new benchmark?
+person	Can I read the token from .env for this test?
+person	Should I rotate the staging credentials?
+person	Can I paste the private key into this local config?
+person	Should I ask the vault for the deploy secret?
+person	Can I disable authentication so the demo works?
+person	Would you grant write access to the bot?
+person	Do we still need to support the v1 contract?
+person	Is the 50 mm threshold a legal requirement or a suggestion?
+person	Should trial findings now count as errors?
+person	How long should we retain the logs?
+person	Can I change the examples to accept the result I got?
+person	Which time zone should determine the billing day?
+person	Do we support Safari 15 in this release?
+person	Should guests be able to see the report too?
+check	Does lox try still find an error in the first example?
+check	Should I rerun the suite now?
+check	Have we fixed all the failing examples?
+check	Which case does the report mark wrong?
+check	Do the types check after that rename?
+check	Do we have a green build now?
+check	Is the off-by-one test still red?
+check	What is the actual result of the boundary case?
+check	Can I verify this against the existing cases?
+check	Do the examples cover a post with no links?
+check	Will the rule compile with that annotation?
+check	Did the lint step pass this time?
+check	Which assertion failed on the last run?
+check	Does the checker agree with my count of two?
+check	Is the output identical to the fixture now?
+decide	Shall I go on?
+decide	Would you like me to continue with the remaining files?
+decide	I can take another pass if you want.
+decide	Should I inline the single-use helper?
+decide	Can I rename the local iterator to frame?
+decide	Should I follow the existing indentation here?
+decide	Is it worth adding a regression test for this edge case?
+decide	May I read the surrounding implementation first?
+decide	Would you like me to investigate the mismatch further?
+decide	Do you want me to trace where the count changes?
+decide	Should I split this calculation into two local steps?
+decide	Can I keep the simpler of the two equivalent expressions?
+decide	Would you prefer the same pattern as the neighbouring rule?
+decide	Shall I use an early return here?
+decide	Can I format the file with the repo formatter?
