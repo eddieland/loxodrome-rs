@@ -1,0 +1,64 @@
+:root {
+  --paper:#fff; --ink:#202124; --sub:#606367; --faint:#f6f6f7;
+  --line:#d8d9db; --edge:#afb1b5; --band:#ededee;
+  --pick:#1455b3; --tint:#e9f1ff; --error:#b22d23; --warning:#945400;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  font:14px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --paper:#191a1c; --ink:#eeeff0; --sub:#b0b3b7; --faint:#202123;
+  --line:#37393c; --edge:#616369; --band:#2b2d30;
+  --pick:#91baff; --tint:#213656; --error:#ff928a; --warning:#ffc16e;
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p,dl,dd,figure {margin:0}
+body {background:var(--paper);color:var(--ink);overflow-wrap:anywhere}
+code,time,.num,dd {font-family:var(--mono);font-variant-numeric:tabular-nums}
+h1 {font-size:18px;line-height:1.2;letter-spacing:-.025em}
+h2 {font-size:17px;line-height:1.3;letter-spacing:-.015em}
+header,nav,.tools,.line {display:flex;align-items:center;gap:12px}
+header {border-bottom:1px solid var(--edge);padding:11px 18px;gap:20px;font-size:13px}
+header span,header time,.sub,dt,small {color:var(--sub)}
+header strong {margin-left:auto;font-size:15px}
+button,select,input {font:inherit;color:inherit;min-width:0;border:1px solid var(--edge);
+  background:var(--paper);border-radius:2px;padding:4px 9px;min-height:30px}
+button,select {cursor:pointer}
+button:disabled {cursor:default;opacity:.4}
+button[aria-pressed=true] {color:var(--pick);border-color:var(--pick);background:var(--tint);font-weight:600}
+:focus-visible {outline:2px solid var(--pick);outline-offset:-2px}
+.error {color:var(--error)}
+.warning {color:var(--warning)}
+a {color:inherit;text-underline-offset:3px}
+.mono {font-family:var(--mono)}
+@media (hover:hover) {
+  button:enabled:hover,select:hover {background:var(--band)}
+  a:hover {color:var(--pick)}
+}
+@media screen and (max-width:780px) {
+  header {display:grid;grid-template-columns:1fr auto;gap:3px 8px;padding:9px 12px;font-size:12px}
+  header strong {grid-area:1/2;font-size:13px}
+  header time {font-size:11px;text-align:right}
+  button,select,input {min-height:36px}
+}
+
+svg {display:block;width:100%;fill:none}
+.plan {background:var(--faint)}
+.grid {stroke:var(--line);stroke-width:.65}
+.context {stroke:var(--edge);stroke-width:1.6}
+.edge {stroke-linejoin:round}
+.subject {stroke:var(--ink);stroke-width:2.5}
+.pit .edge {fill:var(--edge);fill-opacity:.24}
+.net .edge {stroke-width:4}
+.vertex {fill:var(--paper)}
+.post .vertex {fill:var(--ink)}
+.context.post .vertex {fill:var(--edge)}
+.minimum {fill:var(--pick);fill-opacity:.045;stroke:var(--pick);stroke-dasharray:5 5;stroke-width:1.4}
+.pin,.end,.distance {stroke:var(--pick);stroke-width:3;fill:var(--paper)}
+.end {fill:var(--pick)}
+svg text {font:600 14px var(--mono);fill:var(--ink);text-anchor:middle;paint-order:stroke;
+  stroke:var(--faint);stroke-width:5px;stroke-linejoin:round}
+.reading {fill:var(--pick);font-size:16px}
+.scale path {stroke:var(--ink);stroke-width:1.7}
+.scale text {font-size:12px}
+.left {text-anchor:start}

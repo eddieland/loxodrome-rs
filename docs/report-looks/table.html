@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-CrAebsiMlUVJsJsF+SRoS5nBZY/YNDpETTeQmylOHDI='; script-src 'sha256-eKhsEWga9S9lsKpK9sTYTYn302cB72ZNUZyBcfP9+C0='">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Findings · Park inspection</title>
+<style>:root {
+  --paper:#fff; --ink:#202124; --sub:#606367; --faint:#f6f6f7;
+  --line:#d8d9db; --edge:#afb1b5; --band:#ededee;
+  --pick:#1455b3; --tint:#e9f1ff; --error:#b22d23; --warning:#945400;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  font:14px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --paper:#191a1c; --ink:#eeeff0; --sub:#b0b3b7; --faint:#202123;
+  --line:#37393c; --edge:#616369; --band:#2b2d30;
+  --pick:#91baff; --tint:#213656; --error:#ff928a; --warning:#ffc16e;
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p,dl,dd,figure {margin:0}
+body {background:var(--paper);color:var(--ink);overflow-wrap:anywhere}
+code,time,.num,dd {font-family:var(--mono);font-variant-numeric:tabular-nums}
+h1 {font-size:18px;line-height:1.2;letter-spacing:-.025em}
+h2 {font-size:17px;line-height:1.3;letter-spacing:-.015em}
+header,nav,.tools,.line {display:flex;align-items:center;gap:12px}
+header {border-bottom:1px solid var(--edge);padding:11px 18px;gap:20px;font-size:13px}
+header span,header time,.sub,dt,small {color:var(--sub)}
+header strong {margin-left:auto;font-size:15px}
+button,select,input {font:inherit;color:inherit;min-width:0;border:1px solid var(--edge);
+  background:var(--paper);border-radius:2px;padding:4px 9px;min-height:30px}
+button,select {cursor:pointer}
+button:disabled {cursor:default;opacity:.4}
+button[aria-pressed=true] {color:var(--pick);border-color:var(--pick);background:var(--tint);font-weight:600}
+:focus-visible {outline:2px solid var(--pick);outline-offset:-2px}
+.error {color:var(--error)}
+.warning {color:var(--warning)}
+a {color:inherit;text-underline-offset:3px}
+.mono {font-family:var(--mono)}
+@media (hover:hover) {
+  button:enabled:hover,select:hover {background:var(--band)}
+  a:hover {color:var(--pick)}
+}
+@media screen and (max-width:780px) {
+  header {display:grid;grid-template-columns:1fr auto;gap:3px 8px;padding:9px 12px;font-size:12px}
+  header strong {grid-area:1/2;font-size:13px}
+  header time {font-size:11px;text-align:right}
+  button,select,input {min-height:36px}
+}
+
+svg {display:block;width:100%;fill:none}
+.plan {background:var(--faint)}
+.grid {stroke:var(--line);stroke-width:.65}
+.context {stroke:var(--edge);stroke-width:1.6}
+.edge {stroke-linejoin:round}
+.subject {stroke:var(--ink);stroke-width:2.5}
+.pit .edge {fill:var(--edge);fill-opacity:.24}
+.net .edge {stroke-width:4}
+.vertex {fill:var(--paper)}
+.post .vertex {fill:var(--ink)}
+.context.post .vertex {fill:var(--edge)}
+.minimum {fill:var(--pick);fill-opacity:.045;stroke:var(--pick);stroke-dasharray:5 5;stroke-width:1.4}
+.pin,.end,.distance {stroke:var(--pick);stroke-width:3;fill:var(--paper)}
+.end {fill:var(--pick)}
+svg text {font:600 14px var(--mono);fill:var(--ink);text-anchor:middle;paint-order:stroke;
+  stroke:var(--faint);stroke-width:5px;stroke-linejoin:round}
+.reading {fill:var(--pick);font-size:16px}
+.scale path {stroke:var(--ink);stroke-width:1.7}
+.scale text {font-size:12px}
+.left {text-anchor:start}
+
+body {height:100dvh;display:flex;flex-direction:column}
+nav {padding:0 18px;gap:20px;border-bottom:1px solid var(--edge);font-size:13px}
+nav [data-set] {border:0;border-radius:0;border-bottom:3px solid transparent;padding:10px 0 8px;white-space:nowrap}
+nav [data-set][aria-pressed=true] {background:transparent;border-color:var(--pick)}
+nav code {margin-left:4px}
+.note,footer,.tools {font-size:13px;color:var(--sub)}
+.options,.steps,#notice,footer {display:flex;align-items:center;gap:8px}
+.options,.steps,#total {margin-left:auto}
+#theme {min-width:58px}
+main {display:grid;flex:1;min-height:0;position:relative}
+section {min-width:0;min-height:0;display:flex;flex-direction:column}
+.tools {padding:10px 16px;gap:8px;border-bottom:1px solid var(--line)}
+.tools input,.tools select {color:var(--ink)}
+#query {width:clamp(13em,24vw,24em)}
+#rule {max-width:13em}
+#total {white-space:nowrap;font-family:var(--mono)}
+#list {min-height:0;flex:1;overflow:auto;scrollbar-width:thin}
+[data-pos] {cursor:pointer;-webkit-tap-highlight-color:transparent}
+[data-pos][aria-current] {background:var(--tint);color:var(--pick)}
+footer {border-top:1px solid var(--line);padding:4px 16px;justify-content:space-between;font-size:12px}
+.jump {padding:0 3px;min-height:24px;text-decoration:underline;text-underline-offset:2px;border:none}
+.empty {padding:24px 16px;color:var(--sub)}
+.line {font-size:13px;gap:10px}
+.line code {color:var(--sub)}
+.steps {gap:4px}
+.steps button {font:16px var(--mono);width:34px;padding:0}
+@media (hover:hover) {
+  [data-pos]:not([aria-current]):hover {background:var(--faint)}
+}
+@media(max-width:1050px) {
+  nav {gap:14px;padding:0 12px}
+  nav code {margin:0}
+  .tools {padding:8px 10px}
+}
+@media(max-width:920px) {
+  .note {font-size:12px}
+  nav {gap:10px}
+  #query {width:12em}
+  footer>span {display:none}
+}
+@media(max-width:780px) {
+  nav {flex-wrap:wrap;gap:0;justify-content:space-between;font-size:12px;padding:0 10px}
+  nav [data-set] {padding:7px 1px 5px}
+  .note {margin:8px 0;flex:1 1 50%}
+  .options {margin:3px 0}
+  .options button {min-height:32px}
+  .tools {gap:5px;padding:6px 9px;font-size:12px}
+  .tools input,.tools select {flex:1;padding:4px;width:auto}
+  .tools input {flex:1.3}
+  #total {display:none}
+  footer {padding:2px 9px;font-size:11px}
+  footer>span {display:none}
+  #notice {gap:4px}
+  nav code {display:block}
+  nav [data-set] {width:20%}
+  #query {width:0}
+}
+
+main {grid-template-columns:minmax(0,1fr) clamp(360px,32vw,510px)}
+table {border-spacing:0;width:100%;table-layout:fixed;text-align:right;font-size:13px}
+th,td {padding:0 14px;border-bottom:1px solid var(--line)}
+thead th {position:sticky;top:0;background:var(--paper);color:var(--sub);font-weight:550;z-index:2}
+thead button {border:0;width:100%;padding:0;text-align:inherit}
+thead th:first-child {width:7%}
+thead th:nth-child(2) {width:19%}
+thead th:nth-child(3) {width:18%}
+thead th:nth-child(4):not([colspan]),thead th:nth-child(5) {width:17%}
+td {font-family:var(--mono);height:28px}
+td:first-child {color:var(--sub);border-left:3px solid transparent;font-size:12px}
+td:nth-child(3) {font-family:inherit;color:var(--sub)}
+:is(td,th):is(:nth-child(2),:nth-child(3)) {text-align:left}
+td:not([colspan]):nth-child(6) {font-weight:600}
+tr[aria-current] td:first-child {border-left-color:var(--pick)}
+tr[aria-current] td {color:inherit;font-weight:600}
+[data-pos] {scroll-margin-top:64px}
+.group th {padding:0;position:sticky;top:31px;z-index:1;background:var(--band)}
+.group button {display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;text-align:left;
+  width:100%;border:none;background:transparent;padding:6px 14px}
+.group code,.group .num,.status {font-size:13px}
+.group code {color:var(--sub);font-weight:400}
+.status {margin-left:auto}
+aside {border-left:1px solid var(--edge);min-width:0;overflow:auto}
+#expand {display:none}
+#inspection {padding:12px 20px}
+h2 {margin:14px 0 4px;font-size:20px}
+.comparison {font:15px/1.6 var(--mono);display:flex;gap:8px;align-items:center}
+.comparison span {color:var(--sub);font:13px system-ui}
+.comparison strong {margin-left:auto}
+.plan {margin:14px 0 6px;border:1px solid var(--line)}
+.legend {font-size:12px}
+.action {margin:14px 0}
+h3 {font-size:14px;border-top:1px solid var(--line);padding-top:12px;margin:14px 0 6px}
+dl {display:grid;grid-template-columns:auto 1fr;gap:5px 6px;font-size:13px}
+dd {text-align:right}
+.related {border:0;width:100%;display:flex;align-items:center;gap:12px;font-size:13px;padding:4px 0}
+.related code:first-child {color:var(--sub)}
+.related code:last-child {margin-left:auto}
+@media(max-width:1150px) {
+  main {grid-template-columns:minmax(0,1fr) 350px}
+  td,th {padding:0 8px}
+  #inspection {padding:10px 14px}
+  .comparison {font-size:14px;gap:5px}
+  thead th:nth-child(2) {width:16%}
+}
+@media(max-width:970px) {
+  main {grid-template-columns:minmax(0,1fr) 318px}
+  td,th {padding:0 5px;font-size:12px}
+  td:nth-child(3),thead th:nth-child(3) {display:none}
+  thead th:first-child {width:10%}
+  thead th:nth-child(2) {width:21%}
+  thead th:nth-child(4):not([colspan]),thead th:nth-child(5) {width:21%}
+  #total {display:none}
+  .comparison {flex-wrap:wrap;font-size:13px}
+  dl {font-size:12px}
+  .line {flex-wrap:wrap}
+}
+@media(max-width:780px) {
+  main {grid-template-columns:1fr;grid-template-rows:1fr auto}
+  #expand {display:flex;align-items:center;width:100%;gap:12px;border:0;border-radius:0;
+    padding:12px;background:var(--tint);color:var(--pick);font:13px var(--mono)}
+  #expand span {margin-left:auto;font:600 14px system-ui}
+  aside {border:0;border-top:1px solid var(--edge)}
+  aside.expanded {position:absolute;inset:0;z-index:3;background:var(--paper)}
+  #inspection {max-width:480px;margin:auto}
+  aside:not(.expanded) #inspection {display:none}
+  .group button {gap:7px;padding:6px 8px;font-size:13px}
+  .group th {top:37px}
+  .group code,.group .num,.status {font-size:12px}
+  td {height:36px}
+  [data-pos] {scroll-margin-top:74px}
+  td,th {padding:0 3px;font-size:12px}
+  td:first-child {font-size:11px}
+  td:last-child {padding-right:7px}
+  thead th:nth-child(2) {width:19%}
+  thead th:nth-child(4):not([colspan]) {width:18%}
+  thead th:nth-child(5) {width:22%}
+}
+</style>
+<body class="table">
+<noscript>Enable JavaScript to read the embedded report.</noscript>
+<script type="application/json" id="snapshot">{"judgedAt":"2026-12-27T20:42:20.263Z","map":{"crs":"OGC:CRS84","units":{"net":{"tested_with":"kg"},"pit":{"depth":"mm"}},"corner":[{"id":"Willow_Park","part_of":null},{"id":"West_lawn","part_of":"Willow_Park"},{"id":"North_bank","part_of":"Willow_Park"},{"id":"East_court","part_of":"Willow_Park"},{"id":"South_bank","part_of":"Willow_Park"}],"post":[{"id":"P01","geometry":[62882,217049],"age_group":"all"},{"id":"Q01","geometry":[78022,230827],"age_group":"all"},{"id":"R01","geometry":[72530,229242],"age_group":"all"},{"id":"P02","geometry":[44916,144699],"age_group":"all"},{"id":"Q02","geometry":[68059,149681],"age_group":"all"},{"id":"R02","geometry":[61634,151782],"age_group":"all"},{"id":"P03","geometry":[116781,117568],"age_group":"toddlers"},{"id":"Q03","geometry":[119567,135312],"age_group":"toddlers"},{"id":"R03","geometry":[115207,128804],"age_group":"toddlers"},{"id":"P04","geometry":[125764,253223],"age_group":"all"},{"id":"Q04","geometry":[149320,254038],"age_group":"all"},{"id":"R04","geometry":[142260,259393],"age_group":"all"},{"id":"P05","geometry":[188646,307486],"age_group":"all"},{"id":"Q05","geometry":[205348,320912],"age_group":"all"},{"id":"R05","geometry":[196186,317185],"age_group":"all"},{"id":"P06","geometry":[269495,316529],"age_group":"toddlers"},{"id":"Q06","geometry":[286584,323073],"age_group":"toddlers"},{"id":"R06","geometry":[281947,323646],"age_group":"toddlers"},{"id":"P07","geometry":[341360,289398],"age_group":"all"},{"id":"Q07","geometry":[362704,290934],"age_group":"all"},{"id":"R07","geometry":[357614,293545],"age_group":"all"},{"id":"P08","geometry":[233562,217049],"age_group":"all"},{"id":"Q08","geometry":[251504,231243],"age_group":"all"},{"id":"R08","geometry":[244896,229829],"age_group":"all"},{"id":"P09","geometry":[422208,235136],"age_group":"toddlers"},{"id":"Q09","geometry":[435824,224862],"age_group":"toddlers"},{"id":"R09","geometry":[431352,231292],"age_group":"toddlers"},{"id":"P10","geometry":[413225,153743],"age_group":"all"},{"id":"Q10","geometry":[428704,137757],"age_group":"all"},{"id":"R10","geometry":[427169,146521],"age_group":"all"},{"id":"P11","geometry":[350343,117568],"age_group":"all"},{"id":"Q11","geometry":[366826,136245],"age_group":"all"},{"id":"R11","geometry":[357238,133839],"age_group":"all"},{"id":"P12","geometry":[314410,198961],"age_group":"toddlers"},{"id":"Q12","geometry":[319420,215824],"age_group":"toddlers"},{"id":"R12","geometry":[316480,212169],"age_group":"toddlers"},{"id":"P13","geometry":[278478,54262],"age_group":"all"},{"id":"Q13","geometry":[259248,46567],"age_group":"all"},{"id":"R13","geometry":[264930,45966],"age_group":"all"},{"id":"P14","geometry":[188646,45218],"age_group":"all"},{"id":"Q14","geometry":[166724,47632],"age_group":"all"},{"id":"R14","geometry":[172689,44440],"age_group":"all"},{"id":"P15","geometry":[107798,45218],"age_group":"toddlers"},{"id":"Q15","geometry":[94890,30048],"age_group":"toddlers"},{"id":"R15","geometry":[102456,31947],"age_group":"toddlers"},{"id":"P16","geometry":[44916,63306],"age_group":"all"},{"id":"Q16","geometry":[27892,72259],"age_group":"all"},{"id":"R16","geometry":[34143,65966],"age_group":"all"},{"id":"P00","geometry":[0,0],"age_group":null}],"slide":[{"id":"S01","geometry":[[51104,210826],[69106,211601],[86256,213729]],"posts":["P01"],"age_group":"all","corner":"West_lawn"},{"id":"T01","geometry":[[50247,203993],[69325,202632],[82468,200782]],"posts":["P01"],"age_group":"all","corner":"West_lawn"},{"id":"S02","geometry":[[32444,148493],[47800,139001],[63199,131111]],"posts":["P02"],"age_group":"all","corner":"West_lawn"},{"id":"T02","geometry":[[27439,141763],[42999,131443],[52228,120531]],"posts":["P02"],"age_group":"all","corner":"West_lawn"},{"id":"S03","geometry":[[110018,106343],[123314,118586],[135093,131314]],"posts":["P03"],"age_group":"all","corner":"West_lawn"},{"id":"T03","geometry":[[116406,98733],[129208,111857],[138745,120107]],"posts":["P03"],"age_group":"all","corner":"West_lawn"},{"id":"S04","geometry":[[112766,257648],[124215,243641],[136225,231133]],"posts":["P04"],"age_group":"all","corner":"West_lawn"},{"id":"T04","geometry":[[107803,255525],[117232,238068],[123673,226386]],"posts":["P04"],"age_group":"all","corner":"West_lawn"},{"id":"S05","geometry":[[177814,299471],[195637,302136],[212472,306057]],"posts":["P05"],"age_group":"all","corner":"North_bank"},{"id":"T05","geometry":[[179791,287302],[197863,290556],[210823,290853]],"posts":["P05"],"age_group":"all","corner":"North_bank"},{"id":"S06","geometry":[[256336,316242],[273208,309874],[289821,305087]],"posts":["P06"],"age_group":"all","corner":"North_bank"},{"id":"T06","geometry":[[252698,308674],[269928,301533],[281560,296724]],"posts":["P06"],"age_group":"all","corner":"North_bank"},{"id":"S07","geometry":[[329999,295835],[343690,284042],[357674,273823]],"posts":["P07"],"age_group":"all","corner":"North_bank"},{"id":"T07","geometry":[[323274,288525],[337774,277332],[346132,266955]],"posts":["P07"],"age_group":"all","corner":"North_bank"},{"id":"S08","geometry":[[221886,209280],[239898,208789],[257153,209708]],"posts":["P08"],"age_group":"all","corner":"North_bank"},{"id":"T08","geometry":[[220221,204116],[239494,199827],[252907,195023]],"posts":["P08"],"age_group":"all","corner":"North_bank"},{"id":"S09","geometry":[[412382,244218],[418971,227334],[426553,211702]],"posts":["P09"],"age_group":"all","corner":"East_court"},{"id":"T09","geometry":[[405686,242809],[410619,224206],[414852,212286]],"posts":["P09"],"age_group":"all","corner":"East_court"},{"id":"S10","geometry":[[408928,166296],[407812,148190],[408122,130797]],"posts":["P10"],"age_group":"all","corner":"East_court"},{"id":"T10","geometry":[[396694,166879],[396099,148407],[395727,135944]],"posts":["P10"],"age_group":"all","corner":"East_court"},{"id":"S11","geometry":[[337900,113606],[355918,113748],[373131,115272]],"posts":["P11"],"age_group":"all","corner":"East_court"},{"id":"T11","geometry":[[337589,103648],[355825,104777],[369396,100447]],"posts":["P11"],"age_group":"all","corner":"East_court"},{"id":"S12","geometry":[[306213,188770],[320518,199800],[333354,211447]],"posts":["P12"],"age_group":"all","corner":"East_court"},{"id":"T12","geometry":[[308147,183702],[325807,192580],[336022,199962]],"posts":["P12"],"age_group":"all","corner":"East_court"},{"id":"S13","geometry":[[291770,56129],[274790,62200],[258097,66694]],"posts":["P13"],"age_group":"all","corner":"South_bank"},{"id":"T13","geometry":[[295107,62142],[277925,70598],[266428,77271]],"posts":["P13"],"age_group":"all","corner":"South_bank"},{"id":"S14","geometry":[[202087,42735],[188603,54768],[174798,65230]],"posts":["P14"],"age_group":"all","corner":"South_bank"},{"id":"T14","geometry":[[208178,48488],[194634,61372],[187427,73731]],"posts":["P14"],"age_group":"all","corner":"South_bank"},{"id":"S15","geometry":[[120154,49532],[102136,49390],[84923,47865]],"posts":["P15"],"age_group":"all","corner":"South_bank"},{"id":"T15","geometry":[[119878,61859],[101533,61169],[89657,58654]],"posts":["P15"],"age_group":"all","corner":"South_bank"},{"id":"S16","geometry":[[55333,55248],[45932,70724],[35769,84793]],"posts":["P16"],"age_group":"all","corner":"South_bank"},{"id":"T16","geometry":[[60542,56655],[53618,75264],[48854,87734]],"posts":["P16"],"age_group":"all","corner":"South_bank"}],"net":[{"id":"N01","geometry":[[42790,220657],[78022,230827]],"posts":["Q01","R01"],"age_group":"all","corner":"West_lawn","tested_with":160},{"id":"N02","geometry":[[29101,162424],[68059,149681]],"posts":["Q02","R02"],"age_group":"all","corner":"West_lawn","tested_with":195},{"id":"N03","geometry":[[101483,108320],[119567,135312]],"posts":["Q03","R03"],"age_group":"toddlers","corner":"West_lawn","tested_with":40},{"id":"N04","geometry":[[120049,276244],[149320,254038]],"posts":["Q04","R04"],"age_group":"all","corner":"West_lawn","tested_with":210},{"id":"N05","geometry":[[167368,305463],[205348,320912]],"posts":["Q05","R05"],"age_group":"all","corner":"North_bank"},{"id":"N06","geometry":[[254485,327041],[286584,323073]],"posts":["Q06","R06"],"age_group":"toddlers","corner":"North_bank","tested_with":55},{"id":"N07","geometry":[[330048,307685],[362704,290934]],"posts":["Q07","R07"],"age_group":"all","corner":"North_bank","tested_with":155},{"id":"N08","geometry":[[211436,222669],[251504,231243]],"posts":["Q08","R08"],"age_group":"all","corner":"North_bank","tested_with":120},{"id":"N09","geometry":[[417275,251531],[435824,224862]],"posts":["Q09","R09"],"age_group":"toddlers","corner":"East_court","tested_with":32},{"id":"N10","geometry":[[422340,174095],[428704,137757]],"posts":["Q10","R10"],"age_group":"all","corner":"East_court","tested_with":180},{"id":"N11","geometry":[[327080,126269],[366826,136245]],"posts":["Q11","R11"],"age_group":"all","corner":"East_court","tested_with":205},{"id":"N12","geometry":[[299068,190522],[319420,215824]],"posts":["Q12","R12"],"age_group":"toddlers","corner":"East_court","tested_with":45},{"id":"N13","geometry":[[295698,42710],[259248,46567]],"posts":["Q13","R13"],"age_group":"all","corner":"South_bank","tested_with":75},{"id":"N14","geometry":[[202893,28272],[166724,47632]],"posts":["Q14","R14"],"age_group":"all","corner":"South_bank"},{"id":"N15","geometry":[[126269,37925],[94890,30048]],"posts":["Q15","R15"],"age_group":"toddlers","corner":"South_bank","tested_with":65},{"id":"N16","geometry":[[53809,46168],[27892,72259]],"posts":["Q16","R16"],"age_group":"all","corner":"South_bank","tested_with":115}],"chute":[{"id":"C01","geometry":[[124581,281322,2480],[113195,286752,1205],[98797,288289,515],[89832,289398,355]],"is_wet":false,"into":"B01","corner":"West_lawn"},{"id":"C02","geometry":[[87836,253902,2900],[72997,257252,1510],[61303,266021,610],[53899,271311,450]],"is_wet":false,"into":"B02","corner":"West_lawn"},{"id":"C03","geometry":[[63363,235344,3320],[48651,244379,null],[35272,249771,705],[26949,253223,545]],"is_wet":false,"into":"B03","corner":"West_lawn"},{"id":"C04","geometry":[[60142,191669,2440],[50415,188439,2120],[35970,189443,800],[26949,189918,640]],"is_wet":false,"into":"B04","corner":"West_lawn"},{"id":"C05","geometry":[[112275,199732,2385],[101598,192494,900],[94459,179695,420],[89832,171830,260]],"is_wet":false,"into":"B05","corner":"West_lawn"},{"id":"C06","geometry":[[132273,197817,2805],[127758,183605,1205],[120952,170817,515],[116781,162787,355]],"is_wet":true,"into":"B06","corner":"West_lawn"},{"id":"C07","geometry":[[189073,244347,3225],[178882,230187,1510],[173918,216494,610],[170680,208005,450]],"is_wet":false,"into":"B07","corner":"North_bank"},{"id":"C08","geometry":[[201104,232240,2345],[203823,221949,1815],[199882,207816,705],[197629,198961,545]],"is_wet":false,"into":"B08","corner":"North_bank"},{"id":"C09","geometry":[[189493,227755,2765],[187655,240113,2120],[182683,253731,800],[179663,262267,640]],"is_wet":false,"into":"B09","corner":"North_bank"},{"id":"C10","geometry":[[246886,282239,2710],[251357,267849,900],[251370,253272,420],[251528,244180,260]],"is_wet":false,"into":"B10","corner":"North_bank"},{"id":"C11","geometry":[[269701,289883,3130],[273831,272692,1205],[282336,260769,515],[287461,253223,355]],"is_wet":false,"into":"B11","corner":"North_bank"},{"id":"C12","geometry":[[291742,286739,2250],[299664,280574,1510],[308698,269270,610],[314410,262267,450]],"is_wet":true,"into":"B12","corner":"North_bank"},{"id":"C13","geometry":[[384012,277849,2670],[395639,282733,1815],[406407,292477,705],[413225,298442,545]],"is_wet":false,"into":"B13","corner":"East_court"},{"id":"C14","geometry":[[404859,256946,3090],[417106,266024,2120],[431351,269156,800],[440174,271311,640]],"is_wet":false,"into":"B14","corner":"East_court"},{"id":"C15","geometry":[[360814,170744,3035],[369270,185862,900],[374156,199511,420],[377292,208005,260]],"is_wet":false,"into":"B15","corner":"East_court"},{"id":"C16","geometry":[[326593,150510,2155],[336793,151454,1205],[350643,147205,515],[359326,144699,355]],"is_wet":false,"into":"B16","corner":"East_court"},{"id":"C17","geometry":[[367156,103498,2575],[374531,92877,1510],[387367,85914,610],[395259,81393,450]],"is_wet":false,"into":"B17","corner":"East_court"},{"id":"C18","geometry":[[352212,89015,2995],[359904,76261,1815],[365026,62699,705],[368309,54262,545]],"is_wet":true,"into":"B18","corner":"East_court"},{"id":"C19","geometry":[[340515,73140,3415],[330822,58632,null],[326335,44772,800],[323394,36175,640]],"is_wet":false,"into":"B19","corner":"South_bank"},{"id":"C20","geometry":[[247171,114529,2060],[249532,104149,900],[245103,90164,420],[242545,81393,260]],"is_wet":false,"into":"B20","corner":"South_bank"},{"id":"C21","geometry":[[236558,119483,2480],[228016,110417,1205],[220418,98088,515],[215596,90437,355]],"is_wet":false,"into":"B21","corner":"South_bank"},{"id":"C22","geometry":[[197138,89985,2900],[184966,98769,1510],[176242,110403,610],[170680,117568,450]],"is_wet":false,"into":"B22","corner":"South_bank"},{"id":"C23","geometry":[[202211,81393,3320],[185053,85192,1815],[170680,82723,705],[161697,81393,545]],"is_wet":false,"into":"B23","corner":"South_bank"},{"id":"C24","geometry":[[39615,91386,2440],[48812,95372,2120],[63012,97846,800],[71865,99481,640]],"is_wet":true,"into":"B24","corner":"South_bank"},{"id":"C25","geometry":[[41000,45000,900],[41000,45000,0]],"is_wet":false,"into":"B24","corner":"South_bank"}],"pit":[{"id":"B01","geometry":{"shell":[[98511,295085],[84506,298340],[81152,283712],[93406,280864]]},"depth":170},{"id":"B02","geometry":{"shell":[[65092,274501],[49884,282302],[42706,268120],[56313,261140]]},"depth":210},{"id":"B03","geometry":{"shell":[[44943,253746],[16280,267820],[8956,252701],[36004,239420]]},"depth":130},{"id":"B04","geometry":{"shell":[[34114,199171],[18864,198366],[19785,180665],[33241,181375]]},"depth":170},{"id":"B05","geometry":{"shell":[[92138,189500],[73143,165885],[87525,154161],[105389,176370]]},"depth":210},{"id":"B06","geometry":{"shell":[[114764,175570],[105995,155741],[118798,150003],[126836,168179]]},"depth":130},{"id":"B07","geometry":{"shell":[[167197,217658],[160876,205168],[174163,198352],[179668,209231]]},"depth":170},{"id":"B08","geometry":{"shell":[[191270,214184],[188265,185403],[203989,183739],[206806,210721]]},"depth":210},{"id":"B09","geometry":{"shell":[[189675,257631],[185713,271540],[169651,266904],[173118,254733]]},"depth":130},{"id":"B10","geometry":{"shell":[[241750,251627],[243830,234572],[261306,236732],[259445,251992]]},"depth":170},{"id":"B11","geometry":{"shell":[[272155,263568],[286135,234712],[302767,242879],[289575,270109]]},"depth":210},{"id":"B12","geometry":{"shell":[[304078,263078],[314493,251834],[324742,261456],[315553,271377]]},"depth":130},{"id":"B13","geometry":{"shell":[[405139,283579],[429864,301008],[421311,313305],[398058,296914]]},"depth":170},{"id":"B14","geometry":{"shell":[[433141,259867],[453131,267997],[447208,282755],[428884,275302]]},"depth":210},{"id":"B15","geometry":{"shell":[[382093,198181],[387756,210987],[372492,217829],[367559,206675]]},"depth":130},{"id":"B16","geometry":{"shell":[[343643,138484],[371952,133458],[375010,150915],[348469,155626]]},"depth":170},{"id":"B17","geometry":{"shell":[[383899,78507],[395225,69599],[406618,84279],[396708,92074]]},"depth":210},{"id":"B18","geometry":{"shell":[[358352,59068],[365566,43494],[378266,49457],[371812,63391]]},"depth":130},{"id":"B19","geometry":{"shell":[[323375,53896],[309897,24799],[323412,18454],[336130,45912]]},"depth":170},{"id":"B20","geometry":{"shell":[[235780,90113],[233654,74889],[249311,72673],[251186,86107]]},"depth":210},{"id":"B21","geometry":{"shell":[[217708,107672],[199966,83089],[213484,73202],[230169,96322]]},"depth":130},{"id":"B22","geometry":{"shell":[[184501,115918],[169524,131531],[156859,119218],[170587,104906]]},"depth":170},{"id":"B23","geometry":{"shell":[[168659,90708],[154735,90708],[154735,72078],[166862,72078]]},"depth":210},{"id":"B24","geometry":{"shell":[[59614,89136],[87506,96137],[84116,109826],[57967,103262]]},"depth":130}]},"run":{"passed":["chute.ends/C01","chute.ends/C02","chute.ends/C05","chute.ends/C07","chute.ends/C10","chute.ends/C11","chute.ends/C15","chute.ends/C16","chute.ends/C17","chute.ends/C20","chute.ends/C21","chute.ends/C22","chute.grade/C04","chute.grade/C08","chute.grade/C16","chute.grade/C20","chute.steep/C08","chute.steep/C12","chute.steep/C13","net.tested/N04","net.tested/N06","net.tested/N11","net.tested/N15","pit.sides/B01","pit.sides/B02","pit.sides/B04","pit.sides/B06","pit.sides/B07","pit.sides/B09","pit.sides/B10","pit.sides/B12","pit.sides/B14","pit.sides/B15","pit.sides/B17","pit.sides/B18","pit.sides/B20","pit.sides/B22","pit.sides/B23","pit.size/B03","pit.size/B05","pit.size/B08","pit.size/B11","pit.size/B13","pit.size/B14","pit.size/B16","pit.size/B19","pit.size/B21","pit.size/B22","pit.size/B24","post.clear/P04","post.clear/P11","post.clear/Q01","post.clear/Q03","post.clear/Q05","post.clear/Q06","post.clear/Q07","post.clear/Q09","post.clear/Q16","post.clear/R01","post.clear/R02","post.clear/R05","post.clear/R06","post.clear/R07","post.clear/R14","post.clear/R15","post.near/N01/Q01","post.near/N01/R01","post.near/N02/Q02","post.near/N02/R02","post.near/N03/Q03","post.near/N03/R03","post.near/N04/Q04","post.near/N04/R04","post.near/N05/Q05","post.near/N05/R05","post.near/N06/Q06","post.near/N06/R06","post.near/N07/Q07","post.near/N07/R07","post.near/N08/Q08","post.near/N08/R08","post.near/N09/Q09","post.near/N09/R09","post.near/N10/Q10","post.near/N10/R10","post.near/N11/Q11","post.near/N11/R11","post.near/N12/Q12","post.near/N12/R12","post.near/N13/Q13","post.near/N13/R13","post.near/N14/Q14","post.near/N14/R14","post.near/N15/Q15","post.near/N15/R15","post.near/N16/Q16","post.near/N16/R16","post.near/S02/P02","post.near/S07/P07","post.near/S11/P11","post.pair/P01@R01","post.pair/P03@Q03","post.pair/P03@R03","post.pair/P04@R04","post.pair/P05@R05","post.pair/P06@R06","post.pair/P07@R07","post.pair/P08@R08","post.pair/P09@Q09","post.pair/P09@R09","post.pair/P10@R10","post.pair/P11@R11","post.pair/P12@Q12","post.pair/P12@R12","post.pair/P13@R13","post.pair/P14@R14","post.pair/P15@R15","post.pair/P16@R16","post.pair/Q05@R05","post.pair/Q11@R11"],"findings":[{"key":"chute.ends/C03","rule":"chute.ends","version":1,"subjects":["C03"],"at":{"lat_ndeg":253223,"lon_ndeg":26949},"measured":415,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C04","rule":"chute.ends","version":1,"subjects":["C04"],"at":{"lat_ndeg":189918,"lon_ndeg":26949},"measured":470,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C06","rule":"chute.ends","version":1,"subjects":["C06"],"at":{"lat_ndeg":162787,"lon_ndeg":116781},"measured":580,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C08","rule":"chute.ends","version":1,"subjects":["C08"],"at":{"lat_ndeg":198961,"lon_ndeg":197629},"measured":335,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C09","rule":"chute.ends","version":1,"subjects":["C09"],"at":{"lat_ndeg":262267,"lon_ndeg":179663},"measured":510,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C12","rule":"chute.ends","version":1,"subjects":["C12"],"at":{"lat_ndeg":262267,"lon_ndeg":314410},"measured":770,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C13","rule":"chute.ends","version":1,"subjects":["C13"],"at":{"lat_ndeg":298442,"lon_ndeg":413225},"measured":375,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C14","rule":"chute.ends","version":1,"subjects":["C14"],"at":{"lat_ndeg":271311,"lon_ndeg":440174},"measured":430,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C18","rule":"chute.ends","version":1,"subjects":["C18"],"at":{"lat_ndeg":54262,"lon_ndeg":368309},"measured":960,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C19","rule":"chute.ends","version":1,"subjects":["C19"],"at":{"lat_ndeg":36175,"lon_ndeg":323394},"measured":470,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C23","rule":"chute.ends","version":1,"subjects":["C23"],"at":{"lat_ndeg":81393,"lon_ndeg":161697},"measured":335,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.ends/C24","rule":"chute.ends","version":1,"subjects":["C24"],"at":{"lat_ndeg":99481,"lon_ndeg":71865},"measured":1150,"unit":"mm","severity":"error","limit":{"name":"max_fall_mm","certain":true,"alternatives":[],"value":300,"where":{}},"shown":{}},{"key":"chute.grade/C01","rule":"chute.grade","version":1,"subjects":["C01"],"at":{"lat_ndeg":281322,"lon_ndeg":124581},"measured":529,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C02","rule":"chute.grade","version":1,"subjects":["C02"],"at":{"lat_ndeg":253902,"lon_ndeg":87836},"measured":566,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C03","rule":"chute.grade","version":1,"subjects":["C03"],"at":{"lat_ndeg":235344,"lon_ndeg":63363},"measured":613,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C05","rule":"chute.grade","version":1,"subjects":["C05"],"at":{"lat_ndeg":199732,"lon_ndeg":112275},"measured":523,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C07","rule":"chute.grade","version":1,"subjects":["C07"],"at":{"lat_ndeg":244347,"lon_ndeg":189073},"measured":610,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C09","rule":"chute.grade","version":1,"subjects":["C09"],"at":{"lat_ndeg":227755,"lon_ndeg":189493},"measured":533,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C10","rule":"chute.grade","version":1,"subjects":["C10"],"at":{"lat_ndeg":282239,"lon_ndeg":246886},"measured":572,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C11","rule":"chute.grade","version":1,"subjects":["C11"],"at":{"lat_ndeg":289883,"lon_ndeg":269701},"measured":605,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C13","rule":"chute.grade","version":1,"subjects":["C13"],"at":{"lat_ndeg":277849,"lon_ndeg":384012},"measured":529,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C14","rule":"chute.grade","version":1,"subjects":["C14"],"at":{"lat_ndeg":256946,"lon_ndeg":404859},"measured":566,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C15","rule":"chute.grade","version":1,"subjects":["C15"],"at":{"lat_ndeg":170744,"lon_ndeg":360814},"measured":613,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C17","rule":"chute.grade","version":1,"subjects":["C17"],"at":{"lat_ndeg":103498,"lon_ndeg":367156},"measured":523,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C19","rule":"chute.grade","version":1,"subjects":["C19"],"at":{"lat_ndeg":73140,"lon_ndeg":340515},"measured":610,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C21","rule":"chute.grade","version":1,"subjects":["C21"],"at":{"lat_ndeg":119483,"lon_ndeg":236558},"measured":533,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C22","rule":"chute.grade","version":1,"subjects":["C22"],"at":{"lat_ndeg":89985,"lon_ndeg":197138},"measured":572,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.grade/C23","rule":"chute.grade","version":1,"subjects":["C23"],"at":{"lat_ndeg":81393,"lon_ndeg":202211},"measured":605,"unit":"","severity":"error","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{}},{"key":"chute.steep/C01","rule":"chute.steep","version":1,"subjects":["C01"],"at":{"lat_ndeg":281322,"lon_ndeg":124581},"measured":909,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":286752,"lon_ndeg":113195}}},{"key":"chute.steep/C02","rule":"chute.steep","version":1,"subjects":["C02"],"at":{"lat_ndeg":253902,"lon_ndeg":87836},"measured":821,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":257252,"lon_ndeg":72997}}},{"key":"chute.steep/C04","rule":"chute.steep","version":1,"subjects":["C04"],"at":{"lat_ndeg":188439,"lon_ndeg":50415},"measured":819,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":189443,"lon_ndeg":35970}}},{"key":"chute.steep/C05","rule":"chute.steep","version":1,"subjects":["C05"],"at":{"lat_ndeg":199732,"lon_ndeg":112275},"measured":1036,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":192494,"lon_ndeg":101598}}},{"key":"chute.steep/C06","rule":"chute.steep","version":1,"subjects":["C06"],"at":{"lat_ndeg":197817,"lon_ndeg":132273},"measured":970,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":183605,"lon_ndeg":127758}}},{"key":"chute.steep/C07","rule":"chute.steep","version":1,"subjects":["C07"],"at":{"lat_ndeg":244347,"lon_ndeg":189073},"measured":887,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":230187,"lon_ndeg":178882}}},{"key":"chute.steep/C09","rule":"chute.steep","version":1,"subjects":["C09"],"at":{"lat_ndeg":240113,"lon_ndeg":187655},"measured":823,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":253731,"lon_ndeg":182683}}},{"key":"chute.steep/C10","rule":"chute.steep","version":1,"subjects":["C10"],"at":{"lat_ndeg":282239,"lon_ndeg":246886},"measured":1086,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":267849,"lon_ndeg":251357}}},{"key":"chute.steep/C11","rule":"chute.steep","version":1,"subjects":["C11"],"at":{"lat_ndeg":289883,"lon_ndeg":269701},"measured":984,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":272692,"lon_ndeg":273831}}},{"key":"chute.steep/C14","rule":"chute.steep","version":1,"subjects":["C14"],"at":{"lat_ndeg":266024,"lon_ndeg":417106},"measured":813,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":269156,"lon_ndeg":431351}}},{"key":"chute.steep/C15","rule":"chute.steep","version":1,"subjects":["C15"],"at":{"lat_ndeg":170744,"lon_ndeg":360814},"measured":1113,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":185862,"lon_ndeg":369270}}},{"key":"chute.steep/C16","rule":"chute.steep","version":1,"subjects":["C16"],"at":{"lat_ndeg":150510,"lon_ndeg":326593},"measured":833,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":151454,"lon_ndeg":336793}}},{"key":"chute.steep/C17","rule":"chute.steep","version":1,"subjects":["C17"],"at":{"lat_ndeg":103498,"lon_ndeg":367156},"measured":743,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":92877,"lon_ndeg":374531}}},{"key":"chute.steep/C18","rule":"chute.steep","version":1,"subjects":["C18"],"at":{"lat_ndeg":89015,"lon_ndeg":352212},"measured":715,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":76261,"lon_ndeg":359904}}},{"key":"chute.steep/C20","rule":"chute.steep","version":1,"subjects":["C20"],"at":{"lat_ndeg":114529,"lon_ndeg":247171},"measured":985,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":104149,"lon_ndeg":249532}}},{"key":"chute.steep/C21","rule":"chute.steep","version":1,"subjects":["C21"],"at":{"lat_ndeg":119483,"lon_ndeg":236558},"measured":923,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":110417,"lon_ndeg":228016}}},{"key":"chute.steep/C22","rule":"chute.steep","version":1,"subjects":["C22"],"at":{"lat_ndeg":89985,"lon_ndeg":197138},"measured":834,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":98769,"lon_ndeg":184966}}},{"key":"chute.steep/C23","rule":"chute.steep","version":1,"subjects":["C23"],"at":{"lat_ndeg":81393,"lon_ndeg":202211},"measured":770,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":85192,"lon_ndeg":185053}}},{"key":"chute.steep/C24","rule":"chute.steep","version":1,"subjects":["C24"],"at":{"lat_ndeg":95372,"lon_ndeg":48812},"measured":823,"unit":"","severity":"warning","limit":{"name":"max_fall_mm_for_each_m","certain":true,"alternatives":[],"value":700,"where":{}},"shown":{"to":{"lat_ndeg":97846,"lon_ndeg":63012}}},{"key":"net.tested/N01","rule":"net.tested","version":1,"subjects":["N01"],"at":{"lat_ndeg":220657,"lon_ndeg":42790},"measured":160,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"net.tested/N02","rule":"net.tested","version":1,"subjects":["N02"],"at":{"lat_ndeg":162424,"lon_ndeg":29101},"measured":195,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"net.tested/N03","rule":"net.tested","version":1,"subjects":["N03"],"at":{"lat_ndeg":108320,"lon_ndeg":101483},"measured":40,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":50,"where":{"age_group":"toddlers"}},"shown":{}},{"key":"net.tested/N07","rule":"net.tested","version":1,"subjects":["N07"],"at":{"lat_ndeg":307685,"lon_ndeg":330048},"measured":155,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"net.tested/N08","rule":"net.tested","version":1,"subjects":["N08"],"at":{"lat_ndeg":222669,"lon_ndeg":211436},"measured":120,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"net.tested/N09","rule":"net.tested","version":1,"subjects":["N09"],"at":{"lat_ndeg":251531,"lon_ndeg":417275},"measured":32,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":50,"where":{"age_group":"toddlers"}},"shown":{}},{"key":"net.tested/N10","rule":"net.tested","version":1,"subjects":["N10"],"at":{"lat_ndeg":174095,"lon_ndeg":422340},"measured":180,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"net.tested/N12","rule":"net.tested","version":1,"subjects":["N12"],"at":{"lat_ndeg":190522,"lon_ndeg":299068},"measured":45,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":50,"where":{"age_group":"toddlers"}},"shown":{}},{"key":"net.tested/N13","rule":"net.tested","version":1,"subjects":["N13"],"at":{"lat_ndeg":42710,"lon_ndeg":295698},"measured":75,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"net.tested/N16","rule":"net.tested","version":1,"subjects":["N16"],"at":{"lat_ndeg":46168,"lon_ndeg":53809},"measured":115,"unit":"kg","severity":"error","limit":{"name":"min_weight_kg","certain":true,"alternatives":[],"value":200,"where":{}},"shown":{}},{"key":"pit.sides/B03","rule":"pit.sides","version":1,"subjects":["B03"],"at":{"lat_ndeg":253746,"lon_ndeg":44943},"measured":3550,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B05","rule":"pit.sides","version":1,"subjects":["B05"],"at":{"lat_ndeg":189500,"lon_ndeg":92138},"measured":3360,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B08","rule":"pit.sides","version":1,"subjects":["B08"],"at":{"lat_ndeg":214184,"lon_ndeg":191270},"measured":3200,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B11","rule":"pit.sides","version":1,"subjects":["B11"],"at":{"lat_ndeg":263568,"lon_ndeg":272155},"measured":3550,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B13","rule":"pit.sides","version":1,"subjects":["B13"],"at":{"lat_ndeg":283579,"lon_ndeg":405139},"measured":3360,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B16","rule":"pit.sides","version":1,"subjects":["B16"],"at":{"lat_ndeg":138484,"lon_ndeg":343643},"measured":3200,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B19","rule":"pit.sides","version":1,"subjects":["B19"],"at":{"lat_ndeg":53896,"lon_ndeg":323375},"measured":3550,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B21","rule":"pit.sides","version":1,"subjects":["B21"],"at":{"lat_ndeg":107672,"lon_ndeg":217708},"measured":3360,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.sides/B24","rule":"pit.sides","version":1,"subjects":["B24"],"at":{"lat_ndeg":89136,"lon_ndeg":59614},"measured":3200,"unit":"mm","severity":"warning","limit":{"name":"max_side_mm","certain":true,"alternatives":[],"value":3000,"where":{}},"shown":{}},{"key":"pit.size/B01","rule":"pit.size","version":1,"subjects":["B01"],"at":{"lat_ndeg":295085,"lon_ndeg":98511},"measured":249,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B02","rule":"pit.size","version":1,"subjects":["B02"],"at":{"lat_ndeg":274501,"lon_ndeg":65092},"measured":317,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B04","rule":"pit.size","version":1,"subjects":["B04"],"at":{"lat_ndeg":199171,"lon_ndeg":34114},"measured":314,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B06","rule":"pit.size","version":1,"subjects":["B06"],"at":{"lat_ndeg":175570,"lon_ndeg":114764},"measured":359,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B07","rule":"pit.size","version":1,"subjects":["B07"],"at":{"lat_ndeg":217658,"lon_ndeg":167197},"measured":241,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B09","rule":"pit.size","version":1,"subjects":["B09"],"at":{"lat_ndeg":257631,"lon_ndeg":189675},"measured":279,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B10","rule":"pit.size","version":1,"subjects":["B10"],"at":{"lat_ndeg":251627,"lon_ndeg":241750},"measured":353,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B12","rule":"pit.size","version":1,"subjects":["B12"],"at":{"lat_ndeg":263078,"lon_ndeg":304078},"measured":250,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B15","rule":"pit.size","version":1,"subjects":["B15"],"at":{"lat_ndeg":198181,"lon_ndeg":382093},"measured":270,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B17","rule":"pit.size","version":1,"subjects":["B17"],"at":{"lat_ndeg":78507,"lon_ndeg":383899},"measured":309,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B18","rule":"pit.size","version":1,"subjects":["B18"],"at":{"lat_ndeg":59068,"lon_ndeg":358352},"measured":281,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B20","rule":"pit.size","version":1,"subjects":["B20"],"at":{"lat_ndeg":90113,"lon_ndeg":235780},"measured":282,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"pit.size/B23","rule":"pit.size","version":1,"subjects":["B23"],"at":{"lat_ndeg":90708,"lon_ndeg":168659},"measured":299,"unit":"","severity":"warning","limit":{"name":"min_size_dm2","certain":true,"alternatives":[],"value":400,"where":{}},"shown":{}},{"key":"post.clear/P01","rule":"post.clear","version":5,"subjects":["P01","N01"],"at":{"lat_ndeg":225742,"lon_ndeg":60406},"measured":1000,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P02","rule":"post.clear","version":5,"subjects":["P02","N02"],"at":{"lat_ndeg":156052,"lon_ndeg":48580},"measured":1320,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P03","rule":"post.clear","version":5,"subjects":["P03","N03"],"at":{"lat_ndeg":121816,"lon_ndeg":110525},"measured":840,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P05","rule":"post.clear","version":5,"subjects":["P05","N05"],"at":{"lat_ndeg":313187,"lon_ndeg":186358},"measured":680,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P06","rule":"post.clear","version":5,"subjects":["P06","N06"],"at":{"lat_ndeg":325057,"lon_ndeg":270535},"measured":950,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P07","rule":"post.clear","version":5,"subjects":["P07","N07"],"at":{"lat_ndeg":299309,"lon_ndeg":346376},"measured":1230,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P08","rule":"post.clear","version":5,"subjects":["P08","N08"],"at":{"lat_ndeg":226956,"lon_ndeg":231470},"measured":1120,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P09","rule":"post.clear","version":5,"subjects":["P09","N09"],"at":{"lat_ndeg":238196,"lon_ndeg":426550},"measured":590,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P10","rule":"post.clear","version":5,"subjects":["P10","N10"],"at":{"lat_ndeg":155926,"lon_ndeg":425522},"measured":1390,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P12","rule":"post.clear","version":5,"subjects":["P12","N12"],"at":{"lat_ndeg":203173,"lon_ndeg":309244},"measured":740,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P13","rule":"post.clear","version":5,"subjects":["P13","N13"],"at":{"lat_ndeg":44638,"lon_ndeg":277473},"measured":1070,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P14","rule":"post.clear","version":5,"subjects":["P14","N14"],"at":{"lat_ndeg":37952,"lon_ndeg":184809},"measured":910,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P15","rule":"post.clear","version":5,"subjects":["P15","N15"],"at":{"lat_ndeg":33987,"lon_ndeg":110580},"measured":1280,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/P16","rule":"post.clear","version":5,"subjects":["P16","N16"],"at":{"lat_ndeg":59213,"lon_ndeg":40851},"measured":640,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/Q12","rule":"post.clear","version":5,"subjects":["Q12","S12"],"at":{"lat_ndeg":206433,"lon_ndeg":327828},"measured":1398,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/R03","rule":"post.clear","version":5,"subjects":["R03","S03"],"at":{"lat_ndeg":119985,"lon_ndeg":124609},"measured":1430,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/R09","rule":"post.clear","version":5,"subjects":["R09","S09"],"at":{"lat_ndeg":225615,"lon_ndeg":419805},"measured":1431,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/R12","rule":"post.clear","version":5,"subjects":["R12","S12"],"at":{"lat_ndeg":203322,"lon_ndeg":324400},"measured":1317,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.clear/R16","rule":"post.clear","version":5,"subjects":["R16","S16"],"at":{"lat_ndeg":73257,"lon_ndeg":44102},"measured":1371,"unit":"mm","severity":"error","limit":{"name":"min_room_mm","certain":true,"alternatives":[],"value":1500,"where":{}},"shown":{}},{"key":"post.near/S01/P01","rule":"post.near","version":4,"subjects":["S01","P01"],"at":{"lat_ndeg":217049,"lon_ndeg":62882},"measured":631,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":211343,"lon_ndeg":63124}}},{"key":"post.near/S03/P03","rule":"post.near","version":4,"subjects":["S03","P03"],"at":{"lat_ndeg":117568,"lon_ndeg":116781},"measured":408,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":114847,"lon_ndeg":119253}}},{"key":"post.near/S04/P04","rule":"post.near","version":4,"subjects":["S04","P04"],"at":{"lat_ndeg":253223,"lon_ndeg":125764},"measured":806,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":248589,"lon_ndeg":120170}}},{"key":"post.near/S05/P05","rule":"post.near","version":4,"subjects":["S05","P05"],"at":{"lat_ndeg":307486,"lon_ndeg":188646},"measured":699,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":301229,"lon_ndeg":189569}}},{"key":"post.near/S06/P06","rule":"post.near","version":4,"subjects":["S06","P06"],"at":{"lat_ndeg":316529,"lon_ndeg":269495},"measured":544,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":311923,"lon_ndeg":267780}}},{"key":"post.near/S08/P08","rule":"post.near","version":4,"subjects":["S08","P08"],"at":{"lat_ndeg":217049,"lon_ndeg":233562},"measured":894,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":208968,"lon_ndeg":233345}}},{"key":"post.near/S09/P09","rule":"post.near","version":4,"subjects":["S09","P09"],"at":{"lat_ndeg":235136,"lon_ndeg":422208},"measured":651,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":232984,"lon_ndeg":416766}}},{"key":"post.near/S10/P10","rule":"post.near","version":4,"subjects":["S10","P10"],"at":{"lat_ndeg":153743,"lon_ndeg":413225},"measured":563,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":154059,"lon_ndeg":408174}}},{"key":"post.near/S12/P12","rule":"post.near","version":4,"subjects":["S12","P12"],"at":{"lat_ndeg":198961,"lon_ndeg":314410},"measured":340,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":196521,"lon_ndeg":316266}}},{"key":"post.near/S13/P13","rule":"post.near","version":4,"subjects":["S13","P13"],"at":{"lat_ndeg":54262,"lon_ndeg":278478},"measured":690,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":60140,"lon_ndeg":280552}}},{"key":"post.near/S14/P14","rule":"post.near","version":4,"subjects":["S14","P14"],"at":{"lat_ndeg":45218,"lon_ndeg":188646},"measured":787,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":50544,"lon_ndeg":193336}}},{"key":"post.near/S15/P15","rule":"post.near","version":4,"subjects":["S15","P15"],"at":{"lat_ndeg":45218,"lon_ndeg":107798},"measured":466,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":49434,"lon_ndeg":107765}}},{"key":"post.near/S16/P16","rule":"post.near","version":4,"subjects":["S16","P16"],"at":{"lat_ndeg":63306,"lon_ndeg":44916},"measured":524,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":65780,"lon_ndeg":48935}}},{"key":"post.near/T01/P01","rule":"post.near","version":4,"subjects":["T01","P01"],"at":{"lat_ndeg":217049,"lon_ndeg":62882},"measured":1539,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":203161,"lon_ndeg":61904}}},{"key":"post.near/T02/P02","rule":"post.near","version":4,"subjects":["T02","P02"],"at":{"lat_ndeg":144699,"lon_ndeg":44916},"measured":1341,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":134568,"lon_ndeg":38287}}},{"key":"post.near/T03/P03","rule":"post.near","version":4,"subjects":["T03","P03"],"at":{"lat_ndeg":117568,"lon_ndeg":116781},"measured":1429,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":108510,"lon_ndeg":125943}}},{"key":"post.near/T04/P04","rule":"post.near","version":4,"subjects":["T04","P04"],"at":{"lat_ndeg":253223,"lon_ndeg":125764},"measured":1635,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":246160,"lon_ndeg":112861}}},{"key":"post.near/T05/P05","rule":"post.near","version":4,"subjects":["T05","P05"],"at":{"lat_ndeg":307486,"lon_ndeg":188646},"measured":2023,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":289473,"lon_ndeg":191846}}},{"key":"post.near/T06/P06","rule":"post.near","version":4,"subjects":["T06","P06"],"at":{"lat_ndeg":316529,"lon_ndeg":269495},"measured":1515,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":303860,"lon_ndeg":264314}}},{"key":"post.near/T07/P07","rule":"post.near","version":4,"subjects":["T07","P07"],"at":{"lat_ndeg":289398,"lon_ndeg":341360},"measured":1302,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":280056,"lon_ndeg":334245}}},{"key":"post.near/T08/P08","rule":"post.near","version":4,"subjects":["T08","P08"],"at":{"lat_ndeg":217049,"lon_ndeg":233562},"measured":1717,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":201888,"lon_ndeg":230233}}},{"key":"post.near/T09/P09","rule":"post.near","version":4,"subjects":["T09","P09"],"at":{"lat_ndeg":235136,"lon_ndeg":422208},"measured":1558,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":231501,"lon_ndeg":408684}}},{"key":"post.near/T10/P10","rule":"post.near","version":4,"subjects":["T10","P10"],"at":{"lat_ndeg":153743,"lon_ndeg":413225},"measured":1886,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":154296,"lon_ndeg":396289}}},{"key":"post.near/T11/P11","rule":"post.near","version":4,"subjects":["T11","P11"],"at":{"lat_ndeg":117568,"lon_ndeg":350343},"measured":1449,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":104487,"lon_ndeg":351142}}},{"key":"post.near/T12/P12","rule":"post.near","version":4,"subjects":["T12","P12"],"at":{"lat_ndeg":198961,"lon_ndeg":314410},"measured":1198,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":189268,"lon_ndeg":319218}}},{"key":"post.near/T13/P13","rule":"post.near","version":4,"subjects":["T13","P13"],"at":{"lat_ndeg":54262,"lon_ndeg":278478},"measured":1596,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":67227,"lon_ndeg":284774}}},{"key":"post.near/T14/P14","rule":"post.near","version":4,"subjects":["T14","P14"],"at":{"lat_ndeg":45218,"lon_ndeg":188646},"measured":1756,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":56762,"lon_ndeg":199481}}},{"key":"post.near/T15/P15","rule":"post.near","version":4,"subjects":["T15","P15"],"at":{"lat_ndeg":45218,"lon_ndeg":107798},"measured":1789,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":200,"where":{"age_group":"toddlers"}},"shown":{"near":{"lat_ndeg":61382,"lon_ndeg":107198}}},{"key":"post.near/T16/P16","rule":"post.near","version":4,"subjects":["T16","P16"],"at":{"lat_ndeg":63306,"lon_ndeg":44916},"measured":1371,"unit":"mm","severity":"error","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":500,"where":{}},"shown":{"near":{"lat_ndeg":67655,"lon_ndeg":56449}}},{"key":"post.pair/Q01@R01","rule":"post.pair","version":1,"subjects":["Q01","R01"],"at":{"lat_ndeg":230827,"lon_ndeg":78022},"measured":636,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":229242,"lon_ndeg":72530}}},{"key":"post.pair/Q02@R02","rule":"post.pair","version":1,"subjects":["Q02","R02"],"at":{"lat_ndeg":149681,"lon_ndeg":68059},"measured":752,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":151782,"lon_ndeg":61634}}},{"key":"post.pair/Q03@R03","rule":"post.pair","version":1,"subjects":["Q03","R03"],"at":{"lat_ndeg":135312,"lon_ndeg":119567},"measured":868,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":128804,"lon_ndeg":115207}}},{"key":"post.pair/Q04@R04","rule":"post.pair","version":1,"subjects":["Q04","R04"],"at":{"lat_ndeg":254038,"lon_ndeg":149320},"measured":984,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":259393,"lon_ndeg":142260}}},{"key":"post.pair/Q06@R06","rule":"post.pair","version":1,"subjects":["Q06","R06"],"at":{"lat_ndeg":323073,"lon_ndeg":286584},"measured":520,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":323646,"lon_ndeg":281947}}},{"key":"post.pair/Q07@R07","rule":"post.pair","version":1,"subjects":["Q07","R07"],"at":{"lat_ndeg":290934,"lon_ndeg":362704},"measured":636,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":293545,"lon_ndeg":357614}}},{"key":"post.pair/Q08@R08","rule":"post.pair","version":1,"subjects":["Q08","R08"],"at":{"lat_ndeg":231243,"lon_ndeg":251504},"measured":752,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":229829,"lon_ndeg":244896}}},{"key":"post.pair/Q09@R09","rule":"post.pair","version":1,"subjects":["Q09","R09"],"at":{"lat_ndeg":224862,"lon_ndeg":435824},"measured":868,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":231292,"lon_ndeg":431352}}},{"key":"post.pair/Q10@R10","rule":"post.pair","version":1,"subjects":["Q10","R10"],"at":{"lat_ndeg":137757,"lon_ndeg":428704},"measured":984,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":146521,"lon_ndeg":427169}}},{"key":"post.pair/Q12@R12","rule":"post.pair","version":1,"subjects":["Q12","R12"],"at":{"lat_ndeg":215824,"lon_ndeg":319420},"measured":520,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":212169,"lon_ndeg":316480}}},{"key":"post.pair/Q13@R13","rule":"post.pair","version":1,"subjects":["Q13","R13"],"at":{"lat_ndeg":46567,"lon_ndeg":259248},"measured":636,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":45966,"lon_ndeg":264930}}},{"key":"post.pair/Q14@R14","rule":"post.pair","version":1,"subjects":["Q14","R14"],"at":{"lat_ndeg":47632,"lon_ndeg":166724},"measured":752,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":44440,"lon_ndeg":172689}}},{"key":"post.pair/Q15@R15","rule":"post.pair","version":1,"subjects":["Q15","R15"],"at":{"lat_ndeg":30048,"lon_ndeg":94890},"measured":868,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":31947,"lon_ndeg":102456}}},{"key":"post.pair/Q16@R16","rule":"post.pair","version":1,"subjects":["Q16","R16"],"at":{"lat_ndeg":72259,"lon_ndeg":27892},"measured":984,"unit":"mm","severity":"error","limit":{"name":"min_apart_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"other":{"lat_ndeg":65966,"lon_ndeg":34143}}},{"rule":"schema.geometry","version":1,"key":"schema.geometry/C25@geometry","at":null,"subjects":["C25"],"kind":"chute","row":25,"property":"geometry","found":[[41000,45000],[41000,45000]],"expected":"a line needs two distinct positions","detail":"chute row 25 (id \"C25\") was left out. It has [[41000,45000],[41000,45000]] for geometry. Expected a line needs two distinct positions.","shown":{},"measured":0,"unit":"values","limit":{"name":"required","value":1,"where":{},"certain":true,"alternatives":[]},"severity":"error"},{"key":"slide.gap/S01","rule":"slide.gap","version":2,"subjects":["S01"],"at":{"lat_ndeg":213729,"lon_ndeg":86256},"measured":1492,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":200782,"lon_ndeg":82468}}},{"key":"slide.gap/S02","rule":"slide.gap","version":2,"subjects":["S02"],"at":{"lat_ndeg":131111,"lon_ndeg":63199},"measured":1688,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":121213,"lon_ndeg":51652}}},{"key":"slide.gap/S03","rule":"slide.gap","version":2,"subjects":["S03"],"at":{"lat_ndeg":131314,"lon_ndeg":135093},"measured":1304,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":120107,"lon_ndeg":138745}}},{"key":"slide.gap/S04","rule":"slide.gap","version":2,"subjects":["S04"],"at":{"lat_ndeg":231133,"lon_ndeg":136225},"measured":1493,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":226386,"lon_ndeg":123673}}},{"key":"slide.gap/S05","rule":"slide.gap","version":2,"subjects":["S05"],"at":{"lat_ndeg":306057,"lon_ndeg":212472},"measured":1691,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":290853,"lon_ndeg":210823}}},{"key":"slide.gap/S06","rule":"slide.gap","version":2,"subjects":["S06"],"at":{"lat_ndeg":305087,"lon_ndeg":289821},"measured":1304,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":296724,"lon_ndeg":281560}}},{"key":"slide.gap/S07","rule":"slide.gap","version":2,"subjects":["S07"],"at":{"lat_ndeg":273823,"lon_ndeg":357674},"measured":1493,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":266955,"lon_ndeg":346132}}},{"key":"slide.gap/S08","rule":"slide.gap","version":2,"subjects":["S08"],"at":{"lat_ndeg":209708,"lon_ndeg":257153},"measured":1688,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":195323,"lon_ndeg":252070}}},{"key":"slide.gap/S09","rule":"slide.gap","version":2,"subjects":["S09"],"at":{"lat_ndeg":211702,"lon_ndeg":426553},"measured":1304,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":212286,"lon_ndeg":414852}}},{"key":"slide.gap/S10","rule":"slide.gap","version":2,"subjects":["S10"],"at":{"lat_ndeg":130797,"lon_ndeg":408122},"measured":1493,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":135944,"lon_ndeg":395727}}},{"key":"slide.gap/S11","rule":"slide.gap","version":2,"subjects":["S11"],"at":{"lat_ndeg":115272,"lon_ndeg":373131},"measured":1688,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":100717,"lon_ndeg":368549}}},{"key":"slide.gap/S12","rule":"slide.gap","version":2,"subjects":["S12"],"at":{"lat_ndeg":211447,"lon_ndeg":333354},"measured":1304,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":199962,"lon_ndeg":336022}}},{"key":"slide.gap/S13","rule":"slide.gap","version":2,"subjects":["S13"],"at":{"lat_ndeg":66694,"lon_ndeg":258097},"measured":1493,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":77271,"lon_ndeg":266428}}},{"key":"slide.gap/S14","rule":"slide.gap","version":2,"subjects":["S14"],"at":{"lat_ndeg":65230,"lon_ndeg":174798},"measured":1688,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":72960,"lon_ndeg":187877}}},{"key":"slide.gap/S15","rule":"slide.gap","version":2,"subjects":["S15"],"at":{"lat_ndeg":49532,"lon_ndeg":120154},"measured":1363,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":61852,"lon_ndeg":119697}}},{"key":"slide.gap/S16","rule":"slide.gap","version":2,"subjects":["S16"],"at":{"lat_ndeg":84793,"lon_ndeg":35769},"measured":1492,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":87734,"lon_ndeg":48854}}},{"key":"slide.gap/T01","rule":"slide.gap","version":2,"subjects":["T01"],"at":{"lat_ndeg":200782,"lon_ndeg":82468},"measured":1369,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":213072,"lon_ndeg":80963}}},{"key":"slide.gap/T02","rule":"slide.gap","version":2,"subjects":["T02"],"at":{"lat_ndeg":120531,"lon_ndeg":52228},"measured":1597,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":133399,"lon_ndeg":58733}}},{"key":"slide.gap/T03","rule":"slide.gap","version":2,"subjects":["T03"],"at":{"lat_ndeg":120107,"lon_ndeg":138745},"measured":1142,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":127148,"lon_ndeg":131238}}},{"key":"slide.gap/T04","rule":"slide.gap","version":2,"subjects":["T04"],"at":{"lat_ndeg":226386,"lon_ndeg":123673},"measured":1369,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":234994,"lon_ndeg":132518}}},{"key":"slide.gap/T05","rule":"slide.gap","version":2,"subjects":["T05"],"at":{"lat_ndeg":290853,"lon_ndeg":210823},"measured":1597,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":304920,"lon_ndeg":207590}}},{"key":"slide.gap/T06","rule":"slide.gap","version":2,"subjects":["T06"],"at":{"lat_ndeg":296724,"lon_ndeg":281560},"measured":1142,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":306654,"lon_ndeg":284383}}},{"key":"slide.gap/T07","rule":"slide.gap","version":2,"subjects":["T07"],"at":{"lat_ndeg":266955,"lon_ndeg":346132},"measured":1369,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":276977,"lon_ndeg":353358}}},{"key":"slide.gap/T08","rule":"slide.gap","version":2,"subjects":["T08"],"at":{"lat_ndeg":195023,"lon_ndeg":252907},"measured":1597,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":209442,"lon_ndeg":252149}}},{"key":"slide.gap/T09","rule":"slide.gap","version":2,"subjects":["T09"],"at":{"lat_ndeg":212286,"lon_ndeg":414852},"measured":1142,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":216818,"lon_ndeg":424071}}},{"key":"slide.gap/T10","rule":"slide.gap","version":2,"subjects":["T10"],"at":{"lat_ndeg":135944,"lon_ndeg":395727},"measured":1369,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":136166,"lon_ndeg":408026}}},{"key":"slide.gap/T11","rule":"slide.gap","version":2,"subjects":["T11"],"at":{"lat_ndeg":100447,"lon_ndeg":369396},"measured":1597,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":114830,"lon_ndeg":368140}}},{"key":"slide.gap/T12","rule":"slide.gap","version":2,"subjects":["T12"],"at":{"lat_ndeg":199962,"lon_ndeg":336022},"measured":1142,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":207635,"lon_ndeg":329153}}},{"key":"slide.gap/T13","rule":"slide.gap","version":2,"subjects":["T13"],"at":{"lat_ndeg":77271,"lon_ndeg":266428},"measured":1369,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":65307,"lon_ndeg":263250}}},{"key":"slide.gap/T14","rule":"slide.gap","version":2,"subjects":["T14"],"at":{"lat_ndeg":73731,"lon_ndeg":187427},"measured":1596,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":62196,"lon_ndeg":178802}}},{"key":"slide.gap/T15","rule":"slide.gap","version":2,"subjects":["T15"],"at":{"lat_ndeg":61859,"lon_ndeg":119878},"measured":1363,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":49531,"lon_ndeg":119974}}},{"key":"slide.gap/T16","rule":"slide.gap","version":2,"subjects":["T16"],"at":{"lat_ndeg":87734,"lon_ndeg":48854},"measured":1369,"unit":"mm","severity":"warning","limit":{"name":"max_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":80451,"lon_ndeg":38906}}}],"gaps":[{"rule":"chute.ends","key":"chute.ends/C25","subjects":["C25"],"reason":"schema","about":"C25","missing":["C25"],"cause":"schema.geometry/C25@geometry"},{"rule":"chute.grade","key":"chute.grade/C06","subjects":["C06"],"reason":"cannot_measure","about":"C06"},{"rule":"chute.grade","key":"chute.grade/C12","subjects":["C12"],"reason":"cannot_measure","about":"C12"},{"rule":"chute.grade","key":"chute.grade/C18","subjects":["C18"],"reason":"cannot_measure","about":"C18"},{"rule":"chute.grade","key":"chute.grade/C24","subjects":["C24"],"reason":"cannot_measure","about":"C24"},{"rule":"chute.grade","key":"chute.grade/C25","subjects":["C25"],"reason":"schema","about":"C25","missing":["C25"],"cause":"schema.geometry/C25@geometry"},{"rule":"chute.steep","key":"chute.steep/C03","subjects":["C03"],"reason":"missing_height","about":"C03"},{"rule":"chute.steep","key":"chute.steep/C19","subjects":["C19"],"reason":"missing_height","about":"C19"},{"rule":"chute.steep","key":"chute.steep/C25","subjects":["C25"],"reason":"schema","about":"C25","missing":["C25"],"cause":"schema.geometry/C25@geometry"},{"rule":"net.tested","key":"net.tested/N05","subjects":["N05"],"reason":"missing_value","about":"tested_with"},{"rule":"net.tested","key":"net.tested/N14","subjects":["N14"],"reason":"missing_value","about":"tested_with"}],"stopped":[{"rule":"post.stops","file":"target/try/tests/park/post_stops.wasm","why":"target/try/tests/park/post_stops.wasm: example One post carries nothing: post.stops: it stopped at P: rules/post_stops.rs, line 11: index out of bounds: the len is 0 but the index is 0"}],"not_in_data":{},"builds":{"post.clear":{"module":"f3d606649a3c323b","version":5},"post.near":{"module":"9c6b19c7425ebfeb","version":4},"post.pair":{"module":"5e0952e9bcec3c11","version":1},"net.tested":{"module":"5f8ad87c66c01423","version":1},"chute.ends":{"module":"5f83e868ef87713e","version":1},"chute.grade":{"module":"edcd7d0aab80a7de","version":1},"chute.steep":{"module":"4200a83798acbc38","version":1},"pit.sides":{"module":"64f68b3848018dca","version":1},"pit.size":{"module":"478471fde52bc84d","version":1},"slide.gap":{"module":"2c0905ff2601ed95","version":2},"post.passage":{"module":"d102da5470f4d564","version":2},"post.stops":{"module":"d5e39a63e651f868","version":1}},"problems":[],"tried":{"passed":["post.passage/P05","post.passage/P10","post.passage/P15"],"findings":[{"key":"post.passage/P01","rule":"post.passage","version":2,"subjects":["P01"],"at":{"lat_ndeg":210826,"lon_ndeg":51104},"measured":760,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":203966,"lon_ndeg":50621}}},{"key":"post.passage/P02","rule":"post.passage","version":2,"subjects":["P02"],"at":{"lat_ndeg":148493,"lon_ndeg":32444},"measured":928,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":141485,"lon_ndeg":27858}}},{"key":"post.passage/P03","rule":"post.passage","version":2,"subjects":["P03"],"at":{"lat_ndeg":118476,"lon_ndeg":123195},"measured":992,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":111857,"lon_ndeg":129208}}},{"key":"post.passage/P04","rule":"post.passage","version":2,"subjects":["P04"],"at":{"lat_ndeg":257648,"lon_ndeg":112766},"measured":598,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":255067,"lon_ndeg":108051}}},{"key":"post.passage/P06","rule":"post.passage","version":2,"subjects":["P06"],"at":{"lat_ndeg":316242,"lon_ndeg":256336},"measured":928,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":308481,"lon_ndeg":253163}}},{"key":"post.passage/P07","rule":"post.passage","version":2,"subjects":["P07"],"at":{"lat_ndeg":284148,"lon_ndeg":343567},"measured":992,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":277332,"lon_ndeg":337774}}},{"key":"post.passage/P08","rule":"post.passage","version":2,"subjects":["P08"],"at":{"lat_ndeg":209280,"lon_ndeg":221886},"measured":598,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":204003,"lon_ndeg":220727}}},{"key":"post.passage/P09","rule":"post.passage","version":2,"subjects":["P09"],"at":{"lat_ndeg":244218,"lon_ndeg":412382},"measured":760,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":242444,"lon_ndeg":405783}}},{"key":"post.passage/P11","rule":"post.passage","version":2,"subjects":["P11"],"at":{"lat_ndeg":113747,"lon_ndeg":355755},"measured":992,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":104777,"lon_ndeg":355825}}},{"key":"post.passage/P12","rule":"post.passage","version":2,"subjects":["P12"],"at":{"lat_ndeg":188770,"lon_ndeg":306213},"measured":598,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":183935,"lon_ndeg":308611}}},{"key":"post.passage/P13","rule":"post.passage","version":2,"subjects":["P13"],"at":{"lat_ndeg":56129,"lon_ndeg":291770},"measured":760,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":62308,"lon_ndeg":294770}}},{"key":"post.passage/P14","rule":"post.passage","version":2,"subjects":["P14"],"at":{"lat_ndeg":42735,"lon_ndeg":202087},"measured":928,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":48835,"lon_ndeg":207813}}},{"key":"post.passage/P16","rule":"post.passage","version":2,"subjects":["P16"],"at":{"lat_ndeg":55248,"lon_ndeg":55333},"measured":598,"unit":"mm","severity":"warning","limit":{"name":"min_gap_mm","certain":true,"alternatives":[],"value":1000,"where":{}},"shown":{"beside":{"lat_ndeg":57144,"lon_ndeg":60360}}}],"gaps":[],"stopped":[],"not_in_data":{}},"notes":[]}}</script>
+<script>"use strict";
+// Markup can come only from these templates. Treat every substitution as text,
+// including quoted attributes, SVG labels and the host's own diagnostics.
+class Markup {
+  constructor(value) { this.value = value; }
+}
+function escape(value) {
+  if (value instanceof Markup) return value.value;
+  if (Array.isArray(value)) return value.map(escape).join("");
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+const html = (strings, ...args) => new Markup(strings.reduce((s, part, i) => s + escape(args[i-1]) + part, ""));
+const $ = selector => document.querySelector(selector);
+const put = (node, content) => { node.innerHTML = escape(content); };
+const {run, map, judgedAt} = JSON.parse($("#snapshot").textContent);
+const park = map.corner[0].id.replaceAll("_"," ");
+const date = new Date(judgedAt).toLocaleString("en-GB", {
+  day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", timeZone:"UTC"
+}) + " UTC";
+
+// Guidance for these park rules only. All limits, including exceptions, come
+// from the judgement. A positive difference always means more work to do.
+const checks = new Map(Object.entries({
+  "post.clear": ["Post clearance", "Check the post and the nearest frame it does not carry. Leave room to pass between them."],
+  "post.near": ["Support offset", "Check the support link. Measure from the post to the nearest point on its frame."],
+  "post.pair": ["Post spacing", "Check both post positions and widen the passage if needed."],
+  "net.tested": ["Net test load", "Verify the load in the test log. Arrange a new test if the load was too low."],
+  "chute.ends": ["Drop into sand", "Check the exit height and sand depth. For a wet chute, the rule doubles the height before subtracting the depth."],
+  "chute.grade": ["Average slope", "Check the height at each end against the full length in plan."],
+  "chute.steep": ["Steepest section", "Check both heights on the marked stretch. Measure the rise or fall per metre in plan."],
+  "pit.sides": ["Longest pit edge", "Check both corners of the longest side. An adult must be able to reach a child from the edge."],
+  "pit.size": ["Landing area", "Check the outline and allow space for a second child to land."],
+  "slide.gap": ["Slide separation", "Check where the slides on this post are farthest apart at a drawn vertex."],
+  "post.passage": ["Shared support", "Check the narrowest passage between the two frames on this post."],
+  "post.stops": ["Rule stopped", "Handle a post that carries no frames, then run the rule again. Its partial results were discarded."]
+}));
+const order = [...checks.keys()];
+const rejected = run.findings.filter(f => f.row);
+const byId = new Map();
+for (const kind of ["pit", "chute", "net", "slide", "post"]) {
+  for (const row of map[kind]) {
+    if (!rejected.some(f => f.subjects.includes(row.id))) byId.set(row.id, {...row,kind});
+  }
+}
+const frames = [...map.slide, ...map.net];
+const supports = id => frames.filter(f => f.posts.includes(id));
+const linked = id => supports(id).find(f => f.corner)?.corner || map.chute.find(c => c.into===id)?.corner;
+const pass = key => ({key, rule:key.split("/")[0], subjects:key.split("/").slice(1).flatMap(s=>s.split("@").map(decodeURIComponent))});
+function records(source, type) {
+  return source.map(f => {
+    const [a,b] = f.subjects || [];
+    const area = (byId.get(a)?.corner || byId.get(b)?.corner || linked(a))?.replaceAll("_"," ");
+    const [label,action] = checks.get(f.rule) || ["Rejected row", "Survey two distinct positions for the chute and submit the row again."];
+    if (f.row) f = {...f,limit:null}; // Schema diagnostics have a placeholder comparison.
+    const diff = f.limit ? f.measured - f.limit.value : null;
+    return {...f, type, area, label, action, diff, off:Math.abs(diff), subjects:f.subjects || []};
+  }).sort((a,b) => (a.row ? 99 : order.indexOf(a.rule)) - (b.row ? 99 : order.indexOf(b.rule)))
+    .map((f,i) => ({...f, number:i+1}));
+}
+const sets = {
+  Findings:records(run.findings, "Finding"),
+  Gaps:records(run.gaps, "Gap"),
+  Stopped:records(run.stopped, "Stopped"),
+  Trial:records(run.tried.findings, "Trial"),
+  Passes:records(run.passed.map(pass), "Pass")
+};
+const trialPasses = records(run.tried.passed.map(pass), "Trial pass");
+const count = level => run.findings.filter(f => f.severity === level).length;
+const cap = text => text[0].toUpperCase() + text.slice(1);
+const level = f => f.type === "Finding" ? cap(f.severity) : f.type;
+const ids = f => f.subjects.join(" · ");
+const full = f => f.subjects.map(id => (byId.get(id)?.kind || f.kind || "") + " " + id).join(" and ");
+const version = f => run.builds[f.rule]?.version;
+const title = f => f.row ? "Rejected row" : f.label;
+const cause = f => f.reason === "schema" ? "Row rejected" : f.reason === "missing_value" ? "Missing test load" :
+  f.reason === "missing_height" ? "Height missing" : f.reason === "cannot_measure" ? "Wet chute" : f.reason;
+function next(f) {
+  if (f.type === "Gap") {
+    return {schema:"Correct the rejected row and rerun the check.", missing_value:"Enter the test weight from the net’s load log.",
+      missing_height:"Survey the missing height on this chute.", cannot_measure:"Arrange a separate slope survey for this wet chute."}[f.reason];
+  }
+  return f.type==="Pass" || f.type==="Trial pass" ? "The check passed. Only the comparison key was recorded." : f.action;
+}
+let exact = false;
+function amount(f, n = f.measured) {
+  if (f.rule === "pit.size") return (n/100).toFixed(2) + " m²";
+  if (f.limit.name.endsWith("_for_each_m")) return n + " mm/m";
+  if (f.unit === "mm" && !exact && f.off >= 10) {
+    // Don't let rounding hide a breach or make unequal readings look equal.
+    const rounded = v => Math.round(v/10);
+    const cm = n===f.off ? Math.abs(rounded(f.measured)-rounded(f.limit.value)) : rounded(n);
+    return (cm/100).toFixed(2) + " m";
+  }
+  return n + " " + f.unit;
+}
+const limit = f => (f.limit.name.startsWith("min_") ? "≥ " : "≤ ") + amount(f, f.limit.value);
+const delta = f => amount(f, f.off) + (f.diff < 0 ? " short" : " over");
+const summary = f => f.limit ? `${amount(f)} · ${limit(f)} · ${delta(f)}` : f.detail || f.why || cause(f) || f.type;
+function heading() {
+  return html`<header><h1>${park}</h1><span><code>tests/park</code> · ${Object.keys(run.builds).length} rules</span>
+    <time>${date}</time><strong>${run.stopped.length ? "Incomplete" : "Checked"} · ${run.findings.length} findings</strong></header>`;
+}
+const units = html`<button id="units" aria-pressed="false" title="Toggle exact millimetres">Exact mm</button>`;
+
+// Metres east and north of the gate (0°, 0°). At that origin the Y and Z
+// components of WGS84 ECEF are the two axes of the engine's tangent plane.
+function xy([lon,lat]) {
+  const rad = Math.PI / 180e9, e2 = 0.0066943799901413165, s = Math.sin(lat*rad);
+  const r = 6378137 / Math.sqrt(1 - e2*s*s);
+  return [r*Math.cos(lat*rad)*Math.sin(lon*rad), r*(1-e2)*s];
+}
+const spot = p => xy([p.lon_ndeg,p.lat_ndeg]);
+for (const t of byId.values()) {
+  const g = t.geometry;
+  t.points = (t.kind === "post" ? [g] : g.shell || g).map(xy);
+}
+function fit(points,w,h,padding) {
+  const extent = ns => [Math.min(...ns), Math.max(...ns)];
+  const [x,u] = extent(points.map(p => p[0])), [y,v] = extent(points.map(p => p[1]));
+  return {x:(x+u)/2,y:(y+v)/2,k:Math.min((w-2*padding)/Math.max(1,u-x),(h-2*padding)/Math.max(1,v-y))};
+}
+function project(view,w,h) {
+  return ([x,y]) => [w/2+(x-view.x)*view.k,h/2-(y-view.y)*view.k];
+}
+const path = (points, cls, close = false) => html`<path class="${cls}" d="M${points.join("L")}${close?"Z":""}"/>`;
+const dot = ([x,y],radius,cls) => html`<circle cx="${x}" cy="${y}" r="${radius}" class="${cls}"/>`;
+const text = ([x,y],label,cls="") => html`<text x="${x}" y="${y}" class="${cls}">${label}</text>`;
+function shape(t,to,cls) {
+  const ps = t.points.map(to);
+  return html`<g class="${cls} ${t.kind}">
+    ${ps.length > 1 ? path(ps,"edge",t.kind === "pit") : ""}
+    ${ps.map(p => dot(p,ps.length === 1 ? 4.5 : 2.6,"vertex"))}</g>`;
+}
+const midpoint = ([x,y],[u,v]) => [(x+u)/2,(y+v)/2];
+function scaleBar(k,w,h) {
+  const step = 10**Math.floor(Math.log10(85/k));
+  const size = [5,2,1].find(n => n*k*step <= 85) * step;
+  const len = size*k;
+  return html`<g class="scale">
+    <path d="M16 ${h-22}v6h${len}v-6M${w-23} 44V24l-5 10m5 -10l5 10"/>
+    ${text([26+len,h-13], Number(size.toPrecision(3))+" m","left")}
+    ${text([w-23,18],"N")}</g>`;
+}
+
+// The pin is not necessarily an endpoint of a distance. Only join positions
+// known to be the ends of the same measurement for this rule.
+function evidence(f) {
+  const a = byId.get(f.subjects[0]);
+  if (!a) return null;
+  const things = f.subjects.map(id=>byId.get(id)).filter(Boolean);
+  const pin = f.at ? spot(f.at) : a.points[0];
+  const ends = [pin];
+  let radius;
+  if (f.limit) {
+    const other = Object.values(f.shown)[0];
+    if (other) ends.push(spot(other));
+    if (f.rule === "post.clear") {
+      ends.push(a.points[0]);
+      radius = f.limit.value / 1000;
+    }
+    if (f.rule === "pit.sides") {
+      const i = a.geometry.shell.findIndex(([x,y]) => x === f.at.lon_ndeg && y === f.at.lat_ndeg);
+      if (i >= 0) ends.push(a.points[(i+1)%a.points.length]);
+    }
+    if (f.rule === "chute.ends") things.push(byId.get(a.into));
+    if (f.rule === "slide.gap") things.push(...supports(a.posts[0]).filter(t=>t.id !== a.id).map(t=>byId.get(t.id)));
+    if (f.rule === "post.passage") things.push(...supports(a.id).map(t=>byId.get(t.id)));
+  }
+  const extent = things.flatMap(t=>t.points).concat(ends);
+  if (radius) {
+    const [x,y] = a.points[0];
+    extent.push([x-radius,y-radius],[x+radius,y+radius]);
+  }
+  return {things,pin,ends,radius,extent};
+}
+for (const f of [...Object.values(sets).flat(),...trialPasses]) f.plan = evidence(f);
+
+function measure(f,to,k,small=false) {
+  const {ends,radius} = f.plan;
+  const [p,q] = ends.map(to);
+  const parts = [];
+  if (radius) parts.push(dot(q,radius*k,"minimum"));
+  if (q) {
+    parts.push(path([p,q],"distance"), dot(q,small?3:4,"end"));
+    if (!small) {
+      const [x,y] = midpoint(p,q);
+      const side = Math.abs(p[1]-q[1]) > Math.abs(p[0]-q[0]);
+      parts.push(text([x+(side?45:0),y+(side?5:-11)],amount(f),"reading"));
+    }
+  }
+  parts.push(dot(p,small?3:5,"pin"));
+  return parts;
+}
+function grid(view,w,h) {
+  const step = 10**Math.floor(Math.log10(95/view.k));
+  const spacing = step * (view.k*step < 28 ? 5 : 1);
+  const to = project(view,w,h);
+  const first = ([x,y]) => [Math.ceil(x/spacing),Math.floor(y/spacing)];
+  const [a,b] = first([view.x-w/(2*view.k),view.y+h/(2*view.k)]);
+  let lines = "";
+  for (let i=a;to([i*spacing,0])[0]<w;i++) lines += `M${to([i*spacing,0])[0]} 0v${h}`;
+  for (let i=b;to([0,i*spacing])[1]<h;i--) lines += `M0 ${to([0,i*spacing])[1]}h${w}`;
+  return html`<path class="grid" d="${lines}"/>`;
+}
+function plan(f,small=false) {
+  if (!f.plan) return html`<p class="sub">${f.type==="Stopped" ? "No results kept for this rule." : "No accepted drawing for this row."}</p>`;
+  const {extent,things} = f.plan;
+  const [w,h,pad] = small ? [170,88,13] : [420,286,46];
+  const view = fit(extent,w,h,pad), to = project(view,w,h);
+  const context = small ? [] : [...byId.values()].filter(t=>!things.includes(t) && t.points.some(p=>{
+    const [x,y]=to(p);
+    return x>=12 && y>=18 && x<=w-12 && y<=h-28;
+  }));
+  const label = t => {
+    const [x,y] = to(t.points[0]);
+    return text([x,t.kind==="post" ? y+22 : y-13],t.id);
+  };
+  return html`<svg viewBox="0 0 ${w} ${h}" class="plan" role="img" aria-label="Plan of ${full(f)}. ${summary(f)}">
+    ${small ? "" : grid(view,w,h)}
+    ${context.map(t=>shape(t,to,"context"))}
+    ${things.map(t=>shape(t,to,"subject"))}
+    ${measure(f,to,view.k,small)}
+    ${small ? "" : [things.map(label),scaleBar(view.k,w,h)]}
+  </svg>`;
+}
+
+// Shared filters and selection. Keep the engine occurrence, even when two
+// records have the same key. Sorting never changes a finding's sheet number.
+let section = "Findings", shown = [], selected;
+const narrow = matchMedia("(max-width:780px)");
+const dark = matchMedia("(prefers-color-scheme:dark)");
+const folded = new Set();
+function mount(content) {
+  const nav = Object.entries(sets).map(([name,rows])=>html`<button data-set="${name}">${name} <code>${rows.length}</code></button>`);
+  put(document.body,html`${heading()}
+    <nav aria-label="Results">${nav}<span class="note">A gap means no verdict.</span>
+      <div class="options">${units}<button id="theme"></button></div></nav>
+    <main>${content}</main>`);
+  function theme(on) {
+    document.documentElement.dataset.theme = on?"dark":"light";
+    $("#theme").textContent = on ? "Light" : "Dark";
+    $("#theme").setAttribute("aria-label",`Switch to ${on?"light":"dark"} mode`);
+  }
+  theme(dark.matches);
+  dark.onchange = e => theme(e.matches);
+  $("#theme").onclick = () => theme(document.documentElement.dataset.theme !== "dark");
+  $("#units").onclick = e => {
+    exact = !exact;
+    e.currentTarget.setAttribute("aria-pressed",exact);
+    refresh(false);
+  };
+  for (const b of document.querySelectorAll("[data-set]")) b.onclick = () => openSet(b.dataset.set);
+  for (const el of document.querySelectorAll(".tools input,.tools select")) el.oninput = () => {
+    folded.clear();
+    refresh();
+  };
+  $("#list").onclick = event => {
+    const button = event.target.closest("[data-group]");
+    if (button) {
+      const rule = button.dataset.group;
+      if (folded.has(rule)) folded.delete(rule);
+      else folded.add(rule);
+      refresh(false);
+      document.querySelectorAll("[data-group]")[Number(button.dataset.index)]?.focus({preventScroll:true});
+    }
+    const row = event.target.closest("[data-pos]");
+    if (row) choose(shown[row.dataset.pos],true,true);
+  };
+  document.addEventListener("keydown",e=>{
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,#drawing")) return;
+    if (e.key === "/" && !e.shiftKey) {
+      e.preventDefault();
+      $("#query").focus();
+    }
+    if (!shown.length) return;
+    const i = shown.indexOf(selected);
+    const to = {ArrowDown:i+1, ArrowUp:i-1, Home:0, End:shown.length-1}[e.key];
+    if (typeof to !== "number") return;
+    e.preventDefault();
+    choose(shown[Math.max(0,Math.min(shown.length-1,to))],true);
+  });
+  openSet(section);
+}
+const filters = html`<div class="tools">
+  <input type="search" id="query" placeholder="Find ID, rule or area" aria-label="Find ID, rule or area" aria-keyshortcuts="/">
+  <select id="rule" aria-label="Rule"></select>
+  <select id="severity" aria-label="Severity">
+    <option value="">All levels</option><option value="error">Errors (${count("error")})</option>
+    <option value="warning">Warnings (${count("warning")})</option>
+  </select>
+  <output id="total"></output></div>`;
+function openSet(name, target) {
+  section = name;
+  folded.clear();
+  for (const b of document.querySelectorAll("[data-set]")) b.setAttribute("aria-pressed",b.dataset.set===section);
+  const rules = Map.groupBy(sets[section],f=>f.rule);
+  put($("#rule"),html`<option value="">All rules</option>${[...rules].map(([id,rows])=>
+    html`<option value="${id}">${id} (${rows.length})</option>`)}`);
+  $("#query").value = $("#severity").value = "";
+  $("#severity").hidden = name !== "Findings";
+  selected = target;
+  refresh();
+  if (target) choose(target,true);
+}
+function filtered() {
+  const term = $("#query").value.trim().toLowerCase();
+  return sets[section].filter(f=>(!$("#rule").value || f.rule === $("#rule").value)
+    && (!$("#severity").value || f.severity === $("#severity").value)
+    && [f.key,f.rule,ids(f),f.area,title(f),f.detail,cause(f)].join(" ").toLowerCase().includes(term));
+}
+function refresh(reset=true) {
+  const rows = filtered();
+  shown = rows.filter(f=>!folded.has(f.rule));
+  if (!shown.includes(selected)) selected = shown[0];
+  $("#total").textContent = `${shown.length} of ${sets[section].length}`;
+  renderList(rows,reset);
+  if (!rows.length) put($("#list"),html`<p class="empty">No matches. <button id="clear">Clear filters</button></p>`);
+  if ($("#clear")) $("#clear").onclick = () => openSet(section);
+  if (reset) $("#list").scrollTop = 0;
+  choose(selected);
+}
+function choose(f,focus=false,open=false) {
+  selected = f;
+  const prev = $("#list [aria-current]");
+  if (prev) {
+    prev.removeAttribute("aria-current");
+    prev.tabIndex = -1;
+  }
+  const row = $(`[data-pos="${shown.indexOf(f)}"]`);
+  if (row) {
+    row.setAttribute("aria-current","true");
+    row.tabIndex = 0;
+    if (focus && !$("#drawing:focus")) row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+  }
+  detail(f,focus,open);
+}
+function step(direction) {
+  const f = shown[shown.indexOf(selected)+direction];
+  if (f) choose(f,false);
+}
+function controls(f) {
+  const i=shown.indexOf(f);
+  return html`<div class="line">
+    <b class="${f.severity}">${level(f)} ${f.number}</b>
+    <code>${f.rule}${version(f) ? " v"+version(f) : ""}</code>
+    <div class="steps">
+      <button id="prev" aria-label="Previous result" ${i===0?"disabled":""}>↑</button>
+      <button id="next" aria-label="Next result" ${i===shown.length-1?"disabled":""}>↓</button>
+    </div></div>`;
+}
+function bindSteps() {
+  for (const [id,d] of [["prev",-1],["next",1]]) {
+    $("#"+id).onclick = () => {
+      step(d);
+      $("#"+id).focus({preventScroll:true});
+    };
+  }
+}
+function notice() {
+  switch(section) {
+    case "Findings": return html`<span>${count("error")} errors · ${count("warning")} warnings</span>
+      <button class="jump" id="bad">${rejected.length} rejected row included</button>`;
+    case "Gaps": return "No verdict. Supply the missing data or fix the row, then rerun.";
+    case "Stopped": return "No results kept for a stopped rule.";
+    case "Trial": return html`On trial · excluded from totals · <button class="jump" id="trialPass">${trialPasses.length} trial passes</button>`;
+    case "Passes": return "The engine recorded keys only.";
+  }
+}
+function bindNotice() {
+  if ($("#bad")) $("#bad").onclick = () => openSet("Findings",sets.Findings.find(f=>f.row));
+  if ($("#trialPass")) $("#trialPass").onclick = () => {
+    put($("#notice"),html`<span>Trial passes · <code>${trialPasses.map(f=>f.key).join(", ")}</code></span>`);
+  };
+}
+
+const compact = matchMedia("(max-width:970px)");
+compact.onchange=()=>refresh(false);
+let sortKey = "number", direction = 1;
+const columns = {number:"#", subjects:"Subjects", area:"Area", measured:"Measured", limit:"Limit", off:"Difference"};
+const sortValue = f => sortKey==="limit"?f.limit?.value : sortKey==="subjects"?ids(f):f[sortKey];
+function compare(a,b) {
+  const x=sortValue(a), y=sortValue(b);
+  return direction * (x < y ? -1 : x > y ? 1 : 0);
+}
+function renderList(rows) {
+  put($("#notice"),notice());
+  bindNotice();
+  const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
+  const head = heads.map(([key,label])=>{
+    const active = key===sortKey;
+    return html`<th aria-sort="${active?(direction>0?"ascending":"descending"):"none"}"><button data-sort="${key}"
+      title="Sort within each rule by ${label}">${label}${active?(direction>0?" ↑":" ↓"):""}</button></th>`;
+  });
+  const groups = [...Map.groupBy(rows,f=>f.rule)];
+  shown = [];
+  const bodies = groups.map(([rule,members],i)=>{
+    const f = members[0], collapsed = folded.has(rule);
+    const data = collapsed ? [] : members.sort(compare).map(item=>{
+      const pos = shown.push(item)-1;
+      return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${level(item)} ${item.number}, ${item.rule}, ${full(item)}, ${summary(item)}">
+        <td>${item.number}</td><td>${ids(item)||"—"}</td><td>${item.area||"—"}</td>
+        ${item.limit ? html`<td>${amount(item)}</td><td>${limit(item)}</td><td>${delta(item)}</td>` :
+          html`<td colspan="3">${item.row ? "Row "+item.row+" rejected" : item.why?"Stopped in example":cause(item)||"Passed"}</td>`}
+      </tr>`;
+    });
+    return html`<tbody><tr class="group"><th colspan="${compact.matches?5:6}"><button data-group="${rule}" data-index="${i}" aria-expanded="${!collapsed}">
+      <span class="caret">${collapsed?"▸":"▾"}</span> ${title(f)} <code>${rule}</code>
+      <span class="num">${members.length}</span>
+      <span class="status ${f.severity}">${level(f)}</span></button></th></tr>${data}</tbody>`;
+  });
+  put($("#list"),html`<table aria-label="${section} by rule"><thead><tr>${head}${heads.length===3?html`<th colspan="3">Result</th>`:""}</tr></thead>${bodies}</table>`);
+  for (const b of document.querySelectorAll("[data-sort]")) b.onclick = () => {
+    direction = sortKey === b.dataset.sort ? -direction : b.dataset.sort==="off"?-1:1;
+    sortKey = b.dataset.sort;
+    selected = shown.filter(f=>f.rule===shown[0]?.rule).sort(compare)[0];
+    refresh();
+    $(`[data-sort="${sortKey}"]`).focus({preventScroll:true});
+  };
+}
+function locationRows(f) {
+  if (!f.plan) return "";
+  const {pin,ends} = f.plan;
+  const positions = f.rule==="post.clear" && ends[1] ? [["Post",ends[1]],["Nearest point",pin]] :
+    [["Pin",pin],...(ends[1]?[["Other end",ends[1]]]:[])];
+  return html`<h3>${f.area} · from the gate</h3><dl>${positions.map(([name,[x,y]])=>
+    html`<dt>${name}</dt><dd>${x.toFixed(3)} m E &nbsp;${y.toFixed(3)} m N</dd>`)}</dl>`;
+}
+function detail(f,focus,open) {
+  const panel = $("aside");
+  if (!f) {
+    panel.classList.remove("expanded");
+    put(panel,html`<p class="empty">No result selected.</p>`);
+    return;
+  }
+  const links = sets.Findings.filter(g=>g!==f && (g.key===f.cause || f.subjects.some(id=>g.subjects.includes(id))));
+  const expanded = narrow.matches && (open || panel.classList.contains("expanded"));
+  panel.classList.toggle("expanded",expanded);
+  put(panel,html`<button id="expand" aria-expanded="${expanded}">${expanded?"Back to list":html`<b>${ids(f)||f.rule}</b> ${f.limit ? delta(f) : level(f)} <span>Inspect ↑</span>`}</button>
+    <div id="inspection">
+      ${controls(f)}
+      <h2>${f.subjects.length ? cap(full(f)) : "Stopped in an example"}</h2>
+      ${f.limit ? html`<p class="comparison">${amount(f)} <span>${f.diff<0?"under":"over"}</span> ${amount(f,f.limit.value)}
+        <strong>${delta(f)}</strong></p>` : html`<p>${summary(f)}</p>`}
+      ${plan(f)}
+      ${f.plan?.radius ? html`<p class="sub legend">Dashed circle · ${amount(f,f.limit.value)} minimum clearance</p>`:""}
+      <p class="action">${next(f)}</p>
+      ${locationRows(f)}
+      <h3>Check</h3><dl>
+      ${f.key?html`<dt>Key</dt><dd>${f.key}</dd>`:""}
+      ${f.limit?html`<dt>Limit</dt><dd>${f.limit.name}</dd>
+        ${Object.entries(f.limit.where).map(([k,v])=>html`<dt>${k}</dt><dd>${v}</dd>`)}`:""}
+      ${f.reason?html`<dt>Reason</dt><dd>${f.reason} · ${f.about}</dd>`:""}
+      ${f.at?html`<dt>Lon, lat (n°)</dt><dd>${f.at.lon_ndeg}, ${f.at.lat_ndeg}</dd>`:""}
+      ${f.why?html`<dt>Rule</dt><dd>${f.rule}</dd>`:""}</dl>
+      ${links.length?html`<h3>Related findings</h3>${links.map(g=>html`<button class="related" data-link="${g.number}">
+        <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
+    </div>`);
+  bindSteps();
+  $("#expand").onclick = () => toggle(!expanded);
+  for (const link of document.querySelectorAll("[data-link]")) link.onclick = () => openSet("Findings",sets.Findings[link.dataset.link-1]);
+  if (open && expanded) $("#expand").focus();
+}
+function toggle(on) {
+  $("aside").classList.toggle("expanded",on);
+  detail(selected,false,on);
+  (on ? $("#expand") : $("#list [aria-current]"))?.focus();
+}
+document.addEventListener("keydown",e=>{
+  if (e.key==="Escape" && $("aside").classList.contains("expanded")) toggle(false);
+  if (e.target.matches("[data-pos]") && ["Enter"," "].includes(e.key)) {
+    e.preventDefault();
+    if (narrow.matches) toggle(true);
+    else $("#inspection button:enabled")?.focus();
+  }
+});
+mount(html`<section>${filters}<div id="list"></div>
+  <footer><div id="notice"></div><span>↑ ↓ Select &nbsp; / Find</span></footer></section>
+  <aside aria-label="Selected result" aria-live="polite"></aside>`);
+</script>
+</body>
+</html>

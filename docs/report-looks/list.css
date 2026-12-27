@@ -1,0 +1,57 @@
+body {height:100dvh;display:flex;flex-direction:column}
+nav {padding:0 18px;gap:20px;border-bottom:1px solid var(--edge);font-size:13px}
+nav [data-set] {border:0;border-radius:0;border-bottom:3px solid transparent;padding:10px 0 8px;white-space:nowrap}
+nav [data-set][aria-pressed=true] {background:transparent;border-color:var(--pick)}
+nav code {margin-left:4px}
+.note,footer,.tools {font-size:13px;color:var(--sub)}
+.options,.steps,#notice,footer {display:flex;align-items:center;gap:8px}
+.options,.steps,#total {margin-left:auto}
+#theme {min-width:58px}
+main {display:grid;flex:1;min-height:0;position:relative}
+section {min-width:0;min-height:0;display:flex;flex-direction:column}
+.tools {padding:10px 16px;gap:8px;border-bottom:1px solid var(--line)}
+.tools input,.tools select {color:var(--ink)}
+#query {width:clamp(13em,24vw,24em)}
+#rule {max-width:13em}
+#total {white-space:nowrap;font-family:var(--mono)}
+#list {min-height:0;flex:1;overflow:auto;scrollbar-width:thin}
+[data-pos] {cursor:pointer;-webkit-tap-highlight-color:transparent}
+[data-pos][aria-current] {background:var(--tint);color:var(--pick)}
+footer {border-top:1px solid var(--line);padding:4px 16px;justify-content:space-between;font-size:12px}
+.jump {padding:0 3px;min-height:24px;text-decoration:underline;text-underline-offset:2px;border:none}
+.empty {padding:24px 16px;color:var(--sub)}
+.line {font-size:13px;gap:10px}
+.line code {color:var(--sub)}
+.steps {gap:4px}
+.steps button {font:16px var(--mono);width:34px;padding:0}
+@media (hover:hover) {
+  [data-pos]:not([aria-current]):hover {background:var(--faint)}
+}
+@media(max-width:1050px) {
+  nav {gap:14px;padding:0 12px}
+  nav code {margin:0}
+  .tools {padding:8px 10px}
+}
+@media(max-width:920px) {
+  .note {font-size:12px}
+  nav {gap:10px}
+  #query {width:12em}
+  footer>span {display:none}
+}
+@media(max-width:780px) {
+  nav {flex-wrap:wrap;gap:0;justify-content:space-between;font-size:12px;padding:0 10px}
+  nav [data-set] {padding:7px 1px 5px}
+  .note {margin:8px 0;flex:1 1 50%}
+  .options {margin:3px 0}
+  .options button {min-height:32px}
+  .tools {gap:5px;padding:6px 9px;font-size:12px}
+  .tools input,.tools select {flex:1;padding:4px;width:auto}
+  .tools input {flex:1.3}
+  #total {display:none}
+  footer {padding:2px 9px;font-size:11px}
+  footer>span {display:none}
+  #notice {gap:4px}
+  nav code {display:block}
+  nav [data-set] {width:20%}
+  #query {width:0}
+}
