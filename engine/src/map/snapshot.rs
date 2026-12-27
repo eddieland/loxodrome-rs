@@ -23,6 +23,39 @@ struct Snapshot {
   failures: BTreeMap<String, Vec<Failure>>,
 }
 
+// Bound the dense columns we will build even for a sparse set of rows.
+// Apply the same limits when writing so we never keep an unreadable map.
+fn check_size(schema: &Schema, tables: impl Iterator<Item = (u8, usize)>) -> Result<(), String> {
+  let (mut rows, mut cells) = (0usize, 0usize);
+  for (kind, count) in tables {
+    rows = rows.saturating_add(count);
+    cells = cells.saturating_add(count.saturating_mul(schema.of(kind).count().max(1)));
+    if rows > 2_000_000 || cells > 32_000_000 {
+      return Err("Too many rows or cells in the kept map.".into());
+    }
+  }
+  Ok(())
+}
+
+fn valid_source(id: &str, source: TableId) -> bool {
+  let Some(value) = id.get(usize::from(source.prefix_bytes)..) else {
+    return false;
+  };
+  let digits = value.strip_prefix('-').unwrap_or(value);
+  !source.integer || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn valid_finding(item: &Value) -> bool {
+  item["key"].is_string()
+    && item["rule"].as_str().is_some_and(|name| name.starts_with("schema."))
+    && item["row"].as_u64().is_some_and(|row| row > 0)
+    && item["subjects"]
+      .as_array()
+      .is_some_and(|ids| ids.iter().all(Value::is_string))
+    && item["limit"]["alternatives"].is_array()
+    && item.get("sources").is_none()
+}
+
 impl Map {
   /// The complete input to a whole-map judgement, in engine units.
   ///
@@ -32,6 +65,10 @@ impl Map {
     if !self.piece_columns.is_empty() {
       return Err("Keep the source map before cutting it into pieces.".into());
     }
+    check_size(
+      &self.schema,
+      (0..self.tables.len() as u8).map(|k| (k, self.things(k).count())),
+    )?;
     let mut rows = BTreeMap::new();
     let mut ordinals = BTreeMap::new();
     let mut absent = Vec::new();
@@ -163,6 +200,12 @@ impl Map {
   /// Invalid rows, coverage, references or schema.
   pub fn from_snapshot(schema: Schema, text: &str) -> Result<Self, String> {
     let saved: Snapshot = serde_json::from_str(text).map_err(|e| format!("Invalid kept map: {e}"))?;
+    let counts = saved
+      .rows
+      .iter()
+      .map(|(name, rows)| Ok((schema.kind(name)?, rows.len())))
+      .collect::<Result<Vec<_>, String>>()?;
+    check_size(&schema, counts.into_iter())?;
     let mut map = Self::new(schema)?;
     if let Some(claim) = saved.covers {
       map.window = Some(Window::read(&map, &claim)?);
@@ -186,9 +229,13 @@ impl Map {
         .ok_or("Unknown rejected table in the kept map.")?;
       if map.missing_table(row.kind).is_some()
         || map.ids.find(&row.id).is_some_and(|t| map.kind(t) != NOT_HERE)
-        || !row.finding["key"].is_string()
-        || !row.finding["subjects"].is_array()
-        || row.source.is_some_and(|source| source.kind != row.kind)
+        || !valid_finding(&row.finding)
+        || row.source.is_some_and(|source| {
+          source.kind != row.kind
+            || row.finding["subjects"][0]
+              .as_str()
+              .is_some_and(|id| !valid_source(id, source))
+        })
         || row.links.keys().any(|&n| {
           !kind
             .properties
@@ -210,7 +257,7 @@ impl Map {
       if (map.kind(t) == NOT_HERE && map.omission(t).is_none())
         || failures
           .iter()
-          .any(|f| f.property >= map.schema.properties.len() || !f.finding["key"].is_string())
+          .any(|f| f.property >= map.schema.properties.len() || !valid_finding(&f.finding))
       {
         return Err("Invalid finding in the kept map.".into());
       }
@@ -221,7 +268,7 @@ impl Map {
       map.table_ids.resize(map.ids.count(), None);
       for (id, meta) in sources {
         let t = map.ids.find(&id).ok_or("Unknown table id in the kept map.")?;
-        if meta.kind as usize >= map.layout.len() || id.get(meta.prefix_bytes as usize..).is_none() {
+        if meta.kind as usize >= map.layout.len() || !valid_source(&id, meta) {
           return Err("Invalid source in the kept map.".into());
         }
         map.table_ids[t as usize] = Some(meta);
@@ -252,6 +299,37 @@ mod tests {
       assert_eq!(again.has_column(p.number), map.has_column(p.number));
     }
     again
+  }
+
+  #[test]
+  fn enforce_the_same_limits_before_writing_or_rebuilding_columns() {
+    let map = open();
+    assert!(super::check_size(&map.schema, [(0, 2_000_000)].into_iter()).is_ok());
+    assert!(super::check_size(&map.schema, [(0, 2_000_000), (1, 1)].into_iter()).is_err());
+    assert!(super::check_size(&map.schema, [(2, usize::MAX)].into_iter()).is_err());
+  }
+
+  #[test]
+  fn refuse_invalid_evidence_and_fractional_base_units() {
+    let mut map = open();
+    let rows = json!({"crs":"OGC:CRS84","units":{"thing":{"width":"in"}},
+      "thing":[{"id":"A","width":1.5},null],
+      "line":[{"id":"L","plan":[[1,2,55],[401,402,0]]}]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    let data: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+    for (path, value) in [
+      ("/rows/thing/0/width", json!(0.5)),
+      ("/rows/line/0/plan/0/2", json!(0.5)),
+      ("/omitted/0/finding/subjects", json!(true)),
+      ("/sources", json!({"A":{"kind":2,"prefix_bytes":0,"integer":true}})),
+    ] {
+      let mut bad = data.clone();
+      *bad.pointer_mut(path).unwrap() = value;
+      assert!(
+        Map::from_snapshot((*map.schema).clone(), &bad.to_string()).is_err(),
+        "{path}"
+      );
+    }
   }
 
   #[test]

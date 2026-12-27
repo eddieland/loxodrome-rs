@@ -58,7 +58,7 @@ impl Manifest {
     if !(FIXED.len()..=FIXED.len() + 512).contains(&manifest.parts.len())
       || manifest.engine.is_empty()
       || manifest.engine.len() > 80
-      || manifest.engine.contains(char::is_control)
+      || !manifest.engine.bytes().all(|b| b.is_ascii_graphic())
     {
       return Err("Invalid kept run manifest.".into());
     }
@@ -269,6 +269,9 @@ impl Run {
       || !settings.map_digest.bytes().all(|b| b.is_ascii_hexdigit())
     {
       return Err("Invalid module list or map digest in the kept run.".into());
+    }
+    if settings.refused && settings.map_digest != digest(map) {
+      return Err("The digest of the refused map does not match.".into());
     }
     for (m, &bytes) in settings.modules.iter_mut().zip(modules) {
       m.bytes = bytes.to_vec();

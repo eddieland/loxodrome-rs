@@ -375,3 +375,45 @@ fn keep_generated_parks_and_refusals() {
     assert!(opened.compare(&fresh).0);
   }
 }
+
+#[cfg(feature = "replay")]
+#[test]
+fn native_replay_grants_the_stored_budget_and_checks_the_entire_stream() {
+  use std::io::Write;
+
+  use flate2::Compression;
+  use flate2::write::ZlibEncoder;
+  use loxodrome_host::keep::{Run, replay_file};
+
+  let layout = loxodrome_schema::open(SCHEMA).unwrap().json();
+  let judge = |budget: &str| {
+    Run::capture(
+      layout.clone(),
+      Some(r#"{"crs":"OGC:CRS84","post":[{"id":"P","geometry":[0,0]}]}"#),
+      String::new(),
+      budget.into(),
+      true,
+      vec![(
+        "post.wasm".into(),
+        rule_from("post.big", "", 1, 1_000),
+        None,
+        String::new(),
+      )],
+    )
+    .unwrap()
+  };
+  assert!(!judge("").report["stopped"][0].is_null());
+  let run = judge("[\"post.big\"]\ntimes = 4\nwhy = \"It looks at all pairs.\"");
+  assert_eq!(run.report["stopped"], json!([]));
+  let (line, body) = run.pack().unwrap();
+  let mut encoder = ZlibEncoder::new(format!("{line}\n").into_bytes(), Compression::default());
+  encoder.write_all(&body).unwrap();
+  let bytes = encoder.finish().unwrap();
+  let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/native.lox");
+  fs::write(path, &bytes).unwrap();
+  assert!(replay_file(path).unwrap().0);
+  fs::write(path, &bytes[..bytes.len() - 1]).unwrap();
+  assert!(replay_file(path).is_err());
+  fs::write(path, [&bytes[..], b"extra"].concat()).unwrap();
+  assert!(replay_file(path).is_err());
+}

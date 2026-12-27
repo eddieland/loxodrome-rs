@@ -154,6 +154,9 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base:
         .get(2)
         .and_then(Value::as_i64)
         .and_then(|n| if base { valid_height(n) } else { scaled(p, n) });
+      if base && z.is_none() && point.get(2) != Some(&Value::Null) {
+        return Err("expected a height in whole micrometres or null".into());
+      }
       if z.is_none() && !(p.survey() == 2 && point.get(2) == Some(&Value::Null)) {
         invalid += 1;
         first.get_or_insert((i, x, y, point.get(2).is_none_or(Value::is_null)));

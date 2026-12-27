@@ -296,7 +296,11 @@ fn numbers(
     match value {
       Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
       Value::Number(number) if one.holds != "bool" && (base || !is_quantity || unit.is_some()) => {
-        let count = number.as_f64().unwrap_or(f64::NAN);
+        let count = if base && (is_quantity || one.holds == "int") {
+          number.as_i64().map_or(f64::NAN, |n| n as f64)
+        } else {
+          number.as_f64().unwrap_or(f64::NAN)
+        };
         let count = if is_quantity && !base {
           whole(count * factor)
         } else {
@@ -482,13 +486,8 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
 /// have their original diagnostics alongside them in the snapshot.
 pub(crate) fn restore(map: &mut Map, tables: BTreeMap<String, Vec<Row>>) -> Result<(), String> {
   let mut ids = HashSet::new();
-  let mut cells = 0;
   for (name, values) in tables {
     let kind = map.schema.kind(&name)?;
-    cells += values.len().saturating_mul(map.schema.of(kind).count().max(1));
-    if cells > 32_000_000 || ids.len() + values.len() > 2_000_000 {
-      return Err("Too many rows or cells in the kept map.".into());
-    }
     let mut rows = Vec::with_capacity(values.len());
     for mut row in values {
       let id = row.remove("id").ok_or("Missing id in the kept map.")?;
