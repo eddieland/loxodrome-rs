@@ -219,6 +219,16 @@ mod rules {
     judge::judge_near(rule, thing).map_err(PyValueError::new_err)
   }
 
+  #[pyfunction]
+  fn judge_enter(rule: i32) -> PyResult<()> {
+    with(|s| s.enter(rule)).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  fn judge_leave(rule: i32) {
+    judge::judge_leave(rule);
+  }
+
   /// JSON with everything that a rule said since the last time.
   #[pyfunction]
   fn judge_said(rule: i32) -> PyResult<String> {

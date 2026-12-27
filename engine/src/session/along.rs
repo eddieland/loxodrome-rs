@@ -52,7 +52,7 @@ impl Session {
     let subject = if line < made::FIRST {
       line
     } else {
-      self.named.first().copied().unwrap_or(line)
+      self.call.named.first().copied().unwrap_or(line)
     };
     self.not_known(reason, subject);
   }
@@ -77,7 +77,7 @@ impl Session {
 
   fn open_profile(&mut self, field: Field, left: Vec<Thing>, right: Vec<Thing>) -> Option<i32> {
     if left.is_empty() || (field != Field::Height && right.is_empty()) {
-      let &subject = self.named.first().or(left.first()).or(right.first())?;
+      let &subject = self.call.named.first().or(left.first()).or(right.first())?;
       self.trouble(Error::Short(subject));
       return None;
     }

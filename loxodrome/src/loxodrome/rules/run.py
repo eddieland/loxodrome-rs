@@ -196,14 +196,18 @@ class Judge:
 
     def some(self, things: Iterable[int]) -> None:
         """Judge some things. What comes of it waits for `said`."""
-        with self.asked.here():
-            token = _emitted_type.set(self.rule.rule.limit.of or int)
-            numbers = _numbers.set(self.rule.rule.numbers)
-            try:
-                self._some(things)
-            finally:
-                _numbers.reset(numbers)
-                _emitted_type.reset(token)
+        core.judge_enter(self.number)
+        try:
+            with self.asked.here():
+                token = _emitted_type.set(self.rule.rule.limit.of or int)
+                numbers = _numbers.set(self.rule.rule.numbers)
+                try:
+                    self._some(things)
+                finally:
+                    _numbers.reset(numbers)
+                    _emitted_type.reset(token)
+        finally:
+            core.judge_leave(self.number)
 
     def _some(self, things: Iterable[int]) -> None:
         rule, kinds = self.number, self.kinds

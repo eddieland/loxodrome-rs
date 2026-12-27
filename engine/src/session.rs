@@ -65,15 +65,36 @@ impl<T> Shelf<T> {
 #[derive(Default)]
 pub struct Session {
   maps: Vec<Option<Map>>,
-  /// Inputs and additional readings, in declaration order and base units.
-  pub(crate) numbers: Vec<(Slot, Option<f64>)>,
-  pub(crate) number_error: Option<(i32, &'static str)>,
   revision: u64,
   /// Map switches retire active judgements without invalidating cached
   /// readings.
   map_epoch: u64,
   open: usize,
   views: views::Views,
+  pub(crate) call: Judgement,
+  // Only interpreted rules can start another judgement on the same thread.
+  active: Option<i32>,
+  parents: Vec<(i32, Judgement)>,
+  /// How many numbers of lines that were made are used up.
+  made: Thing,
+  along: along::Along,
+  places: Shelf<Place>,
+  lists: Shelf<Vec<f64>>,
+  /// Incomplete searches and the first thing beyond the certain prefix.
+  prefixes: Vec<(i32, Thing)>,
+  reasons: Shelf<Unknown>,
+  /// The last of them that nobody asked for yet.
+  why: Option<i32>,
+}
+
+/// What belongs to one judgement, even while the host runs another one.
+/// The shelves and their ticket counters stay with the session. Restoring a
+/// caller must never bring back a view that has expired.
+#[derive(Default)]
+pub(crate) struct Judgement {
+  /// Inputs and additional readings, in declaration order and base units.
+  pub(crate) numbers: Vec<(Slot, Option<f64>)>,
+  pub(crate) number_error: Option<(i32, &'static str)>,
   /// What is judged comes first. Everything that a finding names follows.
   named: Vec<Thing>,
   /// The same, to find one.
@@ -93,16 +114,8 @@ pub struct Session {
   pub(crate) blocked: Option<(&'static str, String)>,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
-  /// How many numbers of lines that were made are used up.
-  made: Thing,
-  along: along::Along,
-  places: Shelf<Place>,
-  lists: Shelf<Vec<f64>>,
-  /// Incomplete searches and the first thing beyond the certain prefix.
-  prefixes: Vec<(i32, Thing)>,
-  reasons: Shelf<Unknown>,
-  /// The last of them that nobody asked for yet.
-  why: Option<i32>,
+  invalid: bool,
+  cause: Option<String>,
 }
 
 /// Additional numbers declared by the rule. An input survives every emit.
@@ -193,55 +206,96 @@ impl Session {
     self.maps.get(self.open)?.as_ref()
   }
   pub(crate) fn cause(&self) -> Option<String> {
-    self.views.cause.clone()
+    self.call.cause.clone()
   }
   /// Whether the current call has staged measurements, before it returns.
   pub fn has_emissions(&self) -> bool {
-    !self.emitted.is_empty()
+    !self.call.emitted.is_empty()
   }
   pub(crate) fn take_emissions(&mut self) -> Vec<Emission> {
-    self.others.clear();
-    std::mem::take(&mut self.emitted)
+    self.call.others.clear();
+    std::mem::take(&mut self.call.emitted)
   }
   /// What the finding of this judgement names, the judged things first.
   pub fn named(&self) -> &[Thing] {
-    &self.named
+    &self.call.named
   }
   /// Everything read since the last judgement began, each once.
   pub fn touched(&mut self) -> &[Thing] {
-    self.touched.sort_unstable();
-    self.touched.dedup();
-    &self.touched
+    self.call.touched.sort_unstable();
+    self.call.touched.dedup();
+    &self.call.touched
   }
 
   /// From here to the next judgement a rule may look so far, in micrometers.
   pub(crate) fn look(&mut self, reach: Option<f64>) {
-    self.reach = reach;
+    self.call.reach = reach;
   }
   pub(crate) fn emission_format(&mut self, whole: bool, labels: usize) {
-    self.whole_emissions = whole;
-    self.emission_labels = labels;
+    self.call.whole_emissions = whole;
+    self.call.emission_labels = labels;
   }
   /// Misuse of a search or an emission.
   pub(crate) fn wrong_look(&self) -> Option<&'static str> {
-    self.wrong_look
+    self.call.wrong_look
+  }
+
+  /// Enter a batch of interpreted calls.
+  ///
+  /// # Errors
+  /// The judge owns the accumulating report, so recursive use of that
+  /// very judge would mix two reports.
+  pub fn enter(&mut self, rule: i32) -> Result<(), &'static str> {
+    if self.active == Some(rule) || self.parents.iter().any(|(parent, _)| *parent == rule) {
+      return Err("the same judge is already running");
+    }
+    if let Some(parent) = self.active.replace(rule) {
+      self.parents.push((parent, std::mem::take(&mut self.call)));
+      self.retire();
+    }
+    Ok(())
+  }
+
+  pub(crate) fn leave(&mut self) {
+    self.active = self.parents.pop().map(|(parent, call)| {
+      self.retire();
+      self.call = call;
+      parent
+    });
+  }
+
+  pub(crate) fn start(&mut self, first: i32, second: i32) {
+    self.clear();
+    for thing in [first, second] {
+      if let Some(thing) = self.touch(thing) {
+        self.call.named.push(thing);
+        self.call.names.insert(thing);
+      }
+    }
+    self.call.judged = self.call.named.len();
   }
 
   pub(crate) fn clear(&mut self) {
-    self.views.clear();
-    self.numbers.clear();
-    self.number_error = None;
-    self.named.clear();
-    self.names.clear();
-    self.judged = 0;
-    self.emitted.clear();
-    self.others.clear();
+    self.call.invalid = false;
+    self.call.cause = None;
+    self.call.numbers.clear();
+    self.call.number_error = None;
+    self.call.named.clear();
+    self.call.names.clear();
+    self.call.judged = 0;
+    self.call.emitted.clear();
+    self.call.others.clear();
     self.emission_format(false, 0);
-    self.touched.clear();
-    self.home = None;
-    self.reach = None;
-    self.blocked = None;
-    self.wrong_look = None;
+    self.call.touched.clear();
+    self.call.home = None;
+    self.call.reach = None;
+    self.call.blocked = None;
+    self.call.wrong_look = None;
+    self.retire();
+  }
+
+  fn retire(&mut self) {
+    self.views.clear();
     self.along.clear();
     self.places.clear();
     self.lists.clear();
@@ -257,15 +311,15 @@ impl Session {
     self.reasons.get(number).copied()
   }
   fn block(&mut self, reason: &'static str, thing: Thing) {
-    if self.blocked.is_none() && self.views.cause.is_none() {
-      self.views.cause = self
+    if self.call.blocked.is_none() && self.call.cause.is_none() {
+      self.call.cause = self
         .map()
         .and_then(|m| m.omission(thing)?.finding["key"].as_str().map(str::to_owned));
     }
-    self.emitted.clear();
-    self.named.truncate(self.judged);
+    self.call.emitted.clear();
+    self.call.named.truncate(self.call.judged);
     let id = self.map().expect("selected map").id(thing).to_owned();
-    self.blocked.get_or_insert((reason, id));
+    self.call.blocked.get_or_insert((reason, id));
     self.touch(thing as i32);
   }
 
@@ -286,9 +340,9 @@ impl Session {
       {
         self.block(reason, t);
       } else {
-        self.emitted.clear();
-        self.named.truncate(self.judged);
-        self.blocked.get_or_insert((reason, target));
+        self.call.emitted.clear();
+        self.call.named.truncate(self.call.judged);
+        self.call.blocked.get_or_insert((reason, target));
       }
       return None;
     }
@@ -298,8 +352,8 @@ impl Session {
   fn touch(&mut self, thing: i32) -> Option<Thing> {
     let thing = Thing::try_from(thing).ok()?;
     // What a made line consists of was read when it was made.
-    if thing < made::FIRST && self.touched.last() != Some(&thing) {
-      self.touched.push(thing);
+    if thing < made::FIRST && self.call.touched.last() != Some(&thing) {
+      self.call.touched.push(thing);
     }
     Some(thing)
   }
@@ -313,15 +367,15 @@ impl Session {
   /// Everything is measured in the plane at the first position of what is
   /// judged, or if that has none, at the first place that is asked about.
   fn home(&mut self, place: &Place) -> Home {
-    if let Some(home) = self.home {
+    if let Some(home) = self.call.home {
       return home;
     }
-    let first = self.named.first().copied();
+    let first = self.call.named.first().copied();
     let first = first.and_then(|thing| {
       let map = self.map()?;
       (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0))
     });
-    *self.home.insert(Home::at(first.as_ref().unwrap_or(place)))
+    *self.call.home.insert(Home::at(first.as_ref().unwrap_or(place)))
   }
 }
 
@@ -457,6 +511,9 @@ pub fn select(map: i32) -> i32 {
   with(|session| {
     if session.selected() != map {
       session.map_epoch += 1;
+    } else if session.active.is_some() {
+      session.retire();
+      return i32::from(session.map().is_some());
     }
     session.clear();
     session.open = map as usize;
@@ -480,14 +537,13 @@ pub fn drop_map(map: i32) -> i32 {
 /// Empty the shelves, and say what is judged now: one thing, or two.
 pub fn begin(first: i32, second: i32) -> i32 {
   with(|session| {
-    session.clear();
-    for thing in [first, second] {
-      if let Some(thing) = session.touch(thing) {
-        session.named.push(thing);
-        session.names.insert(thing);
-      }
+    // A drawing helper can release its scratch places during a rule. Only
+    // the judge may start a fresh judgement and clear a failed read.
+    if session.active.is_some() {
+      session.retire();
+    } else {
+      session.start(first, second);
     }
-    session.judged = session.named.len();
     0
   })
 }
@@ -497,9 +553,9 @@ pub fn name(thing: i32) -> i32 {
   with(|session| {
     if let Ok(thing) = Thing::try_from(thing)
       && thing < made::FIRST
-      && session.names.insert(thing)
+      && session.call.names.insert(thing)
     {
-      session.named.push(thing);
+      session.call.named.push(thing);
     }
     0
   })
@@ -510,40 +566,41 @@ pub fn name(thing: i32) -> i32 {
 pub fn emit(other: i32, value: f64, place: i32) -> i32 {
   with(|s| {
     let thing = other as Thing;
-    if s.judged == 0
+    if s.call.judged == 0
       || !s.map().is_some_and(|m| m.kind(thing) != crate::map::NOT_HERE)
       || !value.is_finite()
       || place < -1
       || place >= 0 && s.place(place).is_none()
     {
-      s.wrong_look = Some("invalid thing, value or place in emit");
+      s.call.wrong_look = Some("invalid thing, value or place in emit");
       return -1;
     }
-    if s.whole_emissions && value.fract() != 0.0 {
-      s.wrong_look = Some("emit needs a whole number for this limit");
+    if s.call.whole_emissions && value.fract() != 0.0 {
+      s.call.wrong_look = Some("emit needs a whole number for this limit");
       return -1;
     }
     // Check the complete target now. A later gap may discard this batch
     // before comparison, but it must not hide a malformed measurement.
     if s
+      .call
       .numbers
       .iter()
       .any(|(slot, reading)| *slot != Slot::Input && reading.is_none())
     {
-      s.wrong_look = Some("missing additional reading in emit. Supply it with also");
+      s.call.wrong_look = Some("missing additional reading in emit. Supply it with also");
       return -1;
     }
-    if !s.others.insert(thing) {
-      s.wrong_look = Some("emit names the same thing twice in one call");
+    if !s.call.others.insert(thing) {
+      s.call.wrong_look = Some("emit names the same thing twice in one call");
       return -1;
     }
     s.touch(other);
-    let mut named = s.named[..s.judged].to_vec();
+    let mut named = s.call.named[..s.call.judged].to_vec();
     if !named.contains(&thing) {
       named.push(thing);
     }
-    for extra in s.named.drain(s.judged..) {
-      s.names.remove(&extra);
+    for extra in s.call.named.drain(s.call.judged..) {
+      s.call.names.remove(&extra);
       if extra != thing {
         named.push(extra);
       }
@@ -551,11 +608,12 @@ pub fn emit(other: i32, value: f64, place: i32) -> i32 {
     // An input belongs to the rule. An `also` belongs to just the next
     // emission, so the next candidate must supply its own readings.
     let numbers = s
+      .call
       .numbers
       .iter_mut()
       .map(|(slot, value)| (*slot, if *slot == Slot::Input { *value } else { value.take() }))
       .collect();
-    s.emitted.push(Emission {
+    s.call.emitted.push(Emission {
       numbers,
       other,
       value,
@@ -585,18 +643,18 @@ pub fn natural_log(value: f64) -> f64 {
 fn show_on_last(label: Label, place: i32) -> i32 {
   with(|s| {
     if let Label::Index(index) = &label
-      && *index as usize >= s.emission_labels
+      && *index as usize >= s.call.emission_labels
     {
-      s.wrong_look = Some("unknown label in emit");
+      s.call.wrong_look = Some("unknown label in emit");
       return -1;
     }
     if s.place(place).is_some()
-      && let Some(one) = s.emitted.last_mut()
+      && let Some(one) = s.call.emitted.last_mut()
     {
       one.shown.push((label, place));
       return 0;
     }
-    s.wrong_look = Some("emit_show needs a measurement and a place");
+    s.call.wrong_look = Some("emit_show needs a measurement and a place");
     -1
   })
 }
@@ -630,10 +688,11 @@ pub fn has_column(property: i32) -> i32 {
 /// A measurement input in base units. Limits are private to the engine.
 pub fn rule_input(slot: i32) -> f64 {
   with(|session| {
-    if let Some((Slot::Input, Some(value))) = session.numbers.get(slot as usize) {
+    if let Some((Slot::Input, Some(value))) = session.call.numbers.get(slot as usize) {
       return *value;
     }
     session
+      .call
       .number_error
       .get_or_insert((slot, "Read a declared input with setting"));
     f64::NAN
@@ -644,7 +703,7 @@ pub fn rule_input(slot: i32) -> f64 {
 /// answer.
 pub fn rule_also(slot: i32, value: f64) -> i32 {
   with(|session| {
-    let problem = match session.numbers.get_mut(slot as usize) {
+    let problem = match session.call.numbers.get_mut(slot as usize) {
       Some((Slot::Count | Slot::Quantity, None)) if !value.is_finite() => "Supply a finite number",
       Some((Slot::Count, None)) if value.fract() != 0.0 => "Supply a whole number",
       Some((Slot::Count | Slot::Quantity, reading @ None)) => {
@@ -653,7 +712,7 @@ pub fn rule_also(slot: i32, value: f64) -> i32 {
       }
       _ => "Supply exactly one additional reading for a declared limit",
     };
-    session.number_error.get_or_insert((slot, problem));
+    session.call.number_error.get_or_insert((slot, problem));
     -1
   })
 }
@@ -670,7 +729,7 @@ pub fn number_of(thing: i32, property: i32) -> f64 {
       .get(property as usize)
       .is_some_and(crate::schema::Property::geometry)
     {
-      session.views.invalid = true;
+      session.call.invalid = true;
       return None;
     }
     session.check_promise(thing, property as usize)?;

@@ -117,6 +117,10 @@ def test_catching_a_block_does_not_rescue_a_pass() -> None:
         try:
             chute.descent.end().height_um()
         except ValueError:
+            # A drawing helper can empty the shelves, and asking for the
+            # map's findings reselects the same map. Neither ends the call.
+            core.begin(-1, -1)
+            assert on.findings
             return Measured(0)
         return Measured(1600000)
 
@@ -129,6 +133,64 @@ def test_catching_a_block_does_not_rescue_a_pass() -> None:
         assert gap["cause"] == on.findings[0]["key"]
         on.change(survey())
         assert judge.all().findings[0]["measured"] == 1600000
+
+
+@pytest.mark.parametrize("inside_first", [False, True])
+@pytest.mark.parametrize("catch", [False, True])
+@pytest.mark.parametrize("sound", [0, 1, 2])
+def test_nested_judgements_keep_their_own_failed_read(inside_first: bool, catch: bool, sound: int) -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured
+    from loxodrome.rules.run import Judge, Outcome
+
+    # The two broken surveys must point to different findings. The sound
+    # survey must still produce its own verdict, wherever it is in the stack.
+    ids = ["elm", "oak", "ash"]
+    rows = [
+        {"id": name, "descent": [[0, 0, 1600 if i == sound else None], [10000, 0, 0]]} for i, name in enumerate(ids)
+    ]
+    answers: dict[int, tuple[Outcome, list[int]]] = {}
+
+    def run(i: int) -> None:
+        def inside() -> None:
+            if i + 1 < len(ids):
+                run(i + 1)
+
+        def read(chute: Any) -> Measured:
+            if inside_first:
+                inside()
+            try:
+                return Measured(chute.descent.start().height_um())
+            except ValueError:
+                if not catch:
+                    raise
+                return Measured(0)
+            finally:
+                if not inside_first:
+                    inside()
+
+        rule = copy(park.rule("chute.drop"))
+        rule.judge = read
+        with closing(Judge(park.schema, rule)) as judge:
+            answers[i] = judge.again(i)
+
+    with closing(Map.of_rows(park.schema, {"crs": crs, "chute": rows})) as on:
+        causes = {f["subjects"][0]: f["key"] for f in on.findings}
+        run(0)
+        for i, name in enumerate(ids):
+            outcome, reads = answers[i]
+            if i == sound:
+                assert not outcome.gaps
+                assert [f["key"] for f in outcome.findings] == [f"chute.drop/{name}"]
+            else:
+                assert not outcome.findings
+                [gap] = outcome.gaps
+                assert (gap["key"], gap["cause"]) == (f"chute.drop/{name}", causes[name])
+            assert reads == [i]
+        # No earlier failure leaks into a subsequent judgement.
+        with closing(Judge(park.schema, park.rule("chute.drop"))) as later:
+            assert [f["key"] for f in later.again(sound)[0].findings] == [f"chute.drop/{ids[sound]}"]
 
 
 @pytest.mark.parametrize("change", ["edit", "switch"])

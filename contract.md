@@ -53,7 +53,10 @@ branches. Hosts compare the sorted names to the module. No declaration grants
 a read. On every import, check `read_status` before returning to guest code.
 One interrupts this call and discards its staged answer. Two stops the rule.
 A zero permits the result, including the missing-sample marker for an optional
-height. A new call, map selection or edit retires all tickets. `geometry_of`
+height. A nested Python judgement has its own reads, failures and pending
+answer. Returning to the caller restores its first failure even if it caught
+the exception. Compiled rules cannot import the host's judgement controls.
+A new call, map selection or edit retires all tickets. `geometry_of`
 binds a ticket to the owner, property and declared type. `geometry_vertex`
 issues original vertices, `vertex_height` reads observations and
 `geometry_height` interpolates only on that same owner. A judgement cannot
