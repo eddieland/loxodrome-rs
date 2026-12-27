@@ -12,6 +12,7 @@ pub mod rules {
     chute_crossings,
     chute_surveys,
     chute_enters,
+    chute_turns,
     chute_shade,
     chute_ends,
     chute_grade,

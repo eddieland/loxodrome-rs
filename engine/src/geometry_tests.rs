@@ -273,6 +273,25 @@ fn a_line_through_the_same_position_twice_crosses_there_once() {
   }
 }
 
+#[test]
+fn a_return_and_a_later_touch_mark_the_same_turn_once() {
+  // At 60 degrees the return ends one longitude step (56 um)
+  // beside the first leg. The last leg touches the turn again.
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[{"id":"a","plan":[
+    [0,60_000_000_000_i64,0],[0,60_000_100_000_i64,1],[0,60_000_100_000_i64,2],
+    [1,60_000_080_000_i64,3],[10_000,60_000_080_000_i64,4],[10_000,60_000_100_000_i64,5],
+    [0,60_000_100_000_i64,6]
+  ]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  let [turn] = all(own_crossings(0))[..] else {
+    panic!("one turn");
+  };
+  assert_eq!(place_distance(turn, place_on(0, 1)), 0.0);
+  assert_eq!(place_height(turn), 1000.0);
+}
+
 /// Each position is where the line comes to it, whatever was added up before.
 #[test]
 fn a_bend_far_along_a_line_is_that_bend() {

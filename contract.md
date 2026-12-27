@@ -340,6 +340,8 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
+For adjacent edges, `own_crossings` reports the turn once for an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
+
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
 A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. For a direct loop over neighbours, read `list_at` from zero until NaN. Counting, materialising, or stepping beyond the known prefix of an incomplete search prevents a verdict. The prefix ends at the first possible missing neighbour in distance and id order. A search beyond [map coverage](#map-coverage) has no prefix. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.
