@@ -163,6 +163,15 @@ def test_omitted_and_empty_tables_control_reverse_links() -> None:
         assert judge(on, "post.load").gaps == []
 
 
+@pytest.mark.parametrize("recover", [False, True])
+def test_unsupplied_destination_in_column_input(recover: bool) -> None:
+    slides = Table({"id": [1], "geometry": [s.force_2d(line)], "posts": [[2]]}, prefix="S/", crs="OGC:CRS84")
+    with closing(open_map(schema, slide=slides, recover=recover)) as on:
+        assert not on.findings
+        [gap] = judge(on, "post.near").gaps
+        assert (gap["reason"], gap["about"]) == ("missing_table", "post")
+
+
 def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
     pa = pytest.importorskip("pyarrow")
     data = pa.table({"id": [1], "geometry": [s.force_2d(line).wkb], "tested_with_g": [0]})

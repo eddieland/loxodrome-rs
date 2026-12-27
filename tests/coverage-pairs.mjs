@@ -107,10 +107,10 @@ function pair(seed) {
     retained++;
   }
   if ([4, 5, 11].includes(test)) expect("post_clear", post.id, "schema");
-  if (test === 6) expect("post_near", slide.id, "schema", post.id);
+  if (test === 6) expect("post_near", slide.id, "missing_table", "post");
   if (test === 7) {
-    expect("chute_ends", chute.id, "schema", pit.id);
-    expect("chute_drops", chute.id, "schema", pit.id);
+    expect("chute_ends", chute.id, "missing_table", "pit");
+    expect("chute_drops", chute.id, "missing_table", "pit");
   }
   if (test === 8) {
     expect("slide_total", slide.id);
@@ -122,7 +122,7 @@ function pair(seed) {
       assert.deepEqual(after.get(key).said, before.get(key).said, key);
     }
   }
-  if (test === 9) expect("net_tested", net.id, "schema", net.corner);
+  if (test === 9) expect("net_tested", net.id, "missing_table", "corner");
   if (test === 15) expect("net_tested", net.id, "schema");
   for (const [key, a] of before) {
     const b = after.get(key);

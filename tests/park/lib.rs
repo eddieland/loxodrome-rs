@@ -32,6 +32,7 @@ pub mod rules {
     post_pair,
     post_rope,
     post_room,
+    slide_offset,
     slide_total,
     post_stops
   );

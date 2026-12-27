@@ -93,6 +93,32 @@ struct SuspendedJudgement {
   emission_places: Vec<Option<Place>>,
 }
 
+enum BadAnswer {
+  Invalid(&'static str),
+  Repeated(String),
+}
+
+impl BadAnswer {
+  fn explain(&self, file: &str) -> String {
+    let id = match self {
+      Self::Invalid(why) => return (*why).into(),
+      Self::Repeated(id) => id,
+    };
+    let example = if file.ends_with(".rs") {
+      "RULE.emit_at(other, place, || Ok(measured(value)))"
+    } else if file.ends_with(".ts") {
+      "emit(other, () => ({ value }), place)"
+    } else if file.ends_with(".py") {
+      "emit(other, lambda: Measured(value), place)"
+    } else {
+      "emit_begin(other, place)"
+    };
+    format!(
+      "emit repeated partner {id:?} without a distinct place. Emit once per partner or give each crossing a different place on the first judged thing with {example}"
+    )
+  }
+}
+
 /// What belongs to one judgement, even while the host runs another one.
 /// The shelves and their ticket counters stay with the session. Restoring a
 /// caller must never bring back a view that has expired.
@@ -130,7 +156,7 @@ pub(crate) struct Judgement {
   // the survey. Only an explicit bound can settle this unanswered read.
   unfinished_walk: bool,
   /// A word was used incorrectly, even if the caller ignored its return value.
-  wrong_look: Option<&'static str>,
+  wrong_look: Option<BadAnswer>,
   near_error: Option<String>,
   invalid: bool,
   cause: Option<String>,
@@ -267,7 +293,10 @@ impl Session {
   pub(crate) fn take_emissions(&mut self) -> Vec<Emission> {
     self.call.others.clear();
     if self.call.scope.take().is_some() {
-      self.call.wrong_look.get_or_insert("unfinished emission");
+      self
+        .call
+        .wrong_look
+        .get_or_insert(BadAnswer::Invalid("unfinished emission"));
     }
     std::mem::take(&mut self.call.emitted)
   }
@@ -293,11 +322,16 @@ impl Session {
   /// Misuse of a search or an emission.
   pub(crate) fn wrong_look(&self) -> Option<String> {
     self
+      .detail("")
+      .or_else(|| self.call.scope.as_ref().map(|_| "unfinished emission".to_owned()))
+  }
+
+  fn detail(&self, file: &str) -> Option<String> {
+    self
       .call
       .near_error
       .clone()
-      .or_else(|| self.call.wrong_look.map(str::to_owned))
-      .or_else(|| self.call.scope.as_ref().map(|_| "unfinished emission".to_owned()))
+      .or_else(|| self.call.wrong_look.as_ref().map(|why| why.explain(file)))
   }
 
   /// Enter a batch of interpreted calls.
@@ -737,7 +771,7 @@ impl Session {
   }
 
   fn bad_answer(&mut self, why: &'static str) -> i32 {
-    self.call.wrong_look = Some(why);
+    self.call.wrong_look.get_or_insert(BadAnswer::Invalid(why));
     -1
   }
 
@@ -787,7 +821,9 @@ impl Session {
       }
     };
     if !fresh {
-      return self.bad_answer("emit names the same thing twice in one call at the same place");
+      let id = self.map().expect("a valid target").ids.name(thing).to_owned();
+      self.call.wrong_look.get_or_insert(BadAnswer::Repeated(id));
+      return -1;
     }
     self.touch(target.other);
     let mut named = self.call.named[..self.call.judged].to_vec();
@@ -843,7 +879,7 @@ fn show_on_last(label: Label, place: i32) -> i32 {
     if let Label::Index(index) = &label
       && *index as usize >= s.call.emission_labels
     {
-      s.call.wrong_look = Some("unknown label in emit");
+      s.call.wrong_look = Some(BadAnswer::Invalid("unknown label in emit"));
       return -1;
     }
     if s.place(place).is_some()
@@ -852,7 +888,7 @@ fn show_on_last(label: Label, place: i32) -> i32 {
       one.shown.push((label, place));
       return 0;
     }
-    s.call.wrong_look = Some("emit_show needs a measurement and a place");
+    s.call.wrong_look = Some(BadAnswer::Invalid("emit_show needs a measurement and a place"));
     -1
   })
 }
@@ -988,7 +1024,7 @@ pub fn written(thing: i32, property: i32) -> i32 {
     let p = m.schema.properties.get(property as usize)?;
     let kind = m.kind(t);
     if p.reverse_of.is_some() || p.link != "several" || !m.schema.of(kind).any(|own| own.number == p.number) {
-      s.call.wrong_look = Some("written needs a forward link list of this kind");
+      s.call.wrong_look = Some(BadAnswer::Invalid("written needs a forward link list of this kind"));
       return None;
     }
     Some(m.links(t, p.number)?.len() as i32)
@@ -1232,8 +1268,16 @@ pub fn why() -> i32 {
   handle(with(|session| session.why.take()))
 }
 
-/// Why a search stopped this judgement. Read before leaving it, even on a guest
-/// trap.
+/// Why a search stopped this judgement.
 pub fn near_error() -> Option<String> {
   with(|s| s.call.near_error.clone())
+}
+
+/// Detail from a failed word, even if the guest trapped. An interrupted
+/// callback is not by itself an unfinished emission.
+pub fn rule_error(file: &str) -> Option<String> {
+  with(|s| {
+    s.detail(file)
+      .or_else(|| s.call.number_error.map(|(_, why)| why.to_owned()))
+  })
 }

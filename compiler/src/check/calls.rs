@@ -1234,7 +1234,9 @@ impl Body<'_, '_> {
     }
     known.sort();
     let called = format!("{name}()");
-    let more = if property {
+    let more = if name == "nearest" && matches!(kind, Type::Geometry(_)) {
+      ". Call nearest on the line itself, as in `slide.nearest(post.place())`".into()
+    } else if property {
       ". It is a property: leave out the `()`".into()
     } else if known.contains(&called) {
       ". It is a word: write `()` after it".into()

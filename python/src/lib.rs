@@ -242,6 +242,11 @@ mod rules {
   }
 
   #[pyfunction]
+  fn rule_error() -> Option<String> {
+    loxodrome_engine::session::rule_error(".py")
+  }
+
+  #[pyfunction]
   fn near_error() -> Option<String> {
     loxodrome_engine::session::near_error()
   }

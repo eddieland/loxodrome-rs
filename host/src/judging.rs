@@ -17,6 +17,7 @@
 //! there. The command then ends with 1. A rule on trial never does that: what
 //! it says stands in `tried`.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -56,13 +57,13 @@ pub fn command(mut given: Vec<String>) -> u8 {
     return 2;
   };
   match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile, record_passes)) {
-    Ok(said) => {
+    Ok((said, absent)) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
         return 3;
       }
       if as_text {
-        print!("{}", lines(&said));
+        print!("{}", lines(&said, absent));
       } else {
         println!("{said:#}");
       }
@@ -130,7 +131,7 @@ pub(crate) fn bound(finding: &Value) -> &'static str {
   }
 }
 
-fn lines(report: &Value) -> String {
+fn lines(report: &Value, mut absent: BTreeSet<String>) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
   let (mut out, mut sums) = (String::new(), String::new());
@@ -172,6 +173,9 @@ fn lines(report: &Value) -> String {
     }
     for one in &gaps {
       let about = text(&one["about"]);
+      if one["reason"] == "missing_table" {
+        absent.insert(about.clone());
+      }
       out += &format!(
         "no verdict{on_trial}: {}: {}: {}{}\n",
         text(&one["rule"]),
@@ -196,6 +200,9 @@ fn lines(report: &Value) -> String {
       );
     }
   }
+  for table in absent {
+    sums += &format!("The {table} table is absent from the map. Supply it or write \"{table}\": [] if it is empty.\n");
+  }
   out + &sums
 }
 
@@ -207,7 +214,7 @@ fn run(
   (budgets, grants): &(Budgets, u32),
   profile: &str,
   record_passes: bool,
-) -> Result<Value, String> {
+) -> Result<(Value, BTreeSet<String>), String> {
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
   let schema = text(schema)?;
   let mut map = Schema::read(&schema).and_then(Map::new)?;
@@ -271,11 +278,20 @@ fn run(
   }
   let data = match text(map_file) {
     Ok(text) => text,
-    Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
+    Err(error) => return Ok((crate::refused(rows::fatal(&error), record_passes), BTreeSet::new())),
   };
   if let Err(error) = rows::edit(&mut map, &data) {
-    return Ok(crate::refused(rows::refused(&schema, &data, &error), record_passes));
+    return Ok((
+      crate::refused(rows::refused(&schema, &data, &error), record_passes),
+      BTreeSet::new(),
+    ));
   }
+  // A missing first table produces no jobs, hence no gaps to count.
+  let absent = all
+    .iter()
+    .flat_map(Rule::first_kinds)
+    .filter_map(|kind| map.missing_table(kind).map(str::to_owned))
+    .collect();
   let map = with(|session| session.hold_map(map));
   let said = report_open_recording(&mut all, profile, record_passes);
   drop_map(map);
@@ -303,7 +319,7 @@ fn run(
       );
     }
   }
-  Ok(said)
+  Ok((said, absent))
 }
 
 /// A rule that says what its examples expect.
@@ -332,10 +348,21 @@ mod tests {
     report["findings"].as_array_mut().unwrap().push(one.clone());
     one["at"] = json!({"lon_ndeg":1,"lat_ndeg":2});
     report["tried"] = json!({"findings":[one]});
-    let printed = lines(&report);
+    let printed = lines(&report, Default::default());
     assert!(printed.contains("P: longitude -12.345678901°, latitude 34.000000000°"));
     assert!(printed.contains("P: place unknown"));
     assert!(printed.contains("on trial: post.room: P: longitude 0.000000001°, latitude 0.000000002°"));
+  }
+
+  #[test]
+  fn missing_tables_are_named_once_beside_the_counts() {
+    let gap = json!({"rule":"frame.posts","subjects":["S"],"reason":"missing_table","about":"post"});
+    let report = json!({"gaps":[gap,gap],"tried":{"gaps":[gap]}});
+    let printed = lines(&report, ["slide".into()].into());
+    assert!(printed.contains("without a verdict: 2"));
+    assert_eq!(printed.matches("post table is absent").count(), 1);
+    assert!(printed.contains("write \"post\": [] if it is empty"));
+    assert!(printed.contains("slide table is absent"));
   }
 
   #[test]

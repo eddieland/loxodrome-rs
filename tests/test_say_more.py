@@ -257,9 +257,13 @@ def test_duplicate_or_unfinished_emission_stops_the_rule() -> None:
         with (
             closing(Map.of_rows(USE.schema, ROWS)),
             closing(Judge(USE.schema, loaded)) as rule,
-            pytest.raises(SchemaError),
+            pytest.raises(SchemaError) as error,
         ):
             rule.all()
+        if function is repeat:
+            assert f"test_say_more.py:{twice.__code__.co_firstlineno + 2}:" in str(error.value)
+            assert 'emit repeated partner "A"' in str(error.value)
+            assert "emit(other, lambda: Measured(value), place)" in str(error.value)
 
 
 def test_horizon_rejects_a_longer_walk() -> None:

@@ -4,9 +4,9 @@ For changes to the engine, libraries or tools, read [CONTRIBUTING.md](CONTRIBUTI
 
 ## Start with one rule
 
-1. Read your folder's `schema.toml` and [choose an example](#which-one-to-copy). Starting from scratch? Follow the [wheel README](loxodrome/README.md#rules-on-a-map-of-your-own) for `schema.toml`, `rules/tree_load.py` and `rules/tree_load.toml`. Use underscores in Python folder names. The build generates `kinds`.
-2. Copy the rule and its matching TOML file into `rules/`. Put one rule in each source file. Code names the limit and its quantity, as in `AtMost("max_gap_mm", Length)` or `AtMost("max_posts")` for a count. The file gives the value, `why` and `severity` (`error`, `warning` or `info`). Use `trial = true` to report findings without counting them. Give a `range` for local overrides. See [numbers](docs/numbers.md) for bands, shared values, inputs and profiles.
-3. Work out examples by hand. Test a pass and a failure one unit apart at **each** edge. A band passes at either end and fails one unit inside. `Above` and `Below` fail at equality. Test every exception and an unknown read. In an optional choice or link, `where = { style = false }` selects explicit `null`. An omitted field is unknown. It gives a gap if it can change the verdict.
+1. Read your folder's `schema.toml` and [choose an example](#which-one-to-copy). Starting from scratch? Follow the [wheel README](loxodrome/README.md#rules-on-a-map-of-your-own). Use underscores in Python folder names. The build generates `kinds`.
+2. Copy one rule and its TOML into `rules/`. Use one source file per rule. Code names the limit and its quantity, as in `AtMost("max_gap_mm", Length)` or `AtMost("max_posts")` for a count. The file gives the value, `why` and `severity` (`error`, `warning` or `info`). Use `trial = true` to report findings without counting them. Give a `range` for local overrides. Put `except` above `[numbers]`. See [numbers](docs/numbers.md) for bands, shared values, inputs and profiles.
+3. Work out examples by hand. Test a pass and a failure one unit apart at **each** edge. A band passes at either end and fails one unit inside. Test every exception and an unknown read. In an optional choice or link, `where = { style = false }` selects explicit `null`. An omitted field is unknown. It gives a gap if it can change the verdict.
 4. Run `try` on the examples, then on a [map](tests/park/chutes.json). Fix each `wrong` and investigate each `look`. If the rule and the example disagree, check both against the request. Explain what you decided and what remains unknown.
 
 Only run source commands on code you trust. They import the rule. Ruff can rewrite Python files to format them and fix lint errors, including removing unused imports. Rebuild the schema and modules together when the contract changes.
@@ -35,7 +35,7 @@ make profile rule=example/playground/rules/swing_room.py map=FILE
 
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 
-Give each map and edit `"crs":"OGC:CRS84"` with longitude first. Give an empty table for a kind known to have no members. See the [park survey guide](docs/geometry.md) for named geometry. In examples draw one position per corner. The engine closes an area. A finding points at the first position by default. In `fails` use `mm(299)` for a length and a plain number for a count.
+Give each map and edit `"crs":"OGC:CRS84"` with longitude first. Keep `"units": {"swing": {"height": "m"}}` in the map for plain quantities. Give `[]` for a known empty table. See the [park survey guide](docs/geometry.md) for named geometry. In examples draw one position per corner. The engine closes an area. A finding points at the first position by default. In `fails` use `mm(299)` for a length and a plain number for a count.
 
 Judge exit codes in priority order are 2 for setup or usage errors, 3 for a refused map, 1 for a rule set aside, 4 for findings and 0 otherwise. A refused map gives a fatal problem and no verdicts. Trial rules leave the status unchanged. Read `gaps` even on 0.
 
@@ -109,7 +109,7 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 ## Links and searches
 
-Use `links_to` to check membership and `written` to count forward entries, including repeats. Following the targets, even for `len`, needs their rows. An omitted list gives a gap. If an id has no row, you can still count entries, read other columns and judge the available ends with `each`. A wrong-kind target still rejects the source row.
+Use `links_to` for membership and `written` for all forward entries, including repeats. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Reach starts at the judged thing, so a search from a linked thing has less left. Going beyond that allowance gives `beyond_reach`. Exercise the farthest search in an example.
 
@@ -127,7 +127,7 @@ Lengths, distances, `nearest` and `place_along` use the plan. A line needs two d
 
 ## More than one answer
 
-Give every candidate. The engine applies the limits and exceptions. An empty return with no emissions gives no comparison key. For each `emit` give a measurement, any extra names and places, and each additional reading with `also`. Inputs stay the same throughout the call. Finish with `return Measured.nothing()`, `return null` or `nothing()` in Rust. Mixing emissions with a returned measurement stops the rule.
+Give every candidate. The engine applies the limits and exceptions. An empty return with no emissions gives no comparison key. Call `also` once per additional limit for each measurement, including each `emit`. Inputs stay fixed throughout the call. Finish with `return Measured.nothing()`, `return null` or `nothing()` in Rust. Mixing emissions with a returned measurement stops the rule.
 
 **Choose where a missing answer ends the work.** An unanswered read outside an emission discards all pending answers for this call. To keep the gap on one partner, read inside a callback.
 
@@ -135,7 +135,7 @@ Give every candidate. The engine applies the limits and exceptions. An empty ret
 | --- | --- | --- |
 | `emit(other, lambda: Measured(value_for(other)))` | `emit(other, () => ({ value: valueFor(other) }))` | `RULE.emit_with(other, \|\| Ok(measured(value_for(other)?)))` |
 
-Return a measurement inside the callback. A probe followed by `continue` could silently skip that partner. For [two crossings](tests/park/rules/chute_crossings.py), give each distinct place along the first judged thing as the third argument, or use `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. Repeating a place stops the rule.
+A probe followed by `continue` could silently skip that partner. For [two crossings](tests/park/rules/chute_crossings.py), give each distinct place along the first judged thing as the third argument, or use `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. Repeating a place stops the rule.
 
 In examples `P@A` means an emission about A, `S/P` judges a link, and `S/P@A` does both. Add `#1` for vertex 1. Inside ids escape `%`, `/`, `@` and `#` as `%25`, `%2F`, `%40` and `%23` in expected keys. Draw the original ids. See [how to split a key](docs/results.md#two-places-for-one-partner).
 
@@ -147,7 +147,7 @@ A gap means no verdict. Follow `cause` to the schema finding if given.
 | --- | --- |
 | A value the row omits | `missing_value` |
 | An unknown link or too few links | `missing_link` |
-| A named target missing from a complete survey | `schema`, with cause `schema.missing_target` on the source property |
+| A missing id | `missing_table` about an omitted destination table, or `schema` with cause `schema.missing_target` if all are supplied and global |
 | An absent target that could be outside a window | `outside_coverage` about a possible destination table |
 | An earlier partner outside the selection | `owner_not_selected` |
 | A height the survey lacks | `missing_height` |
@@ -204,7 +204,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
-- **Give an example all that the rule reads**, also in the linked things. Examples supply every table, even empty ones. A link turned around (`reverse` in the schema) needs the forward field on every possible source. An explicit `[]` is known. An omitted field gives `unknown_incoming` and names the source.
+- **A search or reverse read sees an unmentioned table as empty in an example and gets `missing_table` on a map.** For `reverse`, give every source its forward field. Use `[]` for none. An omitted field gives `unknown_incoming` about that source.
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.
 - **A check that you translate from somewhere else can be wrong.** Write what it was meant to do, which its text says. Give an example for each place where it does something else, and list the things on the map on which both differ.

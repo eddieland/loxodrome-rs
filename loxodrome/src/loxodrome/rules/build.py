@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from loxodrome.rules import core
-from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
 
@@ -160,10 +160,21 @@ def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool) -> in
     if not lines:
         # Use this interpreter's tools even when the virtual environment is not activated.
         run = [sys.executable, "-m"]
-        subprocess.run(
+        checked = subprocess.run(
             [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", file],
-            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
         )
+        if checked.stdout:
+            print(checked.stdout, file=sys.stderr, end="")
+        if checked.returncode:
+            if any(
+                ('has no attribute "nearest"' in line and "GeoLine" in line)
+                or ('"Ground"' in line and 'expected "Place"' in line)
+                for line in checked.stdout.splitlines()
+            ):
+                print(NEAREST, file=sys.stderr)
+            return checked.returncode
         config = Path(__file__).with_name("rule.toml")
         ruff = [*run, "ruff", "--config", str(config)]
         print(

@@ -46,6 +46,7 @@ pub(crate) type Repair = Row;
 
 #[derive(Default)]
 struct Input {
+  withdrawn: Vec<u8>,
   header: Row,
   // By name, so that the same things get the same numbers everywhere.
   tables: BTreeMap<String, Option<Vec<Drawn>>>,
@@ -363,7 +364,7 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   let given = if let Some(batch) = simple {
     batch
   } else {
-    all = named::decode(text)?;
+    all = named::decode(text, map)?;
     all.header.sort_keys();
     all.header.values_mut().for_each(Value::sort_all_objects);
     read(&map.schema, &all)?
@@ -413,6 +414,9 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   let previous = std::mem::take(&mut map.incomplete);
   let was_incomplete = !map.omitted.is_empty();
   map.restore_sources();
+  for &kind in &all.withdrawn {
+    map.withdraw(kind);
+  }
   edited.extend(&removed);
   // Edits are upserts by id. A row number has meaning only inside
   // its submission. A new id can account for one matching occurrence.
@@ -446,7 +450,13 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   changed.extend(map.connect());
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.
-  if new_window || first_table || previous != map.incomplete || was_incomplete || !map.omitted.is_empty() {
+  if new_window
+    || first_table
+    || !all.withdrawn.is_empty()
+    || previous != map.incomplete
+    || was_incomplete
+    || !map.omitted.is_empty()
+  {
     changed.extend(0..map.ids.count() as Thing);
     came.extend(0..map.ids.count() as Thing);
   }

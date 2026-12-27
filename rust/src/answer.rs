@@ -65,6 +65,7 @@ impl<T> Measured<T> {
     self.bound = Some((direction, reason, about.number()));
     self
   }
+  #[track_caller]
   fn send_bound(&self) {
     if let Some((direction, reason, subject)) = self.bound {
       assert_eq!(
@@ -93,6 +94,7 @@ impl<T: Value> Rule<T> {
   ///
   /// # Panics
   /// If a measurement is empty, repeats a thing, or shows an undeclared label.
+  #[track_caller]
   pub fn emit(&self, other: impl Thing, one: Measured<T>) {
     self.stage(other.number(), one);
   }
@@ -101,6 +103,7 @@ impl<T: Value> Rule<T> {
   ///
   /// # Panics
   /// As for [Self::emit], or if callbacks are nested.
+  #[track_caller]
   pub fn emit_with(&self, other: impl Thing, measure: impl FnOnce() -> Judged<T>) {
     self.scoped(other, -1, measure);
   }
@@ -109,10 +112,12 @@ impl<T: Value> Rule<T> {
   ///
   /// # Panics
   /// As for [Self::emit_with], or if the station belongs to another thing.
+  #[track_caller]
   pub fn emit_at(&self, other: impl Thing, along: impl Into<crate::Ground>, measure: impl FnOnce() -> Judged<T>) {
     self.scoped(other, along.into().0.number(), measure);
   }
 
+  #[track_caller]
   fn scoped(&self, other: impl Thing, along: i32, measure: impl FnOnce() -> Judged<T>) {
     assert_eq!(crate::core::emit_begin(other.number(), along), 0, "invalid emission");
     match measure() {
@@ -128,6 +133,7 @@ impl<T: Value> Rule<T> {
     }
   }
 
+  #[track_caller]
   fn stage(&self, other: i32, one: Measured<T>) {
     one.send_bound();
     let value = one.value.expect("emit needs a measurement");

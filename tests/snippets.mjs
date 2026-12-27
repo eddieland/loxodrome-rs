@@ -303,6 +303,8 @@ export const REFUSED = [
     }
     return 1;`, "if (widest === undefined)"),
   no("Slide", "return it.geometry.start().heightUm();", "does not exist"),
+  no("Slide", 'return it.geometry.nearest(it.start()).distanceTo(it.end()).count("mm");', "slide.nearest(post.place())"),
+  no("Slide", 'return Math.round(it.nearest(it.posts[0]!.geometry.place()).distanceTo(it.end()).count("mm"));', "slide.nearest(post.place())"),
   no("Slide", "return it.start().height();", "does not exist"),
   no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),

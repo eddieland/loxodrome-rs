@@ -30,16 +30,21 @@ of the same kind with the same usable drawing and all other fields unchanged.
 The comparison includes the original heights. For a park chute, `null` means
 the surveyor left a sample unmeasured. A string there breaks the height
 promise. Giving the chute an id preserves that distinction. A scalar or a row
-without a usable outline needs a fresh snapshot.
+without a usable outline needs a fresh snapshot or replacement of its table.
 
-A wrong-kind target rejects the source. If a destination could be outside
-[a survey window](coverage.md), following its id gives `outside_coverage`
-without a schema finding. With global scope a target with no row gives one
+A wrong-kind target rejects the source. For an id with no row, check every
+possible destination table. If any is absent, following the link gives
+`missing_table` about that table. If all are supplied but one has
+[a survey window](coverage.md), the gap is `outside_coverage`. Neither gap
+has a `cause` or a schema finding. A claim of `"world"` cannot supply a table.
+
+With every destination supplied and global, even as `[]`, an absent id gives one
 `schema.missing_target` finding per affected source property. Following that
 link gives a gap with this finding as its `cause`. If a target of a permitted
-kind was itself rejected, its own finding explains the gap. In both cases
-the source and the written entries stay available. A known list naming an
-absent id still tells us exactly which present things it names.
+kind was itself rejected, its own finding explains the gap. In each case
+the source stays available, `written` counts all entries and `each` keeps
+every pair key. In an edit, `"post": null` withdraws the table and its rows.
+Omitting it leaves it unchanged. Removing its last row leaves it supplied.
 
 ## What could have been read
 
