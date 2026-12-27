@@ -29,21 +29,15 @@ const absent = ({ texts }) => Array.from({ length: texts }, (_, at) => ABSENT - 
 // The engine's public words are the same for every map. A profiler that
 // wraps the engine to count calls has a table of its own.
 const publicWords = new WeakMap();
-const blockedRead = Symbol("blocked map read");
 
 /** Start a module with what its facts and the open map say. */
 export function start(core, module, facts, texts, more = {}) {
   const numbered = (all) => Object.fromEntries(all.map((one, at) => [at, one]));
-  // Only what a module may ask: the rest of the core is not for it.
+  // Bind only public words. Each checks the read in WebAssembly, so a
+  // successful call between modules never needs to enter JavaScript.
   let words = publicWords.get(core);
   if (!words) {
-    words = Object.fromEntries(ask(core, "words").map((name) => [name, (...args) => {
-      const answer = core[name](...args);
-      const status = core.read_status();
-      if (status === 1) throw blockedRead;
-      if (status !== 0) throw new Error("invalid or expired geometry view");
-      return answer;
-    }]));
+    words = Object.fromEntries(ask(core, "words").map((name) => [name, core[name]]));
     publicWords.set(core, words);
   }
   const { exports } = new WebAssembly.Instance(module, {
@@ -288,11 +282,13 @@ export class Rule {
     try {
       code = this.run(first, second);
     } catch (wrong) {
-      if (wrong === blockedRead && core.read_status() === 1) {
+      const status = core.read_status();
+      if (status === 1) {
         this.taken(core.judge_nothing(number));
         this.start();
         return;
       }
+      if (status === 2) this.stopped(first, "invalid or expired geometry view", 0);
       // The rule, or a measurement that it called.
       for (const { facts, exports } of this.parts) {
         const { buffer } = exports.memory;

@@ -23,7 +23,28 @@ macro_rules! export {
     )*
   };
 }
-each_word!(export);
+// Link guests straight to WebAssembly. Trap before the guest can see a
+// failed read. Return from the operation (and release any session borrow
+// and stack storage) before trapping, since the host reuses this instance.
+macro_rules! word {
+  ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
+    $(
+      #[unsafe(no_mangle)]
+      extern "C" fn $name($($value: $kind),*) -> $gives {
+        #[inline(never)]
+        fn run($($value: $kind),*) -> $gives {
+          crate::session::$name($($value),*)
+        }
+        let answer = run($($value),*);
+        if crate::session::read_status() != 0 {
+          core::arch::wasm32::unreachable();
+        }
+        answer
+      }
+    )*
+  };
+}
+each_word!(word);
 each_call!(export);
 
 macro_rules! export_step {
