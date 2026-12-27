@@ -225,12 +225,14 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
   let given = json!({"units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
   edit(&mut map, &given.to_string()).unwrap();
   assert!(near(map.number(0, 4), 12_700.0) && map.number(1, 4).is_nan());
+  let broken = json!({"units":{"thing":{"width":"ell"}},"thing":[{"id":"a","width":1,"count":2},{"id":"b"}]});
+  edit(&mut map, &broken.to_string()).unwrap();
+  assert_eq!(map.problems().len(), 1);
+  assert_eq!(map.problems()[0]["found"], "ell");
+  assert_eq!(map.problems()[0]["expected"], "a unit of Length (um, mm, in)");
+  assert!(map.number(0, 4).is_nan());
+  assert!(near(map.number(0, 5), 2.0));
   for (units, says) in [
-    (json!({"thing": {"width": "ell"}}), "can be in: um, mm, in"),
-    (
-      json!({"thing": {"width": "mm", "count": "mm"}}),
-      "thing.count has no unit",
-    ),
     (
       json!({"thing": {"width": "mm", "breadth": "in"}}),
       "under two of its names",

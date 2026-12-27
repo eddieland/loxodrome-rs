@@ -26,7 +26,11 @@ impl Defect {
   }
 }
 
-pub(crate) type Defects = BTreeMap<usize, Defect>;
+#[derive(Default)]
+pub(crate) struct Defects {
+  pub rows: BTreeMap<usize, Defect>,
+  pub units: Vec<(usize, usize, Defect)>,
+}
 
 /// Keep source names and integers so a worker can use its own numbering.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -114,11 +118,12 @@ impl Omitted {
       .first()
       .map(|[lat, lon]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
     found.sort_all_objects();
-    let text = format!(
-      "{} row {}{label} was left out. It has {found} for {property}. Expected {expected}.",
-      kind.name,
-      row + 1
-    );
+    let where_ = format!("{} row {}{label}", kind.name, row + 1);
+    let text = if code == "invalid_unit" {
+      format!("{where_} has unit {found} for {property}. Expected {expected}. The value was left out.")
+    } else {
+      format!("{where_} was left out. It has {found} for {property}. Expected {expected}.")
+    };
     crate::rows::preserve_diagnostic_integers(&mut found);
     self.problem = json!({
       "code":code, "key":key, "at":at,

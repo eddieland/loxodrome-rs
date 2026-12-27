@@ -15,6 +15,7 @@ The command, Python's `example.judge` and the page in Node and Chromium agree on
 | B.depth = "deep" | R expected Length | J4 B.depth, Length number | Finding |
 | S.age_grop = all | R unknown property | J4 S.age_grop, known field names | Gap |
 | Table slyde | R unknown kind | F unknown kind | None |
+| pit.depth unit = steps | R unknown Length unit | J4 B.depth alone unavailable | Finding |
 | Omit pit.depth unit | R missing unit | J4 B.depth, unit for Length | Finding |
 | Append another post P | R P appears twice | J4 post P.id twice, unique id | Gap |
 | One height for two C positions | R expected matching arrays | J4 C.heights_mm, two heights | Finding |
@@ -37,7 +38,7 @@ truncated input. Now both take raw JSON. Only the command and page take repeated
 Check the header before applying an edit. Refuse broken JSON, a broken header or table,
 or an unknown kind. A newer kind could change which rules cover a whole table.
 A misspelled field has a smaller boundary. Reject the row and honour declared aliases.
-Without a unit reject each supplied quantity. A blank or null needs no conversion.
+Without a unit reject each supplied quantity. A declared but unknown unit leaves only that field unreadable (`invalid_unit`). A blank or null needs no conversion.
 
 Give each rejected occurrence one problem with `kind`, `id`, one-based `row`, `property`,
 `found`, `expected`, `text`, a fixed [code and result key](results.md#schema-problems) and

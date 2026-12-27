@@ -162,11 +162,13 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     starts: vec![0],
     ..Batch::default()
   };
-  let mut bad = Defects::new();
+  let mut bad = Defects::default();
   for (i, row) in rows.iter().enumerate() {
     batch.ids.push(row.id.as_str().unwrap_or_default());
     if !row.id.is_string() && row.malformed.as_ref().is_none_or(|raw| raw.is_object()) {
-      bad.insert(i, Defect::new("invalid_id", "id", row.id.clone(), "a text id"));
+      bad
+        .rows
+        .insert(i, Defect::new("invalid_id", "id", row.id.clone(), "a text id"));
     } else if let Some(raw) = &row.malformed {
       let defect = if !raw.is_object() {
         Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id")
@@ -188,10 +190,10 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
           "a list of [latitude, longitude] integer pairs",
         )
       };
-      bad.insert(i, defect);
+      bad.rows.insert(i, defect);
     }
     if positions(&mut batch, row).is_none() {
-      bad.entry(i).or_insert_with(|| {
+      bad.rows.entry(i).or_insert_with(|| {
         Defect::new(
           "height_count",
           "heights_mm",
@@ -235,6 +237,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     });
     if let Some((key, code, expected)) = invalid.min_by_key(|(key, _, _)| *key) {
       bad
+        .rows
         .entry(i)
         .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), expected));
     }
@@ -267,7 +270,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       }
       texts(one, &values, &mut bad)
     } else {
-      numbers(schema, one, &values, named(units, one), &mut bad)?
+      numbers(schema, one, &values, named(units, one), &mut bad)
     };
     batch.cells.push((one.number, cells));
   }
@@ -334,6 +337,7 @@ fn links<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) ->
         let what = if one.link == "one" { "an id" } else { "a list of ids" };
         let Some(some) = some else {
           bad
+            .rows
             .entry(i)
             .or_insert_with(|| Defect::new("invalid_link", &one.name, (*value).clone(), what));
           ranges.push(None);
@@ -356,7 +360,7 @@ fn texts<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) ->
     Some(Value::Null) => Text::Unknown,
     Some(Value::String(text)) if one.choices.as_ref().is_none_or(|allowed| allowed.contains(text)) => Text::Is(text),
     Some(value) => {
-      bad.entry(i).or_insert_with(|| {
+      bad.rows.entry(i).or_insert_with(|| {
         let expected = one
           .choices
           .as_ref()
@@ -384,14 +388,31 @@ fn numbers(
   values: &[Option<&Value>],
   unit: Option<&Value>,
   bad: &mut Defects,
-) -> Result<Cells<'static>, String> {
+) -> Cells<'static> {
   let is_quantity = schema.quantities.contains_key(&one.holds);
-  let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit))?;
+  let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit));
   let number = |(i, value): (usize, &Option<&Value>)| {
     let Some(value) = *value else { return UNKNOWN };
+    if value.is_null() {
+      return if one.optional { EMPTY } else { UNKNOWN };
+    }
+    let factor = match &factor {
+      Ok(factor) => *factor,
+      Err(expected) => {
+        bad.units.push((
+          i,
+          one.number,
+          Defect::new(
+            "invalid_unit",
+            &one.name,
+            unit.cloned().unwrap_or_default(),
+            expected.clone(),
+          ),
+        ));
+        return UNKNOWN;
+      }
+    };
     match value {
-      Value::Null if one.optional => return EMPTY,
-      Value::Null => return UNKNOWN,
       Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
       Value::Number(number) if one.holds != "bool" && (!is_quantity || unit.is_some()) => {
         let count = number.as_f64().unwrap_or(f64::NAN);
@@ -402,7 +423,7 @@ fn numbers(
       }
       _ => {}
     }
-    bad.entry(i).or_insert_with(|| {
+    bad.rows.entry(i).or_insert_with(|| {
       let expected = match one.holds.as_str() {
         "bool" => "true or false".into(),
         "int" => "a whole number with magnitude below 2^53".into(),
@@ -419,12 +440,11 @@ fn numbers(
     });
     UNKNOWN
   };
-  Ok(Cells::Numbers(values.iter().enumerate().map(number).collect()))
+  Cells::Numbers(values.iter().enumerate().map(number).collect())
 }
 
 /// How many of the smallest unit one declared unit represents.
 fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> {
-  let column = one.column();
   let known = |units: &std::collections::HashMap<String, f64>| {
     let mut known: Vec<(&String, &f64)> = units.iter().collect();
     known.sort_by(|a, b| a.1.total_cmp(b.1).then(a.0.cmp(b.0)));
@@ -435,10 +455,10 @@ fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> 
       .join(", ")
   };
   match schema.quantities.get(&one.holds) {
-    None => Err(format!("{column} has no unit, and the data says {unit}")),
+    None => Err("no unit for this property".into()),
     Some(units) => {
       let factor = unit.as_str().and_then(|unit| units.get(unit).copied());
-      factor.ok_or_else(|| format!("{column} comes in {unit}. A {} can be in: {}", one.holds, known(units)))
+      factor.ok_or_else(|| format!("a unit of {} ({})", one.holds, known(units)))
     }
   }
 }
@@ -485,7 +505,9 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     for (batch, bad) in &mut tables {
       for (i, &id) in batch.ids.iter().enumerate() {
         if repeated.contains(id) && !id.is_empty() {
-          bad.insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
+          bad
+            .rows
+            .insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
         }
       }
     }
@@ -497,6 +519,9 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   map.restore_sources();
   edited.extend(&removed);
   map.omitted.retain(|o| !edited.contains(o.id.as_str()));
+  map
+    .bad_units
+    .retain(|(thing, _), _| !edited.contains(map.ids.name(*thing)));
   let mut changed = map.remove(&removed);
   let mut came = Vec::new();
   for (batch, bad) in tables {

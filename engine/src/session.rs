@@ -607,7 +607,11 @@ pub fn rule_also(slot: i32, value: f64) -> i32 {
 pub fn number_of(thing: i32, property: i32) -> f64 {
   with(|session| {
     let thing = session.touch(thing)?;
-    Some(session.map()?.number(thing, property as usize))
+    let value = session.map()?.number(thing, property as usize);
+    if value.is_nan() && session.map()?.bad_units.contains_key(&(thing, property as usize)) {
+      session.block("invalid_unit", thing);
+    }
+    Some(value)
   })
   .unwrap_or(f64::NAN)
 }

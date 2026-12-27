@@ -137,3 +137,20 @@ def test_only_the_read_prefix_of_a_search_is_needed(tied: bool) -> None:
         live.change({"slide": [next_one, {**closest, "age_group": "unknown"}]})
         assert not live.outcome().findings
         assert {g["rule"] for g in live.outcome().gaps} == {"post.clear", "post.room"}
+
+
+def test_an_unknown_unit_costs_only_the_column() -> None:
+    data = json.loads(Path("tests/park/single.json").read_text())
+    net = {**data["slide"].pop(), "tested_with": 1, "corner": None}
+    data.update(net=[net], units={"net": {"tested_with": "stones"}})
+    with closing(Map.of_rows(PARK.schema, data)) as on:
+        live = Live(on, [PARK.rule(name) for name in ("net.tested", "post.near")])
+        [problem] = on.problems
+        assert (problem["code"], problem["key"], problem["found"]) == (
+            "invalid_unit", "schema.invalid_unit/S@tested_with", "stones"
+        )
+        assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]
+        assert [g["reason"] for g in live.outcome().gaps] == ["invalid_unit"]
+        live.change({"units": {"net": {"tested_with": "kg"}}, "net": [net]})
+        assert not on.problems and not live.outcome().gaps
+        assert len(live.outcome().findings) == 2
