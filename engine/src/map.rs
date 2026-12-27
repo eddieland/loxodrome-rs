@@ -225,6 +225,9 @@ pub struct Map {
   pub ids: Names,
   /// Indexed by thing for a map imported from tables. Empty for row maps.
   pub table_ids: Vec<Option<TableId>>,
+  /// Supplied fields before the table loader filled omitted columns with
+  /// unknowns.
+  pub table_columns: BTreeMap<String, Vec<String>>,
   /// Texts of all columns.
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
@@ -795,6 +798,7 @@ impl Map {
       self.take_away(thing);
     }
     self.omitted.retain(|o| o.kind != kind);
+    self.table_columns.remove(self.schema.table(kind));
     self.tables[usize::from(kind)] = Table::default();
   }
 

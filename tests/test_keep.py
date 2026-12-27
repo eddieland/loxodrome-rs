@@ -277,3 +277,41 @@ def test_arrow_export_keeps_null_meanings_and_whole_vertices(tmp_path: Path) -> 
     vertices = tables["chute"]["geometry"]
     assert vertices.type.value_type.value_type == pa.int64()
     assert vertices.to_pylist() == [[[120000000001, 0, 0], [120000000002, 0, None]]]
+
+
+def test_strict_tables_keep_the_supplied_columns_and_source_ids(tmp_path: Path) -> None:
+    pa = pytest.importorskip("pyarrow")
+    shape = pytest.importorskip("shapely")
+    from loxodrome.ext.tables import Table, kept_to_arrow, open_map
+
+    park = Use(PARK, only=PARK / "rules/frame_posts.py")
+    point = shape.Point(-101.123456789, 0.005)
+    path = shape.LineString([point, shape.Point(-101.1234, 0.005)])
+    posts = Table(pa.table({"id": [-7], "geometry": [point.wkb]}), prefix="P:", crs=CRS)
+    frames = Table(
+        {"id": [5], "geometry": [path], "posts": [[-7, -7, -7]], "age_group": [None]},
+        prefix="S:",
+        crs=CRS,
+        nulls={"age_group": "unknown"},
+    )
+    chute = Table({"id": ["05"], "geometry": [shape.LineString([(0, 0, -1.123), (0.00001, 0, 0)])]}, crs=CRS, z="m")
+    file = tmp_path / "strict.lox"
+    with (
+        closing(open_map(park.schema, slide=frames, post=posts, chute=chute)) as on,
+        closing(Judge(on.schema, park.rule("frame.posts"))) as judge,
+    ):
+        expected = judge.all(record_passes=True)
+        result = on.keep(file, [judge], record_passes=True)
+        assert result["findings"] == expected.findings
+        assert result["findings"][0]["sources"] == [{"kind": "slide", "id": 5}]
+        again = tmp_path / "again.lox"
+        on.keep(again, [judge], record_passes=True)
+        assert again.read_bytes() == file.read_bytes()
+    assert replay(file) == result
+    tables = kept_to_arrow(file)
+    assert "age_group" not in tables["post"].column_names
+    assert tables["slide"]["age_group"].to_pylist() == [None]
+    assert "age_group" not in tables["slide"]["@known"][0].as_py()
+    assert tables["post"]["geometry"].to_pylist() == [[-101123456789, 5000000]]
+    assert tables["chute"]["geometry"].to_pylist() == [[[0, 0, -1123000], [10000, 0, 0]]]
+    assert tables["slide"]["posts"].to_pylist() == [["P:-7"] * 3]

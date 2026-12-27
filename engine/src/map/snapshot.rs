@@ -19,6 +19,7 @@ struct Snapshot {
   // A rejected row or a later edit can change the original ordinal.
   ordinals: BTreeMap<String, usize>,
   sources: Option<BTreeMap<String, TableId>>,
+  table_columns: BTreeMap<String, Vec<String>>,
   omitted: Vec<Omitted>,
   failures: BTreeMap<String, Vec<Failure>>,
 }
@@ -126,6 +127,7 @@ impl Map {
       absent,
       ordinals,
       sources,
+      table_columns: self.table_columns.clone(),
       failures,
       covers: self.window.as_ref().map(|w| w.claim.clone()),
       omitted: self.omitted.clone(),
@@ -264,6 +266,7 @@ impl Map {
       map.lines.failures.insert(t, failures);
     }
     map.connect();
+    map.table_columns = saved.table_columns;
     if let Some(sources) = saved.sources {
       map.table_ids.resize(map.ids.count(), None);
       for (id, meta) in sources {

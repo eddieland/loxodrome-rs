@@ -375,6 +375,7 @@ def _recover(
             row[drawing.name] = shape
     for key, prop, values, units, policy in fields:
         where = f"{name}.{key}"
+        batch.names[prop.name] = key
         if len(units) > 1:
             raise SchemaError(f"{where}: conflicting units {sorted(units)}")
         if units:
@@ -391,7 +392,6 @@ def _recover(
                 value = [_row_id(v) for v in value] if isinstance(value, (list, tuple)) else _row_id(value)
             row[prop.name] = _json_cell(value)
         if prop.links:
-            batch.names[prop.name] = key
             links: list[list[str] | None] = []
             for row in output:
                 cell = row.get(prop.name)

@@ -1,7 +1,7 @@
 //! The boundary between checked Python columns and the engine's existing Batch.
 //! No Arrow ABI, borrowed arrays or Python objects survive the call.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use loxodrome_engine::map::{ABSENT, Batch, Cells, Map, TableId, Text};
 use pyo3::buffer::PyBuffer;
@@ -23,6 +23,7 @@ type LinkColumn = (usize, Vec<Option<Vec<String>>>);
 pub(crate) struct Columns {
   number: u8,
   ids: Vec<String>,
+  names: BTreeMap<String, String>,
   prefix_bytes: u8,
   integer_ids: Vec<bool>,
   positions: Option<Positions>,
@@ -36,6 +37,13 @@ impl Columns {
     if self.integer_ids.len() != self.ids.len() {
       return Err("one source type per table id".into());
     }
+    let fields = map
+      .schema
+      .of(self.number)
+      .filter(|p| p.geometry() || self.names.contains_key(&p.name))
+      .map(|p| p.name.clone())
+      .collect();
+    map.table_columns.insert(map.schema.table(self.number).into(), fields);
     map.remember_rejected(self.number, self.prefix_bytes, &self.integer_ids);
     map.table_ids.resize(map.ids.count(), None);
     for (id, &integer) in self.ids.iter().zip(&self.integer_ids) {

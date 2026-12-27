@@ -46,12 +46,17 @@ def map_tables(layout: str, snapshot: str) -> dict[str, Any]:
         if name not in saved["rows"]:
             continue
         rows = saved["rows"][name]
+        # Later edits can supply values in columns the loader never saw.
+        supplied = saved["table_columns"].get(name)
+        known = {key for row in rows for key in row}
         fields = [
             p
             for k in kinds
             if k["name"] in (name, *kind["is"])
             for p in k["properties"]
-            if not p["reverse_of"] and [kind["number"], p["number"]] not in saved["absent"]
+            if not p["reverse_of"]
+            and [kind["number"], p["number"]] not in saved["absent"]
+            and (supplied is None or p["name"] in supplied or p["name"] in known)
         ]
         ids = [row["id"] for row in rows]
         columns = {"id": pa.array(ids, pa.string())}
