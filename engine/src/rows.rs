@@ -498,9 +498,23 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   // source ordinal. A patch to another table or an empty list leaves it alone.
   map.omitted.retain(|o| {
     if let Some(row) = o.anonymous_row {
-      return !tables
-        .iter()
-        .any(|(batch, _)| batch.kind == o.kind && row < batch.ids.len());
+      return !tables.iter().any(|(batch, _)| {
+        if batch.kind != o.kind || row >= batch.ids.len() {
+          return false;
+        }
+        // Another anonymous occurrence has the same key. A named row
+        // can restore an object's id, but cannot identify a scalar such
+        // as 7 or an object with a different known outline.
+        if batch.ids[row].is_empty() {
+          return true;
+        }
+        let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
+        o.problem["code"] == "invalid_id"
+          && (o.at.is_empty()
+            || range
+              .map(|i| [batch.lat_ndeg[i], batch.lon_ndeg[i]])
+              .eq(o.at.iter().copied()))
+      });
     }
     !edited.contains(o.id.as_str())
   });

@@ -147,7 +147,9 @@ def test_an_unknown_unit_costs_only_the_column() -> None:
         live = Live(on, [PARK.rule(name) for name in ("net.tested", "post.near")])
         [problem] = on.problems
         assert (problem["code"], problem["key"], problem["found"]) == (
-            "invalid_unit", "schema.invalid_unit/S@tested_with", "stones"
+            "invalid_unit",
+            "schema.invalid_unit/S@tested_with",
+            "stones",
         )
         assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]
         assert [g["reason"] for g in live.outcome().gaps] == ["invalid_unit"]
@@ -166,6 +168,8 @@ def test_an_edit_restores_the_id_of_an_anonymous_row() -> None:
         assert on.problems[0]["id"] is None
         live.change({"slide": [], "post": rows["post"]})
         assert on.problems and live.outcome().gaps
-        live.change({"slide": [slide]})
+        live.change({"slide": [{**slide, "id": "T", "at": [[100, 0], [100, 20000]]}]})
+        assert on.problems and live.outcome().gaps
+        live.change({"slide": [slide], "removed": ["T"]})
         assert not on.problems and not live.outcome().gaps
         assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]
