@@ -17,22 +17,46 @@ would still let one pit take the place of another. Even coverage by first id
 cannot say which link or emitted target passed. The [piece
 report](../contract.md#checked-pieces) has job statuses, at that coarser level.
 
-The smallest addition for a cross-host report would be an optional
-`passed` list beside `findings` and `gaps`, including in `tried`. Use the
-exact comparison keys, including both ends or the emitted target, with
-repeats. Publish them only when the rule finishes. A skipped call, an empty
-search and a measurement cancelled by a later gap supply no such key.
-Counts of passing comparisons then follow from the list. To check coverage
-of an expected population you still need its inventory and which jobs ran.
+Ask for **`passed`** when saving the run. Both the main report and
+`tried` then contain sorted lists of keys. An empty list means no passing
+comparisons. An absent list means the evidence was never requested.
 
-Python can already save part of this evidence. On a fresh judge use
-`judge.all(record_passes=True).passed`. It records direct returns that
-`judge_measured` compared and passed, including links. The engine gives
-the host no per-target success signal for emissions. A replay can also
-skip the Python call. The [nightly example](in-and-out.md) keeps ambiguous
-disappearances in `gone`. It marks only a unique prior finding with a
-matching active pass under unchanged terms as `fixed`. Schema findings
-have no corresponding rule pass.
+| Where | How to opt in |
+| --- | --- |
+| Python | `judge.all(record_passes=True).passed` or `example.judge.judge(..., record_passes=True)` |
+| Command | `lox judge . --json --record-passes` or `lox-judge --record-passes …` |
+| Rust | `report_recording(schema, rows, rules, profile, true)`, `report_open_recording(rules, profile, true)` or `rule.all_recording(true)` |
+| Page | `judge(layout, rows, modules, { recordPasses: true })` or `rule.all({ recordPasses: true })` |
+| Pieces | Use `record_passes=True` in Python, `{ recordPasses: true }` in JavaScript or `pieces.record_passes(true)` in Rust on every participant before cutting, working or joining. |
+
+At 1500 mm the [third slide](../tests/park/three.json) clears the post.
+Look for `post.room/P%40%2F%25@C%2F%252F%40` in `passed`. Replay at
+1800 mm and that same key moves to `findings`. Keep repeated links.
+An empty search, a switched-off check and a measurement cancelled by a
+later gap contribute nothing. A stopped rule loses all its keys.
+
+The [nightly park](in-and-out.md) calls a disappearance fixed only when
+every previous occurrence was an active finding and the same number of
+passes comes back under the same schema, rule and settings. Schema
+findings have no corresponding pass. To check coverage you still need
+an inventory of expected checks and evidence of which ones ran.
+
+### Cost on 100,000 rows
+
+With recording off the engine skips construction and storage of pass keys.
+With it on, budget for one string per passing comparison. A single post can
+contribute many targets. Run [`python -m bench.passes`](../bench/passes.py)
+from the checkout to measure the nightly rule on one open map with
+100,000 passing pits, P00000 through P99999. The compact JSON list alone
+takes 1,900,001 bytes. CPython 3.12.14 retained 6,500,984 bytes for the
+list and its strings. Longer ids increase both figures.
+
+On one Xeon Platinum 8573C CPU, `Judge.all` went from 379.7 ± 3.4 ms
+to 469.5 ± 7.9 ms of CPU time with recording on, an extra 89.8 ms
+(24%). These are medians and median absolute deviations for 11 runs
+per setting after two warmups each, alternating order. The Python
+extension used a release build with LTO off. Times include returning
+the keys to Python and exclude opening the map and writing the file.
 
 ## One call, several measurements
 

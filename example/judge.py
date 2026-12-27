@@ -35,8 +35,11 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "", *, record_pas
         text = rows if isinstance(rows, str) else json.dumps(rows)
         why = str(error).removeprefix("the data does not fit: ")
         refused: dict[str, Any] = json.loads(core.fatal(why, use.schema.layout, text))
+        if record_passes:
+            refused["passed"] = []
+            refused["tried"]["passed"] = []
         return refused
-    counts, tried = Lists(), Lists()
+    counts, tried = Lists(record_passes), Lists(record_passes)
     accepted: set[str] = set()
     checks = json.loads(core.validation(profile))
     counts.out.findings.extend(checks["findings"])
@@ -69,9 +72,6 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "", *, record_pas
         "tried": tried.said(),
         "notes": [{"rule": id, "text": text} for id, text in sorted(notes)],
     }
-    if record_passes:
-        said["passed"] = counts.out.passed
-        said["tried"]["passed"] = tried.out.passed
     on.close()
     return said
 
@@ -79,8 +79,10 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "", *, record_pas
 class Lists:
     """What rules said, in one."""
 
-    def __init__(self) -> None:
+    def __init__(self, record_passes: bool = False) -> None:
         self.out = Outcome()
+        if record_passes:
+            self.out.passed = []
         self.stopped: list[dict[str, str]] = []
 
     def said(self) -> dict[str, Any]:
@@ -90,6 +92,7 @@ class Lists:
         for (_, what), count in self.out.not_in_data.items():
             absent[what] = absent.get(what, 0) + count
         return {
+            **({"passed": self.out.passed} if self.out.passed is not None else {}),
             "findings": self.out.findings,
             "gaps": self.out.gaps,
             "stopped": self.stopped,
@@ -105,6 +108,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("map", type=Path)
     parser.add_argument("profile", type=Path, nargs="?")
+    parser.add_argument("--record-passes", action="store_true")
     args = parser.parse_args()
     try:
         profile = args.profile.read_text(encoding="utf-8") if args.profile else ""
@@ -116,8 +120,11 @@ if __name__ == "__main__":
         file = args.map.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as why:
         report = json.loads(core.fatal(str(why)))
+        if args.record_passes:
+            report["passed"] = []
+            report["tried"]["passed"] = []
     else:
-        report = judge(use, file, profile)
+        report = judge(use, file, profile, record_passes=args.record_passes)
     print(json.dumps(report, indent=1))
     if any(p.get("fatal") for p in report["problems"]):
         sys.exit(3)

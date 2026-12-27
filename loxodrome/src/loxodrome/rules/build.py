@@ -23,6 +23,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     ):
         parser = commands.add_parser(name, help=help, description=help)
         if name == "judge":
+            parser.add_argument("--record-passes", action="store_true", help="include passing comparison keys in JSON")
             parser.epilog = (
                 "Exit codes in priority order are 2 for usage or setup, 3 for a refused map (JSON), "
                 "1 for a rule set aside, 4 for findings and 0 otherwise. Trial rules do not count. "
@@ -100,7 +101,9 @@ def run(args: argparse.Namespace) -> int:
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
     loaded = [str(path) for path in modules + measures]
     if multi:
-        if not args.json:
+        if args.record_passes:
+            flags.append("--record-passes")
+        elif not args.json:
             flags.append("--text")
         if args.profile:
             flags.extend(["--profile", str(args.profile)])

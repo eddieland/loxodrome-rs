@@ -115,9 +115,9 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 ## Rules
 
-A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
+A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements gives no comparison key.
 
-Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Use `--record-passes` to keep each passing key in `passed`, including under `tried`. Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 

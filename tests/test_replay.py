@@ -34,7 +34,9 @@ def reviews() -> list[dict[str, Any]]:
         (BUSY, [a, b, c], []),
         (UNKNOWN, [a], [b]),
     ]:
-        fresh = judge(USE, ROWS, profile)
+        fresh = judge(USE, ROWS, profile, record_passes=True)
+        assert fresh["passed"] == ([] if c in fails + gaps else [c[0]])
+        assert fresh["tried"]["passed"] == []
         assert not fresh["stopped"]
         assert [(f["key"], f["subjects"]) for f in fresh["findings"]] == fails
         assert [(g["key"], g["subjects"]) for g in fresh["gaps"]] == gaps
@@ -58,12 +60,13 @@ def test_replay_all_three_without_calling_the_rule_again() -> None:
         for case in cases:
             rule.lay(profile=case["profile"])
             results = Lists()
-            results.out.add(rule.all())
+            results.out.add(rule.all(record_passes=True))
+            assert rule.all().passed is None
             assert sorted(calls) == ["P@/%", "Q"]
             assert {
                 **results.said(),
                 "problems": [],
-                "tried": Lists().said(),
+                "tried": Lists(record_passes=True).said(),
                 "notes": [{"rule": "post.room", "text": text} for text in sorted(rule.notes())],
             } == case["fresh"]
 

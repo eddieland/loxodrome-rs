@@ -14,7 +14,7 @@ uv run lox profile rules/tree_load.py --against clean
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
-For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Require a recorded pass before calling a disappearance a fix.
+For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
 Use [the park survey guide](docs/geometry.md) for named geometry. Give every map and edit `"crs":"OGC:CRS84"` with longitude first. A schema finding appears once. Follow a gap’s `cause` to its key.
 Give an explicit empty table for a kind known to have no members. Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
 
@@ -128,7 +128,7 @@ Lengths, distances, `nearest` and `place_along` use the plan. A line needs two d
 
 ## More than one answer
 
-Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. A call with no emissions and an empty return passes.
+Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. An empty return with no emissions gives no comparison key.
 
 The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P@A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P@B", …)` for B. Use `S/P` for a finding or gap on the link from S to P, and `S/P@A` for an emission about A. The key follows those ids even when the search order changes. In every expected key write `%25` for `%`, `%2F` for `/` and `%40` for `@` inside an id. Keep the original ids when drawing the map.
 

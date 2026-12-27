@@ -18,7 +18,7 @@ from loxodrome.rules.load import Use
 
 from example.judge import judge
 from example.nightly.gate import ready
-from example.nightly.run import PARK, compare, night
+from example.nightly.run import PARK, compare, night, versions
 from example.nightly.sheet import sheet
 from example.nightly.source import Row, answers, chutes, pits, seed
 
@@ -29,6 +29,7 @@ def test_ordinary_reports_cannot_tell_a_pass_from_a_missing_pit() -> None:
     park = Use(PARK, only=PARK / "rules/pit_depth.py")
     rows: Row = {"crs": "OGC:CRS84", "units": {"pit": {"depth": "mm"}}, "pit": []}
     empty = judge(park, rows)
+    assert "passed" not in empty and "passed" not in empty["tried"]
     rows["pit"] = [{"id": "P", "geometry": [0, 0], "depth": 300}]
     assert judge(park, rows) == empty
     assert judge(park, rows, record_passes=True)["passed"] == ["pit.depth/P"]
@@ -47,6 +48,10 @@ def test_passing_pairs_use_the_finding_key_and_keep_repeats() -> None:
     rows["post"][0]["geometry"][1] = 0
     passed = judge(use, rows, record_passes=True)
     assert passed["passed"] == [item["key"] for item in failures["findings"]] == ["post.near/S%2F%25/P%40"] * 2
+    run = {"versions": versions(use), "rows": {"search": []}}
+    assert compare({**run, "report": failures}, {**run, "report": passed})["fixed"] == ["post.near/S%2F%25/P%40"]
+    passed["passed"].pop()
+    assert not compare({**run, "report": failures}, {**run, "report": passed})["fixed"]
 
 
 def test_one_loader_per_kind(tmp_path: Path) -> None:
@@ -239,7 +244,7 @@ def test_a_late_stop_discards_even_passes_already_measured() -> None:
     assert not report["passed"]
 
 
-def test_no_pass_for_a_switched_off_job_or_an_emitted_target() -> None:
+def test_a_switched_off_job_is_skipped_and_an_emitted_target_can_pass() -> None:
     net = Use(Path("tests/park"), only=Path("tests/park/rules/net_tested.py"))
     rows: Row = {
         "crs": "OGC:CRS84",
@@ -252,8 +257,13 @@ def test_no_pass_for_a_switched_off_job_or_an_emitted_target() -> None:
     rows["net"][0]["corner"] = None
     assert judge(net, rows, record_passes=True)["passed"] == ["net.tested/N"]
     room = Use(Path("tests/park"), only=Path("tests/park/rules/post_room.py"))
-    emitted = judge(room, Path("tests/park/three.json").read_text(), record_passes=True)
-    assert emitted["findings"] and not emitted["passed"]
+    frames = json.loads(Path("tests/park/three.json").read_text())
+    emitted = judge(room, frames, record_passes=True)
+    assert emitted["findings"] and emitted["passed"] == ["post.room/P%40%2F%25@C%2F%252F%40"]
+    frames["slide"][2]["geometry"] = [[-10000, 10000], [10000, 10000]]
+    crowded = judge(room, frames, record_passes=True)
+    run = {"versions": versions(room), "rows": {"search": []}}
+    assert compare({**run, "report": crowded}, {**run, "report": emitted})["fixed"] == emitted["passed"]
 
 
 def test_a_deferred_request_can_time_out_and_then_succeed(tmp_path: Path) -> None:
@@ -293,6 +303,22 @@ def test_a_refusal_cannot_clear_a_finding(tmp_path: Path) -> None:
     first = json.loads(night(source, tmp_path, NOW, budget=0).read_text())
     refused = deepcopy(first)
     refused["report"] = judge(Use(PARK), {"crs": "unknown"}, record_passes=True)
+    assert refused["report"]["passed"] == refused["report"]["tried"]["passed"] == []
     changes = compare(first, refused)
     assert changes["new"] == ["schema.crs@crs"]
     assert "pit.depth/PA" in changes["gone"] and not changes["fixed"]
+
+
+def test_compiled_park_matches_the_saved_report(tmp_path: Path) -> None:
+    source = tmp_path / "park.db"
+    seed(source)
+    saved = json.loads(night(source, tmp_path, NOW).read_text())
+    data = tmp_path / "survey.json"
+    data.write_text(json.dumps(saved["rows"]))
+    command = [".venv/bin/lox", "judge", str(PARK), "--map", str(data), "--json"]
+    full = subprocess.run([*command, "--record-passes"], capture_output=True)
+    ordinary = subprocess.run(command, capture_output=True)
+    assert full.returncode == ordinary.returncode == 4
+    assert json.loads(full.stdout) == saved["report"]
+    del saved["report"]["passed"], saved["report"]["tried"]["passed"]
+    assert json.loads(ordinary.stdout) == saved["report"]

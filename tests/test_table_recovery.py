@@ -150,3 +150,31 @@ def test_nonfinite_ids_and_links_do_not_refuse_or_complete_a_map() -> None:
     }
     found = compare(rows, [], property=data)
     assert {item["rule"] for item in found} == {"schema.invalid_link", "schema.invalid_id"}
+
+
+def test_anonymous_and_duplicate_frames_block_the_same_links_and_searches_as_json() -> None:
+    s = pytest.importorskip("shapely")
+    line = s.LineString([(0, 0), (0.00002, 0)])
+    frames = {"id": ["ok", None, None, "twice"], "geometry": [line] * 4, "posts": [["P"], ["P"], ["Q"], ["P"]]}
+    other = {"id": ["twice"], "geometry": [line], "posts": [["Q"]]}
+    posts = {"id": ["P", "Q"], "geometry": [s.Point(0, 0), s.Point(0.00001, 0)]}
+
+    def as_rows(table: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            {"id": key, "geometry": [[0, 0], [20000, 0]], "posts": links}
+            for key, links in zip(table["id"], table["posts"])
+        ]
+
+    rows = {
+        "slide": as_rows(frames),
+        "net": as_rows(other),
+        "post": [{"id": "P", "geometry": [0, 0]}, {"id": "Q", "geometry": [10000, 0]}],
+    }
+    found = compare(
+        rows,
+        ["post.load", "post.room", "post.near"],
+        slide=Table(frames, crs=crs),
+        net=Table(other, crs=crs),
+        post=Table(posts, crs=crs),
+    )
+    assert {(f["kind"], f["row"]) for f in found} == {("slide", 2), ("slide", 3), ("slide", 4), ("net", 1)}

@@ -78,12 +78,13 @@ def compare(previous: Row | None, current: Row) -> dict[str, list[str]]:
     passed = Counter(current["report"].get("passed", []))
     fixed = []
     for key in gone:
-        if len(before[key]) != 1 or passed[key] != 1 or previous is None:
+        if previous is None or passed[key] != len(before[key]):
             continue
-        status, item = before[key][0]
+        if any(status != "findings" for status, _ in before[key]):
+            continue
         old, new = previous["versions"], current["versions"]
-        rule = item["rule"]
-        if status == "findings" and old["layout"] == new["layout"] and old["rules"][rule] == new["rules"].get(rule):
+        rule = before[key][0][1]["rule"]
+        if old["layout"] == new["layout"] and rule in old["rules"] and old["rules"][rule] == new["rules"].get(rule):
             fixed.append(key)
     return {
         "new": sorted(after.keys() - before.keys()),

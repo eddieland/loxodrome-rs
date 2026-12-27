@@ -43,8 +43,8 @@ class Outcome:
     """What rules said about some things."""
 
     def __init__(self) -> None:
-        #: Keys of direct measurements that passed, only with record_passes.
-        self.passed: list[str] = []
+        #: Sorted comparison keys, with repeats. None unless recording passes.
+        self.passed: list[str] | None = None
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
         self.gaps: list[Said] = []
@@ -54,7 +54,10 @@ class Outcome:
 
     def add(self, other: Outcome) -> None:
         """Add what was said about other things."""
-        self.passed += other.passed
+        if other.passed is not None:
+            if self.passed is None:
+                self.passed = []
+            self.passed.extend(other.passed)
         self.findings += other.findings
         self.gaps += other.gaps
         for key, count in other.not_in_data.items():
@@ -62,7 +65,8 @@ class Outcome:
 
     def sorted(self) -> Outcome:
         """The same in the order of ids."""
-        self.passed.sort()
+        if self.passed is not None:
+            self.passed.sort()
         self.findings.sort(key=lambda one: str(one["key"]))
         self.gaps.sort(key=lambda one: (one["rule"], one["key"], one["reason"], one["about"]))
         return self
@@ -184,20 +188,19 @@ class Judge:
         return core.rule_notes(self.number)
 
     def all(self, *, record_passes: bool = False) -> Outcome:
-        """Judge the whole map. Ask `check` about the rule before you believe it.
-
-        With record_passes, keep the keys of passing single returns made on
-        this call. Skips, empty returns, emissions and replays supply no proof.
-        """
+        """Judge the whole map. Ask `check` about the rule before you believe it."""
         try:
             core.rule_texts(self.number)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
-        passed: list[str] = []
-        self._run(core.subjects(self.judges), passed if record_passes else None)
-        out, _ = self.said()
-        out.passed = passed
-        return out
+        if record_passes:
+            core.judge_passes(self.number, 1)
+        try:
+            self.some(core.subjects(self.judges))
+            return self.said()[0]
+        finally:
+            if record_passes:
+                core.judge_passes(self.number, 0)
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
         """Judge one thing, and say what it read."""
@@ -207,9 +210,6 @@ class Judge:
 
     def some(self, things: Iterable[int]) -> None:
         """Judge some things. What comes of it waits for `said`."""
-        self._run(things, None)
-
-    def _run(self, things: Iterable[int], passed: list[str] | None) -> None:
         core.judge_enter(self.number)
         try:
             with self.asked.here():
@@ -217,7 +217,7 @@ class Judge:
                 numbers = _numbers.set(self.rule.rule.numbers)
                 subject = _judged.set(-1)
                 try:
-                    self._some(things, passed)
+                    self._some(things)
                 finally:
                     _judged.reset(subject)
                     _numbers.reset(numbers)
@@ -225,7 +225,7 @@ class Judge:
         finally:
             core.judge_leave(self.number)
 
-    def _some(self, things: Iterable[int], passed: list[str] | None) -> None:
+    def _some(self, things: Iterable[int]) -> None:
         rule, kinds = self.number, self.kinds
         for number in things:
             _judged.set(number)
@@ -234,8 +234,7 @@ class Judge:
                 if other < -1:
                     continue
                 first = kinds[core.kind(number)](number)
-                things_to_judge = (first,) if other < 0 else (first, kinds[core.kind(other)](other))
-                self._one(*things_to_judge, passed=passed)
+                self._one(first) if other < 0 else self._one(first, kinds[core.kind(other)](other))
 
     def said(self) -> tuple[Outcome, list[int]]:
         """What the rule said since the last time, and what it read for that if somebody asked."""
@@ -244,11 +243,12 @@ class Judge:
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
         out = Outcome()
+        out.passed = said.get("passed")
         out.findings, out.gaps = said["findings"], said["gaps"]
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
         return out, said.get("reads", [])
 
-    def _one(self, *things: Thing, passed: list[str] | None) -> None:
+    def _one(self, *things: Thing) -> None:
         try:
             try:
                 measured = self.rule.judge(*things)
@@ -300,12 +300,8 @@ class Judge:
         for name, place in measured.shown.items():
             self._take(core.judge_shows_said, name, place._n)
         base = value._base if isinstance(value, Quantity) else value
-        verdict = core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n)
-        if verdict < 0:
+        if core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n) < 0:
             self.said()
-        if verdict == 0 and passed is not None:
-            parts = [self.rule.rule.id, *(thing.id for thing in things)]
-            passed.append("/".join(p.replace("%", "%25").replace("/", "%2F").replace("@", "%40") for p in parts))
 
     def _take(self, tell: Callable[..., None], *answer: Any) -> None:
         try:

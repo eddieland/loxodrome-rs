@@ -124,8 +124,8 @@ by column because JSON cannot use the original (rule, column) pairs as keys.
 Group findings and gaps by [key](results.md#when-a-finding-disappears),
 keeping repeats. A key is new, still there, changed or gone.
 **Gone alone never means fixed.** A passing pit, a deleted pit and a mat
-gave identical ordinary reports. Require a recorded pass for that key
-under unchanged terms. Emissions lack this evidence.
+gave identical ordinary reports. Save `passed` and require a matching
+active pass for each occurrence under unchanged terms.
 
 Schedule `python -m example.nightly target/nights`. Pass the printed path
 to [`python -m example.nightly.sheet`](../example/nightly/sheet.py) for
