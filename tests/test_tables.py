@@ -44,7 +44,7 @@ def test_xy_heights_and_order() -> None:
         ("post", table(s.Point()), "empty"),
         ("chute", table(s.force_2d(line), z="m"), "Z"),
         ("chute", table(line), "Z"),
-        ("chute", table(s.LineString([(1, 2, 1), (1, 2.0001, math.nan)]), z="m"), "height"),
+        ("chute", table(s.LineString([(1, 2, 1), (1, 2.0001, math.inf)]), z="m"), "height"),
         ("pit", table(s.Polygon(ring, [ring])), "hole"),
         ("pit", table(s.MultiPolygon([s.Polygon(ring)])), "MultiPolygon"),
         ("post", table(s.set_srid(s.Point(1, 2), 3857)), "3857"),
@@ -56,6 +56,16 @@ def test_xy_heights_and_order() -> None:
 def test_do_not_guess(kind: str, data: Table, message: str) -> None:
     with pytest.raises(SchemaError, match=rf"{kind}\.geometry.*{message}"):
         open_map(schema, **{kind: data})
+
+
+def test_required_heights_reject_nan() -> None:
+    survey = Use(Path("tests/survey")).schema
+    data = table(s.LineString([(0, 0, 900), (0.00002, 0, math.nan)]), z="mm")
+    with pytest.raises(SchemaError, match="chute.geometry row 0.*height"):
+        open_map(survey, chute=data)
+    with closing(open_map(survey, chute=data, recover=True)) as on:
+        [problem] = on.findings
+        assert problem["rule"] == "schema.height" and problem["found"] == 1
 
 
 def test_null_empty_absent_and_zero() -> None:

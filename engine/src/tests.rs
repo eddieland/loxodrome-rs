@@ -76,6 +76,32 @@ pub(crate) fn open() -> Map {
   Schema::read(&schema().to_string()).and_then(Map::new).unwrap()
 }
 
+#[test]
+fn only_an_optional_survey_accepts_an_unmeasured_vertex() {
+  use crate::map::{ABSENT, Batch};
+
+  let mut batch = Batch {
+    ids: vec!["L"],
+    starts: vec![0, 2],
+    lat_ndeg: vec![0, 0],
+    lon_ndeg: vec![0, 20000],
+    ..Batch::default()
+  };
+  batch.survey.heights = vec![900000, ABSENT];
+  let mut map = open();
+  map.add(&batch).unwrap();
+  let line = map.geometry(0, 7).unwrap();
+  assert_eq!(line.height_um(0), Some(900000));
+  assert_eq!(line.height_um(1), None);
+
+  let mut layout = schema();
+  layout["kinds"][6]["properties"][0]["type"] = json!("line_z");
+  let required = Map::new(Schema::read(&signed(layout).to_string()).unwrap()).unwrap();
+  assert!(required.fits(&batch).is_err());
+  batch.survey.heights[1] = ABSENT + 1;
+  assert!(map.fits(&batch).is_err());
+}
+
 /// Add one drawing, in meters east and north of 10, 20.
 pub(crate) fn draw(map: &mut Map, kind: &str, id: &str, at: &[[f64; 2]]) {
   let at = at.iter().map(|at| drawn_at(10.0, 20.0, 0.0, *at).unwrap().position);

@@ -80,7 +80,7 @@ def test_height_plan_and_invalid_choice_keep_their_own_evidence() -> None:
     chutes = Table(
         {
             "id": ["C", "D"],
-            "path": [s.LineString([(0, 0, 2), (0.00001, 0, math.nan)]), s.LineString([(0, 0, 2), (0.00001, 0, 0)])],
+            "path": [s.LineString([(0, 0, 2), (0.00001, 0, -math.inf)]), s.LineString([(0, 0, 2), (0.00001, 0, 0)])],
         },
         geometry="path",
         z="m",

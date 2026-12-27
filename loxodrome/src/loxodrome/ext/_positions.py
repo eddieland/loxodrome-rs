@@ -112,7 +112,7 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
 
 
 def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
-    """Quantize after checking finite coordinates and dimensions, including the closing vertex."""
+    """Check every vertex, including the closing one. Keep missing Z until the native conversion."""
     where = f"{kind.table}.{table.geometry}"
     if table.z not in (None, "m", "mm") or len(axes) != (2 if table.z is None else 3):
         raise SchemaError(f"{where}: Z differs from declaration, set z='m' or 'mm' for XYZ")
@@ -132,8 +132,10 @@ def positions(starts: Any, axes: Sequence[Any], kind: type[Thing], table: Table)
     heights = None
     if len(axes) == 3:
         z = axes[2] * (1000 if table.z == "m" else 1)
-        check(~np.isfinite(z) | (z <= -2147483648.5) | (z >= 2147483647.5), "missing or invalid height")
-        heights = _whole(z, np.int32)
+        optional = any(p.type is GeoLineMaybeZ for p in kind.schema.of(kind))
+        invalid = (z <= -2147483648.5) | (z >= 2147483647.5)
+        check(invalid if optional else invalid | np.isnan(z), "missing or invalid height")
+        heights = z
     lat = _whole(y * 1e9, np.int64)
     lon = _whole(x * 1e9, np.int64)
     lon[lon == 180_000_000_000] = -180_000_000_000
@@ -222,12 +224,12 @@ def _drawing(coords: Any, shape: str, table: Table, prop: Property) -> Any:
             elif lon == 180_000_000_000:
                 lon = -180_000_000_000
         vertex: list[Any] = [lon, lat]
-        if z:
+        if prop.type is GeoLineMaybeZ and (not table.z or (z and math.isnan(z[0]))):
+            vertex.append(None)
+        elif z:
             scale = {"m": 1, "mm": 1000, "um": 1000000}
             height = z[0] * (scale[prop.height_unit or "mm"] / scale[table.z or "mm"])
             vertex.append(whole(height) if math.isfinite(height) else "invalid")
-        elif not table.z and prop.type is GeoLineMaybeZ:
-            vertex.append(None)
         vertices.append(vertex)
     if shape == "point":
         return vertices[0]

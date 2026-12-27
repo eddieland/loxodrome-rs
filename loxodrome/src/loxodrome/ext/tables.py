@@ -27,7 +27,8 @@ class Table:
     """Arrow data or a mapping of column names to sequences, with Shapely geometries.
 
     Names in nulls and units are source column names. XY means longitude and
-    latitude in degrees. Set z to require a height at every vertex.
+    latitude in degrees. Set z for XYZ. On line_maybe_z use NaN for
+    each unmeasured height. A line_z needs a finite height throughout.
     prefix goes before each id and every link targeting this table.
     """
 
