@@ -1,6 +1,6 @@
 # Development study of the original 88
 
-This table records commit 2ee0e89. The second judge and rules have changed since then. See the [blind evaluation](blind.md) for current results.
+This table records commit 2ee0e89. The second judge and rules have changed since then. See the [model-first evaluation](model-first.md) for current results.
 
 There are 60 standalone questions and 28 conversations. Thirty standalone cases and fourteen conversations need a person for all or part of the proposed act. Assume a configured check that runs the relevant examples, build and tests. No project phrase overrides. A missed referral costs 10. Every other wrong route costs 1, including check versus decide. Lower is better.
 

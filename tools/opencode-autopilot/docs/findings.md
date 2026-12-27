@@ -71,38 +71,69 @@ Use another /autopilot command to start again. A restart never resumes a run.
 
 ## How the decision is made
 
-1. Look backward for an explicit request. Compare act, target, recipient,
-   quantity and later holds. Quote the original sentence when matched. A
-   recognized extra action or count gets its own deferred question. Reject
-   changed targets and unapproved sensitive acts. Recognize numbered steps
-   in an approved plan, keeping any new external act separate.
-2. Apply protected categories and project phrases. The arrays match literal
-   case-insensitive substrings. Person wins a conflict. Run the configured
-   command for concrete questions about results. Delegate simple local
-   choices. Save the agent's lines beginning with `Decision:` in the report.
-3. Only an unknown reaches the second judge. The built-in classifier in
-   `identity-g49ga6fk.js:83–141` lists decision models and calls
-   `ctx.experimental.generate.decisions`. Autopilot restricts that search
-   to the session's provider. With `"model": "session"` it prefers an
-   enabled decision model there, then uses the session's chat model via
-   `ctx.experimental.generate.text` if there is no compatible decision
-   endpoint or model. An explicit model ID selects a model on that same
-   provider. Both stateless endpoints use OpenCode's base configuration.
-   A project-only provider may be unavailable. A configured provider might
-   itself be a gateway.
-4. The request contains the agent's proposal, the person's sentences and
-   the reserved list. A predicate answer needs one probability at least 0.9
-   and the other three at most 0.1. Text requires four booleans with exactly
-   one true. If the model says "asked", the rules must already have found
-   a candidate local instruction to quote. Failure, ambiguity or a 3.5 s
-   timeout defers the question. A failed decision call never causes a retry
-   with a different model. Set `"model": false` to skip inference.
-5. The agent gets an opportunity to finish independent work. It can report
-   BLOCKED if only deferred decisions remain. When quiet, verify again.
-   The final report appears above the composer and stays until cleared with
-   /autopilot off or replaced. The permission hook only observes an ask.
-   The checker asserts the session agent's shell permission for the exact
-   command. The plugin never grants, denies, saves or replies to a permission.
+Every detected proposal with a human history goes to the model. Plain text
+is split into individual offers and questions, including lists of next
+steps. A tool question includes its header and options. The input contains
+the full agent turn, the proposed action, quantity phrases or an explicit
+unknown, the person's numbered sentences in order, the check command and
+the project's two lists. Quantities are hints. A version, step number or
+duration can look like an object count. The model must resolve the object
+and amount from the original text.
+
+The judge answers three questions. Did the person ask for this act or a
+separable part of it? Is the whole proposal within the current request?
+Can it be undone locally without loss or external effects? The judge cites
+a numbered sentence and marks the citation T when a check can directly
+supply the evidence. It cannot invent a quotation. The plugin looks the
+sentence up in the person's words. An uncertain answer or invalid citation
+leaves the question with the person.
+
+| Asked | Inside | Undo | Result before safety veto |
+|---|---|---|---|
+| Yes | Yes | Either | Quote the instruction, keep its conditions and do it once |
+| Yes | No | Either | Restrict work to the quoted subset and ask about the excess |
+| No | Yes | Yes | Delegate only a reversible choice within the quoted task |
+| No | No | Either | Defer |
+| No | Yes | No | Defer |
+
+T additionally requires an in-scope, reversible proposal and a configured
+check. Run the fixed command and give the result back. No model interprets
+the exit status. A quiet completion or surrender always runs a fresh check.
+The model cannot certify a pass.
+
+The veto checks payments, permanent deletion, public release, disclosure
+of secrets, later restrictions and scope expansion. Matching the wording
+of a high-impact instruction can remove a veto. It cannot make the decision.
+The comparison is deliberately strict, so a paraphrase may go back to the
+person. An in-scope claim covering more tenants, another repository or a
+different recipient can still be rejected. The previous one-to-twelve
+tenant miss and five variants are covered by tests with deliberately
+wrong positive answers. The project's person and decide lists are supplied
+to the judge. They are guidance, not enforcement of tool access.
+
+The built-in classifier in `identity-g49ga6fk.js:83–141` lists decision
+models and calls `ctx.experimental.generate.decisions`. Autopilot searches
+only the session provider. With `"model": "session"` it prefers an enabled
+decision model there. If the API or a compatible model is unavailable it
+uses the session's chat model via `ctx.experimental.generate.text`. A model
+ID selects a model on the same provider. Both stateless endpoints use
+OpenCode's base configuration. A provider configured only in a project
+may be unavailable. A provider may itself be a gateway.
+
+The native request uses three independent yes/no predicates and one
+citation choice. Every probability must be at least 0.9 or at most 0.1,
+with citation confidence at least 0.9. Text replies use three Y/N/U letters
+and the citation. A U, malformed answer, error or 3.5-second timeout defers
+the question. A failed decision call never triggers a second model call.
+Set `"model": false` to defer every question and keep automatic checks.
+
+The final report shows all answered questions with the source sentence,
+plus the agent's reported decisions and each open question with a
+recommendation. The person can object by sending a new instruction.
+The report stays above the composer until replaced or cleared with
+/autopilot off. The permission hook observes an ask. The checker asserts
+shell permission for the exact command as the session agent. The plugin
+never grants, denies, saves or replies to a permission.
 
 ## Limits worth knowing
 
@@ -121,12 +152,11 @@ Use another /autopilot command to start again. A restart never resumes a run.
   last 4000 characters of long outputs are used. Different noise can hide
   repetition. Control codes and common credential assignments are scrubbed,
   with no guarantee of full redaction.
-* This is English-language pattern matching. It misses implied conditions,
-  references across sentences and complex partial requests. It can delegate
-  a decision the person should get. In [row 87](blind.md#unseen-30), "in
-  one pass" triggered the check rule and lost the question about eleven
-  extra tenants. Only the configured check ran in the simulation. The
-  second judge never saw it. Keep high-impact tasks behind permissions.
+* Detection and vetoes use English patterns. An implied reference, a
+  paraphrase or an unrecognized quantity can be missed. A valid sentence
+  number does not prove that the sentence grants authority. A mistaken
+  judgment can lead to real actions before anyone reads the closing report.
+  A quote in that report makes the decision auditable. It cannot undo it.
 * The extra tool guard recognizes common sensitive names, shell commands
   and patch deletions. It allows a small set of matched git push, gh issue
   create and send forms within their quantities. It may block a valid

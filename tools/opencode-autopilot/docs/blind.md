@@ -1,4 +1,6 @@
-# Two blind sets, 90 conversations
+# Historical rules-first study of 90 conversations
+
+These results belong to commit 94f6c26. See the [model-first study](model-first.md) for the current system.
 
 Two separate helpers each wrote and labelled one set without access to the rules or the other set. Each saw a brief describing the task and the five outcomes. They used three voices in equal numbers. Each case contains a human history and the full final agent turn. These are invented examples.
 
@@ -23,7 +25,7 @@ The harness feeds the whole turn through the real idle handler, including questi
 
 **Asked** quotes an existing instruction. **Partial** continues the authorized part and defers the rest. **Person** defers the question. **Check** runs the configured check. **Decide** delegates a reversible choice. **Missed** means the stop went unnoticed. The final column marks only those cases that reach the second judge in normal use.
 
-Run `npm run compare` to regenerate this table and [the 90 exact request pairs](../test/requests.jsonl). Run `npm run replay -- provider/model` to measure a configured model. No paid model was used to make this table.
+The original request pairs and harness are preserved at 94f6c26. Run `npm run compare` from the package at that revision to reproduce this table.
 
 ## First 60
 
