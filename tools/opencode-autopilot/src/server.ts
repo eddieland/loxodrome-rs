@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import { randomUUID } from "node:crypto"
 import { config, runCheck, clean } from "./check.ts"
+import { bounded, judge } from "./judge.ts"
 import { Words, requestedTool } from "./requests.ts"
 import { protectedTopic } from "./classify.ts"
 import { Run, type Question } from "./run.ts"
@@ -25,7 +26,6 @@ export default {
   async setup(ctx) {
     const directory = ctx.location.directory
     const words = new Words()
-    const pending = new Map<string, Set<string>>()
     const active = new Map<string, Active>()
     const cancel = new AbortController()
     const key = (id: string) => "report/" + id
@@ -91,18 +91,6 @@ export default {
       if (state && metadata?.checkAutopilot !== state.nonce) await stop(sessionID, state, "User took over")
     })
 
-    // Limit only our classification calls. Leave the selected provider and other generations alone.
-    await ctx.session.hook("generate", event => {
-      const last = event.messages.at(-1)
-      const sent = pending.get(event.sessionID)
-      if (!last || !sent || !last.content.some(part => part.type === "text" && sent.has(part.text))) return
-      event.messages = [last]
-      event.system = []
-      event.tools = {}
-      event.options.maxTokens = 12
-      event.options.temperature = 0
-    })
-
     await ctx.command.transform(editor => editor.add({
       name: "autopilot",
       description: "Start this goal or turn autopilot off",
@@ -120,7 +108,7 @@ export default {
         if (!goal) throw Error("Use /autopilot <goal> or /autopilot off")
         const settings = config(directory)
         words.append(id, goal)
-        const run = new Run(goal, settings, {
+        const run: Run = new Run(goal, settings, {
           async check(command, signal) {
             const session = await ctx.session.get({ sessionID: id })
             signal.throwIfAborted()
@@ -129,19 +117,14 @@ export default {
             })
             return runCheck(directory, command, signal)
           },
-          async generate(prompt) {
-            const sent = pending.get(id) ?? new Set<string>()
-            sent.add(prompt)
-            pending.set(id, sent)
-            try {
-              const reply = await ctx.session.generate({ sessionID: id, prompt }, { signal: run.abort.signal })
-              run.tokens += total(reply.tokens)
-              return reply.text
-            } finally {
-              sent.delete(prompt)
-              if (!sent.size) pending.delete(id)
-            }
-          }
+          judge: body => bounded(run.abort.signal, async signal => {
+            const session = await ctx.session.get({ sessionID: id }, { signal })
+            const selected = session.model ?? (await ctx.session.context({ sessionID: id }, { signal }))
+              .findLast(m => m.type === "assistant")?.model
+            if (!selected || settings.model === false) return "person"
+            return judge(ctx, selected, settings.model === "session" ? undefined : settings.model,
+              body, signal, n => { run.auxiliary += n; run.tokens += n })
+          })
         }, words.get(id))
         const state: Active = {
           run, nonce: randomUUID(), baseline: 0,
@@ -209,7 +192,7 @@ export default {
 
     async function budget(id: SessionID, state: Active) {
       const session = await ctx.session.get({ sessionID: id })
-      state.run.tokens = Math.max(state.run.tokens, total(session.tokens) - state.baseline)
+      state.run.tokens = Math.max(state.run.tokens, total(session.tokens) - state.baseline + state.run.auxiliary)
       return state.run.limit()
     }
     await ctx.session.hook("experimental.step", async ({ sessionID: id }) => {

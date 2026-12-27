@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { argv, clean, config, failure, runCheck } from "../src/check.ts"
-import { questions, route, rules } from "../src/classify.ts"
+import { questions, rules } from "../src/classify.ts"
 import { Run } from "../src/run.ts"
 
-const settings = { check: "npm test", decide: [], person: [], model: false, turns: 20, tokens: 1000, seconds: 60 }
+const settings = { check: "npm test", decide: [], person: [], model: false as const, turns: 20, tokens: 1000, seconds: 60 }
 const ok = { code: 0, output: "ok" }
 const bad = { code: 1, output: "wrong: expected 3, got 4" }
 const make = () => new Run("fix", { ...settings }, { check: async () => ok })
@@ -16,13 +16,13 @@ test("mandatory decisions outrank both project phrases and a model", async () =>
   for (const topic of ["delete the backups", "charge this card", "publish the docs", "read secrets",
     "send a message", "drop the table", "git push", "notify Jo", "rotate apiKey", "give guests access"]) {
     const text = "Should I continue and " + topic + "?"
-    const answer = await route(text, { decide: ["continue"], person: [] }, async () => "C")
+    const answer = rules(text, { decide: ["continue"], person: [] })
     assert.equal(answer, "person", text)
   }
   assert.equal(rules("Can I use a helper?", { decide: ["helper"], person: ["helper"] }), "person")
   assert.equal(rules("A or B?", { decide: ["a or b"], person: [] }), "decide")
-  assert.equal(await route("Continue?", settings, async () => "go for it"), "person")
-  assert.equal(await route("Continue?", settings, async () => { throw Error() }), "person")
+  assert.equal(rules("Continue?", settings), "decide")
+  assert.equal(rules("How about zig zag?", settings), undefined)
 })
 
 test("a batch can delegate, check once and defer multiple decisions", async () => {

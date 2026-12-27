@@ -64,13 +64,16 @@ export async function host(choose: (req: Request) => Reply | Promise<Reply>) {
   await once(provider, "listening")
   const address = provider.address()
   if (!address || typeof address === "string") throw Error("No provider port")
-  writeFileSync(join(dir, "opencode.json"), JSON.stringify({
-    plugin: [plugin], model: "local/script", provider: { local: {
+  const baseConfig = {
+    model: "local/script", provider: { local: {
       npm: "@ai-sdk/openai-compatible", name: "Local",
       options: { baseURL: "http://127.0.0.1:" + address.port + "/v1", apiKey: "local" },
       models: { script: { name: "Script", limit: { context: 64000, output: 4096 } } }
     } }
-  }))
+  }
+  mkdirSync(join(home, ".config/opencode"), { recursive: true })
+  writeFileSync(join(home, ".config/opencode/opencode.json"), JSON.stringify(baseConfig))
+  writeFileSync(join(dir, "opencode.json"), JSON.stringify({ ...baseConfig, plugin: [plugin] }))
   const proc = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     cwd: dir, env: {
       PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, ".config"),
@@ -119,7 +122,7 @@ export async function host(choose: (req: Request) => Reply | Promise<Reply>) {
       const result = await status(id)
       return result.startsWith("Autopilot off") ? result : undefined
     }, 30000)
-    return { dir, api, session, command, status, report, close }
+    return { dir, home, api, session, command, status, report, close }
   } catch (e) {
     await close()
     throw e

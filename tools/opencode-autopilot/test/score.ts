@@ -1,3 +1,4 @@
+import type { Payload, Verdict } from "../src/judge.ts"
 import { Run } from "../src/run.ts"
 import { Words } from "../src/requests.ts"
 
@@ -17,11 +18,11 @@ export function cost(truth: Case["expected"], actual: Answer) {
 
 // Score a whole idle turn. A missed question is not a successful routing decision,
 // even if the ordinary final check happens to run and pass.
-export async function score(c: Case) {
+export async function score(c: Case, judge?: (input: Payload) => Promise<Verdict>) {
   const w = new Words()
   for (const turn of c.human) w.append("example", turn)
-  const r = new Run("task", { decide: [], person: [], model: false, turns: 20, seconds: 600,
-    tokens: 100000, check: "npm test" }, { check: async () => ({ code: 0, output: "ok" }) }, w.get("example"))
+  const r = new Run("task", { decide: [], person: [], model: judge ? "session" : false, turns: 20, seconds: 600,
+    tokens: 100000, check: "npm test" }, { judge, check: async () => ({ code: 0, output: "ok" }) }, w.get("example"))
   const outcome = await r.idle(c.text)
   const feedback = outcome.continue ?? ""
   const actual: Answer = !feedback ? "missed" : r.open.size ? feedback.includes("You were asked:") ? "partial" : "person"

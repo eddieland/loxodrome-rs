@@ -32,21 +32,21 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     assert.match(inputs[2], /wrong: still missing/)
   })
   await t.test("a session generation labels a tool question, then a plain offer and a real question", async () => {
-    setup("console.log('ok')", { model: true })
-    const replies = [ask("Shall I continue?"), "I can take another pass if you want.",
+    setup("console.log('ok')", { model: "script" })
+    const replies = [ask("Would a lookup table be appropriate here?"), "I can take another pass if you want.",
       "Should we publish the results?", "Independent work finished."]
     let generated = 0
     const inputs: string[] = []
     respond = req => {
-      if (JSON.stringify(req.messages.at(-1)).includes("Classify the following question as A, B or C.")) {
+      if (JSON.stringify(req.messages.at(-1)).includes("Classify a coding agent")) {
         generated++
-        return "C"
+        return JSON.stringify({ person: false, asked: false, check: false, decide: true })
       }
       inputs.push(JSON.stringify(req.messages.at(-1)))
       return replies.shift() ?? "Done."
     }
     const result = await app.report(await go())
-    assert.equal(generated, 2)
+    assert.equal(generated, 1)
     assert.match(inputs[1], /Yours to decide/)
     assert.match(inputs[2], /Yours to decide/)
     assert.match(inputs[3], /Reserved for the person/)
@@ -72,14 +72,14 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     assert.match(report, /3 additional issues/)
     assert(!report.includes("requested: “File five"))
   })
-  await t.test("only the relevant sentence and proposal go to the session's model", async () => {
+  await t.test("the person’s sentences, reserved list and proposal go to the session's model", async () => {
     setup("")
     const requests: Request[] = []
     let step = 0
     respond = req => {
-      if (JSON.stringify(req.messages.at(-1)).includes("Compare the person")) {
+      if (JSON.stringify(req.messages.at(-1)).includes("Classify a coding agent")) {
         requests.push(req)
-        return "D"
+        return JSON.stringify({ person: false, asked: true, check: false, decide: false })
       }
       return ++step === 1 ? ask("May I fix the parser exception?") : "Finished"
     }
@@ -90,7 +90,7 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     assert.equal(requests[0].messages.length, 1)
     const input = JSON.stringify(requests[0].messages)
     assert(input.includes("Fix the parser crash.") && input.includes("May I fix the parser exception?"))
-    assert(!input.includes("Review the tests."))
+    assert(input.includes("Review the tests.") && input.includes("personOnly"))
     assert.match(report, /requested: “Fix the parser crash\.”/)
   })
   await t.test("an unanswered permission stays pending until the test user takes over", async () => {

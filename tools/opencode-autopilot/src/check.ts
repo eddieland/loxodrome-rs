@@ -7,7 +7,7 @@ export type Config = {
   check?: string
   decide: string[]
   person: string[]
-  model: boolean | "scope"
+  model: string | false
   turns: number
   seconds: number
   tokens: number
@@ -26,7 +26,7 @@ export function config(dir: string): Config {
   if (raw !== undefined && (!raw || typeof raw !== "object" || Array.isArray(raw)))
     throw Error("Expected a JSON object in autopilot.json")
   const opts = raw ?? {}
-  const defaults: Config = { decide: [], person: [], model: "scope", turns: 20, seconds: 600, tokens: 100000 }
+  const defaults: Config = { decide: [], person: [], model: "session", turns: 20, seconds: 600, tokens: 100000 }
   for (const key of Object.keys(opts)) {
     if (![...Object.keys(defaults), "check"].includes(key)) throw Error("Unknown autopilot setting " + key)
   }
@@ -38,7 +38,8 @@ export function config(dir: string): Config {
   for (const limit of [cfg.seconds, cfg.turns, cfg.tokens]) {
     if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 2_000_000) throw Error("Invalid autopilot budget")
   }
-  if (typeof cfg.model !== "boolean" && cfg.model !== "scope") throw Error("Use true, false or scope for model")
+  if (cfg.model !== false && (typeof cfg.model !== "string" || !cfg.model.trim()))
+    throw Error("Use a same-provider model ID, session or false")
   if (cfg.check === undefined) {
     if (read(dir, "package.json")?.scripts?.test) cfg.check = "npm test"
     else if (existsSync(join(dir, "Cargo.toml"))) cfg.check = "cargo test"

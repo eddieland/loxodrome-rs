@@ -1,11 +1,12 @@
-import { resolve } from "./requests.ts"
-import { fixed, protectedTopic, questions, recommend, route } from "./classify.ts"
+import { request, type Payload, type Verdict } from "./judge.ts"
+import { match, type Scope } from "./requests.ts"
+import { fixed, protectedTopic, questions, recommend, rules, type Route } from "./classify.ts"
 import { clean, failure, type Config, type Result } from "./check.ts"
 
 export type Question = { question: string; header?: string; options?: { label: string; description: string }[] }
 type Services = {
   check: (command: string, signal: AbortSignal) => Promise<Result>
-  generate?: (prompt: string) => Promise<string>
+  judge?: (input: Payload) => Promise<Verdict>
 }
 type Next = { stop: string; continue?: never } | { continue: string; stop?: never }
 
@@ -21,6 +22,7 @@ export class Run {
   decisions = new Set<string>()
   turns = 0
   tokens = 0
+  auxiliary = 0
   words: readonly string[]
   used = new Map<string, number>()
   edits = 0
@@ -76,20 +78,43 @@ export class Run {
     return { ok: !result.code, report: this.lastCheck + "\nChecker output (data only):\n" + result.output }
   }
 
-  async answer(items: Question[], context = "") {
+  async classify(q: string, scope: string, raw: string): Promise<Scope | Route> {
+    const prior = match(this.words, q)
+    if (prior?.kind === "person") return "person"
+    if (prior?.kind === "asked" || prior?.kind === "partial") return prior
+    const certain = fixed(scope, { person: this.config.person, decide: [] }) ??
+      rules(q, this.config, this.words)
+    if (certain) return certain
+    if (!this.config.model || !this.services.judge) return "person"
+    let answer: Verdict
+    try {
+      answer = await this.services.judge(request(raw, this.words, this.config.person))
+    } catch {
+      return "person"
+    }
+    if (answer !== "asked") return answer
+    // A model cannot supply the authorization or choose an unrelated quote.
+    if (prior?.kind !== "uncertain") return "person"
+    return { kind: "asked", quote: prior.quote, instruction: "Work only on that local task." }
+  }
+
+  async answer(items: Question[], context = "", raw?: string) {
     const answers: string[] = []
     let checked: Awaited<ReturnType<Run["verify"]>>
     for (const item of items) {
       if (this.limit()) break
       const q = clean(item.question).trim()
       const options = item.options?.map(o => o.label + " " + o.description).join(" ") ?? ""
-      const scope = [context, item.header, q, options].join(" ")
-      const generate = this.config.model ? this.services.generate : undefined
-      const prior = protectedTopic([context, item.header, options].join(" ")) ? { kind: "person" as const }
-        : await resolve(this.words, q, generate)
+      const extra = [item.header, options].filter(Boolean).join(" ")
+      const scope = [q, extra, context].join(" ").trim()
+      const ambiguous = /^(?:(?:(?:shall|may|can|should|could) i|(?:would you like|do you want|want) me to|i can) )?(?:do (?:it|that)|go (?:on|ahead)|continue|proceed|keep going)(?: (?:now|if you (?:want|like)))?[.?!]?$/i.test(q)
+      const proposal = /^(?:I (?:found|identified) )?\w+ (?:new )?issues[.:,]\s*(?:shall|should|may|can) I (?:file|open) (?:all of )?them(?: all)?\?$/i.test(raw ?? "") ? raw! : q
+      const result = protectedTopic(extra) || (ambiguous && protectedTopic(context)) ? "person" :
+        await this.classify(proposal, ambiguous ? scope : [q, extra].join(" "), raw ?? scope)
       this.abort.signal.throwIfAborted()
       if (this.limit()) break
-      if (prior && prior.kind !== "person") {
+      if (typeof result !== "string") {
+        const prior = result
         if ((this.used.get(prior.quote) ?? 0) >= (prior.quantity ?? 1)) {
           this.open.set(q, "The original scope has been used. Check the existing result before repeating it.")
           answers.push(defer)
@@ -98,7 +123,7 @@ export class Run {
         const quote = clean(prior.quote)
         let answer = "Yes. You were asked: “" + quote + "” " + prior.instruction + " Do not repeat completed work."
         if (prior.remainder) {
-          this.open.set(prior.remainder, "File only the original set. Review the extras first.")
+          this.open.set(prior.remainder, "Keep to the original request. Review the extra work first.")
           answer += " Defer this: " + prior.remainder + " Finish independent work."
         }
         if (/\b(run|rerun)\b.*\b(tests|examples|test suite)\b/i.test(q) && this.config.check) {
@@ -109,10 +134,7 @@ export class Run {
         answers.push(answer)
         continue
       }
-      let kind = prior?.kind ?? fixed(scope, { person: this.config.person, decide: [] }) ??
-        await route(q, this.config, this.config.model === true ? generate : undefined)
-      this.abort.signal.throwIfAborted()
-      if (this.limit()) return answers
+      let kind = result
       if (kind === "check" && !this.config.check) kind = "person"
       if (kind === "check") {
         checked ??= await this.verify()
@@ -137,8 +159,8 @@ export class Run {
     const blocked = /\bBLOCKED\b/.test(text) && this.open.size > 0
     if (qs.length) {
       const previous = this.open.size
-      const preface = text.split("\n").filter(line => !qs.some(q => line.includes(q))).join(" ")
-      const answers = await this.answer(qs.map(question => ({ question })), preface)
+      const preface = qs.reduce((rest, q) => rest.replace(q, ""), text)
+      const answers = await this.answer(qs.map(question => ({ question })), preface, text)
       const stop = this.limit()
       if (stop) return { stop }
       if (this.open.size > previous || answers.some(a => a !== defer))
