@@ -63,6 +63,8 @@ def _plan(a: Record) -> str:
         return "<p>No accepted drawing for this key.</p>"
     points = [_xy(p) for t in things for p in t["points"]]
     reads = a.get("reads", [])
+    routes = [r["points"] for r in reads if r["op"] == "own_crossings" and r.get("points")]
+    points.extend(_xy(p) for route in routes for p in route)
     distances = [
         r
         for r in reads
@@ -71,6 +73,11 @@ def _plan(a: Record) -> str:
         and (r["op"] in PLAN_DISTANCES or (r["op"] == "reading_length" and r.get("field") in ("paired", "nearest")))
     ]
     pins = [p for p in [a.get("at") if a.get("explicit") else None, *a.get("shown", {}).values()] if p]
+    if routes:
+        # Keep distances along the route in the text. Drawing them again
+        # would cover the very edges whose contacts the rule marks.
+        edges = {frozenset((_xy(p), _xy(q))) for route in routes for p, q in zip(route, route[1:])}
+        distances = [d for d in distances if {_xy(d["at"]), _xy(d["to"])} not in edges]
     if len(distances) > 1 and len(pins) == 2:
         marked = {_xy(p) for p in pins}
         matches = [r for r in distances if {_xy(r["at"]), _xy(r["to"])} == marked]
@@ -109,6 +116,10 @@ def _plan(a: Record) -> str:
         radius = read["within_mm"] * scale
         out.append(f'<circle class="search" cx="{x:.3f}" cy="{y:.3f}" r="{radius:.3f}"/>')
         labels.append((x, y - radius, amount(read["within_mm"], "mm") + " radius"))
+    # The surveyed sides cover the dashes, leaving the joins visible.
+    for route in routes:
+        d = "M" + " L".join(f"{u:.3f} {v:.3f}" for u, v in map(xy, route))
+        out.append(f'<path class="route" d="{d}"/>')
     # Keep a point or line inside a filled area visible.
     for i, t in sorted(enumerate(things, 1), key=lambda item: item[1]["shape"] != "polygon"):
         tone = "subject" if i == 1 else "against"
@@ -179,6 +190,8 @@ def _plan(a: Record) -> str:
     )
     legend = " · ".join(f"[{i}] {t['kind']} {t['id']}" for i, t in enumerate(things, 1))
     out.append(f"<figcaption>{escape(legend)}</figcaption>")
+    if routes:
+        out.append("<small>Dashes show where the rule joins drawn places to test for crossings.</small>")
     if len(distances) == 1:
         distance = distances[0]
         mark = "Dot" if distance["value"] == 0 else "Dashed segment"
@@ -240,6 +253,7 @@ text-anchor:middle}
 .subject{stroke:var(--green)}.against{stroke:var(--blue)}.area{fill:var(--plot);fill-rule:evenodd}
 .coverage{stroke:var(--edge);fill:var(--plot);fill-opacity:.8;stroke-width:2}
 circle.search{stroke:var(--ochre);stroke-dasharray:5 6;fill:none;stroke-width:3}
+.route{stroke:var(--ochre);stroke-dasharray:6 5;stroke-width:3}
 .distance,.pin{stroke:var(--alarm)}.distance{stroke-dasharray:6 6}
 circle.contact{fill:var(--alarm);stroke:var(--paper);stroke-width:2}
 circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:2.5}

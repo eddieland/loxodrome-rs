@@ -9,6 +9,7 @@ pub mod rules {
   loxodrome_rules::rules!(
     chute_drops,
     chute_band,
+    chute_bare,
     chute_crossings,
     chute_surveys,
     chute_enters,
@@ -19,6 +20,7 @@ pub mod rules {
     chute_steep,
     chute_run,
     frame_posts,
+    frame_sheet,
     net_tested,
     pit_sides,
     pit_size,
@@ -30,6 +32,7 @@ pub mod rules {
     post_load,
     post_near,
     post_passage,
+    post_strip,
     post_pair,
     post_rope,
     post_room,

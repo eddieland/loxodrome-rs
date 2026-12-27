@@ -448,7 +448,9 @@ impl Told {
     // A bound or a pass at the diagnostic cap can hide a reading even
     // when we try to force a failure. Do not claim a range or a total.
     let incomplete = (!tried.is_largest() && tried.section["rule"].get("horizon").is_some())
-      || list(&tried.section, "reads").iter().any(|word| word == "rule_bound");
+      || list(&tried.section, "reads")
+        .iter()
+        .any(|word| word == "rule_bound" || word == "search_bound");
     let ends = |all: fn(f64, f64) -> f64| {
       if incomplete {
         return None;

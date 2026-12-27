@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 
 import { loadCore } from "../page/core.mjs";
 import { Measures, ask, openMap, report, Rule, start } from "../page/rules.mjs";
-import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, WHY, isRight } from "./measured.mjs";
+import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
 import { python, same } from "./same.mjs";
 
 const MAP = "example/data/playground.json";
@@ -141,10 +141,12 @@ for (const rule of offsets) {
   rule.close();
 }
 core.drop_map(farPost);
+checked(park, "target/chute_bare", 4);
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
 checked(park, "target/frame_posts", 3);
+checked(park, "target/frame_sheet", 3);
 checked(park, "target/post_pair", 2);
 // B ends within 2 m, but starts beyond the local plane for a pin.
 const aprons = checked(park, "target/post_apron", 2);
@@ -200,6 +202,13 @@ const refuses = (text, call) => {
   const [header] = WebAssembly.Module.customSections(new WebAssembly.Module(file), "measures");
   assert.equal(JSON.parse(new TextDecoder().decode(header)).format, JSON.parse(park).format);
   const measures = [new Measures(core, park, file)];
+  const strips = checked(park, "target/post_strip", 8, CALLING, measures);
+  const strip = openMap(core, park, readFileSync(STRIP, "utf8"));
+  for (const rule of strips) {
+    assert.ok(cutsRightSide(rule.all()));
+    rule.close();
+  }
+  core.drop_map(strip);
   const drops = checked(park, "target/chute_drops", 7, CALLING, measures);
   const totals = checked(park, "target/slide_total", 4, CALLING, measures);
   const ropes = checked(park, "target/post_rope", 4, CALLING, measures);

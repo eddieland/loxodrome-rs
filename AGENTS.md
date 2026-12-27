@@ -62,11 +62,13 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Compare two versions of a map | Put old and new rows with distinct ids in one snapshot. Link each new row to its old one and compare the pair as in [`post_near`](tests/park/rules/post_near.py). |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
 | The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
+| Do two sides enclose one simple area? | [`post_strip`](tests/park/rules/post_strip.py) |
 | The size of an area | [`pit_size`](tests/park/rules/pit_size.py) |
 | The corners and sides of an area | [`pit_sides`](tests/park/rules/pit_sides.py) |
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
 | A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| A count proved by earlier searches at a survey edge | [`chute_bare`](tests/park/rules/chute_bare.py) |
 | A search for each partner, including at a survey edge | [`post_apron`](tests/park/rules/post_apron.py) |
 | A gap on just one crossing partner | [`chute_crossings`](tests/park/rules/chute_crossings.py) |
 | Each crossing of a pair, with or without heights | [`chute_surveys`](tests/park/rules/chute_surveys.py) |
@@ -92,6 +94,7 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Distance to the border, and a pin on a line | `border_distance(pit, p)`, `line.nearest(p)` | `borderDistance(pit, p)`, `line.nearest(p)` | `border_distance(pit, p)?`, `line.nearest(p)?` |
 | Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
 | Is the height known here? | `run.knows_height(place)` | `run.knowsHeight(place)` | `run.knows_height(place)` |
+| Was the [list supplied](tests/park/rules/frame_sheet.py)? | `frame.knows(Frame.posts)` | `frame.knows("posts")` | `frame.knows(Frame::POSTS)` |
 | Count written entries | `frame.written(Frame.posts)` | `frame.written(Frame.posts)` | `frame.written(Frame::POSTS)?` |
 | Earlier end of a symmetric pair | `post.precedes(other)` | `post.precedes(other)` | `post.precedes(other)` |
 | Interpolated height on a survey | `run.height_at(place)` | `run.heightAt(place)` | `run.height_at(place)?` |
@@ -120,13 +123,15 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
-Use `links_to` for membership and `written` for all forward entries, including repeats. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
+For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 
 For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs":"OGC:CRS84","covers":{"shell":[[-200000,-200000],[200000,-200000],[200000,200000],[-200000,200000]],"kinds":{"net":{"shell":[[-200000,-200000],[100000,-200000],[100000,200000],[-200000,200000]]},"slide":"world"},"incoming_m":{"frame.posts":3}},"post":[{"id":"P","geometry":[99000,0]}],"slide":[],"net":[]}`
 
 **A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+
+When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScript, `near_if_covered::<Post>(place, meters(1.))?` in Rust). On `None` or `null`, stop before counting that circle. If the count can only grow, return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())`. An ignored search or an inconclusive [lower bound](docs/numbers.md#bounds-and-horizons) keeps the gap.
 
 For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 
@@ -180,6 +185,8 @@ In Rust use `checked_round(grade, chute)?` from `loxodrome_rules` for a whole co
 
 ## Room all along a strip
 
+Draw both sides from the same end. To check for one simple area, ask the park's [`strip_crossings(left, right)`](tests/park/rules/post_strip.py) (`stripCrossings` in TypeScript) for the whole outline, including both joins.
+
 Two frames hang from a post. They can cross halfway along, even if their ends are far apart. In [`post_passage`](tests/park/rules/post_passage.py) the rule marks both places. Import `nearest_gap` from `loxodrome.rules`.
 
 ```python
@@ -218,6 +225,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
+- **Testing just the sides of a strip can give a false pass.** Even when `crossings(left, right)` and both `own_crossings` are empty, a join can cut a side or the other join. Use [`strip_crossings`](#room-all-along-a-strip).
 - **A search or reverse read sees an unmentioned table as empty in an example and gets `missing_table` on a map.** For `reverse`, give every source its forward field. Use `[]` for none. An omitted field gives `unknown_incoming` about that source.
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.

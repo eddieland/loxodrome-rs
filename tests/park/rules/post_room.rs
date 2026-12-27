@@ -47,17 +47,19 @@ pub fn examples() -> Vec<Example> {
     .fails("P@B", mm(1499.0), (0.0, -1.499))
     .showing("post", (0.0, 0.0)),
     example(
-      "One missing list leaves the other finding intact",
+      "Missing and empty lists leave the other finding intact",
       [
         post(),
         Post::draw("Q", &[(9., 0.)]),
         frame("A", 1.),
         Slide::draw("B", &[(-1., 1.), (1., 1.)]),
+        Slide::draw("C", &[(-1., 1.), (1., 1.)]).with(Frame::POSTS, []),
       ],
     )
     .fails("P@A", mm(1000.), (0., 1.))
     .showing("post", (0., 0.))
-    .no_verdict("P@B", "missing_link"),
+    .no_verdict("P@B", "missing_link")
+    .no_verdict("P@C", "missing_link"),
     example(
       "Far enough even if free",
       [post(), Slide::draw("S", &[(-1., 1.6), (1., 1.6)])],

@@ -347,6 +347,12 @@ stops even on a cycle and gives a lower bound with reason `horizon`.
 A maximum of four then gives a gap. A maximum of five is refused on
 loading, even as the upper end of a range, in an exception or in a profile.
 
+The [chute](../tests/park/rules/chute_bare.py) counts only fully surveyed circles.
+When `near_if_covered` gives `None` (`nearIfCovered` gives `null`), stop before counting that mark.
+Return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())` in Rust.
+The count must never decrease as the survey grows.
+Six already break a maximum of five. Five leave `outside_coverage` about `post`.
+
 For an upper bound write `upper_bound` or `upperBound`. The primary reading
 may have one bound. Every additional reading stays exact. After rounding
 in the limit's unit, a verdict holds only if every possible completion

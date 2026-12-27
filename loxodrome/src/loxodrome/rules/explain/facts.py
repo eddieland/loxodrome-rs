@@ -29,9 +29,9 @@ def complete(result: Record, ids: list[str], data: Record, schema: Record) -> No
             reads.insert(0, {"op": "each", "property": result["link"], "id": ids[0], "value": ids[1]})
         answer["reads"] = _distinct(reads)
         for read in answer["reads"]:
-            if read["op"] in ("near_thing", "line_length", "geometry_length"):
+            if read["op"] in ("near_thing", "near_thing_if_covered", "line_length", "geometry_length"):
                 points: list[Record] = next((t["points"] for t in answer["things"] if t["id"] == read.get("id")), [])
-                if read["op"] == "near_thing":
+                if read["op"] in ("near_thing", "near_thing_if_covered"):
                     if len(points) == 1:
                         read["at"] = points[0]
                 elif len(points) >= 2:

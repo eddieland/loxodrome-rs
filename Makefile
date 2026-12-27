@@ -210,6 +210,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call module,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
 	$(call module,tests/park/rules/post_near.py,target/post_near.py.wasm)
 	$(call module,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
+	$(call module,tests/park/rules/post_strip.py,target/post_strip.py.wasm)
 	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
@@ -221,6 +222,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
 	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
 	$(call rust,tests/park,post_passage,target/post_passage.rs.wasm)
+	$(call rust,tests/park,post_strip,target/post_strip.rs.wasm)
 	$(call rust,tests/park,post_load,target/post_load.rs.wasm)
 	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
 	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
@@ -249,6 +251,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call script,tests/park,net_tested,target/net_tested.ts.wasm)
 	$(call script,tests/park,post_near,target/post_near.ts.wasm)
 	$(call script,tests/park,post_passage,target/post_passage.ts.wasm)
+	$(call script,tests/park,post_strip,target/post_strip.ts.wasm)
 	$(call script,tests/park,post_load,target/post_load.ts.wasm)
 	$(call script,tests/park,chute_ends,target/chute_ends.ts.wasm)
 	$(call script,tests/park,chute_steep,target/chute_steep.ts.wasm)
@@ -278,7 +281,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
-say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts post_pair post_apron
+say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 .PHONY: test-say-more
 test-say-more: types measures
 	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true

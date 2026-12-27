@@ -188,3 +188,10 @@ gives = "Line"
 about = "Which of these posts is closest to one of these places."
 takes = { posts = { list = "Post" }, spots = { list = "Place" } }
 gives = "Post"
+
+[measure.strip_crossings]
+about = """
+Where the strip meets itself, once per place in outline order. Walk left, join the ends, walk right backwards and \
+join the starts. Draw both sides from the same end of the strip. An empty list means one simple area."""
+takes = { left = "Line", right = "Line" }
+gives = { list = "Place" }

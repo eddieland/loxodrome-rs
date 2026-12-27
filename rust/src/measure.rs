@@ -214,18 +214,26 @@ pub fn measured<T: Passed>(ask: impl FnOnce() -> T::Raw) -> Known<T> {
 /// What one can look around: a place or a thing.
 pub trait Around {
   /// Ask the engine for everything so near.
-  fn near(self, kinds: i32, within: f64) -> i32;
+  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32;
 }
 
 impl Around for Place {
-  fn near(self, kinds: i32, within: f64) -> i32 {
-    core::near_place(self.number(), kinds, within)
+  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32 {
+    if IF_COVERED {
+      core::near_place_if_covered(self.number(), kinds, within)
+    } else {
+      core::near_place(self.number(), kinds, within)
+    }
   }
 }
 
 impl<T: Thing> Around for T {
-  fn near(self, kinds: i32, within: f64) -> i32 {
-    core::near_thing(self.number(), kinds, within)
+  fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32 {
+    if IF_COVERED {
+      core::near_thing_if_covered(self.number(), kinds, within)
+    } else {
+      core::near_thing(self.number(), kinds, within)
+    }
   }
 }
 
@@ -242,16 +250,35 @@ impl<T: Thing> Around for T {
 /// If the rule does not say with `reach` that it looks so far, or if this is no
 /// kind of the schema.
 pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
+  Ok(search::<T, false>(to, within)?.expect("ordinary search"))
+}
+
+/// Like [near], but outside the survey return `None` and keep a gap unless
+/// the rule gives a lower bound with [crate::Measured::so_far].
+///
+/// # Errors
+/// Other missing inputs and reach errors are the same as for [near].
+///
+/// # Panics
+/// As for [near].
+pub fn near_if_covered<T: Thing>(to: impl Around, within: Length) -> Known<Option<impl ExactSizeIterator<Item = T>>> {
+  search::<T, true>(to, within)
+}
+
+fn search<T: Thing, const IF_COVERED: bool>(to: impl Around, within: Length) -> Known<Option<Neighbours<T>>> {
   assert!(!T::KINDS.is_empty(), "`near` finds a kind of the schema");
   let kinds = list(T::KINDS.iter().map(|&kind| i64::from(kind)));
   core::why();
-  let found = to.near(kinds, within.out());
+  let found = to.near::<IF_COVERED>(kinds, within.out());
+  if found == -2 {
+    return Ok(None);
+  }
   if found < 0 {
     let why = core::why();
     assert!(why >= 0, "near needs a place from this judgement to search {within:?}");
     return Err(NoVerdict::as_said(why));
   }
-  Ok(Neighbours(found, 0, std::marker::PhantomData::<T>))
+  Ok(Some(Neighbours(found, 0, std::marker::PhantomData::<T>)))
 }
 
 // Asking for the size needs more evidence than taking the nearest item.

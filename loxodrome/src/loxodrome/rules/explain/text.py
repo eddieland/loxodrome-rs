@@ -333,7 +333,7 @@ def _reads(a: Record) -> Iterator[str]:
     for name, items in by_id.items():
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
-    if any(r.get("constructed") for r in reads):
+    if any(r.get("constructed") and r["op"] != "position_count" and not r.get("points") for r in reads):
         yield "The route of a constructed line is unknown from these reads."
     if sum(r["op"] in PLAN_DISTANCES for r in reads) > 1 and not a.get("shown"):
         yield "The trace leaves open which distances determined the answer."
@@ -379,12 +379,14 @@ def _read(r: Record) -> str:
         return f"{prop} = {value}"
     at = point(r["at"]) if r.get("at") else ""
     to = point(r["to"]) if r.get("to") else ""
-    if op in ("near_place", "near_thing"):
+    if op in ("near_place", "near_thing", "near_place_if_covered", "near_thing_if_covered"):
         selected = "selected " if r.get("selected") else ""
         center = " of " + at if at else ""
         return f"{', '.join(r['tables'])} within {r['within_mm']} mm{center} · {selected}{value}"
     if op in ("crossings", "own_crossings"):
         label = "selected crossing" if r.get("selected") else "crossings"
+        if r.get("constructed"):
+            label = "constructed line · " + label
         return label + " with " + str(r.get("other", "itself")) + " · " + (", ".join(map(point, r["value"])) or "none")
     if op == "emit_begin":
         return "check at " + at

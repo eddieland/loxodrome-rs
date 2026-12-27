@@ -58,13 +58,21 @@ The engine orders neighbours by distance and then id. A direct loop over `near` 
 
 A host can put a closed outline in `covers.shell`, longitude first in integer nanodegrees. Include every shape that meets that outline or its interior. Override the outline per table with `covers.kinds`. Keep each corner within 600 km of the first. [[Engine]] explains the path between distant corners. If any part of a search reaches outside the relevant window or the engine cannot prove clearance, the gap says `outside_coverage` and names the table. Even the nearest neighbour could be missing. A search inside a partner's emission leaves other answers intact. A forward walk can still give a proven bound when one branch leaves the window. Follow the place, line or area used for the search, including the far end of a link.
 
+A separate coverage check would let the radius or table differ from the search.<br>
+`near_if_covered` checks the actual search and returns the neighbours in one call.<br>
+Outside the window it gives `None` and keeps the first uncovered table for the gap.<br>
+Only `Measured(n).so_far()` offers the count from completed searches as a lower bound.<br>
+In [chute.bare](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_bare.py), six prove a finding and five still leave the gap.
+
 A source outside the window could link to any post. To judge interior posts, supply a proven bound such as `"incoming_m":{"frame.posts":3}` in `covers`, or supply both source tables in full and declare them `"world"`. A missing field still counts as unknown. See the [two posts at the survey edge](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md).
 
 ## Checking one id
 
 Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. If a nearer frame or the first frame in a tie lacks its support list, even a certain `post.clear` finding waits until the list is filled in, with a `missing_link` gap naming the frame and no pass recorded in the meantime.
 
-Use `frame.knows(Frame.posts)` to check that the list supplies enough ids. In TypeScript write `frame.knows("posts")`. In Rust inspect `frame.links_to(Frame::POSTS, post)` before using `?`. In `post.room` each frame has its own answer. If its list is unknown, the callback gives the distance as a lower bound. A frame already far enough passes either way. Otherwise only that pair gets a gap. In `post.apron` each slide's callback finds its pin and counts nearby pits independently.
+Ask `frame.knows(Frame.posts)`, `frame.knows("posts")` in TypeScript or `frame.knows(Frame::POSTS)` in Rust. Only an omitted forward list gives false. [frame.sheet](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/frame_sheet.py) reports `missing_link` in that case. After true, `written` counts zero for `[]` and one for `["P"]`, even without a post table.
+
+Membership still needs enough ids. In `post.room` each frame has its own answer. If its list is missing or too short, the callback gives the distance as a lower bound. A frame already far enough passes either way. Otherwise only that pair gets a gap. In `post.apron` each slide's callback finds its pin and counts nearby pits independently.
 
 ## Unknown unit
 

@@ -1918,6 +1918,85 @@ fn a_started_measurement_must_finish_even_on_an_empty_return() {
 }
 
 #[test]
+fn a_search_bound_belongs_to_one_delivered_reading() {
+  use crate::judge::{judge_emitted, judge_nothing, judge_passes};
+  use crate::session::{emit, emit_begin, list_add, near_thing_if_covered, read_status, rule_bound, search_bound};
+
+  let mut section = section();
+  section["rule"]["kind"] = json!("line");
+  section["rule"]["exceptions"] = json!([]);
+  section["rule"]["reach"] = json!({"count":1000, "unit":"mm", "of":"Length"});
+  section["rule"]["limit"]["stricter"] = json!(1);
+  section["rule"]["limit"]["name"] = json!("max_width_mm");
+  let rule = open(&section).unwrap();
+  judge_passes(rule, 1);
+  map(&json!({
+    "covers":{"shell":[[0,0],[10000,0],[0,10000]]},
+    "line":[{"id":"first","plan":[[0,0,null],[100,0,null]]},
+            {"id":"second","plan":[[0,0,null],[200,0,null]]}],
+    "left":[], "right":[]
+  }));
+  let ask = |kind| {
+    let kinds = list_new();
+    list_add(kinds, kind);
+    assert_eq!(near_thing_if_covered(0, kinds, 1e6), -2);
+    assert_eq!(read_status(), 0);
+  };
+  for action in ["nothing", "exact", "upper", "unrelated", "orphan", "open", "proved"] {
+    assert_eq!(judge_at(rule, 0, 0), -1);
+    ask(3.);
+    ask(4.);
+    match action {
+      "upper" => assert_eq!(rule_bound(-1, 1, 0), 0),
+      "unrelated" => assert_eq!(rule_bound(1, 1, 0), 0),
+      "orphan" | "open" | "proved" => assert_eq!(search_bound(), 0),
+      _ => {}
+    }
+    if matches!(action, "nothing" | "orphan") {
+      judge_nothing(rule);
+    } else {
+      let reading = if matches!(action, "unrelated" | "proved") {
+        101_000.
+      } else {
+        100_000.
+      };
+      assert_eq!(
+        judge_measured(rule, reading, -1),
+        if action == "proved" { 1 } else { 2 }
+      );
+    }
+    let said = judge_said(rule).unwrap();
+    assert_eq!(said["passed"], json!([]));
+    if action == "proved" {
+      assert_eq!(said["findings"][0]["bound"], "lower");
+      assert_eq!(said["gaps"], json!([]));
+    } else {
+      assert_eq!(said["findings"], json!([]));
+      assert_eq!(said["gaps"][0]["reason"], "outside_coverage");
+      assert_eq!(said["gaps"][0]["about"], "left");
+    }
+  }
+
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  assert_eq!(emit_begin(1, -1), 0);
+  ask(3.);
+  assert_eq!(search_bound(), 0);
+  assert_eq!(emit(-1, 101_000., -1), 0);
+  assert_eq!(emit_begin(0, -1), 0);
+  ask(4.);
+  assert_eq!(emit(-1, 0., -1), 0);
+  assert_eq!(judge_emitted(rule), 2);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["bound"], "lower");
+  assert_eq!(said["gaps"][0]["about"], "right");
+  assert_eq!(said["passed"], json!([]));
+
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  assert_eq!(search_bound(), -1);
+  assert!(judge_said(rule).unwrap_err().contains("uncovered search"));
+}
+
+#[test]
 fn only_an_explicit_bound_can_settle_a_walk_outside_the_survey() {
   use crate::judge::{judge_nothing, judge_passes};
   use crate::session::{link_count, place_at, read_status, rule_bound};

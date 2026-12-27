@@ -19,7 +19,7 @@ export function sayMore(plain, core, schema, cases) {
     for (const p of plan.pieces) {
       for (const job of p.jobs) {
         if (owners[job.first]) assert.deepEqual(p.owner, owners[job.first]);
-        if (plan.rules[job.rule].id === "frame.posts") assert.deepEqual(job.need, [job.first]);
+        if (["frame.posts", "frame.sheet"].includes(plan.rules[job.rule].id)) assert.deepEqual(job.need, [job.first]);
       }
     }
     const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();

@@ -154,6 +154,17 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
     it is on. What lies in an area is not away from it at all. The rule has to say how far it looks, with
     `@rule(…, reach=…)`, or it stops here.
     """
+    result = _near(kind, to, within, False)
+    assert result is not None
+    return result
+
+
+def near_if_covered(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near] | None:
+    """Like near, but outside the survey return None and keep a gap unless the rule gives Measured(n).so_far()."""
+    return _near(kind, to, within, True)
+
+
+def _near(kind: type[_Near], to: Place | Thing, within: Length, if_covered: bool) -> Sequence[_Near] | None:
     try:
         kinds: list[type[Thing]] = _now.kinds if hasattr(_now, "kinds") else []
         if not (isinstance(kind, type) and issubclass(kind, Thing) and kind.table):
@@ -167,8 +178,13 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
             if issubclass(one, kind):
                 core.list_add(numbers, number)
         core.why()
-        find = core.near_place if isinstance(to, Place) else core.near_thing
+        if if_covered:
+            find = core.near_place_if_covered if isinstance(to, Place) else core.near_thing_if_covered
+        else:
+            find = core.near_place if isinstance(to, Place) else core.near_thing
         found = find(to._n, numbers, within._base)
+        if found == _NONE:
+            return None
         if found >= 0:
             return _Neighbours(found, kinds)
         if (said := core.why()) >= 0:
@@ -396,4 +412,15 @@ def named_in(module: types.ModuleType) -> list[str]:
     return sorted(found)
 
 
-__all__ = ["Asked", "Unknown", "edited", "editions", "engine_word", "measurement", "named_in", "near", "raise_fault"]
+__all__ = [
+    "Asked",
+    "Unknown",
+    "edited",
+    "editions",
+    "engine_word",
+    "measurement",
+    "named_in",
+    "near",
+    "near_if_covered",
+    "raise_fault",
+]
