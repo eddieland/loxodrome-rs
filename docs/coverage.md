@@ -22,15 +22,16 @@ The two-meter search from P now gives a gap about `post` with reason `outside_co
 
 ## What if a slide names a missing post?
 
-Slide F lists P and Q. Only P has a row. The [installation test](../tests/test_windows.py) changes the survey without editing F.
+Slide F lists P and Q. At first only P has a row. The [installation test](../tests/test_windows.py) changes the survey without editing F.
 
 | Scope of `post` | `post.near/F/Q` | Schema finding |
 | --- | --- | --- |
-| Windowed, including a per-kind outline | `outside_coverage` about `post` | None |
-| Global, including `"world"` | `schema` about `Q` | `schema.missing_target/F@posts` |
+| Omitted, even with a window or `"world"` | `missing_table` about `post` | None |
+| Supplied, windowed, including a per-kind outline | `outside_coverage` about `post` | None |
+| Supplied (even as `[]`), global, including `"world"` | `schema` about `Q` | `schema.missing_target/F@posts` |
 | Q arrives, even as an extra row outside the outline | Compare the measured distance | None |
 
-`frame.posts/F` counts two in every case. F and P can still pass their own comparisons. For a link to several possible kinds, a single windowed destination leaves room for the absent id. A wrong kind or a supplied row that fails validation still has its own evidence.
+`frame.posts/F` counts two in every case. The source stays available and `each` keeps the key for every occurrence. If several kinds are possible and the id has no row, check for an absent table before checking windows. In an edit, `"post": null` withdraws the table. Send `"post": []` to bring it back empty. A wrong kind or a supplied row that fails validation still has its own evidence.
 
 ## What if one search runs out of map?
 

@@ -105,8 +105,9 @@ When frame `S` names `["P", "Q", "P"]` and `Q` has no row, the sheet gives
 three entries. A rule can also read other columns on `S`. Following the list
 as a whole on a complete map gives a gap about `Q` with `cause` set to `schema.missing_target/S@posts`.
 With a window on `post` the same read gives `outside_coverage` about `post`.
-It has no `cause` and there is no schema finding.
-The [per-link rule](../tests/park/rules/post_near.py) judges `S/P` twice
+Omit the entire table and the gap names `post` with reason `missing_table`,
+even with `"world"`. Neither gap has a `cause` or a schema finding.
+With P supplied, the [per-link rule](../tests/park/rules/post_near.py) judges `S/P` twice
 and gives a gap only on `S/Q`. With complete source tables, the reverse
 list at `P` contains `S` once. Adding
 `Q` by an edit clears the schema finding. A wrong-kind target still rejects

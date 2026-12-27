@@ -80,14 +80,16 @@ def test_invalid_rows_never_reach_judgement() -> None:
                 crs="OGC:CRS84",
             ),
         )
-    # The default remains strict, including links to other tables.
+    # Strict import can only reject a missing id if the table was supplied.
+    slides = Table(
+        {"id": ["S"], "geometry": [s.LineString([(0, 0), (0, 0.001)])], "posts": [["missing"]]}, crs="OGC:CRS84"
+    )
+    with closing(open_map(schema, slide=slides)) as on, closing(Judge(schema, park.rule("post.near"))) as judge:
+        assert not on.findings
+        [gap] = judge.all().gaps
+        assert (gap["reason"], gap["about"]) == ("missing_table", "post")
     with pytest.raises(SchemaError, match="slide.posts row 0.*missing"):
-        open_map(
-            schema,
-            slide=Table(
-                {"id": ["S"], "geometry": [s.LineString([(0, 0), (0, 0.001)])], "posts": [["missing"]]}, crs="OGC:CRS84"
-            ),
-        )
+        open_map(schema, slide=slides, post=Table({"id": [], "geometry": []}, crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="chute.path row 0.*20000"):
         open_map(
             schema,

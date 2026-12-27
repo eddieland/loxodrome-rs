@@ -1,4 +1,4 @@
-from loxodrome.rules import AtMost, Example, Measured, Place, draw, emit, fails, meters, mm, near, rule
+from loxodrome.rules import AtMost, Example, Measured, draw, emit, fails, meters, mm, near, rule
 
 from tests.park.kinds import Chute, Frame, Slide, crossings
 
@@ -8,12 +8,8 @@ def chute_surveys(chute: Chute) -> Measured:
     """Mark each crossing over a frame where a survey is needed."""
     for frame in near(Frame, chute, meters(1)):
         for at in crossings(chute, frame):
-            _survey(chute, frame, at)
+            emit(frame, lambda: Measured(0 if chute.geometry.knows_height(at) else 1).at(at), at)
     return Measured.nothing()
-
-
-def _survey(chute: Chute, frame: Frame, at: Place) -> None:
-    emit(frame, lambda: Measured(0 if chute.geometry.knows_height(at) else 1).at(at), at)
 
 
 BEND = draw(Slide, "S", [(1, -1), (1, 0), (1, 1), (3, 1), (3, 0), (3, -1)])

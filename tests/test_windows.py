@@ -96,6 +96,9 @@ def timeline(names: list[str], initial: Rows, *edits: Rows) -> Rows:
         if "covers" in change:
             rows["covers"] = change["covers"]
         for table in sorted((rows.keys() | change.keys()) - {"covers", "removed", "crs"}):
+            if table in change and change[table] is None:
+                rows.pop(table, None)
+                continue
             things = {r["id"]: r for r in rows.get(table, []) if r["id"] not in change.get("removed", [])}
             things.update((r["id"], r) for r in change.get(table, []))
             rows[table] = list(things.values())
@@ -115,6 +118,10 @@ def installations() -> Rows:
         dict(covers=dict(shell=SHELL), post=[dict(id="Q", geometry=[102000, 0], age_group=None)]),
         dict(removed=["Q"]),
         dict(covers=None),
+        dict(post=None),
+        dict(covers=dict(shell=SHELL, kinds={"post": "world"})),
+        dict(post=[]),
+        dict(post=[dict(id="P", geometry=[98000, 0], age_group=None)]),
     )
 
 
@@ -192,7 +199,16 @@ def replay(case: Rows) -> list[Rows]:
 
 
 def test_a_windowed_destination_can_be_absent_without_a_data_fault() -> None:
-    bad, cut, world, added, gone, restored = replay(installations())
+    bad, cut, world, added, gone, restored, absent, claimed, empty, back = replay(installations())
+    assert absent == claimed
+    assert absent["findings"] == []
+    assert absent["passed"] == ["frame.posts/F"]
+    assert [(g["key"], g["reason"], g["about"]) for g in absent["gaps"]] == [
+        ("post.near/F/P", "missing_table", "post"),
+        ("post.near/F/Q", "missing_table", "post"),
+    ]
+    assert [f["rule"] for f in empty["findings"]] == ["schema.missing_target"]
+    assert back == bad
     assert bad == world == restored
     assert cut == gone
     [issue] = bad["findings"]

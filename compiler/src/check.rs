@@ -12,6 +12,7 @@ mod values;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use loxodrome_digest::module::Fault;
 use wasm_encoder::{BlockType, Ieee64, Instruction as W, ValType};
 
 use crate::ast::{Do, Expr, Function, Kind, Span, Statement};
@@ -25,28 +26,6 @@ use crate::{Problem, hint};
 type Done<T = ()> = Result<T, Problem>;
 /// Names of what is known at a place: `x` has a value, and `x?` is not `None`.
 type Facts = HashSet<String>;
-
-/// What stops a call besides a missing thing on the map.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-enum Fault {
-  Index = 1,
-  Zero = 2,
-  Steps = 3,
-  Memory = 4,
-  Empty = 5,
-  Root = 6,
-  Whole = 7,
-  Unequal = 8,
-  /// Something is missing, and the memory says what.
-  Missing = 9,
-  Count = 10,
-  NoNumber = 11,
-  /// A measurement gave something that means nothing.
-  Measured = 12,
-  /// It looks farther than its `reach`.
-  Reach = 13,
-}
 
 /// A function ready to be written into a module.
 pub struct Compiled {
@@ -1243,6 +1222,7 @@ impl<'s, 'a> Body<'s, 'a> {
     }
     if !got.fits(wanted) {
       let more = match (got, wanted) {
+        (Type::Ground, Type::Place) => ". Get Place from the thing itself, as in `slide.nearest(post.place())`",
         (Type::Int | Type::Float, Type::Quantity(_)) => ". Give the number a unit, such as mm(300)",
         (Type::Int | Type::Bool, Type::Float) => ". In Python it stays a whole number: write `2.0` or `float(…)`",
         (Type::Float, Type::Int) => ". `round(…)`, `floor(…)` and `int(…)` give a whole number",

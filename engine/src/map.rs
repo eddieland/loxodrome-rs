@@ -212,6 +212,7 @@ pub struct TableId {
 /// A forward id without a row. Only a complete survey can establish a fault.
 #[derive(Debug)]
 enum MissingTarget {
+  Table(u8),
   Outside(u8),
   Fault(serde_json::Value),
 }
@@ -355,9 +356,10 @@ impl Map {
     })
   }
 
-  pub(crate) fn missing_table(&self, kind: u8) -> Option<&str> {
+  /// Name of an unsupplied table, even if coverage was declared for it.
+  pub fn missing_table(&self, kind: u8) -> Option<&str> {
     let index = usize::from(kind);
-    (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
+    (!self.tables.get(index)?.is_told).then(|| self.schema.table(kind))
   }
 
   /// Give an actual rejection priority over a possible absence elsewhere
@@ -371,6 +373,7 @@ impl Map {
     let problem = match self.omission(target) {
       Some(row) => Some(&row.finding),
       None => match self.missing_targets.get(&(source, property)) {
+        Some(MissingTarget::Table(k)) => return ("missing_table", self.schema.table(*k).into(), None),
         Some(MissingTarget::Outside(k)) => return ("outside_coverage", self.schema.table(*k).into(), None),
         Some(MissingTarget::Fault(finding)) => Some(finding),
         None => None,
@@ -758,6 +761,17 @@ impl Map {
     self.count[at] = 0;
 
     there
+  }
+
+  // Withdrawing a table removes its rows AND the evidence of completeness.
+  // A row removal alone leaves a supplied, possibly empty table.
+  pub(crate) fn withdraw(&mut self, kind: u8) {
+    let rows: Vec<_> = self.things(kind).collect();
+    for thing in rows {
+      self.take_away(thing);
+    }
+    self.omitted.retain(|o| o.kind != kind);
+    self.tables[usize::from(kind)] = Table::default();
   }
 
   /// Take things off the map. Links to them stay, and lead nowhere.

@@ -73,3 +73,45 @@ def test_hyphen_in_python_folder_is_diagnosed_before_import(tmp_path: Path) -> N
         assert result.returncode == 2
         assert "water_park" in result.stderr and "Python cannot import a folder with a hyphen" in result.stderr
         assert not (folder / "kinds.py").exists()
+
+
+def _offset(tmp_path: Path) -> str:
+    (tmp_path / "rules").mkdir()
+    source = Path("tests/park")
+    name = "rules/slide_offset.py"
+    for path in ("schema.toml", "rules/slide_offset.toml"):
+        (tmp_path / path).write_text((source / path).read_text())
+    (tmp_path / name).write_text((source / name).read_text().replace("from tests.park.", "from "))
+    return name
+
+
+def test_nearest_names_the_line_and_the_point(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    name = _offset(tmp_path)
+    text = (tmp_path / name).read_text()
+    for bad in ("slide.geometry.nearest(post.place())", "slide.nearest(post.geometry.place())"):
+        (tmp_path / name).write_text(
+            text.replace("slide.distance_to(post.place())", f"{bad}.distance_to(post.place())")
+        )
+        result = subprocess.run([lox, "try", name], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode and "slide.nearest(post.place())" in result.stderr, result
+        result = subprocess.run([lox, "check", "."], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode and "slide.nearest(post.place())" in result.stderr + result.stdout, result
+
+
+def test_judge_distinguishes_absent_and_empty_tables(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    _offset(tmp_path)
+    data = tmp_path / "rows.json"
+    cmd = [str(lox), "judge", "--map", str(data)]
+    data.write_text(json.dumps({"crs": "OGC:CRS84"}))
+    assert "slide table is absent" in subprocess.check_output(cmd, cwd=tmp_path, text=True)
+    slides = [dict(id=id, geometry=[[0, 0], [1000, 0]], posts=["P"]) for id in ("F", "G")]
+    data.write_text(json.dumps(dict(crs="OGC:CRS84", slide=slides)))
+    out = subprocess.check_output(cmd, cwd=tmp_path, text=True)
+    assert "without a verdict: 2" in out and out.count("post table is absent") == 1
+    assert 'write "post": []' in out
+    data.write_text(json.dumps(dict(crs="OGC:CRS84", slide=slides, post=[])))
+    result = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 4 and "schema.missing_target" in result.stdout
+    assert "table is absent" not in result.stdout

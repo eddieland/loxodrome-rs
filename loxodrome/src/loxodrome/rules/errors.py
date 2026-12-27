@@ -67,10 +67,19 @@ def _divided_by_zero(error: Exception) -> bool:
     return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
 
 
+NEAREST = (
+    "Write slide.nearest(post.place()). Call nearest on the line itself and place() on the point itself. "
+    "A drawing gives Ground where nearest needs Place."
+)
+
+
 def told(wrong: Exception) -> str:
     """A mistake in a file of the user: the last line of theirs that ran, and what Python says."""
     here = Path(__file__).parent
     lines = [line for line in traceback.extract_tb(wrong.__traceback__) if Path(line.filename).parent != here]
     lines = [line for line in lines if not {"site-packages", "importlib"} & set(Path(line.filename).parts)]
     where = f"{lines[-1].filename}:{lines[-1].lineno}: " if lines else ""
-    return f"{where}{type(wrong).__name__}: {wrong}"
+    text = f"{where}{type(wrong).__name__}: {wrong}"
+    if isinstance(wrong, AttributeError) and wrong.name == "nearest" and type(wrong.obj).__name__.startswith("GeoLine"):
+        return f"{text}. {NEAREST}"
+    return text

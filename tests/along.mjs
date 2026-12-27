@@ -113,7 +113,7 @@ for (const language of ["py", "ts"]) {
     },
   };
   const rule = new Rule(counting, schema, readFileSync(`target/post_passage.${language}.wasm`));
-  assert.throws(() => rule.all(), /post_passage.*line \d+: reason 3/);
+  assert.throws(() => rule.all(), /post_passage.*line \d+: the rule ran out of steps/);
   assert.equal(limits.length, 1);
   assert(limits[0] > 199_000_000 && limits[0] < 200_000_000);
   assert.deepEqual(charged, [limits[0] + 1]);

@@ -15,4 +15,5 @@ known-third-party = ["loxodrome"]
 known-first-party = ["bench", "example", "tests"]
 
 [lint.per-file-ignores]
-"**/rules/*" = ["D100"]
+# emit calls its callback immediately, before the loop variable changes.
+"**/rules/*" = ["D100", "B023"]

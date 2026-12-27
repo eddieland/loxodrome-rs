@@ -313,8 +313,15 @@ mod tests {
   fn every_possible_destination_must_be_complete_to_report_a_missing_target() {
     let mut layout = schema();
     layout["kinds"][2]["properties"][2]["type"] = json!("both");
-    layout["kinds"][2]["properties"][3]["reverse_of"] = Value::Null;
+    // Move the reverse list from thing to both, keeping property numbers in
+    // order.
+    let mut reverse = layout["kinds"][2]["properties"][3].clone();
+    reverse["number"] = json!(6);
+    layout["kinds"][2]["properties"][3] = layout["kinds"][3]["properties"][0].take();
+    layout["kinds"][2]["properties"][3]["number"] = json!(3);
+    layout["kinds"][3]["properties"][0] = reverse;
     let mut map = Map::new(Schema::read(&signed(layout).to_string()).unwrap()).unwrap();
+    assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","right":null}"#).is_err());
     let rows = json!({
       "crs":"OGC:CRS84", "covers":{"shell":square(),"kinds":{"left":"world"}},
       "thing":[{"id":"F","likes":["away"]}], "left":[], "right":[]
@@ -331,6 +338,40 @@ mod tests {
     edit(&mut map, &whole.to_string()).unwrap();
     assert_eq!(map.validation("").unwrap().findings[0]["rule"], "schema.missing_target");
     assert_eq!(map.links(source, 2), Some([other].as_slice()));
+    // Even an explicit world claim does not supply a table. Missing
+    // evidence takes precedence over a window on another possible kind.
+    for claim in [whole["covers"].clone(), json!({"shell":square()}), Value::Null] {
+      edit(
+        &mut map,
+        &json!({"crs":"OGC:CRS84","covers":claim,"right":null}).to_string(),
+      )
+      .unwrap();
+      assert!(map.validation("").unwrap().findings.is_empty());
+      assert_eq!(
+        map.link_failure(source, 2, other),
+        ("missing_table", "right".into(), None)
+      );
+      edit(
+        &mut map,
+        &json!({"crs":"OGC:CRS84","right":[{"id":"away","plan":[0,0]}]}).to_string(),
+      )
+      .unwrap();
+      assert_eq!(map.blocked_link(source, 2), None);
+    }
+    assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","right":null,"covers":{}}"#).is_err());
+    assert_eq!(map.links(other, 6), Some([source].as_slice()));
+    edit(&mut map, r#"{"crs":"OGC:CRS84","thing":null}"#).unwrap();
+    let (reverse, about) = map.blocked_link(other, 6).unwrap();
+    assert_eq!((reverse, about.as_str()), ("missing_table", "thing"));
+    edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","thing":[{"id":"F","likes":["away"]}],"right":null}"#,
+    )
+    .unwrap();
+    assert_eq!(map.link_failure(source, 2, other), (reverse, "right".into(), None));
+    assert_eq!(map.kind(other), crate::map::NOT_HERE);
+    edit(&mut map, r#"{"crs":"OGC:CRS84","right":[]}"#).unwrap();
+    assert_eq!(map.validation("").unwrap().findings[0]["rule"], "schema.missing_target");
     let wrong = json!({"crs":"OGC:CRS84", "covers":{"shell":square()},"thing":[{"id":"away"}]});
     edit(&mut map, &wrong.to_string()).unwrap();
     assert_eq!(

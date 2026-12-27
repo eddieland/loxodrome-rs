@@ -72,7 +72,8 @@ For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/doc
 The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
 Start in an empty directory. `uv init` gives `uv add` a project to write to.
 
-**Installing a local wheel** instead of using the registry? Replace `loxodrome==0.1.0` with the path to the file.
+To build a wheel from the checkout root with rustup and uv, run `cd loxodrome && uv build --wheel --out-dir dist`.
+In the new project below, replace `loxodrome==0.1.0` with the path to the wheel in `loxodrome/dist/`.
 Match its filename to your system. `cp310-cp310` is for CPython 3.10 only. `cp311-abi3` covers 3.11–3.14.
 A local build can require a newer system than the release wheels. For example, `manylinux_2_35_x86_64`
 requires x86-64 Linux with glibc 2.35 or newer. Add `--python 3.12` to `uv add` to select that interpreter.

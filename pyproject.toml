@@ -53,4 +53,5 @@ known-first-party = ["bench", "example", "tests"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D", "E501"]
 # The function says what the rule measures.
-"**/rules/*" = ["D100"]
+# emit calls its callback immediately, before the loop variable changes.
+"**/rules/*" = ["D100", "B023"]

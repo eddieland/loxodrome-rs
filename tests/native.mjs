@@ -33,23 +33,30 @@ writeFileSync("target/odd.json", JSON.stringify(rows));
 const report = [JSON.parse(judge("page/schema.json", "target/odd.json", "page/swing_room.rs.wasm")), python("target/odd.json")];
 const [{ problems, findings }] = report;
 if (!same(...report) || problems.length !== 0 || findings.length !== 7) wrong.push(JSON.stringify(report));
-const stops = (map, name, why) => {
+const stops = (map, name, why, id = "P") => {
   const { status, stdout } = spawnSync("target/debug/lox-judge", ["target/park.json", map, `target/${name}.wasm`], { encoding: "utf8" });
   const message = JSON.parse(stdout).stopped[0].why;
-  if (status !== 1 || !message.includes(`it stopped at P: ${why}`)) wrong.push(`${name}: ${message}`);
+  if (status !== 1 || !message.includes(`it stopped at ${id}: ${why}`)) wrong.push(`${name}: ${message}`);
   return message;
 };
 for (const [name, why] of [
   ["post_stops.rs", "rules/post_stops.rs, line 11: index out of bounds: the len is 0 but the index is 0"],
-  ["post_stops.ts", "rules/post_stops.ts, line 12: reason 1"],
+  ["post_stops.ts", "rules/post_stops.ts, line 12: index out of bounds"],
   ["post_doubles.rs", "rules/post_doubles.rs, line 10: attempt to multiply with overflow"],
-  ["post_doubles.ts", "rules/post_doubles.ts, line 12: reason 7"],
+  ["post_doubles.ts", "rules/post_doubles.ts, line 12: whole number out of range"],
 ]) {
   stops("tests/park/empty.json", name, why);
 }
+for (const [lang, line] of [["py", 10], ["rs", 11], ["ts", 13]]) {
+  const name = `slide_offset.${lang}`;
+  const path = lang === "py" ? "tests/park/rules" : "rules";
+  const why = `${path}/${name}, line ${line}: emit repeated partner "P"`;
+  const message = stops("tests/park/say-more.json", name, why, "S#%/@");
+  if (!message.includes("different place")) wrong.push(message);
+}
 // Its own limits come before those of the host, which know no line.
 for (const [group, why] of [
-  ["toddlers", "rules/post_fills.ts, line 19: reason 3"], ["all", "rules/post_fills.ts, line 7: reason 4"],
+  ["toddlers", "rules/post_fills.ts, line 19: the rule ran out of steps"], ["all", "rules/post_fills.ts, line 7: the rule ran out of memory"],
 ]) {
   writeFileSync("target/fills.json", JSON.stringify({ crs: "OGC:CRS84", post: [{ id: "P", geometry: [0, 0], age_group: group }] }));
   const said = stops("target/fills.json", "post_fills.ts", why);

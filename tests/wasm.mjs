@@ -86,6 +86,19 @@ checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);
 checked(park, "target/chute_band", 7);
+// The loop's callback runs immediately. A repeated post stops at the second emit.
+const offsets = checked(park, "target/slide_offset", 1);
+const offsetMap = openMap(core, park, readFileSync("tests/park/say-more.json", "utf8"));
+for (const [i, rule] of offsets.entries()) {
+  const example = [/lambda: Measured/, /RULE\.emit_at/, /\(\) =>/][i];
+  assert.throws(() => rule.all(), ({ message }) => {
+    assert.match(message, /slide_offset\.(py, line 10|rs, line 11|ts, line 13): emit repeated partner "P".*different place/);
+    assert.match(message, example);
+    return true;
+  });
+  rule.close();
+}
+core.drop_map(offsetMap);
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
@@ -175,7 +188,7 @@ const refuses = (text, call) => {
     rules.forEach((rule, at) => {
       const judge = lies(rule, { [name]: gives, ...more });
       // A module from the compiler only says that what came back means nothing.
-      if (why) refuses(CALLING[at] === "rs" ? why : /\.(py|ts), line \d+: reason 12/, judge);
+      if (why) refuses(CALLING[at] === "rs" ? why : /\.(py|ts), line \d+: invalid measurement/, judge);
       else if (judge().gaps[0]?.reason !== "too_short") wrong.push(`${CALLING[at]}: ${name} gave a reason`);
       delete rule.start;
     });
@@ -196,8 +209,8 @@ for (const [name, why] of [
   ["post_stops.rs", "line 11: index out of bounds: the len is 0 but the index is 0"],
   ["post_doubles.rs", "line 10: attempt to multiply with overflow"],
   // The compiler gives a number for each reason, and `lox-try` has the words.
-  ["post_stops.ts", "line 12: reason 1"],
-  ["post_doubles.ts", "line 12: reason 7"],
+  ["post_stops.ts", "line 12: index out of bounds"],
+  ["post_doubles.ts", "line 12: whole number out of range"],
 ]) {
   refuses(`it stopped at P: rules/${name}, ${why}`, () => new Rule(core, park, readFileSync(`target/${name}.wasm`)).check());
 }
@@ -215,7 +228,7 @@ for (const [name, why] of [
 // What does not end by itself is stopped.
 const fills = readFileSync("target/post_fills.ts.wasm");
 wrong.push(...new Rule(core, park, fills).check());
-for (const [text, group] of [["line 19: reason 3", "toddlers"], ["line 7: reason 4", "all"]]) {
+for (const [text, group] of [["line 19: the rule ran out of steps", "toddlers"], ["line 7: the rule ran out of memory", "all"]]) {
   openMap(core, park, JSON.stringify({ crs: "OGC:CRS84", post: [{ id: "P", geometry: [0, 0], age_group: group }] }));
   const rules = [fills, readFileSync("target/post_keeps.rs.wasm")].map((bytes) => new Rule(core, park, bytes));
   refuses(text, () => rules[0].all());
@@ -268,7 +281,7 @@ for (const [text, write] of [
   ["a place without a name", (put, count) => passes(put, count) ?? (put(28, 64), put(64, 1), put(72, 80), put(80, 5), 0)],
   ["bounds", (put, count) => passes(put, count) ?? (put(28, 1 << 30), 0)],
   ["it answered 3,", (put, count) => passes(put, count) ?? 3],
-  ["reason 3", (put, count) => passes(put, count) ?? -(3 << 24)],
+  ["the rule ran out of steps", (put, count) => passes(put, count) ?? -(3 << 24)],
 ]) {
   const one = answers(write);
   refuses(text, () => one.all());

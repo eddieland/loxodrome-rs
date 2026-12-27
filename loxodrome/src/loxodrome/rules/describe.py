@@ -109,7 +109,8 @@ def typescript(schema: Schema) -> str:
         f"    incoming_m?: Partial<Record<{links}, number>>;",
         "  } | null;",
     ]
-    lines += [f"  {kind.table}?: {kind.__name__}[];" for kind in schema.kinds]
+    lines += ["  /** Only an edit may use null to withdraw a table. */"]
+    lines += [f"  {kind.table}?: {kind.__name__}[] | null;" for kind in schema.kinds]
     lines += ["  /** Ids to remove. */", "  removed?: string[];", "}"]
     return "\n".join(lines) + "\n"
 

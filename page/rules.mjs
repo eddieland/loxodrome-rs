@@ -349,7 +349,7 @@ export class Rule {
     if (code > NO_VERDICT) this.stopped(first, `it answered ${code}, which means nothing`, 0);
     if (code !== MEASURED) {
       const fault = -code;
-      this.stopped(first, `reason ${fault >> 24}`, fault & 0xffffff);
+      this.stopped(first, ask(core, "fault", this.facts.files[(fault >> 16) & 255] ?? "", fault >>> 24), fault & 0xffffff);
     }
     const shown = int(SHOWN);
     for (let at = 0; shown > 0 && at < int(shown); at += 1) {
@@ -366,7 +366,7 @@ export class Rule {
   }
 
   stopped(thing, why, line, { files } = this.facts) {
-    why = ask(this.core, "near_error", "", this.number) ?? why;
+    why = ask(this.core, "rule_error", files[line >> 16] ?? "", this.number) ?? why;
     const id = ask(this.core, "id_of", "", thing);
     const where = line & 0xffff ? `${files[line >> 16] ?? "the rule"}, line ${line & 0xffff}: ` : "";
     throw new Error(`${this.facts.id}: it stopped at ${id}: ${where}${why}`);

@@ -1517,7 +1517,7 @@ fn emissions_belong_to_one_judgement_on_one_map() {
   assert_eq!(emit(1, 100_000.0, -1), 0);
   assert_eq!(emit(1, 100_000.0, -1), -1);
   judge_emitted(rule);
-  assert!(judge_said(rule).unwrap_err().contains("same thing twice"));
+  assert!(judge_said(rule).unwrap_err().contains("emit repeated partner \"b\""));
 }
 
 #[test]
@@ -1859,7 +1859,7 @@ fn a_started_measurement_must_finish_even_on_an_empty_return() {
     let error = judge_said(rule).unwrap_err();
     assert!(
       error.contains(if duplicate {
-        "same thing twice"
+        "emit repeated partner \"second\""
       } else {
         "unfinished emission"
       }),

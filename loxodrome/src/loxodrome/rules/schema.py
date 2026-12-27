@@ -35,7 +35,7 @@ from typing import Any, Literal, TypeAlias, TypeVar, Union
 
 from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
-from loxodrome.rules.errors import NoVerdict, SchemaError
+from loxodrome.rules.errors import NEAREST, NoVerdict, SchemaError
 from loxodrome.rules.measure import Place, area_holds
 from loxodrome.rules.quantities import Length, Quantity
 
@@ -315,6 +315,8 @@ class Line(Thing):
 
     def nearest(self, place: Place) -> Place:
         """Its nearest place, seen from above, also between two drawn positions."""
+        if not isinstance(place, Place):
+            raise TypeError(NEAREST)
         found = core.line_nearest(self._n, place._n)
         if found < 0:
             raise NoVerdict("too_short", self)

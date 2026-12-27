@@ -170,7 +170,7 @@ impl Map {
       .values()
       .filter_map(|why| match why {
         super::MissingTarget::Fault(finding) => Some(finding.clone()),
-        super::MissingTarget::Outside(_) => None,
+        super::MissingTarget::Outside(_) | super::MissingTarget::Table(_) => None,
       })
       .collect();
     for (&t, failures) in &self.lines.failures {

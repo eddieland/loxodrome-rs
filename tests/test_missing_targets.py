@@ -143,8 +143,12 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
     use = installation(tmp_path / "installation")
     worker = Pieces(use.schema.layout, compile_rules(use), record_passes=True)
 
-    def compare(frames: list[Row], posts: list[Row], **header: Any) -> Row:
-        rows = dict(crs="OGC:CRS84", frame=frames, post=posts, **header)
+    def compare(frames: list[Row] | None, posts: list[Row] | None, **header: Any) -> Row:
+        rows: Row = dict(crs="OGC:CRS84", **header)
+        if frames is not None:
+            rows["frame"] = frames
+        if posts is not None:
+            rows["post"] = posts
         expected = judge(use, rows, record_passes=True)
         assert not expected["stopped"]
         cut = worker.cut(json.dumps(rows), [[0], []])
@@ -152,6 +156,39 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
         replies = [worker.work(p, rows) for p, rows in zip(plan["pieces"], cut["rows"], strict=True)]
         assert worker.join(plan, replies)["report"] == expected
         return expected
+
+    # Missing tables have the same meaning in both directions. A written
+    # count needs no destination, and each occurrence keeps its own key.
+    absent = compare([F], None)
+    reverse = compare(None, [P])
+    for report, table in [(absent, "post"), (reverse, "frame")]:
+        assert report["gaps"]
+        assert all(g["reason"] == "missing_table" and g["about"] == table and "cause" not in g for g in report["gaps"])
+    assert [g["key"] for g in absent["gaps"]] == [
+        "frame.braces/F",
+        "frame.each/F/P",
+        "frame.each/F/P",
+        "frame.each/F/Q",
+        "frame.main/F",
+        "frame.posts/F",
+        "frame.spare/F",
+    ]
+    assert absent["passed"] == ["frame.grade/F"]
+    assert [(f["rule"], f["measured"]) for f in absent["findings"]] == [("frame.mixed", 4)]
+    empty = compare([F], [])
+    assert all(g["reason"] == "schema" for g in empty["gaps"])
+    with closing(Map.of_rows(use.schema, dict(crs="OGC:CRS84", frame=[F]))) as on:
+        live = Live(on, use.rules, record_passes=True)
+        try:
+            for posts, wanted in [([], empty), ([P, Q], compare([F], [P, Q])), (None, absent), ([], empty)]:
+                live.change({"crs": "OGC:CRS84", "post": posts})
+                outcome = live.outcome()
+                assert outcome.findings == wanted["findings"]
+                assert outcome.gaps == wanted["gaps"]
+                assert outcome.passed == wanted["passed"]
+        finally:
+            for check in live.judges:
+                check.close()
 
     before = compare([F], [P, FREE])
     issues = [f for f in before["findings"] if f["rule"] == "schema.missing_target"]
