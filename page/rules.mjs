@@ -347,6 +347,7 @@ export class Rule {
   }
 
   stopped(thing, why, line, { files } = this.facts) {
+    why = ask(this.core, "near_error", "", this.number) ?? why;
     const id = ask(this.core, "id_of", "", thing);
     const where = line & 0xffff ? `${files[line >> 16] ?? "the rule"}, line ${line & 0xffff}: ` : "";
     throw new Error(`${this.facts.id}: it stopped at ${id}: ${where}${why}`);

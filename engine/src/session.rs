@@ -114,6 +114,7 @@ pub(crate) struct Judgement {
   pub(crate) blocked: Option<(&'static str, String)>,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
+  near_error: Option<String>,
   invalid: bool,
   cause: Option<String>,
 }
@@ -236,8 +237,12 @@ impl Session {
     self.call.emission_labels = labels;
   }
   /// Misuse of a search or an emission.
-  pub(crate) fn wrong_look(&self) -> Option<&'static str> {
-    self.call.wrong_look
+  pub(crate) fn wrong_look(&self) -> Option<String> {
+    self
+      .call
+      .near_error
+      .clone()
+      .or_else(|| self.call.wrong_look.map(str::to_owned))
   }
 
   /// Enter a batch of interpreted calls.
@@ -291,6 +296,7 @@ impl Session {
     self.call.reach = None;
     self.call.blocked = None;
     self.call.wrong_look = None;
+    self.call.near_error = None;
     self.retire();
   }
 
@@ -973,4 +979,10 @@ pub fn unknown(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
 /// The number of the last reason, once: whoever asks again gets -1.
 pub fn why() -> i32 {
   handle(with(|session| session.why.take()))
+}
+
+/// Why a search stopped this judgement. Read before leaving it, even on a guest
+/// trap.
+pub fn near_error() -> Option<String> {
+  with(|s| s.call.near_error.clone())
 }

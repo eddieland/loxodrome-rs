@@ -679,8 +679,16 @@ fn a_rule_says_how_far_it_looks() {
   };
   assert!(look(near, 1e8).is_ok());
   // Also if nothing comes of it: it could have found something.
-  assert!(look(near, 1.01e8).unwrap_err().contains("farther than the `reach`"));
-  assert!(look(blind, 1.0).is_err());
+  assert!(
+    look(near, 1.01e8)
+      .unwrap_err()
+      .contains("101000 mm but reach is 100000 mm")
+  );
+  assert!(
+    look(blind, 1.0)
+      .unwrap_err()
+      .contains("0.001 mm but the rule declares no reach")
+  );
   let mut around = judge_near(near, 0).unwrap();
   around.sort_unstable();
   assert_eq!((around, judge_near(blind, 0).unwrap()), (vec![0, 1], vec![]));

@@ -250,9 +250,12 @@ def test_it_gets_only_what_the_schema_says(ask: Callable[[], Any], wrong: str) -
 def test_a_rule_that_looks_farther_than_it_says_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
     clear = PARK.rule("post.clear")
     Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "post": [{"id": "P", "geometry": [0, 0]}]})
-    for reach in (meters(1.9), None):
+    for reach, message in [
+        (meters(1.9), "2000 mm but reach is 1900 mm"),
+        (None, "300 mm but the rule declares no reach"),
+    ]:
         monkeypatch.setattr(clear.rule, "reach", reach)
-        with pytest.raises(SchemaError, match="near looks .* does not say `reach=` so far"):
+        with pytest.raises(SchemaError, match=message):
             Judge(PARK.schema, clear).all()
     monkeypatch.setattr(clear.rule, "reach", mm(0))
     with pytest.raises(SchemaError, match="`reach` is a length above 0"):

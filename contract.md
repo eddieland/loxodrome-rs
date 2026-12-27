@@ -302,6 +302,11 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 2. `open_rule` with the layout of the schema, the text above, a newer file beside the rule and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
 3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
+On a stopped search, read `near_error()` before leaving the judgement
+(the web command is `near_error`). It gives the search distance and the
+missing or insufficient reach, or identifies an invalid search origin.
+Keep `beyond_reach` for a valid origin too far from the judged thing.
+
 5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
 6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.

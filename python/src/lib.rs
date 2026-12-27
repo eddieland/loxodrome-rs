@@ -225,6 +225,11 @@ mod rules {
   }
 
   #[pyfunction]
+  fn near_error() -> Option<String> {
+    loxodrome_engine::session::near_error()
+  }
+
+  #[pyfunction]
   fn judge_leave(rule: i32) {
     judge::judge_leave(rule);
   }

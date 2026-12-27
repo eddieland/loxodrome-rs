@@ -441,7 +441,7 @@ export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: 
     });
   }
   const why = core.why();
-  if (why < 0) return fault(`near looks ${within.count("mm")} mm far, and the rule does not say \`reach\` so far, or \`to\` is from another judgement or on a line that a measurement made`);
+  if (why < 0) return fault(`near needs a place from this judgement to search ${within.count("mm")} mm`);
   throw new _Unknown("as_said", why);
 }
 

@@ -398,6 +398,15 @@ fn whoever_looks_too_far_is_stopped() {
   may_look(2.0);
   assert_eq!(all(near_thing(0, kinds(&[0]), 2.0 * M)), [0; 0]);
   assert_eq!(with(|session| session.wrong_look()), None);
+  let old = place_on(0, 0);
+  begin(0, -1);
+  may_look(2.0);
+  assert_eq!(near_place(old, kinds(&[0]), M), -1);
+  let why = crate::session::near_error().unwrap();
+  assert!(
+    why.contains("1000 mm") && why.contains("outside this judgement") && why.contains("2000 mm"),
+    "{why}"
+  );
   assert_eq!(near_place(place_on(0, 0), kinds(&[0]), f64::NAN), -1);
   assert!(with(|session| session.wrong_look()).is_some());
 }

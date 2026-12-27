@@ -850,7 +850,7 @@ impl Rule {
     self.collect_number_error();
     with(|session| {
       if let Some(wrong) = session.wrong_look() {
-        self.wrong.get_or_insert_with(|| wrong.to_owned());
+        self.wrong.get_or_insert(wrong);
       }
       if let Some(reads) = &mut self.reads {
         reads.extend(session.touched());

@@ -48,7 +48,7 @@ const REASONS: [&str; 13] = [
   "a list has more or fewer entries than the names for them",
   "it is no number",
   "a measurement gave something that means nothing",
-  "it looks farther with `near` than its `reach` says, or from a place that is not of this judgement",
+  "near could not search from this place. Get a place on the map in this call",
 ];
 /// A value this near to the one that was meant is off by where it was drawn.
 const ALMOST: f64 = 0.01;
