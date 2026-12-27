@@ -17,6 +17,8 @@ Check **Run details** for missing tables, counts and builds. A [gap](results.md)
 
 ## Use a saved run
 
+With a [kept run](keep.md), use `lox report run.lox`. It judges again from the file, checks the report and writes the page. For a JSON report, keep the other inputs alongside it.
+
 ```sh
 lox judge --map map.json --json --record-passes > run.json
 lox report --report run.json

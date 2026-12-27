@@ -25,6 +25,7 @@ uv run lox profile rules/tree_load.py --against clean
 Run [`lox watch RULE [FOLDER] --map FILE`](docs/watch.md) to see what changed on save, or add `--once --json` for one comparison.
 Use [`lox explain KEY`](docs/explain.md) with the same folder, map and profile to check one comparison or trace a stop. Add `--report run.json` to compare `builds` or `--html FILE` to draw it.
 [`lox report [FOLDER] --map FILE`](docs/report-file.md) writes one offline list, map and inspection sheet. For a saved run give `--report run.json` with the same map and profile.
+To [repeat a whole judgement](docs/keep.md) without the folder or loader, add `--keep run.lox` to `lox judge`, then run `lox replay run.lox`. The file contains the whole map and compiled rules.
 
 For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
 

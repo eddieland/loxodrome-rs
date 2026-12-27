@@ -22,6 +22,7 @@ An explicit `"chute": []` gives no notice. Older reports lack this field, so che
 Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, the digest of the loaded `module` and, when built from source, the digest of the rule file (`source`). The latter ignores paths and excludes helpers and settings. Ordinary Rust builds trim local paths. Compiler versions, targets and debug information can change the module bytes. Use [`lox explain KEY --report run.json`](explain.md) to compare the available fields. Older reports may have none.
 
 Source runs of `lox judge --json` include `map_digest` over the original map bytes. Keep the same file for `lox report --report run.json`. Even a whitespace edit changes the digest.
+To preserve everything needed to judge again, [keep the run](keep.md) and compare it with `lox replay run.lox`.
 
 ## When a finding disappears
 
