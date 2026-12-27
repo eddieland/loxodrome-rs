@@ -59,9 +59,9 @@ for(const lang of ["py","rs","ts"]){
   const rows = JSON.parse(damaged);
   rows.slide[0].age_group = "misspelled";
   const incomplete = check(worker, rules, JSON.stringify(rows), [[50000], []]);
-  const rejected = incomplete.report.findings.find(f => f.rule === "schema.invalid_choice");
-  assert.deepEqual(rejected.subjects, ["A@/%"]);
-  assert.equal(rejected.key, "schema.invalid_choice/A%40%2F%25@age_group");
+  const invalidChoice = incomplete.report.findings.find(f => f.rule === "schema.invalid_choice");
+  assert.deepEqual(invalidChoice.subjects, ["A@/%"]);
+  assert.equal(invalidChoice.key, "schema.invalid_choice/A%40%2F%25@age_group");
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});

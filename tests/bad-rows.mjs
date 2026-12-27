@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { loadCore } from "../page/core.mjs";
 import { Pieces } from "../page/pieces.mjs";
 import { judge } from "../page/index.mjs";
+import { Rule, ask, openMap, report } from "../page/rules.mjs";
 
 const read = name => readFileSync(name, "utf8");
 const layout = "target/park.json", path = "target/post_near.py.wasm";
@@ -126,6 +127,28 @@ for (const lang of ["py", "rs", "ts"]) {
   assert.equal(native.status, 4, native.stderr);
   assert.deepEqual(JSON.parse(native.stdout), weights);
   assert.deepEqual(await judge(read(layout), nets, [readFileSync(module)]), weights);
+}
+
+// Repair the wrong height first. Both rows have the same plan and both
+// stored samples look absent, but only the bad one blocks a promised read.
+const engine = await loadCore(readFileSync("page/engine.wasm"));
+const chutes = (...chute) => JSON.stringify({ crs: "OGC:CRS84", chute });
+const survey = height => ({ geometry: [[0, 0, height], [30000, 0, 0]], is_wet: false });
+for (const lang of ["py", "rs", "ts"]) {
+  const grade = new Rule(engine, read(layout), readFileSync(`target/chute_grade.${lang}.wasm`));
+  const map = openMap(engine, read(layout), chutes(survey(null), survey("bad")));
+  ask(engine, "edit", chutes({ id: "west", ...survey("bad") }));
+  const cause = "schema.height/west@geometry";
+  assert.deepEqual(report(engine, [grade]).findings.map(f => f.key), [cause, "schema.invalid_id/chute/1@id"]);
+  ask(engine, "edit", chutes({ id: "east", ...survey(null) }));
+  const repaired = report(engine, [grade]);
+  assert.deepEqual(repaired.findings.map(f => f.key), [cause]);
+  assert.deepEqual(repaired.gaps.map(g => [g.about, g.reason, g.cause]), [
+    ["east", "missing_height", undefined],
+    ["west", "schema", cause],
+  ]);
+  grade.close();
+  engine.drop_map(map);
 }
 
 // The property is the target of the diagnostic, even with reserved characters.
