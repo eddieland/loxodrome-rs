@@ -129,7 +129,7 @@ Save one JSON object per run. Keep `rows`, survey time, `versions`,
 first report (`plan`), final `report` and `changes`. For each `one` in
 `park.rules` keep `one.rule.version` and `one.settings` even on a quiet night.
 [The runner](../example/judge.py) adds schema findings, fatal `problems`,
-`stopped` and `tried` to the individual outcomes. It sums `not_in_data`
+`stopped`, `tried` and `builds` (version and source digest by rule id) to the individual outcomes. It sums `not_in_data`
 by column because JSON cannot use the original (rule, column) pairs as keys.
 
 Group findings and gaps by [key](results.md#when-a-finding-disappears),

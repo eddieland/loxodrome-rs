@@ -18,6 +18,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.explain import explain
 from loxodrome.rules.explain.page import page
 from loxodrome.rules.explain.text import lines
+from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import Use
 
 PARK = Path("tests/park")
@@ -42,6 +43,113 @@ def one(key: str, rows: Path, status: str, profile: Path | None = None) -> dict[
     assert ('class="plan"' in page(result)) == any(t["points"] for t in answer["things"])
     assert key in next(lines(result))
     return answer
+
+
+def test_stopped_call_is_replayed_on_its_own_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rules = tmp_path / "faults/rules"
+    rules.mkdir(parents=True)
+    shutil.copyfile(PARK / "schema.toml", rules.parent / "schema.toml")
+    (rules / "load.toml").write_text('severity = "warning"\nmax_posts = 1\nwhy = "One post"\n')
+    (rules / "load.py").write_text(
+        '''from loxodrome.rules import AtMost, Example, Measured, draw, fails, rule
+from faults.kinds import Post
+from faults.helpers import count
+
+@rule("post.load", version=1, limit=AtMost("max_posts"))
+def load(post: Post) -> Measured:
+    """Count the posts."""
+    if post.age_group == "all":
+        return Measured(count(1))
+    return Measured(count(0))
+
+EXAMPLES = [Example("One post", [draw(Post, "A", [(0, 0)], age_group="all")], fails("A", 2, at=(0, 0)))]
+'''
+    )
+    (rules.parent / "helpers.py").write_text(
+        """def count(n: int) -> int:
+    return outer(n)
+
+def outer(n: int) -> int:
+    return inner(n)
+
+def inner(n: int) -> int:
+    return [2, 2][2 - n]
+"""
+    )
+    monkeypatch.chdir(tmp_path)
+    good = dict(id="A", geometry=[100, 200], age_group="all")
+    bad = dict(id="B", geometry=[0, 0], age_group="toddlers")
+    rows = write(tmp_path, post=[good, bad])
+    result = explain("post.load/A", Path("faults"), rows)
+    assert result["status"] == "stopped" and "occurrences" not in result, result
+    assert "it stopped at B" in result["why"]
+    stop = result["stop"]
+    assert stop["rows"] == [dict(id="B", kind="post", row=2, values=dict(geometry=[0, 0], age_group="toddlers"))]
+    assert [(f["name"], f["file"], f["line"]) for f in stop["stack"]] == [
+        ("load", "faults/rules/load.py", 10),
+        ("count", "faults/helpers.py", 2),
+        ("outer", "faults/helpers.py", 5),
+        ("inner", "faults/helpers.py", 8),
+    ]
+    for text in (page(result), "\n".join(lines(result))):
+        assert "post B" in text and "toddlers" in text
+        assert text.index("load ·") < text.index("outer ·") < text.index("inner ·")
+    builds = Builds(tmp_path)
+    file = Path("faults/rules/load.py")
+    builds.module(file, explain=True)
+    plain = builds.plain(file, 1)
+    module = tmp_path / "load.wasm"
+    module.write_bytes(plain)
+    stripped = explain("post.load/B", Path("faults"), rows, rule=module)["stop"]
+    assert stripped["stack"] == [] and "Rerun from source" in stripped["help"]
+    saved = tmp_path / "report.json"
+    saved.write_text(json.dumps({"builds": {"post.load": {"module": core.digest(plain)}}}))
+    helper = rules.parent / "helpers.py"
+    helper.write_text(helper.read_text().replace("2 - n", "n + 1"))
+    changed = explain("post.load/A", Path("faults"), rows, report=saved)
+    assert "module" in changed["warning"]
+    other = changed["stop"]
+    assert other["stack"][0]["line"] == 9
+    assert other["stack"][1:] == stop["stack"][1:]
+    helper.write_text(helper.read_text().replace("[2, 2][n + 1]", "round(2 / n)"))
+    result = explain("post.load/B", Path("faults"), rows)
+    [gap] = result["occurrences"]
+    assert gap["gap"]["reason"] == "arithmetic"
+    assert gap["code"]["stack"] == stop["stack"]
+    assert explain("post.load/A", Path("faults"), rows)["status"] == "finding"
+
+
+def test_report_builds_and_old_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lox = Path(".venv/bin/lox").absolute()
+    folder = Path("example/playground")
+    shutil.copytree(folder, tmp_path / folder)
+    shutil.copytree("example/data", tmp_path / "example/data")
+    monkeypatch.chdir(tmp_path)
+    source = folder / "rules/swing_room.py"
+    rows = Path("example/data/playground.json")
+    key = "swing.room/by-the-gate"
+    run = subprocess.run([lox, "judge", folder, "--map", rows, "--json"], capture_output=True, text=True)
+    assert run.returncode == 4, run.stderr
+    report = json.loads(run.stdout)
+    module = Path("target/try") / folder / "swing_room.wasm"
+    build = {"version": 1, "module": core.digest(module.read_bytes()), "source": core.digest(source.read_bytes())}
+    assert report["builds"] == {"swing.room": build}
+    assert all("module" not in f and "source" not in f for f in report["findings"])
+    saved = tmp_path / "report.json"
+    saved.write_text(run.stdout)
+    for rule in (source, module):
+        result = explain(key, folder, rows, rule=rule, report=saved)
+        assert "warning" not in result and result["build"]["module"] == build["module"]
+    for field in build:
+        changed = dict(build, **{field: 2 if field == "version" else "0" * 16})
+        saved.write_text(json.dumps(dict(report, builds={"swing.room": changed})))
+        result = explain(key, folder, rows, report=saved)
+        assert result["status"] == "finding" and field in result["warning"]
+        assert "different build" in page(result) and "different build" in "\n".join(lines(result))
+    del report["builds"]
+    saved.write_text(json.dumps(report))
+    old = subprocess.check_output([lox, "explain", key, folder, "--map", rows, "--report", saved, "--json"], text=True)
+    assert json.loads(old)["status"] == "finding" and "no recorded build" in old and "different build" not in old
 
 
 def test_exact_profile_and_measured_segment(tmp_path: Path) -> None:
@@ -282,6 +390,9 @@ def test_no_pass_by_default_and_escaped_ids() -> None:
 
 
 def test_recovery_and_window(tmp_path: Path) -> None:
+    rows = write(tmp_path, chute=[dict(id="T", geometry=[[0, 0], [1000, 0]], is_wet=False)])
+    height = one("chute.grade/T", rows, "gap")
+    assert height["code"]["stack"] == [dict(name="chute_grade", file="tests/park/rules/chute_grade.py", line=11)]
     a = one("chute.grade/upright", RESULTS, "gap")
     assert a["problem"]["key"] == a["gap"]["cause"] == "schema.geometry/upright@geometry"
     assert a["things"] == [] and "readings" not in a
@@ -526,6 +637,8 @@ def languages() -> None:
 
         def check(key: str, status: str) -> None:
             command = ["make", "-s", "explain", "json=1", f"key={key}", f"map={MORE}", f"rule={source}"]
+            if status == "finding":
+                command.append(f"report={saved}")
             process = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
             assert process.returncode == 0, process.stderr
             assert str(scratch) not in process.stdout
@@ -533,11 +646,17 @@ def languages() -> None:
             assert result["status"] == status, result
             [answer] = result["occurrences"]
             if status == "finding":
+                assert "warning" not in result, result.get("warning")
+                assert result["build"] == dict(version=1, source=core.digest(source.read_bytes()), module=digest)
                 site = answer["code"]
                 assert site["file"].endswith(source.name)
                 assert "abs" in (root / source).read_text().splitlines()[site["line"] - 1].lower()
                 assert answer["changes"][0]["delta"] == 1
             else:
+                stack = answer["code"]["stack"]
+                assert stack[0]["name"] == ("chute_crossings" if language == "py" else "judge")
+                assert stack[-1]["file"].endswith(source.name)
+                assert stack[-1]["line"] == {"py": 33, "ts": 21, "rs": 15}[language]
                 assert answer["missing"]["sample"] == "height"
                 assert answer["missing"]["id"] == "A"
 
@@ -546,6 +665,11 @@ def languages() -> None:
             for language in ("py", "ts", "rs"):
                 check_clearances(Path(tmp), language)
                 source = PARK / f"rules/chute_crossings.{language}"
+                binary = Path(f"target/chute_crossings.{language}.wasm").read_bytes()
+                assert b".debug_lox" not in binary and b".debug_line" not in binary
+                digest = core.digest(binary)
+                saved = Path(tmp) / "report.json"
+                saved.write_text(json.dumps({"builds": {"chute.crossings": {"module": digest}}}))
                 pair = [
                     pool.submit(check, CROSSING, "finding"),
                     pool.submit(check, "chute.crossings/C@A#0:10000:0", "gap"),
@@ -555,14 +679,31 @@ def languages() -> None:
                 assert tree(root) == original
                 assert not list(scratch.iterdir()), list(scratch.iterdir())
                 print(f"Two concurrent {language} explanations left the read-only checkout unchanged", flush=True)
-    stopped = subprocess.run(
-        [".venv/bin/lox", "explain", "post.stops/P", PARK, "--map", MORE, "--make", "--json"],
-        text=True,
-        capture_output=True,
-    )
-    assert stopped.returncode == 1, stopped.stderr
-    result = json.loads(stopped.stdout)
-    assert result["status"] == "stopped" and "occurrences" not in result
+    with TemporaryDirectory() as tmp:
+        builds = Builds(Path(tmp))
+        source = PARK / "rules/post_fills.ts"
+        builds.module(source, explain=True)
+        module = builds.out / "post_fills.ts.wasm"
+        for age, frames in (("toddlers", [("judge", 19)]), ("all", [("judge", 18), ("memory", 7)])):
+            rows = write(Path(tmp), post=[dict(id="P", age_group=age, geometry=[2, 1])])
+            result = explain("post.fills/P", PARK, rows, rule=module)
+            assert result["status"] == "stopped"
+            assert [(f["name"], f["line"]) for f in result["stop"]["stack"]] == frames
+    for language, line in (("ts", 12), ("rs", 11)):
+        source = PARK / f"rules/post_stops.{language}"
+        stopped = subprocess.run(
+            [".venv/bin/lox", "explain", "post.stops/P", PARK, "--map", MORE, "--make", "--rule", source, "--json"],
+            text=True,
+            capture_output=True,
+        )
+        assert stopped.returncode == 1, stopped.stderr
+        result = json.loads(stopped.stdout)
+        assert result["status"] == "stopped" and "occurrences" not in result
+        stop = result["stop"]
+        assert stop["example"] and stop["rows"][0]["values"]["geometry"] == [2, 1]
+        assert stop["stack"] == [{"file": f"rules/post_stops.{language}", "name": "judge", "line": line}]
+        if language == "rs":
+            assert "inlined" in stop["help"]
 
 
 if __name__ == "__main__":

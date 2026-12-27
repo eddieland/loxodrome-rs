@@ -233,6 +233,12 @@ impl Running {
     })
   }
 
+  pub(crate) fn replay(&mut self, pair: [i32; 2], fuel: u64, replay: crate::watch::Replay) {
+    if self.store.set_fuel(fuel.min(STEPS * u64::from(self.times))).is_ok() {
+      replay(pair, &mut self.store, self.instance);
+    }
+  }
+
   /// Reinstantiation after unwinding a blocked import must not refill fuel.
   pub(crate) fn budget(&self) -> (usize, usize, u64) {
     (self.things, self.calls, self.left)

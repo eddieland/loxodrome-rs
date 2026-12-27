@@ -20,6 +20,7 @@ class Loaded:
 
     def __init__(self, module: types.ModuleType, file: Path) -> None:
         self.file = file
+        self.source = core.digest(file.read_bytes()) if file.is_file() else None
         found = rules_in(module)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")

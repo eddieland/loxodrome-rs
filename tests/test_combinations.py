@@ -9,7 +9,7 @@ from pathlib import Path
 from random import Random
 from typing import Any
 
-from loxodrome.rules import Measured
+from loxodrome.rules import Measured, core
 from loxodrome.rules.pieces import Pieces
 from loxodrome.rules.run import Judge, Map
 
@@ -222,11 +222,12 @@ if __name__ == "__main__":
     schema = Path("target/park.json").read_text()
     for language in ("py", "rs", "ts"):
         module = Path(f"target/chute_run.{language}.wasm").read_bytes()
+        builds = {"chute.run": {"version": RULE.rule.version, "module": core.digest(module)}}
         for case in samples["cases"]:
             worker = Pieces(schema, [module], files={"chute.run": case["file"]})
             cut = worker.cut(samples["data"], CUTS)
             plan = cut["plan"]
             assert len(plan["pieces"]) > 1
             replies = [worker.work(m, rows) for m, rows in zip(plan["pieces"], cut["rows"], strict=True)]
-            assert worker.join(plan, reversed(replies))["report"] == case["report"]
+            assert worker.join(plan, reversed(replies))["report"] == {**case["report"], "builds": builds}
     print(json.dumps(samples))

@@ -26,6 +26,8 @@ static TICK: AtomicU64 = AtomicU64::new(0);
 const EACH: Duration = Duration::from_micros(200);
 
 pub const WATCH: Watch = Watch {
+  replay: None,
+  failed_example: |_| {},
   link,
   started,
   begin,

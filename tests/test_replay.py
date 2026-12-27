@@ -66,6 +66,7 @@ def test_replay_all_three_without_calling_the_rule_again() -> None:
             assert {
                 **results.said(),
                 "problems": [],
+                "builds": {"post.room": {"version": original.rule.version, "source": original.source}},
                 "tried": Lists(record_passes=True).said(),
                 "notes": [{"rule": "post.room", "text": text} for text in sorted(rule.notes())],
             } == case["fresh"]

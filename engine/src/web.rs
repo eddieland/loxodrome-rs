@@ -191,8 +191,19 @@ unsafe extern "C" fn text_call(
   }
 }
 
-/// [`measures::open_measures`], the one call that takes bytes: the layout of a
-/// schema, and a module.
+/// Digest the exact bytes supplied to the page host.
+///
+/// # Safety
+/// The caller supplies `length` initialized bytes.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn text_digest(_: usize, _: usize, module: *const u8, length: usize) -> *mut u8 {
+  // SAFETY: guaranteed by the caller.
+  reply(&loxodrome_digest::digest(unsafe {
+    std::slice::from_raw_parts(module, length)
+  }))
+}
+
+/// [`measures::open_measures`], the layout of a schema and a module.
 ///
 /// # Safety
 /// Each address must point at as many initialized bytes.

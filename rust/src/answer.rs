@@ -197,6 +197,7 @@ impl<T: Value> Rule<T> {
 ///
 /// # Panics
 /// A finite count outside the signed 64-bit range overflows.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
   if !value.is_finite() {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));
@@ -212,6 +213,7 @@ pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
 ///
 /// # Errors
 /// A zero denominator gives an arithmetic gap on `thing`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64> {
   if denominator == 0.0 {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));
@@ -223,6 +225,7 @@ pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64>
 ///
 /// # Errors
 /// A negative number gives an arithmetic gap on `thing`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
   if value < 0.0 {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));
@@ -234,6 +237,7 @@ pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
 ///
 /// # Errors
 /// A nonpositive number gives an arithmetic gap on `thing`.
+#[cfg_attr(feature = "explain", track_caller)]
 pub fn logarithm(value: f64, thing: impl Thing) -> Known<f64> {
   if value <= 0.0 {
     return Err(NoVerdict::on(Reason::Arithmetic, thing));

@@ -1,5 +1,5 @@
 // All three compilers, both WebAssembly hosts, Python and the piece reader.
-import { nativeReport } from "./same.mjs";
+import { compiled, nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -38,12 +38,13 @@ for (const path of ["", "tests/park/room.toml"]) {
   for (const lang of ["py", "rs", "ts"]) {
     const files = ["post_near", "post_room", "chute_grade"].map(name => `target/${name}.${lang}.wasm`);
     const modules = files.map(f => readFileSync(f));
+    const built = compiled(expected, ...modules);
     const args = [...(path ? ["--profile", path] : []), "target/park.json", file, ...files];
-    assert.deepEqual(JSON.parse(nativeReport(args)), expected);
+    assert.deepEqual(JSON.parse(nativeReport(args)), built);
     const rules = modules.map(bytes => new Rule(core, layout, bytes, [], { profile }));
     core.select(map);
-    assert.deepEqual(report(core, rules, profile), expected);
-    assert.deepEqual(report(core, rules, profile), expected);
+    assert.deepEqual(report(core, rules, profile), built);
+    assert.deepEqual(report(core, rules, profile), built);
     if (!path) {
       core.select(randomMap);
       const { findings, gaps } = report(core, rules);
@@ -63,7 +64,7 @@ for (const path of ["", "tests/park/room.toml"]) {
     const { plan, rows: parts } = worker.cut(rows, [[100000], [0]]);
     const replies = plan.pieces.map((piece, i) => worker.work(piece, parts[i]));
     const { jobs, report: joined } = worker.join(plan, replies.reverse());
-    assert.deepEqual(joined, expected);
+    assert.deepEqual(joined, built);
     for (const id of ["upright", "wet"]) assert.equal(jobs.find(j => j.first === id).status, "no_verdict");
     const missing = worker.join(plan, []).report.gaps.filter(g => g.subjects[0] === "L");
     assert.deepEqual(missing.map(g => [g.key, g.subjects]), [["post.near/L/R", ["L","R"]], ["post.near/L/T", ["L","T"]]]);

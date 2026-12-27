@@ -68,6 +68,16 @@ def full(root: Path, *flags: str) -> Record:
     return dict(json.loads(result.stdout))
 
 
+def comparable(report: Record) -> Record:
+    # Watch loads a module with lines and can keep it across settings changes.
+    # A fresh judge compiles those changes into a different binary.
+    builds = {}
+    for name, build in report["builds"].items():
+        assert len(build["module"]) == 16
+        builds[name] = {key: value for key, value in build.items() if key != "module"}
+    return dict(report, builds=builds)
+
+
 def changes(result: Record) -> list[tuple[str, str, str]]:
     return [(item["kind"], item["change"], item["key"]) for item in result["diff"]]
 
@@ -81,7 +91,7 @@ def test_once_and_recovery(tmp_path: Path) -> None:
         assert out.returncode == status, out.stderr or out.stdout
         return dict(json.loads(out.stdout))
 
-    assert run()["judge"] == full(tmp_path)
+    assert comparable(run()["judge"]) == comparable(full(tmp_path))
     assert subprocess.check_output(command, cwd=tmp_path, text=True) == "No change.\n"
     [state] = (tmp_path / "target/watch").glob("*.json")
     baseline = state.read_bytes()
@@ -89,7 +99,7 @@ def test_once_and_recovery(tmp_path: Path) -> None:
     assert "post_clear.py" in run(2)["build"]["error"]
     (tmp_path / RULE).write_text(RULE.read_text())
     (tmp_path / MAP).write_text('{"crs":"wrong"}')
-    assert run(3)["judge"] == full(tmp_path)
+    assert comparable(run(3)["judge"]) == comparable(full(tmp_path))
     assert state.read_bytes() == baseline
     data = json.loads(MAP.read_text())
     data["slide"][0]["geometry"] = [[-10000, 5000], [10000, 5000]]
@@ -97,7 +107,7 @@ def test_once_and_recovery(tmp_path: Path) -> None:
     assert changes(run()) == [("finding", "moved", "post.clear/P")]
     (tmp_path / SETTINGS).write_text(limit(999))
     failed = run(1)
-    assert failed["judge"] == full(tmp_path)
+    assert comparable(failed["judge"]) == comparable(full(tmp_path))
     assert changes(failed)[0][0] == "example"
     (tmp_path / SETTINGS).write_text(limit(1100))
     assert ("finding", "new", "post.clear/P") in changes(run())
@@ -203,7 +213,7 @@ EXAMPLES = [
 
     def check(calls: int, findings: int) -> None:
         result = session.evaluate(session.inputs())
-        assert result["judge"] == full(tmp_path, "--profile", str(profile))
+        assert comparable(result["judge"]) == comparable(full(tmp_path, "--profile", str(profile)))
         assert not result["judge"]["stopped"]
         assert len(result["judge"]["findings"]) == findings
         assert result["calls"] == calls
@@ -286,10 +296,10 @@ def test_input_edit_cannot_reuse_readings(tmp_path: Path) -> None:
         settings = source.with_suffix(".toml").read_text()
         override.write_text(settings.replace("value = 300", "value = 310"))
         next_limit = answer()
-        assert next_limit["calls"] == 0 and next_limit["judge"] == full(tmp_path)
+        assert next_limit["calls"] == 0 and comparable(next_limit["judge"]) == comparable(full(tmp_path))
         override.write_text(settings.replace("value = 1000", "value = 600"))
         next_input = answer()
-        assert next_input["calls"] == first["calls"] and next_input["judge"] == full(tmp_path)
+        assert next_input["calls"] == first["calls"] and comparable(next_input["judge"]) == comparable(full(tmp_path))
         assert any(item["key"] == "chute.run/h" for item in next_input["judge"]["findings"])
 
 
@@ -413,7 +423,7 @@ def languages() -> None:
                     observed = answer()
                     assert "judge" in observed, (suffix, i, observed)
                     expected = full(oracle, "--make")
-                    assert observed["judge"] == expected, (suffix, i, text, observed, expected)
+                    assert comparable(observed["judge"]) == comparable(expected), (suffix, i, text, observed, expected)
                     if path == source:
                         assert observed["calls"] == 4, (suffix, i, observed)
                     apply(previous, observed)
@@ -431,14 +441,14 @@ def languages() -> None:
         for copy in (root, oracle):
             park(copy, source)
         with watching(root, source) as answer:
-            assert answer()["judge"] == full(oracle, "--make")
+            assert comparable(answer()["judge"]) == comparable(full(oracle, "--make"))
             for copy in (root, oracle):
                 code = copy / PARK / "measures/lib.rs"
                 code.write_text(
                     code.read_text().replace("AnyLine::through(places)", "places.reverse(); AnyLine::through(places)")
                 )
             changed = answer()
-            assert changed["judge"] == full(oracle, "--make")
+            assert comparable(changed["judge"]) == comparable(full(oracle, "--make"))
             assert changed["judge"]["stopped"]
 
 

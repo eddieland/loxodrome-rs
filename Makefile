@@ -5,9 +5,10 @@ module = uv run -q --locked lox compile $(1) --out $(2)
 # How many times the usual budget a rule may take: `budgets.toml` beside its schema. The folder, and what the rule says.
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
-rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > target/$(2).rs.json \
-	&& RULE=$(2) cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml target/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
+# Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
+rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
+	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
@@ -59,7 +60,9 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) "$(rule)"
 
-.PHONY: own-measures foreign foreign-lines
+.PHONY: own-measures foreign foreign-lines foreign-plain
+foreign-plain:
+	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
 own-measures:
 	@$(call measures,$(use),$(own))
 foreign: $(if $(filter %.ts,$(rule)),kinds)
@@ -88,8 +91,8 @@ judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FIL
 # An installed CLI can read a checkout without syncing or writing bytecode there.
 explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)
 .PHONY: explain
-explain: ## Explain one key: make explain key=KEY use=FOLDER [rule=FILE] [map=FILE] [profile=FILE] [html=FILE] [json=1]
-	@PYTHONDONTWRITEBYTECODE=1 $(explain_cli) explain --make "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)")
+explain: ## Explain one key: make explain key=KEY use=FOLDER [rule=FILE] [map=FILE] [profile=FILE] [html=FILE] [report=FILE] [json=1]
+	@PYTHONDONTWRITEBYTECODE=1 $(explain_cli) explain --make "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)") $(if $(report),--report "$(report)")
 
 showing = target/show/$(use)
 .PHONY: show

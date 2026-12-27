@@ -316,7 +316,7 @@ Its memory then has, at these bytes, little-endian:
 
 It can also trap. Then the host refuses the rule too, and says why if the memory has it: at byte 48 an `i32` that is `file << 16 | line`, with the place in `files`, and at 52 the address of a text in UTF-8 that ends with a 0. Both are 0 if nobody knows.
 
-The optional `.debug_lox` custom section containing the ASCII byte `1` identifies a build with answer locations for [`lox explain`](docs/explain.md). For a measurement or gap, including `emit` and `emit_gap`, the low 24 bits of the word at 56 give `file << 16 | line`. Line zero means unknown. This is debugging information only. Ordinary hosts ignore it.
+The optional `.debug_lox` custom section containing the ASCII byte `1` identifies a build with answer locations for [`lox explain`](docs/explain.md). For a measurement or gap, including `emit` and `emit_gap`, the low 24 bits of the word at 56 give `file << 16 | line`. Line zero means unknown. The explanation host also supplies the private import `debug.fault(i32)` to capture the call path before a failure returns. Ordinary builds need neither.
 
 **A host starts the module anew for each map**, also for the same one after an edit, and for each example. The numbers of things and texts are those of one map, so what a module kept would mean something else on the next.
 
@@ -454,6 +454,8 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 **If something goes wrong, there is no answer.** `judge_begin`, `judge_shows`, `judge_measured`, `judge_emitted` and `judge_gap` give -1 if the engine refuses what they got, and then `judge_said` is an error that says why. If the module stops, or its answer cannot be read, the host calls `judge_said` too and throws away what it gives, or it would come with the next map.
 
 ### Reports
+
+`builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.
 
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
 

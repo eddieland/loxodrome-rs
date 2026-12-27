@@ -50,6 +50,8 @@ impl NoVerdict {
   }
   #[cfg_attr(feature = "explain", track_caller)]
   pub(crate) fn about(reason: Reason, thing: i32) -> Self {
+    #[cfg(all(feature = "explain", target_arch = "wasm32"))]
+    core::fault(std::panic::Location::caller().line() as i32);
     Self {
       #[cfg(feature = "explain")]
       location: std::panic::Location::caller(),

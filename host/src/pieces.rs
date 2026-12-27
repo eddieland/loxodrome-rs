@@ -54,6 +54,8 @@ impl Pieces {
     let host = Host::watched(
       Config::new(),
       Watch {
+        replay: None,
+        failed_example: |_| {},
         begin: |_| {},
         end: |_, _, _| {},
         started: |_, _| Ok(()),
@@ -215,6 +217,7 @@ impl Pieces {
     }
     notes.sort();
     let mut report = main.said();
+    report["builds"] = crate::builds(&self.rules);
     report["problems"] = json!([]);
     report["tried"] = tried.said();
     report["notes"] = notes

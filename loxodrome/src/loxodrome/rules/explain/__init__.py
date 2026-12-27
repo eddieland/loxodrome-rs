@@ -37,7 +37,7 @@ def run(args: argparse.Namespace) -> int:
     if args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
     try:
-        result = explain(args.key, use, rows, args.profile, args.rule, args.make)
+        result = explain(args.key, use, rows, args.profile, args.rule, args.make, args.report)
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
     if args.html:
@@ -49,10 +49,25 @@ def run(args: argparse.Namespace) -> int:
 
 
 def explain(
-    key: str, use: Path, rows: Path, profile: Path | None = None, rule: Path | None = None, make: bool = False
+    key: str,
+    use: Path,
+    rows: Path,
+    profile: Path | None = None,
+    rule: Path | None = None,
+    make: bool = False,
+    report: Path | None = None,
 ) -> Record:
     """Return the same evidence for text, JSON and the page."""
     selected, ids = _parts(key)
+    previous: Record = {}
+    if report:
+        saved = json.loads(report.read_text(encoding="utf-8"))
+        if not isinstance(saved, dict) or not isinstance(saved.get("builds", {}), dict):
+            raise SchemaError(f"{report} is not a judge report")
+        previous = saved.get("builds", {}).get(selected, {})
+        if not isinstance(previous, dict):
+            raise SchemaError(f"invalid build for {selected} in {report}")
+    current: Record = {}
     use = build._relative(use)
     raw = rows.read_text(encoding="utf-8")
     files: Record = {}
@@ -82,6 +97,14 @@ def explain(
             elif source.suffix != ".wasm" and (builds.root / beside).is_file():
                 files["rule"] = _source(builds.root / beside, beside)
             times = core.budgets(str(folder / "budgets.toml")).get(selected, (1, ""))[0]
+            if report:
+                current["version"] = json.loads(core.rule_section(module))["rule"]["version"]
+                if source.suffix == ".wasm":
+                    current["module"] = core.digest(module)
+                else:
+                    current["source"] = core.digest((builds.root / source).read_bytes())
+                    if previous.get("module"):
+                        current["module"] = core.digest(builds.plain(source, times))
             modules = [module] + [p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm"))]
     sources = json.dumps(files)
 
@@ -91,6 +114,20 @@ def explain(
 
     result = judge(raw)
     result.update(format=1, key=key, map=str(rows), profile=str(profile) if profile else None)
+    if report and current:
+        result["build"] = current
+        changed = [k for k in current if previous.get(k) is not None and current[k] != previous[k]]
+        if changed:
+            result["warning"] = f"{report} used a different build of {selected} ({', '.join(changed)})."
+        elif not previous:
+            result["warning"] = f"{report} has no recorded build for {selected}."
+    if "stop" in result and "example" not in result["stop"]:
+        data = json.loads(raw)
+        for row in result["stop"]["rows"]:
+            for i, item in enumerate(data.get(row["kind"]) or [], 1):
+                if isinstance(item, dict) and item.get("id") == row["id"]:
+                    row.update(row=i, values={k: v for k, v in item.items() if k != "id"})
+                    break
     if result["status"] not in ("refused", "schema", "unknown_rule", "stopped"):
         from .facts import complete
 
