@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   } else {
     let build = || Pieces::new(&layout, &[&module], "", &Default::default(), &Default::default());
     let source = build()?;
-    let cuts = [vec![], (1..16).map(|i| i * 64 * 50000).collect()];
+    let cuts = [(1..16).map(|i| i * 64 * 50000).collect(), vec![]];
     let cut = source.cut(&data, &cuts, 4096)?;
     copies = cut.rows.iter().map(Vec::len).sum::<usize>();
     plan_ms = start.elapsed().as_millis();

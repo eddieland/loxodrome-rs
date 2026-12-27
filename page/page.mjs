@@ -41,9 +41,9 @@ function tell({ rules: [{ rule, when, state, ms, moved }] }) {
 }
 
 const drawing = document.querySelector("svg");
-const [lat0, lon0] = rows.swing[0].at[0];
+const [lon0, lat0] = rows.swing[0].geometry[0];
 const PER_UNIT = 100;
-const shown = ([lat, lon]) => [40 + (lon - lon0) / PER_UNIT, 40 + (lat - lat0) / (2 * PER_UNIT)];
+const shown = ([lon, lat]) => [40 + (lon - lon0) / PER_UNIT, 40 + (lat - lat0) / (2 * PER_UNIT)];
 
 function draw() {
   const said = rounds.report();
@@ -55,7 +55,7 @@ function draw() {
     const [stopped] = said.stopped;
     const isOld = said.rules[0].state !== "up to date";
     const verdict = isOld ? "unknown" : finding ? "fails" : gap || stopped ? "unknown" : "passes";
-    const [[x1, y1], [x2, y2]] = swing.at.map(shown);
+    const [[x1, y1], [x2, y2]] = swing.geometry.map(shown);
     const put = (name, values, inside = "") => {
       const one = document.createElementNS(NS, name);
       for (const [key, value] of Object.entries(values)) one.setAttribute(key, value);
@@ -70,7 +70,7 @@ function draw() {
     end.onpointerdown = () => {
       drawing.onpointermove = ({ clientX }) => {
         const x = clientX - drawing.getBoundingClientRect().left;
-        swing.at[1][1] = Math.max(swing.at[0][1] + PER_UNIT, Math.round((x - 40) * PER_UNIT) + lon0);
+        swing.geometry[1][0] = Math.max(swing.geometry[0][0] + PER_UNIT, Math.round((x - 40) * PER_UNIT) + lon0);
         changed();
       };
       drawing.onpointerup = () => (drawing.onpointermove = null);

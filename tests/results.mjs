@@ -60,7 +60,7 @@ for (const path of ["", "tests/park/room.toml"]) {
     }
     for (const rule of rules) rule.close();
     const worker = new Pieces(core, layout, modules, { profile });
-    const { plan, rows: parts } = worker.cut(rows, [[0], [100000]]);
+    const { plan, rows: parts } = worker.cut(rows, [[100000], [0]]);
     const replies = plan.pieces.map((piece, i) => worker.work(piece, parts[i]));
     const { jobs, report: joined } = worker.join(plan, replies.reverse());
     assert.deepEqual(joined, expected);

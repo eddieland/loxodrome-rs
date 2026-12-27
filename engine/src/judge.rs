@@ -917,7 +917,7 @@ impl Rule {
       }
       let o = map.omission(thing as Thing)?;
       let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
-      let cause = Some(o.problem["key"].clone());
+      let cause = Some(o.finding["key"].clone());
       Some((o.id.clone(), ends, o.reason(), cause))
     });
     if let Some((first, ends, (reason, missing), cause)) = rejected {
@@ -1037,7 +1037,7 @@ impl Rule {
         }
         let m = s.map()?;
         let t = m.ids.find(&about)?;
-        Some(m.omission(t)?.problem["key"].as_str()?.to_owned())
+        Some(m.omission(t)?.finding["key"].as_str()?.to_owned())
       })
     });
     if let Some(cause) = cause {

@@ -248,7 +248,7 @@ impl Session {
     if self.blocked.is_none() && self.views.cause.is_none() {
       self.views.cause = self
         .map()
-        .and_then(|m| m.omission(thing)?.problem["key"].as_str().map(str::to_owned));
+        .and_then(|m| m.omission(thing)?.finding["key"].as_str().map(str::to_owned));
     }
     self.emitted.clear();
     self.named.truncate(self.judged);

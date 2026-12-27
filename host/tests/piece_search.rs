@@ -233,7 +233,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
     let data = json!({"crs":"OGC:CRS84","dot":dots}).to_string();
     let wanted = report(&schema, &data, &mut baseline, profile).unwrap();
     let border = dots[random.below(n)]["geometry"][0].as_i64().unwrap();
-    let cuts = [vec![-1, 0, 1], vec![border - 80_000, border, border + 80_000]];
+    let cuts = [vec![border - 80_000, border, border + 80_000], vec![-1, 0, 1]];
     let cut = host.cut(&data, &cuts, n).unwrap();
     let replies = receipts(&mut host, &cut);
     let got = host.join(&cut.plan, replies).unwrap();
@@ -313,7 +313,7 @@ fn a_rule_can_ask_about_a_literal_elsewhere() {
   let bytes = [one.as_slice()];
   let mut host = opened(&schema, &bytes, "");
   let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0]}],"badge":[{"id":"B","word":"ember"}]}"#;
-  let cut = host.cut(data, &[vec![], vec![0]], 1).unwrap();
+  let cut = host.cut(data, &[vec![0], vec![]], 1).unwrap();
   let replies = receipts(&mut host, &cut);
   assert_eq!(
     host.join(&cut.plan, replies).unwrap().report,
@@ -345,7 +345,7 @@ fn a_gap_uses_the_snapshot_columns() {
   let mut host = opened(&schema, &bytes, "");
   let data =
     r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0],"mood":"loud"}],"badge":[{"id":"B","word":"ember"}]}"#;
-  let cut = host.cut(data, &[vec![], vec![0]], 1).unwrap();
+  let cut = host.cut(data, &[vec![0], vec![]], 1).unwrap();
   let replies = receipts(&mut host, &cut);
   let expected = whole(&schema, data, &bytes, "");
   assert_eq!(expected["gaps"][0]["reason"], "missing_value");
@@ -359,9 +359,9 @@ fn a_changed_finding_is_refused() {
   let bytes = [rule.as_slice()];
   let mut host = opened(&schema, &bytes, "");
   let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0]}]}"#;
-  let cut = host.cut(data, &[vec![-1, 0], vec![0, 1]], 1).unwrap();
+  let cut = host.cut(data, &[vec![0, 1], vec![-1, 0]], 1).unwrap();
   assert_eq!(cut.plan.pieces.len(), 1);
-  assert_eq!(cut.plan.pieces[0].owner, [2, 1]);
+  assert_eq!(cut.plan.pieces[0].owner, [1, 2]);
   let mut replies = receipts(&mut host, &cut);
   replies[0].answers[0].said.as_mut().unwrap()["findings"][0]["measured"] = json!(999);
   assert!(host.join(&cut.plan, replies).is_err());
@@ -374,7 +374,7 @@ fn a_host_can_retry_or_lose_a_piece_but_cannot_mix_plans() {
   let bytes = [rule.as_slice()];
   let mut host = opened(&schema, &bytes, "");
   let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"first","geometry":[0,0]},{"id":"next","geometry":[1,0]}]}"#;
-  let cuts = [vec![-1, 0], vec![0, 1, 2]];
+  let cuts = [vec![0, 1, 2], vec![-1, 0]];
   let cut = host.cut(data, &cuts, 1).unwrap();
   assert_eq!(cut.plan.pieces.len(), 2);
 
@@ -452,7 +452,7 @@ fn a_source_gap_survives_a_lost_worker() {
   let bytes = [rule.as_slice()];
   let host = opened(&schema, &bytes, "");
   let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"D","geometry":[0,0],"next":["absent","also-absent"]}]}"#;
-  let cut = host.cut(data, &[vec![], vec![0]], 8).unwrap();
+  let cut = host.cut(data, &[vec![0], vec![]], 8).unwrap();
   let received = host
     .join(&cut.plan, receipts(&mut opened(&schema, &bytes, ""), &cut))
     .unwrap();
@@ -531,7 +531,7 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
       }
       rows.push(json!({"id":id,"geometry":points,"sides":[]}));
     }
-    let cuts = [vec![0, 25000], vec![-400_000, -300_000, 0, 200_000]];
+    let cuts = [vec![-400_000, -300_000, 0, 200_000], vec![0, 25000]];
     let data = json!({"crs":"OGC:CRS84","strip":rows}).to_string();
     let wanted = report(&schema, &data, &mut baseline, "").unwrap();
     let cut = host.cut(&data, &cuts, 9).unwrap();
@@ -584,7 +584,7 @@ fn collect_the_native_budget_counterexample() {
   let wanted = whole(&schema, &data, &bytes, "");
   assert_eq!(wanted["stopped"].as_array().unwrap().len(), 1);
   let mut host = opened(&schema, &bytes, "");
-  let cut = host.cut(&data, &[vec![], vec![1000, 2000, 3000, 4000]], 1).unwrap();
+  let cut = host.cut(&data, &[vec![1000, 2000, 3000, 4000], vec![]], 1).unwrap();
   let replies = receipts(&mut host, &cut);
   let got = host.join(&cut.plan, replies).unwrap();
   assert_eq!(got.report["findings"].as_array().unwrap().len(), 5);
@@ -605,7 +605,7 @@ fn collect_the_row_number_counterexample() {
   let data = r#"{"crs":"OGC:CRS84","dot":[{"id":"A","geometry":[-1,0]},{"id":"B","geometry":[1,0]}]}"#;
   let expected = whole(&schema, data, &bytes, "");
   let mut host = opened(&schema, &bytes, "");
-  let cut = host.cut(data, &[vec![], vec![0]], 1).unwrap();
+  let cut = host.cut(data, &[vec![0], vec![]], 1).unwrap();
   let replies = receipts(&mut host, &cut);
   let got = host.join(&cut.plan, replies).unwrap();
   assert_eq!(expected["findings"][1]["measured"], 2);

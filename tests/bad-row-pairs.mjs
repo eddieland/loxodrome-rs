@@ -33,7 +33,7 @@ for (let seed = 1; seed <= 120; seed++) {
   const index = (seed * 17) % rows.net.length;
   const net = rows.net[index], slide = rows.slide[index];
   const [x,y] = slide.geometry[0];
-  const cuts = [[y,y+1],[x-1,x,x+1,x+4000]];
+  const cuts = [[x-1,x,x+1,x+4000],[y,y+1]];
   // The net and slide share a post. A third post is within the reach of
   // both searches. A different group is outside it.
   const post = rows.post[2*index], near = rows.post[2*index+1];
@@ -91,7 +91,7 @@ console.log("120 pairs of sound and damaged parks, whole and in pieces");
 // A table with no rows supplies evidence. An absent table supplies none.
 // Cut the unknown source away from the post to exercise the manifest.
 {
-  const cuts = [[], [1]];
+  const cuts = [[1], []];
   const slide = id => ({id, geometry:[[90000,0],[120000,0]], posts:["P"], age_group:"toddlers"});
   const rows = {crs:"OGC:CRS84", post:[{id:"P",geometry:[0,0],age_group:null}], slide:[slide("A"),slide("B")], net:[]};
   const load = data => check(data, cuts).jobs.find(j => j.rule === 1);

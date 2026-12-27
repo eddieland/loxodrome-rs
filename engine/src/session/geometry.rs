@@ -203,10 +203,10 @@ impl Session {
       .iter()
       .filter(|o| kinds.contains(&o.kind.into()))
       .filter(|o| {
-        if o.at.is_empty() {
+        if o.plan.is_empty() {
           return true;
         }
-        let other: Vec<_> = o.at.iter().map(|&[lat, lon]| crate::frame::ecef(lat, lon)).collect();
+        let other: Vec<_> = o.plan.iter().map(|&[lon, lat]| crate::frame::ecef(lat, lon)).collect();
         crate::nearby::candidate(&positions, &other, within / 1e6)
           && apart_um(&own, &(frame.project_all(&other), map.area_kind(o.kind)), within).is_some()
       })

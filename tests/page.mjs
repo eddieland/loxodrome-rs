@@ -73,7 +73,7 @@ await page.unroute("**/rules.mjs");
 await page.goto(`http://127.0.0.1:${server.address().port}/target/show/example/playground/index.html`);
 await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
 const shown = JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));
-const things = Object.values(JSON.parse(readFileSync("example/data/playground.json", "utf8"))).flat().filter(({ at }) => at?.length).length;
+const things = Object.values(JSON.parse(readFileSync("example/data/playground.json", "utf8"))).flat().filter(({ geometry }) => geometry?.length).length;
 const drawnThere = await page.locator("svg path").evaluateAll((all) => all.map((one) => one.getAttribute("d").split("M").length - 1));
 if (!same(shown?.findings, first.findings) || !same(shown?.gaps, first.gaps)) wrong.push(`the page of a folder says ${JSON.stringify(shown)}`);
 // One line that leads east is still a drawing with some height.

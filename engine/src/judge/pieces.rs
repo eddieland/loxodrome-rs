@@ -122,7 +122,7 @@ fn stamp(value: &impl Serialize) -> String {
   digest(serde_json::to_vec(value).expect("a serializable manifest"))
 }
 
-/// Sorted latitude and longitude boundaries in units of 10⁻⁹ degrees.
+/// Sorted longitude and latitude boundaries in units of 10⁻⁹ degrees.
 pub type Cuts = [Vec<i64>; 2];
 type Owner = [usize; 2];
 type Inventory = BTreeMap<String, String>;
@@ -362,8 +362,8 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       } else {
         let p = map.position(first, 0);
         [
-          cuts[0].partition_point(|&x| x <= p.lat_ndeg),
-          cuts[1].partition_point(|&x| x <= p.lon_ndeg),
+          cuts[0].partition_point(|&x| x <= p.lon_ndeg),
+          cuts[1].partition_point(|&y| y <= p.lat_ndeg),
         ]
       };
       let tile = tiles.entry(owner).or_insert_with(|| Manifest {
@@ -394,7 +394,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         blocked: None,
         cause: map
           .omission(first)
-          .and_then(|o| o.problem["key"].as_str())
+          .and_then(|o| o.finding["key"].as_str())
           .map(str::to_owned),
       };
       if map.kind(first) == NOT_HERE {

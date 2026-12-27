@@ -177,27 +177,14 @@ impl Map {
       }
     }
     for skipped in &self.omitted {
-      let mut entry = skipped.problem.clone();
+      let mut entry = skipped.finding.clone();
       let severity = self
         .schema
         .of(skipped.kind)
         .find(|p| entry["property"] == p.name)
         .and_then(|p| p.severity)
         .map_or("error", |v| v.name());
-      entry["rule"] = format!("schema.{}", entry["code"].as_str().unwrap_or_default()).into();
-      entry["subjects"] = entry["id"].as_str().into_iter().map(Value::from).collect();
-      entry["version"] = 1.into();
       entry["severity"] = severity.into();
-      entry["shown"] = json!({});
-      entry["detail"] = entry["text"].take();
-      if let Some(fields) = entry.as_object_mut() {
-        for name in ["id", "text", "code"] {
-          fields.remove(name);
-        }
-      }
-      entry["limit"] = json!({"name":"required","value":1,"where":{}});
-      entry["measured"] = 0.into();
-      entry["unit"] = "values".into();
       findings.push(entry);
     }
     findings.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));

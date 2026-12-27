@@ -52,11 +52,11 @@ cd loxodrome && uv run maturin develop && uv run pytest -q tests/test_ops.py
 - **No language of rules is built in.** The engine and its hosts see numbers and the data of [`contract.md`](contract.md), and need neither Python nor a compiler. A rule in any language gives the same answers in each host.
 - **Easy to read comes before fast,** in rules above all.
 - What nobody knows is never guessed. A rule that lacks a value says so.
-- A module names the words of the engine that it was built with, so change a word or the contract with care: `format` and `words_of_core` say what an old module still gets.
+- A module names the words of the engine that it was built with, so change a word or the contract with care: `format` and `words_of_core` must match the current edition. Rebuild a module when its edition changes.
 
 ## Conventions
 
-- Units are in names: `_m`, `_mm`, `_deg` for an angle in degrees, `_rad` in radians. `lat` comes before `lon`.
+- Units are in names: `_m`, `_mm`, `_deg` for an angle in degrees, `_rad` in radians. Map coordinates are `[longitude, latitude]` in integer nanodegrees. The distance library uses named latitude and longitude arguments.
 - Python: 3.10 and later, `ruff` and `mypy --strict`. What others call stands at the top of a file, `_private` helpers after it. Docstrings where a name does not say enough, with units and what is raised.
 - Rust: small modules and explicit imports. Unit tests stand in the module that they test. Public items say what they give, when they fail and when they panic, and `unsafe` says why it is safe.
 - `loxodrome/src/loxodrome/_loxodrome_rs.pyi` follows whatever the native module exports, in the same commit.

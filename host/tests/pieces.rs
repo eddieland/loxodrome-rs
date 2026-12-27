@@ -114,7 +114,7 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
   let host = Host::new().unwrap();
   let mut whole = bytes.map(|b| Rule::new(&host, &schema, b, &[]).unwrap());
   let mut worker = Pieces::new(&schema, &bytes, "", &Default::default(), &Default::default()).unwrap();
-  let cuts = [vec![], (1..10).map(|n| n * 100000).collect()];
+  let cuts = [(1..10).map(|n| n * 100000).collect(), vec![]];
   for cycle in [false, true] {
     let data = line(cycle).to_string();
     let expected = report(&schema, &data, &mut whole, "").unwrap();
@@ -243,7 +243,7 @@ fn replay_three_readings_whole_and_in_pieces() -> Result<(), Box<dyn std::error:
       assert_eq!(expected["stopped"], json!([]));
       assert_eq!(replay, expected, "{language} review {i}");
       let mut worker = Pieces::new(&schema, &[&bytes], profile, &Default::default(), &Default::default())?;
-      let cut = worker.cut(data, &[vec![], vec![50000]], 32)?;
+      let cut = worker.cut(data, &[vec![50000], vec![]], 32)?;
       assert!(cut.plan.pieces.len() > 1);
       let mut replies = Vec::new();
       for (piece, rows) in cut.plan.pieces.iter().zip(&cut.rows).rev() {

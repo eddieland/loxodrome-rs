@@ -26,7 +26,7 @@ fn a_line_through_ten_pieces_meets_another_far_from_every_endpoint() {
     lines.push(json!({"id":format!("cross{i}"),"plan":[[x,-400000,null],[x,400000,null]]}));
   }
   let data = json!({"crs":"OGC:CRS84","line":lines});
-  let cuts = [vec![], (1..10).map(|i| i * 1_000_000).collect()];
+  let cuts = [(1..10).map(|i| i * 1_000_000).collect(), vec![]];
   let plan = cut(
     &layout.to_string(),
     &data.to_string(),
@@ -61,7 +61,7 @@ fn one_way_cycle_unknown_incoming_and_budget() {
   let make = |links, cap| {
     let mut rule = spec(&layout, links, None);
     rule.kinds = vec![2];
-    cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![0]], cap)
+    cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![0], vec![]], cap)
       .unwrap()
       .plan
   };
@@ -148,7 +148,7 @@ fn damaged_pieces_never_erase_a_job() {
     {"id":"north","plan":[[800000,-500000,null],[800000,500000,null]]},
     {"id":"alone","plan":[[-900000,800000,null],[-900000,900000,null]]}
   ]});
-  let mut cut = cut(&layout, &data.to_string(), rules, &[vec![], vec![0]], 100).unwrap();
+  let mut cut = cut(&layout, &data.to_string(), rules, &[vec![0], vec![]], 100).unwrap();
   let pieces = &cut.plan.pieces;
   let all = || {
     pieces
@@ -282,7 +282,7 @@ fn search_results_can_lead_out_of_the_margin() {
     &layout.to_string(),
     &data.to_string(),
     &[rule],
-    &[vec![0], vec![0, 1]],
+    &[vec![0, 1], vec![0]],
     4,
   )
   .unwrap()
