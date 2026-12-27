@@ -72,7 +72,8 @@ def sections(a: Record) -> Iterator[tuple[str, list[str]]]:
     code = a.get("code")
     if code:
         sites = [r["name"] + " · " + _location(r["code"]) for r in a.get("readings", []) if r.get("code")]
-        yield "Answer formed at", [_location(code), *sites]
+        heading = "Gap recorded at" if a["status"] == "gap" else "Answer formed at"
+        yield heading, [_location(code), *sites]
     elif a.get("readings"):
         yield "Answer formed at", ["No source line recorded."]
 
@@ -169,9 +170,9 @@ def _change(a: Record) -> Iterator[str]:
         g = a["gap"]
         why = g["reason"]
         if why == "schema":
-            yield "Correct the reported row and judge again. No measurement can be inferred from a rejected row."
+            yield "Correct the reported data and judge again. The invalid or missing data prevents this measurement."
         elif why == "outside_coverage":
-            yield f"Extend the verified {g['about']} survey to cover the whole search or supply the complete table."
+            yield f"Extend the verified {g['about']} survey to cover the whole search."
         elif why == "missing_table":
             yield f"Supply the {g['about']} table. Use [] only if it is known to be empty."
         elif why in ("missing_link", "missing_value", "not_in_data", "missing_height", "unknown_incoming"):
@@ -225,7 +226,7 @@ def _change(a: Record) -> Iterator[str]:
             continue
         direction = "increase" if delta > 0 else "decrease"
         yield f"{lead} {direction} the rounded measurement{name} by {amount(abs(delta), change['unit'])}, to {target}."
-    yield "Limits stay fixed. Recheck the map after any edit."
+    yield "These targets assume the same comparison and limits. The map edit needed to reach them is unknown."
 
 
 def _possibilities(a: Record) -> Iterator[str]:
@@ -255,7 +256,7 @@ def _gap(a: Record) -> Iterator[str]:
     yield f"{gap['reason']} · {gap['about']}"
     if a.get("problem"):
         yield _problem(a["problem"])
-    elif "id" in m:
+    if "id" in m:
         row = f"{m['kind']} row {m['row']} · " if "row" in m else ""
         prop = "." + m["property"] if m.get("property") else ""
         at = f" at {point(m['at'])}" if m.get("at") else ""
@@ -275,8 +276,9 @@ def _value(value: Any) -> str:
 
 
 def _reads(a: Record) -> Iterator[str]:
+    reads = a.get("reads", [])
     by_id: dict[str, list[str]] = {}
-    for r in a.get("reads", []):
+    for r in reads:
         label = _read(r)
         if r.get("code"):
             label += " · " + _location(r["code"])
@@ -285,6 +287,10 @@ def _reads(a: Record) -> Iterator[str]:
     for name, items in by_id.items():
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
+    if any(r.get("constructed") for r in reads):
+        yield "The route of a constructed line is unknown from these reads."
+    if sum(r["op"] == "place_distance" for r in reads) > 1 and not a.get("shown"):
+        yield "The trace leaves open which distances determined the answer."
 
 
 def _read(r: Record) -> str:
@@ -336,10 +342,19 @@ def _read(r: Record) -> str:
         label = "height known" if op == "knows_height" else "height"
         return f"{label} at {at} = {value}"
     label = op.replace("_", " ")
-    if op == "reading_length" and r["after"]:
-        label = "distance along"
+    if op in ("line_length", "geometry_length"):
+        label = "length along the line"
+    if op == "reading_length":
+        if r["after"]:
+            label = "distance along"
+        elif r.get("field") == "above":
+            label = "height difference"
+        elif r.get("field") == "height":
+            label = "height"
     if op == "place_distance":
         label = "plan distance"
+    if r.get("constructed"):
+        label = "constructed line · " + label
     if at:
         label += " " + at
     if to:

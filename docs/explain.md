@@ -36,7 +36,8 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   individual edits to arbitrary rule code or geometry would keep the path unchanged.
 - Text goes to stdout. `--html FILE` adds a self-contained page with a local plan and rulers.
   The north arrow and scale apply to the plan. Each ruler has its own scale shared by its
-  reading and limits. Green marks passing ranges. A default pin is just the first position.
+  reading and limits. Green marks passing ranges. A dashed segment shows a recorded plan distance.
+  A default pin is just the first position.
   Exit 0 includes explained findings and absences, 1 a stopped rule, 2 bad setup, 3 a refused map.
 
 ## JSON, format 1
@@ -69,13 +70,14 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `layer` of schema, rule or profile, optional `shared` name and `why`).
 - `reads` gives `op`, optional `id`, `other`, `property`, `index`, `known`, `value` or selector
   `values`, `unit`, `code` and setting `source`. Places use `at`, `to`, `point`. Searches use
-  `tables`, `within_mm` and `selected` for a subset. Profiles can give `field`, `right`, `how`,
-  `offset_mm` and `after` (distance along). Turns give `before` and `after` in degrees.
+  `tables`, `within_mm` and `selected` for a subset. Profiles can give `field` on the profile and its readings,
+  `right`, `how`, `offset_mm` and `after` (distance along). A `constructed: true` read refers to
+  a line made by the rule. Turns give `before` and `after` in degrees.
 - `changes` are independent reversals tested with the same comparison, nearest first per reading.
   Each gives `name`, signed `delta`, `to`, `unit`. `together` requires complete readings and all
   listed changes. With a bound its delta is relative to the bound. The true change is unknown.
 - A gap's `missing` can locate a `table`, `kind`, `row`, `id`, `property`, height `sample`, `at` or
-  `within_mm`. `problem` explains a rejected row. For one missing flag or up to four choices,
+  `within_mm`. `problem` gives the schema finding. For one missing flag or up to four choices,
   `alternatives` gives the `value`, resulting `status` and possible `reason` or `why` after
   judging a copy with that field supplied. The original map stays untouched.
 

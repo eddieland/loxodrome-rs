@@ -18,6 +18,8 @@ pub(super) struct Reads {
   visited: HashMap<usize, BTreeSet<usize>>,
   lengths: HashMap<i32, usize>,
   locations: HashMap<i32, Value>,
+  profiles: HashMap<i32, &'static str>,
+  reading_fields: HashMap<i32, &'static str>,
   tickets: HashMap<i32, (i32, usize)>,
   start: Option<usize>,
   emissions: Vec<(Option<usize>, usize, Value)>,
@@ -47,6 +49,14 @@ fn number(v: f64) -> Value {
     json!(v as i64)
   } else {
     json!(v)
+  }
+}
+
+fn drawing(thing: i32) -> Value {
+  if thing >= crate::made::FIRST as i32 {
+    json!({"constructed":true})
+  } else {
+    json!({"id":id(thing)})
   }
 }
 
@@ -147,7 +157,11 @@ impl Reads {
         json!({"id":id(x),"value":with(|s|s.map().filter(|_|got>=0).map(|m|m.schema.table(got as u8).to_owned()))})
       }
       "turn_deg" => json!({"before":a[0],"after":a[1],"value":number(v),"unit":"deg"}),
-      "position_count" => json!({"id":id(x),"value":got}),
+      "position_count" => {
+        let mut r = drawing(x);
+        r["value"] = got.into();
+        r
+      }
       "place_distance" | "direction_deg" | "left_of" => {
         let (from, to) = (place(x), place(y));
         let mut read = json!({"id":from["id"],"other":to["id"],"at":from,"to":to});
@@ -163,10 +177,24 @@ impl Reads {
         }
         read
       }
-      "line_nearest" | "border_nearest" => json!({"id":id(x),"at":place(got),"to":place(y)}),
-      "place_along" => json!({"id":id(x),"at":place(got),"value":number(a[1]/1000.),"unit":"mm"}),
-      "length_before" => json!({"id":id(x),"at":place(y),"value":number(v/1000.),"unit":"mm"}),
-      "line_direction_deg" => json!({"id":id(x),"at":place(y),"value":number(v),"unit":"deg"}),
+      "line_nearest" | "border_nearest" => {
+        let mut r = drawing(x);
+        r["at"] = place(got);
+        r["to"] = place(y);
+        r
+      }
+      "place_along" | "length_before" | "line_direction_deg" => {
+        let mut r = drawing(x);
+        r["at"] = place(if op == "place_along" { got } else { y });
+        let (value, unit) = match op {
+          "place_along" => (a[1] / 1000., "mm"),
+          "length_before" => (v / 1000., "mm"),
+          _ => (v, "deg"),
+        };
+        r["value"] = number(value);
+        r["unit"] = unit.into();
+        r
+      }
       "vertex_height" => {
         let at = place(x);
         json!({"id":at["id"],"at":at,"value":number(v/1000.),"known":v.is_finite(),"unit":"mm"})
@@ -174,7 +202,7 @@ impl Reads {
       "geometry_height" | "knows_height" | "geometry_length" | "geometry_size" | "geometry_holds" | "line_length"
       | "area_holds" | "area_size" => {
         let (owner, prop) = self.tickets.get(&x).copied().unwrap_or((x, usize::MAX));
-        let mut r = json!({"id":id(owner)});
+        let mut r = drawing(owner);
         if let Some(p) = with(|s| s.map()?.schema.properties.get(prop).map(|p| p.name.clone())) {
           r["property"] = p.into();
         }
@@ -223,9 +251,27 @@ impl Reads {
       }
       "along_open" => {
         let field = ["paired", "above", "height", "nearest"].get(x as usize).copied();
+        if let Some(field) = field.filter(|_| got >= 0) {
+          self.profiles.insert(got, field);
+        }
         json!({"value":names(y),"right":names(z),"field":field})
       }
+      "along_slice" | "along_walk" => {
+        if let Some(&field) = self.profiles.get(&x).filter(|_| got >= 0) {
+          if op == "along_slice" {
+            self.profiles.insert(got, field);
+          } else {
+            for reading in with(|s| s.peek_list(got)) {
+              self.reading_fields.insert(reading as i32, field);
+            }
+          }
+        }
+        return;
+      }
       "along_read" => {
+        if let Some(&field) = self.profiles.get(&x).filter(|_| got >= 0) {
+          self.reading_fields.insert(got, field);
+        }
         let how = ["minimum", "maximum", "at offset"].get(y as usize).copied();
         let mut r = json!({"how":how,"known":got>=0});
         if y == 2 {
@@ -235,6 +281,9 @@ impl Reads {
       }
       "reading_length" => {
         let mut r = json!({"value":number(v/1000.),"unit":"mm","after":y!=0});
+        if let Some(&field) = self.reading_fields.get(&x) {
+          r["field"] = field.into();
+        }
         if y == 0 {
           self.lengths.insert(x, self.events.len());
           if let Some(sites) = self.locations.get(&x) {

@@ -1690,6 +1690,47 @@ fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
 }
 
 #[test]
+fn a_constructed_line_is_not_the_map_row_at_its_start() {
+  use crate::judge::explain::{finish, start, word};
+  use crate::session::{line_add, line_length, line_new, position_count};
+
+  let rule = open(&section()).unwrap();
+  map(&json!({
+    "line":[{"id":"L","plan":[[0,0,null],[9000,0,null]]}],
+    "thing":[{"id":"P","sort":null,"likes":[]}]
+  }));
+  start(rule, "thing.wide/P", &json!({})).unwrap();
+  assert_eq!(judge_at(rule, 1, 0), -1);
+  let line = line_new();
+  let at = place_on(0, 0);
+  assert_eq!(line_add(line, at), 1);
+  assert_eq!(line_add(line, place_on(0, 1)), 2);
+  assert_eq!(line_add(line, at), 3);
+  let count = position_count(line);
+  let length = line_length(line);
+  word(
+    rule,
+    "position_count",
+    &[f64::from(line)],
+    f64::from(count),
+    Value::Null,
+  );
+  word(rule, "line_length", &[f64::from(line)], length, Value::Null);
+  assert_eq!(judge_measured(rule, length, at), 0);
+  let answers = finish(rule, &judge_said(rule).unwrap()).unwrap();
+  let reads = answers[0]["reads"].as_array().unwrap();
+  let constructed: Vec<_> = reads
+    .iter()
+    .filter(|r| r["op"] == "line_length" || r["op"] == "position_count")
+    .collect();
+  assert_eq!(constructed.len(), 2);
+  for read in constructed {
+    assert_eq!(read["constructed"], true, "{read}");
+    assert!(read.get("id").is_none(), "{read}");
+  }
+}
+
+#[test]
 fn a_later_gap_cannot_hide_a_malformed_additional_reading() {
   use crate::session::{emit, rule_also};
 

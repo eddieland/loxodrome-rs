@@ -128,8 +128,19 @@ def _plan(a: Record) -> str:
         return "<p>No accepted drawing for this key.</p>"
     points = [_xy(p) for t in things for p in t["points"]]
     reads = a.get("reads", [])
-    distances = [r for r in reads if r["op"] in ("place_distance", "reading_length") and r.get("at") and r.get("to")]
+    distances = [
+        r
+        for r in reads
+        if r.get("at")
+        and r.get("to")
+        and (r["op"] == "place_distance" or (r["op"] == "reading_length" and r.get("field") in ("paired", "nearest")))
+    ]
     pins = [p for p in [a.get("at") if a.get("explicit") else None, *a.get("shown", {}).values()] if p]
+    if len(distances) > 1 and len(pins) == 2:
+        marked = {_xy(p) for p in pins}
+        matches = [r for r in distances if {_xy(r["at"]), _xy(r["to"])} == marked]
+        if len(matches) == 1:
+            distances = matches
     heights = [r for r in reads if r["op"] in ("geometry_height", "vertex_height") and r.get("at")]
     searches = [r for r in reads if r.get("within_mm") and r.get("at") and r.get("known") is False]
     for read in searches:
@@ -183,7 +194,7 @@ def _plan(a: Record) -> str:
             x, y = xy(height["at"])
             value = amount(height["value"], "mm") if height["known"] else "Unknown"
             labels.insert(0, (x, y, value))
-    lengths = {r["id"]: r for r in reads if r["op"] in ("line_length", "geometry_length") and r.get("at")}
+    lengths = {r["id"]: r for r in reads if r["op"] in ("line_length", "geometry_length") and r.get("at") and "id" in r}
     if not distances:
         for thing in things:
             length = lengths.get(thing["id"])
@@ -218,6 +229,8 @@ def _plan(a: Record) -> str:
     )
     legend = " · ".join(f"[{i}] {t['kind']} {t['id']}" for i, t in enumerate(things, 1))
     out.append(f"<figcaption>{escape(legend)}</figcaption>")
+    if len(distances) == 1:
+        out.append("<small>The dashed segment shows a recorded plan distance.</small>")
     if a.get("window"):
         out.append(
             "<small>Shading shows verified coverage. The dashed outline shows the search where recorded.</small>"

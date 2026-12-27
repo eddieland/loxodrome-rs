@@ -242,6 +242,44 @@ def test_beam_and_seat_count_keep_different_units() -> None:
     assert round(beam["value"] / 3) == answer["readings"][0]["measured"] == 812
 
 
+def test_rule_text_describes_zero_seats_and_an_omitted_age_group(tmp_path: Path) -> None:
+    swings = write(tmp_path, swing=[dict(id="S", geometry=[[0, 0], [20000, 0]], seats=0)])
+    empty = explain("swing.room/S", Path("example/playground"), swings)
+    assert empty["status"] == "no_comparison"
+    assert "zero seats has no comparison" in "\n".join(lines(empty))
+
+    frames = write(
+        tmp_path,
+        post=[dict(id="P", geometry=[0, 0])],
+        net=[],
+        slide=[dict(id="S", geometry=[[0, 0], [20000, 0]], posts=["P"])],
+    )
+    load = explain("post.load/P", PARK, frames)
+    assert load["status"] == "gap"
+    assert "An omitted age group leaves a gap." in "\n".join(lines(load))
+
+
+def test_vertical_profile_reading_is_not_drawn_as_a_plan_distance(tmp_path: Path) -> None:
+    rows = write(
+        tmp_path,
+        post=[dict(id="P", geometry=[0, 0])],
+        net=[],
+        slide=[
+            dict(id="A", geometry=[[0, 0], [20000, 0]], posts=["P"]),
+            dict(id="B", geometry=[[20000, 9000], [0, 9000]], posts=["P"]),
+        ],
+    )
+    result = explain("post.passage/P", PARK, rows)
+    [answer] = result["occurrences"]
+    [reading] = [r for r in answer["reads"] if r["op"] == "reading_length"]
+    assert reading["field"] == "nearest"
+    assert 'class="distance"' in page(result)
+    # The plan endpoints of a height difference do not measure its value.
+    reading["field"] = "above"
+    assert 'class="distance"' not in page(result)
+    assert "height difference" in "\n".join(lines(result))
+
+
 def test_stripped_module_does_not_borrow_a_source_location(tmp_path: Path) -> None:
     file = PARK / "rules/post_near.py"
     use = Use(PARK, only=file)

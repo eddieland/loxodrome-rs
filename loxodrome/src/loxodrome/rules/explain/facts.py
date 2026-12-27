@@ -30,7 +30,7 @@ def complete(result: Record, ids: list[str], data: Record, schema: Record) -> No
         answer["reads"] = _distinct(reads)
         for read in answer["reads"]:
             if read["op"] in ("near_thing", "line_length", "geometry_length"):
-                points: list[Record] = next((t["points"] for t in answer["things"] if t["id"] == read["id"]), [])
+                points: list[Record] = next((t["points"] for t in answer["things"] if t["id"] == read.get("id")), [])
                 if read["op"] == "near_thing":
                     if len(points) == 1:
                         read["at"] = points[0]
@@ -93,7 +93,19 @@ def _missing(answer: Record, rows: dict[str, tuple[str, int]]) -> Record:
     reason, about = gap["reason"], gap["about"]
     if "problem" in answer:
         problem = answer["problem"]
-        return {k: problem.get(k) for k in ("kind", "row", "property")}
+        location = {k: problem.get(k) for k in ("kind", "row", "property")}
+        if problem.get("rule") == "schema.height":
+            samples = [
+                r
+                for r in answer["reads"]
+                if r["op"] in ("geometry_height", "vertex_height")
+                and r.get("id") == about
+                and r.get("known") is False
+                and r.get("at")
+            ]
+            if len(samples) == 1:
+                location.update(id=about, sample="height", at=samples[0]["at"])
+        return location
     missing: Record = answer.get("missing", {})
     if missing:
         if missing["id"] in rows:
