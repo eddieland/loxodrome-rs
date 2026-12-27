@@ -132,7 +132,7 @@ pub(crate) fn bound(finding: &Value) -> &'static str {
   }
 }
 
-fn lines(report: &Value) -> String {
+pub(crate) fn lines(report: &Value) -> String {
   let mut absent = BTreeSet::new();
   if let Some(tables) = report["missing_tables"].as_object() {
     absent.extend(tables.keys().cloned());
@@ -227,45 +227,98 @@ pub fn from_files(
   let [schema, rows, modules @ ..] = given.as_slice() else {
     return Err(USAGE.into());
   };
-  run(schema, rows, (modules, sources), cost, &asked, &profile, record_passes)
+  let schema = text(schema)?;
+  let modules = modules
+    .iter()
+    .map(|name| Module::read(name, sources.get(name).cloned()))
+    .collect::<Result<Vec<_>, _>>()?;
+  let mut map = Schema::read(&schema).and_then(Map::new)?;
+  let mut identity = None;
+  let mut report = judge(&schema, &modules, cost, &asked, &profile, record_passes, || {
+    let data = text(rows).map_err(|error| rows::fatal(&error))?;
+    if !sources.is_empty() {
+      identity = Some(loxodrome_digest::digest(data.as_bytes()));
+    }
+    rows::edit(&mut map, &data).map_err(|error| rows::refused(&schema, &data, &error))?;
+    Ok(Some(map))
+  })?;
+  if let Some(digest) = identity {
+    report["map_digest"] = digest.into();
+  }
+  Ok(report)
 }
 
-fn run(
+fn text(name: &str) -> Result<String, String> {
+  fs::read_to_string(name).map_err(|error| format!("{name}: {error}"))
+}
+
+/// After this boundary no module name is used as a path.
+pub(crate) struct Module {
+  pub name: String,
+  pub bytes: Vec<u8>,
+  pub source: Option<String>,
+  pub beside: String,
+}
+
+impl Module {
+  pub fn read(name: &str, source: Option<String>) -> Result<Self, String> {
+    let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
+    let beside = Path::new(name).with_extension("toml");
+    let beside = if !Measures::are_in(&bytes) && beside.is_file() {
+      text(&beside.to_string_lossy())?
+    } else {
+      String::new()
+    };
+    Ok(Self {
+      name: name.into(),
+      bytes,
+      source,
+      beside,
+    })
+  }
+}
+
+pub(crate) fn on<T>(map: Map, judge: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+  let before = loxodrome_engine::session::selected();
+  let handle = with(|session| session.hold_map(map));
+  let said = judge();
+  drop_map(handle);
+  loxodrome_engine::session::select(before);
+  said
+}
+
+pub(crate) fn judge(
   schema: &str,
-  map_file: &str,
-  (modules, sources): (&[String], &BTreeMap<String, String>),
+  modules: &[Module],
   cost: bool,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
   record_passes: bool,
+  input: impl FnOnce() -> Result<Option<Map>, Value>,
 ) -> Result<Value, String> {
-  let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
-  let schema = text(schema)?;
-  let mut map = Schema::read(&schema).and_then(Map::new)?;
   strangers(profile, &[])?;
   let host = Host::new()?;
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
-  for name in modules {
-    let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
-    if Measures::are_in(&bytes) {
-      measures.push(Measures::new(&host, &schema, &bytes).map_err(|error| format!("{name}: {error}"))?);
+  for module in modules {
+    if Measures::are_in(&module.bytes) {
+      measures.push(Measures::new(&host, schema, &module.bytes).map_err(|error| format!("{}: {error}", module.name))?);
     } else {
-      rules.push((name, bytes));
+      rules.push(module);
     }
   }
   let mut all: Vec<Rule> = Vec::new();
   let (mut aside, mut tried) = (Vec::new(), Vec::new());
   let mut stopped_builds = BTreeMap::new();
-  for (name, bytes) in rules {
-    let beside = Path::new(name).with_extension("toml");
-    let beside = if beside.is_file() {
-      text(&beside.to_string_lossy())?
-    } else {
-      String::new()
-    };
-    let mut read = Rule::new(&host, &schema, &bytes, &measures);
+  for Module {
+    name,
+    bytes,
+    source,
+    beside,
+  } in rules
+  {
+    let mut read = Rule::new(&host, schema, bytes, &measures);
     if let Ok(rule) = &mut read
-      && let Some(source) = sources.get(name)
+      && let Some(source) = source
     {
       rule.build["source"] = source.clone().into();
     }
@@ -275,7 +328,7 @@ fn run(
       .map(|rule| (rule.id().to_owned(), rule.build.clone()));
     let read = read.and_then(|mut rule| {
       rule.allow(budgets.get(rule.id()).map_or(1, |budget| budget.times));
-      rule.lay(&schema, &beside, profile)?;
+      rule.lay(schema, beside, profile)?;
       Ok(rule)
     });
     // One that its files do not fit is on no trial: that is the fault of the
@@ -313,28 +366,12 @@ fn run(
       }
     }
   }
-  let data = match text(map_file) {
-    Ok(text) => text,
-    Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
+  let mut evaluate = || report_open_recording(&mut all, profile, record_passes);
+  let mut said = match input() {
+    Err(problem) => return Ok(crate::refused(problem, record_passes)),
+    Ok(Some(map)) => on(map, evaluate)?,
+    Ok(None) => evaluate()?,
   };
-  // A source run can travel separately from the map. Identify the bytes
-  // actually read, including a refused map, before returning the result.
-  let identify = |mut report: Value| {
-    if !sources.is_empty() {
-      report["map_digest"] = loxodrome_digest::digest(data.as_bytes()).into();
-    }
-    report
-  };
-  if let Err(error) = rows::edit(&mut map, &data) {
-    return Ok(identify(crate::refused(
-      rows::refused(&schema, &data, &error),
-      record_passes,
-    )));
-  }
-  let map = with(|session| session.hold_map(map));
-  let said = report_open_recording(&mut all, profile, record_passes);
-  drop_map(map);
-  let mut said = said?;
   for (id, build) in stopped_builds {
     if said["builds"][&id].is_null() {
       said["builds"][&id] = build;
@@ -363,7 +400,7 @@ fn run(
       );
     }
   }
-  Ok(identify(said))
+  Ok(said)
 }
 
 /// A rule that says what its examples expect.

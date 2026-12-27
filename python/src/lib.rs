@@ -341,7 +341,7 @@ mod rules {
   fn with_sources(mut said: serde_json::Value) -> String {
     with(|session| {
       if let Some(map) = session.map() {
-        super::columns::sources(map, &mut said);
+        map.sources(&mut said);
       }
     });
     said.to_string()
