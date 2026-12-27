@@ -112,38 +112,76 @@ const park = readFileSync("target/park.json", "utf8");
 }
 checked(park, "target/net_tested", 8);
 checked(park, "target/post_near", 8);
-checked(park, "target/post_room", 2);
+checked(park, "target/post_room", 4);
 checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);
 checked(park, "target/chute_band", 7);
-// The loop's callback runs immediately. A repeated post stops at the second emit.
-const offsets = checked(park, "target/slide_offset", 1);
+// Three links to P give one offset. U has its own measurement.
+const offsets = checked(park, "target/slide_offset", 2);
 const offsetMap = openMap(core, park, readFileSync("tests/park/say-more.json", "utf8"));
-for (const [i, rule] of offsets.entries()) {
-  const example = [/lambda: Measured/, /RULE\.emit_at/, /\(\) =>/][i];
-  assert.throws(() => rule.all(), ({ message }) => {
-    assert.match(message, /slide_offset\.(py, line 10|rs, line 11|ts, line 13): emit repeated partner "P".*different place/);
-    assert.match(message, example);
-    return true;
-  });
-  rule.close();
+for (const rule of offsets) {
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(findings.map(f => f.key), ["slide.offset/S%23%25%2F%40@P", "slide.offset/U@P"]);
+  assert.deepEqual(gaps, []);
 }
 core.drop_map(offsetMap);
+// A distance with no local plane gives one gap, leaving the other post intact.
+const farPost = openMap(core, park, JSON.stringify({
+  crs: "OGC:CRS84",
+  slide: [{ id: "S", geometry: [[0, 0], [1000, 0]], posts: ["P", "Q", "P"] }],
+  post: [{ id: "P", geometry: [-180000000000, 0] }, { id: "Q", geometry: [0, 20000] }],
+}));
+for (const rule of offsets) {
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(findings.map(f => f.key), ["slide.offset/S@Q"]);
+  assert.deepEqual(gaps.map(g => [g.key, g.reason, g.about]), [["slide.offset/S@P", "too_short", "S"]]);
+  rule.close();
+}
+core.drop_map(farPost);
 checked(park, "target/chute_crossings", 3);
 checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
 checked(park, "target/frame_posts", 3);
 checked(park, "target/post_pair", 2);
+// B ends within 2 m, but starts beyond the local plane for a pin.
+const aprons = checked(park, "target/post_apron", 2);
+const longSlide = openMap(core, park, JSON.stringify({
+  crs: "OGC:CRS84",
+  post: [{ id: "P", geometry: [0, 0] }],
+  slide: [{ id: "A", geometry: [[0, 0], [0, 10000]] }, { id: "B", geometry: [[179672000, 0], [14000, 0]] }],
+  pit: [{ id: "R", geometry: { shell: [[-5000, 0], [-6000, 0], [-5000, 2000]] } }],
+}));
+for (const rule of aprons) {
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(findings.map(f => f.key), ["post.apron/P@A"]);
+  assert.deepEqual(gaps.map(g => [g.key, g.reason]), [["post.apron/P@B", "too_short"]]);
+  rule.close();
+}
+core.drop_map(longSlide);
 checked(park, "target/chute_steep", 5);
 checked(park, "target/pit_size", 3);
 checked(park, "target/pit_sides", 3);
 // Measurements of the engine, which need no module.
 checked(park, "target/chute_enters", 8);
 checked(park, "target/chute_shade", 6);
-checked(park, "target/post_clear", 3);
+const clearances = checked(park, "target/post_clear", 10);
+const sloping = openMap(core, park, JSON.stringify({
+  crs: "OGC:CRS84", net: [],
+  post: [{ id: "P", geometry: [0, 14592] }, { id: "Q", geometry: [100000, 0] }],
+  slide: [{ id: "F", geometry: [[0, 0], [10000, 4000]], posts: ["Q"] }],
+}));
+for (const rule of clearances) {
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(gaps, []);
+  assert.deepEqual(findings.map(f => [f.key, f.measured, f.at]), [
+    ["post.clear/P", 1499, { lon_ndeg: 4974, lat_ndeg: 1989 }],
+  ]);
+  rule.close();
+}
+core.drop_map(sloping);
 
 // Built for another schema, or read otherwise than in Python.
 const refuses = (text, call) => {
@@ -163,7 +201,25 @@ const refuses = (text, call) => {
   const measures = [new Measures(core, park, file)];
   const drops = checked(park, "target/chute_drops", 7, CALLING, measures);
   const totals = checked(park, "target/slide_total", 4, CALLING, measures);
-  checked(park, "target/post_rope", 3, CALLING, measures);
+  const ropes = checked(park, "target/post_rope", 4, CALLING, measures);
+  // Seed 61, case 26, at its original longitude. Interchange only the frame ids.
+  for (const [a, b] of [["u0002", "u0001"], ["u0001", "u0002"]]) {
+    const map = openMap(core, park, JSON.stringify({
+      crs: "OGC:CRS84", net: [],
+      post: [{ id: "u0000", geometry: [44916, 0] }],
+      slide: [
+        { id: a, geometry: [[0, 0], [0, 1130], [98815, 0]], posts: ["u0000"] },
+        { id: b, geometry: [[89832, 0], [89832, 9044]], posts: ["u0000"] },
+      ],
+    }));
+    for (const rule of ropes) {
+      const { findings, gaps } = rule.all();
+      assert.deepEqual(gaps, []);
+      assert.deepEqual(findings.map(f => [f.measured, f.at]), [[18, { lon_ndeg: 89832, lat_ndeg: 9044 }]]);
+    }
+    core.drop_map(map);
+  }
+  for (const rule of ropes) rule.close();
   // What only the compiler could do otherwise than Python.
   checked(park, "target/slide_late", 2, ["py"], measures);
   openMap(core, park, readFileSync(CHUTES, "utf8"));

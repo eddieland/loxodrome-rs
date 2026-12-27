@@ -1,5 +1,5 @@
-//! It counts how often it was asked, which no rule may. For toddlers it is
-//! right twice, and for all others once.
+//! Deliberately faulty fixture. A counter survives between judgements.
+//! The answer changes on the second or third call.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 

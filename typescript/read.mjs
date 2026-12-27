@@ -1411,7 +1411,6 @@ class Body {
   known_(node, sort) {
     const own = bare(node).kind === Is.StringLiteral && this.kinds.get(sort)?.get(bare(node).text);
     if (!own) throw new Refused(node, "write the name of a property here, in quotes");
-    if (own.link === "several") throw new Refused(node, "knows needs a value or single link of this kind");
     return this.make(node, "attribute", this.lox(node, sort), own.name);
   }
   named(node, called, given) {

@@ -9,15 +9,17 @@ const pit = draw(Pit, "A", [[-1.5, 0], [-2, 0], [-2, 1]]);
 
 export default rule({
   id: "post.apron",
-  version: 1,
+  version: 2,
   each: Post,
   limit: atMost("max_pits"),
   reach: meters(3.1),
 
   judge(post) {
     for (const slide of near(Slide, post, meters(2))) {
-      const foot = slide.nearest(post.place());
-      emit(slide, () => ({ value: near(Pit, foot, meters(1)).length, at: foot }));
+      emit(slide, () => ({
+        value: near(Pit, slide.nearest(post.place()), meters(1)).length,
+        at: slide.nearest(post.place()),
+      }));
     }
     return null;
   },

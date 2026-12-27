@@ -1,5 +1,6 @@
 //! Evidence private to a single, freshly opened rule. The ordinary report
 //! remains authoritative, in particular when an entire call is discarded.
+mod distance;
 mod origin;
 mod reads;
 
@@ -51,7 +52,7 @@ pub fn word(number: i32, name: &str, args: &[f64], result: f64, source: Value) {
     if let Some(trace) = r.trace.as_mut().filter(|t| t.active) {
       trace
         .reads
-        .word(name, args, result, source, &r.settings, &trace.sources);
+        .word(name, args, result, source, (&r.settings, &r.unit), &trace.sources);
     }
     Ok(())
   });

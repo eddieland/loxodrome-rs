@@ -4,18 +4,14 @@ use loxodrome_rules::{AtMost, Example, Judged, Length, Line, Point, Rule, exampl
 
 use crate::kinds::{Frame, Post, PostAgeGroup, Slide};
 
-pub const RULE: Rule<Length> = Rule::new(
-  "post.near",
-  3,
-  AtMost("max_gap_mm"),
-)
-.each(Frame::POSTS)
-.shows(&["near"]);
+pub const RULE: Rule<Length> = Rule::new("post.near", 4, AtMost("max_gap_mm"))
+  .each(Frame::POSTS)
+  .shows(&["near"]);
 
 pub fn judge(frame: Frame, post: Post) -> Judged<Length> {
   let near = frame.nearest(post.place())?;
   Ok(
-    measured(near.distance_to(post.place()))
+    measured(post.place().distance_to(frame)?)
       .at(post.place())
       .show("near", near),
   )
@@ -37,7 +33,10 @@ pub fn examples() -> Vec<Example> {
     .fails("S/P", mm(300.0), (2.0, 0.3)),
     example(
       "Twice linked",
-      [bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, ["P", "P"]), post(1.0)],
+      [
+        bare().with(Frame::AGE_GROUP, None).with(Frame::POSTS, ["P", "P"]),
+        post(1.0),
+      ],
     )
     .fails("S/P", meters(1.0), (2.0, 1.0))
     .fails("S/P", meters(1.0), (2.0, 1.0)),

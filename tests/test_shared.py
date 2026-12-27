@@ -19,14 +19,16 @@ SHARED = '[shared]\nversion=2\nwhy="crowded"\n'
 
 def test_one_edit_changes_two_rules_and_a_local_choice_wins() -> None:
     with closing(Map.of_rows(USE.schema, json.loads((PARK / "three.json").read_text()))):
-        for name in ("post.room", "post.clear"):
+        for name, version in (("post.room", 4), ("post.clear", 5)):
             with closing(Judge(USE.schema, USE.rule(name))) as judge:
                 judge.remember()
                 assert judge.all().findings[0]["limit"]["value"] == 1500
                 judge.lay(profile=SHARED + "passage_mm=1900")
                 assert judge.all().findings[0]["limit"]["value"] == 1900
                 assert not judge.notes()
-                judge.lay(profile=SHARED + f'passage_mm=1900\n["{name}"]\nversion=1\nwhy="local"\nmin_room_mm=1200')
+                judge.lay(
+                    profile=SHARED + f'passage_mm=1900\n["{name}"]\nversion={version}\nwhy="local"\nmin_room_mm=1200'
+                )
                 assert judge.all().findings[0]["limit"]["value"] == 1200
 
 

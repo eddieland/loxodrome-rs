@@ -52,7 +52,7 @@ Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.
 
 To check a height without claiming it is known, ask `knows_height` (`knowsHeight` in TypeScript) at a place on that survey. A missing observation makes it false. To give a gap for one partner without losing another finding, make the read inside the `emit` callback. A read that fails while selecting partners still ends the call. See the [park crossings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
-The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. The rule checks the supports of each frame it visits. `post.room` needs both frames, so it gets a gap and its partial findings are discarded. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.
+The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. A rejected row can cut the search short, even on a tie. `post.room` needs the complete search, so a rejected neighbour can still discard its partial findings. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.
 
 ## When the map ends
 
@@ -62,7 +62,9 @@ A source outside the window could link to any post. To judge interior posts, sup
 
 ## Checking one id
 
-Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. An absent or too short list of supports also gives no verdict.
+Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. If a nearer frame or the first frame in a tie lacks its support list, even a certain `post.clear` finding waits until the list is filled in, with a `missing_link` gap naming the frame and no pass recorded in the meantime.
+
+Use `frame.knows(Frame.posts)` to check that the list supplies enough ids. In TypeScript write `frame.knows("posts")`. In Rust inspect `frame.links_to(Frame::POSTS, post)` before using `?`. In `post.room` each frame has its own answer. If its list is unknown, the callback gives the distance as a lower bound. A frame already far enough passes either way. Otherwise only that pair gets a gap. In `post.apron` each slide's callback finds its pin and counts nearby pits independently.
 
 ## Unknown unit
 

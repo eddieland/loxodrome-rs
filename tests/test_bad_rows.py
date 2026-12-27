@@ -141,6 +141,7 @@ def test_only_the_read_prefix_of_a_search_is_needed(tied: bool) -> None:
         [certain] = [f for f in before.findings if f["rule"] == "post.clear"]
         assert certain["subjects"] == ["P@/%", closest["id"]]
         live.change({"crs": "OGC:CRS84", "slide": [{**next_one, "age_group": "unknown"}]})
+        # A comes before B even on a tie. Only post.room needs both rows.
         assert [f for f in live.outcome().findings if not f["rule"].startswith("schema.")] == [certain]
         assert [(g["rule"], g["about"]) for g in live.outcome().gaps] == [("post.room", next_one["id"])]
         live.change({"crs": "OGC:CRS84", "slide": [next_one, {**closest, "age_group": "unknown"}]})
@@ -316,6 +317,7 @@ def test_only_membership_can_use_ids_without_following_the_links() -> None:
         on.change({"crs": "OGC:CRS84", "post": [{**rows["post"][1], "age_group": "invalid"}]})
         assert core.links_to(frame, supports, post) == 1
         assert core.links_to(second, supports, post) == 0
+        assert park.Slide(second).knows(park.Frame.posts)
         with pytest.raises(ValueError, match="blocked"):
             core.link_count(frame, supports)
         core.begin(frame, -1)
@@ -324,6 +326,7 @@ def test_only_membership_can_use_ids_without_following_the_links() -> None:
         del rows["slide"][1]["posts"]
         on.change({"crs": "OGC:CRS84", "slide": [rows["slide"][1]]})
         assert core.links_to(second, supports, post) == -1
+        assert not park.Slide(second).knows(park.Frame.posts)
         with pytest.raises(ValueError, match="blocked"):
             core.links_to(post, carries, second)
 

@@ -7,7 +7,7 @@ import math
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import closing, suppress
 from copy import copy
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,21 @@ from loxodrome.rules.measurement import editions, named_in
 from loxodrome.rules.run import Judge, Live, Map, Outcome
 from loxodrome.rules.schema import Thing
 
-from tests.park.kinds import Chute, Post, Slide, closest, drops, for_toddlers, how_many, leaning, sand, steepest, total
+from tests.park.kinds import (
+    Chute,
+    Pit,
+    Post,
+    Slide,
+    border_distance,
+    closest,
+    drops,
+    for_toddlers,
+    how_many,
+    leaning,
+    sand,
+    steepest,
+    total,
+)
 
 PARK = Use(Path("tests/park"))
 CHUTES = json.loads(Path("tests/park/chutes.json").read_text())
@@ -166,6 +180,47 @@ def _judge(judge: Callable[[Chute], Any], fakes: dict[str, _Fake]) -> Outcome:
 def _first(kind: type[Thing]) -> Any:
     number = PARK.schema.kinds.index(kind)
     return kind(core.things(number)[0])
+
+
+def test_the_distance_and_the_pin() -> None:
+    rows = {
+        "crs": "OGC:CRS84",
+        "slide": [{"id": "F", "geometry": [[0, 0], [10000, 4000]], "posts": ["Q"]}],
+        "post": [{"id": "P", "geometry": [0, 14592]}, {"id": "Q", "geometry": [100000, 0]}],
+        "net": [],
+        "pit": [{"id": "A", "geometry": {"shell": [[-1000, 0], [10000, 0], [10000, 30000], [-1000, 30000]]}}],
+    }
+    with closing(Map.of_rows(PARK.schema, rows)):
+        post, slide, pit = _first(Post), _first(Slide), _first(Pit)
+        core.begin(post._n, -1)
+        place = post.place()
+        gap = place.distance_to(slide)
+        assert gap == post.distance_to(slide) == slide.distance_to(place)
+        assert gap.count("mm") == pytest.approx(1499.478, abs=0.0005)
+        assert place.distance_to(slide.nearest(place)).count("mm") == pytest.approx(1499.540, abs=0.0005)
+        assert place.distance_to(pit) == pit.distance_to(slide) == mm(0)
+        assert border_distance(pit, place).count("mm") == pytest.approx(111.32, abs=0.01)
+        for name in ("post.clear", "post.room"):
+            with closing(Judge(PARK.schema, PARK.rule(name))) as judge:
+                [finding] = judge.all().findings
+                assert finding["measured"] == 1499
+                assert finding["at"] == {"lon_ndeg": 4974, "lat_ndeg": 1989}
+
+
+def test_distance_across_the_earth_has_no_local_plane() -> None:
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "P", "geometry": [0, 0]}],
+        "slide": [{"id": "F", "geometry": [[-180000000000, 0], [-180000000000, 1000]], "posts": ["P"]}],
+    }
+    with closing(Map.of_rows(PARK.schema, rows)):
+        post, slide = _first(Post), _first(Slide)
+        core.begin(post._n, -1)
+        for origin in (post, post.place()):
+            with pytest.raises(NoVerdict):
+                origin.distance_to(slide)
+            with pytest.raises(TypeError, match="place or a thing"):
+                origin.distance_to(mm(100))
 
 
 #: Each measurement of the park, asked for something sound.

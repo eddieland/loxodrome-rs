@@ -6,9 +6,9 @@
 
 There are two posts (P and Q), two slides (S and T) and a net (N). A post needs 1.5 m of room from frames it does **not** carry. From P, which line would you measure to?
 
-![Scale drawing of the first post.clear example. S starts at P. N is 1 m north and T is 1.4 m south. Q is 9 m west.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/near.svg)
+![Scale drawing of a post.clear example. S starts at P. N is 1 m north and T is 1.4 m south. Q is 9 m west.](https://raw.githubusercontent.com/eddieland/loxodrome-rs/main/docs/wiki-images/near.svg)
 
-This is “The nearest one of any kind that it does not carry”, the first example in each file below. The drawing uses metres east and north. A map file uses **longitude then latitude** in nanodegrees. These rows are the example drawn at the equator, with no turn, using [the engine's conversion](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs). Save a scratch copy.
+This is “The nearest one of any kind that it does not carry”, an example in each file below. The drawing uses metres east and north. A map file uses **longitude then latitude** in nanodegrees. These rows are the example drawn at the equator, with no turn, using [the engine's conversion](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs). Save a scratch copy.
 
 ```bash
 mkdir -p target
@@ -46,17 +46,21 @@ The [[schema|Schema]] produces a **layout**, the numbered tables the engine read
 
 ## 3 · Read one rule
 
-The rule body below uses Python. See the same search in [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts). The shared [post_clear.toml](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.toml) sets `min_room_mm = 1500` and severity `error`.
+The rule body below uses Python. See the same search in [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts). The shared [post_clear.toml](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.toml) sets severity `error` and takes `min_room_mm` from the shared `passage_mm`, 1500 mm by default.
 
 ```python
 def post_clear(post: Post) -> Measured:
+    """A post stands apart from other posts and from what it does not carry."""
     place = post.place()
+    # The post itself is there too.
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
+    # On a tie, near visits frames in id order. The first free frame gets the pin.
     for frame in near(Frame, post, meters(2)):
-        if post not in frame.posts:
-            frame.name_in_finding()
-            return Measured(frame.distance_to(place)).at(frame.nearest(place))
+        if frame.links_to(Frame.posts, post):
+            continue
+        frame.name_in_finding()
+        return Measured(post.distance_to(frame)).at(frame.nearest(place))
     return Measured.nothing()
 ```
 
@@ -81,7 +85,7 @@ Look in `target/try/tests/park/`. The `.wasm` file contains code and a `rule` se
 A **host** opens the map, starts the module and asks about each post. Here the native host runs even if your file was TypeScript. The rule summary is the same on all three routes. On a first TypeScript run, npm setup can print lines before it.
 
 ```text
-post.clear 1: 3 examples
+post.clear 5: 10 examples
 map: 2 judged, 1 findings, 0 no verdict, 1 with nothing to measure
   measured 1000 mm to 1000 mm
   fails: P with 1000 mm, the limit is 1500 mm. It also names N
@@ -91,7 +95,7 @@ Five rows, two judgements. Q is a long way from every frame. There is nothing to
 
 ## 6 · Follow the engine calls
 
-[The engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs) returns nearby frames in distance order, then by id for ties. The rule walks the list. S touches P, but P carries it. N is next. The rule stops looking as soon as it finds a frame P does not carry.
+[The engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs) returns nearby frames in distance order, then by id for ties. The rule walks the list. S touches P, but P carries it. N is next. Its list names only Q, so the rule measures directly to N and stops before T. If the list were missing, the search would stop there with a gap about N. See [[Missing values|Missing-values]].
 
 The rule names N and gives the nearest place on N. It leaves the comparison to [judge.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs). In the unit of the limit, **1000 is below 1500**. That makes one finding, even though T is also too close.
 
@@ -110,7 +114,7 @@ The command returns **4** for this finding. See [[Hosts]] for all the exit codes
 {
   "key": "post.clear/P",
   "rule": "post.clear",
-  "version": 1,
+  "version": 5,
   "subjects": ["P", "N"],
   "at": {"lat_ndeg": 9044, "lon_ndeg": 0},
   "measured": 1000,

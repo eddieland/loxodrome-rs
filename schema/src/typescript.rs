@@ -149,9 +149,14 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   for (name, one) in own().filter(|(_, one)| !one.link.is_empty()) {
     let to = &layout.kinds[&one.holds].class;
     let (number, _) = layout.number(name, one);
+    let minimum = if one.link == "several" && one.reverse_of.is_none() {
+      format!(", minimum: {}", one.at_least)
+    } else {
+      String::new()
+    };
     let _ = writeln!(
       out,
-      "  /** {} */\n  static readonly {}: lox.Link<{class}, {to}> = {{ name: {name:?}, number: {number}, from: {class}, to: () => {to} }};",
+      "  /** {} */\n  static readonly {}: lox.Link<{class}, {to}> = {{ name: {name:?}, number: {number}, from: {class}, to: () => {to}{minimum} }};",
       comment(&one.about),
       low(name)
     );

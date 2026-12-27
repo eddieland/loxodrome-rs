@@ -5,8 +5,9 @@
 use crate::frame::{LocalFrame, PlanePoint, chord_m};
 use crate::grid::MAX_EXTENT_M;
 use crate::map::{Map, Thing};
-use crate::measure::{Home, Place, nearest};
+use crate::measure::{Home, Place, nearest, nearest_edge};
 use crate::meet::{At, meet, meet_itself, side};
+use crate::nearby::{candidate, to_thing_um};
 
 /// A thing that has no extent, or lies too far away for a plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +133,63 @@ pub fn left_of(home: &Home, begin: &Place, end: &Place, place: &Place) -> Known<
   let way = [to[0] - from[0], to[1] - from[1]].map(|along| along as f64);
   let length = (way[0] * way[0] + way[1] * way[1]).sqrt();
   Ok((length > 0.0).then(|| side(from, to, at) as f64 / length))
+}
+
+enum Distance {
+  FromPlace,
+  ToBorder,
+  BetweenThings,
+}
+
+/// As in near, rule out the far side of the Earth before projecting. First
+/// vertices can be more than 20 km apart even when two long lines touch.
+fn distance(map: &Map, home: &Home, from: &Place, other: Thing, what: Distance) -> Known<f64> {
+  let whole = matches!(what, Distance::BetweenThings);
+  let positions = if whole {
+    map.ecef(from.thing)
+  } else {
+    std::slice::from_ref(&from.ecef)
+  };
+  let target = map.ecef(other);
+  let first = *target.first().ok_or(TooShort(other))?;
+  if from.thing == other {
+    // Even an interpolated place a fraction of a grid step off its line belongs
+    // to it.
+    return Ok(0.);
+  }
+  let far = chord_m(from.ecef, first) > MAX_EXTENT_M;
+  if far && !candidate(positions, target, MAX_EXTENT_M) {
+    return Err(TooShort(other));
+  }
+  let frame = home.plane_from(from);
+  // Keep the same half-micrometer allowance as a search at maximum reach.
+  let limit = if far { MAX_EXTENT_M * 1e6 + 0.5 } else { f64::INFINITY };
+  if matches!(what, Distance::ToBorder) {
+    return nearest_edge(map, frame, other, frame.project(from.ecef))
+      .map(|foot| foot.distance_um)
+      .filter(|&d| d <= limit)
+      .ok_or(TooShort(other));
+  }
+  let own = (frame.project_all(positions), whole && map.is_area(from.thing));
+  to_thing_um(map, &frame, &own, other, limit).ok_or(TooShort(other))
+}
+
+/// Minimum distance in micrometers to the filled drawing.
+pub fn distance_to_thing(map: &Map, home: &Home, thing: Thing, place: &Place) -> Known<f64> {
+  distance(map, home, place, thing, Distance::FromPlace)
+}
+
+/// Minimum distance in micrometers to the outline, including its closing edge.
+pub fn border_distance(map: &Map, home: &Home, area: Thing, place: &Place) -> Known<f64> {
+  distance(map, home, place, area, Distance::ToBorder)
+}
+
+/// Minimum distance in micrometers between two complete drawings.
+pub fn thing_distance(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<f64> {
+  if map.ecef(one).is_empty() {
+    return Err(TooShort(one));
+  }
+  distance(map, home, &Place::drawn(map, one, 0), other, Distance::BetweenThings)
 }
 
 /// The nearest place of the border of an area.

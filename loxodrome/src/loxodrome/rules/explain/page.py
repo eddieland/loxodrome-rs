@@ -8,7 +8,7 @@ import math
 from html import escape
 from typing import Any
 
-from .text import STATUS, amount, context, sections
+from .text import PLAN_DISTANCES, STATUS, amount, context, distance_label, sections
 
 Record = dict[str, Any]
 XY = tuple[float, float]
@@ -68,7 +68,7 @@ def _plan(a: Record) -> str:
         for r in reads
         if r.get("at")
         and r.get("to")
-        and (r["op"] == "place_distance" or (r["op"] == "reading_length" and r.get("field") in ("paired", "nearest")))
+        and (r["op"] in PLAN_DISTANCES or (r["op"] == "reading_length" and r.get("field") in ("paired", "nearest")))
     ]
     pins = [p for p in [a.get("at") if a.get("explicit") else None, *a.get("shown", {}).values()] if p]
     if len(distances) > 1 and len(pins) == 2:
@@ -109,7 +109,8 @@ def _plan(a: Record) -> str:
         radius = read["within_mm"] * scale
         out.append(f'<circle class="search" cx="{x:.3f}" cy="{y:.3f}" r="{radius:.3f}"/>')
         labels.append((x, y - radius, amount(read["within_mm"], "mm") + " radius"))
-    for i, t in enumerate(things, 1):
+    # Keep a point or line inside a filled area visible.
+    for i, t in sorted(enumerate(things, 1), key=lambda item: item[1]["shape"] != "polygon"):
         tone = "subject" if i == 1 else "against"
         coords = list(map(xy, t["points"]))
         x, y = coords[0]
@@ -137,18 +138,32 @@ def _plan(a: Record) -> str:
                 x, y = xy(length["at"])
                 u, v = xy(length["to"])
                 labels.append(((x + u) / 2, (y + v) / 2, amount(length["value"], length["unit"])))
-    if len(distances) == 1:
-        d = distances[0]
-        x, y = xy(d["at"])
-        u, v = xy(d["to"])
-        out.append(f'<path class="distance" d="M{x:.3f} {y:.3f}L{u:.3f} {v:.3f}"/>')
-        labels.insert(0, ((x + u) / 2, (y + v) / 2, amount(d["value"], d["unit"])))
+    below: set[XY] = set()
+    beside: set[XY] = set()
+    for distance in distances:
+        x, y = xy(distance["at"])
+        u, v = xy(distance["to"])
+        if distance["value"] == 0:
+            out.append(f'<circle class="contact" cx="{x:.3f}" cy="{y:.3f}" r="7"/>')
+            pins = [p for p in pins if _xy(p) != _xy(distance["at"])]
+        else:
+            out.append(f'<path class="distance" d="M{x:.3f} {y:.3f}L{u:.3f} {v:.3f}"/>')
+        middle = (x + u) / 2, (y + v) / 2
+        labels.insert(0, (*middle, amount(distance["value"], distance["unit"])))
+        # Keep the length and the lower endpoint's name off a steep segment.
+        if abs(y - v) > abs(x - u):
+            beside.add(middle)
+            below.add((x, y) if y > v else (u, v))
     for pin in pins:
         x, y = xy(pin)
         out.append(f'<circle class="pin" cx="{x:.3f}" cy="{y:.3f}" r="7"/>')
     for x, y, name in labels:
         half = 5.3 * len(name) + 3
-        for step in (-17, 27, -40, 49, -63, 71):
+        steps: tuple[int, ...] = (27, -17) if (x, y) in below else (-17, 27)
+        if (x, y) in beside:
+            x += math.copysign(half + 14, 220 - x)
+            steps = (6, *steps)
+        for step in (*steps, -40, 49, -63, 71):
             v = y + step
             u = min(max(x, half + 6), 430 - half)
             if 24 < v < 256 and not any(abs(u - a1) < half + w and abs(v - a2) < 21 for a1, a2, w in used):
@@ -165,7 +180,11 @@ def _plan(a: Record) -> str:
     legend = " · ".join(f"[{i}] {t['kind']} {t['id']}" for i, t in enumerate(things, 1))
     out.append(f"<figcaption>{escape(legend)}</figcaption>")
     if len(distances) == 1:
-        out.append("<small>The dashed segment shows a recorded plan distance.</small>")
+        distance = distances[0]
+        mark = "Dot" if distance["value"] == 0 else "Dashed segment"
+        out.append(f"<small>{mark} · {escape(distance_label(distance))}</small>")
+    elif distances:
+        out.append("<small>The plan shows the recorded distances. A dot marks zero distance.</small>")
     if a.get("window"):
         out.append(
             "<small>Shading shows verified coverage. The dashed outline shows the search where recorded.</small>"
@@ -222,6 +241,7 @@ text-anchor:middle}
 .coverage{stroke:var(--edge);fill:var(--plot);fill-opacity:.8;stroke-width:2}
 circle.search{stroke:var(--ochre);stroke-dasharray:5 6;fill:none;stroke-width:3}
 .distance,.pin{stroke:var(--alarm)}.distance{stroke-dasharray:6 6}
+circle.contact{fill:var(--alarm);stroke:var(--paper);stroke-width:2}
 circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:2.5}
 @media(max-width:750px){article{display:block}.visual{margin:0 auto 1.2rem;max-width:30rem}}
 @media print{article{display:block;border:0;padding:0}.visual{max-width:26rem}figure,section{break-inside:avoid}}

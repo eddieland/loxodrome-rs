@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde_json::{Value, json};
 
-use super::super::{Settings, Target, id, position, text, with};
+use super::super::{Settings, Target, Unit, id, position, text, with};
 use super::origin::Sources;
 use crate::session;
 
@@ -61,7 +61,15 @@ fn drawing(thing: i32) -> Value {
 }
 
 impl Reads {
-  pub(super) fn word(&mut self, op: &str, a: &[f64], v: f64, source: Value, settings: &Settings, sources: &Sources) {
+  pub(super) fn word(
+    &mut self,
+    op: &str,
+    a: &[f64],
+    v: f64,
+    source: Value,
+    (settings, unit): (&Settings, &Unit),
+    sources: &Sources,
+  ) {
     let arg = |n| a.get(n).copied().unwrap_or_default() as i32;
     let (x, y, z) = (arg(0), arg(1), arg(2));
     let got = v as i32;
@@ -161,6 +169,29 @@ impl Reads {
         let mut r = drawing(x);
         r["value"] = got.into();
         r
+      }
+      "distance_to_thing" | "thing_distance" | "border_distance" => {
+        let (first, target) = if op == "border_distance" { (y, x) } else { (x, y) };
+        let whole = op == "thing_distance";
+        let mut at = if whole { drawing(first) } else { place(first) };
+        let mut to = drawing(target);
+        let mut read =
+          json!({"id":at["id"],"other":to["id"],"value":number(v/1000.),"unit":"mm","known":v.is_finite()});
+        if v.is_finite()
+          && let Some((a, b, drawn)) = with(|s| super::distance::segment(s, first, target, whole, v))
+        {
+          for (point, position) in [(&mut at, a), (&mut to, b)] {
+            point["lon_ndeg"] = position.lon_ndeg.into();
+            point["lat_ndeg"] = position.lat_ndeg.into();
+          }
+          read["at"] = at;
+          read["to"] = to;
+          let step = if unit.of == "Length" { unit.factor } else { 1000. };
+          if crate::rows::whole(v / step) != crate::rows::whole(drawn / step) {
+            read["drawn_mm"] = number(drawn / 1000.);
+          }
+        }
+        read
       }
       "place_distance" | "direction_deg" | "left_of" => {
         let (from, to) = (place(x), place(y));

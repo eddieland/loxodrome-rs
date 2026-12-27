@@ -12,7 +12,7 @@ For changes to the engine, libraries or tools, read [CONTRIBUTING.md](CONTRIBUTI
 Only run source commands on code you trust. They import the rule. Ruff can rewrite Python files to format them and fix lint errors, including removing unused imports. Rebuild the schema and modules together when the contract changes.
 Before changing a schema, run [`lox schema-change OLD NEW`](docs/schema-change.md) and review the affected rules and data.
 
-**With the Python package**, run `uv init --bare` and `uv add /path/to/the.whl` (after release, `uv add loxodrome==0.1.0`). Import from `kinds` in the folder with `schema.toml`. Add a map for `judge` and `profile`.
+**With the Python package**, run `uv init --bare` and `uv add /path/to/the.whl` (after release, `uv add loxodrome==0.1.0`). Import from `kinds` in the folder with `schema.toml`. Give `judge` and `profile` a map with `--map FILE`. Override settings for `judge` with `--profile FILE`. `compile` writes `schema.json` beside the module.
 
 ```bash
 uv run lox try rules/tree_load.py
@@ -22,10 +22,9 @@ uv run lox compile rules/tree_load.py --out out/tree_load.wasm
 uv run lox profile rules/tree_load.py --against clean
 ```
 
-`compile` writes `schema.json` beside the module. Pass `--map FILE` to choose a map and `--profile FILE` to override settings for `judge`.
-
 Run [`lox watch RULE [FOLDER] --map FILE`](docs/watch.md) to see what changed on save, or add `--once --json` for one comparison.
 Use [`lox explain KEY`](docs/explain.md) with the same folder, map and profile to check one comparison and draw it with `--html FILE`.
+
 For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
 
 **From a source archive or checkout**, install make, uv and rustup. For TypeScript add Node 22.15 or later and npm. Run these commands at the repository root. The first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
@@ -37,7 +36,7 @@ make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=example/data/playground.json
 ```
 
-[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. The foot of `nearest` lies on a 0.1 mm grid, so a distance measured to it can be off by up to 0.1 mm and land on the other side of a rounded limit. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
 
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 
@@ -88,7 +87,8 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Each link, with both ends, by the kind that declares it | `each=Frame.posts` | `each: Frame.posts` | `.each(Frame::POSTS)` |
 | Does this link name that thing? | `frame.links_to(Frame.posts, post)` | `frame.linksTo(Frame.posts, post)` | `frame.links_to(Frame::POSTS, post)?` |
 | Places of a point and a line | `.place()`, `.start()`, `.end()`, `.places()` | the same | the same |
-| Between places, and from a line | `.distance_to(place)`, `.nearest(place)` | `.distanceTo(place)`, `.nearest(place)` | `.distance_to(place)`, `.nearest(place)?` |
+| From a place or drawing to another | `p.distance_to(q)`, `p.distance_to(frame)`, `a.distance_to(b)` | `p.distanceTo(q)`, `p.distanceTo(frame)`, `a.distanceTo(b)` | `p.distance_to(q)`, `p.distance_to(frame)?`, `a.distance_to(b)?` |
+| Distance to the border, and a pin on a line | `border_distance(pit, p)`, `line.nearest(p)` | `borderDistance(pit, p)`, `line.nearest(p)` | `border_distance(pit, p)?`, `line.nearest(p)?` |
 | Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
 | Is the height known here? | `run.knows_height(place)` | `run.knowsHeight(place)` | `run.knows_height(place)` |
 | Count written entries | `frame.written(Frame.posts)` | `frame.written(Frame.posts)` | `frame.written(Frame::POSTS)?` |
@@ -109,7 +109,9 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Show another place | `.show(next=place)` | `{ value, at, show: { next: place } }`, and `shows: ["next"]` in the rule | `.show("next", place)`, and `.shows(&["next"])` on the rule |
 | In an example | `fails("N", 501, at=(0, 0), next=(8, 0))` | `fails("N", 501, [0, 0], { next: [8, 0] })` | `.fails("N", 501, (0.0, 0.0)).showing("next", (8.0, 0.0))` |
 
-More is measured by functions that you import from `kinds`: `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
+`place.distance_to(area)` is zero inside the area and on its edge. Use `border_distance(area, place)` to measure how far away the outline is from either side. Two drawings have distance zero when they touch, overlap or lie one inside the other. A drawing has distance zero to itself. A search around a drawing skips the drawing itself.
+
+Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
 **A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
 
@@ -117,19 +119,19 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 Use `links_to` for membership and `written` for all forward entries, including repeats. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
-`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Reach starts at the judged thing, so a search from a linked thing has less left. Going beyond that allowance gives `beyond_reach`. Exercise the farthest search in an example.
+`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 
-**A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. If the search for partners runs outside, the gap belongs to the searching end. Put a second search inside `emit` to keep its gap on one partner. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs":"OGC:CRS84","covers":{"shell":[[-200000,-200000],[200000,-200000],[200000,200000],[-200000,200000]],"kinds":{"net":{"shell":[[-200000,-200000],[100000,-200000],[100000,200000],[-200000,200000]]},"slide":"world"},"incoming_m":{"frame.posts":3}},"post":[{"id":"P","geometry":[99000,0]}],"slide":[],"net":[]}`
 
-For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. In a Python selection (`some` or `again`), judging only the later end gives an `owner_not_selected` gap on the usual pair key. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+**A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
 
-A line ending between drawn points can miss a second line by 0.1 mm on the grid. Use `crossings` for exact contact. If a millimetre counts as joined, search a little farther and test `end.distance_to(line.nearest(end)) <= mm(1)`. Draw a T with the end midway along the other line and another stopping 2 mm short. For two whole lines use [the whole walk](#room-all-along-a-strip).
+For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
+
+For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
 
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
-
-**Two areas can overlap without a corner of one in the other**, and one can lie in the other without a crossing. Ask for both: `crossings`, and whether each `holds` a corner of the other.
 
 ## More than one answer
 
@@ -141,23 +143,26 @@ Give every candidate. The engine applies the limits and exceptions. An empty ret
 | --- | --- | --- |
 | `emit(other, lambda: Measured(value_for(other)))` | `emit(other, () => ({ value: valueFor(other) }))` | `RULE.emit_with(other, \|\| Ok(measured(value_for(other)?)))` |
 
+Inside a partner’s callback, a search from a point at distance `d` from the first judged drawing has `reach - d` left. For a whole drawing allow for its farthest point. In [post_apron](tests/park/rules/post_apron.py) a foot 2 m away leaves 1.1 m of 3.1 m. Exceeding what remains gives that partner `beyond_reach`.
+
 A probe followed by `continue` could silently skip that partner. For [two crossings](tests/park/rules/chute_crossings.py), give each distinct place along the first judged thing as the third argument, or use `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. Repeating a place stops the rule.
 
 In examples `P@A` means an emission about A, `S/P` judges a link, and `S/P@A` does both. Add `#1` for vertex 1. Inside ids escape `%`, `/`, `@` and `#` as `%25`, `%2F`, `%40` and `%23` in expected keys. Draw the original ids. See [how to split a key](docs/results.md#two-places-for-one-partner).
 
 ## Gaps and bounds
 
-A gap means no verdict. Follow `cause` to the schema finding if given.
+In `post.clear`, a missing support list on a nearer frame gives a gap naming that frame and no pass, even when filling in the list can only reveal a finding. For independent pairs keep each uncertain read inside its partner’s callback, as in [post_room](tests/park/rules/post_room.py) and [post_apron](tests/park/rules/post_apron.py).
 
 | What the rule needs | Reason |
 | --- | --- |
 | A value the row omits | `missing_value` |
 | An unknown link or too few links | `missing_link` |
-| A missing id | `missing_table` about an omitted destination table, or `schema` with cause `schema.missing_target` if all are supplied and global |
+| A missing id | `missing_table` about an omitted destination table, or `schema` with `cause` pointing to `schema.missing_target` if all are supplied and global |
 | An absent target that could be outside a window | `outside_coverage` about a possible destination table |
-| An earlier partner outside the selection | `owner_not_selected` |
 | A height the survey lacks | `missing_height` |
 | A property absent from the live columns | `not_in_data`, counted by property outside an emission |
+
+If A precedes B and only B is selected by `some` or `again`, the gap is `post.pair/A@B`, `owner_not_selected` about A. If the survey ends before B can see A, it is `post.pair/B`, `outside_coverage` about `post`.
 
 For your own reason use `cannot_measure` as above and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`.
 
@@ -194,7 +199,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 | Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
 | A negative count divided | `-3 // 2` is -2, rounded down | `Math.trunc(-3 / 2)` is -1, towards zero. `Math.floor(-3 / 2)` is -2 | `-3 / 2` is -1 for integers. `(-3_i64).div_euclid(2)` is -2 |
 | Divided by zero | No verdict | No verdict in a compiled rule | `divide(a, b, post)?` gives no verdict. Plain integer division panics and floating point can give infinity or NaN |
-| A place that a list has not | Stops the rule | `list[0]` is `undefined`, and `list[0]!` stops the rule | Stops the rule, `.first()` gives an `Option` |
+| A place that a list has not | Stops the rule | `list[0]` is `undefined`. An empty lookup with `!` stops the rule. Use `!` only after an index, `at` or `find` | Stops the rule, `.first()` gives an `Option` |
 | "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
 | The same length, the same thing | `==` | `a.equals(b)`; `===` is refused | `==` |
 
@@ -203,7 +208,6 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
 - **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
 - Check `let widest = widths[0]` with `if (widest === undefined) return null` before the loop. Each `widest = one` keeps that check if `one` is present. Check a possibly absent candidate before assigning it.
-- **`!` stops the rule if there is nothing**, behind `list[0]`, `at` and `find`. It is refused behind anything else: ask with `if`.
 
 ## What goes wrong most
 

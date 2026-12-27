@@ -248,7 +248,7 @@ impl Body<'_, '_> {
 
   /// End the call with the reason that the measurement gave, if it does not
   /// know.
-  fn unless_known(&mut self, answer: u32, gives: &Type, unsaid: Fault, at: Span, out: &mut Vec<Op>) {
+  pub(super) fn unless_known(&mut self, answer: u32, gives: &Type, unsaid: Fault, at: Span, out: &mut Vec<Op>) {
     let why = self.local(ValType::I32);
     out.extend(match raw(gives) {
       ValType::F64 => [get(answer), get(answer), Op::W(W::F64Ne)],
