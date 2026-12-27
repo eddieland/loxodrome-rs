@@ -146,6 +146,7 @@ lint: types measures ## Check format, lints and types
 	uv run lox check example/playground
 	uv run lox check tests/park
 	uv run lox check tests/survey
+	uv run lox check example/nightly
 	uv run ruff check
 	uv run ruff format --check
 	uv run mypy

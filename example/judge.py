@@ -22,7 +22,7 @@ from loxodrome.rules.run import Judge, Map, Outcome
 SECONDS = 60
 
 
-def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, Any]:
+def judge(use: Use, rows: dict[str, Any] | str, profile: str = "", *, record_passes: bool = False) -> dict[str, Any]:
     """Findings, what could not be judged, and what is wrong with the rows themselves.
 
     A rule that stops is set aside, and the others go on: `stopped` says which ones and why. What rules on trial say
@@ -57,7 +57,7 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
                 accepted.add(rule.rule.id)
                 on.use()
                 with within(SECONDS, rule):
-                    lists.out.add(judge.all())
+                    lists.out.add(judge.all(record_passes=record_passes))
                 notes += [(rule.rule.id, text) for text in judge.notes()]
             finally:
                 judge.close()
@@ -69,6 +69,9 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         "tried": tried.said(),
         "notes": [{"rule": id, "text": text} for id, text in sorted(notes)],
     }
+    if record_passes:
+        said["passed"] = counts.out.passed
+        said["tried"]["passed"] = tried.out.passed
     on.close()
     return said
 

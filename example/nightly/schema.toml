@@ -1,0 +1,59 @@
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Pit]
+about = "The landing under a chute."
+
+[kind.Pit.geometry]
+holds = "point"
+required = true
+about = "Centre of the landing."
+
+[kind.Pit.depth]
+holds = "Length"
+unit = "mm"
+may_be_none = true
+about = "Depth of the sand. A rubber mat has none."
+
+[kind.Chute]
+about = "A slide in the park."
+
+[kind.Chute.geometry]
+holds = "line"
+required = true
+about = "From the top to the exit."
+
+[kind.Chute.into]
+link = "Pit"
+about = "Where children land."
+
+[kind.Search]
+about = "All recorded inspections of one shallow pit."
+
+[kind.Search.pit]
+link = "Pit"
+about = "Which pit we asked about."
+
+[kind.Search.state]
+choice = ["unasked", "failed", "empty", "found"]
+about = "How the search ended."
+
+[kind.Search.as_of_s]
+holds = "whole number"
+about = "Judge at this Unix second."
+
+[kind.Search.asked_s]
+holds = "whole number"
+about = "Unix second of the original request, even on a cache hit."
+
+[kind.Search.visits]
+links = "Visit"
+about = "Every match, empty for a successful search with no matches."
+
+[kind.Visit]
+about = "One inspection in the register."
+
+[kind.Visit.inspected_s]
+holds = "whole number"
+about = "Unix second of the inspection."
