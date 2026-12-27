@@ -7,7 +7,7 @@ const frame = (id: string, y: number) => draw(Slide, id, [[-1, y], [1, y]], { po
 
 export default rule({
   id: "post.room",
-  version: 1,
+  version: 2,
   each: Post,
   limit: atLeast("min_room_mm", Length),
   reach: meters(2.1),
@@ -18,7 +18,7 @@ export default rule({
     for (const frame of near(Frame, post, meters(2.1))) {
       if (frame.linksTo(Frame.posts, post)) continue;
       const foot = frame.nearest(post.place());
-      emit(frame, { value: foot.distanceTo(post.place()), at: foot, show: { post: post.place() } });
+      emit(frame, { value: post.distanceTo(frame), at: foot, show: { post: post.place() } });
     }
     return null;
   },

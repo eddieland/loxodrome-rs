@@ -1,8 +1,8 @@
 # Renaming two frames shortened a rope by a metre
 
 One post carried a net and a slide. Both had an end equally close to it. `post.rope` followed the first one in ID order.
-The same drawing needed **19 m** under one set of names and **18 m** under another. From the root of a
-[checkout with the build tools](../CONTRIBUTING.md#build-and-test), try the reduced case.
+The same drawing needed **19 m** under one set of names and **18 m** under another. Version 2 takes the longer frame on a tie and uses geometry to break equal lengths. From the root of a
+[checkout with the build tools](../CONTRIBUTING.md#build-and-test), check the repaired rule.
 
 ```bash
 uv run --locked lox fuzz tests/park/rules/post_rope.py --seed 1
@@ -14,8 +14,8 @@ searching, reducing failures and checking examples. The clock starts at the firs
 rules for builds. Fuzz generates kinds and modules in a private temporary folder and removes it on exit,
 including Ctrl-C and timeouts. A later invocation may need to rebuild them.
 
-Case 3 prints both answers and an `Example` expecting the original answer under the new names. Exit 1
-is expected here. Decide how to resolve the tie. Add any printed imports, paste the example beside yours
+Version 1 failed case 3. Version 2 includes a reduced tie and should exit 0.
+On an ID failure fuzz prints both answers and an `Example` expecting the original answer under the new names. Add any printed imports, paste the example beside yours
 and run `lox try`. Check proposed gap reasons. For a stop, the example tentatively expects a pass. Keep
 the exact rows with `--json` too. Drawings in metres cannot always reproduce grid rounding, a bad row
 or an absent column.
@@ -53,8 +53,8 @@ no Example for that change. If a finding disappears because the rule returns not
 that a fault goes unseen. If the rule substitutes zero and passes the same key, fuzz fails and proposes
 an Example expecting a gap.
 Swapping the pins of a gap in `post.passage` warrants one line of advice. The search continues.
-At seed 61, `post.clear` first changes the frame named for the reader, then changes a missing-link gap
-into a finding. That second change fails.
+At seed 61, `post.clear` used to turn a missing-link gap into a finding. Version 2 checks every tied link.
+The same seed found repeated links to one post in `slide.offset`. Version 2 emits once per post.
 
 ## How maps are drawn
 
@@ -75,8 +75,7 @@ on maps with schema findings. Try `frame_posts.py` to count three written entrie
 
 Changing `mm(300)` to `mm(299)` on line 17 of `post_clear.py` left every example green. Case 3 against the original
 put **two posts 299.5 mm apart**. The original found both too close. The changed rule found nothing.
-Try `uv run lox fuzz tests/park/rules/post_clear.py --skip ids` to see the missing examples on the original.
-This isolates the number from a separate change of verdict on tied frames.
+Version 2 tests the search at 299.5 and 300.5 mm.
 
 Python and TypeScript record numbers from executable expressions, including helpers. For every three cases around
 settings, fuzz tries another number from either version, half a unit and one unit either side, then equality.
@@ -95,8 +94,8 @@ to distinguish these constants from numbers local to a function.
 **No example touches** means both changes passed. **Partly covered** lists a surviving change on just one side.
 Where a generated map distinguishes the answers, fuzz reduces it and prints an Example expecting the current
 answer. Check that answer before pasting. The diagnostic is advice and leaves the exit code alone.
-On the 299 mm copy it points to line 17 and suggests the same two posts. Pasting that Example catches a change
-back to 300. Only the author or a reference can say which value is right.
+On a 299 mm copy without the new examples it points to line 17 and suggests the same two posts.
+Pasting that Example catches a change back to 300. Only the author or a reference can say which value is right.
 
 ## Read a failure
 
@@ -142,7 +141,9 @@ It returns just findings on stdout, either an array or an object containing `fin
 ```
 
 Omitting the unit uses the main limit's unit. For lengths, `--tolerance-mm 1` is a good start when comparing with an old check.
-The foot of `nearest` lies on a 0.1 mm grid. A distance to it can be off by up to 0.1 mm and round to the other side of a limit.
+Use `place.distance_to(frame)` for a clearance. For a post at `[0,14592]` and a frame from `[0,0]` to
+`[10000,4000]` in nanodegrees, the clearance is **1499.478 mm**. The foot of `nearest` lies on a 0.1 mm grid.
+Remeasuring to it gives **1499.540 mm**, which rounds up and misses the finding at 1500 mm.
 Tolerance allows a difference between lengths on the same key. A missing finding still fails. A failed command or malformed output
 makes the run incomplete. To accept a deliberate change, copy the exact reported differences into a JSON array
 and pass `--differences intended.json`. A different value on the same key still fails.
@@ -156,9 +157,9 @@ and pass `--differences intended.json`. A different value on the same key still 
 [Read the six-seed review](fuzz-review.md) for each failure, advisory, example gap and incomplete run.
 
 `uv run python tests/fuzz_faults.py` makes fifteen private changes and checks a clean control for each.
-Wall times on this checkout include CLI startup, judgement and reduction, excluding compilation and controls.
-Other builds were running. The test uses seed 1 and 64 maps per rule. The literal change gets 256 maps
-and skips the existing ID issue for both copies of `post.clear`.
+The following results predate the park repairs. Wall times include CLI startup, judgement and reduction, excluding compilation and controls.
+Other builds were running. The test uses seed 1 and 64 maps per rule. The literal change got 256 maps
+and skipped the old ID issue for both copies of `post.clear`.
 
 **15/15 failed with `--against` in 9.748 s. Without it, 7/15 failed in 16.320 s.** The table names
 the first check to fail. Advice and missing examples do not count as failures.

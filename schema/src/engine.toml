@@ -47,6 +47,11 @@ takes = { begin = "Place", towards = "Place", spot = "Place" }
 gives = "Length"
 may_be_none = true
 
+[measure.border_distance]
+about = "How far a place lies from the border of an area, even inside it. Use border_nearest for the pin."
+takes = { area = "Area", spot = "Place" }
+gives = "Length"
+
 [measure.border_nearest]
 about = "The place of the border of an area that is nearest to a place, inside or outside."
 takes = { area = "Area", spot = "Place" }

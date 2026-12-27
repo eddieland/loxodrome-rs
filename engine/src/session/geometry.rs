@@ -10,7 +10,7 @@ use crate::judge::{A_THING, BEYOND_REACH, TOO_SHORT};
 use crate::made;
 use crate::map::{Map, Thing};
 use crate::measure::{Home, Place};
-use crate::nearby::{Shape, apart_um, is_within, shape};
+use crate::nearby::{Shape, apart_um, is_within, shape, to_thing_um};
 
 /// There is none, and that is known.
 const NONE: i32 = -2;
@@ -121,6 +121,26 @@ pub fn left_of(begin: i32, end: i32, place: i32) -> f64 {
     let (begin, end) = (session.place(begin)?, session.place(end)?);
     let (place, home) = (session.place(place)?, session.home(&begin));
     session.known(geometry::left_of(&home, &begin, &end, &place))
+  }))
+}
+
+/// In micrometers, without making a place on the map grid.
+pub fn distance_to_thing(place: i32, thing: i32) -> f64 {
+  number(with(|s| s.at(thing, place, geometry::distance_to_thing)))
+}
+
+/// Distance to the outline, also from inside an area.
+pub fn border_distance(area: i32, spot: i32) -> f64 {
+  number(with(|s| s.at(area, spot, geometry::border_distance)))
+}
+
+/// As for a search around the first thing. Both drawings count as reads.
+pub fn thing_distance(one: i32, other: i32) -> f64 {
+  number(with(|s| {
+    let (one, other) = (s.touch(one)?, s.touch(other)?);
+    let home = s.home_of(one)?;
+    let answer = geometry::thing_distance(s.map()?, &home, one, other);
+    s.known(answer)
   }))
 }
 
@@ -254,7 +274,7 @@ impl Session {
       if thing as i32 != but
         && on != Some(thing)
         && is_wanted(thing)
-        && let Some(apart) = apart_um(&own, &shape(map, &frame, thing), within)
+        && let Some(apart) = to_thing_um(map, &frame, &own, thing, within)
       {
         found.push((apart, thing));
       }

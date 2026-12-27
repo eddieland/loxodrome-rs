@@ -1,4 +1,4 @@
-/** It measures before there is a map: no rule is made from this file. */
+/** Deliberately faulty fixture. Ask for a measurement before there is a map. */
 import { atMost, example, fails, rule } from "loxodrome/rules";
 import { Slide, howMany } from "../kinds.ts";
 

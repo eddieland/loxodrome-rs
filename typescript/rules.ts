@@ -104,9 +104,12 @@ export class Ground {
   constructor(number: number) {
     this._number = number;
   }
-  /** Straight from here to there, seen from above. */
-  distanceTo(other: Ground): Length {
-    return new Length(core.place_distance(this._number, other._number));
+  declare protected readonly ground: true;
+
+  /** Plan distance to a place or a whole drawing, zero inside an area. */
+  distanceTo(other: Ground | Thing): Length {
+    if (other instanceof Ground) return new Length(core.place_distance(this._number, other._number));
+    return drawingDistance(core.distance_to_thing(this._number, other._number));
   }
 }
 
@@ -220,8 +223,21 @@ export class Thing {
   }
 }
 
+function drawingDistance(value: number): Length {
+  if (Number.isNaN(value)) throw new _Unknown("as_said", core.why());
+  return new Length(value);
+}
+
+class Located extends Thing {
+  /** Minimum plan distance. Areas include their interiors. */
+  distanceTo(other: Ground | Thing): Length {
+    if (other instanceof Ground) return other.distanceTo(this);
+    return drawingDistance(core.thing_distance(this._number, other._number));
+  }
+}
+
 /** A thing at one position. */
-export class Point extends Thing {
+export class Point extends Located {
   place(): Place {
     return new Place(core.place_on(this._number, 0));
   }
@@ -233,7 +249,7 @@ function drawn(thing: Thing): Place[] {
 }
 
 /** A thing with two positions or more, in the order in which they were drawn. */
-export class Line extends Thing {
+export class Line extends Located {
   start(): Place {
     return new Place(core.place_on(this._number, 0));
   }
@@ -254,14 +270,10 @@ export class Line extends Thing {
     if (found < 0) throw new _Unknown("too_short", this._number);
     return new Place(found);
   }
-  /** From a place to the nearest one of this line, seen from above. */
-  distanceTo(place: Place): Length {
-    return place.distanceTo(this.nearest(place));
-  }
 }
 
 /** A thing with a border: three positions or more, the first of which closes it. */
-export class Area extends Thing {
+export class Area extends Located {
   /** Its corners: every drawn position. The last one is joined to the first. */
   places(): Place[] {
     return drawn(this);

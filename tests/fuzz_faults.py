@@ -37,8 +37,8 @@ FAULTS = [
     (
         "unit",
         "post_near.py",
-        "Measured(near.distance_to(post.place()))",
-        'Measured(mm(near.distance_to(post.place()).count("m")))',
+        "Measured(post.place().distance_to(frame))",
+        'Measured(mm(post.place().distance_to(frame).count("m")))',
     ),
     ("exception", "net_tested.toml", '  { where = { age_group = "toddlers" }, min_weight_kg = 50 },\n', ""),
     (
@@ -148,6 +148,11 @@ def plant(folder: Path, i: int) -> tuple[Path, Path]:
         if file == source:
             assert text.count(before) == 1, before
             text = text.replace(before, after)
+            if filename == "post_clear.py":
+                # Restore the old hole in the examples on the private mutant.
+                first = text.index('    Example(\n        "Just inside')
+                last = text.index('    Example(\n        "The nearest')
+                text = text[:first] + text[last:]
             if "frame.links_to" in after:
                 text = text.replace("import Post, Slide", "import Frame, Post, Slide")
         text = text.replace("tests.park.kinds", ".".join(root.parts) + ".kinds")
@@ -177,8 +182,7 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         "1",
     ]
     if label == "literal":
-        # Both copies already have the same id-sensitive tie.
-        args.extend(["--skip", "ids", "--cases", "256"])
+        args.extend(["--cases", "256"])
     if reference:
         args.extend(["--against", str(reference)])
     result = subprocess.run(args, text=True, capture_output=True)

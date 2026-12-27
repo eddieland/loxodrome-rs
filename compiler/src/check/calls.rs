@@ -31,12 +31,12 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
     Type::Thing(kinds) => {
       let mut all = vec!["name_in_finding", "knows", "links_to", "precedes", "written"];
       for (base, words) in [
-        (POINT, &["place"][..]),
+        (POINT, &["place", "distance_to"][..]),
         (
           LINE,
           &["start", "end", "places", "length", "nearest", "distance_to"][..],
         ),
-        (AREA, &["places", "holds", "square_meters"][..]),
+        (AREA, &["places", "holds", "square_meters", "distance_to"][..]),
       ] {
         if kinds.is(base) {
           all.extend(words);
@@ -903,6 +903,12 @@ impl Body<'_, '_> {
         return Ok(Type::Measured);
       }
       (Type::Measured, "show") => return self.show(values, named, at, out),
+      (_, "distance_to") => {
+        let ([other], []) = (values, named) else {
+          return Err(Problem::new(at, "give distance_to one place or thing"));
+        };
+        return self.distance_to(&kind, other, at, out);
+      }
       (Type::Thing(kinds), "written") => {
         let ([link], []) = (values, named) else {
           return Err(Problem::new(at, "write frame.written(Frame.posts)"));
@@ -942,10 +948,8 @@ impl Body<'_, '_> {
       _ => {}
     }
     let takes: &[Type] = match (&kind, name) {
-      (Type::Thing(_), "nearest" | "distance_to") | (Type::Thing(_), "holds") => &[Type::Place],
-      (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to")
-      | (Type::Measured, "at")
-      | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
+      (Type::Thing(_), "nearest" | "holds") => &[Type::Place],
+      (Type::Measured, "at") | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
       (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
       (Type::List(_), "append") => &[Type::Unknown],
@@ -996,6 +1000,38 @@ impl Body<'_, '_> {
       self.fitting(value, wanted, &format!("`{name}` takes"), out)?;
     }
     self.ask(&kind, name, at, out)
+  }
+
+  /// Only a pair of places can be measured without checking for an unknown
+  /// drawing.
+  fn distance_to(&mut self, kind: &Type, other: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let target = self.value(other, out)?;
+    let from_thing = matches!(kind, Type::Thing(_));
+    let to_thing = matches!(target, Type::Thing(_));
+    if !to_thing && !target.fits(&Type::Ground) {
+      return Err(Problem::new(other.at, "distance_to takes a place or a thing"));
+    }
+    match (from_thing, to_thing) {
+      (false, false) => {
+        Self::word("place_distance", out);
+        return Ok(Type::length());
+      }
+      (true, true) => Self::word("thing_distance", out),
+      (true, false) => {
+        // Evaluate in source order, then pass the place first in either
+        // spelling.
+        let place = self.keep(&target, out)[0];
+        let thing = self.keep(kind, out)[0];
+        out.extend([get(place), get(thing)]);
+        Self::word("distance_to_thing", out);
+      }
+      (false, true) => Self::word("distance_to_thing", out),
+    }
+    let answer = self.local(ValType::F64);
+    out.push(set(answer));
+    self.unless_known(answer, &Type::length(), Fault::Measured, at, out);
+    out.push(get(answer));
+    Ok(Type::length())
   }
 
   /// A question to the core. The owner and the values lie on the stack.
@@ -1077,19 +1113,14 @@ impl Body<'_, '_> {
         );
         return Ok(Type::length());
       }
-      (Type::Thing(_), "nearest" | "distance_to") => {
+      (Type::Thing(_), "nearest") => {
         let place = self.keep(&Type::Place, out)[0];
         let line = self.keep(kind, out)[0];
         out.extend([get(line), get(place)]);
         Self::word("line_nearest", out);
         let found = self.found(line, at, out);
-        if name == "nearest" {
-          out.push(get(found));
-          return Ok(Type::Place);
-        }
-        out.extend([get(place), get(found)]);
-        Self::word("place_distance", out);
-        return Ok(Type::length());
+        out.push(get(found));
+        return Ok(Type::Place);
       }
       (Type::Thing(_) | Type::Geometry(_), "holds") => {
         Self::word(
@@ -1113,10 +1144,6 @@ impl Body<'_, '_> {
           out,
         );
         return Ok(Type::Float);
-      }
-      (Type::Place | Type::Ground | Type::Surveyed | Type::MaybeSurveyed, "distance_to") => {
-        Self::word("place_distance", out);
-        return Ok(Type::length());
       }
       (Type::Geometry(_), "knows_height") => {
         Self::word("knows_height", out);

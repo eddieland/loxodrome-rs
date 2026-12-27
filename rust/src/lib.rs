@@ -19,7 +19,7 @@ pub use along::{Profile, Reading, Side, WithSurvey, height_above, heights, neare
 pub use answer::{Judge, Judged, Measured, checked_round, divide, logarithm, measured, nothing, run, square_root};
 pub use declare::{Drawn, Example, Native, example, say, stamp};
 pub use drawing::{GeoLine, GeoLineMaybeZ, GeoLineZ, GeoPoint, GeoPolygon, Ground, MaybeSurveyed, Surveyed};
-pub use map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
+pub use map::{Area, Destination, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 pub use measure::{AnyArea, AnyLine, AnyPoint, AnyThing, near};
 pub use quantity::{Length, Value, meters, mm};
 pub use rule::{Above, AtLeast, AtMost, Band, Below, Limit, Number, Rule, input};

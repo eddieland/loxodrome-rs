@@ -99,14 +99,15 @@ function pair(seed) {
     expect("post_load", post.id, "unknown_incoming", slide.id);
     expect("post_near", slide.id);
   }
-  if ([3, 14].includes(test)) {
+  if (test === 3) {
     const key = "post_clear/" + post.id;
     assert.notEqual(before.get(key).status, "no_verdict");
     assert.equal(after.get(key).status, before.get(key).status);
     expect("post_room", post.id, "schema", broken.id);
     retained++;
   }
-  if ([4, 5, 11].includes(test)) expect("post_clear", post.id, "schema");
+  if ([4, 5, 11, 14].includes(test)) expect("post_clear", post.id, "schema");
+  if (test === 14) expect("post_room", post.id, "schema", broken.id);
   if (test === 6) expect("post_near", slide.id, "missing_table", "post");
   if (test === 7) {
     expect("chute_ends", chute.id, "missing_table", "pit");

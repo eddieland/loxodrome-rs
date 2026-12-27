@@ -1,4 +1,4 @@
-/** Nothing in it ends by itself: what a post carries says what it uses up. */
+/** Deliberately faulty fixture. Run out of steps or memory. */
 import { atMost, draw, example, fails, rule } from "loxodrome/rules";
 import { Post, Slide } from "../kinds.ts";
 

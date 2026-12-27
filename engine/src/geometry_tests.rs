@@ -1,6 +1,8 @@
 //! Tests of what the engine measures on lines, areas and places, through the
 //! words that a rule calls.
 
+mod distance;
+
 use serde_json::json;
 
 use crate::judge::{BEYOND_REACH, TOO_SHORT};

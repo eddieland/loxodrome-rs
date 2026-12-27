@@ -139,10 +139,14 @@ def test_only_the_read_prefix_of_a_search_is_needed(tied: bool) -> None:
         live = Live(on, rules)
         before = live.outcome()
         [certain] = [f for f in before.findings if f["rule"] == "post.clear"]
-        assert certain["subjects"] == ["P@/%", closest["id"]]
+        assert certain["subjects"] == (["P@/%"] if tied else ["P@/%", closest["id"]])
         live.change({"crs": "OGC:CRS84", "slide": [{**next_one, "age_group": "unknown"}]})
-        assert [f for f in live.outcome().findings if not f["rule"].startswith("schema.")] == [certain]
-        assert [(g["rule"], g["about"]) for g in live.outcome().gaps] == [("post.room", next_one["id"])]
+        # A tie belongs to the required prefix. A farther damaged row does not.
+        assert [f for f in live.outcome().findings if not f["rule"].startswith("schema.")] == (
+            [] if tied else [certain]
+        )
+        needed = ["post.clear", "post.room"] if tied else ["post.room"]
+        assert [(g["rule"], g["about"]) for g in live.outcome().gaps] == [(r, next_one["id"]) for r in needed]
         live.change({"crs": "OGC:CRS84", "slide": [next_one, {**closest, "age_group": "unknown"}]})
         assert all(f["rule"].startswith("schema.") for f in live.outcome().findings)
         assert {g["rule"] for g in live.outcome().gaps} == {"post.clear", "post.room"}

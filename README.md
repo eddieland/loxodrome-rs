@@ -239,7 +239,9 @@ A rule that asks for more than the usual steps in [`budgets.toml`](tests/park/bu
 
 ### What the engine measures
 
-Beside distances, lengths and areas, which lines and places have themselves, `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](schema/src/engine.toml) says what each gives. In Python:
+Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. Keep `frame.nearest(place)` for the pin. Measuring to that pin can change a verdict because it lies on a 0.1 mm grid.
+
+The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](schema/src/engine.toml) says what each gives. In Python:
 
 ```python
 for place in crossings(chute, pit):  # where the chute comes over the border of the pit
@@ -249,7 +251,7 @@ for place in crossings(chute, pit):  # where the chute comes over the border of 
 `near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
 
 ```python
-@rule("post.clear", version=1, limit=…, reach=meters(2))
+@rule("post.clear", version=2, limit=…, reach=meters(2))
 def post_clear(post: Post) -> Measured:
     for frame in near(Frame, post, meters(2)):
 ```

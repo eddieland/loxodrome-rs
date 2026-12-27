@@ -26,7 +26,7 @@ def test_one_edit_changes_two_rules_and_a_local_choice_wins() -> None:
                 judge.lay(profile=SHARED + "passage_mm=1900")
                 assert judge.all().findings[0]["limit"]["value"] == 1900
                 assert not judge.notes()
-                judge.lay(profile=SHARED + f'passage_mm=1900\n["{name}"]\nversion=1\nwhy="local"\nmin_room_mm=1200')
+                judge.lay(profile=SHARED + f'passage_mm=1900\n["{name}"]\nversion=2\nwhy="local"\nmin_room_mm=1200')
                 assert judge.all().findings[0]["limit"]["value"] == 1200
 
 

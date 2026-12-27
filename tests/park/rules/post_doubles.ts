@@ -1,4 +1,4 @@
-/** It counts until the number is too large, and must not go on with another one. */
+/** Deliberately faulty fixture. Doubling overflows a whole number. */
 import { atMost, draw, example, fails, rule } from "loxodrome/rules";
 import { Post } from "../kinds.ts";
 

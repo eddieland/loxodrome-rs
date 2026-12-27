@@ -1,16 +1,14 @@
 //! A post stands apart from other posts and from what it does not carry.
 
-use loxodrome_rules::{AtLeast, Example, Judged, Length, Line, Point, Rule, Thing, example, measured, meters, mm, near, nothing};
+use loxodrome_rules::{
+  AtLeast, Example, Judged, Length, Line, Point, Rule, Thing, example, measured, meters, mm, near, nothing,
+};
 
 use crate::kinds::{Frame, Net, Post, Slide};
 
-pub const RULE: Rule<Length> = Rule::new(
-  "post.clear",
-  1,
-  AtLeast("min_room_mm"),
-)
-.reach(meters(2.0))
-.horizon(meters(2.0));
+pub const RULE: Rule<Length> = Rule::new("post.clear", 2, AtLeast("min_room_mm"))
+  .reach(meters(2.0))
+  .horizon(meters(2.0));
 
 pub fn judge(post: Post) -> Judged<Length> {
   let place = post.place();
@@ -19,10 +17,23 @@ pub fn judge(post: Post) -> Judged<Length> {
     return Ok(measured(mm(0.0)).at(place));
   }
   for frame in near::<Frame>(post, meters(2.0))? {
-    if !frame.links_to(Frame::POSTS, post)? {
-      frame.name_in_finding();
-      return Ok(measured(frame.distance_to(place)?).at(frame.nearest(place)?));
+    if frame.links_to(Frame::POSTS, post)? {
+      continue;
     }
+    let gap = post.distance_to(frame)?;
+    // Read every tie, even an unknown link, without asking about farther
+    // frames.
+    let mut tied = false;
+    for other in near::<Frame>(post, gap)? {
+      if other != frame && !other.links_to(Frame::POSTS, post)? {
+        tied = true;
+      }
+    }
+    if tied {
+      return Ok(measured(gap).at(place));
+    }
+    frame.name_in_finding();
+    return Ok(measured(gap).at(frame.nearest(place)?));
   }
   nothing()
 }
@@ -30,6 +41,28 @@ pub fn judge(post: Post) -> Judged<Length> {
 pub fn examples() -> Vec<Example> {
   let post = |id, at| Post::draw(id, &[at]);
   vec![
+    example(
+      "Fuzz ids seed 61 case 32",
+      [
+        Net::draw("u0003", &[(0., 0.), (0.0001, 0.)]),
+        Slide::draw("u0002", &[(0., 0.), (0.0001, 0.)]).with(Frame::POSTS, "u0001"),
+        post("u0001", (0., 0.4999)),
+        post("u0000", (0., 0.)),
+      ],
+    )
+    .no_verdict("u0000", "missing_link")
+    .no_verdict("u0001", "missing_link")
+    .north_up(),
+    example(
+      "Just inside the post search",
+      [post("P", (0., 0.)), post("Q", (0., 0.2995))],
+    )
+    .fails("P", mm(0.), (0., 0.))
+    .fails("Q", mm(0.), (0., 0.2995)),
+    example(
+      "Just outside the post search",
+      [post("P", (0., 0.)), post("Q", (0., 0.3005))],
+    ),
     example(
       "The nearest one of any kind that it does not carry",
       [

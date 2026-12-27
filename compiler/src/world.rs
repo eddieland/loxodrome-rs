@@ -562,7 +562,8 @@ impl World {
       "of_base" | "factor" | "count" | "rounded" | "part_of" => false,
       "place" => is(POINT),
       "places" => is(LINE) || is(AREA),
-      "start" | "end" | "length" | "nearest" | "distance_to" => is(LINE),
+      "start" | "end" | "length" | "nearest" => is(LINE),
+      "distance_to" => is(POINT) || is(LINE) || is(AREA),
       "holds" | "square_meters" => is(AREA),
       _ => TAKEN.contains(&name),
     }

@@ -36,7 +36,7 @@ from typing import Any, Literal, TypeAlias, TypeVar, Union
 from loxodrome.rules import core
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NEAREST, NoVerdict, SchemaError
-from loxodrome.rules.measure import Place, area_holds
+from loxodrome.rules.measure import Ground, Place, _distance, area_holds
 from loxodrome.rules.quantities import Length, Quantity
 
 _T = TypeVar("_T")
@@ -282,7 +282,17 @@ class Thing:
         return f"{self.table} {self.id}"
 
 
-class Point(Thing):
+class _Located(Thing):
+    def distance_to(self, other: Ground | Thing) -> Length:
+        """Minimum plan distance to a place or a whole drawing. Areas include their interiors."""
+        if isinstance(other, Ground):
+            return other.distance_to(self)
+        if not isinstance(other, Thing):
+            raise TypeError("distance_to takes a place or a thing")
+        return _distance(core.thing_distance(self._n, other._n))
+
+
+class Point(_Located):
     """A thing at one position."""
 
     shape = "point"
@@ -292,7 +302,7 @@ class Point(Thing):
         return Place(core.place_on(self._n, 0))
 
 
-class Line(Thing):
+class Line(_Located):
     """A thing with two positions or more, in the order in which they were drawn."""
 
     shape = "line"
@@ -322,12 +332,8 @@ class Line(Thing):
             raise NoVerdict("too_short", self)
         return Place(found)
 
-    def distance_to(self, place: Place) -> Length:
-        """From a place to the nearest one of this line, seen from above."""
-        return place.distance_to(self.nearest(place))
 
-
-class Area(Thing):
+class Area(_Located):
     """A thing with a border: three positions or more, the first of which closes it."""
 
     shape = "area"
@@ -345,7 +351,7 @@ class Area(Thing):
         return core.area_size(self._n)
 
 
-_BASES = (Thing, Point, Line, Area)
+_BASES = (Thing, _Located, Point, Line, Area)
 
 
 class Schema:

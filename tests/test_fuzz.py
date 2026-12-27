@@ -330,15 +330,11 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     assert reply.get("error") or reply.get("incomplete")
 
 
-def test_reduction_keeps_the_measurement_disagreement() -> None:
+@pytest.mark.parametrize("name", ["post_clear", "post_rope", "slide_offset"])
+def test_park_rules_survive_renaming_and_repeated_links(name: str) -> None:
     result = subprocess.run(
-        [LOX, "fuzz", PARK / "rules/post_rope.py", "--json", "--cases", "6"], capture_output=True, text=True
+        [LOX, "fuzz", PARK / f"rules/{name}.py", "--seed", "61", "--json"], capture_output=True, text=True
     )
-    assert result.returncode == 1, result.stdout + result.stderr
-    failure = json.loads(result.stdout)["rules"][0]["failure"]
-    assert failure["check"] == "ids"
-    assert failure["change"]["part"] == "measurement"
-    actual, expected = (failure[side]["findings"] for side in ("actual", "expected"))
-    assert len(actual) == len(expected) == 1
-    assert actual[0]["measured"] != expected[0]["measured"]
-    assert failure["minimal"] and failure["example"].startswith('Example("Fuzz ids seed 1')
+    assert result.returncode == 0, result.stdout + result.stderr
+    [report] = json.loads(result.stdout)["rules"]
+    assert report["cases"] == report["checks"]["ids"] == 64

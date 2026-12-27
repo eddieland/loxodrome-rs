@@ -65,10 +65,57 @@ impl Place {
   pub(crate) fn number(self) -> i32 {
     self.0
   }
-  /// Straight from here to there, seen from above.
-  pub fn distance_to(self, other: Self) -> Length {
-    Length::of_base(core::place_distance(self.0, other.0))
+  /// Straight to another place, or the minimum distance to a whole drawing.
+  pub fn distance_to<T: Destination>(self, other: T) -> T::Distance {
+    other.distance_from_place(self)
   }
+}
+
+/// A place gives a length directly. A drawing may be missing or out of range.
+pub trait Destination {
+  type Distance;
+  #[doc(hidden)]
+  fn distance_from_place(self, place: Place) -> Self::Distance;
+  #[doc(hidden)]
+  fn distance_from_thing(self, thing: impl Thing) -> Known<Length>;
+}
+
+impl<T: Thing> Destination for T {
+  type Distance = Known<Length>;
+  fn distance_from_place(self, place: Place) -> Self::Distance {
+    crate::measure::measured(|| core::distance_to_thing(place.0, self.number()))
+  }
+  fn distance_from_thing(self, thing: impl Thing) -> Known<Length> {
+    crate::measure::measured(|| core::thing_distance(thing.number(), self.number()))
+  }
+}
+
+macro_rules! positions {
+  ($($position:ty),*) => {$(
+    impl Destination for $position {
+      type Distance = Length;
+      fn distance_from_place(self, place: Place) -> Length {
+        Length::of_base(core::place_distance(place.0, crate::Ground::from(self).0.number()))
+      }
+      fn distance_from_thing(self, thing: impl Thing) -> Known<Length> {
+        thing.distance_from_place(crate::Ground::from(self).0)
+      }
+    }
+  )*};
+}
+positions!(Place, crate::Ground, crate::Surveyed, crate::MaybeSurveyed);
+
+// Keep the method on the shape traits, so a rule importing Line still has it.
+macro_rules! distance {
+  () => {
+    /// Minimum plan distance. Areas include their interiors.
+    ///
+    /// # Errors
+    /// A drawing is missing or too far away for a local plane.
+    fn distance_to(self, other: impl Destination) -> Known<Length> {
+      other.distance_from_thing(self)
+    }
+  };
 }
 
 /// A thing of one kind, or of the kinds below it.
@@ -116,6 +163,7 @@ pub trait Thing: Copy + 'static {
 
 /// A thing at one position.
 pub trait Point: Thing {
+  distance!();
   fn place(self) -> Place {
     Place(core::place_on(self.number(), 0))
   }
@@ -127,6 +175,7 @@ fn drawn(thing: impl Thing) -> impl Iterator<Item = Place> {
 
 /// A thing with two positions or more, in the order in which they were drawn.
 pub trait Line: Thing {
+  distance!();
   fn start(self) -> Place {
     Place(core::place_on(self.number(), 0))
   }
@@ -152,18 +201,12 @@ pub trait Line: Thing {
     }
     Ok(Place(found))
   }
-  /// From a place to the nearest one of this line, seen from above.
-  ///
-  /// # Errors
-  /// As [`Line::nearest`].
-  fn distance_to(self, place: Place) -> Known<Length> {
-    Ok(place.distance_to(self.nearest(place)?))
-  }
 }
 
 /// A thing with a border: three positions or more, the first of which closes
 /// it.
 pub trait Area: Thing {
+  distance!();
   /// Its corners: every drawn position. The last one is joined to the first.
   fn places(self) -> impl Iterator<Item = Place> {
     drawn(self)
