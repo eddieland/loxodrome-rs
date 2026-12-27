@@ -45,7 +45,8 @@ past it cancels the verdict and pending emissions. Bind the evidence to each pie
 `make test-native` runs [the table](../tests/bad-rows.mjs) and [120 paired parks](../tests/bad-row-pairs.mjs).
 It also runs 48 [coverage comparisons](../tests/coverage-pairs.mjs). Repeat the longer
 run with `PARK_CASES=2000 node tests/coverage-pairs.mjs` after building the same modules.
-See [opening times and report bytes](../bench/bad-rows.md).
+See [layout 2 costs on 100,000 park rails](../bench/lines/README.md) and the
+[earlier row recovery comparison](../bench/bad-rows.md).
 
 ## Checking for false passes
 
@@ -64,6 +65,7 @@ forward links, `each`, reverse lists, inherited limits, custom measurements,
 searches around places and shapes, and emissions. Check that a nearer known
 frame wins when a later one is rejected, including ties resolved by id.
 
-On 2,000 pairs, 90,994 jobs survived. Before damage 34,831 of these jobs had
+On 2,000 pairs, layout 2 at `9fee251` reproduced the counts from `8b1e3c2`.
+90,994 jobs survived. Before damage 34,831 of these jobs had
 findings and 3,920 had no verdict. None became a pass. All 250 checks of an
 unaffected nearest answer kept it. All 4,000 whole reports matched the joined reports.

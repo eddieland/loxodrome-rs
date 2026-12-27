@@ -3,14 +3,15 @@
 ## Cost of opening and reading 100,000 lines
 
 Medians in milliseconds on a shared Xeon Platinum 8573C, using the repository's
-release toolchain and main at `5e103c5`. Lower is faster.
+release toolchain. The run compares main at `5e103c5` to layout 2 at
+`9fee251`, including the review changes through `8b1e3c2`. Lower is faster.
 
 | Park rail | Operation | main | layout 2 | change |
 | --- | --- | ---: | ---: | ---: |
-| `line` | Load | 106.562 | 67.156 | −37.0% |
-| `line` | Read lengths | 11.580 | 6.689 | −42.2% |
-| `line_z` | Load | 108.216 | 72.809 | −32.7% |
-| `line_z` | Read lengths and first heights | 15.729 | 12.680 | −19.4% |
+| `line` | Load | 99.836 | 64.924 | −35.0% |
+| `line` | Read lengths | 11.397 | 7.207 | −36.8% |
+| `line_z` | Load | 115.721 | 74.474 | −35.6% |
+| `line_z` | Read lengths and first heights | 16.583 | 13.357 | −19.5% |
 
 From the checkout, use a disposable worktree alongside this one.
 

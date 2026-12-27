@@ -54,7 +54,7 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 | Property name | `unknown_property`, `reverse_property` |
 | Value | `invalid_choice`, `invalid_text`, `invalid_boolean`, `invalid_number`, `missing_unit`, `invalid_unit` |
 | Link | `invalid_link`, `wrong_link_kind`, `missing_target` |
-| Whole map | `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `unknown_kind`, `invalid_table` |
+| Whole map | `crs`, `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `unknown_kind`, `invalid_table` |
 
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
 field is null. Rejected rows stay out of the live columns.
