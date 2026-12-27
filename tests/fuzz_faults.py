@@ -17,7 +17,7 @@ PARK = Path("tests/park")
 # Each substitution is applied exactly once, to a fresh copy.
 FAULTS = [
     ("limit", "chute_run.py", '< setting("min_run_mm"', '<= setting("min_run_mm"'),
-    ("reach", "post_room.py", "reach=meters(2.1)", "reach=meters(1)"),
+    ("reach", "post_room.py", "reach=meters(2.1), horizon=meters(2.1)", "reach=meters(2), horizon=meters(2)"),
     ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n            break"),
     (
         "unknown as none",
@@ -55,6 +55,36 @@ FAULTS = [
         "            count += 1\n            if frame.links_to(Frame.posts, post):\n                count += 1",
     ),
     ("literal", "post_clear.py", "mm(300)", "mm(299)"),
+    (
+        "stop after gap",
+        "chute_crossings.py",
+        "                _crossing(chute, other, at)",
+        "                _crossing(chute, other, at)\n"
+        "                if not other.geometry.knows_height(other.nearest(at)):\n"
+        "                    return Measured.nothing()",
+    ),
+    (
+        "worst crossing",
+        "chute_crossings.py",
+        "            for at in crossings(chute, other):\n                _crossing(chute, other, at)",
+        """            worst: Place | None = None
+            least = mm(0)
+            for at in crossings(chute, other):
+                foot = other.nearest(at)
+                if not chute.geometry.knows_height(at) or not other.geometry.knows_height(foot):
+                    _crossing(chute, other, at)
+                    continue
+                gap = abs(chute.geometry.height_at(at) - other.geometry.height_at(foot))
+                if worst is None or gap < least:
+                    least = gap
+                    worst = at
+            if worst is not None:
+                _crossing(chute, other, worst)""",
+    ),
+    # A short declaration is rejected at load time. Plant the off-by-one
+    # in the walk itself, leaving the promise to cover the full range.
+    ("short horizon", "post_depth.py", "if depth == HORIZON:", "if depth == HORIZON - 1:"),
+    ("both owners", "post_pair.py", "if post.precedes(other):", "if post.precedes(other) or other.precedes(post):"),
 ]
 
 
@@ -159,9 +189,26 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         else:
             assert not failure and answer["cases"] == 256
             site = next(v for v in answer["literals"]["numbers"] if v["count"] == 299)
-            assert site["line"] == 16 and 300 in site["accepted"]
+            assert site["line"] == 17 and 300 in site["accepted"]
             assert any(300 in s["alternatives"] and "0.2995" in s["example"] for s in site["suggestions"])
             return "untouched"
+    if mutant and reference and label in ("stop after gap", "worst crossing", "short horizon", "both owners"):
+        assert failure["check"] == "against" and failure["index"] == 0
+        assert failure["minimal"] and failure["example"]
+        actual, expected = failure["actual"], failure["expected"]
+        if label == "stop after gap":
+            assert any(g["reason"] == "missing_height" for g in actual["gaps"])
+            assert not actual["findings"] and expected["findings"]
+        elif label == "worst crossing":
+            assert len(actual["findings"]) == 1 and len(expected["findings"]) == 2
+            assert len({f["key"].split("#")[0] for f in expected["findings"]}) == 1
+        elif label == "short horizon":
+            readings = [side["findings"][0] for side in (actual, expected)]
+            assert [(r["bound"], r["measured"]) for r in readings] == [("lower", 3), ("lower", 4)]
+        else:
+            assert len(actual["findings"]) == 2 and len(expected["findings"]) == 1
+    if mutant and not reference and label == "both owners":
+        assert failure["check"] == "selected" and failure["selected"] and failure["keys"]
     return str(failure.get("check", ""))
 
 

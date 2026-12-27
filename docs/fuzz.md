@@ -37,12 +37,18 @@ A small generator in the shared engine uses the compiler's reads, the checked pi
 settings. One fixed-width random stream per case works for all three languages without installing Hypothesis or fast-check.
 It tries both sides of the reach and limits, equality, exception selectors, choices, explicit none, omitted values,
 unknown heights, repeated and empty links, touching and crossing shapes, endpoints, coincidences and the date line.
-Every ordinary map must pass schema validation. `--faulty` damages one subject per map and checks for stops,
-repeatability and any reference.
+For a band it tries equality and both neighbours of **each** end, including shared values and local exceptions.
+A selector written as `false` on an optional link or choice gets an explicit `null`. A missing field stays unknown.
+
+In the park, the first `chute.crossings` map has a gap for one partner and two bad crossings of another.
+The first three `post.depth` maps walk past the horizon, leave an unresolved branch and prove a finding despite
+an unresolved branch. These drawings come from the module's operations and the schema's links.
+Ordinary maps must pass schema validation. With `--faulty`, fuzz checks for stops, repeatability and differences
+on maps with schema findings. Try `frame_posts.py` to count three written entries even when one target is missing.
 
 ## Which numbers do my examples protect?
 
-Changing `mm(300)` to `mm(299)` on line 16 of `post_clear.py` left every example green. Case 3 against the original
+Changing `mm(300)` to `mm(299)` on line 17 of `post_clear.py` left every example green. Case 3 against the original
 put **two posts 299.5 mm apart**. The original found both too close. The changed rule found nothing.
 Try `uv run lox fuzz tests/park/rules/post_clear.py --skip ids` to see the missing examples on the original.
 This skips a separate tie between frames that both versions have.
@@ -60,7 +66,7 @@ existing examples both ways. It tries plus and minus one unit (one percentage po
 **No example touches** means both changes passed. **Partly covered** lists a surviving change on just one side.
 Where a generated map distinguishes the answers, fuzz reduces it and prints an Example expecting the current
 answer. Check that answer before pasting. The diagnostic is advice and leaves the exit code alone.
-On the 299 mm copy it points to line 16 and suggests the same two posts. Pasting that Example catches a change
+On the 299 mm copy it points to line 17 and suggests the same two posts. Pasting that Example catches a change
 back to 300. Only the author or a reference can say which value is right.
 
 ## Read a failure
@@ -72,11 +78,16 @@ back to 300. Only the author or a reference can say which value is right.
 | Stop | A valid rule must finish. Check declared reach and the allowed step budget. Stops always count, including intentional traps in test fixtures. |
 | `repeat` | A second judgement in reverse order on the same instance exposes retained state. A rule's answers must survive this. |
 | `rows` | Reversing the tables preserves explicit link order. An input that uses row order to mean priority needs an explicit priority field. |
-| `ids` | A tied nearest neighbour or a reverse link can use lexical order. Literal IDs in exceptions stay fixed. A different missing neighbour named in the same gap is ignored. |
+| `ids` | A tied nearest neighbour or a reverse link can use lexical order. Literal IDs in exceptions stay fixed. When a rule uses `precedes`, renaming preserves lexical order so the same end owns the pair. A different missing neighbour named in the same gap is ignored. |
 | `pieces` | Checked workers receive a complete snapshot and reply in reverse order. Missing evidence can explain a difference in production. A hole here is a failure. Check `split` for actual multi-piece maps. |
 | `edit` | The host warms its cache, replaces a row and compares with a fresh load. An edit history may matter to a different application. Snapshot rules must agree. |
 | `omit` | Withholding a field or height may create a gap. A finding and a pass must never swap. A rule explicitly testing data completeness may intend this. Counts of wholly absent columns have no per-row verdict. |
+| `selected` | When two subjects each call `precedes` on the other, judge each end alone on the complete map. Every observed pair key needs an answer. Selecting only the later end normally gives `owner_not_selected` on the earlier end's key. Directed emissions alone carry no such obligation. |
 | `window` | Every explicit passing key in a [covered part](../contract.md#map-coverage) must still pass on the whole map, including repeats. Losing verdicts to `outside_coverage` is fine. A false completeness claim can create a contradiction. |
+
+For a selection failure, the Example shows the whole map. Keep the selected ID too. Reproduce the selection with
+`Judge.some` on the same rows. One ownership gap covers all crossings of that pair. A gap at a single station
+leaves other stations independent. The report counts single-end runs under `selected` and ownership gaps separately.
 
 Windows cut through vertices, including at the date line. Fuzz keeps rows touching or crossing the outline,
 enclosing areas, unlocated rows and linked targets. It can keep extras. Check `window_smaller` for actual subsets,
@@ -91,7 +102,8 @@ Optimised-away conditions are invisible. Consider an example for each missed sid
 ## Compare versions
 
 Use one rule ID and schema. For example, add `--against tests/park/rules/post_rope.rs` to the first command.
-Both get the same map. Comparison preserves duplicate keys and checks measured values, explicit passes, gaps and absent columns.
+Both get the same map. Comparison preserves repeated keys and crossing stations. It checks measured values,
+explicit passes, gaps and absent columns. An exact reading differs from a lower or upper bound at the same value.
 A command receives one JSON [row map](../README.md#a-map) on stdin per invocation and has up to three seconds.
 It returns just findings on stdout, either an array or an object containing `findings`.
 
@@ -109,15 +121,24 @@ and pass `--differences intended.json`. A different value on the same key still 
 
 ## What the park caught
 
-`uv run python tests/fuzz_faults.py` makes eleven private changes and checks a clean control for each.
+`uv run python tests/fuzz_faults.py` makes fifteen private changes and checks a clean control for each.
 Times include CLI startup, judgement and reduction, excluding compilation and controls. Seed 1 allows 64 maps
 per rule and 256 for the literal change, skipping the pre-existing ID tie for both copies of `post.clear`.
 
-* With `--against`, **11/11 in 5.218 s**. The extra six were the wrong side of a limit, a unit error,
-  a forgotten exception, the wrong end of a line, a pair counted twice and the one-millimetre change.
-* Without it, **5/11 in 7.526 s** violated invariants. Short reach, first neighbour only, an unknown height
-  taken as none, row order and retained state all surfaced. The line 16 warning came separately. Both versions
-  lack the boundary example, so the warning does not count as identifying a faulty version.
+* With `--against`, **15/15 in 6.060 s**. Case 0 caught all four new faults. The short walk stopped at three
+  levels despite a declared horizon of four. Declaring three outright would fail the range check before fuzzing.
+* Without it, **8/15 in 14.497 s** violated invariants. The original five were short reach, first neighbour only,
+  unknown taken as none, row order and retained state. Renaming exposed a return after the first partner gap.
+  Removing a height exposed a rule keeping only the worst crossing. Selecting one post exposed double ownership.
+  The line 17 warning is separate. Both versions lack the boundary example.
+
+The Python, TypeScript and Rust versions of ten park rules agreed on **1,280 comparisons** at seed 1. The runs
+used `--skip post.clear=ids` for the tie above and `--skip chute.surveys=omit` because that rule deliberately
+reports missing heights. The three versions of `frame.posts` also agreed on 128 comparisons with `--faulty`.
+Running `post.pair` separately in each language gave 280 single-end checks and 207 ownership gaps. No pair
+went silent.
+
+### Earlier park sweep before format 3
 
 Across 60 park sources, 3,031 maps produced **3,016 window comparisons**. The windows contained 2,438
 explicit passes and 788 coverage gaps. They were smaller on 491 maps and kept 4,576 rows with a vertex on

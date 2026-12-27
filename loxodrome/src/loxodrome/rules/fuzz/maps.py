@@ -27,6 +27,7 @@ class Layout:
             if k["number"] is not None
         }
         primary = sections[0]
+        self.ownership = "precedes" in primary.get("reads", [])
         reads = {name for _, name in primary.get("properties", [])}
         self.reads = (
             reads
@@ -45,7 +46,7 @@ class Layout:
             for s in sections
             for exc in s["rule"].get("exceptions", [])
             for name, value in exc["where"].items()
-            if any(fields.get(name, {}).get("link") for fields in self.fields.values())
+            if isinstance(value, str) and any(fields.get(name, {}).get("link") for fields in self.fields.values())
         }
 
     def rows(self, data: Record) -> Iterator[tuple[str, int, Record]]:
@@ -143,13 +144,18 @@ class Layout:
         return [sorted({p[axis] for p in points})[1:] for axis in (0, 1)]
 
     def rename(self, data: Record) -> tuple[Record, dict[str, str]]:
-        """Reverse lexical id order. Keep literal selector ids unchanged."""
+        """Keep literal selectors fixed and preserve declared pair ownership."""
         changed = deepcopy(data)
         ids = sorted(row["id"] for _, _, row in self.rows(changed) if row["id"] not in self.fixed)
         prefix = "u"
         while any(str(v).startswith(prefix) for v in self.fixed):
             prefix += "u"
-        names = {old: f"{prefix}{i:04}" for i, old in enumerate(reversed(ids))}
+        if self.ownership:
+            # Generated ids are short ASCII names. Appending the lowest
+            # graphic character preserves even prefix order (t1_1, t1_10).
+            names = {old: old + "!" for old in ids if old + "!" not in self.fixed}
+        else:
+            names = {old: f"{prefix}{i:04}" for i, old in enumerate(reversed(ids))}
         for table, _, row in self.rows(changed):
             row["id"] = names.get(row["id"], row["id"])
             for name, p in self.fields[table].items():

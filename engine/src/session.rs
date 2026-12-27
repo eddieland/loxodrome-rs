@@ -72,6 +72,8 @@ pub struct Session {
   open: usize,
   views: views::Views,
   pub(crate) call: Judgement,
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) comparisons: Option<std::collections::BTreeSet<(Thing, Thing)>>,
   // Only interpreted rules can start another judgement on the same thread.
   active: Option<i32>,
   parents: Vec<SuspendedJudgement>,
@@ -1001,6 +1003,13 @@ pub fn precedes(one: i32, other: i32) -> i32 {
     let (a, b) = (s.touch(one)?, s.touch(other)?);
     let map = s.map()?;
     let earlier = map.known_id(a)? < map.known_id(b)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if a != b
+      && s.call.named.first() == Some(&a)
+      && let Some(pairs) = &mut s.comparisons
+    {
+      pairs.insert((a, b));
+    }
     if !earlier
       && a != b
       && s.call.named.first() == Some(&a)

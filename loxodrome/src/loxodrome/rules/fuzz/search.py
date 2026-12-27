@@ -12,7 +12,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.maps import Layout, Record
 
-CHECKS = ("repeat", "rows", "ids", "pieces", "edit", "omit", "window")
+CHECKS = ("repeat", "rows", "ids", "pieces", "edit", "omit", "window", "selected")
 
 
 class Search:
@@ -48,6 +48,9 @@ class Search:
         self.checks = (["against"] if self.command or len(modules) > 1 else []) + [
             c for c in CHECKS if c not in options["skip"] and f"{self.id}={c}" not in options["skip"]
         ]
+        self.skipped = [c for c in CHECKS if c not in self.checks]
+        if not self.layout.ownership and "selected" in self.checks:
+            self.checks.remove("selected")
         self.counts: Counter[str] = Counter()
         self.met: set[int] = set()
         self.allowed: list[Record] = options["allowed"]
@@ -91,12 +94,12 @@ class Search:
         }
         result["branches"] = json.loads(self.branches.report())
         result["intended"] = len(self.used)
-        result["skipped"] = [c for c in CHECKS if c not in self.checks]
+        result["skipped"] = self.skipped
         result["untried"] = [c for c in self.checks if not self.counts[c]]
         result["faulty"] = self.options["faulty"]
         return result
 
-    def _judge(self, data: Record, mode: str = "whole", edit: Record | None = None) -> Record:
+    def _judge(self, data: Record, mode: str = "whole", edit: Record | str | None = None) -> Record:
         cuts: list[list[int]] = self.layout.cuts(data) if mode == "pieces" else [[], []]
         raw = self.engine.run(json.dumps(data, sort_keys=True), mode, json.dumps(edit), cuts)
         return dict(json.loads(raw))
@@ -137,6 +140,18 @@ class Search:
                 original, replacement = edit
                 after = self._judge(original, "edit", replacement)
                 detail.update(original=original, edit=replacement)
+            elif check == "selected":
+                for end, wanted in compare.selections(before, self.id).items():
+                    after = self._judge(data, "selected", end)
+                    if not only:
+                        self.counts[check] += 1
+                        self.counts["owner_not_selected"] += sum(
+                            g["reason"] == "owner_not_selected" for g in after.get("gaps", [])
+                        )
+                    keys = [] if after.get("stopped") else compare.silent(wanted, after)
+                    if keys or after.get("stopped"):
+                        return {"check": check, "actual": after, "expected": before, "selected": end, "keys": keys}
+                continue
             elif check == "window":
                 changed, touches = self.layout.window(data, self.index)
                 after = self._judge(changed)
@@ -268,6 +283,8 @@ def _same(failure: Record, other: Record) -> bool:
             and all([v[0] for v in d[k]] == [v[0] for v in first[k]] for k in ("actual", "expected"))
             for d in other.get("differences", [])
         )
+    if failure.get("selected") != other.get("selected"):
+        return False
     if failure.get("keys"):
         return failure["keys"][0] in other.get("keys", [])
     # Reordering can move a state leak to a different row when the first

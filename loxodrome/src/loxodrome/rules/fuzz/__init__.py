@@ -150,7 +150,7 @@ def _print(report: Record) -> None:
     print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps")
     print("  " + ", ".join(f"{n} {key}" for key, n in report["checks"].items()))
     if report["faulty"]:
-        print("  each map includes a rejected row")
+        print("  each map includes a schema finding")
     if report["untried"]:
         print("  not exercised", ", ".join(report["untried"]))
     if report["skipped"]:
@@ -165,6 +165,10 @@ def _print(report: Record) -> None:
             print("  renamed", ", ".join(f"{old} to {new}" for new, old in undo.items()))
         if failure.get("omitted"):
             print("  left out", failure["omitted"])
+        if failure["check"] == "selected":
+            print("  selected only", failure["selected"], "on the complete map")
+            if failure["keys"]:
+                print("  no answer for", *failure["keys"])
         if failure["check"] == "window":
             print("  passes only in the window", *failure["keys"])
             print("  window rows", json.dumps(failure["changed"]))

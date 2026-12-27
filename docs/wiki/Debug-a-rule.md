@@ -2,7 +2,7 @@
 
 Keep the failing input and write down the answer you expect by hand. Start with the smallest map that still surprises you. Check whether the rule **ran**, what it **measured**, and which **limit** applied, in that order.
 
-Use [`lox fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) to find a small failing map or compare two versions of a rule. It can show which numbers in Python and TypeScript your examples leave open. For a `window` failure, keep the JSON as well as the Example. The JSON includes the outline that justified a passing comparison.
+Use [`lox fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) to find a small failing map or compare two versions of a rule. It can show which numbers in Python and TypeScript your examples leave open. For a `window` failure, keep the JSON as well as the Example. The JSON includes the outline that justified a passing comparison. For a `selected` failure, keep the selected ID and replay that end alone on the complete map. The other end may own the pair, in which case look for `owner_not_selected`.
 
 ## Move a pin without moving a point
 

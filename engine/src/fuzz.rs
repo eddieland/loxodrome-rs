@@ -1,6 +1,8 @@
 //! Small maps made from the same layout, declarations and compiled reads
 //! used by a checked worker. No source language or example is involved.
 
+mod scenarios;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -9,10 +11,34 @@ use crate::measure::drawn_at;
 use crate::pieces::Inputs;
 use crate::rule::Unit;
 use crate::schema::{Property, Schema};
+use crate::session::Session;
+
+impl Session {
+  /// Observe actual comparisons from each subject. Importing precedes
+  /// alone tells us nothing about which emitted partners use ownership.
+  pub fn watch_pairs(&mut self) {
+    self.comparisons = Some(BTreeSet::new());
+  }
+
+  /// Only two-sided searches qualify. Keep directed emissions unrelated
+  /// to these searches out of the selection check.
+  pub fn compared_pairs(&mut self) -> Vec<[String; 2]> {
+    let Some(pairs) = self.comparisons.take() else {
+      return vec![];
+    };
+    let Some(map) = self.map() else { return vec![] };
+    pairs
+      .iter()
+      .filter(|&&(a, b)| a < b && pairs.contains(&(b, a)))
+      .map(|&(a, b)| [map.id(a).to_owned(), map.id(b).to_owned()])
+      .collect()
+  }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
   Reach,
+  Horizon,
   Primary,
   Input,
   Additional,
@@ -63,6 +89,10 @@ pub struct Generator {
   literals: Vec<Edge>,
   texts: BTreeSet<String>,
   selectors: BTreeSet<String>,
+  words: BTreeSet<String>,
+  links: BTreeSet<usize>,
+  shared: BTreeSet<String>,
+  strict: bool,
 }
 
 fn list(value: &Value) -> impl Iterator<Item = &Value> {
@@ -84,13 +114,32 @@ impl Generator {
       literals: Vec::new(),
       texts: BTreeSet::new(),
       selectors: BTreeSet::new(),
+      words: BTreeSet::new(),
+      links: BTreeSet::new(),
+      shared: BTreeSet::new(),
+      strict: false,
     };
-    let mut links = BTreeSet::new();
     for &(section, spec) in modules {
       result.judged.extend(&spec.kinds);
       result.kinds.extend(&spec.kinds);
-      links.extend(spec.each);
-      links.extend(&spec.links);
+      result.links.extend(spec.each);
+      result.links.extend(&spec.links);
+      result
+        .words
+        .extend(list(&section["reads"]).filter_map(Value::as_str).map(String::from));
+      // A written list never dereferences a row, so the worker plan
+      // omits that dependency. Supply its targets here.
+      if list(&section["reads"]).any(|w| w == "written") {
+        let names = &section["properties"];
+        for p in &result.schema.properties {
+          if p.link == "several"
+            && p.reverse_of.is_none()
+            && (list(names).next().is_none() || list(names).any(|pair| pair[0] == p.of && pair[1] == p.name))
+          {
+            result.links.insert(p.number);
+          }
+        }
+      }
       result.selectors.extend(spec.limits_by.iter().cloned());
       result
         .texts
@@ -138,12 +187,24 @@ impl Generator {
     if result.edges.is_empty() || result.judged.is_empty() {
       return Err("a generator needs a rule and its limit".into());
     }
-    // Follow only reachable paths. A reverse read needs actual forward rows.
+    // A reverse read needs actual forward rows.
+    for p in &result.schema.properties {
+      if result.links.contains(&p.number)
+        && let Some(source) = &p.reverse_of
+      {
+        for &k in &p.to {
+          result
+            .links
+            .extend(result.schema.of(k).filter(|q| q.name == *source).map(|q| q.number));
+        }
+      }
+    }
+    // Follow only reachable paths.
     loop {
       let before = result.kinds.clone();
       for k in &before {
         for p in result.schema.of(*k) {
-          if links.contains(&p.number) || result.selectors.contains(&p.name) {
+          if result.links.contains(&p.number) || result.selectors.contains(&p.name) {
             result.kinds.extend(&p.to);
           }
         }
@@ -174,6 +235,23 @@ impl Generator {
     let limit = &rule["limit"];
     let base = &limit["value"];
     let defaults = json!({});
+    let numbers = || list(&rule["numbers"]).chain(list(&rule["ends"]));
+    self.strict |= limit["break_at"] == true;
+    for n in std::iter::once(limit).chain(numbers()) {
+      if n["shared"].is_string()
+        && let Some(name) = n["name"].as_str()
+      {
+        self.shared.insert(name.to_owned());
+      }
+    }
+    let horizon = &rule["horizon"];
+    if let Some(count) = horizon.as_f64() {
+      self.add(Role::Horizon, "horizon", "", count, &Value::Null);
+    } else if let Some(um) = horizon["count"].as_f64()
+      && horizon != &rule["reach"]
+    {
+      self.add(Role::Horizon, "horizon_um", "Length", um, &Value::Null);
+    }
     let role = |n: &Value| {
       if n == limit {
         Role::Primary
@@ -198,7 +276,7 @@ impl Generator {
         count,
         place,
       );
-      for n in list(&rule["numbers"]) {
+      for n in numbers() {
         let name = n["name"].as_str().unwrap_or_default();
         let count = exception["numbers"][name]
           .as_f64()
@@ -207,7 +285,7 @@ impl Generator {
         self.add(role(n), name, n["of"].as_str().unwrap_or_default(), count, place);
       }
     }
-    for n in std::iter::once(limit).chain(list(&rule["numbers"])) {
+    for n in std::iter::once(limit).chain(numbers()) {
       let (range, of) = if n == limit {
         (&rule["range"], &base["of"])
       } else {
@@ -245,6 +323,7 @@ impl Generator {
       (original, &self.edges[(original / 3) % self.edges.len()])
     };
     let mut rng = Random(seed.wrapping_add((i as u64).wrapping_mul(0xd134_2543_de82_ef95)));
+    let scenario = self.scenario(i, edge);
     let mut names = BTreeMap::<u8, Vec<String>>::new();
     let mut taken = BTreeSet::new();
     // A place named by a setting is a literal id, not a random label.
@@ -285,6 +364,7 @@ impl Generator {
       } else {
         (1 + rng.pick(3)).max(if sweep { 2 } else { 1 })
       };
+      let n = scenario.population(k).unwrap_or(n);
       for j in ids.len()..n {
         let mut id = format!("t{k}_{j}");
         while !taken.insert(id.clone()) {
@@ -340,7 +420,30 @@ impl Generator {
       }
       data[table] = Value::Array(rows);
     }
+    scenario.arrange(self, &mut data);
     if faulty {
+      // A link written on a sheet need not resolve. Keep the row readable
+      // so the rule can still count repeated entries around the missing id.
+      if i.is_multiple_of(3) && !taken.contains("missing") {
+        for &k in &self.judged {
+          if let Some(p) = self
+            .schema
+            .of(k)
+            .find(|p| self.links.contains(&p.number) && p.reverse_of.is_none())
+          {
+            let row = &mut data[self.schema.table(k)][0];
+            if row.is_object() {
+              row[&p.name] = if p.link == "several" {
+                let first = row[&p.name][0].as_str().unwrap_or("missing");
+                json!([first, "missing", first])
+              } else {
+                json!("missing")
+              };
+              return data;
+            }
+          }
+        }
+      }
       // Keep row identities and the document readable. Damage a subject,
       // so a bad value, missing survey or broken link can affect a call.
       let kind = *self
@@ -415,6 +518,9 @@ impl Case<'_> {
   fn cell(&self, p: &Property, rng: &mut Random) -> Option<Value> {
     let (i, j) = (self.i, self.j);
     let selector = &self.edge.place[&p.name];
+    if j == 0 && p.can_be_none() && selector == false {
+      return Some(Value::Null);
+    }
     if j == 0
       && !selector.is_null()
       && (p.link == "one"
@@ -433,7 +539,7 @@ impl Case<'_> {
       return Some(selector.clone());
     }
     if self.guided() && self.generator.selectors.contains(&p.name) {
-      if p.optional {
+      if p.optional && !self.generator.edges.iter().any(|edge| edge.place[&p.name] == false) {
         return Some(Value::Null);
       }
       if p.holds == "bool" {
@@ -460,7 +566,10 @@ impl Case<'_> {
       }];
       if p.link == "one" {
         return Some(
-          if p.optional && (!self.guided() && i.is_multiple_of(3) || p.to.contains(&self.kind) && j == 0) {
+          if p.optional
+            && (!self.guided() && i.is_multiple_of(3)
+              || p.to.contains(&self.kind) && j == 0 && !self.generator.selectors.contains(&p.name))
+          {
             Value::Null
           } else {
             json!(first)

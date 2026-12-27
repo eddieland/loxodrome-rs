@@ -71,6 +71,8 @@ def differences(
             value, unit = item["measured"], item.get("unit", "")
             if unit in lengths:
                 value, unit = value * lengths[unit] / 1000, "mm"
+            if not external and item.get("bound"):
+                unit = f"{item['bound']} {unit}".strip()
             found[item["key"]].append((unit, value))
         if not external:
             for key in report.get("passed", []):
@@ -86,7 +88,8 @@ def differences(
     for key in sorted(left.keys() | right.keys()):
         a, b = sorted(left[key]), sorted(right[key])
         if len(a) != len(b) or any(
-            u != v or abs(x - y) > (tolerance_mm if u == "mm" else 0) for (u, x), (v, y) in zip(a, b)
+            u != v or abs(x - y) > (tolerance_mm if u in ("mm", "lower mm", "upper mm") else 0)
+            for (u, x), (v, y) in zip(a, b)
         ):
             wrong.append({"key": key, "actual": [list(x) for x in a], "expected": [list(x) for x in b]})
     return wrong
@@ -145,6 +148,35 @@ def window(whole: Record, part: Record) -> list[str]:
     return sorted((Counter(part["passed"]) - Counter(whole["passed"])).elements())
 
 
+def _part(name: str) -> str:
+    return name.replace("%", "%25").replace("/", "%2F").replace("@", "%40").replace("#", "%23")
+
+
+def _keys(report: Record) -> set[str]:
+    return set(report["passed"]) | {x["key"] for part in ("findings", "gaps") for x in report[part]}
+
+
+def selections(whole: Record, rule: str) -> dict[str, set[str]]:
+    """Require an answer only for observed judgements of mutually compared partners."""
+    wanted: dict[str, set[str]] = defaultdict(set)
+    keys = _keys(whole)
+    for a, b in whole.get("pairs", []):
+        for first, second in ((a, b), (b, a)):
+            pair = f"{_part(rule)}/{_part(first)}@{_part(second)}"
+            for key in keys:
+                if key.partition("#")[0] == pair:
+                    wanted[a].add(key)
+                    wanted[b].add(key)
+    return dict(sorted(wanted.items()))
+
+
+def silent(wanted: set[str], selected: Record) -> list[str]:
+    """One ownership gap covers every station of that pair."""
+    answered = _keys(selected)
+    gaps = {g["key"] for g in selected["gaps"]}
+    return sorted(key for key in wanted - answered if key.partition("#")[0] not in gaps)
+
+
 def flips(before: Record, after: Record) -> list[str]:
     """A gap on a judgement covers all its emissions, also all of a missing link's ends."""
 
@@ -155,7 +187,9 @@ def flips(before: Record, after: Record) -> list[str]:
         if report["not_in_data"]:
             # The aggregate has no per-subject information.
             return True
-        return any(key == g["key"] or key.startswith((g["key"] + "@", g["key"] + "/")) for g in report["gaps"])
+        return any(
+            key == g["key"] or key.startswith((g["key"] + "@", g["key"] + "/", g["key"] + "#")) for g in report["gaps"]
+        )
 
     a, b = found(before), found(after)
     return sorted(

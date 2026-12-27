@@ -38,6 +38,9 @@ impl Fuzzer {
     let mut subjects = Vec::new();
     for module in rules {
       let mut section: Value = serde_json::from_str(&says(module)?).map_err(|e| format!("{e}"))?;
+      // Native rules can leave out the compiler's word list. Use the
+      // imports checked by the loader for every source language.
+      section["reads"] = json!(loxodrome_digest::module::imports(module, "core").ok_or("cannot read imports")?);
       if let Some(bytes) = loxodrome_digest::module::section(module, "lox.literals") {
         let sites: Vec<Value> = serde_json::from_slice(bytes).map_err(|e| format!("lox.literals: {e}"))?;
         section["literals"] = Value::Array(sites);
@@ -118,7 +121,20 @@ impl Fuzzer {
     pieces::checking();
     judge::judge_reads(rule.number, 0);
     rule.remember(mode == "edit");
-    let result = whole(rule, mode, edit);
+    let watch = mode == "whole"
+      && subject.section["reads"]
+        .as_array()
+        .is_some_and(|words| words.iter().any(|w| w == "precedes"));
+    if watch {
+      session::with(session::Session::watch_pairs);
+    }
+    let mut result = whole(rule, mode, edit);
+    if watch {
+      let pairs = session::with(session::Session::compared_pairs);
+      if let Ok(report) = &mut result {
+        report["pairs"] = json!(pairs);
+      }
+    }
     rule.remember(false);
     session::drop_map(map);
     session::select(previous);
@@ -127,7 +143,12 @@ impl Fuzzer {
 }
 
 fn whole(rule: &mut Rule, mode: &str, edit: &str) -> Result<Value, String> {
-  let mut said = rule.all_recording(true);
+  let mut said = if mode == "selected" {
+    let id: String = serde_json::from_str(edit).map_err(|e| e.to_string())?;
+    rule.selected(&id)
+  } else {
+    rule.all_recording(true)
+  };
   if said.is_ok() {
     match mode {
       "repeat" => said = rule.everything(true).and_then(|()| judge::judge_said(rule.number)),
@@ -135,7 +156,7 @@ fn whole(rule: &mut Rule, mode: &str, edit: &str) -> Result<Value, String> {
         session::with(|s| rows::edit(s.map_mut().ok_or("no open map")?, edit))?;
         said = rule.all_recording(true);
       }
-      "whole" | "against" => {}
+      "whole" | "against" | "selected" => {}
       _ => return Err(format!("unknown check {mode}")),
     }
   }
@@ -189,6 +210,18 @@ impl Subject {
 }
 
 impl Rule {
+  // Like Judge.some, keep the complete map available to the search.
+  fn selected(&mut self, id: &str) -> Result<Value, String> {
+    let thing = session::with(|s| s.map()?.ids.find(id)).ok_or("unknown selection")?;
+    judge::judge_passes(self.number, 1);
+    self.start()?;
+    session::with(|s| s.enter(self.number, Some(vec![thing])))?;
+    let done = self.on_things(vec![thing]);
+    judge::judge_leave(self.number);
+    let said = judge::judge_said(self.number);
+    done.and(said)
+  }
+
   /// Read a probe from an instrumented copy after it has judged a map.
   pub fn probe(&mut self, name: &str) -> Option<i32> {
     self.running.probe(name)

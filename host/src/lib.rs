@@ -639,6 +639,10 @@ impl Rule {
     if backwards {
       things.reverse();
     }
+    self.on_things(things)
+  }
+
+  fn on_things(&mut self, things: Vec<u32>) -> Result<(), String> {
     self.asked = Asked {
       things: things.len(),
       ..Asked::default()
