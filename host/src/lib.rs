@@ -569,8 +569,11 @@ impl Rule {
   /// # Errors
   /// As [`all`](Self::all), and if an example cannot be drawn.
   pub fn check(&mut self) -> Result<Vec<String>, String> {
+    self.check_drawings(example::example_count(self.number)?)
+  }
+
+  fn check_drawings(&mut self, count: usize) -> Result<Vec<String>, String> {
     let before = with(|session| session.selected());
-    let count = example::example_count(self.number)?;
     let mut wrong = Vec::new();
     for at in 0..count {
       let map = example::example_open(self.number, at)?;

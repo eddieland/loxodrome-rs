@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use loxodrome_engine::fuzz::Generator;
 use loxodrome_engine::schema::Schema;
-use loxodrome_engine::{judge, pieces, rows, session};
+use loxodrome_engine::{example, judge, pieces, rows, session};
 use serde_json::{Value, json};
 
 use crate::pieces::Pieces;
@@ -37,13 +37,18 @@ impl Fuzzer {
   ) -> Result<Self, String> {
     let mut subjects = Vec::new();
     for module in rules {
-      let section: Value = serde_json::from_str(&says(module)?).map_err(|e| format!("{e}"))?;
+      let mut section: Value = serde_json::from_str(&says(module)?).map_err(|e| format!("{e}"))?;
+      if let Some(bytes) = loxodrome_digest::module::section(module, "lox.literals") {
+        let sites: Vec<Value> = serde_json::from_slice(bytes).map_err(|e| format!("lox.literals: {e}"))?;
+        section["literals"] = Value::Array(sites);
+      }
       let needs = section["measures"].as_object().is_some_and(|m| !m.is_empty());
       let modules: Vec<_> = std::iter::once(module)
         .chain(measures.iter().filter(|_| needs))
         .map(Vec::as_slice)
         .collect();
-      let workers = Pieces::load(layout, &modules, "", &BTreeMap::new(), times, false)?;
+      let mut workers = Pieces::load(layout, &modules, "", &BTreeMap::new(), times, false)?;
+      workers.record_passes(true);
       subjects.push(Subject { section, workers });
     }
     let specs: Vec<_> = subjects.iter().map(|s| (&s.section, &s.workers.inputs()[0])).collect();
@@ -60,7 +65,32 @@ impl Fuzzer {
 
   /// The declarations, including each version's literal selectors.
   pub fn sections(&self) -> Value {
-    self.subjects.iter().map(|s| s.section.clone()).collect()
+    self
+      .subjects
+      .iter()
+      .map(|s| {
+        let mut section = s.section.clone();
+        if let Some(sites) = section.get_mut("literals").and_then(Value::as_array_mut) {
+          for site in sites {
+            if let Some(first) = self.generator.first_case(site) {
+              site["first"] = first.into();
+            }
+          }
+        }
+        section
+      })
+      .collect()
+  }
+
+  /// Does the installed example suite accept this version?
+  ///
+  /// # Errors
+  /// Reports a stopped rule or examples that cannot be run.
+  pub fn examples_pass(&mut self) -> Result<bool, String> {
+    let rule = &mut self.subjects[0].workers.rules[0];
+    rule
+      .check_drawings(example::drawings(rule.number, false)?)
+      .map(|problems| problems.is_empty())
   }
 
   /// A replayable JSON map, with a deliberately invalid row if requested.
@@ -97,13 +127,13 @@ impl Fuzzer {
 }
 
 fn whole(rule: &mut Rule, mode: &str, edit: &str) -> Result<Value, String> {
-  let mut said = rule.all();
+  let mut said = rule.all_recording(true);
   if said.is_ok() {
     match mode {
       "repeat" => said = rule.everything(true).and_then(|()| judge::judge_said(rule.number)),
       "edit" => {
         session::with(|s| rows::edit(s.map_mut().ok_or("no open map")?, edit))?;
-        said = rule.all();
+        said = rule.all_recording(true);
       }
       "whole" | "against" => {}
       _ => return Err(format!("unknown check {mode}")),
@@ -142,7 +172,9 @@ impl Subject {
       .filter(|j| j.said.is_none() && j.status != pieces::Status::Passed)
       .map(|j| &j.reason)
       .collect();
-    let mut out = json!({"pieces":count,"holes":holes,"not_in_data":report["not_in_data"]});
+    let mut out = json!({
+      "pieces":count, "holes":holes, "not_in_data":report["not_in_data"], "passed":report["passed"]
+    });
     for name in ["findings", "gaps"] {
       out[name] = report[name]
         .as_array()

@@ -147,6 +147,13 @@ EXAMPLES = []
     assert any("fruit.py:" in s for s in clean["branches"]["missing"])
     original = tmp_path / "original.wasm"
     original.write_bytes((tmp_path / "target/fuzz/fruit.py.wasm").read_bytes())
+    # An author can start fuzzing with only a passing example.
+    source.write_text(
+        base.replace("EXAMPLES = []", 'EXAMPLES = [Example("Few", [draw(Tree, "T", [(0, 0)], apples=3)])]')
+    )
+    draft = run("rules/fruit.py")
+    assert draft["literals"]["untouched"] == 1
+    assert draft["literals"]["numbers"][0]["count"] == 999999
     source.write_text(base.replace("Measured(tree.apples)", "Measured(tree.apples + 1)"))
     changed = run("rules/fruit.py", "--against", str(original), status=1)["failure"]
     assert len(changed["map"]["tree"]) == 1
@@ -169,6 +176,10 @@ EXAMPLES = []
 rows = json.load(sys.stdin)["tree"]
 print(json.dumps([{"key": "fruit/" + r["id"], "measured": r["apples"]} for r in rows if r.get("apples", 0) > 4]))
 """)
+    # The command forgot the guard. A directed case now reaches it.
+    problem = run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py", status=1)["failure"]
+    assert problem["map"]["tree"][0]["apples"] == 1_000_000
+    command.write_text(command.read_text().replace('r.get("apples", 0) > 4', '4 < r.get("apples", 0) <= 999999'))
     assert run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py")["checks"]["against"] == 6
     command.write_text("print('bad output')\n")
     assert "JSON" in run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py", status=2)["error"]

@@ -165,6 +165,9 @@ def _print(report: Record) -> None:
             print("  renamed", ", ".join(f"{old} to {new}" for new, old in undo.items()))
         if failure.get("omitted"):
             print("  left out", failure["omitted"])
+        if failure["check"] == "window":
+            print("  passes only in the window", *failure["keys"])
+            print("  window rows", json.dumps(failure["changed"]))
         for difference in failure.get("differences", []):
             print(" ", json.dumps(difference))
         for field in ("actual", "expected"):
@@ -174,7 +177,11 @@ def _print(report: Record) -> None:
                     field,
                     json.dumps(
                         value.get("stopped")
-                        or {k: v for k, v in value.items() if v and k in ("findings", "gaps", "not_in_data", "holes")}
+                        or {
+                            k: v
+                            for k, v in value.items()
+                            if v and k in ("findings", "gaps", "passed", "not_in_data", "holes")
+                        }
                     ),
                 )
         if failure.get("proposed_gap"):
@@ -184,6 +191,7 @@ def _print(report: Record) -> None:
         print(failure["example"])
         if not failure["minimal"] and "error" not in failure:
             print("  time ran out while shrinking")
+    _numbers(report["literals"])
     for kind in ("exceptions", "branches"):
         seen = report[kind]
         print(f"  reached {seen['total'] - len(seen['missing'])}/{seen['total']} {kind}")
@@ -193,3 +201,34 @@ def _print(report: Record) -> None:
             print("    incomplete on", seen["incomplete"], "maps")
     if "incomplete" in report:
         print("  incomplete", report["incomplete"])
+
+
+def _numbers(report: Record) -> None:
+    if reason := report.get("unavailable"):
+        print("  source numbers unavailable,", reason)
+        return
+    targets = sum(n["drawings"] == 5 for n in report["numbers"])
+    print(f"  drew all five cases for {targets}/{report['total']} source numbers")
+    if reason := report.get("skipped") or report.get("incomplete"):
+        print("  example checks,", reason)
+    else:
+        print(f"  tested {report['tested']}/{report['total']} source numbers against examples")
+    for number in report["numbers"]:
+        location = f"{number['file']}:{number['line']}:{number['column']}"
+        text = f"{number['count']:g} {number['unit'] or number['of']}"
+        if number["drawings"] < 5:
+            print(f"    {location} {text} reached {number['drawings']}/5 cases")
+        if errors := number.get("untried"):
+            print(f"    {location} {text} incomplete", *errors)
+        if accepted := number.get("accepted"):
+            label = "no example touches" if len(accepted) == 2 else "partly covered"
+            if errors:
+                label = "incomplete"
+            values = ", ".join(f"{v:g}" for v in accepted)
+            print(f"    {location} {label} {text}, examples also accept {values}")
+            for suggestion in number.get("suggestions", []):
+                alternatives = ", ".join(f"{v:g}" for v in suggestion["alternatives"])
+                print(f"    check the current answer before using this example to rule out {alternatives}")
+                for line in suggestion.get("imports", []):
+                    print(line)
+                print(suggestion["example"])

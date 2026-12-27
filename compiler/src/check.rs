@@ -412,7 +412,7 @@ impl Bill {
       Op::Help(_) => 16,
       // Each link pays for itself later.
       Op::Own(_) => 96,
-      Op::At(_) => 0,
+      Op::At(_) | Op::Literal(..) => 0,
       _ => 1,
     };
     let all: i64 = out[self.taken..].iter().map(weight).sum();

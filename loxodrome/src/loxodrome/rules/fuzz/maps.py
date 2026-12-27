@@ -57,14 +57,85 @@ class Layout:
     def vertices(self, data: Record) -> Iterator[list[Any]]:
         """Read coordinates in place, including shells."""
         for table, _, row in self.rows(data):
+            yield from self._vertices(table, row)
+
+    def _vertices(self, table: str, row: Record) -> Iterator[list[Any]]:
+        for name, p in self.fields[table].items():
+            value = row.get(name)
+            if p["link"] or p["type"] not in GEOMETRY:
+                continue
+            if isinstance(value, list):
+                if p["type"] == "point":
+                    yield value
+                else:
+                    yield from value
+            elif isinstance(value, dict):
+                yield from value.get("shell", [])
+
+    def window(self, data: Record, index: int) -> tuple[Record, int]:
+        """Clip a small equatorial drawing at a meridian, preserving contact.
+
+        Only remove rows provably on the far side. The equator and a
+        meridian are planes through Earth's centre, even at the dateline.
+        Their half-spaces contain entire segments and filled polygons with
+        all vertices on that side. Elsewhere it is safe to keep extra rows.
+        """
+        points = {row["id"]: list(self._vertices(t, row)) for t, _, row in self.rows(data)}
+        vertices = [p for shape in points.values() for p in shape]
+        anchor = vertices[(index // 2) % len(vertices)] if vertices else [0, 0]
+        side = 1 if index % 2 == 0 else -1
+        span = 500_000_000  # half a degree, beyond a generated drawing
+
+        def wrap(x: int) -> int:
+            return (x + 180_000_000_000) % 360_000_000_000 - 180_000_000_000
+
+        edge = anchor[0]
+        if index % 4 == 2:
+            # Also exercise successful searches well inside a window.
+            edge = wrap(edge - side * span // 2)
+        far = wrap(edge + side * span)
+        low, high = -span, span
+        if index % 8 == 1:
+            high = anchor[1]
+        elif index % 8 == 5:
+            low = anchor[1]
+        shell = [[edge, low], [far, low], [far, high], [edge, high]]
+        keep = set()
+        touches = 0
+        for name, shape in points.items():
+            if shape and all(side * wrap(x - edge) < 0 for x, *_ in shape):
+                continue
+            # Away from the equator a parallel bows. At the corner's
+            # meridian the bound is exact, even for a vertical segment.
+            at_edge = all(wrap(x - edge) == 0 for x, *_ in shape)
+            if shape and (low == 0 or at_edge) and all(y < low for _, y, *_ in shape):
+                continue
+            if shape and (high == 0 or at_edge) and all(y > high for _, y, *_ in shape):
+                continue
+            keep.add(name)
+            touches += any(wrap(x - edge) == 0 and low <= y <= high for x, y, *_ in shape)
+
+        # Do not cut a forward link, including links from retained extras.
+        links: dict[str, list[str]] = {}
+        for table, _, row in self.rows(data):
+            targets: list[str] = []
             for name, p in self.fields[table].items():
-                if name in row and not p["link"] and p["type"] in GEOMETRY and not isinstance(row[name], dict | bool):
-                    if p["type"] == "point":
-                        yield row[name]
-                    else:
-                        yield from row[name]
-                elif p["type"] == "polygon" and not p["link"]:
-                    yield from row.get(name, {}).get("shell", [])
+                if p["link"] and row.get(name) is not None:
+                    targets.extend(row[name] if p["link"] == "several" else [row[name]])
+            links[row["id"]] = targets
+        pending = list(keep)
+        while pending:
+            for target in links.get(pending.pop(), []):
+                if target not in keep:
+                    keep.add(target)
+                    pending.append(target)
+        covers: Record = {"shell": shell}
+        part = data | {"covers": covers}
+        for table in self.fields:
+            part[table] = [row for row in data[table] if row["id"] in keep]
+            if index % 4 == 3 and len(part[table]) == len(data[table]):
+                covers.setdefault("kinds", {})[table] = "world"
+        return part, touches
 
     def cuts(self, data: Record) -> list[list[int]]:
         """Make distinct first vertices belong to different workers."""
@@ -154,16 +225,30 @@ class Layout:
 
     def smaller(self, data: Record) -> Iterator[Record]:
         """Try closed row deletions, then columns, list members, vertices and values."""
-        for table, i, row in self.rows(data):
-            smaller = deepcopy(data)
-            smaller[table].pop(i)
-            for t, _, other in self.rows(smaller):
-                for name, p in self.fields[t].items():
-                    if p["link"] == "one" and other.get(name) == row["id"]:
-                        del other[name]
-                    elif p["link"] == "several" and isinstance(other.get(name), list):
-                        other[name] = [v for v in other[name] if v != row["id"]]
-            yield smaller
+        # Try deleting targets and their links before merging targets of
+        # the same kind. Four links need not require four different posts.
+        for merge in (False, True):
+            for table, i, row in self.rows(data):
+                if merge and len(data[table]) < 2:
+                    continue
+                smaller = deepcopy(data)
+                smaller[table].pop(i)
+                replacement = smaller[table][0]["id"] if merge else None
+                used = False
+                for t, _, other in self.rows(smaller):
+                    for name, p in self.fields[t].items():
+                        ids = other.get(name)
+                        if p["link"] == "one" and ids == row["id"]:
+                            if merge:
+                                other[name] = replacement
+                            else:
+                                del other[name]
+                            used = True
+                        elif p["link"] == "several" and isinstance(ids, list) and row["id"] in ids:
+                            other[name] = [replacement if v == row["id"] else v for v in ids if merge or v != row["id"]]
+                            used = True
+                if not merge or used:
+                    yield smaller
         for table, i, row in self.rows(data):
             for name in sorted(row.keys() - {"id"}):
                 if name not in self.fields[table]:

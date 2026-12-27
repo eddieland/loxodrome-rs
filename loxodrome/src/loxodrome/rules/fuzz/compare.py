@@ -73,6 +73,8 @@ def differences(
                 value, unit = value * lengths[unit] / 1000, "mm"
             found[item["key"]].append((unit, value))
         if not external:
+            for key in report.get("passed", []):
+                found[key].append(("passed", 0))
             for gap in report["gaps"]:
                 found[gap["key"]].append((f"gap {gap['reason']}", 0))
             for column, count in report["not_in_data"].items():
@@ -92,12 +94,18 @@ def differences(
 
 def answers(report: Record, undo: dict[str, str] | None = None) -> Record:
     """Undo an id permutation, without changing text fields or link multiplicity."""
-    result: Record = {"not_in_data": report["not_in_data"]}
+
+    def restore(key: str) -> str:
+        if undo is None:
+            return key
+        return re.sub(r"(?<=[/@])[^/@#]+", lambda m: undo.get(m[0], m[0]), key)
+
+    result: Record = {"not_in_data": report["not_in_data"], "passed": sorted(map(restore, report.get("passed", [])))}
     for group in ("findings", "gaps"):
         items = deepcopy(report[group])
         for item in items:
             if undo is not None:
-                item["key"] = re.sub(r"(?<=[/@])[^/@]+", lambda m: undo.get(m[0], m[0]), item["key"])
+                item["key"] = restore(item["key"])
                 item["subjects"] = [undo.get(s, s) for s in item["subjects"]]
                 # If two rows are missing, the engine can legitimately name
                 # the lexically first one. Keep the reason and judgement.
@@ -130,6 +138,11 @@ def change(before: Record, after: Record, undo: dict[str, str] | None) -> Record
             visible = len(xy) == 2 and math.dist(*xy) > 0.002
             return {"key": left["key"], "part": "position", "visible": visible}
     return {"part": "details"}
+
+
+def window(whole: Record, part: Record) -> list[str]:
+    """Every passing occurrence needs a matching pass, even on repeated links."""
+    return sorted((Counter(part["passed"]) - Counter(whole["passed"])).elements())
 
 
 def flips(before: Record, after: Record) -> list[str]:

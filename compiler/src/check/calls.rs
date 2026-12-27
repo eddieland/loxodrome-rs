@@ -498,6 +498,12 @@ impl Body<'_, '_> {
       .filter(|base| base.abs() < EXACT)
     {
       out.truncate(last.unwrap_or_default());
+      if let Some(Op::Literal(_, _, units)) = out.last_mut()
+        && let Kind::Text(name) = &unit.kind
+      {
+        let of = self.shared.world.quantities[number].name.clone();
+        *units = Some(Box::new((of, name.clone(), factor)));
+      }
       out.push(float(base));
       return Ok(gives);
     }

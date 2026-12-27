@@ -11,7 +11,7 @@ from pathlib import Path
 
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.fuzz import compare
+from loxodrome.rules.fuzz import compare, numbers
 from loxodrome.rules.fuzz.example import Drawing
 from loxodrome.rules.fuzz.maps import Record
 from loxodrome.rules.fuzz.search import Search
@@ -69,7 +69,11 @@ def exercise(file: Path, options: Record) -> Record:
         if undo := failure.get("undo"):
             expected = compare.answers(expected, {old: new for new, old in undo.items()})
         final = failure.get("changed", failure["map"])
-        if failure.get("keys"):
+        if failure["check"] == "window":
+            # Example syntax describes a complete map. The accompanying
+            # window and its retained ids reproduce the second judgement.
+            final = failure["map"]
+        if failure["check"] == "omit" and failure.get("keys"):
             # After omission, the original finding may no longer be
             # knowable. Prefer the reference on that very map.
             if len(modules) == 2:
@@ -81,6 +85,7 @@ def exercise(file: Path, options: Record) -> Record:
         failure["example"] = drawing.example(name, expected)
         if file.suffix in (".py", ".ts"):
             failure["imports"] = drawing.imports(file.read_text(encoding="utf-8"), failure["example"])
+    report["literals"] = numbers.coverage(search, layout, modules[0], measures, times, file, report["cases"])
     return report
 
 

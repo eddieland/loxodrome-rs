@@ -16,6 +16,7 @@ enum Role {
   Primary,
   Input,
   Additional,
+  Literal,
 }
 
 /// A boundary in its author's units, with the selectors that put it there.
@@ -29,12 +30,37 @@ struct Edge {
   place: Value,
 }
 
+impl Edge {
+  fn literal(site: &Value) -> Option<Self> {
+    let of = site["of"].as_str()?;
+    let factor = site["factor"].as_f64()?;
+    let count = site["count"].as_f64()?;
+    if factor <= 0.0 || !(count * factor).is_finite() {
+      return None;
+    }
+    Some(Self {
+      role: Role::Literal,
+      count,
+      factor,
+      quantity: if of == "count" { String::new() } else { of.to_owned() },
+      name: site["unit"].as_str()?.to_owned(),
+      place: Value::Null,
+    })
+  }
+}
+
+// Three cases from the settings stream, then five for one new number.
+// Share drawings between equal numbers, but retain each source location.
+const OFFSETS: [f64; 5] = [0.5, -0.5, 1.0, -1.0, 0.0];
+const GROUP: usize = 3 + OFFSETS.len();
+
 /// One stream shared by both versions of a rule.
 pub struct Generator {
   schema: Schema,
   kinds: BTreeSet<u8>,
   judged: BTreeSet<u8>,
   edges: Vec<Edge>,
+  literals: Vec<Edge>,
   texts: BTreeSet<String>,
   selectors: BTreeSet<String>,
 }
@@ -55,6 +81,7 @@ impl Generator {
       kinds: BTreeSet::new(),
       judged: BTreeSet::new(),
       edges: Vec::new(),
+      literals: Vec::new(),
       texts: BTreeSet::new(),
       selectors: BTreeSet::new(),
     };
@@ -84,7 +111,30 @@ impl Generator {
         result.add(Role::Reach, "reach_mm", "Length", reach as f64 / 1000.0, &Value::Null);
       }
       result.boundaries(&section["rule"]);
+      for site in list(&section["literals"]) {
+        let edge = Edge::literal(site).ok_or("invalid source number")?;
+        let known = match edge.quantity.as_str() {
+          "" | "share" => edge.name.is_empty() && edge.factor == 1.0,
+          of => result.schema.quantities.get(of).and_then(|units| units.get(&edge.name)) == Some(&edge.factor),
+        };
+        if !known
+          || !site["file"].is_string()
+          || !site["line"].is_u64()
+          || !site["column"].is_u64()
+          || !site["site"]
+            .as_array()
+            .is_some_and(|pair| pair.len() == 2 && pair.iter().all(Value::is_u64))
+        {
+          return Err("invalid source number or unit in lox.literals".to_owned());
+        }
+        if !result.literals.contains(&edge) {
+          result.literals.push(edge);
+        }
+      }
     }
+    result
+      .literals
+      .sort_by_key(|e| (e.count == 0.0, e.quantity != "Length"));
     if result.edges.is_empty() || result.judged.is_empty() {
       return Err("a generator needs a rule and its limit".into());
     }
@@ -175,13 +225,26 @@ impl Generator {
     }
   }
 
+  /// The first directed drawing for this source number.
+  pub fn first_case(&self, site: &Value) -> Option<usize> {
+    let edge = Edge::literal(site)?;
+    self.literals.iter().position(|e| *e == edge).map(|i| i * GROUP + 3)
+  }
+
   /// Each index has its own random stream. Replaying or shrinking any
   /// earlier case cannot change it. All tables, including empty ones, are
   /// known.
   pub fn map(&self, seed: u64, index: u32, faulty: bool) -> Value {
     let i = index as usize;
-    let mut rng = Random(seed.wrapping_add(u64::from(index).wrapping_mul(0xd134_2543_de82_ef95)));
-    let edge = &self.edges[(i / 3) % self.edges.len()];
+    let group = i / GROUP;
+    let literal = self.literals.get(group).filter(|_| i % GROUP >= 3);
+    let (i, edge) = if let Some(edge) = literal {
+      (i, edge)
+    } else {
+      let original = i - group.min(self.literals.len()) * OFFSETS.len();
+      (original, &self.edges[(original / 3) % self.edges.len()])
+    };
+    let mut rng = Random(seed.wrapping_add((i as u64).wrapping_mul(0xd134_2543_de82_ef95)));
     let mut names = BTreeMap::<u8, Vec<String>>::new();
     let mut taken = BTreeSet::new();
     // A place named by a setting is a literal id, not a random label.
@@ -203,7 +266,19 @@ impl Generator {
         .schema
         .of(k)
         .any(|p| p.choices.as_ref().is_some_and(|c| i < c.len() + 2));
-      let n = if i == 0 {
+      let n = if literal.is_some() {
+        // Keep two point anchors for distances. A small integer is also
+        // worth trying as the size of a search result or an incoming list.
+        let count = edge.count + OFFSETS[i % GROUP - 3];
+        if edge.quantity.is_empty() && (0.0..=12.0).contains(&count) {
+          (count.round() as usize).max(usize::from(self.judged.contains(&k)))
+        } else if edge.quantity == "Length" && !self.judged.contains(&k) {
+          // A second, coincident neighbour can mask a search boundary.
+          1
+        } else {
+          2
+        }
+      } else if i == 0 {
         3
       } else if i % 13 == 10 && !sweep && !self.judged.contains(&k) {
         0
@@ -319,11 +394,22 @@ impl Case<'_> {
   // Reserve one row at, below and above every setting, then mix the
   // other values and shapes independently of the boundary schedule.
   fn guided(&self) -> bool {
-    self.j == 0 && self.i < self.generator.edges.len() * 3
+    self.edge.role == Role::Literal || self.j == 0 && self.i < self.generator.edges.len() * 3
   }
 
   fn count(&self) -> f64 {
-    self.edge.count + [0.0, -1.0, 1.0][(self.i + self.j) % 3]
+    if self.edge.role == Role::Literal {
+      let delta = OFFSETS[self.i % GROUP - 3];
+      // Also try half and one percentage point for a fractional share.
+      self.edge.count
+        + if self.edge.quantity == "share" && self.j == 1 {
+          delta / 100.0
+        } else {
+          delta
+        }
+    } else {
+      self.edge.count + [0.0, -1.0, 1.0][(self.i + self.j) % 3]
+    }
   }
 
   fn cell(&self, p: &Property, rng: &mut Random) -> Option<Value> {
@@ -383,7 +469,9 @@ impl Case<'_> {
       }
       if self.guided() {
         let length = if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&self.count()) {
-          self.count() as usize
+          self.count().round() as usize
+        } else if self.edge.role == Role::Literal {
+          ids.len().min(2)
         } else {
           1
         };
@@ -418,7 +506,12 @@ impl Case<'_> {
         }
       }
       _ => {
-        let number = if self.edge.quantity == p.holds && (self.guided() || (i + j) % 4 != 3) {
+        let number = if self.edge.role == Role::Literal
+          && matches!(p.holds.as_str(), "float" | "int")
+          && matches!(self.edge.quantity.as_str(), "share" | "")
+        {
+          self.count()
+        } else if self.edge.quantity == p.holds && (self.guided() || (i + j) % 4 != 3) {
           let unit = p.unit.as_deref().unwrap_or_default();
           self.count() * self.edge.factor / self.generator.schema.quantities[&p.holds][unit]
         } else if self.edge.quantity.is_empty() && j == 0 {
@@ -455,14 +548,19 @@ impl Case<'_> {
     let count = self.count();
     let meters = match self.edge.quantity.as_str() {
       "Length" => count * self.edge.factor / 1e6,
+      "share" => count,
       _ if self.edge.name.ends_with("_um") => count / 1e6,
       _ => count / 1000.0,
     };
-    let d = meters.abs().clamp(0.001, 19_999.999);
+    let d = if self.edge.role == Role::Literal {
+      meters.abs().min(19_999.999)
+    } else {
+      meters.abs().clamp(0.001, 19_999.999)
+    };
     let mut span = if self.edge.name.ends_with("_for_each_m") {
       1.0
     } else {
-      d
+      d.max(0.0005)
     };
     // A short plan can hide the other end behind a length guard.
     // Probe additional limits there with every length input cleared.
@@ -504,6 +602,24 @@ impl Case<'_> {
           _ => span - width / 2.0,
         };
         vec![[x, -0.5], [x + width, -0.5], [x + width, 0.5], [x, 0.5]]
+      }
+      _ if self.edge.quantity == "share" => {
+        // Parallel banks with a small slope on the second bank. The
+        // separation crosses a known limit at this fraction of the run.
+        let threshold = self
+          .generator
+          .literals
+          .iter()
+          .chain(&self.generator.edges)
+          .find(|e| e.quantity == "Length" && e.count > 0.0 && e.role != Role::Reach)
+          .map_or(1.0, |e| (e.count * e.factor / 1e6).min(1000.0));
+        let rise = threshold.min(1.0);
+        let start = threshold - rise * count.clamp(0.0, 1.0);
+        if line == 0 {
+          vec![[0.0, 0.0], [100.0, 0.0]]
+        } else {
+          vec![[0.0, start], [100.0, start + rise]]
+        }
       }
       _ if self.guided() && self.edge.name.ends_with("_deg") => {
         let (east, north) = crate::frame::sin_cos_deg(count);

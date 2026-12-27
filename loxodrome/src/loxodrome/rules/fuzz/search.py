@@ -12,7 +12,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.maps import Layout, Record
 
-CHECKS = ("repeat", "rows", "ids", "pieces", "edit", "omit")
+CHECKS = ("repeat", "rows", "ids", "pieces", "edit", "omit", "window")
 
 
 class Search:
@@ -30,6 +30,7 @@ class Search:
         self.engine = core.Fuzzer(layout, modules, measures, times)
         sections = json.loads(self.engine.sections())
         self.layout = Layout(json.loads(layout), sections)
+        self.literals = sections[0].get("literals")
         self.rule = sections[0]["rule"]
         self.id = self.rule["id"]
         limit = self.rule["limit"]["value"]
@@ -136,6 +137,23 @@ class Search:
                 original, replacement = edit
                 after = self._judge(original, "edit", replacement)
                 detail.update(original=original, edit=replacement)
+            elif check == "window":
+                changed, touches = self.layout.window(data, self.index)
+                after = self._judge(changed)
+                if after["invalid"]:
+                    raise SchemaError(f"invalid window {after['invalid'][:1]}")
+                if not only:
+                    self.counts[check] += 1
+                    self.counts["window_smaller"] += any(len(changed[t]) < len(data[t]) for t in self.layout.fields)
+                    self.counts["window_touches"] += touches
+                    self.counts["window_passes"] += len(after.get("passed", []))
+                    self.counts["outside_coverage"] += sum(
+                        g["reason"] == "outside_coverage" for g in after.get("gaps", [])
+                    )
+                keys = [] if after.get("stopped") else compare.window(before, after)
+                if keys or after.get("stopped"):
+                    return {"check": check, "actual": after, "expected": before, "keys": keys, "changed": changed}
+                continue
             elif check == "omit":
                 for changed, name in self.layout.omit(data, self.index):
                     after = self._judge(changed)
@@ -185,7 +203,34 @@ class Search:
                 self.counts["split"] += 1
         return None
 
-    def _shrink(self, data: Record, failure: Record) -> Record:
+    def distinguish(self, alternate: core.Fuzzer, first: int, drawings: int) -> Record | None:
+        """Find a drawing whose Example would detect this particular change."""
+        for index in range(first, first + drawings):
+            if monotonic() >= self.deadline:
+                break
+            data = json.loads(self.engine.map(self.options["seed"], index, False))
+            if failure := self._number(data, self._judge(data), alternate):
+                return self._shrink(data, failure, alternate) | {"index": index}
+        return None
+
+    def _number(self, data: Record, before: Record, alternate: core.Fuzzer) -> Record | None:
+        if before.get("stopped") or before["invalid"]:
+            return None
+        after = json.loads(alternate.run(json.dumps(data, sort_keys=True), "whole", "", [[], []]))
+        if after.get("stopped"):
+            return None
+
+        # Examples can specify findings and gaps. They cannot distinguish
+        # an explicit pass from an empty return or assert a missing column.
+        def visible(report: Record) -> Record:
+            return {"findings": report["findings"], "gaps": report["gaps"], "not_in_data": {}}
+
+        differences = compare.differences(visible(after), visible(before), self.layout.units["Length"], 0, False)
+        if not differences:
+            return None
+        return {"check": "number", "expected": before, "actual": after, "differences": differences}
+
+    def _shrink(self, data: Record, failure: Record, alternate: core.Fuzzer | None = None) -> Record:
         # Greedy fixed point. Restart after each deletion because removing a
         # column or link can make a previously indispensable row redundant.
         tried = 0
@@ -198,7 +243,10 @@ class Search:
                 if bool(before["invalid"]) != bool(self.options["faulty"]):
                     continue
                 try:
-                    other = self._check(small, before, failure["check"])
+                    if alternate is not None:
+                        other = self._number(small, before, alternate)
+                    else:
+                        other = self._check(small, before, failure["check"])
                 except SchemaError as error:
                     # A late or broken reference can't erase the original witness.
                     return failure | {"map": data, "attempts": tried, "minimal": False, "error": str(error)}

@@ -9,7 +9,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 
 **To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
 
-[Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema.
+[Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary.
 
 **To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**
 

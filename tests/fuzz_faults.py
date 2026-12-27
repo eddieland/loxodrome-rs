@@ -54,6 +54,7 @@ FAULTS = [
         "            count += 1",
         "            count += 1\n            if frame.links_to(Frame.posts, post):\n                count += 1",
     ),
+    ("literal", "post_clear.py", "mm(300)", "mm(299)"),
 ]
 
 
@@ -130,6 +131,40 @@ def plant(folder: Path, i: int) -> tuple[Path, Path]:
     return bad, good
 
 
+def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
+    """Time the same stream for a change and its control."""
+    args = [
+        sys.executable,
+        "-m",
+        "loxodrome.rules.command",
+        "fuzz",
+        str(module),
+        "--json",
+        "--seed",
+        "1",
+    ]
+    if label == "literal":
+        # Both copies already have the same id-sensitive tie.
+        args.extend(["--skip", "ids", "--cases", "256"])
+    if reference:
+        args.extend(["--against", str(reference)])
+    result = subprocess.run(args, text=True, capture_output=True)
+    assert result.returncode in (0, 1), result.stdout + result.stderr
+    answer = json.loads(result.stdout)["rules"][0]
+    failure = answer.get("failure", {})
+    if label == "literal" and mutant:
+        if reference:
+            assert failure["check"] == "against" and len(failure["differences"]) == 2
+            assert len(failure["map"]["post"]) == 2 and "0.2995" in failure["example"]
+        else:
+            assert not failure and answer["cases"] == 256
+            site = next(v for v in answer["literals"]["numbers"] if v["count"] == 299)
+            assert site["line"] == 16 and 300 in site["accepted"]
+            assert any(300 in s["alternatives"] and "0.2995" in s["example"] for s in site["suggestions"])
+            return "untouched"
+    return str(failure.get("check", ""))
+
+
 def main() -> None:
     """Count a kill only when a clean control passes and the mutant has a witness."""
     Path("target").mkdir(exist_ok=True)
@@ -138,35 +173,22 @@ def main() -> None:
         pairs = [plant(folder, i) for i in range(len(FAULTS))]
         for against in [True, False]:
             found = 0
+            warned = 0
             elapsed = 0.0
             for (label, file, _, _), (bad, good) in zip(FAULTS, pairs):
-
-                def run(module: Path, reference: Path | None) -> str:
-                    args = [
-                        sys.executable,
-                        "-m",
-                        "loxodrome.rules.command",
-                        "fuzz",
-                        str(module),
-                        "--json",
-                        "--seed",
-                        "1",
-                    ]
-                    if reference:
-                        args.extend(["--against", str(reference)])
-                    result = subprocess.run(args, text=True, capture_output=True)
-                    assert result.returncode in (0, 1), result.stdout + result.stderr
-                    answer = json.loads(result.stdout)["rules"][0]
-                    return str(answer.get("failure", {}).get("check", ""))
-
-                assert not run(good, good if against else None), file
+                assert not run(good, good if against else None, label, False), file
                 start = perf_counter()
-                failed = run(bad, good if against else None)
+                failed = run(bad, good if against else None, label, True)
                 seconds = perf_counter() - start
-                found += bool(failed)
+                found += bool(failed and failed != "untouched")
+                warned += failed == "untouched"
                 elapsed += seconds
                 print(f"{label:18s} {failed or 'miss':10s} {seconds:.3f} s", flush=True)
-            print(f"{'with' if against else 'without'} --against    {found}/10   {elapsed:.3f} s", flush=True)
+            print(
+                f"{'with' if against else 'without'} --against    {found}/{len(FAULTS)}   {elapsed:.3f} s"
+                f"   {warned} example gaps",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

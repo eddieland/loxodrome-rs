@@ -78,7 +78,7 @@ class Drawing:
 
     def _geometry(self, shape: str, value: Any) -> Any:
         def point(v: list[Any]) -> list[Any]:
-            return [*core.fuzz_xy(v[0], v[1], self.origin), *v[2:]]
+            return [*core.fuzz_xy(v[0], v[1], self.origin, True), *v[2:]]
 
         if shape == "polygon":
             return {"shell": [point(p) for p in value.get("shell", [])]}
@@ -171,7 +171,7 @@ class Drawing:
         return f"draw({kind}, {name}" + "".join(f", {v}" for v in values) + ")"
 
     def _point(self, value: Record) -> str:
-        pair = core.fuzz_xy(value["lon_ndeg"], value["lat_ndeg"], self.origin)
+        pair = core.fuzz_xy(value["lon_ndeg"], value["lat_ndeg"], self.origin, True)
         return _quote(pair) if self.language == ".ts" else str(pair)
 
     def _finding(self, finding: Record) -> str:

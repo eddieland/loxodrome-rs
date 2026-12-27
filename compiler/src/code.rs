@@ -29,6 +29,9 @@ pub enum Op {
   Text(usize),
   /// No instruction: the next ones belong to this line. See `lines.rs`.
   At(Span),
+  /// The next constant is an author's number. The quantity constructor
+  /// fills in its units when folding the conversion into the constant.
+  Literal(Span, f64, Option<Box<(String, String, f64)>>),
 }
 
 impl From<W<'static>> for Op {
@@ -39,7 +42,7 @@ impl From<W<'static>> for Op {
 
 /// Where the last instruction is, if there is one.
 pub fn last(ops: &[Op]) -> Option<usize> {
-  ops.iter().rposition(|op| !matches!(op, Op::At(_)))
+  ops.iter().rposition(|op| !matches!(op, Op::At(_) | Op::Literal(..)))
 }
 
 pub struct Body {

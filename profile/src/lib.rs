@@ -13,6 +13,7 @@ mod flame;
 mod growth;
 mod hints;
 mod lines;
+pub mod literals;
 mod look;
 mod measure;
 mod report;

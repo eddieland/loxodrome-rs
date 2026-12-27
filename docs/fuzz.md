@@ -30,13 +30,38 @@ The default is **64 maps per rule, seed 1, 19 seconds for the whole command** in
 Exit 0 means the requested run finished without a witness, 1 means a witness, 2 means setup failed or the run was incomplete.
 Keep the same schema, modules, settings, options and seed to replay the stream. Case numbers start at zero.
 Reduction tries deleting rows and their links, fields, list entries and vertices, then simplifying values. It repeats until
-no such step keeps the failure or time runs out. This is a local minimum.
+no such step keeps the failure or time runs out. Repeated links can share one target after reduction.
+This is a local minimum.
 
 A small generator in the shared engine uses the compiler's reads, the checked piece plan's dependencies and both versions'
 settings. One fixed-width random stream per case works for all three languages without installing Hypothesis or fast-check.
 It tries both sides of the reach and limits, equality, exception selectors, choices, explicit none, omitted values,
-unknown heights, repeated and empty links, touching and crossing shapes, endpoints, coincidences and the date line. Every ordinary map
-must pass schema validation. `--faulty` damages one subject per map and checks for stops, repeatability and any reference.
+unknown heights, repeated and empty links, touching and crossing shapes, endpoints, coincidences and the date line.
+Every ordinary map must pass schema validation. `--faulty` damages one subject per map and checks for stops,
+repeatability and any reference.
+
+## Which numbers do my examples protect?
+
+Changing `mm(300)` to `mm(299)` on line 16 of `post_clear.py` left every example green. Case 3 against the original
+put **two posts 299.5 mm apart**. The original found both too close. The changed rule found nothing.
+Try `uv run lox fuzz tests/park/rules/post_clear.py --skip ids` to see the missing examples on the original.
+This skips a separate tie between frames that both versions have.
+
+Python and TypeScript record numbers from executable expressions, including helpers. For every three cases around
+settings, fuzz tries another number from either version, half a unit and one unit either side, then equality.
+A length keeps its written unit. Counts guide whole fields, link lists and populations (up to 12 rows per kind).
+For fractional shares it also tries half and one percentage point either side, using numeric fields and the gap
+between two lines with a small relative slope. Discrete values use representable neighbours. Coordinates snap to the map grid.
+Look for unreached numbers and increase `--cases` on long rules. Rust and older modules without source numbers
+say so. Their declarations and any numbers supplied by the other version still guide the search.
+
+On a valid run without `--against`, fuzz changes one source number at a time in private copies and runs the
+existing examples both ways. It tries plus and minus one unit (one percentage point for a fraction).
+**No example touches** means both changes passed. **Partly covered** lists a surviving change on just one side.
+Where a generated map distinguishes the answers, fuzz reduces it and prints an Example expecting the current
+answer. Check that answer before pasting. The diagnostic is advice and leaves the exit code alone.
+On the 299 mm copy it points to line 16 and suggests the same two posts. Pasting that Example catches a change
+back to 300. Only the author or a reference can say which value is right.
 
 ## Read a failure
 
@@ -51,6 +76,12 @@ must pass schema validation. `--faulty` damages one subject per map and checks f
 | `pieces` | Checked workers receive a complete snapshot and reply in reverse order. Missing evidence can explain a difference in production. A hole here is a failure. Check `split` for actual multi-piece maps. |
 | `edit` | The host warms its cache, replaces a row and compares with a fresh load. An edit history may matter to a different application. Snapshot rules must agree. |
 | `omit` | Withholding a field or height may create a gap. A finding and a pass must never swap. A rule explicitly testing data completeness may intend this. Counts of wholly absent columns have no per-row verdict. |
+| `window` | Every explicit passing key in a [covered part](../contract.md#map-coverage) must still pass on the whole map, including repeats. Losing verdicts to `outside_coverage` is fine. A false completeness claim can create a contradiction. |
+
+Windows cut through vertices, including at the date line. Fuzz keeps rows touching or crossing the outline,
+enclosing areas, unlocated rows and linked targets. It can keep extras. Check `window_smaller` for actual subsets,
+`window_touches` for rows with vertices on the edge, and `window_passes` for passing comparisons. An empty return
+contributes no passing key. A window failure gives the full Example and the partial JSON map with its `covers` header.
 
 Moving a drawing can change rounding or bearings. Reversing a line exchanges its ends and may reverse a slope.
 Neither is assumed safe. The report lists untried checks, unmatched exception selectors and unseen sides of compiled
@@ -60,7 +91,7 @@ Optimised-away conditions are invisible. Consider an example for each missed sid
 ## Compare versions
 
 Use one rule ID and schema. For example, add `--against tests/park/rules/post_rope.rs` to the first command.
-Both get the same map. Comparison preserves duplicate keys and checks measured values, gaps and absent columns.
+Both get the same map. Comparison preserves duplicate keys and checks measured values, explicit passes, gaps and absent columns.
 A command receives one JSON [row map](../README.md#a-map) on stdin per invocation and has up to three seconds.
 It returns just findings on stdout, either an array or an object containing `findings`.
 
@@ -78,20 +109,30 @@ and pass `--differences intended.json`. A different value on the same key still 
 
 ## What the park caught
 
-`uv run python tests/fuzz_faults.py` makes private copies, checks the clean controls and times ten separate CLI runs
-per mode, including startup and reduction, excluding compilation and controls. With seed 1 the reference run caught
-**10/10 in 5.159 s**. Without it **5/10 in 7.034 s** exposed short reach, first neighbour only, an unknown height
-treated as none, row order and retained state. The reference also exposed the wrong side of a limit, a unit error,
-a missing exception, the wrong line end and a pair counted twice.
+`uv run python tests/fuzz_faults.py` makes eleven private changes and checks a clean control for each.
+Times include CLI startup, judgement and reduction, excluding compilation and controls. Seed 1 allows 64 maps
+per rule and 256 for the literal change, skipping the pre-existing ID tie for both copies of `post.clear`.
 
-Of 61 park sources, `slide_early.ts` deliberately fails to build. The other 60 ran on 3,123 maps in total with
-seed 1 and extra time for builds and `post.counts`. The 45 clean runs and 15 witnesses break down as follows.
+* With `--against`, **11/11 in 5.218 s**. The extra six were the wrong side of a limit, a unit error,
+  a forgotten exception, the wrong end of a line, a pair counted twice and the one-millimetre change.
+* Without it, **5/11 in 7.526 s** violated invariants. Short reach, first neighbour only, an unknown height
+  taken as none, row order and retained state all surfaced. The line 16 warning came separately. Both versions
+  lack the boundary example, so the warning does not count as identifying a faulty version.
 
-* Five stops came from the overflow, empty-list and resource fixtures (`post.doubles`, `post.stops`, `post.fills`).
-  The sixth deliberate failure, `post.keeps`, gave two answers on one post.
-* In all three languages IDs changed the rope measurement, swapped the pins in `post.passage` and switched
-  `post.clear` between a finding and a missing-link gap on tied frames. All 34 comparisons with Python agreed
-  over 64 maps each, rerunning these three rules with `--skip ids`.
+Across 60 park sources, 3,031 maps produced **3,016 window comparisons**. The windows contained 2,438
+explicit passes and 788 coverage gaps. They were smaller on 491 maps and kept 4,576 rows with a vertex on
+the tested edge. No pass was contradicted. Fuzz reached all 21 exception entries and 978 of 1,786 compiled
+branch outcomes. Of 40 source numbers tested against examples, 11 could change in either direction unnoticed.
 
-The initial runs reached all 21 exception entries and 977 of 1,786 compiled branch outcomes. The instrumented
-`post.counts` copy exhausted its budget on 27 maps. Its unmodified module completed all 64.
+`slide_early.ts` deliberately fails compilation. The 100-million-iteration `post.counts` fixture exceeded an
+extended 1,100 s run. Three independent batches of the same seed and case indices completed all 64 maps.
+The branch probes exhausted their own allowance on 22 of those maps.
+
+* Fuzz found the deliberate stops in `post.doubles`, `post.stops` and `post.fills`, and the retained state in
+  `post.keeps`. The count in `slide.total` now leads to another known stop in all three languages. One slide,
+  four links to the same post, and the rule asks its measurement to repeat −1 times.
+* In all three languages IDs changed the rope length, swapped the pins in `post.passage` and switched
+  `post.clear` between a finding and a missing-link gap. With `ids` skipped on those reruns, 32 comparisons
+  with Python agreed on 64 maps each. The other two agreed on 19 maps each before `slide.total` stopped.
+* Besides the 300 mm search, the examples for `chute_steep.py` accepted 0 and 2 mm for the minimum run of 1 mm
+  on line 23. Both suggested Examples passed at 1 mm and together rejected both changes.

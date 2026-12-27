@@ -277,6 +277,10 @@ mod rules {
         .map_err(PyValueError::new_err)
     }
 
+    fn examples_pass(&mut self) -> PyResult<bool> {
+      self.0.examples_pass().map_err(PyValueError::new_err)
+    }
+
     fn sections(&self) -> String {
       self.0.sections().to_string()
     }
@@ -295,7 +299,13 @@ mod rules {
   }
 
   #[pyfunction]
-  fn fuzz_xy(lon: i64, lat: i64, origin: i64) -> (f64, f64) {
+  fn shifted(module: &[u8], sites: Vec<[usize; 2]>, old: f64, new: f64) -> PyResult<Vec<u8>> {
+    loxodrome_profile::literals::shifted(module, &sites, old, new).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  #[pyo3(signature = (lon, lat, origin, simplify=false))]
+  fn fuzz_xy(lon: i64, lat: i64, origin: i64, simplify: bool) -> (f64, f64) {
     use loxodrome_engine::frame::{LocalFrame, ecef};
     use loxodrome_engine::grid::GridPosition;
     let frame = LocalFrame::at(GridPosition {
@@ -303,7 +313,20 @@ mod rules {
       lat_ndeg: 0,
     });
     let [x, y] = frame.project(ecef(lat, lon));
-    (x as f64 / 1e6, y as f64 / 1e6)
+    let (x, y) = (x as f64 / 1e6, y as f64 / 1e6);
+    if simplify {
+      // Prefer round author distances if they reproduce the exact grid point.
+      for scale in [1.0, 10.0, 100.0, 1000.0, 2000.0, 10000.0] {
+        let xy = [x, y].map(|v| (v * scale).round() / scale);
+        if let Some(place) = loxodrome_engine::measure::drawn_at(0.0, origin as f64 / 1e9, 0.0, xy)
+          && place.position.lon_ndeg == lon
+          && place.position.lat_ndeg == lat
+        {
+          return (xy[0], xy[1]);
+        }
+      }
+    }
+    (x, y)
   }
 
   #[pyclass(unsendable)]

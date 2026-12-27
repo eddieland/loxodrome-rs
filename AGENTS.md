@@ -57,7 +57,7 @@ make show use=example/playground
 
 Both take `map=FILE` and `profile=FILE`, and any folder that has `schema.toml` and `rules/`. They build each rule as `make try` does, so they set the format of rules in Python too, and stop at a rule that cannot be built.
 
-[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Keep the seed with a failing example.
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
 
 ## If it is slow
 
