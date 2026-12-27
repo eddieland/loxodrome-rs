@@ -253,8 +253,11 @@ fn text(name: &str) -> Result<String, String> {
 }
 
 /// After this boundary no module name is used as a path.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Module {
   pub name: String,
+  #[serde(skip)]
   pub bytes: Vec<u8>,
   pub source: Option<String>,
   pub beside: String,

@@ -6,6 +6,7 @@
 
 pub mod fuzz;
 pub mod judging;
+pub mod keep;
 pub mod pieces;
 mod running;
 pub mod trying;

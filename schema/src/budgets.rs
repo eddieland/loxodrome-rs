@@ -61,7 +61,11 @@ pub fn how_to_ask(id: &str, times: u32) -> String {
   )
 }
 
-fn read(text: &str) -> Result<BTreeMap<String, Budget>, String> {
+/// Parse the same budgets from an in-memory run.
+///
+/// # Errors
+/// As [budgets] for an invalid declaration.
+pub fn read(text: &str) -> Result<BTreeMap<String, Budget>, String> {
   let parsed = DeTable::parse(text).map_err(|error| format!("this is no TOML: {}", error.message()))?;
   let one = |(id, said): (_, &toml::Spanned<DeValue<'_>>)| {
     let wrong = |what: &str| format!("[\"{id}\"] {what}");

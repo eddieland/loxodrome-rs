@@ -350,3 +350,28 @@ fn a_profile_that_does_not_fit() {
   assert_eq!(report["notes"], note, "{report:#}");
   assert!(!ended_well);
 }
+
+#[test]
+fn keep_generated_parks_and_refusals() {
+  use loxodrome_host::fuzz::Fuzzer;
+  use loxodrome_host::keep::Run;
+
+  let layout = loxodrome_schema::open(SCHEMA).unwrap().json();
+  let module = rule("post.keep", "", 1);
+  let fuzzer = Fuzzer::new(&layout, std::slice::from_ref(&module), &[], &Default::default()).unwrap();
+  for map in (0..20)
+    .map(|i| fuzzer.map(47, i, i % 2 == 0).to_string())
+    .chain(["{".into(), r#"{"crs":"OGC:CRS84","covers":{}}"#.into()])
+  {
+    let modules = vec![("one.wasm".into(), module.clone(), None, String::new())];
+    let run = Run::capture(layout.clone(), Some(&map), String::new(), String::new(), true, modules).unwrap();
+    let (line, bytes) = run.pack().unwrap();
+    let opened = Run::open(&line, &bytes).unwrap();
+    assert_eq!(opened.pack().unwrap(), (line, bytes));
+    let fresh = opened.replay().unwrap();
+    assert_eq!(run.report.to_string(), fresh.to_string(), "{map}");
+    assert_eq!(fresh["stopped"], json!([]));
+    assert_eq!(fresh["map_digest"], loxodrome_digest::digest(map.as_bytes()));
+    assert!(opened.compare(&fresh).0);
+  }
+}
