@@ -10,7 +10,8 @@ import shlex
 import signal
 import subprocess
 import sys
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -27,7 +28,14 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     parser = commands.add_parser("fuzz", help=__doc__, description=__doc__)
     parser.add_argument("source", type=Path, help="rule in rules/ or folder with schema.toml")
     parser.add_argument("--schema", type=Path, help="schema.toml for a compiled .wasm file")
-    parser.add_argument("--against", help="another rule, compiled .wasm, or 'cmd:program args' (JSON stdin/stdout)")
+    parser.add_argument(
+        "--against", help="rule, .wasm, 'cmd:program args' per map, or 'stream:program args' for JSON lines with IDs"
+    )
+    parser.add_argument(
+        "--reference-seconds",
+        type=float,
+        help="seconds per command reply, within --seconds (default 3 for cmd:, remaining budget for stream:)",
+    )
     parser.add_argument("--differences", type=Path, help="JSON file of intentional differences")
     parser.add_argument("--tolerance-mm", type=float, default=0.0, help="absolute length tolerance in comparisons")
     parser.add_argument("--seed", type=int, default=1, help="unsigned 64-bit seed (default 1)")
@@ -75,20 +83,28 @@ def run(args: argparse.Namespace) -> int:
     if args.against and len(files) != 1:
         raise SchemaError("--against compares one rule at a time")
     reference, command = None, None
+    stream = False
     if args.against:
+        stream = args.against.startswith("stream:")
         if (
-            not args.against.startswith("cmd:")
+            not args.against.startswith(("cmd:", "stream:"))
             and Path(args.against).suffix in (".py", ".ts", ".rs", ".wasm")
             and (Path(args.against).is_file() or " " not in args.against)
         ):
             reference = args.against
         else:
             try:
-                command = shlex.split(args.against.removeprefix("cmd:"))
+                prefix = "stream:" if stream else "cmd:"
+                command = shlex.split(args.against.removeprefix(prefix))
             except ValueError as error:
                 raise SchemaError(str(error)) from None
             if not command:
-                raise SchemaError("give a command after cmd:")
+                raise SchemaError(f"give a command after {prefix}")
+    if args.reference_seconds is not None:
+        if not math.isfinite(args.reference_seconds) or args.reference_seconds <= 0:
+            raise SchemaError("--reference-seconds must be positive and finite")
+        if not command:
+            raise SchemaError("--reference-seconds needs a cmd: or stream: reference")
     intended = []
     if args.differences:
         try:
@@ -103,6 +119,8 @@ def run(args: argparse.Namespace) -> int:
         "schema": str(args.schema) if args.schema else None,
         "reference": reference,
         "command": command,
+        "stream": stream,
+        "reference_seconds": args.reference_seconds,
         "tolerance_mm": args.tolerance_mm,
         "allowed": intended,
     }
@@ -129,6 +147,29 @@ def run(args: argparse.Namespace) -> int:
     return int(any("failure" in r for r in reports))
 
 
+@contextmanager
+def _adopt_descendants() -> Iterator[None]:
+    """Reap orphaned commands here even in Linux containers whose init never waits."""
+    if sys.platform != "linux":
+        yield
+        return
+
+    import ctypes
+
+    prctl = ctypes.CDLL(None).prctl
+    set_subreaper, get_subreaper = 36, 37  # PR_SET_CHILD_SUBREAPER, PR_GET_CHILD_SUBREAPER
+    previous = ctypes.c_int()
+    change = prctl(get_subreaper, ctypes.byref(previous), 0, 0, 0) == 0 and not previous.value
+    if change:
+        prctl(set_subreaper, 1, 0, 0, 0)
+    try:
+        yield
+    finally:
+        if change:
+            prctl(set_subreaper, 0, 0, 0, 0)
+
+
+@_adopt_descendants()
 def _worker(file: Path, options: Record) -> tuple[Record, float]:
     """Wait for a ready rule, then bound even a single long guest call."""
     work = options["work"]
@@ -158,18 +199,24 @@ def _worker(file: Path, options: Record) -> tuple[Record, float]:
                 return {"error": f"worker exited {process.returncode}"}, elapsed
             return dict(json.loads(text)), elapsed
         except subprocess.TimeoutExpired:
+            against = f" against {shlex.join(options['command'])}" if options.get("command") else ""
             return {
                 "rule": ready["ready"],
-                "incomplete": "time expired judging a map, use --seconds for a longer run",
+                "incomplete": f"time expired judging a map{against}, use --seconds for a longer run",
             }, options["seconds"]
         except (BrokenPipeError, json.JSONDecodeError):
             return {"error": "worker exited or wrote unexpected output"}, monotonic() - start if start else 0.0
         finally:
-            # cmd: descendants inherit the worker group. A reference can
+            # Reference descendants inherit the worker group. A reference can
             # time out and leave children even when the worker exits normally.
             if os.name == "posix":
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                # Only wait for adopted children of this worker's group.
+                with suppress(ChildProcessError):
+                    while True:
+                        os.waitpid(-process.pid, 0)
             else:
                 process.kill()
 

@@ -12,7 +12,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 [Watch one rule on save](docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
 
-[Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. The search clock starts after the build.
+[Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. The search clock starts after the build. To compare with a program that takes time to start, [keep it running across maps](docs/fuzz.md#compare-with-a-command).
 [Check a proposed schema with `lox schema-change OLD NEW`](docs/schema-change.md) to see which rules and loaders need work before merging.
 
 **To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**

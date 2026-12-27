@@ -196,22 +196,36 @@ def test_search_must_cover_the_declared_range(language: str, tmp_path: Path, mon
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups and file locks")
-def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("mode", ["cmd", "stream"])
+def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     import fcntl
 
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     marker = tmp_path / "running"
     child = tmp_path / "child.py"
     child.write_text(
-        "import fcntl, time\n"
+        "import fcntl, os, time\n"
         f"with open({str(marker)!r}, 'w') as lock:\n"
         "    fcntl.flock(lock, fcntl.LOCK_EX)\n"
+        "    print(os.getpid(), file=lock, flush=True)\n"
         "    time.sleep(30)\n"
     )
     parent = tmp_path / "parent.py"
     parent.write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, {str(child)!r}])\n")
-    result = run("chute_run.py", "--against", f'cmd:{sys.executable} "{parent}"', "--seconds", "1", status=2)
-    assert result.get("incomplete") or result.get("error")
+    result = run(
+        "chute_run.py",
+        "--against",
+        f'{mode}:{sys.executable} "{parent}"',
+        "--reference-seconds",
+        "30",
+        "--seconds",
+        "1",
+        status=2,
+    )
+    assert parent.name in (result.get("incomplete") or result["error"])
+    if sys.platform == "linux":
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(marker.read_text()), 0)
     assert not list(tmp_path.glob("lox_fuzz_*"))
     with marker.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -12,6 +12,7 @@ from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz import compare
 from loxodrome.rules.fuzz.maps import Layout, Record
+from loxodrome.rules.fuzz.reference import Reference
 
 CHECKS = ("repeat", "rows", "ids", "pieces", "edit", "omit", "window", "selected")
 
@@ -44,7 +45,11 @@ class Search:
             layout, modules[0], measures if sections[0].get("measures") else [], file, times.get(self.id, 1)
         )
         self.options = options
-        self.command = options.get("command")
+        self.command = (
+            Reference(options["command"], options["stream"], options["reference_seconds"])
+            if options.get("command")
+            else None
+        )
         self.deadline = math.inf
         self.index = 0
         self.checks = (["against"] if self.command or len(modules) > 1 else []) + [
@@ -120,8 +125,7 @@ class Search:
             undo = None
             if check == "against":
                 if self.command:
-                    timeout = max(0.01, min(3.0, self.deadline - monotonic()))
-                    after = compare.program(self.command, json.dumps(data, sort_keys=True), timeout, self.unit)
+                    after = self.command.ask(data, self.deadline, self.unit)
                 else:
                     after = self._judge(data, "against")
             elif check == "rows":
