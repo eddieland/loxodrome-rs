@@ -38,6 +38,7 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         return refused
     counts, tried = Lists(), Lists()
     notes = core.strangers(profile, [rule.rule.id for rule in use.rules])
+    accepted: set[str] = set()
     for rule in use.rules:
         # The rule before may have been stopped while an example was the open map.
         on.use()
@@ -46,8 +47,11 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
             judge = Judge(use.schema, rule, profile)
             lists = tried if judge.trial else counts
             try:
+                if rule.rule.id in accepted:
+                    raise SchemaError(f"another rule is called {rule.rule.id} too. Give one of them another id")
                 if wrong := check(use.schema, rule):
                     raise SchemaError("\n".join(wrong))
+                accepted.add(rule.rule.id)
                 on.use()
                 with within(SECONDS, rule):
                     lists.out.add(judge.all())

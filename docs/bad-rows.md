@@ -31,7 +31,7 @@ Stderr is empty except for the indicated link warnings and set-aside diagnostic.
 **F** gives JSON on stdout with one `fatal: true` problem and `text`, no verdicts,
 empty stderr and exit 3. Libraries have no streams or exit code. Previously the page
 threw and Python raised `SchemaError` on R, or `JSONDecodeError` before the call on
-truncated input. Now both take raw JSON. Only the command and page take repeated modules.
+truncated input. Now both take raw JSON. The command, page and Python judge set aside a repeated rule with the same message.
 
 ## Where to stop
 

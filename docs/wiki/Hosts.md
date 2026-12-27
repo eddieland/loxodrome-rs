@@ -18,7 +18,7 @@ Python can open one Arrow or Shapely table per kind. The reader checks the sourc
 
 **A rule starts anew for each map**, and for each example. The numbers of things and texts are those of one map. The native host and the page start the module again, and Python starts the modules with measurements again.
 
-**One rule that stops takes no other with it.** It stands in `stopped` with the reason, and the rest goes on. What it had said until then is thrown away, because half an answer looks like a whole one.
+**One rule that stops takes no other with it.** If a module arrives twice, the first accepted rule runs once. The duplicate goes in `stopped` with the same rule id and explanation in every host. It stands in `stopped` with the reason, and the rest goes on. What it had said until then is thrown away, because half an answer looks like a whole one.
 
 **The examples come before a map, and the caller sees to it.** `lox-judge`, `example/judge.py` and the page do. Whoever uses a library calls `check` first.
 

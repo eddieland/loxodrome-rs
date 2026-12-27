@@ -202,7 +202,15 @@ fn run(
       )),
       _ => Ok(rule),
     };
-    match read.and_then(granted).and_then(|rule| sound(rule, &all)) {
+    let read = read.and_then(granted);
+    if let Ok(rule) = &read
+      && all.iter().any(|other| other.id() == rule.id())
+    {
+      let list = if on_trial { &mut tried } else { &mut aside };
+      list.push(json!({"rule":rule.id(),"why":format!("another rule is called {} too. Give one of them another id", rule.id())}));
+      continue;
+    }
+    match read.and_then(sound) {
       Ok(mut rule) => {
         if cost {
           rule.count();
@@ -252,14 +260,8 @@ fn run(
   Ok(said)
 }
 
-/// A rule that says what its examples expect, and has a name of its own.
-fn sound(mut rule: Rule, others: &[Rule]) -> Result<Rule, String> {
-  if others.iter().any(|one| one.id() == rule.id()) {
-    return Err(format!(
-      "another rule is called {} too. Give one of them another id",
-      rule.id()
-    ));
-  }
+/// A rule that says what its examples expect.
+fn sound(mut rule: Rule) -> Result<Rule, String> {
   let wrong = rule.check()?;
   if wrong.is_empty() {
     Ok(rule)
