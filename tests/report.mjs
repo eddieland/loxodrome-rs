@@ -1,0 +1,65 @@
+// Same Chromium as tests/page.mjs. A detached inspection needs neither a server
+// nor access to its parent's origin, even after switching views and printing.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const folder = mkdtempSync(join(tmpdir(), "lox-report-"));
+try {
+  const map = join(folder, "map.json"), out = join(folder, "report.html");
+  const id = '</template></script><svg/onload=alert(1)>&"#/@%';
+  const swing = [id, "__proto__", "third"].map((id, i) => ({
+    id, geometry: [[179999999000, i * 10000], [-179999999000, i * 10000]], seats: 2, age_group: "all",
+  }));
+  writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", swing }));
+  const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--out", out]);
+  assert.equal(result.status, 4, result.stderr.toString());
+  const file = readFileSync(out, "utf8");
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(5000);
+  const faults = [];
+  page.on("pageerror", e => faults.push(e.message));
+  page.on("console", m => { if (m.type() === "error") faults.push(m.text()); });
+  page.on("request", r => faults.push(r.url()));
+  page.on("dialog", async d => { faults.push(d.message()); await d.dismiss(); });
+  await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+  await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, file);
+  const report = page.frameLocator("iframe");
+  const current = report.locator("#list [aria-current]");
+  assert.equal(await report.locator("[data-set=Findings] code").innerText(), "3");
+  await report.locator("#rule").selectOption("swing.room");
+  await report.locator("[data-sort=off]").click();
+  await page.keyboard.press("ArrowDown");
+  const number = await current.locator("td").first().innerText();
+  const subject = await current.locator("td").nth(1).innerText();
+  await report.locator("#switch").click();
+  assert.equal(await current.locator(".num").innerText(), number);
+  assert.equal(await report.locator("#rule").inputValue(), "swing.room");
+  await report.locator("#focus").click();
+  assert.equal(await report.locator("#drawing .subject").count(), 1);
+  await report.locator("#switch").click();
+  assert.equal(await current.locator("td").nth(1).innerText(), subject);
+  await report.locator("#query").fill("onload");
+  assert.equal(await current.locator("td").nth(1).innerText(), id);
+  await report.locator("#switch").click();
+  assert.equal(await report.locator("#query").inputValue(), "onload");
+  assert.ok((await report.locator("#detail").innerText()).includes(id));
+  assert.equal(await report.locator("[onload]").count(), 0);
+
+  // The sheet always covers the run, including results hidden by the filter.
+  const body = report.locator("body");
+  await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  assert.equal(await report.locator("#sheets .fault[data-fault]").count(), 3);
+  await body.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  assert.equal(await report.locator("#sheets article").count(), 0);
+  assert.equal(await report.locator("#query").inputValue(), "onload");
+  assert.deepEqual(faults, []);
+} finally {
+  await browser.close();
+  rmSync(folder, { recursive: true, force: true });
+}
