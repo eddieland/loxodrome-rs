@@ -211,10 +211,17 @@ export class Thing {
     if (answer < 0) throw new _Unknown("missing_link", this._number, link.number);
     return answer !== 0;
   }
-  /** Whether the data has all of these, such as `slide.knows("height")`. None is known. */
+  /** Check values or the written ids of a forward list, without following its targets. */
   knows(...properties: (keyof this)[]): boolean {
     try {
-      properties.forEach((name) => this[name]);
+      for (const name of properties) {
+        const link = Reflect.get(this.constructor, name) as Link<Thing, Thing> | undefined;
+        if (link?.minimum !== undefined) {
+          if (core.written(this._number, link.number) < link.minimum) return false;
+        } else {
+          void this[name];
+        }
+      }
       return true;
     } catch (why) {
       if (why instanceof _Unknown) return false;
@@ -301,6 +308,8 @@ export interface Kind<T extends Thing = Thing> {
 
 /** A property that leads from one kind to another. */
 export interface Link<A extends Thing, B extends Thing> {
+  /** Present only on forward lists. */
+  readonly minimum?: number;
   readonly number: number;
   readonly name: string;
   readonly from: Kind<A>;

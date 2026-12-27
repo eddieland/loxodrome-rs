@@ -147,6 +147,8 @@ In examples `P@A` means an emission about A, `S/P` judges a link, and `S/P@A` do
 
 ## Gaps and bounds
 
+At each distance a certain fault wins. If none is certain and a link is unknown, give a gap. Move farther only if all belong. Probe forward lists with `frame.knows(Frame.posts)` and keep independent reads inside each partner’s callback.
+
 | What the rule needs | Reason |
 | --- | --- |
 | A value the row omits | `missing_value` |

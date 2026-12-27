@@ -1,11 +1,24 @@
-from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, meters, mm, near, no_verdict, rule
+from loxodrome.rules import (
+    AtLeast,
+    Example,
+    Length,
+    Measured,
+    NoVerdict,
+    draw,
+    fails,
+    meters,
+    mm,
+    near,
+    no_verdict,
+    rule,
+)
 
 from tests.park.kinds import Frame, Net, Post, Slide
 
 
 @rule(
     "post.clear",
-    version=2,
+    version=3,
     limit=AtLeast("min_room_mm", Length),
     reach=meters(2),
     horizon=meters(2),
@@ -17,14 +30,19 @@ def post_clear(post: Post) -> Measured:
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
     for frame in near(Frame, post, meters(2)):
-        if frame.links_to(Frame.posts, post):
+        if frame.knows(Frame.posts) and frame.links_to(Frame.posts, post):
             continue
         gap = post.distance_to(frame)
-        # Read every tie, even an unknown link, without asking about farther frames.
+        # Pin a tie on the post even if a support list changes or goes missing.
+        certain = False
         tied = False
         for other in near(Frame, post, gap):
-            if other != frame and not other.links_to(Frame.posts, post):
+            if other != frame and post.distance_to(other) == gap:
                 tied = True
+            if other.knows(Frame.posts) and not other.links_to(Frame.posts, post):
+                certain = True
+        if not certain:
+            raise NoVerdict("missing_link", frame)
         if tied:
             return Measured(gap).at(place)
         frame.name_in_finding()
@@ -41,9 +59,41 @@ EXAMPLES = [
             draw(Post, "u0001", [(0, 0.4999)]),
             draw(Post, "u0000", [(0, 0)]),
         ],
-        no_verdict("u0000", "missing_link"),
+        fails("u0000", mm(0), at=(0, 0)),
         no_verdict("u0001", "missing_link"),
         north_up=True,
+    ),
+    Example(
+        "An unknown first cannot hide a known fault",
+        [
+            draw(Post, "P", [(0, 0)]),
+            draw(Post, "Q", [(9, 0)]),
+            draw(Net, "A", [(-1, 0), (1, 0)]),
+            draw(Slide, "B", [(-1, 0), (1, 0)], posts=["Q"]),
+        ],
+        fails("P", mm(0), at=(0, 0)),
+    ),
+    Example(
+        "One carried and one unknown block a farther fault",
+        [
+            draw(Post, "P", [(0, 0)]),
+            draw(Post, "Q", [(9, 0)]),
+            draw(Net, "A", [(-1, 0), (1, 0)], posts=["P"]),
+            draw(Slide, "B", [(-1, 0), (1, 0)]),
+            draw(Slide, "C", [(-1, 1), (1, 1)], posts=["Q"]),
+        ],
+        no_verdict("P", "missing_link"),
+    ),
+    Example(
+        "Both carried so the next distance counts",
+        [
+            draw(Post, "P", [(0, 0)]),
+            draw(Post, "Q", [(9, 0)]),
+            draw(Net, "A", [(-1, 0), (1, 0)], posts=["P"]),
+            draw(Slide, "B", [(-1, 0), (1, 0)], posts=["P"]),
+            draw(Slide, "C", [(-1, 1), (1, 1)], posts=["Q"]),
+        ],
+        fails("P", mm(1000), at=(0, 1)),
     ),
     Example(
         "Just inside the post search",

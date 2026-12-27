@@ -148,7 +148,16 @@ def test_rename_still_checks_every_verdict() -> None:
     path = Path("rules/post_clear.py")
     source = (PARK / path).read_text()
     source = (
-        source[: source.index("        # Read every tie")] + source[source.index("        frame.name_in_finding") :]
+        source[: source.index("        if frame.knows")]
+        + """        if frame.links_to(Frame.posts, post):
+            continue
+        frame.name_in_finding()
+        return Measured(post.distance_to(frame)).at(frame.nearest(place))
+    return Measured.nothing()
+
+
+EXAMPLES = []
+"""
     )
     result = run_copy(path, source)
     assert result.returncode == 1, result.stdout + result.stderr

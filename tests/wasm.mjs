@@ -79,7 +79,7 @@ for (const rule of swings) {
 const park = readFileSync("target/park.json", "utf8");
 checked(park, "target/net_tested", 8);
 checked(park, "target/post_near", 8);
-checked(park, "target/post_room", 2);
+checked(park, "target/post_room", 3);
 checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
@@ -113,13 +113,28 @@ checked(park, "target/chute_surveys", 2);
 checked(park, "target/post_depth", 5);
 checked(park, "target/frame_posts", 3);
 checked(park, "target/post_pair", 2);
+// B ends within 2 m, but starts beyond the local plane for a pin.
+const aprons = checked(park, "target/post_apron", 2);
+const longSlide = openMap(core, park, JSON.stringify({
+  crs: "OGC:CRS84",
+  post: [{ id: "P", geometry: [0, 0] }],
+  slide: [{ id: "A", geometry: [[0, 0], [0, 10000]] }, { id: "B", geometry: [[179672000, 0], [14000, 0]] }],
+  pit: [{ id: "R", geometry: { shell: [[-5000, 0], [-6000, 0], [-5000, 2000]] } }],
+}));
+for (const rule of aprons) {
+  const { findings, gaps } = rule.all();
+  assert.deepEqual(findings.map(f => f.key), ["post.apron/P@A"]);
+  assert.deepEqual(gaps.map(g => [g.key, g.reason]), [["post.apron/P@B", "too_short"]]);
+  rule.close();
+}
+core.drop_map(longSlide);
 checked(park, "target/chute_steep", 5);
 checked(park, "target/pit_size", 3);
 checked(park, "target/pit_sides", 3);
 // Measurements of the engine, which need no module.
 checked(park, "target/chute_enters", 8);
 checked(park, "target/chute_shade", 6);
-const clearances = checked(park, "target/post_clear", 6);
+const clearances = checked(park, "target/post_clear", 9);
 const sloping = openMap(core, park, JSON.stringify({
   crs: "OGC:CRS84", net: [],
   post: [{ id: "P", geometry: [0, 14592] }, { id: "Q", geometry: [100000, 0] }],

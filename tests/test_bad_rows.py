@@ -320,6 +320,7 @@ def test_only_membership_can_use_ids_without_following_the_links() -> None:
         on.change({"crs": "OGC:CRS84", "post": [{**rows["post"][1], "age_group": "invalid"}]})
         assert core.links_to(frame, supports, post) == 1
         assert core.links_to(second, supports, post) == 0
+        assert park.Slide(second).knows(park.Frame.posts)
         with pytest.raises(ValueError, match="blocked"):
             core.link_count(frame, supports)
         core.begin(frame, -1)
@@ -328,6 +329,7 @@ def test_only_membership_can_use_ids_without_following_the_links() -> None:
         del rows["slide"][1]["posts"]
         on.change({"crs": "OGC:CRS84", "slide": [rows["slide"][1]]})
         assert core.links_to(second, supports, post) == -1
+        assert not park.Slide(second).knows(park.Frame.posts)
         with pytest.raises(ValueError, match="blocked"):
             core.links_to(post, carries, second)
 

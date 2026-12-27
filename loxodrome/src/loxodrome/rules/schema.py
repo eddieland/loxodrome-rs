@@ -242,8 +242,12 @@ class Thing:
         return core.id_of(self._n)
 
     def knows(self, *properties: Any) -> bool:
-        """Whether the data has all of these, such as `slide.knows(Slide.height)`. Empty is known."""
+        """Check values or the written ids of a forward list, without following its targets."""
         for one in properties:
+            if one.several and one.reverse_of is None:
+                if core.written(self._n, one.number) < one.at_least:
+                    return False
+                continue
             try:
                 one._read(self)
             except NoVerdict:

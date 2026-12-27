@@ -19,7 +19,7 @@ PARK = Path("tests/park")
 FAULTS = [
     ("limit", "chute_run.py", '< setting("min_run_mm"', '<= setting("min_run_mm"'),
     ("reach", "post_room.py", "reach=meters(2.1), horizon=meters(2.1)", "reach=meters(2), horizon=meters(2)"),
-    ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n            break"),
+    ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n        break"),
     (
         "unknown as none",
         "chute_run.py",
@@ -205,7 +205,7 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         else:
             assert not failure and answer["cases"] == 256
             site = next(v for v in answer["literals"]["numbers"] if v["count"] == 299)
-            assert site["line"] == 17 and 300 in site["accepted"]
+            assert site["line"] == 30 and 300 in site["accepted"]
             assert any(300 in s["alternatives"] and "0.2995" in s["example"] for s in site["suggestions"])
             return "untouched"
     if mutant and reference and label in ("stop after gap", "worst crossing", "short horizon", "both owners"):

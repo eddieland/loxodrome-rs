@@ -1,12 +1,13 @@
 //! A post stands apart from other posts and from what it does not carry.
 
 use loxodrome_rules::{
-  AtLeast, Example, Judged, Length, Line, Point, Rule, Thing, example, measured, meters, mm, near, nothing,
+  AtLeast, Example, Judged, Length, Line, NoVerdict, Point, Reason, Rule, Thing, example, measured, meters, mm, near,
+  nothing,
 };
 
 use crate::kinds::{Frame, Net, Post, Slide};
 
-pub const RULE: Rule<Length> = Rule::new("post.clear", 2, AtLeast("min_room_mm"))
+pub const RULE: Rule<Length> = Rule::new("post.clear", 3, AtLeast("min_room_mm"))
   .reach(meters(2.0))
   .horizon(meters(2.0));
 
@@ -17,17 +18,23 @@ pub fn judge(post: Post) -> Judged<Length> {
     return Ok(measured(mm(0.0)).at(place));
   }
   for frame in near::<Frame>(post, meters(2.0))? {
-    if frame.links_to(Frame::POSTS, post)? {
+    if matches!(frame.links_to(Frame::POSTS, post), Ok(true)) {
       continue;
     }
     let gap = post.distance_to(frame)?;
-    // Read every tie, even an unknown link, without asking about farther
-    // frames.
+    // Pin a tie on the post even if a support list changes or goes missing.
+    let mut certain = false;
     let mut tied = false;
     for other in near::<Frame>(post, gap)? {
-      if other != frame && !other.links_to(Frame::POSTS, post)? {
+      if other != frame && post.distance_to(other)? == gap {
         tied = true;
       }
+      if matches!(other.links_to(Frame::POSTS, post), Ok(false)) {
+        certain = true;
+      }
+    }
+    if !certain {
+      return Err(NoVerdict::on(Reason::MissingLink, frame));
     }
     if tied {
       return Ok(measured(gap).at(place));
@@ -50,9 +57,41 @@ pub fn examples() -> Vec<Example> {
         post("u0000", (0., 0.)),
       ],
     )
-    .no_verdict("u0000", "missing_link")
+    .fails("u0000", mm(0.), (0., 0.))
     .no_verdict("u0001", "missing_link")
     .north_up(),
+    example(
+      "An unknown first cannot hide a known fault",
+      [
+        post("P", (0., 0.)),
+        post("Q", (9., 0.)),
+        Net::draw("A", &[(-1., 0.), (1., 0.)]),
+        Slide::draw("B", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "Q"),
+      ],
+    )
+    .fails("P", mm(0.), (0., 0.)),
+    example(
+      "One carried and one unknown block a farther fault",
+      [
+        post("P", (0., 0.)),
+        post("Q", (9., 0.)),
+        Net::draw("A", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "P"),
+        Slide::draw("B", &[(-1., 0.), (1., 0.)]),
+        Slide::draw("C", &[(-1., 1.), (1., 1.)]).with(Frame::POSTS, "Q"),
+      ],
+    )
+    .no_verdict("P", "missing_link"),
+    example(
+      "Both carried so the next distance counts",
+      [
+        post("P", (0., 0.)),
+        post("Q", (9., 0.)),
+        Net::draw("A", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "P"),
+        Slide::draw("B", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "P"),
+        Slide::draw("C", &[(-1., 1.), (1., 1.)]).with(Frame::POSTS, "Q"),
+      ],
+    )
+    .fails("P", mm(1000.), (0., 1.)),
     example(
       "Just inside the post search",
       [post("P", (0., 0.)), post("Q", (0., 0.2995))],

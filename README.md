@@ -251,7 +251,7 @@ for place in crossings(chute, pit):  # where the chute comes over the border of 
 `near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
 
 ```python
-@rule("post.clear", version=2, limit=…, reach=meters(2))
+@rule("post.clear", version=3, limit=…, reach=meters(2))
 def post_clear(post: Post) -> Measured:
     for frame in near(Frame, post, meters(2)):
 ```

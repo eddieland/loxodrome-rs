@@ -56,14 +56,19 @@ def post_clear(post: Post) -> Measured:
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
     for frame in near(Frame, post, meters(2)):
-        if frame.links_to(Frame.posts, post):
+        if frame.knows(Frame.posts) and frame.links_to(Frame.posts, post):
             continue
         gap = post.distance_to(frame)
-        # Read every tie, even an unknown link, without asking about farther frames.
+        # Pin a tie on the post even if a support list changes or goes missing.
+        certain = False
         tied = False
         for other in near(Frame, post, gap):
-            if other != frame and not other.links_to(Frame.posts, post):
+            if other != frame and post.distance_to(other) == gap:
                 tied = True
+            if other.knows(Frame.posts) and not other.links_to(Frame.posts, post):
+                certain = True
+        if not certain:
+            raise NoVerdict("missing_link", frame)
         if tied:
             return Measured(gap).at(place)
         frame.name_in_finding()
@@ -92,7 +97,7 @@ Look in `target/try/tests/park/`. The `.wasm` file contains code and a `rule` se
 A **host** opens the map, starts the module and asks about each post. Here the native host runs even if your file was TypeScript. The rule summary is the same on all three routes. On a first TypeScript run, npm setup can print lines before it.
 
 ```text
-post.clear 2: 6 examples
+post.clear 3: 9 examples
 map: 2 judged, 1 findings, 0 no verdict, 1 with nothing to measure
   measured 1000 mm to 1000 mm
   fails: P with 1000 mm, the limit is 1500 mm. It also names N
@@ -102,7 +107,7 @@ Five rows, two judgements. Q is a long way from every frame. There is nothing to
 
 ## 6 · Follow the engine calls
 
-[The engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs) returns nearby frames in distance order, then by id for ties. The rule walks the list. S touches P, but P carries it. N is next. The rule checks again up to N’s exact distance. A tie with another unsupported frame would put the pin on P. A missing support list there would give a gap. The rule can stop before T.
+[The engine](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs) returns nearby frames in distance order, then by id for ties. The rule walks the list. S touches P, but P carries it. N is next. The rule checks again up to N’s exact distance. A tie puts the pin on P so that a missing support list cannot move it. If N omits P from a known list, the finding stands even when another tied list is unknown. A missing list gives a gap only when no tied frame settles the finding. The rule can stop before T.
 
 The rule names N and gives the nearest place on N. It leaves the comparison to [judge.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs). In the unit of the limit, **1000 is below 1500**. That makes one finding, even though T is also too close.
 
@@ -121,7 +126,7 @@ The command returns **4** for this finding. See [[Hosts]] for all the exit codes
 {
   "key": "post.clear/P",
   "rule": "post.clear",
-  "version": 2,
+  "version": 3,
   "subjects": ["P", "N"],
   "at": {"lat_ndeg": 9044, "lon_ndeg": 0},
   "measured": 1000,
