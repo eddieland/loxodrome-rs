@@ -217,8 +217,17 @@ class _Rule:
             else:
                 possible = ("text_of" if p["type"] == "str" else "number_of") in words
             b = new.fields.get(p["owner"], {}).get(p["name"])
-            if possible and (not b or dict(p, number=b["number"]) != b):
-                self.note((new if b else old).at(key, "", f"A compiled read may use {key}. Check the change."))
+            if possible and not b:
+                self.note(old.at(key, "", f"A compiled read may use {key}, which is gone. {self.replacement(p)}"))
+            elif possible and b and dict(p, number=b["number"]) != b:
+                self.note(new.at(key, "", f"A compiled read may use {key}. Check the change."))
+
+    def replacement(self, prop: Record) -> str:
+        kind = prop["owner"]
+        added = sorted(self.new.fields.get(kind, {}).keys() - self.old.fields[kind].keys())
+        if len(added) == 1:
+            return f"Check whether to write {kind}.{added[0]} instead."
+        return "Use a current property or restore it."
 
     def cover(self, kind: str) -> None:
         old, new = self.old, self.new
@@ -267,11 +276,7 @@ class _Rule:
             self.units.add((a["type"], a["unit"]))
         b = new.fields.get(a["owner"], {}).get(name)
         if not b:
-            added = sorted(new.fields.get(a["owner"], {}).keys() - old.fields[a["owner"]].keys())
-            hint = "Use a current property or restore it."
-            if len(added) == 1:
-                hint = f"Check whether to write {a['owner']}.{added[0]} instead."
-            self.note(old.at(key, "", f"{key} is gone. {hint}"), edit=True)
+            self.note(old.at(key, "", f"{key} is gone. {self.replacement(a)}"), edit=True)
             return
         if b["owner"] != a["owner"]:
             self.note(new.at(_column(b), "", f"{key} is now declared by {b['owner']}. Check inherited reads."))
@@ -388,8 +393,13 @@ class _Rule:
         self.about(key, a, b)
         for part in ("takes", "gives", "may_be_none", "names"):
             if a[part] != b[part]:
-                text = f"{name} changed {part} from {a[part]} to {b[part]}. Update the call."
-                self.note(self.new.at(key, part, text), edit=True)
+                if part == "may_be_none":
+                    result = "can now return None" if b[part] else "must now return a value"
+                    text = f"{name} {result}. Update the measurement implementation and its callers."
+                    self.note(self.new.at(key, part if b[part] else "gives", text), edit=True)
+                else:
+                    text = f"{name} changed {part} from {a[part]} to {b[part]}. Update the call."
+                    self.note(self.new.at(key, part, text), edit=True)
         classes = {k["class"]: table for table, k in self.old.kinds.items()}
         for held in [*a["takes"], a["gives"]]:
             what = held["list"] if isinstance(held, dict) else held

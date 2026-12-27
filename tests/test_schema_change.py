@@ -178,6 +178,21 @@ def test_unit_only_in_code(tmp_path: Path) -> None:
     assert rules["net.tested"]["status"] == "BUILD AGAIN CANNOT HELP"
 
 
+def test_tell_both_sides_to_update_an_optional_measurement(tmp_path: Path) -> None:
+    old = park(tmp_path, "chute_drops")
+    (old / "measures").mkdir()
+    name = "measures/park-measures.wasm"
+    shutil.copyfile(PARK / name, old / name)
+    schema = (old / "schema.toml").read_text()
+    before = 'gives = "Length"\nmay_be_none = true'
+    report = compare(old, schema.replace(before, 'gives = "Length"'), 1)["chute.drops"]
+    assert report["status"] == "BUILD AGAIN CANNOT HELP"
+    assert (
+        report["reasons"][0]["reason"]
+        == "sand must now return a value. Update the measurement implementation and its callers."
+    )
+
+
 def test_stale_module_and_strict_loader(tmp_path: Path) -> None:
     old = park(tmp_path, "net_tested")
     schema = old / "schema.toml"

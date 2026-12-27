@@ -19,10 +19,11 @@ then Python, Rust and TypeScript with matching `.toml` settings. The wheel build
 Python. Use a [checkout](../CONTRIBUTING.md) for the other compilers.
 
 The check follows compiled reads, links, searches, default pins and settings on
-both ends of a link. It checks declared meanings even when the digest matches.
-Computed Rust slots and search targets can give conservative warnings. It cannot
-prove the new examples pass or check external profiles. Every release still
-builds all rules together. Hosts still require the exact layout digest.
+both ends of a link. This includes reads by helpers called through a function
+table in a measurement module. It checks declared meanings even when the digest
+matches. Computed Rust slots and search targets can give conservative warnings.
+It cannot prove the new examples pass or check external profiles. Every release
+still builds all rules together. Hosts still require the exact layout digest.
 
 Use `--json` for `rules` with `id`, `status` and `reasons`, then `data` with an
 `action` per line and one `limitations` message. Exit 2 means a setup or usage

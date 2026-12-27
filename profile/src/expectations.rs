@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use loxodrome_digest::module::section;
 use loxodrome_engine::judge;
 use serde_json::{Value, json};
-use wasmparser::{ExternalKind, Operator, Parser, Payload, TypeRef};
+use wasmparser::{ElementItems, ExternalKind, Operator, Parser, Payload, TypeRef};
 
 /// Check a declaration against its original layout and describe its reads.
 /// Only the comparison sees the additional facts.
@@ -69,6 +69,7 @@ impl Reads {
     let mut imports = Vec::new();
     let mut bodies = Vec::new();
     let mut todo = Vec::new();
+    let mut indirect = Vec::new();
     for part in Parser::new(0).parse_all(bytes) {
       match part? {
         Payload::ImportSection(all) => {
@@ -87,6 +88,26 @@ impl Reads {
             }
           }
         }
+        Payload::ElementSection(all) => {
+          for element in all {
+            match element?.items {
+              ElementItems::Functions(functions) => {
+                for index in functions {
+                  indirect.push(index? as usize);
+                }
+              }
+              ElementItems::Expressions(_, expressions) => {
+                for expression in expressions {
+                  for op in expression?.get_operators_reader() {
+                    if let Operator::RefFunc { function_index } = op? {
+                      indirect.push(function_index as usize);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
         Payload::CodeSectionEntry(body) => bodies.push(Some(body)),
         _ => {}
       }
@@ -94,6 +115,19 @@ impl Reads {
     let mut near = false;
     let mut list = BTreeSet::new();
     while let Some(index) = todo.pop() {
+      if let Some(&word) = imports.get(index) {
+        // A table can contain an imported word. Its operands are unknown.
+        match word {
+          "near_thing" | "near_place" => {
+            self.uncertain.insert("near".into());
+          }
+          "number_of" | "text_of" | "written" | "link_count" | "links_to" | "geometry_of" | "link_at" => {
+            self.uncertain.insert(word.into());
+          }
+          _ => {}
+        }
+        continue;
+      }
       let Some(body) = index
         .checked_sub(imports.len())
         .and_then(|i| bodies.get_mut(i))
@@ -104,6 +138,17 @@ impl Reads {
       let (mut before, mut last) = (Operator::Nop, Operator::Nop);
       for op in body.get_operators_reader()? {
         let op = op?;
+        // A Rust helper can be called through a table instead of by index.
+        // Visit its possible targets once when it is used.
+        if matches!(
+          op,
+          Operator::CallIndirect { .. }
+            | Operator::ReturnCallIndirect { .. }
+            | Operator::CallRef { .. }
+            | Operator::ReturnCallRef { .. }
+        ) {
+          todo.append(&mut indirect);
+        }
         if let Operator::Call { function_index } | Operator::ReturnCall { function_index } = op {
           let index = function_index as usize;
           if let Some(&word) = imports.get(index) {
@@ -165,5 +210,35 @@ impl Reads {
       }
     }
     Ok(())
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn follows_a_measurement_through_a_function_table() {
+    let wasm = wat::parse_str(
+      r#"(module
+        (type $ask (func (param i32) (result f64)))
+        (import "core" "link_at" (func $link (param i32 i32 i32) (result i32)))
+        (import "core" "number_of" (func $number (param i32 i32) (result f64)))
+        (table 1 funcref)
+        (elem (i32.const 0) $helper)
+        (func $helper (type $ask) (param i32) (result f64)
+          local.get 0 i32.const 4 i32.const 0 call $link
+          i32.const 8 i32.const 0 call $link
+          i32.const 12 call $number)
+        (func (export "other") (type $ask) (param i32) (result f64)
+          local.get 0 i32.const 16 call $number)
+        (func (export "measure") (type $ask) (param i32) (result f64)
+          local.get 0 i32.const 0 call_indirect (type $ask)))"#,
+    )
+    .unwrap();
+    let mut reads = Reads::default();
+    reads.follow(&wasm, |name| name == "measure").unwrap();
+    assert_eq!(reads.slots, BTreeSet::from([4, 8, 12]));
+    assert!(reads.uncertain.is_empty());
   }
 }
