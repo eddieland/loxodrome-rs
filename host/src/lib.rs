@@ -8,6 +8,7 @@ pub mod fuzz;
 pub mod judging;
 pub mod pieces;
 mod running;
+mod timing;
 pub mod trying;
 mod watch;
 
@@ -980,6 +981,11 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
 /// # Errors
 /// As [report_open].
 pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
+  timed_report(rules, profile, record_passes, false)
+}
+
+fn timed_report(rules: &mut [Rule], profile: &str, record_passes: bool, timings: bool) -> Result<Value, String> {
+  let before = timings.then(|| timing::Clock::start(false));
   let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
   let validation = loxodrome_engine::session::validation(profile)?;
   counts.findings = validation.findings;
@@ -987,7 +993,11 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
   ids.extend(validation.ids);
   let mut notes = loxodrome_engine::settings::strangers(profile, &ids)?;
   notes.extend(validation.notes);
+  if let Some(clock) = before {
+    clock.end("validation", None);
+  }
   for rule in rules.iter_mut() {
+    let started = timings.then(|| timing::Clock::start(true));
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
     match rule.all_recording(record_passes) {
       Ok(said) => {
@@ -996,7 +1006,11 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
       }
       Err(why) => all.stopped.push(json!({ "rule": rule.id(), "why": why })),
     }
+    if let Some(clock) = started {
+      clock.end("rule", Some(rule.id()));
+    }
   }
+  let finish = timings.then(|| timing::Clock::start(false));
   notes.sort();
   let notes = notes
     .into_iter()
@@ -1010,6 +1024,9 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
   out["problems"] = json!([]);
   out["tried"] = tried.said();
   out["notes"] = notes.collect();
+  if let Some(clock) = finish {
+    clock.end("assemble", None);
+  }
   Ok(out)
 }
 

@@ -352,6 +352,19 @@ pub type Changed = (Vec<Thing>, Vec<Thing>);
 /// # Errors
 /// Says what does not fit.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
+  edit_observed(map, text, || || ())
+}
+
+/// As [edit]. Call the observer before rebuilding links and the function
+/// it returns just afterwards. Neither has access to the map.
+///
+/// # Errors
+/// As [edit].
+pub fn edit_observed<F: FnOnce()>(
+  map: &mut Map,
+  text: &str,
+  before_links: impl FnOnce() -> F,
+) -> Result<Changed, String> {
   // Only the general reader retains the original field values for
   // comparison with an earlier anonymous row.
   let pending = map.omitted.iter().any(|o| o.repair.is_some());
@@ -447,7 +460,9 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   }
   changed.extend(&came);
   map.edit += 1;
+  let after_links = before_links();
   changed.extend(map.connect());
+  after_links();
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.
   if new_window

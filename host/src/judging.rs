@@ -1,9 +1,10 @@
-//! `lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N]
-//! [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
+//! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--budgets FILE]
+//! [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
 //! checks the examples of each rule, judges the map, and prints the report,
 //! with `--text` as lines for people. The
 //! modules are rules, and the measurements that they call. `--cost` says on the
-//! error output what each rule asked of each of them on the map. `--budgets` is
+//! error output what each rule asked of each of them on the map.
+//! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
 //! the usual; without it each rule gets what it asks for. `--profile` sets
@@ -28,9 +29,10 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
-use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, report_open_recording};
+use crate::timing::Clock;
+use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -56,6 +58,7 @@ pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) 
   let before = given.len();
   given.retain(|one| one != "--record-passes");
   let record_passes = given.len() < before;
+  let timings = given.iter().any(|one| one == "--timings");
   let has_budgets = given.iter().any(|one| one == "--budgets");
   match from_files(given, sources, cost, record_passes) {
     Ok(said) => {
@@ -63,10 +66,14 @@ pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) 
         println!("{said:#}");
         return 3;
       }
+      let output = timings.then(|| Clock::start(false));
       if as_text {
         print!("{}", lines(&said));
       } else {
         println!("{said:#}");
+      }
+      if let Some(clock) = output {
+        clock.end("write", None);
       }
       if !has_budgets && said["stopped"].to_string().contains("budgets.toml") {
         eprintln!("lox-judge: it reads budgets.toml only if you name it: --budgets FILE");
@@ -222,23 +229,35 @@ pub fn from_files(
   cost: bool,
   record_passes: bool,
 ) -> Result<Value, String> {
+  let timings = given.iter().any(|one| one == "--timings");
+  given.retain(|one| one != "--timings");
   let asked = (budgets_given(&mut given)?, grants_given(&mut given)?);
   let profile = profile_given(&mut given)?;
   let [schema, rows, modules @ ..] = given.as_slice() else {
     return Err(USAGE.into());
   };
-  run(schema, rows, (modules, sources), cost, &asked, &profile, record_passes)
+  run(
+    schema,
+    rows,
+    (modules, sources),
+    (cost, timings),
+    &asked,
+    &profile,
+    record_passes,
+  )
 }
 
 fn run(
   schema: &str,
   map_file: &str,
   (modules, sources): (&[String], &BTreeMap<String, String>),
-  cost: bool,
+  (cost, timings): (bool, bool),
   (budgets, grants): &(Budgets, u32),
   profile: &str,
   record_passes: bool,
 ) -> Result<Value, String> {
+  let start = || timings.then(|| Clock::start(false));
+  let setup = start();
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
   let schema = text(schema)?;
   let mut map = Schema::read(&schema).and_then(Map::new)?;
@@ -313,6 +332,10 @@ fn run(
       }
     }
   }
+  if let Some(clock) = setup {
+    clock.end("setup", None);
+  }
+  let load = start();
   let data = match text(map_file) {
     Ok(text) => text,
     Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
@@ -325,14 +348,27 @@ fn run(
     }
     report
   };
-  if let Err(error) = rows::edit(&mut map, &data) {
+  if let Err(error) = rows::edit_observed(&mut map, &data, || {
+    let links = start();
+    move || {
+      if let Some(clock) = links {
+        clock.end("links", None);
+      }
+    }
+  }) {
     return Ok(identify(crate::refused(
       rows::refused(&schema, &data, &error),
       record_passes,
     )));
   }
+  if let Some(clock) = load {
+    clock.end("load_including_links", None);
+    let tree = Clock::start(false);
+    map.tree();
+    tree.end("tree", None);
+  }
   let map = with(|session| session.hold_map(map));
-  let said = report_open_recording(&mut all, profile, record_passes);
+  let said = timed_report(&mut all, profile, record_passes, timings);
   drop_map(map);
   let mut said = said?;
   for (id, build) in stopped_builds {
