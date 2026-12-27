@@ -112,6 +112,43 @@ fn near(one: f64, other: f64) -> bool {
 }
 
 #[test]
+fn a_bad_link_does_not_hide_a_survey_from_its_kind_exception() {
+  let mut layout = schema();
+  layout["kinds"][0]["is"] = json!(["has_line", "has_end"]);
+  layout["kinds"].as_array_mut().unwrap().push(json!({
+    "name":"has_end", "class":"has_end", "is":[],
+    "properties":[{"number":10,"name":"end","type":"thing","optional":false,"link":"one","at_least":0}]
+  }));
+  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[{"id":"a","plan":[[10000,20000,"bad"],[20000,20000,0]],"end":"lost"}],"thing":[]}"#,
+  )
+  .unwrap();
+  let profile = r#"
+    ["schema.height"]
+    why = "Park survey"
+    [["schema.height".except]]
+    where = { kind = "line", id = "a", property = "plan" }
+    severity = "info"
+    why = "Closed during repairs"
+  "#;
+  let check = |map: &Map, count: usize| {
+    let validation = map.validation(profile).unwrap();
+    assert_eq!(validation.findings.len(), count);
+    let survey = &validation.findings[0];
+    assert_eq!(survey["key"], "schema.height/a@plan");
+    assert_eq!(survey["kind"], "line");
+    assert_eq!(survey["severity"], "info");
+    assert_eq!(survey["at"], json!({"lon_ndeg":10000,"lat_ndeg":20000}));
+    assert!(validation.notes.is_empty());
+  };
+  check(&map, 2);
+  things(&mut map, &json!([{"id":"lost"}])).unwrap();
+  check(&map, 1);
+}
+
+#[test]
 fn the_nearest_place_of_a_line_lies_between_its_positions() {
   let mut map = open();
   draw(&mut map, "line", "a", &[[0.0, 0.0], [30.0, 0.0], [30.0, 40.0]]);

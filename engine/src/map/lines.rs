@@ -167,9 +167,15 @@ impl Map {
   pub fn validation(&self, profile: &str) -> Result<crate::settings::Validation, String> {
     let mut findings = Vec::new();
     for (&t, failures) in &self.lines.failures {
+      let mut kind = self.kind(t);
+      if kind == super::NOT_HERE
+        && let Some(source) = self.omission(t)
+      {
+        kind = source.kind;
+      }
       for failure in failures {
         let mut entry = failure.finding.clone();
-        entry["kind"] = self.schema.table(self.kind(t)).into();
+        entry["kind"] = self.schema.table(kind).into();
         if entry["at"].is_null() && !self.ecef(t).is_empty() {
           entry["at"] = json!(self.position(t, 0));
         }

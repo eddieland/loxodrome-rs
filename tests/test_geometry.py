@@ -151,24 +151,28 @@ def test_a_rule_cannot_return_a_reading_from_before_an_edit() -> None:
                 judge.all()
 
 
-def test_an_explicit_gap_cannot_hide_an_invalid_view() -> None:
+def test_an_explicit_gap_cannot_hide_a_vertex_from_an_earlier_call() -> None:
     from copy import copy
 
     from loxodrome.rules import Measured, NoVerdict
     from loxodrome.rules.run import Judge
 
-    def caught(chute: Any) -> Measured:
-        try:
-            core.vertex_height(-1, 1)
-        except ValueError:
-            raise NoVerdict("cannot_measure", chute) from None
-        return Measured(0)
+    with closing(Map.of_rows(park.schema, survey())):
+        core.begin(0, -1)
+        previous = park.schema.module.Chute(0).descent.start()
 
-    rule = copy(park.rule("chute.drop"))
-    rule.judge = caught
-    with closing(Map.of_rows(park.schema, survey())), closing(Judge(park.schema, rule)) as judge:
-        with pytest.raises(SchemaError, match="invalid or expired geometry view"):
-            judge.all()
+        def caught(chute: Any) -> Measured:
+            try:
+                previous.height_um()
+            except ValueError:
+                raise NoVerdict("cannot_measure", chute) from None
+            return Measured(0)
+
+        rule = copy(park.rule("chute.drop"))
+        rule.judge = caught
+        with closing(Judge(park.schema, rule)) as judge:
+            with pytest.raises(SchemaError, match="invalid or expired geometry view"):
+                judge.all()
 
 
 def test_building_a_plan_only_checks_the_survey_when_height_is_read() -> None:
