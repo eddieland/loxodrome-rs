@@ -45,6 +45,7 @@ class Search:
             layout, modules[0], measures if sections[0].get("measures") else [], file, times.get(self.id, 1)
         )
         self.options = options
+        self.progress = Path(options["progress"])
         self.command = (
             Reference(options["command"], options["stream"], options["reference_seconds"])
             if options.get("command")
@@ -109,6 +110,11 @@ class Search:
 
     def _judge(self, data: Record, mode: str = "whole", edit: Record | str | None = None) -> Record:
         cuts: list[list[int]] = self.layout.cuts(data) if mode == "pieces" else [[], []]
+        # The parent can kill this process in native code. Publish the exact
+        # input before entering it, including transformed and reduced maps.
+        pending = self.progress.with_suffix(".tmp")
+        pending.write_bytes(json.dumps({"index": self.index, "map": data, "mode": mode, "edit": edit}).encode())
+        pending.replace(self.progress)
         raw = self.engine.run(json.dumps(data, sort_keys=True), mode, json.dumps(edit), cuts)
         return dict(json.loads(raw))
 
@@ -261,6 +267,7 @@ class Search:
         for index in range(first, first + drawings):
             if monotonic() >= self.deadline:
                 break
+            self.index = index
             data = json.loads(self.engine.map(self.options["seed"], index, False))
             if failure := self._number(data, self._judge(data), alternate):
                 return self._shrink(data, failure, alternate) | {"index": index}

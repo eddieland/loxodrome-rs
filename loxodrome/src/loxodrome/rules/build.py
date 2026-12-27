@@ -106,11 +106,12 @@ def run(args: argparse.Namespace) -> int:
         base = work / (file.name if lines else file.stem)
         module = getattr(args, "out", None) or Path(f"{base}.wasm")
         if file.suffix == ".py":
-            status = _compile(use, file, base, module, lines)
+            status = _compile(use, file, base, module, lines, coverage=args.command == "try")
             if status:
                 return status
         else:
-            _make("foreign-lines" if lines else "foreign", f"rule={file}")
+            target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
+            _make(target, f"rule={file}")
         modules.append(module)
     if args.command == "compile":
         if not args.make:
@@ -176,7 +177,9 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False) -> int:
+def _compile(
+    use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
+) -> int:
     if not lines:
         # Use this interpreter's tools even when the virtual environment is not activated.
         run = [sys.executable, "-m"]
@@ -208,7 +211,7 @@ def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool, *, ex
     one = loaded.rule(str(file))
     said = Path(f"{base}.said.json")
     said.write_text(one.said(loaded.schema) + "\n", encoding="utf-8")
-    flags = ["--explain"] if explain else ["--lines"] if lines else []
+    flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
     return core.command("compile", [*flags, str(file), str(said), str(module), str(one.times)])
 
 

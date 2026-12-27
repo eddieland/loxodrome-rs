@@ -15,6 +15,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
+from typing import TextIO
 
 from loxodrome.rules import build
 from loxodrome.rules.errors import SchemaError
@@ -132,7 +133,12 @@ def run(args: argparse.Namespace) -> int:
         for i, file in enumerate(files):
             share = remaining / (len(files) - i)
             print(f"Building {file} (search budget starts after the build)", file=sys.stderr, flush=True)
-            report, spent = _worker(file, options | {"work": work, "seconds": share})
+            progress = Path(work, f"last-{i}.json")
+            report, spent = _worker(file, options | {"work": work, "seconds": share, "progress": str(progress)})
+            if "incomplete" in report or "timed out" in report.get("error", ""):
+                report["seed"] = args.seed
+                if progress.is_file():
+                    report["last"] = json.loads(progress.read_bytes())
             remaining -= min(share, spent)
             report.update(file=str(file), seconds=share)
             if len(files) > 1:
@@ -225,8 +231,19 @@ def _print(report: Record) -> None:
     share = f"   folder share {report['seconds']:.3f} s" if report.get("folder_share") else ""
     if "error" in report or "cases" not in report:
         print(report["file"], report.get("error", report.get("incomplete")), share, file=sys.stderr)
+        if last := report.get("last"):
+            _replay(report, last, sys.stderr)
+        elif "seed" in report:
+            print(f"  seed {report['seed']}   no map reached the judge", file=sys.stderr)
         return
-    print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps{share}")
+    status = "incomplete" if "incomplete" in report else "failed" if "failure" in report else "complete"
+    print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps{share}   {status}")
+    for kind in ("exceptions", "branches"):
+        seen = report[kind]
+        label = "branch sides" if kind == "branches" else kind
+        print(f"  reached {seen['total'] - len(seen['missing'])}/{seen['total']} {label}")
+        if seen.get("incomplete"):
+            print("    incomplete on", seen["incomplete"], "maps")
     print("  " + ", ".join(f"{n} {key}" for key, n in report["checks"].items()))
     if report["faulty"]:
         print("  each map includes a schema finding")
@@ -258,6 +275,8 @@ def _print(report: Record) -> None:
             print("  renamed", ", ".join(f"{old} to {new}" for new, old in undo.items()))
         if failure.get("omitted"):
             print("  left out", failure["omitted"])
+        if failure["check"] == "stop":
+            _replay(report, failure, sys.stdout)
         if failure["check"] == "selected":
             print("  selected only", failure["selected"], "on the complete map")
             if failure["keys"]:
@@ -290,14 +309,30 @@ def _print(report: Record) -> None:
             print("  time ran out while shrinking")
     _numbers(report["literals"])
     for kind in ("exceptions", "branches"):
-        seen = report[kind]
-        print(f"  reached {seen['total'] - len(seen['missing'])}/{seen['total']} {kind}")
-        for missing in seen["missing"]:
+        missed = report[kind]["missing"]
+        for missing in missed[:5]:
             print("    missed", missing)
-        if seen.get("incomplete"):
-            print("    incomplete on", seen["incomplete"], "maps")
+        if len(missed) > 5:
+            label = "branch sides" if kind == "branches" else kind
+            print(f"    {len(missed) - 5} more missed {label}, use --json for the full list")
     if "incomplete" in report:
         print("  incomplete", report["incomplete"])
+        if last := report.get("last"):
+            _replay(report, last, sys.stdout)
+
+
+def _replay(report: Record, last: Record, output: TextIO) -> None:
+    seed, index = report["seed"], last["index"]
+    print(f"  seed {seed}   case {index}   {last.get('mode', 'whole')} map", file=output)
+    name = f"fuzz-{seed}-{index}.json"
+    rows = shlex.quote(json.dumps(last["map"], separators=(",", ":")))
+    save = f"printf '%s\\n' {rows} > {name}"
+    rule = Path(report["file"])
+    if rule.suffix == ".py":
+        save += f" && lox try {shlex.quote(str(rule))} --map {name}"
+    elif rule.suffix in (".ts", ".rs"):
+        save += f" && make try rule={shlex.quote(str(rule))} map={name}"
+    print(save, file=output)
 
 
 def _numbers(report: Record) -> None:

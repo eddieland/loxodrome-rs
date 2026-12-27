@@ -101,7 +101,8 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
 ```
 
 Ride `h` now counts and breaks `max_start_mm`.
-Use flat names in a profile. One reason and version cover all changes to that
+Keep `[numbers]` in the rule file. In a profile, `["chute.run".numbers]` would create a nested table.
+Put `min_run_mm = 700` directly under `["chute.run"]` as above. One reason and version cover all changes to that
 rule. The engine refuses a profile for another rule version. Check the
 values again when the rule changes. The schema has its own version.
 

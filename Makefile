@@ -59,11 +59,14 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) "$(rule)"
 
-.PHONY: own-measures foreign foreign-lines
+.PHONY: own-measures foreign foreign-lines foreign-try
 own-measures:
 	@$(call measures,$(use),$(own))
 foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
+foreign-try: profiled = $(trying)/$(one)
+foreign-try: $(if $(filter %.ts,$(rule)),kinds)
+	$(if $(filter %.rs,$(rule)),cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && )$(lines$(suffix $(rule)))
 foreign-lines: $(if $(filter %.ts,$(rule)),kinds)
 	@$(lines$(suffix $(rule)))
 

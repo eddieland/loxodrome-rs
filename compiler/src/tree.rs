@@ -353,10 +353,10 @@ pub fn in_script(text: &str) -> String {
   out
 }
 
-/// `Post[]` for `list[Post]` and `tuple[Post, ...]`, and `[Post, number]` for
+/// `Post[]` for `list[Post]` and `Links[Post]`, and `[Post, number]` for
 /// `tuple[Post, float]`.
 fn listed(text: &str) -> String {
-  let begins = ["list[", "tuple["]
+  let begins = ["list[", "Links[", "tuple["]
     .iter()
     .filter_map(|word| text.find(word).map(|at| (at, at + word.len())));
   let Some((at, inside)) = begins.min() else {
@@ -378,9 +378,8 @@ fn listed(text: &str) -> String {
     other => other.to_owned(),
   };
   let held = listed(&text[inside..end]);
-  let one = held.strip_suffix(", ...");
-  let made = if one.is_some() || text[at..].starts_with("list[") {
-    let one = named(one.unwrap_or(&held));
+  let made = if !text[at..].starts_with("tuple[") {
+    let one = named(&held);
     if one.contains(" | ") {
       format!("({one})[]")
     } else {
@@ -408,7 +407,7 @@ mod tests {
         "one value is Post[] and the other is a whole number",
       ),
       (
-        "one is list[Post | None], the other tuple[Frame, ...] | None or tuple[Post, float]",
+        "one is list[Post | None], the other Links[Frame] | None or tuple[Post, float]",
         "one is (Post | null)[], the other Frame[] | null or [Post, number]",
       ),
       ("write `print` in a hint", "write `print` in a hint"),

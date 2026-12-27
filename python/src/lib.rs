@@ -75,7 +75,7 @@ mod rules {
   fn command(name: &str, args: Vec<String>) -> PyResult<u8> {
     Ok(match name {
       "compile" => rule_compiler::command::command(args),
-      "try" => loxodrome_host::trying::command(args),
+      "try" => loxodrome_host::trying::with_coverage(args, Some(loxodrome_profile::branches::examples)),
       "judge" => loxodrome_host::judging::command(args),
       "profile" => loxodrome_profile::command::command(args),
       _ => return Err(PyValueError::new_err(format!("no such command: {name}"))),

@@ -582,7 +582,7 @@ impl Rule {
   pub fn check(&mut self) -> Result<Vec<String>, String> {
     Ok(
       self
-        .check_drawings(example::example_count(self.number)?)?
+        .check_drawings(example::example_count(self.number)?, |_| {})?
         .into_iter()
         .map(|(_, text)| text)
         .collect(),
@@ -595,13 +595,17 @@ impl Rule {
   /// As [Self::check].
   pub fn check_examples(&mut self) -> Result<Vec<(String, Vec<String>)>, String> {
     let mut examples: Vec<_> = self.examples.iter().map(|name| (name.clone(), Vec::new())).collect();
-    for (index, text) in self.check_drawings(example::example_count(self.number)?)? {
+    for (index, text) in self.check_drawings(example::example_count(self.number)?, |_| {})? {
       examples[index].1.push(text);
     }
     Ok(examples)
   }
 
-  fn check_drawings(&mut self, count: usize) -> Result<Vec<(usize, String)>, String> {
+  fn check_drawings(
+    &mut self,
+    count: usize,
+    mut observe: impl FnMut(&mut Self),
+  ) -> Result<Vec<(usize, String)>, String> {
     let before = with(|session| session.selected());
     let mut wrong = Vec::new();
     for at in 0..count {
@@ -617,6 +621,9 @@ impl Rule {
       });
       session::drop_map(map);
       session::select(before);
+      if both.is_ok() {
+        observe(self);
+      }
       // Each is drawn at several places, one after the other.
       let index = at * self.examples.len() / count.max(1);
       let name = || self.examples.get(index);

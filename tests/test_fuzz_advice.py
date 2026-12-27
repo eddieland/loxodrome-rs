@@ -253,3 +253,19 @@ def test_each_rule_gets_a_share_and_unused_time_rolls_over(tmp_path: Path, monke
     fuzz.arguments(parser.add_subparsers())
     assert fuzz.run(parser.parse_args(["fuzz", ".", "--seconds", "12", "--json"])) == 2
     assert shares == [4, 4, 7]
+
+
+def test_typescript_helper_can_take_the_list_of_posts() -> None:
+    path = Path("rules/frame_posts.ts")
+    source = (
+        (PARK / path)
+        .read_text()
+        .replace(
+            "export default rule",
+            "function count(posts: readonly Post[]): number { return posts.length; }\n\nexport default rule",
+        )
+        .replace("frame.written(Frame.posts)", "count(frame.posts)")
+    )
+    result = run_copy(path, source)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["rules"][0]["cases"] == 64

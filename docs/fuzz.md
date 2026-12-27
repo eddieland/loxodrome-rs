@@ -40,6 +40,12 @@ By default each rule gets **64 maps, seed 1**. The command divides the remaining
 remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
 map count for each rule. A single slow map can exhaust a share before a count is available. Other rules
 still run. To finish a short run, give that file alone with the same seed and raise `--seconds`.
+If time expires judging a map, copy the printed shell line to save the exact rows, even for a cycle of
+links. For a source file it also runs `try` on those rows. In `--json`, keep the rule's `seed`,
+`last.index` (the zero-based case), `last.map`, `last.mode` and any `last.edit`. This can be a changed
+or reduced map. To repeat all the checks, run the original fuzz command with the same seed and a
+longer budget.
+
 The clock can shorten the stream. The schema, modules, settings, options, seed and zero-based case number
 determine each map. Reduction deletes rows and links, fields, list entries and vertices, then simplifies
 values. It repeats until no such step keeps the failure or time runs out. Repeated links can share one target.
@@ -127,7 +133,10 @@ contributes no passing key. A window failure gives the full Example and the part
 
 Moving a drawing can change rounding or bearings. Reversing a line exchanges its ends and may reverse a slope.
 Neither is assumed safe. The report lists untried checks, unmatched exception selectors and unseen sides of compiled
-`if` and `br_if` instructions. A separate copy records these on original cases. Locations can include compiler checks.
+`if` and `br_if` instructions. **Fuzz** measures the original generated cases. **Try** measures the rule’s
+examples. Both run a separate copy, show the total near the top and print up to five missed sides.
+Read `branches.missing` in `--json` for every location. When available, the location names the innermost
+helper’s file and line. Several checks can come from one expression, including checks the compiler adds.
 Optimised-away conditions are invisible. Consider an example for each missed side.
 
 ## Compare versions
