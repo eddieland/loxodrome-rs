@@ -388,13 +388,7 @@ impl Layout {
         return Err(("crs".into(), "use OGC:CRS84 (longitude then latitude)".into()));
       }
       let mut datum = None;
-      for (name, kind) in &self.kinds {
-        if name == "crs" {
-          return Err((
-            kind.class.clone(),
-            "leave crs for the map and declare geometry as a property".into(),
-          ));
-        }
+      for kind in self.kinds.values() {
         if kind.properties.values().filter(|p| p.geometry().is_some()).count() > 1 {
           return Err((kind.class.clone(), "only one geometry per kind is built yet".into()));
         }
@@ -567,7 +561,7 @@ impl Layout {
     let class = &kind.class;
     class_name(class)?;
     let name = table(class);
-    if TAKEN.contains(&name.as_str()) || ["removed", "units", "format"].contains(&name.as_str()) {
+    if TAKEN.contains(&name.as_str()) || ["crs", "removed", "units", "format"].contains(&name.as_str()) {
       return Err(format!(
         "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
       ));
