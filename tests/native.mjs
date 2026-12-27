@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
-import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, WHY, isRight } from "./measured.mjs";
+import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
 import { nativeReport, python, same } from "./same.mjs";
 
 const MAP = "example/data/playground.json";
@@ -65,6 +65,8 @@ const tell = (...given) => spawnSync("target/debug/lox-judge", given, { encoding
 writeFileSync("target/stops.json", JSON.stringify(STOPS));
 const asked = [];
 for (const ending of CALLING) {
+  const strip = JSON.parse(judge("target/park.json", STRIP, `target/post_strip.${ending}.wasm`, MEASURES));
+  if (!cutsRightSide(strip)) wrong.push(`${ending}: ${JSON.stringify(strip)}`);
   const [drops, total] = ["chute_drops", "slide_total"].map((name) => `target/${name}.${ending}.wasm`);
   const said = JSON.parse(judge("target/park.json", CHUTES, drops, total, MEASURES));
   if (!isRight(said)) wrong.push(`${ending}: ${JSON.stringify(said)}`);

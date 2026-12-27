@@ -269,6 +269,15 @@ impl Reads {
         }
         r
       }
+      "own_crossings" if let Some(route) = with(|s| Some(json!(s.map()?.made.get(x as u32)?.positions))) => {
+        // A made line can grow again. Keep this walk, and don't attribute
+        // a crossing on a join to the drawing at the start of the edge.
+        let points = with(|s| s.peek_list(got))
+          .into_iter()
+          .map(|p| position(p as i32))
+          .collect::<Vec<_>>();
+        json!({"constructed":true,"points":route,"known":got>=0,"value":points})
+      }
       "crossings" | "own_crossings" => {
         let points = with(|s| s.peek_list(got))
           .into_iter()

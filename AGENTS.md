@@ -62,6 +62,7 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Compare two versions of a map | Put old and new rows with distinct ids in one snapshot. Link each new row to its old one and compare the pair as in [`post_near`](tests/park/rules/post_near.py). |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
 | The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |
+| Do two sides enclose one simple area? | [`post_strip`](tests/park/rules/post_strip.py) |
 | The size of an area | [`pit_size`](tests/park/rules/pit_size.py) |
 | The corners and sides of an area | [`pit_sides`](tests/park/rules/pit_sides.py) |
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
@@ -180,6 +181,8 @@ In Rust use `checked_round(grade, chute)?` from `loxodrome_rules` for a whole co
 
 ## Room all along a strip
 
+Draw both sides from the same end. To check for one simple area, ask the park's [`strip_crossings(left, right)`](tests/park/rules/post_strip.py) (`stripCrossings` in TypeScript) for the whole outline, including both joins.
+
 Two frames hang from a post. They can cross halfway along, even if their ends are far apart. In [`post_passage`](tests/park/rules/post_passage.py) the rule marks both places. Import `nearest_gap` from `loxodrome.rules`.
 
 ```python
@@ -218,6 +221,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
+- **Testing just the sides of a strip can give a false pass.** Even when `crossings(left, right)` and both `own_crossings` are empty, a join can cut a side or the other join. Use [`strip_crossings`](#room-all-along-a-strip).
 - **A search or reverse read sees an unmentioned table as empty in an example and gets `missing_table` on a map.** For `reverse`, give every source its forward field. Use `[]` for none. An omitted field gives `unknown_incoming` about that source.
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.
