@@ -352,7 +352,7 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     assert reply.get("error") or reply.get("incomplete")
 
 
-@pytest.mark.parametrize("name", ["post_clear", "post_rope", "slide_offset"])
+@pytest.mark.parametrize("name", ["post_rope", "slide_offset"])
 def test_park_rules_survive_renaming_and_repeated_links(name: str) -> None:
     result = subprocess.run(
         [LOX, "fuzz", PARK / f"rules/{name}.py", "--seed", "61", "--json"], capture_output=True, text=True

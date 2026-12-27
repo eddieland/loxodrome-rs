@@ -322,6 +322,38 @@ async function recording(names, snapshot, passed, tried = [], language = "py") {
   return report;
 }
 
+// The first missing support stops post.clear. The independent pair with
+// C survives, even though all three distances round to zero millimetres.
+for (const language of ["py", "ts", "rs"]) {
+  const line = y => [[-5000, y], [5000, y]];
+  const a = { id: "A", geometry: line(0) }, b = { id: "B", geometry: line(0) };
+  const rows = {
+    crs: "OGC:CRS84", net: [],
+    post: [{ id: "P", geometry: [0, 0] }, { id: "Q", geometry: [90000, 0] }],
+    slide: [b, a, { id: "C", geometry: line(1), posts: ["Q"] }],
+  };
+  const read = () => recording(["post_clear", "post_room"], rows, [], [], language);
+  for (const frame of [a, b]) {
+    const { gaps, findings } = await read();
+    const gap = gaps.find(g => g.key === "post.clear/P");
+    assert.deepEqual([gap.reason, gap.about], ["missing_link", frame.id]);
+    assert.deepEqual(findings.map(f => f.key), ["post.room/P@C"]);
+    frame.posts = ["P"];
+  }
+  const clear = async () => (await read()).findings.find(f => f.key === "post.clear/P");
+  const found = await clear();
+  assert.deepEqual([found.measured, found.subjects], [0, ["P", "C"]]);
+  // Equal distances, opposite pins. A comes first by id even with B drawn first.
+  rows.slide = [b, a];
+  a.geometry = line(9000);
+  b.geometry = line(-9000);
+  a.posts = ["Q"];
+  delete b.posts;
+  const tied = await clear();
+  assert.deepEqual(tied.subjects, ["P", "A"]);
+  assert.ok(tied.at.lat_ndeg > 0);
+}
+
 // Each endpoint of the open band passes once, while the third crossing fails.
 for (const language of ["py", "ts", "rs"]) {
   await recording(["chute_band"], {

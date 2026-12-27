@@ -1,5 +1,5 @@
 ["post.room"]
-version = 3
+version = 4
 min_room_mm = 1500
 why = "Leave less space beside the low frames for toddlers"
 except = [{ where = { age_group = "toddlers" }, min_room_mm = 800 }]

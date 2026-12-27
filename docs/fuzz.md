@@ -53,7 +53,9 @@ no Example for that change. If a finding disappears because the rule returns not
 that a fault goes unseen. If the rule substitutes zero and passes the same key, fuzz fails and proposes
 an Example expecting a gap.
 Swapping the pins of a gap in `post.passage` warrants one line of advice. The search continues.
-At seed 61, renaming frames used to hide a certain finding in `post.clear`. Version 3 keeps the finding when a tied frame omits its supports.
+At seed 61, case 32, renaming tied frames in `post.clear` changes which support list comes first.
+Version 5 deliberately stops at the first unknown list. Fuzz reports the change between a finding and a `missing_link` gap. Neither order passes.
+In the saved example `u0002` comes before `u0003`, so the rule reports 0 mm for `u0000` and never reads the second list for that post.
 The same seed found repeated links to one post in `slide.offset`. Version 2 emits once per post.
 
 ## How maps are drawn
@@ -94,7 +96,7 @@ to distinguish these constants from numbers local to a function.
 **No example touches** means both changes passed. **Partly covered** lists a surviving change on just one side.
 Where a generated map distinguishes the answers, fuzz reduces it and prints an Example expecting the current
 answer. Check that answer before pasting. The diagnostic is advice and leaves the exit code alone.
-On a 299 mm copy without the new examples it points to line 30 and suggests the same two posts.
+On a 299 mm copy without the new examples it points to line 29 and suggests the same two posts.
 Pasting that Example catches a change back to 300. Only the author or a reference can say which value is right.
 
 ## Read a failure

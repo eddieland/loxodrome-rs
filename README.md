@@ -252,9 +252,20 @@ for place in crossings(chute, pit):  # where the chute comes over the border of 
 `near(kind, to, within)` comes from `loxodrome.rules` itself. It finds everything of a kind that is so near to a place or a thing, the nearest first. The rule says how far it looks, and is stopped if it looks farther: whoever judges only a part of a map needs that much around it.
 
 ```python
-@rule("post.clear", version=3, limit=…, reach=meters(2))
+@rule("post.clear", version=5, limit=AtLeast("min_room_mm", Length), reach=meters(2), horizon=meters(2))
 def post_clear(post: Post) -> Measured:
+    """A post stands apart from other posts and from what it does not carry."""
+    place = post.place()
+    # The post itself is there too.
+    if len(near(Post, place, mm(300))) > 1:
+        return Measured(mm(0)).at(place)
+    # On a tie, near visits frames in id order. The first free frame gets the pin.
     for frame in near(Frame, post, meters(2)):
+        if frame.links_to(Frame.posts, post):
+            continue
+        frame.name_in_finding()
+        return Measured(post.distance_to(frame)).at(frame.nearest(place))
+    return Measured.nothing()
 ```
 
 An example is judged at several places on Earth and turned there. For a rule that compares with north, add `north_up=True` to it, `.north_up()` in Rust and `northUp(example(…))` in TypeScript.

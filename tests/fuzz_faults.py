@@ -19,7 +19,12 @@ PARK = Path("tests/park")
 FAULTS = [
     ("limit", "chute_run.py", '< setting("min_run_mm"', '<= setting("min_run_mm"'),
     ("reach", "post_room.py", "reach=meters(2.1), horizon=meters(2.1)", "reach=meters(2), horizon=meters(2)"),
-    ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n        break"),
+    (
+        "first neighbour",
+        "post_room.py",
+        "    return Measured.nothing()",
+        "        break\n    return Measured.nothing()",
+    ),
     (
         "unknown as none",
         "chute_run.py",
@@ -182,7 +187,9 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         "1",
     ]
     if label == "literal":
-        args.extend(["--cases", "256"])
+        # Isolate the literal change. Both copies have the same id-sensitive tie,
+        # exercised separately by test_rename_still_checks_every_verdict.
+        args.extend(["--skip", "ids", "--cases", "256"])
     if reference:
         args.extend(["--against", str(reference)])
     result = subprocess.run(args, text=True, capture_output=True)
@@ -205,7 +212,7 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         else:
             assert not failure and answer["cases"] == 256
             site = next(v for v in answer["literals"]["numbers"] if v["count"] == 299)
-            assert site["line"] == 30 and 300 in site["accepted"]
+            assert site["line"] == 29 and 300 in site["accepted"]
             assert any(300 in s["alternatives"] and "0.2995" in s["example"] for s in site["suggestions"])
             return "untouched"
     if mutant and reference and label in ("stop after gap", "worst crossing", "short horizon", "both owners"):

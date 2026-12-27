@@ -99,15 +99,15 @@ function pair(seed) {
     expect("post_load", post.id, "unknown_incoming", slide.id);
     expect("post_near", slide.id);
   }
-  if (test === 3) {
+  // On a tie the net id sorts before the rejected slide id.
+  if (test === 3 || test === 14) {
     const key = "post_clear/" + post.id;
     assert.notEqual(before.get(key).status, "no_verdict");
     assert.equal(after.get(key).status, before.get(key).status);
     expect("post_room", post.id, "schema", broken.id);
     retained++;
   }
-  if ([4, 5, 11, 14].includes(test)) expect("post_clear", post.id, "schema");
-  if (test === 14) expect("post_room", post.id, "schema", broken.id);
+  if ([4, 5, 11].includes(test)) expect("post_clear", post.id, "schema");
   if (test === 6) expect("post_near", slide.id, "missing_table", "post");
   if (test === 7) {
     expect("chute_ends", chute.id, "missing_table", "pit");

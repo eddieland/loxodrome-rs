@@ -116,7 +116,7 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 
 Use `links_to` for membership and `written` for all forward entries, including repeats. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
-`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order, so check every tie that can change the answer, as in [post_clear](tests/park/rules/post_clear.py). Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
+`near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. A thing skips itself. Ties come in id order. [post_clear](tests/park/rules/post_clear.py) names and pins the first frame the post does not carry. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Exercise the farthest search in an example.
 
 For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs":"OGC:CRS84","covers":{"shell":[[-200000,-200000],[200000,-200000],[200000,200000],[-200000,200000]],"kinds":{"net":{"shell":[[-200000,-200000],[100000,-200000],[100000,200000],[-200000,200000]]},"slide":"world"},"incoming_m":{"frame.posts":3}},"post":[{"id":"P","geometry":[99000,0]}],"slide":[],"net":[]}`
 
@@ -148,7 +148,7 @@ In examples `P@A` means an emission about A, `S/P` judges a link, and `S/P@A` do
 
 ## Gaps and bounds
 
-At each distance a certain fault wins. If none is certain and a link is unknown, give a gap. Move farther only if all belong. Probe forward lists with `frame.knows(Frame.posts)` and keep independent reads inside each partner’s callback.
+In `post.clear`, a missing support list on a nearer frame gives a gap naming that frame and no pass, even when filling in the list can only reveal a finding. For independent pairs keep each uncertain read inside its partner’s callback, as in [post_room](tests/park/rules/post_room.py) and [post_apron](tests/park/rules/post_apron.py).
 
 | What the rule needs | Reason |
 | --- | --- |

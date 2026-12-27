@@ -144,27 +144,13 @@ def test_rename_only_changes_presentation() -> None:
 
 
 def test_rename_still_checks_every_verdict() -> None:
-    # Plant the old mistake in a private copy. The first frame decides even on ties.
-    path = Path("rules/post_clear.py")
-    source = (PARK / path).read_text()
-    source = (
-        source[: source.index("        if frame.knows")]
-        + """        if frame.links_to(Frame.posts, post):
-            continue
-        frame.name_in_finding()
-        return Measured(post.distance_to(frame)).at(frame.nearest(place))
-    return Measured.nothing()
-
-
-EXAMPLES = []
-"""
-    )
-    result = run_copy(path, source)
-    assert result.returncode == 1, result.stdout + result.stderr
-    [report] = json.loads(result.stdout)["rules"]
+    # The first tied frame can now change a finding to a gap. Keep reporting it.
+    report = run("post_clear.py", "--seed", "61", status=1)
     [note] = report["advice"]
     failure = report["failure"]
     assert note["index"] < failure["index"] and note["check"] == failure["check"] == "ids"
+    assert failure["index"] == 32
+    assert failure["actual"]["passed"] == failure["expected"]["passed"] == []
     assert failure["change"]["units"] == [["gap missing_link"], ["mm"]]
     assert failure["minimal"] and failure["example"]
 

@@ -1,13 +1,13 @@
 //! A post stands apart from other posts and from what it does not carry.
 
 use loxodrome_rules::{
-  AtLeast, Example, Judged, Length, Line, NoVerdict, Point, Reason, Rule, Thing, example, measured, meters, mm, near,
+  AtLeast, Example, Judged, Length, Line, Point, Rule, Thing, example, measured, meters, mm, near,
   nothing,
 };
 
 use crate::kinds::{Frame, Net, Post, Slide};
 
-pub const RULE: Rule<Length> = Rule::new("post.clear", 3, AtLeast("min_room_mm"))
+pub const RULE: Rule<Length> = Rule::new("post.clear", 5, AtLeast("min_room_mm"))
   .reach(meters(2.0))
   .horizon(meters(2.0));
 
@@ -17,30 +17,13 @@ pub fn judge(post: Post) -> Judged<Length> {
   if near::<Post>(place, mm(300.0))?.len() > 1 {
     return Ok(measured(mm(0.0)).at(place));
   }
+  // On a tie, near visits frames in id order. The first free frame gets the pin.
   for frame in near::<Frame>(post, meters(2.0))? {
-    if matches!(frame.links_to(Frame::POSTS, post), Ok(true)) {
+    if frame.links_to(Frame::POSTS, post)? {
       continue;
     }
-    let gap = post.distance_to(frame)?;
-    // Pin a tie on the post even if a support list changes or goes missing.
-    let mut certain = false;
-    let mut tied = false;
-    for other in near::<Frame>(post, gap)? {
-      if other != frame && post.distance_to(other)? == gap {
-        tied = true;
-      }
-      if matches!(other.links_to(Frame::POSTS, post), Ok(false)) {
-        certain = true;
-      }
-    }
-    if !certain {
-      return Err(NoVerdict::on(Reason::MissingLink, frame));
-    }
-    if tied {
-      return Ok(measured(gap).at(place));
-    }
     frame.name_in_finding();
-    return Ok(measured(gap).at(frame.nearest(place)?));
+    return Ok(measured(post.distance_to(frame)?).at(frame.nearest(place)?));
   }
   nothing()
 }
@@ -61,11 +44,21 @@ pub fn examples() -> Vec<Example> {
     .no_verdict("u0001", "missing_link")
     .north_up(),
     example(
-      "An unknown first cannot hide a known fault",
+      "A missing list comes first in a tie",
       [
         post("P", (0., 0.)),
         post("Q", (9., 0.)),
         Net::draw("A", &[(-1., 0.), (1., 0.)]),
+        Slide::draw("B", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "Q"),
+      ],
+    )
+    .no_verdict("P", "missing_link"),
+    example(
+      "Filling in the first list reveals the finding",
+      [
+        post("P", (0., 0.)),
+        post("Q", (9., 0.)),
+        Net::draw("A", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "P"),
         Slide::draw("B", &[(-1., 0.), (1., 0.)]).with(Frame::POSTS, "Q"),
       ],
     )

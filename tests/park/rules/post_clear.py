@@ -3,7 +3,6 @@ from loxodrome.rules import (
     Example,
     Length,
     Measured,
-    NoVerdict,
     draw,
     fails,
     meters,
@@ -18,7 +17,7 @@ from tests.park.kinds import Frame, Net, Post, Slide
 
 @rule(
     "post.clear",
-    version=3,
+    version=5,
     limit=AtLeast("min_room_mm", Length),
     reach=meters(2),
     horizon=meters(2),
@@ -29,24 +28,12 @@ def post_clear(post: Post) -> Measured:
     # The post itself is there too.
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
+    # On a tie, near visits frames in id order. The first free frame gets the pin.
     for frame in near(Frame, post, meters(2)):
-        if frame.knows(Frame.posts) and frame.links_to(Frame.posts, post):
+        if frame.links_to(Frame.posts, post):
             continue
-        gap = post.distance_to(frame)
-        # Pin a tie on the post even if a support list changes or goes missing.
-        certain = False
-        tied = False
-        for other in near(Frame, post, gap):
-            if other != frame and post.distance_to(other) == gap:
-                tied = True
-            if other.knows(Frame.posts) and not other.links_to(Frame.posts, post):
-                certain = True
-        if not certain:
-            raise NoVerdict("missing_link", frame)
-        if tied:
-            return Measured(gap).at(place)
         frame.name_in_finding()
-        return Measured(gap).at(frame.nearest(place))
+        return Measured(post.distance_to(frame)).at(frame.nearest(place))
     return Measured.nothing()
 
 
@@ -64,11 +51,21 @@ EXAMPLES = [
         north_up=True,
     ),
     Example(
-        "An unknown first cannot hide a known fault",
+        "A missing list comes first in a tie",
         [
             draw(Post, "P", [(0, 0)]),
             draw(Post, "Q", [(9, 0)]),
             draw(Net, "A", [(-1, 0), (1, 0)]),
+            draw(Slide, "B", [(-1, 0), (1, 0)], posts=["Q"]),
+        ],
+        no_verdict("P", "missing_link"),
+    ),
+    Example(
+        "Filling in the first list reveals the finding",
+        [
+            draw(Post, "P", [(0, 0)]),
+            draw(Post, "Q", [(9, 0)]),
+            draw(Net, "A", [(-1, 0), (1, 0)], posts=["P"]),
             draw(Slide, "B", [(-1, 0), (1, 0)], posts=["Q"]),
         ],
         fails("P", mm(0), at=(0, 0)),

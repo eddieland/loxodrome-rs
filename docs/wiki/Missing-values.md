@@ -62,9 +62,9 @@ A source outside the window could link to any post. To judge interior posts, sup
 
 ## Checking one id
 
-Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. An absent or too short list of supports on another frame at 498 mm leaves that finding intact. At a smaller distance the unknown list could change the answer and gives a gap. If all the nearest frames name P, keep looking.
+Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. If a nearer frame or the first frame in a tie lacks its support list, even a certain `post.clear` finding waits until the list is filled in, with a `missing_link` gap naming the frame and no pass recorded in the meantime.
 
-Use `frame.knows(Frame.posts)` to check that the list supplies enough ids. In TypeScript write `frame.knows("posts")`. In Rust inspect `frame.links_to(Frame::POSTS, post)` before using `?`. For `post.room` each frame has its own answer. The callback keeps a missing list on that frame's key so other findings survive.
+Use `frame.knows(Frame.posts)` to check that the list supplies enough ids. In TypeScript write `frame.knows("posts")`. In Rust inspect `frame.links_to(Frame::POSTS, post)` before using `?`. In `post.room` each frame has its own answer. If its list is unknown, the callback gives the distance as a lower bound. A frame already far enough passes either way. Otherwise only that pair gets a gap. In `post.apron` each slide's callback finds its pin and counts nearby pits independently.
 
 ## Unknown unit
 

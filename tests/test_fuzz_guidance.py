@@ -64,7 +64,7 @@ def test_single_millimetre(tmp_path: Path) -> None:
     assert not failure["actual"]["findings"] and len(failure["expected"]["findings"]) == 2
     advice = run(mutant)["literals"]
     [number] = [n for n in advice["numbers"] if n["count"] == 299]
-    assert number["line"] == 30 and number["file"].endswith("post_clear.py")
+    assert number["line"] == 29 and number["file"].endswith("post_clear.py")
     assert number["unit"] == "mm" and number["accepted"] == [300, 298]
     above = next(s for s in number["suggestions"] if 300 in s["alternatives"])
     assert above["witness"]["map"] == failure["map"]
