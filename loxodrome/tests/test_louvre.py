@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from loxodrome.rules.report import page, read_snapshot
 from loxodrome.rules.report.data import Record, sample, snapshot
 from loxodrome.rules.report.limited import fit
+from loxodrome.rules.report.louvre import PublishError, publish
 
 LIMIT = 2_000_000
 
@@ -69,3 +72,21 @@ def test_sample_retains_prior_omissions_and_only_the_drawings_it_needs() -> None
     assert not reduced["context"] and reduced["omittedDrawings"] == 4
     assert reduced["run"]["omitted"] == 33
     assert reduced["run"]["counts"] == run["counts"]
+
+
+def test_addresses(tmp_path: Path) -> None:
+    file = tmp_path / "park.html"
+    file.write_bytes(page(park(1)))
+    for address in (
+        "http://park.invalid",
+        "http://127.0.0.1.park.invalid",
+        "http://127.0.0.1@park.invalid",
+        "https://user:password@park.invalid",
+        "https://park.invalid?secret",
+        "ftp://park.invalid",
+    ):
+        with pytest.raises(PublishError):
+            publish(file, address=address, dry_run=True)
+    for address in ("http://localhost", "http://127.0.0.1", "http://[::1]", "https://park.invalid/a/"):
+        assert publish(file, address=address, dry_run=True) is None
+    assert publish(file, address="http://park.invalid", allow_http=True, dry_run=True) is None
