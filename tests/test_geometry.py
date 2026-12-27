@@ -236,6 +236,55 @@ def test_inner_survey_failure_does_not_change_an_outer_missing_value() -> None:
         assert "cause" not in missing
 
 
+@pytest.mark.parametrize("with_shown_place", [False, True])
+@pytest.mark.parametrize("located", [False, True])
+def test_nested_survey_failure_keeps_the_pins_of_outer_emissions(with_shown_place: bool, located: bool) -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured, emit
+    from loxodrome.rules.run import Judge
+
+    base = park.rule("chute.drop")
+    rows = survey(1600)
+    rows["chute"].append({**survey(None)["chute"][0], "id": "ash"})
+
+    def emit_and_check(chute: Any) -> Measured:
+        descent = chute.descent
+        end = descent.end()
+        measurement = Measured(descent.start().height_um()).at(end)
+        if with_shown_place:
+            measurement.show(top=descent.start())
+        if located:
+            start = descent.start()
+            emit(chute, lambda: Measured(1600000).at(start), start)
+            emit(chute, lambda: measurement, end)
+        else:
+            emit(chute, measurement)
+        with closing(Judge(park.schema, base)) as nested:
+            [gap] = nested.again(1)[0].gaps
+            assert gap["cause"] == "schema.height/ash@descent"
+        assert math.isnan(core.place_lon_ndeg(end._n))
+        return Measured.nothing()
+
+    rule = copy(base)
+    rule.judge = emit_and_check
+    with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, rule)) as outer:
+        answer, _ = outer.again(0)
+        assert not answer.gaps
+        key = "chute.drop/elm@elm"
+        if located:
+            first, finding = answer.findings
+            assert first["key"] == key + "#0"
+            assert first["at"] == {"lon_ndeg": 120000000000, "lat_ndeg": 2}
+            assert finding["key"] == key + "#1"
+        else:
+            [finding] = answer.findings
+            assert finding["key"] == key
+        assert finding["measured"] == 1600000
+        assert finding["at"] == {"lon_ndeg": 120000004000, "lat_ndeg": 2}
+        assert finding["shown"] == ({"top": {"lon_ndeg": 120000000000, "lat_ndeg": 2}} if with_shown_place else {})
+
+
 @pytest.mark.parametrize("change", ["edit", "switch"])
 def test_a_rule_cannot_return_a_reading_after_a_map_change(change: str) -> None:
     from copy import copy

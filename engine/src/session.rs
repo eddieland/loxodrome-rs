@@ -74,7 +74,7 @@ pub struct Session {
   pub(crate) call: Judgement,
   // Only interpreted rules can start another judgement on the same thread.
   active: Option<i32>,
-  parents: Vec<(i32, Judgement)>,
+  parents: Vec<SuspendedJudgement>,
   /// How many numbers of lines that were made are used up.
   made: Thing,
   along: along::Along,
@@ -85,6 +85,12 @@ pub struct Session {
   reasons: Shelf<Unknown>,
   /// The last of them that nobody asked for yet.
   why: Option<i32>,
+}
+
+struct SuspendedJudgement {
+  rule: i32,
+  call: Judgement,
+  emission_places: Vec<Option<Place>>,
 }
 
 /// What belongs to one judgement, even while the host runs another one.
@@ -122,6 +128,15 @@ pub(crate) struct Judgement {
   near_error: Option<String>,
   invalid: bool,
   cause: Option<String>,
+}
+
+impl Judgement {
+  fn emission_pins(&mut self) -> impl Iterator<Item = &mut i32> {
+    self
+      .emitted
+      .iter_mut()
+      .flat_map(|one| std::iter::once(&mut one.place).chain(one.shown.iter_mut().map(|(_, place)| place)))
+  }
 }
 
 /// Evidence of a list on a source rejected for an absent destination.
@@ -311,21 +326,34 @@ impl Session {
   /// The judge owns the accumulating report, so recursive use of that
   /// very judge would mix two reports.
   pub fn enter(&mut self, rule: i32) -> Result<(), &'static str> {
-    if self.active == Some(rule) || self.parents.iter().any(|(parent, _)| *parent == rule) {
+    if self.active == Some(rule) || self.parents.iter().any(|parent| parent.rule == rule) {
       return Err("the same judge is already running");
     }
-    if let Some(parent) = self.active.replace(rule) {
-      self.parents.push((parent, std::mem::take(&mut self.call)));
+    if let Some(rule) = self.active.replace(rule) {
+      let mut call = std::mem::take(&mut self.call);
+      // Save the judge's pins before retiring the rule's tickets.
+      let emission_places = call.emission_pins().map(|pin| self.place(*pin)).collect();
+      self.parents.push(SuspendedJudgement {
+        rule,
+        call,
+        emission_places,
+      });
       self.retire();
     }
     Ok(())
   }
 
   pub(crate) fn leave(&mut self) {
-    self.active = self.parents.pop().map(|(parent, call)| {
+    self.active = self.parents.pop().map(|mut parent| {
       self.retire();
-      self.call = call;
-      parent
+      for (pin, place) in parent.call.emission_pins().zip(parent.emission_places) {
+        let restored = self.hold_place(place);
+        if restored != NOTHING {
+          *pin = restored;
+        }
+      }
+      self.call = parent.call;
+      parent.rule
     });
   }
 
