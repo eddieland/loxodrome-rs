@@ -24,6 +24,14 @@ Without a unit reject each supplied quantity. A declared but unknown unit leaves
 Give each rejected occurrence one [schema finding](results.md#schema-problems).
 Use the first trusted place as its pin. Reject all claimants to a repeated id.
 
+An unnamed row keeps its own finding across edits, even when the next
+submission uses the same row number. A new, unique id clears one occurrence
+of the same kind with the same usable drawing and all other fields unchanged.
+The comparison includes the original heights. For a park chute, `null` means
+the surveyor left a sample unmeasured. A string there breaks the height
+promise. Giving the chute an id preserves that distinction. A scalar or a row
+without a usable outline needs a fresh snapshot.
+
 An absent or wrong-kind target rejects the source. If a rejected target has a permitted
 kind, the source stays available for independent checks and the link stays unresolved.
 
@@ -72,3 +80,11 @@ On 2,000 pairs, layout 2 at `9fee251` reproduced the counts from `8b1e3c2`.
 90,994 jobs survived. Before damage 34,831 of these jobs had
 findings and 3,920 had no verdict. None became a pass. All 250 checks of an
 unaffected nearest answer kept it. All 4,000 whole reports matched the joined reports.
+
+For incremental changes, run `PARK_EDITS=1000 uv run pytest -q tests/test_bad_rows.py -k anonymous`.
+The 1,000 invented parks take 12 edits each. Add unnamed slides and nets, sometimes
+several at once, or restore one id. After every edit compare the live findings,
+the jobs without a verdict and the number of distinct schema findings with a fresh
+snapshot of all outstanding occurrences. All 12,000 comparisons matched. The [short run](../tests/test_bad_rows.py)
+uses 16 parks. [The piece tests](../tests/pieces.mjs) check that the 498 mm
+clearance finding survives a rejection of the distant support in all three languages.

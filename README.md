@@ -88,10 +88,10 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
-- A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. Both copies of a repeated id are rejected.
+- A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Both copies of a repeated id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
-- An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An anonymous row is replaced by its position in that table. An empty list takes nothing away. it says that there are no others, so leave out a kind of which you know nothing new.
+- An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, or you open a fresh map. See [anonymous edits](docs/wiki/Missing-values.md#anonymous-edits).
 
 `lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
 
@@ -115,7 +115,7 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
 
-Both `findings` and `gaps` now have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. Read [what changes for report readers](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 
@@ -188,7 +188,7 @@ why = "In winter they wear thick coats. First we want to see what it finds"
 ```
 
 - **`range`** in the file of the rule says what others may set. Without it, nobody else may set the limit.
-- **`version`** is that of the rule for which the number was chosen. If the rule has another one now, the report says so in `notes`.
+- **`version`** is that of the rule for which the number was chosen. The engine refuses a profile for another version.
 - **`except`** works as beside the rule: another limit or severity by one of the `limits_by` of the schema, or `off = true`. A profile that would loosen an exception of the rule without naming it is refused, with what to write.
 - **`trial = true`**, here or beside the rule: its findings stand in `tried` in the report, and count for nothing. A new rule begins so.
 - **To try a new version beside the old one**, give it a file and an id of its own, `swing.room-next`, on trial.

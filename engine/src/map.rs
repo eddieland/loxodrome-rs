@@ -33,6 +33,9 @@ pub const EMPTY: f64 = f64::INFINITY;
 pub const TEXT_UNKNOWN: u32 = u32::MAX;
 /// A text that the data says is empty.
 pub const TEXT_EMPTY: u32 = u32::MAX - 1;
+/// An id mentioned only in links. Even a rejected or removed row has
+/// already used its id and cannot identify a second anonymous occurrence.
+const NO_ROW: u32 = u32::MAX;
 /// Number of links that the data does not have.
 const LINKS_UNKNOWN: u32 = u32::MAX;
 /// Whole numbers from here on are not kept exactly.
@@ -226,6 +229,8 @@ pub struct Map {
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
   pub(crate) omitted: Vec<Omitted>,
+  /// Distinguish anonymous occurrences from different submissions.
+  pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
   tree: OnceCell<Tree>,
   /// The last long line searched for a nearest place.
@@ -379,12 +384,19 @@ impl Map {
     }
   }
 
+  pub(crate) fn new_row_id(&self, id: &str) -> bool {
+    self
+      .ids
+      .find(id)
+      .is_none_or(|thing| self.rows[thing as usize] == NO_ROW)
+  }
+
   fn thing(&mut self, id: &str) -> Thing {
     let thing = self.ids.number(id);
     let all = thing as usize + 1;
     if self.kinds.len() < all {
       self.kinds.resize(all, NOT_HERE);
-      self.rows.resize(all, 0);
+      self.rows.resize(all, NO_ROW);
       self.first.resize(all, 0);
       self.count.resize(all, 0);
     }
@@ -479,8 +491,12 @@ impl Map {
         })
         .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
       if let Some(defect) = defect {
-        let omission = Omitted::from_batch(batch, row, located, defect, &kind);
+        let mut omission = Omitted::from_batch(batch, row, located, defect, &kind, self.edit);
+        if located {
+          omission.repair = defects.repairs.remove(&row);
+        }
         let thing = self.thing(&omission.id);
+        self.rows[thing as usize] = row as u32;
         self.omitted.push(omission);
         self.take_away(thing);
         placed.push(None);
@@ -521,7 +537,7 @@ impl Map {
     }
     for (row, property, defect) in defects.units {
       if placed[row].is_some() {
-        let cell = Omitted::from_batch(batch, row, true, defect, &kind);
+        let cell = Omitted::from_batch(batch, row, true, defect, &kind, self.edit);
         let mut finding = cell.finding;
         finding["severity"] = "error".into();
         self
@@ -851,7 +867,7 @@ fn project(lat: &[i64], lon: &[i64]) -> Vec<Ecef> {
   })
 }
 
-fn check_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_id(id: &str) -> Result<(), String> {
   let fits = !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_graphic());
   if fits {
     Ok(())

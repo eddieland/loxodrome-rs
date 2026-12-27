@@ -134,13 +134,11 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
       "of": T::NAME,
     },
   });
-  if !rule.numbers.is_empty() {
-    said["numbers"] = rule
-      .numbers
-      .iter()
-      .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
-      .collect();
-  }
+  said["numbers"] = rule
+    .numbers
+    .iter()
+    .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
+    .collect();
   if let Some(reach) = rule.reach {
     said["reach"] = plain(reach);
   }
@@ -151,13 +149,15 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
 /// links. `T` is what it holds.
 #[derive(Debug)]
 pub struct Property<T> {
+  pub(crate) number: i32,
   pub(crate) name: &'static str,
   holds: PhantomData<T>,
 }
 
 impl<T> Property<T> {
-  pub const fn new(name: &'static str) -> Self {
+  pub const fn new(name: &'static str, number: i32) -> Self {
     Self {
+      number,
       name,
       holds: PhantomData,
     }

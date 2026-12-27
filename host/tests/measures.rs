@@ -79,7 +79,7 @@ fn rule(edition: &Option<String>, before: &str) -> Vec<u8> {
   };
   let section = json!({
     "format": 2, "words_of_core": 2, "schema": layout().digest(), "measures": {"around": edition},
-    "rule": {
+    "rule": {"numbers": [],
       "id": "post.around", "version": 1, "text": "Some.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(5), "stricter": -1, "why": "So"}, "exceptions": [],
     },

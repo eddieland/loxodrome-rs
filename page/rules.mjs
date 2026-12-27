@@ -23,6 +23,14 @@ function answer(text) {
 /** A call of the core with a text. */
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
+/** Tie the displayed threshold to its limit and explain a variable breach. */
+export function describeLimit({ name, certain, alternatives }, threshold) {
+  const others = alternatives.join(", ");
+  if (certain) return `${threshold} (${name}${others ? `, possibly also ${others}` : ""})`;
+  const possible = others ? ` Other possible breaches include ${others}.` : "";
+  return `${threshold} (${name}, possible breach). At least one limit is broken.${possible}`;
+}
+
 /** The numbers of the texts of a module while there is no map. */
 const absent = ({ texts }) => Array.from({ length: texts }, (_, at) => ABSENT - at);
 
@@ -145,6 +153,7 @@ export class Measures {
  */
 export class Rule {
   constructor(core, schema, bytes, measures = [], { file = "", profile = "" } = {}) {
+    if (typeof core.judge_nothing !== "function") throw new Error("Update the engine to finish calls without readings.");
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
     const [section] = WebAssembly.Module.customSections(this.module, "rule");

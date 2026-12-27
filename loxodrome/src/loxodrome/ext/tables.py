@@ -81,7 +81,8 @@ def open_map(schema: Schema, **tables: Any) -> Map:
 def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
     """Findings, gaps and counts for absent data as one Arrow table.
 
-    Use key and subjects for findings and gaps. Counts have neither a key nor subjects.
+    Findings and gaps share key and subjects. A finding carries limit_certain
+    and limit_alternatives. Counts have neither a key nor subjects.
     Set geometry for a GeoArrow WKB point per finding and GeoParquet metadata.
     A gap has no known place. Its geometry is null.
     """
@@ -220,12 +221,10 @@ def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, st
             if prop.reverse_of:
                 raise SchemaError(f"{kind.table}.{key}: reverse links follow from {prop.reverse_of}")
             matches.append((prop, None))
-        elif (
-            issubclass(prop.type, Quantity)
-            and key.startswith(prop.name + "_")
-            and key[len(prop.name) + 1 :] in prop.type.units
-        ):
-            matches.append((prop, key[len(prop.name) + 1 :]))
+        elif issubclass(prop.type, Quantity) and key.startswith(prop.name + "_"):
+            unit = key[len(prop.name) + 1 :]
+            if unit in prop.type.units:
+                matches.append((prop, unit))
     if len(matches) != 1:
         raise SchemaError(f"{kind.table}.{key}: unknown or ambiguous property or unit")
     return matches[0]

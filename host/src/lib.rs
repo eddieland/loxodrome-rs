@@ -18,7 +18,7 @@ use loxodrome_engine::schema::Schema;
 use loxodrome_engine::session::{self, with};
 use loxodrome_engine::{example, judge, measures, rows};
 use running::{Alone, Running};
-pub use running::{Cost, State, asked, charge_profile, limit_profile};
+pub use running::{Cost, State, asked, charge_profile, checked_read, limit_profile};
 use serde_json::{Value, json};
 pub use wasmtime;
 use wasmtime::{Config, Engine, ExternType, Module, ValType};

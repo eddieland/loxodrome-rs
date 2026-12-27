@@ -46,12 +46,12 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
 
 Ride `h` now counts and breaks `max_start_mm`.
 Use flat names in a profile. One reason and version cover all changes to that
-rule. A version mismatch raises a note. Match the rule version, independent of
-the schema version.
+rule. The engine refuses a profile for another rule version. Check the
+values again when the rule changes. The schema has its own version.
 
 ## Add an exception
 
-In the park, a Chute is a line with two required yes-or-no properties
+In the park, each Chute has required yes-or-no properties including
 `staffed` and `has_rail`. Each can still be missing from incomplete data.
 The schema lists both names at the top in `limits_by`. For another schema add
 the names there first. Here is an exception in a profile.
@@ -71,10 +71,73 @@ either limit, both, severity or `off`. Profile exceptions extend the rule's
 list. At the same place only fields the profile sets replace earlier ones.
 For example, setting the platform limit for staff leaves the exit exception
 in force. Inputs apply to the whole rule.
-An unknown flag gives no verdict only if it could change whether the
-measurement fails. An explicit null on an optional flag matches neither
-boolean. An earlier selector in `limits_by` takes precedence between two
-single-property matches. Naming both together takes precedence over either.
+An explicit null on an optional flag matches neither boolean. An earlier
+selector in `limits_by` takes precedence between two single-property matches.
+Naming both together takes precedence over either.
+
+## When the flag is missing
+
+Suppose a ride starts at 2000 mm and ends at 300 mm. Replace the exception
+in the rule file above with these two.
+
+```toml
+except = [
+  { where = { staffed = true }, max_start_mm = 1900, max_end_mm = 350, severity = "info" },
+  { where = { staffed = false }, max_start_mm = 2100, max_end_mm = 250, severity = "error" },
+]
+```
+
+| Staffed | Platform | Exit | Verdict |
+| --- | --- | --- | --- |
+| Yes | 2000 exceeds 1900 | 300 fits | Finding, info |
+| No | 2000 fits | 300 exceeds 250 | Finding, error |
+
+With staffing unknown, **the ride fails either way**. Keep the limits
+together for each possible answer. Combining 2100 and 350 would invent a
+place where this ride passes.
+
+* Give one finding. Prefer a limit that breaks in every case. If none does,
+  name the first possible breach in declaration order, primary first. This
+  works even when one limit counts posts and another measures a length.
+* Here `limit.name` is `max_start_mm`, `limit.certain` is false and
+  `limit.alternatives` is `["max_end_mm"]`. The list contains every other
+  limit that can break, in declaration order, including simultaneous
+  breaches. It is empty when there are no others. The verdict is certain
+  even if the named limit varies.
+* Give the measurement and unit of that limit. Show the loosest setting
+  it actually breaks and the exception that supplied it. Here those are
+  2000 mm, 1900 mm and `{"staffed":"true"}`. Use the highest severity
+  among possible failures, here `error`. A pass contributes no severity.
+* The engine checks each end of a link separately. If either end must
+  fail, the link fails. Prefer an individually certain breach, then the
+  failing end with higher severity, then declaration order.
+  For the same limit at both ends, prefer the stricter setting on a tie.
+
+If every case passes, the ride passes. If some pass and some fail, the gap
+names the first unknown in `limits_by` whose value can change pass to fail
+while all other values stay fixed. For example, if staffing changes only
+severity and the rail alone changes the verdict, `about` is `has_rail`.
+Switching the rule off counts as a pass for this comparison.
+
+[The park test](../tests/test_combinations.py) checks every completion of
+three flags, including nested places, against fresh runs and settings edits.
+
+### When both ends share an unknown parent
+
+In the [width test](../engine/src/judge_tests.rs), a 90 mm link joins A
+and B in the same court. The court's parent sets the minimum at each end.
+
+| Court's parent | Minimum at A | Minimum at B | Failing end |
+| --- | ---: | ---: | --- |
+| North | 100 mm | 80 mm | A |
+| South or explicitly no parent | 80 mm | 100 mm | B |
+
+The link fails either way. If the court's `within` field is omitted, the
+engine reports **one `missing_link` gap** for the pair with `about` set to
+`within`. It checks the two ends separately, so it allows A to pass outside
+North and B to pass inside North. The court cannot be in both places.
+Supplying the parent, including an explicit `null` when there is none,
+gives one finding.
 
 ## Write the code
 
@@ -82,8 +145,7 @@ A rule returns the primary measurement. Declare additional inputs and limits
 in `numbers`. Read an input with `setting`. Give each additional limit its
 own measurement with `also`, once on every path that returns a measurement.
 The engine rounds each separately and compares them at the same place.
-A certain failure wins over an uncertain one. Of two certain failures, the
-higher severity wins, then declaration order, primary first.
+For each subject or emitted target, the engine compares all limits together.
 
 ```python
 from loxodrome.rules import (

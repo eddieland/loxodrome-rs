@@ -9,7 +9,7 @@
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
 //!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
 //!           "limit": {"name": "min_room_mm", "value": {"count": 1200, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "…"},
-//!           "reach": {"count": 5, "unit": "m", "of": "Length"},
+//!           "numbers": [], "reach": {"count": 5, "unit": "m", "of": "Length"},
 //!           "exceptions": [{"where": {"age_group": "toddlers"}, "limit": {"count": 900, "unit": "mm", "of": "Length"}, "off": null}]},
 //!  "examples": [{"name": "…", "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 2}}],
 //!                "expect": [{"on": "A", "value": {"count": 1, "unit": "m", "of": "Length"}, "at": [0, 0], "shown": {}},
@@ -86,7 +86,6 @@ pub(crate) struct Declared {
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
   pub limit: Limit,
-  #[serde(default)]
   pub numbers: Vec<Number>,
   #[serde(default)]
   exceptions: Vec<Except>,
@@ -185,8 +184,10 @@ pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), Strin
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
-  if reserved.contains(&primary) {
-    return Err(format!("Rename the primary limit `{primary}` because it is reserved"));
+  if reserved.contains(&primary) || primary.trim().is_empty() {
+    return Err(format!(
+      "Rename the primary limit `{primary}` because its name is empty or reserved."
+    ));
   }
   let mut used = std::collections::BTreeSet::from([primary]);
   for number in numbers {
@@ -224,7 +225,7 @@ struct Except {
 /// Another limit somewhere, in the unit of the limit.
 #[derive(Debug, Clone)]
 pub(crate) struct Exception {
-  /// With the names that properties have now.
+  /// The selectors named by this exception.
   pub place: BTreeMap<String, String>,
   pub limit: Option<f64>,
   pub numbers: BTreeMap<String, i64>,
@@ -359,7 +360,7 @@ impl Section {
     }
     if section.schema != schema.digest {
       return Err(format!(
-        "{id} was built for another schema than {}, version {}, as it is now. Build it again",
+        "{id} was built for another schema than {}, version {}, as it is now, so rebuild it.",
         schema.name, schema.version
       ));
     }
@@ -369,7 +370,7 @@ impl Section {
       .find(|(file, was)| schema.words.get(*file) != Some(was))
     {
       return Err(format!(
-        "{id} was built with other words than {file} has now. Build it again"
+        "{id} was built with other words than {file} has now, so rebuild it."
       ));
     }
     for (name, was) in &section.measures {
@@ -379,7 +380,7 @@ impl Section {
         .ok_or_else(|| format!("{id} asks for {name}, which this schema does not measure"))?;
       if now.edition.as_ref() != Some(was) {
         return Err(format!(
-          "{id} was built with another edition of the measurement {name}. Build it again"
+          "{id} was built with another edition of the measurement {name}, so rebuild it."
         ));
       }
     }

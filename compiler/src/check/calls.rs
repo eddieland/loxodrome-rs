@@ -26,7 +26,7 @@ const SHOWN: u64 = 16;
 fn words_of(kind: &Type) -> Vec<&'static str> {
   match kind {
     Type::Thing(kinds) => {
-      let mut all = vec!["name_in_finding", "knows"];
+      let mut all = vec!["name_in_finding", "knows", "links_to"];
       for (base, words) in [
         (POINT, &["place"][..]),
         (
@@ -747,6 +747,18 @@ impl Body<'_, '_> {
     }
     match (&kind, name) {
       (Type::Measured, "show") => return self.show(values, named, at, out),
+      (Type::Thing(kinds), "links_to") => {
+        let [link, other] = values else {
+          return Err(Problem::new(
+            at,
+            "give a link and its target: `frame.links_to(Frame.posts, post)`",
+          ));
+        };
+        if !named.is_empty() {
+          return Err(Problem::new(at, "`links_to` takes two positional arguments"));
+        }
+        return self.links_to(kinds.number(), link, other, out);
+      }
       (Type::Thing(kinds), "knows") => {
         let number = kinds.number();
         if !named.is_empty() {

@@ -17,7 +17,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
 from loxodrome.rules.measure import Place, position
 from loxodrome.rules.quantities import Length, meters, mm
-from loxodrome.rules.rule import AtMost, Example, Measured, draw, fails, rule
+from loxodrome.rules.rule import AtMost, Example, Measured, draw, fails, no_verdict, rule
 from loxodrome.rules.run import Judge, Live, Map, Outcome
 from loxodrome.rules.schema import Line, Schema
 
@@ -41,6 +41,14 @@ def _with(rule: Loaded, **other: Any) -> Loaded:
     changed = copy(rule)
     vars(changed).update(other)
     return changed
+
+
+def test_a_gap_example_requires_the_whole_link_key() -> None:
+    rule = PARK.rule("post.near")
+    missing = next(one for one in rule.examples if one.name == "The post is not there")
+    partial = Example(missing.name, missing.things, no_verdict("S", "missing_thing"))
+    [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, partial]))
+    assert "no missing_thing on S" in problem and "post.near/S/P" in problem
 
 
 def test_a_wrong_example_is_told_once() -> None:

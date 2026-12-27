@@ -78,12 +78,8 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let of = text(&rule["limit"]["value"]["of"]);
   let of = if of.is_empty() { text(&rule["limit"]["of"]) } else { of };
   let unit = Unit::named(&schema, &name, &of)?;
-  let mut numbers: Vec<Number> = rule
-    .get("numbers")
-    .map(|value| serde_json::from_value(value.clone()))
-    .transpose()
-    .map_err(|error| format!("numbers: {error}"))?
-    .unwrap_or_default();
+  let mut numbers: Vec<Number> = serde_json::from_value(rule["numbers"].clone())
+    .map_err(|error| format!("Declare the rule's numbers as a list ({error})."))?;
   check_names(&name, &numbers)?;
   let file = parsed(file)?;
   let lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
@@ -301,10 +297,12 @@ impl Settings {
           rule.version
         ));
       }
-      Some(version) if version != i64::from(rule.version) => self.notes.push(format!(
-        "the profile was written for version {version}, and this is version {}: look whether its numbers still fit",
-        rule.version
-      )),
+      Some(version) if version != i64::from(rule.version) => {
+        return Err(format!(
+          "Update the profile for version {} of the rule because it specifies version {version}.",
+          rule.version
+        ));
+      }
       _ => {}
     }
     if let Some(limit) = lines.limit {
@@ -614,7 +612,7 @@ impl Lines {
             }
           };
         }
-        "numbers" if name != limit => {
+        "numbers" => {
           let entries = value.as_table().ok_or_else(|| needs("a table of named numbers"))?;
           for key in entries.keys() {
             if !numbers.iter().any(|n| n.name == **key.get_ref()) {

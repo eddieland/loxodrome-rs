@@ -29,6 +29,7 @@ impl Defect {
 #[derive(Default)]
 pub(crate) struct Defects {
   pub rows: BTreeMap<usize, Defect>,
+  pub repairs: BTreeMap<usize, Box<crate::rows::Repair>>,
   pub units: Vec<(usize, usize, Defect)>,
 }
 
@@ -47,11 +48,18 @@ pub(crate) struct Omitted {
   pub bad_targets: Vec<usize>,
   pub finding: Value,
   #[serde(skip)]
-  pub anonymous_row: Option<usize>,
+  pub repair: Option<Box<crate::rows::Repair>>,
 }
 
 impl Omitted {
-  pub(super) fn from_batch(batch: &Batch<'_>, row: usize, located: bool, defect: Defect, kind: &Kind) -> Self {
+  pub(super) fn from_batch(
+    batch: &Batch<'_>,
+    row: usize,
+    located: bool,
+    defect: Defect,
+    kind: &Kind,
+    edit: usize,
+  ) -> Self {
     let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
     let plan = if located {
       range.map(|i| [batch.lon_ndeg[i], batch.lat_ndeg[i]]).collect()
@@ -78,9 +86,9 @@ impl Omitted {
       missing_tables: Vec::new(),
       bad_targets: Vec::new(),
       finding: Value::Null,
-      anonymous_row: None,
+      repair: None,
     };
-    omitted.describe(kind, row, defect);
+    omitted.describe(kind, row, defect, edit);
     omitted
   }
 
@@ -94,26 +102,28 @@ impl Omitted {
     }
   }
 
-  fn describe(&mut self, kind: &Kind, row: usize, defect: Defect) {
+  fn describe(&mut self, kind: &Kind, row: usize, defect: Defect, edit: usize) {
     let Defect {
       code,
       property,
       mut found,
       expected,
     } = defect;
-    let anonymous = self.id.is_empty() && !(property == "id" && found.is_string());
+    let anonymous = self.id.is_empty();
     let id = (!anonymous).then_some(&self.id);
     let label = id.map_or_else(String::new, |id| format!(" (id {})", json!(id)));
     // An ordinary id survives reordering. Only an anonymous or ambiguous
     // occurrence needs its source row as well.
     let rule = format!("schema.{code}");
-    let occurrence = anonymous || code == "duplicate_id" || self.id.is_empty();
+    let occurrence = anonymous || code == "duplicate_id";
+    let submission = (anonymous && edit > 0).then(|| format!("edit {edit}"));
     let ordinal = occurrence.then(|| (row + 1).to_string());
     let judged = id
       .map(String::as_str)
       .into_iter()
       .chain(occurrence.then_some(kind.name.as_str()))
-      .chain(ordinal.as_deref());
+      .chain(ordinal.as_deref())
+      .chain(submission.as_deref());
     let key = crate::judge::result_key(&rule, judged, [property.as_str()]);
     let at = self
       .plan
@@ -132,12 +142,15 @@ impl Omitted {
       "rule":rule, "version":1, "key":key, "at":at, "subjects":subjects,
       "kind":kind.name, "row":row+1, "property":property, "found":found, "expected":expected,
       "detail":text, "shown":{}, "measured":0, "unit":"values",
-      "limit":{"name":"required","value":1,"where":{}},
+      "limit":{"name":"required","value":1,"where":{},"certain":true,"alternatives":[]},
     });
     if anonymous {
-      self.anonymous_row = Some(row);
       // A legal id cannot contain a space.
-      self.id = format!("{} row {}", kind.name, row + 1);
+      self.id = where_;
+      if let Some(edit) = submission {
+        self.id.push(' ');
+        self.id.push_str(&edit);
+      }
     }
   }
 }
@@ -247,7 +260,7 @@ impl Map {
                 missing_tables: Vec::new(),
                 bad_targets: Vec::new(),
                 finding: Value::Null,
-                anonymous_row: None,
+                repair: None,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
               let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});
@@ -266,7 +279,7 @@ impl Map {
                 .get(&thing)
                 .copied()
                 .unwrap_or(self.rows[thing as usize] as usize);
-              o.describe(kind, row, defect);
+              o.describe(kind, row, defect, 0);
               o
             });
             if there == NOT_HERE {

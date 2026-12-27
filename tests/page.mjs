@@ -84,6 +84,18 @@ const [, , wide, high] = ((await page.getAttribute("svg", "viewBox")) ?? "0 0 0 
 if (!(high > wide / 200)) wrong.push(`one line that leads east is drawn in a box of ${wide} by ${high}`);
 if (drawnThere.reduce((sum, one) => sum + one, 0) !== things) wrong.push(`it draws ${drawnThere} of ${things} things`);
 
+await page.unroute("**/map.json");
+await page.route("**/map.json", (route) => route.fulfill({ json: {
+  crs: "OGC:CRS84", units: { swing: { seats: "widgets" } },
+  swing: [{ id: "A", geometry: [[139e9, 35e9], [139.0001e9, 35e9]], seats: 2 }],
+} }));
+await page.reload();
+await page.waitForFunction(() => document.body.dataset.said);
+const withBadUnit = JSON.parse(await page.evaluate(() => document.body.dataset.said));
+if (withBadUnit.findings[0]?.rule !== "schema.invalid_unit" || await page.locator("svg path").count() !== 1) {
+  wrong.push(`a bad unit should leave its row visible: ${JSON.stringify(withBadUnit)}`);
+}
+
 await browser.close();
 server.close();
 console.log(wrong.length ? wrong.join("\n") : `${languages.join(", ")}: the page and Python agree: ${second.findings.map(({ key, measured }) => `${key} ${measured} mm`).join(", ")}`);

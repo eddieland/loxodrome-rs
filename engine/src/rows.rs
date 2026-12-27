@@ -40,6 +40,10 @@ struct Drawn {
   malformed: Option<Box<Value>>,
 }
 
+/// The original fields except the id. Keep the named drawing verbatim:
+/// an invalid height and an unmeasured sample share a storage sentinel.
+pub(crate) type Repair = Row;
+
 #[derive(Default)]
 struct Input {
   header: Row,
@@ -103,6 +107,9 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       );
     }
     named::plan(schema, row, i, &mut batch, &mut bad);
+    if batch.ids[i].is_empty() && batch.starts[i] != batch.starts[i + 1] {
+      bad.repairs.insert(i, Box::new(row.values.clone()));
+    }
     let invalid = row.values.keys().filter_map(|key| {
       let (code, expected) = match property(schema, kind, key) {
         Err(_) => {
@@ -175,7 +182,7 @@ fn property<'a>(schema: &'a Schema, kind: u8, key: &str) -> Result<&'a Property,
   let Some(one) = schema.of(kind).find(|one| one.name == key) else {
     let known = schema.of(kind).filter(|one| one.reverse_of.is_none());
     let known: Vec<&str> = known.map(|one| one.name.as_str()).collect();
-    return Err(format!("{name} has no property {key:?}. It has: {}", known.join(", ")));
+    return Err(format!("{name} has no property {key:?} among {}.", known.join(", ")));
   };
   match &one.reverse_of {
     Some(turned) => Err(format!(
@@ -354,9 +361,17 @@ pub(crate) fn partial(map: &mut Map, text: &str) -> Result<Changed, String> {
 }
 
 fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
-  let mut all;
-  let given = if let Some(simple) = named::simple(&map.schema, text) {
-    simple
+  // Only the general reader retains the original field values for
+  // comparison with an earlier anonymous row.
+  let pending = map.omitted.iter().any(|o| o.repair.is_some());
+  let simple = if pending {
+    None
+  } else {
+    named::simple(&map.schema, text)
+  };
+  let mut all = Input::default();
+  let given = if let Some(batch) = simple {
+    batch
   } else {
     all = named::decode(text)?;
     all.header.sort_keys();
@@ -390,36 +405,35 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   let was_incomplete = !map.omitted.is_empty();
   map.restore_sources();
   edited.extend(&removed);
-  // An anonymous row has no id to replace. Its key uses the table and
-  // source ordinal. A patch to another table or an empty list leaves it alone.
-  map.omitted.retain(|o| {
-    if let Some(row) = o.anonymous_row {
-      return !tables.iter().any(|(batch, _)| {
-        if batch.kind != o.kind || row >= batch.ids.len() {
-          return false;
-        }
-        // Another anonymous occurrence has the same key. A named row
-        // can restore an object's id, but cannot identify a scalar such
-        // as 7 or an object with a different known outline.
-        if batch.ids[row].is_empty() {
-          return true;
-        }
-        let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
-        o.finding["rule"] == "schema.invalid_id"
-          && (o.plan.is_empty()
-            || range
-              .map(|i| [batch.lon_ndeg[i], batch.lat_ndeg[i]])
-              .eq(o.plan.iter().copied()))
+  // Edits are upserts by id. A row number has meaning only inside
+  // its submission. A new id can account for one matching occurrence.
+  let mut claimed = HashSet::new();
+  let mut omitted = std::mem::take(&mut map.omitted);
+  omitted.retain(|o| {
+    if let Some(repair) = &o.repair {
+      let name = map.schema.table(o.kind);
+      return !all.tables.get(name).and_then(Option::as_ref).is_some_and(|rows| {
+        rows.iter().any(|row| {
+          let Some(id) = row.id.as_str() else { return false };
+          row.values == **repair
+            && row.malformed.is_none()
+            && crate::map::check_id(id).is_ok()
+            && !repeated.contains(id)
+            && map.new_row_id(id)
+            && claimed.insert(id)
+        })
       });
     }
-    !edited.contains(o.id.as_str())
+    o.finding["subjects"].as_array().is_some_and(Vec::is_empty) || !edited.contains(o.id.as_str())
   });
+  map.omitted = omitted;
   let mut changed = map.remove(&removed);
   let mut came = Vec::new();
   for (batch, bad) in tables {
     came.extend(map.add_rows(&batch, bad));
   }
   changed.extend(&came);
+  map.edit += 1;
   changed.extend(map.connect_rows(partial));
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.

@@ -129,7 +129,9 @@ impl Schema {
     let wrong = |error: serde_json::Error| format!("this is no schema: {error}");
     let Form { format } = serde_json::from_str(text).map_err(wrong)?;
     if format != FORMAT {
-      return Err(format!("this schema has the form {format}, and only {FORMAT} is known"));
+      return Err(format!(
+        "Regenerate this schema in format {FORMAT} because the engine cannot read format {format}."
+      ));
     }
     let mut schema: Self = serde_json::from_str(text).map_err(wrong)?;
     if schema.crs != "OGC:CRS84" {
@@ -248,7 +250,7 @@ impl Schema {
     self.properties.iter().filter(has)
   }
 
-  /// The place of an exception.
+  /// The selectors of an exception, with boolean values spelled as strings.
   ///
   /// # Errors
   /// Says what `limits_by` has not got, or which values there are.
@@ -284,23 +286,32 @@ impl Schema {
     Ok(place)
   }
 
-  /// The table with this name in the data.
+  /// The kind with this name in the data.
   ///
   /// # Errors
-  /// Lists the concrete kinds of the schema.
+  /// Names the concrete kinds available for rows.
   pub fn kind(&self, name: &str) -> Result<u8, String> {
-    self
+    if let Some(number) = self
       .tables()
       .find(|kind| kind.name == name)
       .and_then(|kind| kind.number)
-      .ok_or_else(|| {
-        let known: Vec<_> = self.tables().map(|kind| kind.name.as_str()).collect();
-        format!(
-          "the schema {} has no kind {name:?}. It has: {}",
-          self.name,
-          known.join(", ")
-        )
-      })
+    {
+      return Ok(number);
+    }
+    if self.kinds.iter().any(|kind| kind.name == name) {
+      let below = self.below(name)?;
+      let options = below.iter().map(|&one| self.table(one)).collect::<Vec<_>>();
+      return Err(format!(
+        "Choose a concrete kind for {name:?} from {}.",
+        options.join(", ")
+      ));
+    }
+    let known: Vec<_> = self.tables().map(|kind| kind.name.as_str()).collect();
+    Err(format!(
+      "The schema {} has no kind {name:?} among {}.",
+      self.name,
+      known.join(", ")
+    ))
   }
 
   /// Name of a kind by its number.

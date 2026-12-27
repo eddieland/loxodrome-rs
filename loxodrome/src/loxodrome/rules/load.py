@@ -82,23 +82,21 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder} has no schema.toml")
     text = printed("python", file)
     stale = not kinds.is_file() or kinds.read_text(encoding="utf-8") != text
-    if stale:
-        kinds.write_text(text, encoding="utf-8")
     name = _name(kinds)
-    if name not in sys.modules:
-        # Run this text, and not the file: Python may still have an older one compiled.
+    layout = printed("layout", file)
+    if name in sys.modules:
+        schema = schema_of(sys.modules[name])
+        if stale or (schema.layout and json.loads(schema.layout)["digest"] != json.loads(layout)["digest"]):
+            raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
+    else:
+        if stale:
+            kinds.write_text(text, encoding="utf-8")
         module = types.ModuleType(name)
         module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)
         sys.modules[name] = module
-        # With these classes and no later ones: both have the same numbers.
-        schema_of(module).layout = printed("layout", file)
-    schema = schema_of(sys.modules[name])
-    if not schema.layout:
-        # Somebody imported the classes before.
-        if stale:
-            raise SchemaError(f"{file} has changed since {name} was imported. {kinds} is new now: run this again")
-        schema.layout = printed("layout", file)
+        schema = schema_of(module)
+    schema.layout = layout
     for table in json.loads(schema.layout)["kinds"]:
         for field in table["properties"]:
             prop = schema.properties[field["number"]]

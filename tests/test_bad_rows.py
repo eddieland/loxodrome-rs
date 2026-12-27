@@ -1,6 +1,8 @@
 """A broken row is never evidence of an empty list."""
 
 import json
+import os
+import random
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -9,7 +11,7 @@ import pytest
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
-from loxodrome.rules.run import Judge, Live, Map
+from loxodrome.rules.run import Judge, Live, Map, Outcome
 
 PARK = Use(Path("tests/park"))
 
@@ -178,3 +180,169 @@ def test_an_edit_restores_the_id_of_an_anonymous_row() -> None:
         live.change({"crs": "OGC:CRS84", "slide": [slide], "removed": ["T"]})
         assert not on.findings and not live.outcome().gaps
         assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]
+
+
+def test_anonymous_edits_cannot_replace_each_other() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    close, far = rows.pop("slide")[:2]
+    del close["id"], far["id"]
+    far["geometry"] = [[-10000, 60000], [10000, 60000]]
+    with closing(Map.of_rows(PARK.schema, {**rows, "slide": []})) as on:
+        live = Live(on, [PARK.rule("post.clear"), PARK.rule("post.near")])
+        live.change({"crs": "OGC:CRS84", "slide": [close]})
+        first = live.outcome()
+        live.change({"crs": "OGC:CRS84", "slide": [far]})
+        assert first.gaps and all(gap in live.outcome().gaps for gap in first.gaps)
+        assert len({p["key"] for p in on.findings}) == 2
+        live.change({"crs": "OGC:CRS84", "slide": [{**close, "id": "S"}]})
+        assert len(on.findings) == 1
+        assert live.outcome().findings[0]["measured"] == 498
+
+
+def test_one_named_row_can_only_repair_one_identical_anonymous_object() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    slide = rows.pop("slide")[0]
+    del slide["id"]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        for _ in range(2):
+            on.change({"crs": "OGC:CRS84", "slide": [slide]})
+        on.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "other", "posts": ["P@/%"]}]})
+        assert len(on.findings) == 2
+        for _ in range(2):
+            on.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "S"}]})
+            assert len(on.findings) == 1
+        on.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "T"}]})
+        assert not on.findings
+
+
+def test_anonymous_chutes_distinguish_unmeasured_and_wrong_heights() -> None:
+    unmeasured = {"geometry": [[0, 0, None], [30000, 0, 0]], "is_wet": False}
+    wrong = {"geometry": [[0, 0, "bad"], [30000, 0, 0]], "is_wet": False}
+    with closing(Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "chute": [unmeasured, wrong]})) as on:
+        live = Live(on, [PARK.rule("chute.grade")])
+        # Repair the second occurrence first. The two lines have identical packed samples.
+        live.change({"crs": "OGC:CRS84", "chute": [{**wrong, "id": "west"}]})
+        cause = "schema.height/west@geometry"
+        assert {f["key"] for f in on.findings} == {"schema.invalid_id/chute/1@id", cause}
+        live.change({"crs": "OGC:CRS84", "chute": [{**unmeasured, "id": "east"}]})
+        report = live.outcome()
+        assert [f["key"] for f in report.findings] == [cause]
+        assert [(g["about"], g["reason"], g.get("cause")) for g in report.gaps] == [
+            ("east", "missing_height", None),
+            ("west", "schema", cause),
+        ]
+        live.change({"crs": "OGC:CRS84", "chute": [{**unmeasured, "id": "west"}]})
+        assert not live.outcome().findings
+        assert [g["reason"] for g in live.outcome().gaps] == ["missing_height", "missing_height"]
+
+
+def test_stream_of_anonymous_edits_matches_all_occurrences_together() -> None:
+    rules = [PARK.rule(name) for name in ("post.clear", "post.room", "post.load")]
+    posts = [{"id": name, "geometry": [x, 0]} for name, x in zip("PQR", (0, 80000, 160000))]
+    independent = [Judge(PARK.schema, rule) for rule in rules]
+    for seed in range(int(os.environ.get("PARK_EDITS", "16"))):
+        rng = random.Random(seed)
+        rows: dict[str, Any] = {"crs": "OGC:CRS84", "post": posts, "net": [], "slide": []}
+        pending: list[tuple[str, int]] = []
+        with closing(Map.of_rows(PARK.schema, rows)) as on:
+            live = Live(on, rules)
+            for step in range(12):
+                batch: list[Any] = []
+                if step > 1 and pending and rng.randrange(4) == 0:
+                    table, index = pending.pop(rng.randrange(len(pending)))
+                    named = {**rows[table][index], "id": f"frame{step}"}
+                    rows[table][index] = named
+                    batch.append(named)
+                else:
+                    table = rng.choice(("net", "slide"))
+                    for _ in range(rng.randint(1, 3)):
+                        x = rng.choice((0, 80000, 160000, 500000))
+                        y = rng.randrange(100, 15000)
+                        row = {"geometry": [[x - 5000, y], [x + 5000, y]], "posts": [rng.choice("PQR")]}
+                        if seed % 8 == 0 and step == 6:
+                            batch.append(7)
+                        else:
+                            pending.append((table, len(rows[table]) + len(batch)))
+                            batch.append(rng.choice([row, {**row, "id": None}, {**row, "id": ""}]))
+                    rows[table].extend(batch)
+                live.change({"crs": "OGC:CRS84", table: batch})
+                # A fresh snapshot numbers anonymous rows differently. Compare
+                # the full findings and the jobs left without a verdict.
+                expected = Outcome()
+                with closing(Map.of_rows(PARK.schema, rows)) as fresh:
+                    for judge in independent:
+                        expected.add(judge.all())
+                    count = len(fresh.findings)
+                actual = live.outcome()
+                judged = [f for f in actual.findings if not f["rule"].startswith("schema.")]
+                assert judged == expected.sorted().findings, (seed, step)
+                assert [g["key"] for g in actual.gaps] == [g["key"] for g in expected.gaps], (seed, step)
+                assert len({p["key"] for p in on.findings}) == len(on.findings) == count
+            for judge in live.judges:
+                judge.close()
+    for judge in independent:
+        judge.close()
+
+
+def test_clearance_depends_on_the_named_supports_not_their_contents() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        live = Live(on, [PARK.rule("post.clear"), PARK.rule("post.room"), PARK.rule("post.near")])
+        first = [f for f in live.outcome().findings if f["rule"] == "post.clear"]
+        assert [f["measured"] for f in first] == [498]
+        live.change({"crs": "OGC:CRS84", "post": [{**rows["post"][1], "age_group": "invalid"}]})
+        assert [f for f in live.outcome().findings if f["rule"] == "post.clear"] == first
+        assert any(g["rule"] == "post.near" and g["about"] == "Q" for g in live.outcome().gaps)
+        live.change({"crs": "OGC:CRS84", "post": [{**rows["post"][1], "geometry": [0, 91000000000]}]})
+        assert not any(f["rule"] == "post.clear" for f in live.outcome().findings)
+
+
+def test_only_membership_can_use_ids_without_following_the_links() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    park = PARK.schema.module
+    supports, carries = park.Frame.posts.number, park.Post.carries.number
+    rows["slide"][0]["posts"].append("P@/%")
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        frame, second, _ = core.things(PARK.schema.kinds.index(park.Slide))
+        post, other = core.things(PARK.schema.kinds.index(park.Post))
+        assert core.links_to(post, carries, frame) == 1
+        assert core.links_to(post, carries, second) == 0
+        assert core.links_to(other, carries, second) == 1
+        on.change({"crs": "OGC:CRS84", "post": [{**rows["post"][1], "age_group": "invalid"}]})
+        assert core.links_to(frame, supports, post) == 1
+        assert core.links_to(second, supports, post) == 0
+        with pytest.raises(ValueError, match="blocked"):
+            core.link_count(frame, supports)
+        core.begin(frame, -1)
+        with pytest.raises(ValueError, match="blocked"):
+            core.link_at(frame, supports, 0)
+        del rows["slide"][1]["posts"]
+        on.change({"crs": "OGC:CRS84", "slide": [rows["slide"][1]]})
+        assert core.links_to(second, supports, post) == -1
+        with pytest.raises(ValueError, match="blocked"):
+            core.links_to(post, carries, second)
+
+
+def test_replaying_a_rejected_or_removed_id_cannot_claim_a_second_occurrence() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    slide = rows.pop("slide")[0]
+    del slide["id"]
+    slide["age_group"] = "typo"
+    with closing(Map.of_rows(PARK.schema, {**rows, "slide": [slide, slide]})) as on:
+        for _ in range(2):
+            on.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "S"}]})
+            assert len(on.findings) == 2
+        on.change({"crs": "OGC:CRS84", "removed": ["S"]})
+        on.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "S"}]})
+        on.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "S", "age_group": None}]})
+        assert len(on.findings) == 1 and not on.findings[0]["subjects"]
+
+
+def test_an_id_only_named_in_a_link_can_still_repair_an_object() -> None:
+    rows = json.loads(Path("tests/park/single.json").read_text())
+    post = rows["post"][0].copy()
+    del rows["post"][0]["id"]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        assert len(on.findings) == 2
+        on.change({"crs": "OGC:CRS84", "post": [post]})
+        assert not on.findings

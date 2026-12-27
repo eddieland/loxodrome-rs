@@ -116,7 +116,7 @@ The command returns **4** for this finding. See [[Hosts]] for all the exit codes
   "measured": 1000,
   "unit": "mm",
   "severity": "error",
-  "limit": {"name": "min_room_mm", "value": 1500, "where": {}},
+  "limit": {"name": "min_room_mm", "value": 1500, "where": {}, "certain": true, "alternatives": []},
   "shown": {}
 }
 ```

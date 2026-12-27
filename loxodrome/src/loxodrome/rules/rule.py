@@ -397,6 +397,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
             "limit": {"name": limit.name, "stricter": limit.stricter, "of": limit.of and limit.of.__name__},
+            "numbers": [dict(name=n.name, stricter=n.stricter, of=n.of and n.of.__name__) for n in rule.numbers],
             **({} if rule.reach is None else {"reach": _plain(rule.reach)}),
         },
         "examples": [
@@ -416,10 +417,6 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             for one in examples
         ],
     }
-    if rule.numbers:
-        said["rule"]["numbers"] = [
-            dict(name=n.name, stricter=n.stricter, of=n.of and n.of.__name__) for n in rule.numbers
-        ]
     if called := editions(schema, measures):
         said["measures"] = called
     return json.dumps(said, allow_nan=False, default=_no_value)

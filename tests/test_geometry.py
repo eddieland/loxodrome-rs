@@ -18,6 +18,20 @@ def survey(first: Any = 0, last: Any = -37) -> dict[str, Any]:
     return {"crs": crs, "chute": [{"id": "elm", "descent": [[120000000000, 2, first], [120000004000, 2, last]]}]}
 
 
+def test_anonymous_repair_matches_every_height_of_the_named_descent() -> None:
+    rows = survey()
+    rows["chute"][0]["id"] = ""
+    with closing(Map.of_rows(park.schema, rows)) as on:
+        [anonymous] = on.findings
+        assert anonymous["rule"] == "schema.invalid_id"
+        other = survey(last=-38)
+        other["chute"][0]["id"] = "ash"
+        on.change(other)
+        assert on.findings == [anonymous]
+        on.change(survey())
+        assert not on.findings
+
+
 def test_height_has_its_own_promise() -> None:
     with closing(Map.of_rows(park.schema, survey(None))) as on:
         [bad] = on.findings

@@ -243,7 +243,7 @@ const PRINTED: [&str; 45] = [
 ];
 
 /// What every property, or everything with a shape, has already in a language.
-const THERE: [&str; 24] = [
+const THERE: [&str; 25] = [
   "has_own_property",
   "is_prototype_of",
   "property_is_enumerable",
@@ -261,6 +261,7 @@ const THERE: [&str; 24] = [
   "int",
   "knows",
   "link",
+  "links_to",
   "name_in_finding",
   "not_known",
   "prototype",

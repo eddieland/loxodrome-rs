@@ -9,6 +9,7 @@
 
 pub mod pieces;
 mod reuse;
+mod verdict;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -95,7 +96,7 @@ struct End {
   can: Vec<Option<Held>>,
   more: Vec<Vec<Option<Held>>>,
   /// What nobody knows.
-  unknown: Option<Gap>,
+  unknown: Vec<verdict::Selector>,
 }
 
 impl End {
@@ -203,15 +204,14 @@ fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -
 ///
 /// # Errors
 /// Says what does not fit.
-pub fn open_rule(schema: &str, section: &str, file: &str, profile: &str) -> Result<i32, String> {
+pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Result<i32, String> {
+  let schema = Arc::new(Schema::read(layout)?);
+  let section = Section::read(&schema, source)?;
   let filled = if file.is_empty() {
     None
   } else {
-    Some(settings::fill(schema, section, file)?)
+    Some(settings::fill(layout, source, file)?)
   };
-  let schema = Arc::new(Schema::read(schema)?);
-  let source = section;
-  let section = Section::read(&schema, source)?;
   let id = section.rule.id.clone();
   let filled = filled.map(|text| Section::read(&schema, &text)).transpose()?;
   let mut rule = Rule::new(schema, section, source).map_err(|error| format!("{id}: {error}"))?;
@@ -1142,9 +1142,7 @@ impl Rule {
     emitted: Option<Target<'_>>,
   ) -> Result<i32, String> {
     let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
-    let mut winner: Option<(Held, f64, &String, &Unit)> = None;
-    let mut unsure = None;
-    let mut edges = Vec::new();
+    let mut readings = Vec::new();
     let own = if self.is_drawn() { &self.own } else { &self.settings };
     let rule = &self.section.rule;
     let primary = (
@@ -1169,49 +1167,49 @@ impl Rule {
         )
       });
     let checking = !own.numbers.is_empty() && self.is_drawn();
-    for (slot, (name, unit, direction, default, reading)) in std::iter::once(primary).chain(others).enumerate() {
+    for (name, unit, direction, default, reading) in std::iter::once(primary).chain(others) {
       let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
       let count = crate::rows::whole(value / unit.factor);
       if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
         return Err(format!("it measured {value}, which is no number that one can compare"));
       }
-      let verdict = self.verdict(count, slot, direction);
-      if checking {
-        let distance = (count - default) * f64::from(direction);
-        if (distance == 0.0
+      readings.push(verdict::Reading {
+        name,
+        unit: &unit.name,
+        direction,
+        default,
+        count,
+      });
+    }
+    let verdict = self.verdict(&readings);
+    if checking {
+      for (slot, reading) in readings.iter().enumerate() {
+        let distance = (reading.count - reading.default) * f64::from(reading.direction);
+        let at_edge = distance == 0.0
           && matches!(verdict, Ok(None))
-          && self
-            .ends
-            .iter()
-            .any(|e| e.choices(slot).iter().all(|v| v.is_some_and(|h| h.limit == default))))
-          || (distance == 1.0 && matches!(verdict,Ok(Some(h)) if h.limit == default))
-        {
-          edges.push((name.clone(), distance == 1.0));
+          && self.ends.iter().any(|e| {
+            e.choices(slot)
+              .iter()
+              .all(|v| v.is_some_and(|h| h.limit == reading.default))
+          });
+        let beyond = distance == 1.0
+          && matches!(&verdict, Ok(Some(b)) if b.certain && b.slot == slot && b.held.limit == reading.default);
+        if at_edge || beyond {
+          self.edges.entry(reading.name.to_owned()).or_default()[usize::from(beyond)] = true;
         }
-      }
-      match verdict {
-        Ok(Some(held)) if winner.is_none_or(|(other, ..)| held.severity > other.severity) => {
-          winner = Some((held, count, name, unit))
-        }
-        Err(gap) => {
-          unsure.get_or_insert(gap);
-        }
-        _ => {}
       }
     }
-    for (name, beyond) in edges {
-      if beyond && winner.is_some_and(|(_, _, n, _)| n == &name) || !beyond && winner.is_none() && unsure.is_none() {
-        self.edges.entry(name).or_default()[usize::from(beyond)] = true;
-      }
-    }
-    let Some((held, count, name, unit)) = winner else {
-      if let Some(gap) = unsure {
+    let breach = match verdict {
+      Err(gap) => {
         self.note(first, gap, emitted);
         return Ok(2);
       }
-      return Ok(0);
+      Ok(None) => return Ok(0),
+      Ok(Some(breach)) => breach,
     };
-    let (name, unit) = (name.clone(), unit.name.clone());
+    let held = breach.held;
+    let reading = &readings[breach.slot];
+    let (name, unit, count) = (reading.name.to_owned(), reading.unit.to_owned(), reading.count);
     self.meets(held.by.map(|at| (at, None)));
     let at = saved
       .unwrap_or_else(|| position(if place < 0 { session::place_on(first, 0) } else { place }))
@@ -1229,56 +1227,14 @@ impl Rule {
       "severity": held.severity.name(),
       "limit": {
         "name": name,
+        "certain": breach.certain,
+        "alternatives": breach.alternatives,
         "value": held.limit as i64,
         "where": held.by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place)),
       },
       "shown": std::mem::take(&mut self.shown),
     }));
     Ok(1)
-  }
-
-  /// What a value comes to: the limit that it breaks, if it does. Each end is
-  /// held against its own, and of two that are broken the worse one is told. No
-  /// verdict if that hangs on what nobody knows.
-  fn verdict(&self, count: f64, slot: usize, direction: i8) -> Result<Option<Held>, Gap> {
-    let beyond = |limit: f64| (count - limit) * f64::from(direction);
-    let is_broken = |held: &Held| beyond(held.limit) > 0.0;
-    let mut told: Option<Held> = None;
-    let mut unsure = None;
-    let mut possible = Severity::Info;
-    for end in &self.ends {
-      let choices = end.choices(slot);
-      let broken = choices.iter().flatten().filter(|held| is_broken(held));
-      let Some(severity) = broken.clone().map(|held| held.severity).max() else {
-        continue;
-      };
-      if broken.count() < choices.len() {
-        // The other end can make the finding certain. This end can
-        // then raise its severity, but cannot supply a certain limit.
-        possible = possible.max(severity);
-        unsure = unsure.or(end.unknown.as_ref());
-        continue;
-      }
-      // Of all that can hold it breaks also the loosest.
-      let loosest = choices
-        .iter()
-        .flatten()
-        .min_by(|one, other| beyond(one.limit).total_cmp(&beyond(other.limit)));
-      let Some(held) = loosest else {
-        continue;
-      };
-      let held = Held { severity, ..*held };
-      if told.is_none_or(|other| self.before(&held, &other, direction)) {
-        told = Some(held);
-      }
-    }
-    match (told, unsure) {
-      (None, Some(gap)) => Err(gap.clone()),
-      _ => Ok(told.map(|held| Held {
-        severity: held.severity.max(possible),
-        ..held
-      })),
-    }
   }
 
   /// Which of two broken limits is told: the worse one, then the stricter one,
@@ -1300,7 +1256,7 @@ impl Rule {
   /// exceptions that say something there for certain.
   fn end(&self, thing: i32, judged: i32) -> (End, MetThere) {
     let holds = self.holds();
-    let mut unknown = None;
+    let mut unknown = Vec::new();
     // One list for each property, the innermost place last, and several of
     // these if nobody knows a property.
     let mut places: Vec<Vec<Vec<Option<String>>>> = vec![Vec::new()];
@@ -1312,7 +1268,6 @@ impl Rule {
       // behind the inner ones, which are known.
       let mut can = vec![[&[None], &known[..]].concat()];
       if let Some((gap, property)) = gap.zip(property) {
-        unknown.get_or_insert(gap);
         let named = holds.exceptions.iter().filter_map(|one| one.place.get(name));
         let mut named: BTreeSet<&String> = named.collect();
         // Kinds can have different choices under the same name. An
@@ -1329,6 +1284,13 @@ impl Rule {
         let named = named.into_iter().cloned().map(Some);
         let named = named.filter(|one| !known.contains(one));
         can.extend(named.map(|one| [&[None, one], &known[..]].concat()));
+        if can.len() > 1 {
+          unknown.push(verdict::Selector {
+            gap,
+            prefixes: places.len(),
+            choices: can.len(),
+          });
+        }
       }
       let with = |before: &Vec<_>, one: &Vec<_>| [&before[..], std::slice::from_ref(one)].concat();
       places = places

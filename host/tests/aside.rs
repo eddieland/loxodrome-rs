@@ -21,7 +21,7 @@ fn rule_from(id: &str, body: &str, count: i64, pages: usize) -> Vec<u8> {
   let section = json!({
     "format": 2, "words_of_core": 2, "schema": layout.digest(), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"],
-    "rule": {
+    "rule": {"numbers": [],
       "id": id, "version": 1, "text": "Some.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(5), "stricter": -1, "why": "So"}, "exceptions": [],
     },
