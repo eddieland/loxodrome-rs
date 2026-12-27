@@ -45,6 +45,12 @@ def main() -> int:
             from loxodrome.rules import keep
 
             return keep.command(given.file)
+        if given.command in ("report", "explain") and (
+            given.use.suffix == ".lox" or (given.report and given.report.suffix == ".lox")
+        ):
+            from loxodrome.rules.keep import inspect
+
+            return inspect(given)
         if given.command == "watch":
             from loxodrome.rules import watch
 

@@ -18,7 +18,9 @@ _DRAWINGS = {"point", "line", "line_z", "line_maybe_z", "polygon"}
 _LIVE = {"schema.height", "schema.required", "schema.invalid_unit", "schema.missing_target"}
 
 
-def snapshot(run: Record, schema: Record, rows: Record, rules: Record) -> Record:
+def snapshot(
+    run: Record, schema: Record, rows: Record, rules: Record, ordinals: dict[str, int] | None = None
+) -> Record:
     """Collect portable evidence without copying private attributes or rule code."""
     main = _select(run)
     trial = _select(run["tried"])
@@ -29,7 +31,7 @@ def snapshot(run: Record, schema: Record, rows: Record, rules: Record) -> Record
         for key in part.get("passed", []):
             wanted.update(_parts(key)[1])
     rejected = {(f["kind"], f["row"]) for f in main["findings"] if f.get("rejected")}
-    things, context, omitted = _drawings(schema, rows, wanted, rejected)
+    things, context, omitted = _drawings(schema, rows, wanted, rejected, ordinals)
     # In particular a fatal problem can repeat the entire rejected input in "found".
     problems = [{k: p[k] for k in ("key", "fatal", "text")} for p in run.get("problems", [])]
     return {
@@ -102,7 +104,7 @@ def _cell(point: list[int]) -> tuple[int, int, int]:
 
 
 def _drawings(
-    schema: Record, rows: Record, wanted: set[str], rejected: set[tuple[str, int]]
+    schema: Record, rows: Record, wanted: set[str], rejected: set[tuple[str, int]], ordinals: dict[str, int] | None
 ) -> tuple[Record, list[Record], int]:
     things: Record = {}
     context: list[Record] = []
@@ -113,13 +115,17 @@ def _drawings(
             name = kind["name"]
             column = next((p for p in _fields(schema, kind) if not p["link"] and p["type"] in _DRAWINGS), None)
             for i, row in enumerate(rows.get(name, []), 1):
-                if not isinstance(row, dict) or (name, i) in rejected or not isinstance(row.get("id"), str):
+                if (
+                    not isinstance(row, dict)
+                    or (ordinals is None and (name, i) in rejected)
+                    or not isinstance(row.get("id"), str)
+                ):
                     continue
                 key = row["id"]
                 if (key in wanted) != subjects:
                     continue
                 if subjects:
-                    things[key] = {"kind": name, "row": i}
+                    things[key] = {"kind": name, "row": ordinals.get(key, i) if ordinals else i}
                 if not column or not (raw := row.get(column["name"])):
                     continue
                 shape = column["type"]

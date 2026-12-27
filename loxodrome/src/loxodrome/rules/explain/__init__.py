@@ -23,8 +23,6 @@ Record = dict[str, Any]
 
 def run(args: argparse.Namespace) -> int:
     """Keep the map, rule and profile together through all three presentations."""
-    from .text import lines
-
     use = build._relative(args.use)
     if use.is_file() and use.parent.name == "rules":
         args.rule, use = use, use.parent.parent
@@ -40,6 +38,37 @@ def run(args: argparse.Namespace) -> int:
         result = explain(args.key, use, rows, args.profile, args.rule, args.make, args.report)
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
+    return _output(args, result)
+
+
+def kept(args: argparse.Namespace, path: Path, saved: core.Kept) -> int:
+    """Observe the compiled comparison without invoking the source tools."""
+    selected, ids = _parts(args.key)
+    result = json.loads(saved.explain(selected, args.key, None))
+    result.update(format=1, key=args.key, map=str(path), profile="kept profile" if saved.profile else None)
+    if result["status"] not in ("refused", "schema", "unknown_rule"):
+        source = json.loads(saved.snapshot or "{}")
+        data, ordinals = source["rows"], source["ordinals"]
+
+        def change(rows: str) -> Record:
+            changed = json.dumps({**source, "rows": json.loads(rows)})
+            answer: Record = json.loads(saved.explain(selected, args.key, changed))
+            return answer
+
+        _details(result, ids, data, saved.schema, change)
+        for answer in result.get("occurrences", []):
+            for item in [*answer["things"], answer.get("missing", {})]:
+                if item.get("id") in ordinals:
+                    item["row"] = ordinals[item["id"]]
+        for row in result.get("stop", {}).get("rows", []):
+            if row.get("id") in ordinals:
+                row["row"] = ordinals[row["id"]]
+    return _output(args, result)
+
+
+def _output(args: argparse.Namespace, result: Record) -> int:
+    from .text import lines
+
     if args.html:
         from .page import page
 
@@ -121,8 +150,13 @@ def explain(
             result["warning"] = f"{report} used a different build of {selected} ({', '.join(changed)})."
         elif not previous:
             result["warning"] = f"{report} has no recorded build for {selected}."
+    if result["status"] != "refused":
+        _details(result, ids, json.loads(raw), layout, judge)
+    return result
+
+
+def _details(result: Record, ids: list[str], data: Record, layout: str, judge: Callable[[str], Record]) -> None:
     if "stop" in result and "example" not in result["stop"]:
-        data = json.loads(raw)
         for row in result["stop"]["rows"]:
             for i, item in enumerate(data.get(row["kind"]) or [], 1):
                 if isinstance(item, dict) and item.get("id") == row["id"]:
@@ -131,11 +165,10 @@ def explain(
     if result["status"] not in ("refused", "schema", "unknown_rule", "stopped"):
         from .facts import complete
 
-        data, kinds = json.loads(raw), json.loads(layout)
+        kinds = json.loads(layout)
         complete(result, ids, data, kinds)
         if result["status"] == "gap" and len(result["occurrences"]) == 1:
             _alternatives(result["occurrences"][0], data, kinds, judge)
-    return result
 
 
 def _alternatives(answer: Record, data: Record, layout: Record, judge: Callable[[str], Record]) -> None:

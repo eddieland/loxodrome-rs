@@ -115,6 +115,12 @@ mod rules {
       self.0.output(text)
     }
 
+    fn explain(&self, id: &str, key: &str, changed: Option<&str>) -> PyResult<String> {
+      loxodrome_profile::explain::kept(&self.0, id, key, changed)
+        .map(|v| v.to_string())
+        .map_err(PyValueError::new_err)
+    }
+
     fn replay(&self) -> PyResult<(bool, String, String)> {
       let report = self.0.replay().map_err(PyValueError::new_err)?;
       let (same, line) = self.0.compare(&report);

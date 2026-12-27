@@ -197,3 +197,50 @@ def test_hostile_files_and_changed_answers(tmp_path: Path) -> None:
     result = invoke("replay", bad, code=1)
     assert "Different engine" in result and len(result.splitlines()) == 1
     assert "swing.room/by-the-elm" in result and "swing.room/by-the-oak" in result
+
+
+def test_inspect_without_source_or_loader(tmp_path: Path) -> None:
+    file = tmp_path / "visit.lox"
+    local = tmp_path / "local.toml"
+    local.write_text('["swing.room"]\nversion = 1\nmin_room_mm = 1400\nwhy = "More space."\n')
+    invoke("judge", PLAY, "--map", ROWS, "--profile", local, "--keep", file, code=4)
+    local.unlink()
+    invoke("report", file.name, cwd=tmp_path, code=4)
+    page = (tmp_path / "report.html").read_text()
+    assert "by-the-gate" in page and "Seats of a swing" in page
+    key = "swing.room/by-the-gate"
+    result = json.loads(invoke("explain", key, file.name, "--json", "--html", "key.html", cwd=tmp_path))
+    assert result["status"] == "finding"
+    assert key in (tmp_path / "key.html").read_text()
+    assert "1400 mm" in invoke("explain", key, "--report", file.name, cwd=tmp_path)
+    assert "separate" in invoke("report", file.name, "--out", file.name, cwd=tmp_path, code=2)
+    assert "separate" in invoke("explain", key, file.name, "--html", file.name, cwd=tmp_path, code=2)
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+    assert not (tmp_path / "target").exists()
+
+
+def test_cut_and_rejected_rows_do_not_renumber_the_survey(tmp_path: Path) -> None:
+    park = Use(PARK, only=PARK / "rules/post_pair.py")
+    shell = [[-200000, -200000], [200000, -200000], [200000, 200000], [-200000, 200000]]
+    rows = {
+        "crs": CRS,
+        "covers": {"shell": shell},
+        "post": [
+            {"id": "bad", "geometry": [-180000, 0], "age_group": "other"},
+            {"id": "edge", "geometry": [199999, 0]},
+        ],
+    }
+    file = tmp_path / "window.lox"
+    with closing(Map.of_rows(park.schema, rows)) as on, closing(Judge(park.schema, park.rule("post.pair"))) as judge:
+        original = on.keep(file, [judge], record_passes=True)
+    assert original == replay(file)
+    assert any(g["reason"] == "outside_coverage" for g in original["gaps"])
+    result = json.loads(invoke("explain", "post.pair/edge", file, "--json", cwd=tmp_path))
+    [occurrence] = result["occurrences"]
+    corner = occurrence["window"][0]
+    assert corner["lon_ndeg"] == corner["lat_ndeg"] == -200000
+    assert occurrence["things"][0]["row"] == 2
+    problem = json.loads(invoke("explain", original["findings"][0]["key"], file, "--json", cwd=tmp_path))
+    assert problem["problem"]["row"] == 1
+    invoke("report", "--report", file, cwd=tmp_path, code=4)
+    assert '"edge":{"kind":"post","points":[[199999,0]],"row":2' in (tmp_path / "report.html").read_text()

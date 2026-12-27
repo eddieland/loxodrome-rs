@@ -56,8 +56,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
                 type=Path,
                 nargs="?",
                 default=None if name == "watch" else Path("."),
-                metavar="FOLDER",
-                help="folder with schema.toml and rules/",
+                metavar="FOLDER|RUN.lox" if name in ("report", "explain") else "FOLDER",
+                help="folder with schema.toml and rules/" + (" or a kept run" if name in ("report", "explain") else ""),
             )
             parser.add_argument("--profile", type=Path, help="TOML overrides for this map")
         else:

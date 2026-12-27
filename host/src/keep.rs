@@ -317,6 +317,36 @@ impl Run {
     self.settings.modules.iter().map(|m| m.bytes.as_slice())
   }
 
+  /// Select a rule by its declared id, together with its settings and
+  /// measurements.
+  ///
+  /// # Errors
+  /// Invalid budgets. A missing rule leaves the list empty for schema lookups.
+  pub fn for_explanation(&self, id: &str) -> Result<(Vec<Vec<u8>>, Value, u32), String> {
+    let budgets = loxodrome_schema::read_budgets(&self.budgets)?;
+    let times = budgets.get(id).map_or(1, |b| b.times);
+    let mut files = serde_json::json!({"profile":{"text":self.profile,"file":"kept profile"}});
+    let mut modules = Vec::new();
+    for m in &self.settings.modules {
+      if let Ok(text) = crate::says(&m.bytes)
+        && let Ok(section) = serde_json::from_str::<Value>(&text)
+        && section["rule"]["id"] == id
+      {
+        modules.push(m.bytes.clone());
+        files["override"] = serde_json::json!({"text":m.beside,"file":"kept settings"});
+        files["rule"] = files["override"].clone();
+        modules.extend(
+          self
+            .modules()
+            .filter(|m| crate::Measures::are_in(m))
+            .map(<[u8]>::to_vec),
+        );
+        break;
+      }
+    }
+    Ok((modules, files, times))
+  }
+
   /// Whether the map part contains the refused input verbatim.
   pub fn refused(&self) -> bool {
     self.settings.refused

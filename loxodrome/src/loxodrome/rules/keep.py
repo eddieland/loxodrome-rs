@@ -67,6 +67,28 @@ def command(path: Path) -> int:
     return 0 if same else 1
 
 
+def inspect(args: argparse.Namespace) -> int:
+    """Use only the saved inputs, never build or import from an archive."""
+    from loxodrome.rules import explain, report
+
+    if args.map or args.profile or getattr(args, "rule", None) or (args.report and args.use != Path(".")):
+        raise SchemaError("Give the kept run alone. It already contains the rules, map and profile.")
+    path = args.report or args.use
+    out = args.out if args.command == "report" else args.html
+    if out and out.resolve() == path.resolve():
+        raise SchemaError("Choose an output file separate from the kept run.")
+    kept = open_run(path)
+    try:
+        if args.command == "explain":
+            return explain.kept(args, path, kept)
+        same, line, fresh = _again(kept)
+        if not same:
+            raise SchemaError(line)
+        return report.kept(args, path, kept, json.loads(fresh))
+    except (ValueError, KeyError, TypeError, IndexError, RecursionError) as wrong:
+        raise SchemaError(f"Could not inspect the kept run. {wrong}") from None
+
+
 def open_run(path: Path) -> core.Kept:
     """Bound both compressed and expanded bytes and reject extra streams or trailing data."""
     try:
