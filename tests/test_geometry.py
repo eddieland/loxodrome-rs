@@ -21,7 +21,7 @@ def survey(first: Any = 0, last: Any = -37) -> dict[str, Any]:
 def test_height_has_its_own_promise() -> None:
     with closing(Map.of_rows(park.schema, survey(None))) as on:
         [bad] = on.findings
-        assert bad["rule"] == "schema.height"
+        assert bad["rule"] == "schema.height" and bad["row"] == 1
         assert bad["severity"] == "warning"
         core.begin(0, -1)
         line = core.geometry_of(0, 0, 1)
@@ -230,7 +230,7 @@ about = "The way to the sand."
     with closing(Map.of_rows(schema, {"crs": crs, "gate": [{"id": "west", "route": [[0, 0], [5, 6]]}]})) as on:
         [missing] = on.findings
         assert missing["key"] == "schema.required/west@sill_um"
-        assert missing["severity"] == "info"
+        assert missing["severity"] == "info" and missing["row"] == 1
         core.begin(0, -1)
         assert gate(0).route.length().count("um") > 0
         with pytest.raises(ValueError, match="blocked"):

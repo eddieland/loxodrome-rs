@@ -39,7 +39,7 @@ impl Survey {
       None => ("schema.required", p.severity, 0, 1, Value::Null, "values"),
     };
     let key = result_key(rule, [id], [p.name.as_str()]);
-    let finding = json!({"key":key,"rule":rule,"version":1,"subjects":[id],"kind":p.of,"property":p.name,
+    let finding = json!({"key":key,"rule":rule,"version":1,"subjects":[id],"kind":p.of,"row":row+1,"property":p.name,
       "found":found,"expected":expected,"measured":found,"unit":unit,
       "limit":{"name":"required","value":expected,"where":{}},
       "at":at,"severity":level.map(|s|s.name()).unwrap_or("error"),"shown":{},"detail":detail});

@@ -10,6 +10,7 @@ from numbers import Integral
 from typing import TYPE_CHECKING, Any, Literal
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.measurement import edited
 from loxodrome.rules.quantities import whole
 from loxodrome.rules.run import Map, Outcome
@@ -42,18 +43,31 @@ class Table:
 def open_map(schema: Schema, **tables: Any) -> Map:
     """Open a checked map. Give each table under its name in the schema.
 
-    Raises SchemaError before returning a map if any row would be lost.
+    By default any bad row raises SchemaError. With recover=True, use
+    the JSON reader, keeping schema findings on Map.findings with one-based
+    source rows. Unreadable table declarations still raise SchemaError.
     Close the map after use, for instance with contextlib.closing.
     """
     kinds = {k.table: k for k in schema.kinds}
     batches = []
+    # A table named recover remains a table. A flag cannot be table data.
+    recover = tables.pop("recover") if isinstance(tables.get("recover"), bool) else False
+    rows: dict[str, Any] | None = {"crs": "OGC:CRS84", "units": {}} if recover else None
     seen: set[str] = set()
     for name, data in sorted(tables.items()):
         if name not in kinds:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
-        batches.append(_read(schema, kinds[name], table, seen))
+        batch = _read(schema, kinds[name], table, seen, rows)
+        if batch is not None:
+            batches.append(batch)
     previous = core.selected()
+    if rows is not None:
+        try:
+            return Map.of_rows(schema, rows)
+        except BaseException:
+            core.select(previous)
+            raise
     on = Map(schema)
     try:
         edited()
@@ -103,7 +117,9 @@ class _Batch:
     links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
 
 
-def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _Batch:
+def _read(
+    schema: Schema, kind: type[Thing], table: Table, seen: set[str], rows: dict[str, Any] | None
+) -> _Batch | None:
     name = kind.table
     spatial = kind.shape != "none"
     data = table.data
@@ -140,13 +156,17 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
             raise SchemaError(f"{name}.{key}: give units and nulls only for property columns that are present")
     if not spatial and (table.z is not None or table.crs is not None):
         raise SchemaError(f"{name}: this kind has no geometry")
+    raw = column(data, name, table.id, None)[0] if arrow else data[table.id]
+    fields = _fields(schema, kind, table, data, [key for key in names if key not in required])
+    if rows is not None:
+        _recover(schema, kind, table, data, raw, fields, rows)
+        return None
+
     points = None
-    if arrow:
-        raw, _ = column(data, name, table.id, None)
-        points = geometry(data, kind, table) if spatial else None
-    else:
-        raw = data[table.id]
-        if spatial:
+    if spatial:
+        if arrow:
+            points = geometry(data, kind, table)
+        else:
             try:
                 from ._positions import shapely_positions
 
@@ -166,16 +186,9 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
     batch = _Batch(table, kind, ids, points, schema.kinds.index(kind))
     if points is not None and len(points.starts) != len(ids) + 1:
         raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
-    for key in names:
-        if key in required:
-            continue
+    for key, prop, values, units, policy in fields:
         where = f"{name}.{key}"
-        prop, suffix = _property(schema, kind, key)
-        if prop.name in batch.names:
-            raise SchemaError(f"{where}: already supplied as {batch.names[prop.name]}")
         batch.names[prop.name] = key
-        values, meta = column(data, name, key, prop) if arrow else (data[key], None)
-        units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
         factor = 1.0
         if issubclass(prop.type, Quantity):
             if len(units) != 1 or not units.issubset(prop.type.units):
@@ -186,9 +199,6 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
             factor = prop.type.factor(unit)
         elif units:
             raise SchemaError(f"{where}: this property has no unit")
-        policy = table.nulls.get(key)
-        if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):
-            raise SchemaError(f"{where}: invalid null policy {policy!r} for this property")
         cells = _cells(values, where, prop, policy, factor)
         if len(cells) != len(ids):
             raise SchemaError(f"{where}: length differs from {table.id}")
@@ -213,6 +223,69 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
     return batch
 
 
+_Field = tuple[str, Property, Any, set[str], str | None]
+
+
+def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: list[str]) -> Iterable[_Field]:
+    name = kind.table
+    seen: dict[str, str] = {}
+    arrow = not isinstance(data, Mapping)
+    if arrow:
+        from ._arrow import column
+
+    for key in names:
+        where = f"{name}.{key}"
+        prop, suffix = _property(schema, kind, key)
+        if prop.name in seen:
+            raise SchemaError(f"{where}: already supplied as {seen[prop.name]}")
+        seen[prop.name] = key
+        values, meta = column(data, name, key, prop) if arrow else (data[key], None)
+        units = {u for u in (table.units.get(key), suffix, meta) if u is not None}
+        policy = table.nulls.get(key)
+        if policy not in (None, "none", "unknown") or (policy == "none" and not (prop.optional or prop.several)):
+            raise SchemaError(f"{where}: invalid null policy {policy!r} for this property")
+        yield key, prop, values, units, policy
+
+
+def _recover(
+    schema: Schema, kind: type[Thing], table: Table, data: Any, raw: Any, fields: Iterable[_Field], rows: dict[str, Any]
+) -> None:
+    # Send every occurrence through the same edit. Dropping rows or opening
+    # them separately loses duplicates, blocked links and search evidence.
+    name = kind.table
+    output = [{"id": _row_id(value)} for value in raw]
+    rows[name] = output
+    rows["units"][name] = {}
+    if len(output) != len(raw):
+        raise SchemaError(f"{name}.{table.id}: column length differs from its values")
+    if kind.shape != "none":
+        from ._positions import geometry_rows
+
+        drawing = next(p for p in schema.of(kind) if issubclass(p.type, Geometry))
+        shapes = list(geometry_rows(data, kind, table, drawing))
+        if len(shapes) != len(output):
+            raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
+        for row, shape in zip(output, shapes):
+            row[drawing.name] = shape
+    for key, prop, values, units, policy in fields:
+        where = f"{name}.{key}"
+        if len(units) > 1:
+            raise SchemaError(f"{where}: conflicting units {sorted(units)}")
+        if units:
+            rows["units"][name][prop.name] = units.pop()
+        if len(values) != len(output):
+            raise SchemaError(f"{where}: length differs from {table.id}")
+        for i, (row, value) in enumerate(zip(output, values, strict=True)):
+            if value is None:
+                if policy is None:
+                    raise SchemaError(f"{where} row {i}: state what null means in nulls")
+                if policy == "unknown":
+                    continue
+            elif prop.links:
+                value = [_row_id(v) for v in value] if isinstance(value, (list, tuple)) else _row_id(value)
+            row[prop.name] = _json_cell(value)
+
+
 def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, str | None]:
     matches: list[tuple[Property, str | None]] = []
     for prop in schema.of(kind):
@@ -229,6 +302,21 @@ def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, st
     if len(matches) != 1:
         raise SchemaError(f"{kind.table}.{key}: unknown or ambiguous property or unit")
     return matches[0]
+
+
+def _row_id(value: Any) -> Any:
+    # Whole ids in tables are text in JSON. Leave bad ids for the shared reader.
+    if isinstance(value, Integral) and not isinstance(value, bool):
+        return str(int(value))
+    return _json_cell(value)
+
+
+def _json_cell(value: Any) -> Any:
+    # JSON has no nonfinite numbers. An object is invalid for every scalar
+    # and link, whereas text or a null could turn the bad cell into a pass.
+    if isinstance(value, float) and not math.isfinite(value):
+        return {"nonfinite": str(value)}
+    return value
 
 
 def _id(value: Any, where: str) -> str:
