@@ -55,7 +55,32 @@ A supplied table, even an empty one, covers only its own kind. Name an absent ta
 An unreadable destination can affect every reverse list for that property. Other
 link properties on the same row retain the destinations they name. Test the
 requested kinds and distance, even for empty searches. Without a usable location
-every search for that kind is uncertain. Bind the evidence to each piece's manifest.
+every search for that kind is uncertain. A known outline sets the first uncertain
+position in distance and id order. A rule can stop before it. Counting or going
+past it cancels the verdict and pending emissions. Bind the evidence to each piece's manifest.
 
 `make test-native` runs [the table](../tests/bad-rows.mjs) and [120 paired parks](../tests/bad-row-pairs.mjs).
+It also runs 48 [coverage comparisons](../tests/coverage-pairs.mjs). Repeat the longer
+run with `PARK_CASES=2000 node tests/coverage-pairs.mjs` after building the same modules.
 See [opening times and report bytes](../bench/bad-rows.md).
+
+## Checking for false passes
+
+To reproduce the missing-list defect on `1288373`, use the seven rules in
+`bad-row-pairs.mjs` on `draw(i, 2 + i % 3)`, seeds 1 through 250. Remove the net
+table on odd seeds and the slide table on even ones. Count a surviving job that
+went from findings or a gap to a pass. This reconstruction found **385** such jobs
+in 210 parks before the fix and **zero** at `6a33e1e`.
+
+The longer run uses ten rules and 16 changes. Compare the whole report with
+the joined report on both sides of each change. Then match jobs by rule and
+first id. Only an owner removed with its table can disappear. Every remaining
+answer must either agree with the original, including its measurements, or
+give a reason for no verdict. Check the expected gaps directly as well, including
+forward links, `each`, reverse lists, inherited limits, custom measurements,
+searches around places and shapes, and emissions. Check that a nearer known
+frame wins when a later one is rejected, including ties resolved by id.
+
+On 2,000 pairs, 90,994 jobs survived. Before damage 34,831 of these jobs had
+findings and 3,920 had no verdict. None became a pass. All 250 checks of an
+unaffected nearest answer kept it. All 4,000 whole reports matched the joined reports.

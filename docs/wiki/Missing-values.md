@@ -40,9 +40,11 @@ Suppose slide S links to post P and has an invalid age group. Find S in `problem
 
 A search that could include S gets `missing_thing`, even if the remaining list is empty. Its outline can rule out a distant search. Without a usable location every search for its kind is uncertain. The same checks apply to links followed while choosing a limit. Repairing the row restores those judgements.
 
-## What this costs
+## Counting the other way
 
-The map keeps separate states. The engine has to consider several possible settings. Even that cannot recover a missing incoming link. A known list on one frame can hide a missing list on another when the engine builds the reverse view. [[Judging in pieces]] checks incoming evidence conservatively and can block a job that a whole run would finish.
+Two toddler slides can overload their shared post. Delete the list of posts from one slide and the known list on the other slide still proves **one** load. It cannot prove the total. The whole run and [[Judging in pieces]] both give `unknown_incoming` and name the slide with the missing list. The piece carries that evidence even if the slide lies outside it.
+
+For `each=Frame.posts`, a slide that names P needs the post table. Without that table its pair gets `missing_table` about `post`. A missing slide table supplies no slide ids. The engine creates no pairs for those unknown slides. It still judges the known pairs on nets.
 
 Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py) and `only_an_available_choice_can_select_the_default` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs). To investigate the actual report, follow [[Debug a rule]].
 

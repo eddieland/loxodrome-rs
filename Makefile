@@ -268,6 +268,7 @@ test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modu
 	node tests/pieces.mjs
 	node tests/bad-rows.mjs
 	node tests/bad-row-pairs.mjs
+	node tests/coverage-pairs.mjs
 	cargo test -q --locked -p loxodrome-host --test pieces replay_three -- --ignored
 
 .PHONY: test-page
