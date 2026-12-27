@@ -735,3 +735,23 @@ fn repeated_keys_keep_the_last_value_and_only_bad_positions_are_omitted() {
   assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3]}]} {}"#).is_err());
   assert_eq!(map.validation("").unwrap().findings.len(), 1);
 }
+
+#[test]
+fn one_known_source_does_not_complete_a_reverse_list() {
+  for cardinality in ["one", "several"] {
+    let mut layout = schema();
+    layout["kinds"][2]["properties"][2]["link"] = json!(cardinality);
+    let mut map = Map::new(Schema::read(&signed(layout).to_string()).unwrap()).unwrap();
+    things(
+      &mut map,
+      &json!([{"id":"P","likes":[]},{"id":"S1","likes":"P"},{"id":"S2"}]),
+    )
+    .unwrap();
+    let post = map.ids.find("P").unwrap();
+    assert_eq!(map.blocked_link(post, 3), Some(("unknown_incoming", "S2".into())));
+    assert_eq!(map.links(post, 3), None);
+    things(&mut map, &json!([{"id":"S2","likes":[]}])).unwrap();
+    assert_eq!(map.blocked_link(post, 3), None);
+    assert_eq!(map.links(post, 3), Some([map.ids.find("S1").unwrap()].as_slice()));
+  }
+}

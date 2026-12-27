@@ -784,14 +784,20 @@ impl Map {
         }
       }
     }
-    pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
-    pairs.dedup();
     if let Some(id) = unknown {
       self.incomplete.insert(property, Incomplete::Incoming(id.into()));
     } else if let Some(name) = missing {
       self.incomplete.insert(property, Incomplete::Table(name.clone()));
     }
     let known = !self.incomplete.contains_key(&property);
+    // A known pair cannot make the rest of the list known. Keep the
+    // evidence in incomplete, including for workers that see no such row.
+    if known {
+      pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
+      pairs.dedup();
+    } else {
+      pairs.clear();
+    }
     let rows = self.tables[usize::from(kind)].things.len();
     let mut links = Links {
       first: vec![0; rows],
@@ -800,11 +806,8 @@ impl Map {
     };
     for (index, &(target, _)) in pairs.iter().enumerate() {
       let row = self.rows[target as usize] as usize;
-      // Without the column of anything on the map, only rows that were left out
-      // link here.
-      if links.count[row] == 0 || links.count[row] == LINKS_UNKNOWN {
+      if links.count[row] == 0 {
         links.first[row] = index as u32;
-        links.count[row] = 0;
       }
       links.count[row] += 1;
     }
