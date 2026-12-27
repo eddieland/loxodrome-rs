@@ -925,22 +925,28 @@ fn a_profile_without_quotes_or_a_table_is_refused() {
   }
 }
 
-/// A place can lie in another one, and nobody may know in which.
-#[test]
-fn places_in_places() {
+fn nested_places(optional: bool) -> Value {
   let mut schema = on();
   let mut within = schema["kinds"][2]["properties"][2].clone();
   for (name, value) in [
     ("number", json!(6)),
     ("name", json!("within")),
     ("link", json!("one")),
+    ("optional", json!(optional)),
     ("reverse_of", json!(null)),
   ] {
     within[name] = value;
   }
   schema["kinds"][2]["properties"].as_array_mut().unwrap().push(within);
   schema["kinds"][3]["properties"][0]["number"] = json!(7);
-  let schema = signed(schema);
+  schema["limits_by"] = json!(["sort", "likes", "within"]);
+  signed(schema)
+}
+
+/// A place can lie in another one, and nobody may know in which.
+#[test]
+fn places_in_places() {
+  let schema = nested_places(false);
   let mut section = section();
   section["schema"] = schema["digest"].clone();
   let judged = |file: &str, profile: &str, rows: Value| {
@@ -986,6 +992,62 @@ fn places_in_places() {
   let what = "all that lies there is where the rule is off, for likes = \"around\". To have it judged, say `off = false` \
     for likes = \"in\"";
   assert_eq!(judged(off, inner, known), (vec![], vec![note("in", what)]));
+}
+
+#[test]
+fn a_link_with_one_unknown_parent_shared_by_both_ends() {
+  let schema = nested_places(true);
+  let mut section = section();
+  section["schema"] = schema["digest"].clone();
+  section["rule"]["link"] = json!("likes");
+  let file = r#"
+    severity = "warning"
+    min_width_mm = 80
+    why = "Room to pass"
+    except = [
+      { where = { sort = "y" }, min_width_mm = 100 },
+      { where = { sort = "x", within = "north" }, min_width_mm = 100 },
+      { where = { sort = "y", within = "north" }, min_width_mm = 80 },
+    ]
+  "#;
+  let layout = schema.to_string();
+  let rule = open_rule(&layout, &section.to_string(), file, "").unwrap();
+  let run = |court: Value| {
+    let rows = json!({
+      "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+      "thing": [
+        {"id": "a", "sort": "x", "within": "court", "likes": ["b"]},
+        {"id": "b", "sort": "y", "within": "court"},
+        court, {"id": "north", "within": null}, {"id": "south", "within": null}
+      ]
+    });
+    let mut map = Map::new(Schema::read(&layout).unwrap()).unwrap();
+    edit(&mut map, &rows.to_string()).unwrap();
+    with(|s| s.hold_map(map));
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+    judge_measured(rule, 90_000.0, place_on(0, 0));
+    judge_said(rule).unwrap()
+  };
+  for (parent, sort) in [(json!("north"), "x"), (json!("south"), "y"), (Value::Null, "y")] {
+    let report = run(json!({"id": "court", "within": parent}));
+    assert_eq!(report["gaps"], json!([]));
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["limit"]["where"]["sort"], sort);
+    assert_eq!(findings[0]["limit"]["value"], 100);
+  }
+  // The ends currently consider court.within independently. A pass would
+  // require the same court to be outside north for a and inside it for b.
+  let report = run(json!({"id": "court"}));
+  assert_eq!(report["findings"], json!([]));
+  assert_eq!(
+    report["gaps"],
+    json!([{
+      "rule": "thing.wide", "key": "thing.wide/a/b", "subjects": ["a", "b"],
+      "reason": "missing_link", "about": "within"
+    }])
+  );
+  drop_rule(rule);
 }
 
 /// Of one map, and also where nobody knows something else about the thing.

@@ -108,8 +108,9 @@ place where this ride passes.
   it actually breaks and the exception that supplied it. Here those are
   2000 mm, 1900 mm and `{"staffed":"true"}`. Use the highest severity
   among possible failures, here `error`. A pass contributes no severity.
-* A link fails if either end must fail. Prefer an individually certain
-  breach, then the failing end with higher severity, then declaration order.
+* The engine checks each end of a link separately. If either end must
+  fail, the link fails. Prefer an individually certain breach, then the
+  failing end with higher severity, then declaration order.
   For the same limit at both ends, prefer the stricter setting on a tie.
 
 If every case passes, the ride passes. If some pass and some fail, the gap
@@ -120,6 +121,23 @@ Switching the rule off counts as a pass for this comparison.
 
 [The park test](../tests/test_combinations.py) checks every completion of
 three flags, including nested places, against fresh runs and settings edits.
+
+### When both ends share an unknown parent
+
+In the [width test](../engine/src/judge_tests.rs), a 90 mm link joins A
+and B in the same court. The court's parent sets the minimum at each end.
+
+| Court's parent | Minimum at A | Minimum at B | Failing end |
+| --- | ---: | ---: | --- |
+| North | 100 mm | 80 mm | A |
+| South or explicitly no parent | 80 mm | 100 mm | B |
+
+The link fails either way. If the court's `within` field is omitted, the
+engine reports **one `missing_link` gap** for the pair with `about` set to
+`within`. It checks the two ends separately, so it allows A to pass outside
+North and B to pass inside North. The court cannot be in both places.
+Supplying the parent, including an explicit `null` when there is none,
+gives one finding.
 
 ## Write the code
 

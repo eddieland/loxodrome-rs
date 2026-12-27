@@ -165,22 +165,6 @@ fn lines(report: &Value) -> String {
   out + &sums
 }
 
-#[cfg(test)]
-mod tests {
-  use serde_json::json;
-
-  use super::describe_limit;
-
-  #[test]
-  fn a_conditional_limit_label_explains_the_certain_finding() {
-    let limit = json!({"name":"max_start_mm", "certain":false, "alternatives":["max_end_mm"]});
-    assert_eq!(
-      describe_limit(&limit, "1900 mm"),
-      "1900 mm (max_start_mm, possible breach). At least one limit is broken. Other possible breaches include max_end_mm."
-    );
-  }
-}
-
 fn run(
   schema: &str,
   rows: &str,
@@ -286,5 +270,21 @@ fn sound(mut rule: Rule, others: &[Rule]) -> Result<Rule, String> {
     Ok(rule)
   } else {
     Err(wrong.join("\n"))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use super::describe_limit;
+
+  #[test]
+  fn a_conditional_limit_label_explains_the_certain_finding() {
+    let limit = json!({"name":"max_start_mm", "certain":false, "alternatives":["max_end_mm"]});
+    assert_eq!(
+      describe_limit(&limit, "1900 mm"),
+      "1900 mm (max_start_mm, possible breach). At least one limit is broken. Other possible breaches include max_end_mm."
+    );
   }
 }
