@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,8 +15,10 @@ import pytest
 from test_louvre import park, playground
 from test_report import command
 
+from loxodrome.rules.command import main
+from loxodrome.rules.keep import replay
 from loxodrome.rules.report import louvre, page, read_snapshot
-from loxodrome.rules.report.data import Record
+from loxodrome.rules.report.data import KEEP, Record, sample
 
 pytestmark = pytest.mark.skipif(find_spec("mcp") is None, reason="install loxodrome[louvre]")
 TOKEN = "invented-park-token"
@@ -232,3 +235,42 @@ def test_saved_run_refusal_and_stop_keep_their_status(server: Louvre, tmp_path: 
     (tmp_path / "example/playground/rules/broken.wasm").write_bytes(b"bad module")
     command(tmp_path, 1, *args)
     assert len(server.calls) == 3
+
+
+def test_louvre_omissions_leave_the_kept_answer_intact(
+    server: Louvre, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    playground(tmp_path)
+    rows = tmp_path / "willow.json"
+    park = json.loads(rows.read_bytes())
+    park["swing"].extend(dict(park["swing"][0], id=f"new-{i}") for i in range(KEEP + 10))
+    rows.write_text(json.dumps(park))
+    kept = tmp_path / "visit.lox"
+    result = command(
+        tmp_path, 4, "judge", "example/playground", "--map", rows.name, "--record-passes", "--keep", kept.name
+    )
+    original = kept.read_bytes()
+    full = json.loads(result.stdout)
+
+    command(tmp_path, 4, "report", kept.name)
+    file = tmp_path / "report.html"
+    local = file.read_bytes()
+    data = read_snapshot(file)
+    assert len(full["passed"]) > len(data["run"]["passed"]) == KEEP
+    assert not server.paths
+
+    # Force a smaller published page without building a multi-megabyte fixture.
+    size = len(page(sample(data, 10), embedded=True, pack=True).decode())
+    monkeypatch.setattr(louvre, "LIMIT", size)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["lox", "report", kept.name, "--to", "louvre", "--address", server.address])
+    assert main() == 4
+    [sent] = server.calls
+    shared = tmp_path / "shared.html"
+    shared.write_text(sent["content"], encoding="utf-8")
+    limited = read_snapshot(shared)["run"]
+    assert limited["omitted"] > data["run"]["omitted"] > 0
+    assert limited["counts"] == data["run"]["counts"]
+    assert file.read_bytes() == local
+    assert kept.read_bytes() == original
+    assert replay(kept) == full

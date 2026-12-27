@@ -30,6 +30,10 @@ alone leaves the answer unchanged.
 Source files and their line listings are unnecessary. Both commands also
 accept `--report run.lox`. The saved profile and pass setting travel with the run.
 
+To [publish the inspection](louvre.md), try `lox report run.lox --to louvre --dry-run`
+first. Remove `--dry-run` to send the page. The archive stays local. Any
+omissions to fit the page leave the kept report and offline HTML unchanged.
+
 ## From an open map
 
 With `park` and `points` from [Two posts](tables.md#two-posts), keep the
