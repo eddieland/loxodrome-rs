@@ -58,7 +58,7 @@ done
 
 ## Check with the finished package
 
-After choosing the codec, I also timed a complete kept judgement. Each
+These first timings cover a complete judgement before batching. Each
 invented chute has two WKB vertices and a prefixed integer id. Every
 `chute.steep` comparison passes. Keep includes compilation, sandboxed
 judgement, recording every passing key and writing the file. Replay opens
@@ -72,10 +72,20 @@ the returned reports for equality after the clock stopped.
 | 1,000,000 | 22,966,878 | 6.802 | 7.303 | 2,704,180 |
 
 Medians of three fresh processes on the same shared machine during other
-builds. The initial table import is outside both clocks. Memory covers the
-whole process including import and keeping the first report for comparison.
-Allow several GiB for a million rows even when the file is small. To repeat
-with a release build of the wheel and the Arrow extra, run from the checkout.
+builds. The initial table import is outside both clocks.
+
+The original 2.58 GiB peak came during replay. The expanded map took 146 MiB
+of JSON text. The reader also held a million parsed rows with nested arrays
+of vertices while rebuilding the engine columns and id index. Process RSS
+includes the table import and the first report with a million passing keys
+kept for comparison. Writing one row at a time and restoring batches of 8,192
+from the same text brought the median peak down to 1.29 GiB (1,353,460 KiB)
+in three fresh runs. Keep took 5.168 s and replay 6.057 s. The 22,966,878
+bytes matched exactly. In a separate process, replay alone fell from 2.31
+to 0.73 GiB.
+
+To repeat with a release build of the wheel and the Arrow extra, run from
+the checkout.
 
 ```sh
 make measures

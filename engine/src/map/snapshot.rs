@@ -3,17 +3,20 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::value::RawValue;
 use serde_json::{Map as Row, Value, json};
 
 use super::lines::Failure;
 use super::{EMPTY, Holds, Map, NOT_HERE, Omitted, Shape, TEXT_EMPTY, TEXT_UNKNOWN, TableId, Thing, Window};
 use crate::schema::Schema;
 
+const BATCH_ROWS: usize = 8192;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Snapshot {
-  rows: BTreeMap<String, Vec<Row<String, Value>>>,
+struct Snapshot<T> {
+  rows: BTreeMap<String, T>,
   covers: Option<Value>,
   absent: Vec<(u8, usize)>,
   // A rejected row or a later edit can change the original ordinal.
@@ -22,6 +25,17 @@ struct Snapshot {
   table_columns: BTreeMap<String, Vec<String>>,
   omitted: Vec<Omitted>,
   failures: BTreeMap<String, Vec<Failure>>,
+}
+
+// Serialize each row directly into the snapshot instead of keeping a
+// second map of JSON objects alive alongside the engine columns.
+struct LiveRows<'a>(&'a Map, u8);
+
+impl Serialize for LiveRows<'_> {
+  fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    let Self(map, kind) = *self;
+    serializer.collect_seq(map.things(kind).map(|t| map.saved_row(t)))
+  }
 }
 
 // Bound the dense columns we will build even for a sparse set of rows.
@@ -82,19 +96,17 @@ impl Map {
           absent.push((k as u8, p.number));
         }
       }
-      let mut live = Vec::new();
-      for thing in self.things(k as u8) {
+      for (i, thing) in self.things(k as u8).enumerate() {
         let index = self
           .source_rows
           .get(&thing)
           .copied()
           .unwrap_or(self.rows[thing as usize] as usize);
-        if index != live.len() {
+        if index != i {
           ordinals.insert(self.id(thing).to_owned(), index + 1);
         }
-        live.push(self.saved_row(thing));
       }
-      rows.insert(self.layout[k].name.clone(), live);
+      rows.insert(self.layout[k].name.clone(), LiveRows(self, k as u8));
     }
     let sources = (!self.table_ids.is_empty()).then(|| {
       self
@@ -201,7 +213,7 @@ impl Map {
   /// # Errors
   /// Invalid rows, coverage, references or schema.
   pub fn from_snapshot(schema: Schema, text: &str) -> Result<Self, String> {
-    let saved: Snapshot = serde_json::from_str(text).map_err(|e| format!("Invalid kept map: {e}"))?;
+    let saved: Snapshot<Vec<&RawValue>> = serde_json::from_str(text).map_err(|e| format!("Invalid kept map: {e}"))?;
     let counts = saved
       .rows
       .iter()
@@ -212,7 +224,15 @@ impl Map {
     if let Some(claim) = saved.covers {
       map.window = Some(Window::read(&map, &claim)?);
     }
-    crate::rows::restore(&mut map, saved.rows)?;
+    for (name, rows) in saved.rows {
+      let kind = map.schema.kind(&name)?;
+      // Even an empty batch declares a supplied table. Batch-local row
+      // numbers give way to the original ordinals below.
+      for batch in rows.chunks(BATCH_ROWS).chain(rows.is_empty().then_some(&[][..])) {
+        crate::rows::restore(&mut map, kind, batch)?;
+        map.source_rows.clear();
+      }
+    }
     for (k, n) in saved.absent {
       let column = map.tables.get_mut(k as usize).and_then(|t| t.columns.get_mut(n));
       *column.ok_or("Unknown column in the kept map.")? = None;
@@ -302,6 +322,27 @@ mod tests {
       assert_eq!(again.has_column(p.number), map.has_column(p.number));
     }
     again
+  }
+
+  #[test]
+  fn keep_row_numbers_and_check_ids_across_batches() {
+    let mut map = open();
+    let mut rows: Vec<_> = (0..super::BATCH_ROWS).map(|i| json!({"id":format!("P{i}")})).collect();
+    rows[0]["likes"] = json!(["Last", "Last"]);
+    rows.push(Value::Null);
+    rows.push(json!({"id":"Last","likes":["P0"]}));
+    rows.push(json!({"id":"End","likes":["Missing"]}));
+    edit(&mut map, &json!({"crs":"OGC:CRS84","thing":rows,"left":[]}).to_string()).unwrap();
+    let again = round_trip(&map);
+    let mut saved: Value = serde_json::from_str(&again.snapshot().unwrap()).unwrap();
+    assert_eq!(saved["ordinals"]["Last"], super::BATCH_ROWS + 2);
+    saved["rows"]["thing"][super::BATCH_ROWS]["id"] = json!("P0");
+    assert!(
+      Map::from_snapshot((*map.schema).clone(), &saved.to_string())
+        .err()
+        .unwrap()
+        .contains("Repeated live id")
+    );
   }
 
   #[test]

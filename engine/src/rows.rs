@@ -7,9 +7,10 @@ mod refusal;
 use std::collections::{BTreeMap, HashSet};
 
 pub use refusal::{fatal, refused};
+use serde_json::value::RawValue;
 use serde_json::{Map as Object, Value};
 
-use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, Text, Thing, UNKNOWN};
+use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, NOT_HERE, Text, Thing, UNKNOWN};
 use crate::schema::{Property, Schema};
 
 /// Whole numbers from here on are not kept exactly.
@@ -484,30 +485,30 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
 
 /// Restore live rows in base units. Missing required values and bad surveys
 /// have their original diagnostics alongside them in the snapshot.
-pub(crate) fn restore(map: &mut Map, tables: BTreeMap<String, Vec<Row>>) -> Result<(), String> {
+pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(), String> {
+  let mut rows = Vec::with_capacity(values.len());
+  for raw in values {
+    let mut row: Row = serde_json::from_str(raw.get()).map_err(|_| "Invalid live row in the kept map.")?;
+    let id = row.remove("id").ok_or("Missing id in the kept map.")?;
+    rows.push(Drawn {
+      id,
+      values: row,
+      malformed: None,
+    });
+  }
+  let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true)?;
+  if !bad.rows.is_empty() {
+    return Err("Invalid live row in the kept map.".into());
+  }
   let mut ids = HashSet::new();
-  for (name, values) in tables {
-    let kind = map.schema.kind(&name)?;
-    let mut rows = Vec::with_capacity(values.len());
-    for mut row in values {
-      let id = row.remove("id").ok_or("Missing id in the kept map.")?;
-      if !ids.insert(id.as_str().ok_or("Invalid id in the kept map.")?.to_owned()) {
-        return Err("Repeated live id in the kept map.".into());
-      }
-      rows.push(Drawn {
-        id,
-        values: row,
-        malformed: None,
-      });
+  for &id in &batch.ids {
+    if !ids.insert(id) || map.ids.find(id).is_some_and(|t| map.kind(t) != NOT_HERE) {
+      return Err("Repeated live id in the kept map.".into());
     }
-    let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true)?;
-    if !bad.rows.is_empty() {
-      return Err("Invalid live row in the kept map.".into());
-    }
-    map.add_rows(&batch, bad);
-    if !map.omitted.is_empty() {
-      return Err("Invalid id or drawing in the kept map.".into());
-    }
+  }
+  map.add_rows(&batch, bad);
+  if !map.omitted.is_empty() {
+    return Err("Invalid id or drawing in the kept map.".into());
   }
   Ok(())
 }
