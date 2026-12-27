@@ -258,6 +258,12 @@ for (const language of ["py", "rs", "ts"]) {
   const modules = [`target/post_room.${language}.wasm`];
   const bytes = modules.map(file => readFileSync(file));
   const rule = new Rule(plain, schema, bytes[0]);
+  const olderCore = { ...plain };
+  delete olderCore.judge_passes;
+  const olderRule = new Rule(olderCore, schema, bytes[0]);
+  assert.equal(JSON.stringify(olderRule.all()), JSON.stringify(rule.all()));
+  assert.throws(() => olderRule.all({ recordPasses: true }), /cannot record passing comparisons/);
+  olderRule.close();
   rule.remember();
   let calls = 0;
   const one = rule.one.bind(rule);

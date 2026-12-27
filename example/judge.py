@@ -22,12 +22,19 @@ from loxodrome.rules.run import Judge, Map, Outcome
 SECONDS = 60
 
 
-def judge(use: Use, rows: dict[str, Any] | str, profile: str = "", *, record_passes: bool = False) -> dict[str, Any]:
+def judge(
+    use: Use,
+    rows: dict[str, Any] | str,
+    profile: str = "",
+    *,
+    record_passes: bool = False,
+    finished: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Findings, what could not be judged, and what is wrong with the rows themselves.
 
     A rule that stops is set aside, and the others go on: `stopped` says which ones and why. What rules on trial say
     stands in `tried`. `profile` is the text of a file that lies on top of those beside the rules, and `notes` says what
-    is odd about it.
+    is odd about it. Supply an empty `finished` to record even the rules that finished without a verdict.
     """
     try:
         on = Map.of_rows(use.schema, rows)
@@ -62,6 +69,8 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "", *, record_pas
                 with within(SECONDS, rule):
                     lists.out.add(judge.all(record_passes=record_passes))
                 notes += [(rule.rule.id, text) for text in judge.notes()]
+                if finished is not None:
+                    finished[rule.rule.id] = "trial" if judge.trial else "active"
             finally:
                 judge.close()
         except SchemaError as why:

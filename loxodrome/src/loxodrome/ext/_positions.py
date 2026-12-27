@@ -211,9 +211,17 @@ def _drawing(coords: Any, shape: str, table: Table, prop: Property) -> Any:
         coords = coords[:-1]
     vertices = []
     for x, y, *z in coords.tolist():
-        if not math.isfinite(x) or abs(x) > 180 or not math.isfinite(y * 1e9):
+        if not math.isfinite(x * 1e9) or not math.isfinite(y * 1e9):
             return []
-        vertex: list[Any] = [whole(x * 1e9), whole(y * 1e9)]
+        lon, lat = whole(x * 1e9), whole(y * 1e9)
+        if abs(lon) <= 180_000_000_000 and abs(lat) <= 90_000_000_000:
+            if abs(x) > 180 or abs(y) > 90:
+                return []
+            if abs(lat) == 90_000_000_000:
+                lon = 0
+            elif lon == 180_000_000_000:
+                lon = -180_000_000_000
+        vertex: list[Any] = [lon, lat]
         if z:
             scale = {"m": 1, "mm": 1000, "um": 1000000}
             height = z[0] * (scale[prop.height_unit or "mm"] / scale[table.z or "mm"])

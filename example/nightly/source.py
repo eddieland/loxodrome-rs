@@ -54,8 +54,10 @@ def pits(db: sqlite3.Connection, area: str | None = None) -> list[Row]:
         if area is not None and zone != area:
             continue
         row: Row = {"id": f"P{tag}", "geometry": [x * 1000, y * 1000]}
-        if cm is not None or surface == "mat":
-            row["depth"] = None if cm is None else cm * 10
+        if surface == "mat":
+            row["depth"] = None
+        elif cm is not None:
+            row["depth"] = cm * 10
         result.append(row)
     return result
 

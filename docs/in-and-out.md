@@ -6,7 +6,10 @@ before loading the rest.
 
 ## One kind, one rule
 
-Beside your schema put a `rules` directory. Here is `rules/pit_depth.py`.
+From a checkout, run `uv sync` and `source .venv/bin/activate` at the
+repository root. Keep that environment active when you move to an empty
+folder. Save the linked park schema there as `schema.toml`. Make a `rules`
+directory beside the schema and save this as `rules/pit_depth.py`.
 The docstring describes the check. Use uppercase `EXAMPLES`. A lowercase
 list gave our second park **zero examples**.
 
@@ -30,8 +33,7 @@ EXAMPLES = [
 ]
 ```
 
-Put the number and its reason in `rules/pit_depth.toml`. Run `lox check .`
-beside the schema. It generates `kinds.py` and runs the examples.
+Put the number and its reason in `rules/pit_depth.toml`.
 
 ```toml
 severity = "warning"
@@ -39,9 +41,15 @@ min_depth_mm = 300
 why = "Ask for the inspection record below this depth of sand."
 ```
 
-Run the next two blocks in order from the checkout with Loxodrome installed.
-The [park files](../example/nightly) are already there. On your own use
-`Use(Path("."))` beside your schema.
+Run this beside your schema. It generates `kinds.py` and checks two examples.
+
+```bash
+lox check .
+```
+
+Return to the repository root and run the next two Python blocks in the
+same session with Loxodrome installed. Both use the checkout's
+[park files](../example/nightly).
 
 ```python
 import sqlite3
@@ -76,8 +84,9 @@ Write `[longitude, latitude]` in integer nanodegrees. Multiply
 `sand_cm` by ten for `depth`. Omitting the map's `units` gave
 `schema.missing_unit` even though the schema says mm.
 
-The same SQL NULL means **none** on a mat (write `"depth": None`) and
-**unknown** on sand (omit the key). The latter gives a gap on PD.
+A mat has **no sand depth** (write `"depth": None`), even if the export
+still has an old depth. An SQL NULL on sand means **unknown** (omit the
+key). This gives a gap on PD.
 For uniform nulls use [tables](tables.md) with `recover=True`.
 Follow a gap's `cause` to the schema finding in `on.findings`.
 
@@ -126,10 +135,12 @@ keeping repeats. A key is new, still there, changed or gone.
 **Gone alone never means fixed.** A passing pit, a deleted pit and a mat
 gave identical ordinary reports. Save `passed` and require a matching
 active pass for each occurrence under unchanged terms.
+Only a strictly newer survey (`data_utc`) can prove a fix. Equal, older or missing survey times leave it unconfirmed.
 
 Schedule `python -m example.nightly target/nights`. Pass the printed path
 to [`python -m example.nightly.sheet`](../example/nightly/sheet.py) for
 CSV or [`python -m example.nightly.gate`](../example/nightly/gate.py) for yes or no.
+List required rules in [required.txt](../example/nightly/required.txt) before the run. Allow a deliberate switch-off by name with `--allow-off pit.depth`.
 Both read only the saved run. Copy the loaders, service calls, storage,
 comparison and receivers. The library handles row recovery and records
 passing measurements without knowing anything about the park.

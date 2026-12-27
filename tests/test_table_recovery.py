@@ -126,6 +126,28 @@ def test_invalid_native_and_broken_wkb_reserve_source_rows() -> None:
         assert problem["row"] == 2 and problem["rule"] == "schema.geometry"
 
 
+def test_valid_dateline_and_pole_coordinates_survive_recovery() -> None:
+    pa = pytest.importorskip("pyarrow")
+    s = pytest.importorskip("shapely")
+    points = [s.Point(180, 4), s.Point(120, 90), s.Point(0, 91), s.Point(181, 0), s.Point(0, 90.0000000001)]
+    chunks = pa.chunked_array([[p.wkb for p in points[:2]], [p.wkb for p in points[2:]]])
+    table = Table(
+        pa.table({"id": ["D", "P", "Q", "R", "S"], "geometry": chunks}),
+        crs=crs,
+    )
+    rows = {
+        "post": [
+            {"id": "D", "geometry": [-180000000000, 4000000000]},
+            {"id": "P", "geometry": [0, 90000000000]},
+            {"id": "Q", "geometry": [0, 91000000000]},
+            {"id": "R", "geometry": [181000000000, 0]},
+            {"id": "S", "geometry": []},
+        ]
+    }
+    problems = compare(rows, ["post.clear"], post=table)
+    assert [item["row"] for item in problems] == [3, 4, 5]
+
+
 def test_non_spatial_rows_need_no_extra_dependencies() -> None:
     data = {"id": [1, 2, 3], "number": ["ok", "bad", None], "kinds": [[2], [], None]}
     rows = {
