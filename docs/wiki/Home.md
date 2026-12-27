@@ -12,6 +12,7 @@ Here for the distance library alone? Go straight to [[Distances]]. It measures o
 | Twenty minutes | Pick **one** language and follow the tour to the report. Compare `key`, `subjects` and `at`. The page includes the output so you can read while the first build runs. |
 | An hour | Make the small change in [[Debug a rule]]. Explain the changed pin. Then try the missing seat count in [[Missing values]]. |
 
+[Watch one rule on save](https://github.com/eddieland/loxodrome-rs/blob/main/docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) to see which measurements and limits led to that answer.
 
 ## From a schema to a finding

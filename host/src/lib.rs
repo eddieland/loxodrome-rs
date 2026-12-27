@@ -580,10 +580,28 @@ impl Rule {
   /// # Errors
   /// As [`all`](Self::all), and if an example cannot be drawn.
   pub fn check(&mut self) -> Result<Vec<String>, String> {
-    self.check_drawings(example::example_count(self.number)?)
+    Ok(
+      self
+        .check_drawings(example::example_count(self.number)?)?
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect(),
+    )
   }
 
-  fn check_drawings(&mut self, count: usize) -> Result<Vec<String>, String> {
+  /// Each example with its differences, including an empty list for a pass.
+  ///
+  /// # Errors
+  /// As [Self::check].
+  pub fn check_examples(&mut self) -> Result<Vec<(String, Vec<String>)>, String> {
+    let mut examples: Vec<_> = self.examples.iter().map(|name| (name.clone(), Vec::new())).collect();
+    for (index, text) in self.check_drawings(example::example_count(self.number)?)? {
+      examples[index].1.push(text);
+    }
+    Ok(examples)
+  }
+
+  fn check_drawings(&mut self, count: usize) -> Result<Vec<(usize, String)>, String> {
     let before = with(|session| session.selected());
     let mut wrong = Vec::new();
     for at in 0..count {
@@ -600,11 +618,12 @@ impl Rule {
       session::drop_map(map);
       session::select(before);
       // Each is drawn at several places, one after the other.
-      let name = || self.examples.get(at * self.examples.len() / count.max(1));
+      let index = at * self.examples.len() / count.max(1);
+      let name = || self.examples.get(index);
       let both = both.map_err(|why| format!("example {}: {why}", name().map_or("", String::as_str)));
       for differs in both? {
-        if !differs.is_empty() && !wrong.contains(&differs) {
-          wrong.push(differs);
+        if !differs.is_empty() && !wrong.iter().any(|(_, text)| *text == differs) {
+          wrong.push((index, differs));
         }
       }
     }

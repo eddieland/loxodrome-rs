@@ -18,11 +18,15 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     for name, help in (
         ("compile", "Build a rule and schema for another host"),
         ("try", "Check one rule, its examples and what it finds on a map"),
+        ("watch", "Build one trusted rule on save and show what changed"),
         ("explain", "Judge one comparison key again and show the evidence"),
         ("judge", "Compile the rules of a folder and judge its map"),
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
+        if name == "watch":
+            parser.add_argument("rule", type=Path, metavar="RULE", help="a file under rules/ (.py, .rs or .ts)")
+            parser.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
         if name == "explain":
             parser.epilog = (
                 "Builds in a private temporary directory. Use trusted Python source or a compiled module. "
@@ -38,9 +42,14 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
                 "1 for a rule set aside, 4 for findings and 0 otherwise. Trial rules do not count. "
                 "Check problems and gaps even on 0."
             )
-        if name in ("judge", "explain"):
+        if name in ("judge", "explain", "watch"):
             parser.add_argument(
-                "use", type=Path, nargs="?", default=Path("."), help="folder with schema.toml and rules/"
+                "use",
+                type=Path,
+                nargs="?",
+                default=None if name == "watch" else Path("."),
+                metavar="FOLDER",
+                help="folder with schema.toml and rules/",
             )
             parser.add_argument("--profile", type=Path, help="TOML overrides for this map")
         else:

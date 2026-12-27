@@ -158,6 +158,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 - `try` checks the types, formats and lints the source, compiles it, tests the examples and tries the map. Fix
   `wrong` and consider `look`. Write examples by hand first. A finding needs `fails`, a pass needs no third argument.
 - [`fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) draws small maps from your schema and prints a reduced example when a check fails.
+- [`lox watch RULE`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/watch.md) shows changes to examples, findings and gaps on save.
 - [`lox explain KEY`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) checks one key again in a temporary directory, leaving the source tree unchanged. Use `--html FILE` for an offline drawing.
 - `judge` runs every rule. A passes, B has 4 apples and C has no verdict (`missing_value`). See `tried.findings`
   and `tried.gaps` while `trial = true`. Remove that line when ready to count the findings.

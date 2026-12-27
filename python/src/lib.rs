@@ -123,6 +123,27 @@ mod rules {
     Ok(with(|session| session.hold_map(map)))
   }
 
+  /// Shared defaults change the schema digest but never the interpretation of
+  /// rows.
+  #[pyfunction]
+  fn refresh_schema(previous: &str, layout: &str) -> PyResult<bool> {
+    let shape = |text: &str| -> PyResult<_> {
+      let mut data: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).map_err(invalid)?;
+      data.retain(|key, _| !matches!(key.as_str(), "digest" | "shared" | "words" | "measures" | "version"));
+      Ok(data)
+    };
+    if shape(previous)? != shape(layout)? {
+      return Ok(false);
+    }
+    on_map(|map| {
+      if map.schema.digest != Schema::read(previous)?.digest {
+        return Ok(false);
+      }
+      map.schema = Schema::read(layout)?.into();
+      Ok(true)
+    })
+  }
+
   /// Fill a fresh map, then connect links once all kinds are present.
   #[pyfunction]
   fn load_tables(py: Python<'_>, mut tables: Vec<super::columns::Columns>) -> PyResult<()> {
@@ -312,6 +333,51 @@ mod rules {
   /// The measurements in the bytes of a module, for maps on a schema.
   #[pyclass(unsendable, frozen)]
   struct Measures(loxodrome_host::Measures);
+
+  /// Keep the same guest and its readings until a source or budget changes.
+  #[pyclass(unsendable)]
+  struct WatchRule(loxodrome_host::Rule);
+
+  #[pymethods]
+  impl WatchRule {
+    #[new]
+    fn new(layout: &str, module: &[u8], measures: Vec<PyRef<'_, Measures>>, times: u32) -> PyResult<Self> {
+      let measures: Vec<_> = measures.iter().map(|m| m.0.clone()).collect();
+      let mut rule = HOST
+        .with(|host| loxodrome_host::Rule::new(host.as_ref()?, layout, module, &measures))
+        .map_err(PyValueError::new_err)?;
+      rule.allow(times);
+      rule.remember(true);
+      Ok(Self(rule))
+    }
+
+    fn check(&self, layout: &str, section: &str) -> PyResult<Vec<(String, Vec<String>)>> {
+      // Examples always use the author's current limits, even under a profile.
+      self
+        .0
+        .again(layout, section)
+        .and_then(|mut rule| rule.check_examples())
+        .map_err(PyValueError::new_err)
+    }
+
+    fn lay(&mut self, layout: &str, file: &str, profile: &str) -> PyResult<bool> {
+      self.0.lay(layout, file, profile).map_err(PyValueError::new_err)?;
+      Ok(self.0.is_on_trial())
+    }
+
+    fn judge(&mut self, profile: &str, aside: bool) -> PyResult<(String, usize)> {
+      let rules = if aside {
+        &mut []
+      } else {
+        std::slice::from_mut(&mut self.0)
+      };
+      let report = loxodrome_host::report_open(rules, profile).map_err(PyValueError::new_err)?;
+      if !report["stopped"][0].is_null() || !report["tried"]["stopped"][0].is_null() {
+        self.0.remember(true);
+      }
+      Ok((report.to_string(), if aside { 0 } else { self.0.asked().judged }))
+    }
+  }
 
   /// Such a module, started for the map that was open then.
   #[pyclass(unsendable)]

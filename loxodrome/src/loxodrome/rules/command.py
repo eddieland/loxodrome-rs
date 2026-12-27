@@ -39,6 +39,10 @@ def main() -> int:
     fuzz.arguments(commands)
     given = parser.parse_args()
     try:
+        if given.command == "watch":
+            from loxodrome.rules import watch
+
+            return watch.run(given)
         if given.command == "explain":
             from loxodrome.rules import explain
 
