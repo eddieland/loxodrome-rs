@@ -140,9 +140,14 @@ pub fn nearest_on_segment(point: PlanePoint, edge: &[PlanePoint]) -> (f64, i128,
     return (plane_distance_um(point, edge[0]), 0, 1);
   }
   let along = (product(px, dx) + product(py, dy)).clamp(0, length2);
-  let t = along as f64 / length2 as f64;
-  let (ex, ey) = (px as f64 - t * dx as f64, py as f64 - t * dy as f64);
-  ((ex * ex + ey * ey).sqrt(), along, length2)
+  // Form the altitude from the exact twice-area. Subtracting a
+  // rounded foot can miss a tangent or favour a line drawn backwards.
+  let distance = if along == 0 || along == length2 {
+    plane_distance_um(point, edge[usize::from(along != 0)])
+  } else {
+    (product(px, dy) - product(py, dx)).abs() as f64 / (length2 as f64).sqrt()
+  };
+  (distance, along, length2)
 }
 
 /// Distance between two plane points in micrometers.

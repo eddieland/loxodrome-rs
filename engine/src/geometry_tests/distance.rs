@@ -153,3 +153,27 @@ fn a_hundred_thousand_pairs_in_random_parks() {
     drop_map(handle);
   }
 }
+
+#[test]
+fn a_post_on_the_search_circle_is_found_in_both_directions() {
+  let mut map = open();
+  // In the plane at (0,0) the line is parallel to (3,4).
+  // The post projects to (37960,52965), so its distance is
+  // (3*52965 - 4*37960)/5 = 1411 µm.
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,null],[742,996,null]]},
+    {"id":"B","plan":[[742,996,null],[0,0,null]]}],
+    "left":[{"id":"P","plan":[341,479]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  let [a, b, p] = ["A", "B", "P"].map(|id| map.ids.find(id).unwrap() as i32);
+  judge(map);
+  begin(a, -1);
+  may_look(1.);
+  let point = place_on(p, 0);
+  assert_eq!(all(near_thing(a, kinds(&[kind(p)]), 1411.)), [p]);
+  assert_eq!(all(near_place(point, kinds(&[kind(a)]), 1411.)), [a, b]);
+  for line in [a, b] {
+    assert_eq!(distance_to_thing(point, line), 1411.);
+    assert_eq!(thing_distance(line, p), 1411.);
+  }
+}

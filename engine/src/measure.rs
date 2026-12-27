@@ -227,12 +227,7 @@ impl Foot {
   }
 
   fn on(here: PlanePoint, index: usize, edge: &[PlanePoint]) -> Self {
-    let (mut distance_um, along, whole) = nearest_on_segment(here, edge);
-    // A floating-point fraction can leave a residual on an exact contact.
-    // Use the same integer test as meet.
-    if along > 0 && along < whole && crate::meet::side(edge[0], edge[1], here) == 0 {
-      distance_um = 0.;
-    }
+    let (distance_um, along, whole) = nearest_on_segment(here, edge);
     Self {
       distance_um,
       index,

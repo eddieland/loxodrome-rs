@@ -92,3 +92,13 @@ A finite sample cannot certify a maximum.
 
 The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
 (both strip joins). The hunt below uses invented drawings only.
+
+## Reproductions
+
+* **Missed neighbour**. Judge a line from (0,0) to (742,996) with a post
+  at (341,479), in nanodegrees. Search 1411 µm. The exact altitude is
+  1411 µm. Subtracting a rounded foot gave 1411.0000000000014 and left
+  the list empty. Use the integer twice-area before dividing. On the
+  projected grid this bounds the interior distance calculation by 5u
+  relative (integer conversions, square root and division, exact zero).
+  See `a_post_on_the_search_circle_is_found_in_both_directions`.
