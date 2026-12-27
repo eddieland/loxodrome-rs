@@ -148,7 +148,7 @@ pub(crate) struct Judgement {
   emission_labels: usize,
   /// Everything that was read, also what is not on the map.
   touched: Vec<Thing>,
-  home: Option<Home>,
+  pub(crate) home: Option<Home>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
   /// Preserve the first missing dependency even if a module ignores the
@@ -504,7 +504,7 @@ impl Session {
     let Some(place) = place else { return NOTHING };
     self.places.put(place)
   }
-  fn place(&self, number: i32) -> Option<Place> {
+  pub(crate) fn place(&self, number: i32) -> Option<Place> {
     self.places.get(number).copied()
   }
   /// Everything is measured in the plane at the first position of what is

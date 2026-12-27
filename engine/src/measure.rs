@@ -210,7 +210,7 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
   }
   let frame = home.plane_from(from);
   let foot = nearest_edge(map, frame, line, frame.project(from.ecef))?;
-  Some(Place::between(map, line, foot.index, foot.along, foot.whole))
+  Some(foot.place(map, line))
 }
 
 /// Retain the distance before converting the fraction to a grid position.
@@ -222,6 +222,10 @@ pub(crate) struct Foot {
 }
 
 impl Foot {
+  pub(crate) fn place(&self, map: &Map, line: Thing) -> Place {
+    Place::between(map, line, self.index, self.along, self.whole)
+  }
+
   fn on(here: PlanePoint, index: usize, edge: &[PlanePoint]) -> Self {
     let (mut distance_um, along, whole) = nearest_on_segment(here, edge);
     // A floating-point fraction can leave a residual on an exact contact.

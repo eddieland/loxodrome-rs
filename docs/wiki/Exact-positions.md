@@ -24,6 +24,8 @@ The engine answers the question about the positions it has. Use `crossings` for 
 
 The plan distance here runs from A to B′. Line length adds chords like AB. The plane shortens lengths as you move away from its origin. A row must stay within 20 km of its first position. A row outside that bound gives a `schema.geometry` finding. Only a refused map lists a fatal error in `problems`. [[Engine]] describes which plane each operation uses.
 
+Try [`lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) on a post at `[0, 14592]` beside a frame from `[0, 0]` to `[10000, 4000]`. The distance to the frame is about 1499.478 mm. Measuring to the closest point after it lands on the map grid at `[4974, 1989]` gives about 1499.540 mm. The plan labels the segment with the first distance and mentions the second because they round to different millimetres.
+
 ## At a pole
 
 | Input | What happens |
