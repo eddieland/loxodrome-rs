@@ -109,6 +109,8 @@ Give [`covers.shell`](contract.md#map-coverage) alongside `crs` for a window cut
 
 When a slide names a post beyond the survey, the written count still includes it. If the `post` table is absent, following the id gives `missing_table` about `post`. If supplied and windowed, it gives `outside_coverage`. If supplied and complete, even as `[]`, the same absence gives a `schema.missing_target` finding.
 
+In [chute.bare](tests/park/rules/chute_bare.py), six surveyed marks without a post already break a limit of five. When `near_if_covered` reaches the survey edge, [return the count so far](docs/numbers.md#bounds-and-horizons). Five or fewer leave a gap about `post`.
+
 A post half a meter inside the window needs more map for a two-meter search. The gap says `outside_coverage` and names the table. Even an interior post can carry a slide outside the window. If the host knows that every frame comes within 3 m of each post it names, give `"incoming_m": {"frame.posts": 3}` inside `covers` to allow interior counts. [Worked example and measurements](docs/coverage.md).
 
 ## Judge a map in pieces

@@ -250,7 +250,7 @@ impl Reads {
         }
         r
       }
-      "near_place" | "near_thing" => {
+      "near_place" | "near_thing" | "near_place_if_covered" | "near_thing_if_covered" => {
         let tables = with(|s| {
           s.peek_list(y)
             .iter()
@@ -258,7 +258,7 @@ impl Reads {
             .collect::<Vec<_>>()
         });
         let mut r = json!({"within_mm":number(a[2]/1000.),"tables":tables,"known":got>=0});
-        if op == "near_place" {
+        if matches!(op, "near_place" | "near_place_if_covered") {
           r["at"] = place(x);
           r["id"] = r["at"]["id"].clone();
         } else {
@@ -343,7 +343,11 @@ impl Reads {
       }
       _ => return,
     };
-    if matches!(op, "near_thing" | "near_place" | "crossings" | "own_crossings") && got >= 0 {
+    if matches!(
+      op,
+      "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" | "crossings" | "own_crossings"
+    ) && got >= 0
+    {
       self.lists.insert(got, self.events.len());
     }
     if op == "reading_place" {

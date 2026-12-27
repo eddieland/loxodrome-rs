@@ -930,10 +930,10 @@ class Body {
   measurement(value) {
     const parts = this.parts(value);
     for (const name of parts.keys()) {
-      if (!["value", "at", "show", "lowerBound", "upperBound"].includes(name)) throw new Refused(parts.get(name), "`judge` returns `value`, optional `at` and `show`, and at most one of `lowerBound` or `upperBound`");
+      if (!["value", "at", "show", "lowerBound", "upperBound", "soFar"].includes(name)) throw new Refused(parts.get(name), "`judge` returns `value`, optional `at` and `show`, and at most one of `lowerBound`, `upperBound` or `soFar`");
     }
     // JavaScript works them out as they are written, and the first that is not known is told.
-    const order = ["value", "at", "show", "lowerBound", "upperBound"].filter((name) => parts.has(name));
+    const order = ["value", "at", "show", "lowerBound", "upperBound", "soFar"].filter((name) => parts.has(name));
     const last = [...parts.keys()].findLast((name, at) => name !== order[at]);
     if (last && ![...parts.values()].every((one) => bare(one).kind === Is.Identifier || bare(one).kind === Is.ObjectLiteralExpression)) {
       throw new Refused(value, "write `value`, `at` and `show` in this order: the first that is not known is told");
@@ -947,6 +947,13 @@ class Body {
       });
       const show = this.make(value, "attribute", made, "show");
       if (places.length) made = this.make(value, "call", show, [], places);
+    }
+    if (parts.has("soFar")) {
+      const flag = bare(parts.get("soFar"));
+      if (flag.kind !== Is.TrueKeyword || parts.has("lowerBound") || parts.has("upperBound")) {
+        throw new Refused(flag, "write `soFar: true` without another bound");
+      }
+      made = this.call(flag, made, "so_far");
     }
     for (const name of ["lowerBound", "upperBound"]) {
       if (!parts.has(name)) continue;
@@ -1441,7 +1448,10 @@ class Body {
       if (given[1]) args.push(name === "setting" ? this.lox(given[1], this.symbolOf(bare(given[1]))?.name) : this.expr(given[1]));
       return this.make(node, "call", this.lox(called, name), args, []);
     }
-    if (this.isLox(called, "near")) return this.make(node, "call", this.lox(called, "near"), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
+    if (this.isLox(called, "near", "nearIfCovered")) {
+      const name = snake(this.symbolOf(called).name);
+      return this.make(node, "call", this.lox(called, name), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
+    }
     if (this.isLox(called, "noVerdictOn")) throw new Refused(node, "write `throw` before it");
     const measure = this.measureOf(called);
     if (measure) {

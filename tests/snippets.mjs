@@ -39,6 +39,7 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 /** The module says the same as Node, or both stop. */
 export const SAME = [
   count("Slide", "return it.written(Frame.posts);"),
+  count("Slide", "const posts = nearIfCovered(Post, it, meters(1)); if (posts === null) return { value: 0, soFar: true }; return posts.length;"),
   count("Slide", 'return it.knows("corner") ? 1 : 0;'),
   count("Chute", "return it.geometry.knowsHeight(it.start()) ? 1 : 0;"),
   count("Post", "for (const p of near(Post, it, meters(2))) if (it.precedes(p)) emit(p, { value: 1 }); return null;"),

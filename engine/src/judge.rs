@@ -430,6 +430,7 @@ pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
     if with(|s| !s.call.emitted.is_empty()) {
       return Err("after emit, finish with an empty return".into());
     }
+    with(|s| s.call.finish_search());
     if rule.blocked() {
       return Ok(2);
     }

@@ -67,6 +67,7 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
 | A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| A count proved by earlier searches at a survey edge | [`chute_bare`](tests/park/rules/chute_bare.py) |
 | A search for each partner, including at a survey edge | [`post_apron`](tests/park/rules/post_apron.py) |
 | A gap on just one crossing partner | [`chute_crossings`](tests/park/rules/chute_crossings.py) |
 | Each crossing of a pair, with or without heights | [`chute_surveys`](tests/park/rules/chute_surveys.py) |
@@ -124,6 +125,8 @@ Use `links_to` for membership and `written` for all forward entries, including r
 For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs":"OGC:CRS84","covers":{"shell":[[-200000,-200000],[200000,-200000],[200000,200000],[-200000,200000]],"kinds":{"net":{"shell":[[-200000,-200000],[100000,-200000],[100000,200000],[-200000,200000]]},"slide":"world"},"incoming_m":{"frame.posts":3}},"post":[{"id":"P","geometry":[99000,0]}],"slide":[],"net":[]}`
 
 **A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+
+When counting across searches, use `near_if_covered` (`nearIfCovered` in TypeScript, `near_if_covered::<Post>(place, meters(1.))?` in Rust). On `None` or `null`, stop before counting that circle. If the count can only grow, return `Measured(n).so_far()`, `{ value: n, soFar: true }` or `Ok(measured(n).so_far())`. An ignored search or an inconclusive [lower bound](docs/numbers.md#bounds-and-horizons) keeps the gap.
 
 For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 

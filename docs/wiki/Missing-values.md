@@ -58,6 +58,12 @@ The engine orders neighbours by distance and then id. A direct loop over `near` 
 
 A host can put a closed outline in `covers.shell`, longitude first in integer nanodegrees. Include every shape that meets that outline or its interior. Override the outline per table with `covers.kinds`. Keep each corner within 600 km of the first. [[Engine]] explains the path between distant corners. If any part of a search reaches outside the relevant window or the engine cannot prove clearance, the gap says `outside_coverage` and names the table. Even the nearest neighbour could be missing. A search inside a partner's emission leaves other answers intact. A forward walk can still give a proven bound when one branch leaves the window. Follow the place, line or area used for the search, including the far end of a link.
 
+A separate coverage check would let the radius or table differ from the search.<br>
+`near_if_covered` checks the actual search and returns the neighbours in one call.<br>
+Outside the window it gives `None` and keeps the first uncovered table for the gap.<br>
+Only `Measured(n).so_far()` offers the count from completed searches as a lower bound.<br>
+In [chute.bare](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_bare.py), six prove a finding and five still leave the gap.
+
 A source outside the window could link to any post. To judge interior posts, supply a proven bound such as `"incoming_m":{"frame.posts":3}` in `covers`, or supply both source tables in full and declare them `"world"`. A missing field still counts as unknown. See the [two posts at the survey edge](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md).
 
 ## Checking one id

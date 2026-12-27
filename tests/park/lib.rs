@@ -9,6 +9,7 @@ pub mod rules {
   loxodrome_rules::rules!(
     chute_drops,
     chute_band,
+    chute_bare,
     chute_crossings,
     chute_surveys,
     chute_enters,

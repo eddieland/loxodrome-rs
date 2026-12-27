@@ -262,7 +262,14 @@ class Measured:
         self.value = value
         self.place: Ground | None = None
         self.shown: dict[str, Ground] = {}
-        self._bound: tuple[int, int, int] | None = None
+        self._bound: tuple[int, int, int] | typing.Literal["search"] | None = None
+
+    def so_far(self) -> Measured:
+        """Give a lower bound from completed searches after near_if_covered returned None."""
+        if self._bound is not None or self.value is None:
+            raise SchemaError("give one bound on a measurement")
+        self._bound = "search"
+        return self
 
     def lower_bound(self, reason: str, about: Thing) -> Measured:
         """The full value may be higher. Say why and where."""
@@ -287,7 +294,10 @@ class Measured:
         return self
 
     def _send_bound(self) -> None:
-        if self._bound and core.rule_bound(*self._bound) < 0:
+        if self._bound == "search":
+            if core.search_bound() < 0:
+                raise SchemaError("so_far needs an uncovered search")
+        elif self._bound and core.rule_bound(*self._bound) < 0:
             raise SchemaError("invalid bound")
 
     @classmethod
