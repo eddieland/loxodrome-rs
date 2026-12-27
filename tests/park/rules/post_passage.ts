@@ -21,6 +21,7 @@ export default rule({
   },
 
   examples: [
+    example("No frames", [post]),
     example("At the limit", [post, left, right(1, 1)]),
     example("A millimeter too little at the start", [post, left, right(0.999, 2)],
       fails("P", mm(999), [0, 0], { beside: [0, 0.999] })),

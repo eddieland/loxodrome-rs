@@ -64,6 +64,12 @@ for(const lang of ["py","rs","ts"]){
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});
+  const farther = JSON.parse(damaged);
+  farther.slide[1].age_group = "misspelled";
+  const prefix = check(worker, rules, JSON.stringify(farther), [[0], [0]]).report;
+  assert.deepEqual(prefix.findings.find(f => f.rule === "post.clear").subjects, ["P@/%", "A@/%"]);
+  assert.ok(prefix.gaps.some(g => g.rule === "post.room" && g.about === "B%40/@"));
+  assert.ok(!prefix.findings.some(f => f.rule === "post.room"));
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
     const [y,x]=rows.post[0].at[0];

@@ -23,6 +23,8 @@ pub(super) enum Source {
   /// Its number in the engine and how many it has, in locals. What a
   /// measurement gave, and the place where it was asked.
   Measured(u32, u32, Type, Span),
+  /// A direct loop over near reads one result at a time, without counting.
+  Nearby(u32, u32, Type),
 }
 
 impl Source {
@@ -74,7 +76,17 @@ impl Body<'_, '_> {
   pub(super) fn go_through(&mut self, target: &Expr, list: &Expr, body: &[Statement], out: &mut Vec<Op>) -> Done {
     self.forget_stored(body, Some(target));
     let before = self.known.clone();
-    let source = self.source(list, out);
+    let source = if let Kind::Call(function, values, named) = &list.kind
+      && let Kind::Name(name) = &function.kind
+      && !self.hides(name)
+      && matches!(self.item(name), Some(crate::world::Item::Known("near")))
+    {
+      self
+        .search(values, named, list.at, out)
+        .map(|(list, of)| Source::Nearby(list, self.local(ValType::F64), of))
+    } else {
+      self.source(list, out)
+    };
     if self.lenient && source.is_err() {
       self.block(body, out)?;
       self.known = before;
@@ -103,12 +115,18 @@ impl Body<'_, '_> {
       set(counter),
       Op::W(W::Block(BlockType::Empty)),
       Op::W(W::Loop(BlockType::Empty)),
-      get(counter),
     ]);
     self.depth += 3;
     self.loops.push((self.depth - 3, self.depth - 1));
-    self.times(source, out);
-    out.push(Op::W(W::I64GeU));
+    if let Source::Nearby(list, item, _) = source {
+      out.extend([get(*list), get(counter), Op::W(W::I32WrapI64)]);
+      Self::word("list_at", out);
+      out.extend([tee(*item), get(*item), Op::W(W::F64Ne)]);
+    } else {
+      out.push(get(counter));
+      self.times(source, out);
+      out.push(Op::W(W::I64GeU));
+    }
     if let Some((all, strict)) = source.strict() {
       // All of them have to be at their end.
       out.push(Op::W(W::If(BlockType::Empty)));
@@ -146,6 +164,7 @@ impl Body<'_, '_> {
   /// loop can add to it.
   fn times(&mut self, source: &Source, out: &mut Vec<Op>) {
     match source {
+      Source::Nearby(..) => unreachable!("a direct search loop never counts"),
       Source::Range(_, times, _) | Source::Back(times, _) | Source::Measured(_, times, ..) => out.push(get(*times)),
       Source::List(list, _) => out.extend([get(*list), Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)]),
       Source::Counted(_, of) => self.times(of, out),
@@ -196,6 +215,10 @@ impl Body<'_, '_> {
           set(address),
         ]);
         Self::load(address, 0, of, out);
+        of.clone()
+      }
+      Source::Nearby(_, item, of) => {
+        out.extend([get(*item), Op::W(W::I32TruncSatF64S)]);
         of.clone()
       }
       Source::Measured(list, _, of, at) => {

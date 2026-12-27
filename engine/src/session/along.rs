@@ -58,7 +58,7 @@ impl Session {
   }
 
   fn side(&mut self, list: i32) -> Option<Vec<Thing>> {
-    let count = self.lists.get(list)?.len();
+    let count = self.full_list(list)?.len();
     if count > MOST {
       return None;
     }

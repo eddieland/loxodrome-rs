@@ -159,6 +159,19 @@ impl Body<'_, '_> {
 
   /// Call `near(Kind, to, within)`.
   pub(super) fn near(&mut self, values: &[Expr], named: &[(String, Expr)], at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let (answer, of) = self.search(values, named, at, out)?;
+    let gives = Type::List(Box::new(of));
+    self.back(&gives, answer, at, out)?;
+    Ok(gives)
+  }
+
+  pub(super) fn search(
+    &mut self,
+    values: &[Expr],
+    named: &[(String, Expr)],
+    at: Span,
+    out: &mut Vec<Op>,
+  ) -> Done<(u32, Type)> {
     let ([kind, to, within], []) = (values, named) else {
       return Err(Problem::new(
         at,
@@ -194,10 +207,8 @@ impl Body<'_, '_> {
     out.extend([Op::W(W::Drop), get(from), get(kinds), get(far)]);
     Self::word(word, out);
     out.push(set(answer));
-    let gives = Type::List(Box::new(of));
-    self.unless_known(answer, &gives, Fault::Reach, at, out);
-    self.back(&gives, answer, at, out)?;
-    Ok(gives)
+    self.unless_known(answer, &Type::List(Box::new(of.clone())), Fault::Reach, at, out);
+    Ok((answer, of))
   }
 
   /// Make a list of the engine with the numbers of all kinds that one covers.

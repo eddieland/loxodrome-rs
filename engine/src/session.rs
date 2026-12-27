@@ -89,6 +89,8 @@ pub struct Session {
   along: along::Along,
   places: Shelf<Place>,
   lists: Shelf<Vec<f64>>,
+  /// Incomplete searches and the first thing beyond the certain prefix.
+  prefixes: Vec<(i32, Thing)>,
   reasons: Shelf<Unknown>,
   /// The last of them that nobody asked for yet.
   why: Option<i32>,
@@ -224,6 +226,7 @@ impl Session {
     self.along.clear();
     self.places.clear();
     self.lists.clear();
+    self.prefixes.clear();
     self.reasons.clear();
     self.why = None;
     if let Some(Some(map)) = self.maps.get_mut(self.open) {
@@ -238,6 +241,14 @@ impl Session {
     let id = self.map().expect("selected map").id(thing).to_owned();
     self.blocked.get_or_insert((reason, id));
     self.touch(thing as i32);
+  }
+
+  fn full_list(&mut self, list: i32) -> Option<&Vec<f64>> {
+    if let Some(&(_, thing)) = self.prefixes.iter().find(|&&(n, _)| n == list) {
+      self.block("missing_thing", thing);
+      self.not_known(crate::judge::MISSING_THING_CODE, thing);
+    }
+    self.lists.get(list)
   }
 
   fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
@@ -751,6 +762,7 @@ pub fn list_new() -> i32 {
 /// such list or this is no number.
 pub fn list_add(list: i32, value: f64) -> i32 {
   handle(with(|session| {
+    session.full_list(list)?;
     let list = session.lists.get_mut(list).filter(|_| !value.is_nan())?;
     list.push(value);
     Some(list.len() as i32)
@@ -759,12 +771,16 @@ pub fn list_add(list: i32, value: f64) -> i32 {
 
 /// How many numbers are in it, -1 if there is no such list.
 pub fn list_count(list: i32) -> i32 {
-  handle(with(|session| Some(session.lists.get(list)?.len() as i32)))
+  handle(with(|session| Some(session.full_list(list)?.len() as i32)))
 }
 
 pub fn list_at(list: i32, at: i32) -> f64 {
   number(with(|session| {
-    session.lists.get(list)?.get(usize::try_from(at).ok()?).copied()
+    let item = session.lists.get(list)?.get(usize::try_from(at).ok()?).copied();
+    if item.is_none() {
+      session.full_list(list)?;
+    }
+    item
   }))
 }
 

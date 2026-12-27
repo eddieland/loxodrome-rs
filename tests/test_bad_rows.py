@@ -117,3 +117,23 @@ def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
             "post.near/A%40%2F%25/Q",
         ]
         assert all(g["reason"] == "bad_row" for g in gaps)
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_only_the_read_prefix_of_a_search_is_needed(tied: bool) -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    closest, next_one = rows["slide"][:2]
+    if tied:
+        next_one["at"] = closest["at"]
+    rules = [PARK.rule(name) for name in ("post.clear", "post.room")]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        live = Live(on, rules)
+        before = live.outcome()
+        [certain] = [f for f in before.findings if f["rule"] == "post.clear"]
+        assert certain["subjects"] == ["P@/%", closest["id"]]
+        live.change({"slide": [{**next_one, "age_group": "unknown"}]})
+        assert live.outcome().findings == [certain]
+        assert [(g["rule"], g["about"]) for g in live.outcome().gaps] == [("post.room", next_one["id"])]
+        live.change({"slide": [next_one, {**closest, "age_group": "unknown"}]})
+        assert not live.outcome().findings
+        assert {g["rule"] for g in live.outcome().gaps} == {"post.clear", "post.room"}

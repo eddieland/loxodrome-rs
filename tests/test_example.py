@@ -107,7 +107,8 @@ def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
 
 def test_what_comes_near_after_an_edit_is_seen() -> None:
     """The post never read it before, so what it read does not say that it has to be judged again."""
-    live = Live(Map.of_rows(PARK.schema, {"slide": [], "post": [{"id": "P", "at": [[0, 0]]}]}), [PARK.rule("post.clear")])
+    rows = {"slide": [], "post": [{"id": "P", "at": [[0, 0]]}, {"id": "Q", "at": [[0, 200000]]}]}
+    live = Live(Map.of_rows(PARK.schema, rows), [PARK.rule("post.clear")])
 
     def after(edit: dict[str, Any]) -> list[Any]:
         live.change(edit)
@@ -116,7 +117,7 @@ def test_what_comes_near_after_an_edit_is_seen() -> None:
     def net(meters: float) -> dict[str, Any]:
         # On the equator, 10⁻⁹ degrees is 0.111 mm.
         east = round(meters / 0.00011132)
-        return {"net": [{"id": "N", "at": [[-9000, east], [9000, east]], "posts": []}]}
+        return {"net": [{"id": "N", "at": [[-9000, east], [9000, east]], "posts": ["Q"]}]}
 
     assert after({}) == []
     assert after(net(1)) == [(["P", "N"], 1000)]

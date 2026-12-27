@@ -45,3 +45,7 @@ A search that could include S gets `missing_thing`, even if the remaining list i
 The map keeps separate states. The engine has to consider several possible settings. Even that cannot recover a missing incoming link. A known list on one frame can hide a missing list on another when the engine builds the reverse view. [[Judging in pieces]] checks incoming evidence conservatively and can block a job that a whole run would finish.
 
 Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py) and `only_an_available_choice_can_select_the_default` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs). To investigate the actual report, follow [[Debug a rule]].
+
+## How far a search reads
+
+The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. The rule checks the supports of each frame it visits. `post.room` needs both frames, so it gets a gap and its partial findings are discarded. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.

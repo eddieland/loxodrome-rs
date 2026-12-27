@@ -16,7 +16,7 @@ def post_clear(post: Post) -> Measured:
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
     for frame in near(Frame, post, meters(2)):
-        if frame not in post.carries:
+        if post not in frame.posts:
             frame.name_in_finding()
             return Measured(frame.distance_to(place)).at(frame.nearest(place))
     return Measured.nothing()
