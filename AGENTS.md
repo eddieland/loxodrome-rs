@@ -25,26 +25,26 @@ uv run lox profile rules/tree_load.py --against clean
 
 For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
 
-**In a checkout**, use these commands for Python, TypeScript or Rust. A first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
+**From a source archive or checkout**, install make, uv and rustup. For TypeScript add Node 22.15 or later and npm. Run these commands at the repository root. The first build can take several minutes. Add `map=FILE` to try a particular map, or `profile=FILE` to `judge` or `show`.
 
 ```bash
 make try rule=example/playground/rules/swing_room.py
 make judge use=example/playground
 make show use=example/playground
-make profile rule=example/playground/rules/swing_room.py map=FILE
+make profile rule=example/playground/rules/swing_room.py map=example/data/playground.json
 ```
 
-[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. The foot of `nearest` lies on a 0.1 mm grid, so a distance measured to it can be off by up to 0.1 mm and land on the other side of a rounded limit. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
 
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 
 Give each map and edit `"crs":"OGC:CRS84"` with longitude first. Keep `"units": {"swing": {"height": "m"}}` in the map for plain quantities. Give `[]` for a known empty table. See the [park survey guide](docs/geometry.md) for named geometry. In examples draw one position per corner. The engine closes an area. A finding points at the first position by default. In `fails` use `mm(299)` for a length and a plain number for a count.
 
-Judge exit codes in priority order are 2 for setup or usage errors, 3 for a refused map, 1 for a rule set aside, 4 for findings and 0 otherwise. A refused map gives a fatal problem and no verdicts. Trial rules leave the status unchanged. Read `gaps` even on 0.
+Exit codes for `lox judge` and `lox-judge` in priority order are 2 for setup or usage errors, 3 for a refused map, 1 for a rule set aside, 4 for findings and 0 otherwise. A refused map gives a fatal problem and no verdicts. Trial rules leave the status unchanged. `make judge` treats 4 as success. Read `gaps` even on 0.
 
 ## If it is slow
 
-Profile a representative map. The report shows the busiest lines, slowest things, calls to the engine and suggestions under `Try next`. Change one thing at a time. Look for `finds the same` on the next run. If the change in results is intentional, give the rule a new `version`. Use `json=1` for machine-readable output.
+Profile a representative map. A small one can finish too quickly for line timings. Look for the busiest lines, slowest things, calls to the engine and any suggestions under `Try next`. Change one thing at a time. Look for `finds the same` on the next run. If the change in results is intentional, give the rule a new `version`. Use `json=1` for machine-readable output.
 
 ## Which one to copy
 

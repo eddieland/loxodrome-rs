@@ -150,7 +150,7 @@ mod rules {
   #[pyfunction]
   fn validation(profile: &str) -> PyResult<String> {
     let result = loxodrome_engine::session::validation(profile).map_err(PyValueError::new_err)?;
-    Ok(serde_json::json!(result).to_string())
+    Ok(with_sources(serde_json::json!(result)))
   }
 
   #[pyfunction]
@@ -266,13 +266,16 @@ mod rules {
   /// JSON with everything that a rule said since the last time.
   #[pyfunction]
   fn judge_said(rule: i32) -> PyResult<String> {
-    let mut said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    Ok(with_sources(judge::judge_said(rule).map_err(PyValueError::new_err)?))
+  }
+
+  fn with_sources(mut said: serde_json::Value) -> String {
     with(|session| {
       if let Some(map) = session.map() {
         super::columns::sources(map, &mut said);
       }
     });
-    Ok(said.to_string())
+    said.to_string()
   }
 
   thread_local! {

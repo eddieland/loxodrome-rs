@@ -297,7 +297,7 @@ pub struct Heard {
 }
 
 impl Heard {
-  fn add(&mut self, answer: &Answer, job: &Job) {
+  fn add(&mut self, answer: &Answer, job: &Job, piece: &Manifest, rule: &Inputs) {
     if let Some(why) = &answer.stopped {
       self.why.get_or_insert_with(|| why.clone());
     }
@@ -318,17 +318,21 @@ impl Heard {
     } else if let Some(reason) = &answer.reason
       && let Some(gaps) = self.said["gaps"].as_array_mut()
     {
-      let mut blocked = judge::source_gaps(&self.id, &answer.first, &job.ends, reason, &answer.missing);
-      if let Some(cause) = &job.cause
+      if job.cause.is_some()
         && job.blocked.is_some()
         && reason != "missing_reply"
+        && let Some(blocked) = judge::schema_gaps(&self.id, &answer.first, &rule.kinds, rule.each, &piece.omitted)
       {
-        for gap in &mut blocked {
-          gap["reason"] = "schema".into();
-          gap["cause"] = cause.clone().into();
-        }
+        gaps.extend(blocked);
+      } else {
+        gaps.extend(judge::source_gaps(
+          &self.id,
+          &answer.first,
+          &job.ends,
+          reason,
+          &answer.missing,
+        ));
       }
-      gaps.extend(blocked);
     }
   }
 }
@@ -427,17 +431,20 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
     })
     .collect();
   let mut planned = vec![None; jobs.len()];
-  for job in plan.pieces.iter().flat_map(|piece| &piece.jobs) {
-    *planned.get_mut(job.ordinal).ok_or("wrong job order")? = Some(job);
+  for piece in &plan.pieces {
+    for job in &piece.jobs {
+      *planned.get_mut(job.ordinal).ok_or("wrong job order")? = Some((job, piece));
+    }
   }
   for (i, a) in jobs.iter().enumerate() {
     if a.ordinal != i {
       return Err("wrong job order".into());
     }
+    let (job, piece) = planned[i].ok_or("missing job")?;
     heard
       .get_mut(a.rule)
       .ok_or("unknown rule")?
-      .add(a, planned[i].ok_or("missing job")?);
+      .add(a, job, piece, &rules[a.rule]);
   }
   for (one, &number) in heard.iter_mut().zip(numbers) {
     one.notes = judge::notes_for(number, Some(&one.met))?;

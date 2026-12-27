@@ -40,8 +40,9 @@ on wheel tags, units, where to expect a finding on a line and how to test the sm
 
 `try` can use an empty map. `judge` and `profile` require data. The first JSON file by name in `data/`
 wins, followed by the sibling `data/FOLDER.json` convention. Use `--map` to select another.
-`--json` prints the machine report, including `tried`. A finding alone is success.
-The native commands return 1 for a failed check or a stopped active rule, 2 for usage or compiler errors.
+`--json` prints the machine report, including `tried`. For `lox judge` and `lox-judge` the first matching status wins.
+Usage or setup errors return 2, a refused map 3, a stopped active rule 1, and an active rule or schema finding 4. Otherwise the status is 0, even with gaps.
+Trial results leave the status unchanged. `make judge` treats 4 as success. A failed example in `lox try` returns 1.
 Tool failures propagate their own status. GNU make itself returns 2 for a failed recipe.
 Both entry points now give the installed spellings in three hints, `--map FILE` for a missing map,
 `--json` for a long list and `lox profile FILE --map FILE` for timing.

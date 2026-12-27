@@ -81,8 +81,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
             if covers is not None:
                 rows["covers"] = covers
             on.change(rows)
-            if prefixed:
-                core.table_sources(batches)
+            core.table_sources(batches)
             return on
         edited()
         try:
@@ -332,9 +331,10 @@ def _recover(
         key = _row_id(value)
         if isinstance(key, str) and key:
             key = table.prefix + key
-            batch.ids.append(key)
-            batch.integer_ids.append(not isinstance(value, str))
             seen[key] = kind
+        # Keep these aligned with the original rows, even for an unreadable id.
+        batch.ids.append(key if isinstance(key, str) else "")
+        batch.integer_ids.append(isinstance(value, Integral) and not isinstance(value, bool))
         output.append({"id": key})
     rows[name] = output
     rows["units"][name] = {}

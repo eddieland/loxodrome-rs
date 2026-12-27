@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use serde_json::{Map as Object, Value, json};
 
-use crate::map::{Shape, Thing};
+use crate::map::{Omitted, Shape, Thing};
 use crate::rule::{Number, Section, Severity, Unit};
 use crate::schema::{Answer, Kind, Property, Schema};
 use crate::session::{self, Destination, Emission, Failure, Label, Slot, Unknown, with};
@@ -685,6 +685,31 @@ fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: 
   }
 }
 
+/// A rejected first id gets one job, but its links can come from different
+/// rows. Keep the finding of the row that supplied each occurrence.
+fn schema_gaps(rule: &str, first: &str, kinds: &[u8], each: Option<usize>, omitted: &[Omitted]) -> Option<Vec<Value>> {
+  let mut rows = omitted.iter().filter(|o| o.id == first && kinds.contains(&o.kind));
+  let owner = rows.next()?;
+  let gaps = |row: &Omitted, ends: &[String]| {
+    let mut gaps = source_gaps(rule, first, ends, "schema", &row.reason().1);
+    for gap in &mut gaps {
+      gap["cause"] = row.finding["key"].clone();
+    }
+    gaps
+  };
+  let mut pairs = Vec::new();
+  if let Some(p) = each {
+    for row in std::iter::once(owner).chain(rows) {
+      if let Some(ends) = row.links.get(&p)
+        && !ends.is_empty()
+      {
+        pairs.extend(gaps(row, ends));
+      }
+    }
+  }
+  Some(if pairs.is_empty() { gaps(owner, &[]) } else { pairs })
+}
+
 pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
   if id.contains(['%', '/', '@', '#']) {
     Cow::Owned(
@@ -1056,20 +1081,16 @@ impl Rule {
       if map.kind(thing as Thing) != crate::map::NOT_HERE {
         return None;
       }
-      let o = map.omission(thing as Thing)?;
-      let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
-      let cause = Some(o.finding["key"].clone());
-      Some((o.id.clone(), ends, o.reason(), cause))
+      schema_gaps(
+        &self.section.rule.id,
+        map.ids.name(thing as Thing),
+        &self.kinds,
+        self.link.as_ref().map(|l| l.number),
+        &map.omitted,
+      )
     });
-    if let Some((first, ends, (reason, missing), cause)) = rejected {
+    if let Some(gaps) = rejected {
       self.turn(thing, NOTHING);
-      let mut gaps = source_gaps(&self.section.rule.id, &first, &ends, reason, &missing);
-      if let Some(key) = cause {
-        for gap in &mut gaps {
-          gap["reason"] = "schema".into();
-          gap["cause"] = key.clone();
-        }
-      }
       self.gaps.extend(gaps);
       return 0;
     }

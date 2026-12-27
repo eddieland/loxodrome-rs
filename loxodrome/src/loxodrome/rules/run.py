@@ -73,6 +73,14 @@ class Outcome:
         return self
 
 
+def _source_ids(items: list[Said]) -> None:
+    # The core carries decimal text so even a 64-digit table id is lossless.
+    for item in items:
+        for source in item.get("sources", ()):
+            if source and source.pop("integer"):
+                source["id"] = int(source["id"])
+
+
 class Map:
     """Things on a map, in the core."""
 
@@ -85,6 +93,7 @@ class Map:
         """Schema findings on the current map, once per broken promise."""
         self.use()
         entries: list[Said] = json.loads(core.validation(""))["findings"]
+        _source_ids(entries)
         return entries
 
     @classmethod
@@ -250,12 +259,8 @@ class Judge:
         out = Outcome()
         out.passed = said.get("passed")
         out.findings, out.gaps = said["findings"], said["gaps"]
-        # The core carries decimal text so even a 64-digit table id is lossless.
-        for items in (out.findings, out.gaps):
-            for item in items:
-                for source in item.get("sources", ()):
-                    if source and source.pop("integer"):
-                        source["id"] = int(source["id"])
+        _source_ids(out.findings)
+        _source_ids(out.gaps)
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
         return out, said.get("reads", [])
 

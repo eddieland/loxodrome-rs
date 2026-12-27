@@ -370,7 +370,7 @@ impl Map {
     property: usize,
     target: Thing,
   ) -> (&'static str, String, Option<String>) {
-    let problem = match self.omission(target) {
+    let problem = match self.omitted_target(target, &self.schema.properties[property].to) {
       Some(row) => Some(&row.finding),
       None => match self.missing_targets.get(&(source, property)) {
         Some(MissingTarget::Table(k)) => return ("missing_table", self.schema.table(*k).into(), None),

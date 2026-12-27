@@ -118,3 +118,17 @@ console.log("120 pairs of sound and damaged parks, whole and in pieces");
     }
   }
 }
+
+// The same rejected id owns links from two different source rows.
+{
+  const slide = posts => ({id:"S", geometry:[[0,0],[1000,0]], posts});
+  const rows = {crs:"OGC:CRS84", post:[{id:"P",geometry:[0,0]},{id:"Q",geometry:[1000,0]}],
+    slide:[slide(["P"]),slide(["Q","Q"])], net:[]};
+  const {report} = check(rows, [[500],[]]);
+  const causes = new Map(report.findings.filter(f => f.rule === "schema.duplicate_id").map(f => [f.row, f.key]));
+  assert.equal(causes.size, 2);
+  const links = report.gaps.filter(g => g.rule === "post.near");
+  assert.deepEqual(links.map(g => [g.subjects[1], g.cause]), [
+    ["P", causes.get(1)], ["Q", causes.get(2)], ["Q", causes.get(2)]
+  ]);
+}
