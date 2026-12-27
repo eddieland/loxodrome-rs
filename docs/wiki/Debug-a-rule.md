@@ -2,6 +2,8 @@
 
 Keep the failing input and write down the answer you expect by hand. Start with the smallest map that still surprises you. Check whether the rule **ran**, what it **measured**, and which **limit** applied, in that order.
 
+Use [`lox fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) to find a small failing map or compare two versions of a rule. The search clock starts with the first map. Each rule gets a share of the remaining time. Read both answers when a rule that checks for missing data gets advice. A rename that moves only pins or displayed names gets one line of advice. The search continues after either. Fuzz can show which numbers in Python and TypeScript your examples leave open. It rebuilds source constants together with the declaration. For a `window` failure, keep the JSON as well as the Example. The JSON includes the outline that justified a passing comparison. For a `selected` failure, keep the selected ID and replay that end alone on the complete map. The other end may own the pair, in which case look for `owner_not_selected`.
+
 ## Move a pin without moving a point
 
 Start with the map and compiled rule from [[A tour]]. Change just one link in a copy. N now hangs from P. S and N are both exempt, so T should be the first frame left. Use the same module to isolate the change.

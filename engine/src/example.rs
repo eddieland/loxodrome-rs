@@ -79,14 +79,23 @@ enum Expected {
 /// # Errors
 /// Says what an author has to add.
 pub fn example_count(rule: i32) -> Result<usize, String> {
+  drawings(rule, true)
+}
+
+/// Start a fresh run. Fuzz can probe a work in progress before its author
+/// has added a failing example. The normal host always requires one.
+///
+/// # Errors
+/// Refuses an unknown rule or, if requested, an incomplete suite.
+pub fn drawings(rule: i32, require_finding: bool) -> Result<usize, String> {
   on(rule, |rule| {
     let all = &rule.section.examples;
-    if all.is_empty() {
+    if require_finding && all.is_empty() {
       return Err("there is no example. Write one that passes and one that fails".to_owned());
     }
     rule.edges.clear();
     let mut expected = all.iter().flat_map(|one| &one.expect);
-    if !expected.any(|one| matches!(one, Expected::Finding { .. })) {
+    if require_finding && !expected.any(|one| matches!(one, Expected::Finding { .. })) {
       return Err("no example fails, so nothing shows that the rule finds anything".to_owned());
     }
     Ok(all.len() * HOMES.len())

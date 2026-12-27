@@ -112,7 +112,7 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
     const known = files.find((one) => one.path === path);
     if (known) return known;
     const source = program.getSourceFile(path);
-    const file = { path, name: relative(folder, path), source, place: place(path), imports: new Map(), functions: [], known: new Map() };
+    const file = { path, name: relative(folder, path), source, place: place(path), imports: new Map(), functions: [], inlined: [], known: new Map() };
     files.push(file);
     const hidden = /@ts-(ignore|expect-error|nocheck)/.exec(source.text);
     if (hidden) {
@@ -202,15 +202,15 @@ export function read({ program, checker, layout, folder, rule, takes, isCount, l
 
   const { judge: node, at } = judgeOf(fileOf(rule).source);
   wanted.push({ node, file: files[0], name: "judge", wholes: [], whole: null });
-  const all = { checker, functionOf, tableOf, topOf, staysAsWritten, isOwn, measureOf, symbolOf, declaredAs, fileNameOf, kinds, quantities, printed, takes, isCount, labels };
+  const all = { checker, fileOf, functionOf, tableOf, topOf, staysAsWritten, isOwn, measureOf, symbolOf, declaredAs, fileNameOf, kinds, quantities, printed, takes, isCount, labels };
   for (let at = 0; at < wanted.length; at++) {
     const one = wanted[at];
     one.file.functions.push(new Body(one, { ...all, isJudge: at === 0 }).made());
   }
   return {
     rule: { class: takes[0], at: files[0].place(at.getStart(), at.getStart() + 1) },
-    files: files.map(({ name, path, imports, functions }) => ({
-      name, path: relative("", path), imports: [...imports.values()], functions,
+    files: files.map(({ name, path, imports, functions, inlined }) => ({
+      name, path: relative("", path), imports: [...imports.values()], functions, inlined,
     })),
   };
 }
@@ -558,7 +558,15 @@ class Body {
     return this.own.file.place(node.getStart(), node.end);
   }
   make(node, what, ...parts) {
-    return [...this.at(node), what, ...parts];
+    const at = this.at(node);
+    // Diagnostics for an expression belong at its use. An edit to a
+    // top-level number must instead reach its definition and every use.
+    if (this.inline && (what === "int" || what === "float") && node.kind === Is.NumericLiteral) {
+      const source = this.fileOf(node.getSourceFile().fileName);
+      const [line, column] = source.place(node.getStart(), node.end);
+      this.own.file.inlined.push([at[0], at[1], parts[0], source.name, line, column]);
+    }
+    return [...at, what, ...parts];
   }
   /** A name of `loxodrome.rules` or the schema, which the user may have given to something else. */
   lox(node, name, from) {

@@ -13,6 +13,8 @@ mod along;
 pub mod example;
 mod fill;
 pub mod frame;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fuzz;
 pub mod geometry;
 #[cfg(test)]
 mod geometry_tests;

@@ -21,7 +21,7 @@ pub struct Pieces {
   record_passes: bool,
   layout: String,
   profile: String,
-  rules: Vec<Rule>,
+  pub(crate) rules: Vec<Rule>,
   inputs: Vec<Inputs>,
 }
 
@@ -37,6 +37,19 @@ impl Pieces {
     profile: &str,
     files: &BTreeMap<String, String>,
     times: &BTreeMap<String, u32>,
+  ) -> Result<Self, String> {
+    Self::load(layout, modules, profile, files, times, true)
+  }
+
+  // A fuzzer must be able to exercise even a module whose examples trap.
+  // Keep module and read validation on both paths.
+  pub(crate) fn load(
+    layout: &str,
+    modules: &[&[u8]],
+    profile: &str,
+    files: &BTreeMap<String, String>,
+    times: &BTreeMap<String, u32>,
+    examples: bool,
   ) -> Result<Self, String> {
     let host = Host::watched(
       Config::new(),
@@ -91,9 +104,11 @@ impl Pieces {
         profile,
         rule.times,
       )?;
-      let wrong = rule.check()?;
-      if !wrong.is_empty() {
-        return Err(wrong.join("\n"));
+      if examples {
+        let wrong = rule.check()?;
+        if !wrong.is_empty() {
+          return Err(wrong.join("\n"));
+        }
       }
       pieces::begin(rule.number, &spec)?;
       rules.push(rule);

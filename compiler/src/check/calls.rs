@@ -501,6 +501,12 @@ impl Body<'_, '_> {
       .filter(|base| base.abs() < EXACT)
     {
       out.truncate(last.unwrap_or_default());
+      if let Some(Op::Literal(_, _, units, _)) = out.last_mut()
+        && let Kind::Text(name) = &unit.kind
+      {
+        let of = self.shared.world.quantities[number].name.clone();
+        *units = Some(Box::new((of, name.clone(), factor)));
+      }
       out.push(float(base));
       return Ok(gives);
     }
@@ -926,6 +932,7 @@ impl Body<'_, '_> {
         return self.links_to(kinds.number(), link, other, out);
       }
       (Type::Thing(kinds), "knows") => {
+        self.shared.used.asks_known = true;
         let number = kinds.number();
         if !named.is_empty() {
           return Err(Problem::new(at, "name the properties: `slide.knows(Slide.height)`"));
@@ -1012,6 +1019,7 @@ impl Body<'_, '_> {
         });
       }
       (Type::MaybeSurveyed, "height_um") => {
+        self.shared.used.asks_known = true;
         out.push(number(2));
         Self::word("vertex_height", out);
         let h = self.local(ValType::F64);

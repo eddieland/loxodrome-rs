@@ -50,6 +50,7 @@ impl Cost {
 
 /// For one map: it may not know anything of another.
 pub struct Running {
+  instance: Instance,
   store: Store<State>,
   /// How many times the usual budget it may take.
   times: u32,
@@ -129,6 +130,14 @@ impl ResourceLimiter for State {
 }
 
 impl Running {
+  pub(crate) fn probe(&mut self, name: &str) -> Option<i32> {
+    self
+      .instance
+      .get_global(&mut self.store, name)?
+      .get(&mut self.store)
+      .i32()
+  }
+
   /// `texts` are their numbers on the open map. `count`: put the host between
   /// the rule and what it calls, to see what that costs.
   pub fn start(
@@ -173,6 +182,7 @@ impl Running {
       (watch.started)(&mut store, instance).map_err(said)?;
     }
     Ok(Self {
+      instance,
       store,
       times,
       things: 0,

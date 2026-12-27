@@ -15,6 +15,7 @@ Only run source commands on code you trust. They import the rule. Ruff can rewri
 
 ```bash
 uv run lox try rules/tree_load.py
+uv run lox fuzz rules/tree_load.py
 uv run lox judge . --map data/rows.json --json
 uv run lox compile rules/tree_load.py --out out/tree_load.wasm
 uv run lox profile rules/tree_load.py --against clean
@@ -32,6 +33,8 @@ make judge use=example/playground
 make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=FILE
 ```
+
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
 
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 

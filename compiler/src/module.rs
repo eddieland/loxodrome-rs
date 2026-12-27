@@ -85,7 +85,7 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
       Op::W(W::GlobalGet(one)) => W::GlobalGet(one + globals),
       Op::W(W::GlobalSet(one)) => W::GlobalSet(one + globals),
       Op::W(op) => op.clone(),
-      Op::At(_) => return None,
+      Op::At(_) | Op::Literal(..) => return None,
       Op::Word(word) => place(words.iter().position(|one| one == word), 0),
       Op::Measure(one) => W::Call((words.len() + one) as u32),
       Op::Help(helper) => place(helpers.iter().position(|one| one == helper), first_helper),
@@ -100,12 +100,31 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
   let mut bodies = CodeSection::new();
   // Of each function, its length and where in it which line begins.
   let mut written = Vec::new();
+  let mut literals = Vec::new();
   let mut write = |body: &Body| {
     functions.function(types.number(body.takes.clone(), body.gives.clone()));
     let mut out = wasm_encoder::Function::new_with_locals_types(body.locals.iter().copied());
     let mut lines: Vec<(u64, usize, u32)> = Vec::new();
     let mut now = None;
-    for op in &body.ops {
+    for (i, op) in body.ops.iter().enumerate() {
+      if let Op::Literal(at, count, units, constant) = op {
+        let (of, unit, factor) = match units.as_deref() {
+          Some((of, unit, factor)) => (of.as_str(), unit.as_str(), *factor),
+          None if matches!(body.ops.get(i + 1), Some(Op::W(W::I64Const(_)))) => ("count", "", 1.0),
+          None => ("share", "", 1.0),
+        };
+        let source = world.inlined.get(&(at.file, at.line, at.column, count.to_bits()));
+        let constant = *constant || source.is_some();
+        let (file, line, column) = source.map_or(
+          (&world.names[at.file as usize], at.line, at.column),
+          |(name, row, col)| (name, *row, *col),
+        );
+        literals.push(serde_json::json!({
+          "file":file, "line":line, "column":column,
+          "of":of, "unit":unit, "factor":factor, "count":count, "constant":constant,
+          "site":[written.len(), out.byte_len()]
+        }));
+      }
       if let Op::At(at) = op {
         now = Some((at.file as usize, at.line));
       }
@@ -167,6 +186,18 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
     name: Cow::Borrowed("rule"),
     data: Cow::Owned(needs.to_string().into_bytes()),
   });
+  // Optional advice for fuzz. Keep the closed rule section and the
+  // executable instructions identical with or without this section.
+  module.section(&CustomSection {
+    name: Cow::Borrowed("lox.literals"),
+    data: Cow::Owned(Value::Array(literals).to_string().into_bytes()),
+  });
+  if code.used.asks_known {
+    module.section(&CustomSection {
+      name: Cow::Borrowed("lox.asks_known"),
+      data: Cow::Borrowed(&[]),
+    });
+  }
   let mut names = NameMap::new();
   let known = words.iter().map(|&word| WORDS[word].name.to_owned());
   let known = known.chain(code.measures.iter().map(|one| one.name.clone()));

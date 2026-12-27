@@ -5,6 +5,7 @@
 //! the build leaves the lines in a module, and a viewer draws the flame graph.
 //! Nothing of this is in a host that nobody looks at.
 
+pub mod branches;
 pub mod command;
 mod compare;
 mod cost;
@@ -12,6 +13,7 @@ mod flame;
 mod growth;
 mod hints;
 mod lines;
+pub mod literals;
 mod look;
 mod measure;
 mod report;

@@ -73,6 +73,13 @@ mod rules {
     loxodrome_schema::print(what, file).map_err(PyValueError::new_err)
   }
 
+  /// Apply the same declaration and measurement checks as lox-schema fill.
+  #[pyfunction]
+  fn fill_for_compiler(schema: &str, said: &str, settings: &str) -> PyResult<String> {
+    let layout = loxodrome_schema::open(schema).map_err(PyValueError::new_err)?;
+    loxodrome_schema::fill_for_compiler(&layout, said, settings).map_err(PyValueError::new_err)
+  }
+
   /// What single rules may take more than others: by their id, how many times
   /// as much and why. None if there is no such file.
   #[pyfunction]
@@ -289,6 +296,102 @@ mod rules {
   /// Compiled rules shared by the source, workers and merger.
   #[pyclass(unsendable)]
   struct Pieces(loxodrome_host::pieces::Pieces);
+
+  /// Native rule and generator. Keep both guest instances on their opening
+  /// thread.
+  #[pyclass(unsendable)]
+  struct Fuzzer(loxodrome_host::fuzz::Fuzzer);
+
+  #[pymethods]
+  impl Fuzzer {
+    #[new]
+    fn new(
+      layout: &str,
+      rules: Vec<Vec<u8>>,
+      measures: Vec<Vec<u8>>,
+      times: std::collections::BTreeMap<String, u32>,
+    ) -> PyResult<Self> {
+      loxodrome_host::fuzz::Fuzzer::new(layout, &rules, &measures, &times)
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
+    fn examples_pass(&mut self) -> PyResult<bool> {
+      self.0.examples_pass().map_err(PyValueError::new_err)
+    }
+
+    fn sections(&self) -> String {
+      self.0.sections().to_string()
+    }
+
+    fn map(&self, seed: u64, index: u32, faulty: bool) -> String {
+      self.0.map(seed, index, faulty).to_string()
+    }
+
+    fn run(&mut self, data: &str, mode: &str, edit: &str, cuts: [Vec<i64>; 2]) -> PyResult<String> {
+      self
+        .0
+        .run(data, mode, edit, &cuts)
+        .map(|v| v.to_string())
+        .map_err(PyValueError::new_err)
+    }
+  }
+
+  #[pyfunction]
+  fn shifted(module: &[u8], sites: Vec<[usize; 2]>, old: f64, new: f64) -> PyResult<Vec<u8>> {
+    loxodrome_profile::literals::shifted(module, &sites, old, new).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  #[pyo3(signature = (lon, lat, origin, simplify=false))]
+  fn fuzz_xy(lon: i64, lat: i64, origin: i64, simplify: bool) -> (f64, f64) {
+    use loxodrome_engine::frame::{LocalFrame, ecef};
+    use loxodrome_engine::grid::GridPosition;
+    let frame = LocalFrame::at(GridPosition {
+      lon_ndeg: origin,
+      lat_ndeg: 0,
+    });
+    let [x, y] = frame.project(ecef(lat, lon));
+    let (x, y) = (x as f64 / 1e6, y as f64 / 1e6);
+    if simplify {
+      // Prefer round author distances if they reproduce the exact grid point.
+      for scale in [1.0, 10.0, 100.0, 1000.0, 2000.0, 10000.0] {
+        let xy = [x, y].map(|v| (v * scale).round() / scale);
+        if let Some(place) = loxodrome_engine::measure::drawn_at(0.0, origin as f64 / 1e9, 0.0, xy)
+          && place.position.lon_ndeg == lon
+          && place.position.lat_ndeg == lat
+        {
+          return (xy[0], xy[1]);
+        }
+      }
+    }
+    (x, y)
+  }
+
+  #[pyclass(unsendable)]
+  struct Branches(loxodrome_profile::branches::Branches);
+
+  #[pymethods]
+  impl Branches {
+    #[new]
+    fn new(layout: &str, module: &[u8], measures: Vec<Vec<u8>>, file: &str, times: u32) -> PyResult<Self> {
+      loxodrome_profile::branches::Branches::new(layout, module, &measures, file, times)
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
+    fn asks_known(&self) -> bool {
+      self.0.asks_known
+    }
+
+    fn observe(&mut self, data: &str) {
+      self.0.observe(data);
+    }
+
+    fn report(&self) -> String {
+      self.0.report().to_string()
+    }
+  }
 
   fn invalid(e: serde_json::Error) -> PyErr {
     PyValueError::new_err(e.to_string())

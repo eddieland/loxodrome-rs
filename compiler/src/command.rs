@@ -1,7 +1,8 @@
 //! `lox-compile`: makes a module of WebAssembly from a rule in Python, or from
 //! one in TypeScript that `typescript/build.mjs` has read.
 
-use std::fs;
+use std::path::Path;
+use std::{env, fs};
 
 use serde_json::Value;
 
@@ -50,7 +51,18 @@ fn run(given: &[&str]) -> Result<(), String> {
     let shown = |number: usize| tree["files"][number]["path"].as_str().unwrap_or("kinds.ts").to_owned();
     return write(out, made, shown);
   }
-  let name = rule.strip_prefix("./").unwrap_or(rule).strip_suffix(".py");
+  let source = Path::new(rule);
+  let display = if source.is_absolute() {
+    let cwd = env::current_dir().map_err(|error| error.to_string())?;
+    source
+      .strip_prefix(cwd)
+      .unwrap_or_else(|_| Path::new(source.file_name().unwrap_or_default()))
+      .to_str()
+      .ok_or(HELP)?
+  } else {
+    rule.strip_prefix("./").unwrap_or(rule)
+  };
+  let name = display.strip_suffix(".py");
   let mut files = vec![(name.ok_or(HELP)?.replace('/', "."), text(rule)?)];
   // The files of the user that it imports, and what those import.
   let mut at = 0;

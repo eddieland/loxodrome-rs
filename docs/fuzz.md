@@ -1,0 +1,184 @@
+# Renaming two frames shortened a rope by a metre
+
+One post carried a net and a slide. Both had an end equally close to it. `post.rope` followed the first one in ID order.
+The same drawing needed **19 m** under one set of names and **18 m** under another. From the root of a
+[checkout with the build tools](../CONTRIBUTING.md#build-and-test), try the reduced case.
+
+```bash
+uv run --locked lox fuzz tests/park/rules/post_rope.py --seed 1
+```
+
+**On a cold build**, uv first builds the package. Then look for `Building` on stderr. Rust and the park's
+custom measurements can take several minutes. Leave the default time alone. The **19 seconds** pay for
+searching, reducing failures and checking examples. The clock starts at the first map and pauses between
+rules for builds. Fuzz generates kinds and modules in a private temporary folder and removes it on exit,
+including Ctrl-C and timeouts. A later invocation may need to rebuild them.
+
+Case 3 prints both answers and an `Example` expecting the original answer under the new names. Exit 1
+is expected here. Decide how to resolve the tie. Add any printed imports, paste the example beside yours
+and run `lox try`. Check proposed gap reasons. For a stop, the example tentatively expects a pass. Keep
+the exact rows with `--json` too. Drawings in metres cannot always reproduce grid rounding, a bad row
+or an absent column.
+
+## Try your own rule
+
+```bash
+lox fuzz rules/tree_load.py
+lox fuzz . --seed 42 --cases 200 --seconds 60
+lox fuzz rules/tree_load.py --against earlier.wasm
+lox fuzz rules/tree_load.py --against 'cmd:python old.py' --tolerance-mm 2
+```
+
+Run from the folder where imports begin. Give a rule in `rules/`, its folder, the folder with `schema.toml`
+or the schema itself. A folder takes one file per stem, preferring Python, then Rust, then TypeScript.
+The wheel builds Python. Use a checkout for Rust, TypeScript and building custom measurements. A compiled
+rule elsewhere takes `--schema path/to/schema.toml`. Only run trusted sources and commands. Fuzz can run
+even when an example fails.
+
+By default each rule gets **64 maps, seed 1**. The command divides the remaining time equally among the
+remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
+map count for each rule. A single slow map can exhaust a share before a count is available. Other rules
+still run. To finish a short run, give that file alone with the same seed and raise `--seconds`.
+The clock can shorten the stream. The schema, modules, settings, options, seed and zero-based case number
+determine each map. Reduction deletes rows and links, fields, list entries and vertices, then simplifies
+values. It repeats until no such step keeps the failure or time runs out. Repeated links can share one target.
+
+* **Exit 0** means the search completed without a failure. Read advice and missed coverage too.
+* **Exit 1** means a failure. The first one per rule comes with both answers and a proposed Example.
+* **Exit 2** means setup failed or a search was incomplete. Check the other rules for failures too.
+
+A rule can ask about missing data on purpose. For example, `chute.surveys` marks a crossing in need of a
+survey. Leaving out a height changes a pass into a finding. **Advice** shows the two answers and gives
+no Example for that change. If a finding disappears because the rule returns nothing, advice warns
+that a fault goes unseen. If the rule substitutes zero and passes the same key, fuzz fails and proposes
+an Example expecting a gap.
+Swapping the pins of a gap in `post.passage` warrants one line of advice. The search continues.
+At seed 61, `post.clear` first changes the frame named for the reader, then changes a missing-link gap
+into a finding. That second change fails.
+
+## How maps are drawn
+
+A small generator in the shared engine uses the compiler's reads, the checked piece plan's dependencies and both versions'
+settings. One fixed-width random stream per case works for all three languages without installing Hypothesis or fast-check.
+It tries both sides of the reach and limits, equality, exception selectors, choices, explicit none, omitted values,
+unknown heights, repeated and empty links, touching and crossing shapes, endpoints, coincidences and the date line.
+For a band it tries equality and both neighbours of **each** end, including shared values and local exceptions.
+A selector written as `false` on an optional link or choice gets an explicit `null`. A missing field stays unknown.
+
+In the park, the first `chute.crossings` map has a gap for one partner and two bad crossings of another.
+The first three `post.depth` maps walk past the horizon, leave an unresolved branch and prove a finding despite
+an unresolved branch. These drawings come from the module's operations and the schema's links.
+Ordinary maps must pass schema validation. With `--faulty`, fuzz checks for stops, repeatability and differences
+on maps with schema findings. Try `frame_posts.py` to count three written entries even when one target is missing.
+
+## Which numbers do my examples protect?
+
+Changing `mm(300)` to `mm(299)` on line 17 of `post_clear.py` left every example green. Case 3 against the original
+put **two posts 299.5 mm apart**. The original found both too close. The changed rule found nothing.
+Try `uv run lox fuzz tests/park/rules/post_clear.py --skip ids` to see the missing examples on the original.
+This isolates the number from a separate change of verdict on tied frames.
+
+Python and TypeScript record numbers from executable expressions, including helpers. For every three cases around
+settings, fuzz tries another number from either version, half a unit and one unit either side, then equality.
+A length keeps its written unit. Counts guide whole fields, link lists and populations (up to 12 rows per kind).
+For fractional shares it also tries half and one percentage point either side, using numeric fields and the gap
+between two lines with a small relative slope. Discrete values use representable neighbours. Coordinates snap to the map grid.
+Look for unreached numbers and increase `--cases` on long rules. Rust and older modules without source numbers
+say so. Their declarations and any numbers supplied by the other version still guide the search.
+
+On a valid run without `--against`, fuzz changes one compiled number at a time in private copies of the module
+and runs the existing examples both ways. It tries plus and minus one unit (one percentage point for a fraction).
+For file constants, fuzz edits the source and rebuilds the whole rule so the declaration changes too.
+It reports only changes that compile. For `post.pair`, 1 m would fall short of the declared 1.5 m range.
+Only the 3 m change survives. Fuzz skips file constants if given just a module. Rebuild older modules
+to distinguish these constants from numbers local to a function.
+**No example touches** means both changes passed. **Partly covered** lists a surviving change on just one side.
+Where a generated map distinguishes the answers, fuzz reduces it and prints an Example expecting the current
+answer. Check that answer before pasting. The diagnostic is advice and leaves the exit code alone.
+On the 299 mm copy it points to line 17 and suggests the same two posts. Pasting that Example catches a change
+back to 300. Only the author or a reference can say which value is right.
+
+## Read a failure
+
+`--skip ids` drops one check. Repeat the option or scope it to one rule with `--skip post.rope=ids`.
+
+| Check | What would explain a difference |
+| --- | --- |
+| Stop | A valid rule must finish. Check declared reach and the allowed step budget. Stops always count, including intentional traps in test fixtures. |
+| `repeat` | A second judgement in reverse order on the same instance exposes retained state. A rule's answers must survive this. |
+| `rows` | Reversing the tables preserves explicit link order. An input that uses row order to mean priority needs an explicit priority field. |
+| `ids` | A tied nearest neighbour or a reverse link can use lexical order. Literal IDs in exceptions stay fixed. When a rule uses `precedes`, renaming preserves lexical order so the same end owns the pair. A changed pin or displayed name alone gets advice once per rule. A different verdict, partner in a key, reading, bound, limit or number of occurrences fails. |
+| `pieces` | Checked workers receive a complete snapshot and reply in reverse order. Missing evidence can explain a difference in production. A hole here is a failure. Check `split` for actual multi-piece maps. |
+| `edit` | The host warms its cache, replaces a row and compares with a fresh load. An edit history may matter to a different application. Snapshot rules must agree. |
+| `omit` | Withholding a value may create a gap. A finding that becomes an explicit pass on the same key always fails. For rules that use `knows`, `knows_height` or a check such as `height_um() is None`, fuzz gives advice with both answers if a new finding appears or the rule goes silent on a previous finding. Other rules fail on either change. Counts of wholly absent columns have no per-row verdict. |
+| `selected` | When two subjects each call `precedes` on the other, judge each end alone on the complete map. Every observed pair key needs an answer. Selecting only the later end normally gives `owner_not_selected` on the earlier end's key. Directed emissions alone carry no such obligation. |
+| `window` | Every explicit passing key in a [covered part](../contract.md#map-coverage) must still pass on the whole map, including repeats. Losing verdicts to `outside_coverage` is fine. A false completeness claim can create a contradiction. |
+
+For a selection failure, the Example shows the whole map. Keep the selected ID too. Reproduce the selection with
+`Judge.some` on the same rows. One ownership gap covers all crossings of that pair. A gap at a single station
+leaves other stations independent. The report counts single-end runs under `selected` and ownership gaps separately.
+
+Windows cut through vertices, including at the date line. Fuzz keeps rows touching or crossing the outline,
+enclosing areas, unlocated rows and linked targets. It can keep extras. Check `window_smaller` for actual subsets,
+`window_touches` for rows with vertices on the edge, and `window_passes` for passing comparisons. An empty return
+contributes no passing key. A window failure gives the full Example and the partial JSON map with its `covers` header.
+
+Moving a drawing can change rounding or bearings. Reversing a line exchanges its ends and may reverse a slope.
+Neither is assumed safe. The report lists untried checks, unmatched exception selectors and unseen sides of compiled
+`if` and `br_if` instructions. A separate copy records these on original cases. Locations can include compiler checks.
+Optimised-away conditions are invisible. Consider an example for each missed side.
+
+## Compare versions
+
+Use one rule ID and schema. For example, add `--against tests/park/rules/post_rope.rs` to the first command.
+Both get the same map. Comparison preserves repeated keys and crossing stations. It checks measured values,
+explicit passes, gaps and absent columns. An exact reading differs from a lower or upper bound at the same value.
+A command receives one JSON [row map](../README.md#a-map) on stdin per invocation and has up to three seconds.
+On POSIX a timeout or Ctrl-C ends the worker process group, including children of the command.
+It returns just findings on stdout, either an array or an object containing `findings`.
+
+```json
+[{"key":"post.rope/t3_1","measured":18000,"unit":"mm"}]
+```
+
+Omitting the unit uses the main limit's unit. Only lengths get a tolerance. A failed command or malformed output
+makes the run incomplete. To accept a deliberate change, copy the exact reported differences into a JSON array
+and pass `--differences intended.json`. A different value on the same key still fails.
+
+```json
+[{"key":"post.rope/t3_1","actual":[["mm",18000]],"expected":[["mm",19000]]}]
+```
+
+## What the park caught
+
+[Read the six-seed review](fuzz-review.md) for each failure, advisory, example gap and incomplete run.
+
+`uv run python tests/fuzz_faults.py` makes fifteen private changes and checks a clean control for each.
+Wall times on this checkout include CLI startup, judgement and reduction, excluding compilation and controls.
+Other builds were running. The test uses seed 1 and 64 maps per rule. The literal change gets 256 maps
+and skips the existing ID issue for both copies of `post.clear`.
+
+**15/15 failed with `--against` in 9.748 s. Without it, 7/15 failed in 16.320 s.** The table names
+the first check to fail. Advice and missing examples do not count as failures.
+
+| Planted mistake | With `--against` | Without |
+| --- | --- | --- |
+| Include the wrong side of a limit | `against` | Missed |
+| Declare too little reach | Stop | Stop |
+| Take the first neighbour only | `against` | `ids` |
+| Treat an unknown starting height as zero | `against` | `omit` |
+| Depend on row order | `against` | `rows` |
+| Read metres as millimetres | `against` | Missed |
+| Forget an exception | `against` | Missed |
+| Keep state between calls | `against` | `repeat` |
+| Read the wrong end of a line | `against` | Missed |
+| Count a pair twice | `against` | Missed |
+| Change 300 mm to 299 mm | `against` | Missing boundary example |
+| Stop after the first partner gap | `against` | `ids` |
+| Keep only the worst crossing | `against` | `omit` advice |
+| Stop a walk before its horizon | `against` | Missed |
+| Give the pair two owners | `against` | `selected` |
+
+The “unknown as none” copy now substitutes zero for the missing height. On case 36, withholding
+the start height changes a 2,499 mm finding into a pass on the same chute. The proposed Example
+expects `missing_height`. Returning nothing instead is tested separately and gets advice.

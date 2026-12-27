@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import build
+from loxodrome.rules import build, fuzz
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
@@ -31,8 +31,11 @@ def main() -> int:
     command("layout", "Print the schema as JSON")
 
     build.arguments(commands)
+    fuzz.arguments(commands)
     given = parser.parse_args()
     try:
+        if given.command == "fuzz":
+            return fuzz.run(given)
         if given.command in ("try", "judge", "profile", "compile"):
             return build.run(given)
         return int(globals()[f"_{given.command}"](given))
