@@ -177,7 +177,7 @@ def _relative(path: Path) -> Path:
 def _rules(use: Path, *, modules: bool = False) -> list[Path]:
     folder = use / "rules"
     by_name: dict[str, Path] = {}
-    for suffix in ((".wasm",) if modules else ()) + (".py", ".rs", ".ts"):
+    for suffix in (".py",) + ((".wasm",) if modules else ()) + (".rs", ".ts"):
         for file in folder.glob(f"*{suffix}"):
             if file.name != "__init__.py" and file.is_file():
                 by_name.setdefault(file.stem, file)

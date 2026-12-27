@@ -6,6 +6,7 @@ import math
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import unquote
 
 from loxodrome.rules.explain import _parts
 
@@ -52,7 +53,7 @@ def _select(run: Record) -> Record:
         keep = set()
         for i, item in enumerate(source):
             if name == "passed":
-                rule, level = item.split("/", 1)[0], "passed"
+                rule, level = unquote(item.split("/", 1)[0]), "passed"
             else:
                 rule, level = item.get("rule") or "", item.get("severity", name)
             counts[rule][level] += 1

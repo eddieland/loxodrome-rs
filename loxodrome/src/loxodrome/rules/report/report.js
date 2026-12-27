@@ -35,7 +35,8 @@ const total = group => Object.values(group||{}).reduce((a,b)=>a+b,0);
 const size = counts => Object.values(counts||{}).reduce((a,g)=>a+total(g),0);
 const count = (level, part=run) => Object.values(part.counts.findings).reduce((n,g)=>n+(g[level]||0),0);
 const levels = ["error","warning","info"];
-const plural = (n,s) => n+" "+s+(n===1 ? "" : "s");
+const plural = (n,s) => n+" "+s+(n===1 || s==="info" ? "" : s.endsWith("pass")?"es":"s");
+const breakdown = ()=>levels.filter(s=>count(s)).map(s=>plural(count(s),s)).join(" · ");
 const grouped = rows=>{
   const groups = new Map();
   for (const f of rows) {
@@ -91,8 +92,9 @@ const trialPasses = (run.tried.passed||[]).map(pass);
 const level = f => f.type==="Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
 const title = f => f.label;
 const cause = f => [words(f.reason),f.about].filter(Boolean).join(" · ");
-const field = f=>get(get(fields,f.kind)||{},f.property||f.about);
-const next = f=> f.reason || f.row ? field(f) : f.type==="Pass" ? "Only the comparison key was recorded." : f.action;
+const field = f=>(f.property || f.reason==="missing_value" || f.reason==="missing_link")
+  ? get(get(fields,f.kind)||{},f.property||f.about) : "";
+const next = f=> f.reason || f.row ? field(f) : f.type==="Pass" ? "" : f.action;
 
 let exact = false;
 function amount(f,n=f.measured) {
@@ -116,7 +118,7 @@ function limit(f) {
 function delta(f) {
   if (f.limit.certain===false) return "Possible breach";
   if (f.limit.upper) return "Inside band";
-  if (f.diff===0) return "Equality fails";
+  if (f.diff===0) return f.bound?"Beyond strict limit":"Equality fails";
   return (f.bound?"≥ ":"")+amount(f,f.off)+(f.diff<0?" short":" over");
 }
 function summary(f) {
@@ -145,7 +147,7 @@ function details() {
     ${omitted?html`<p>All errors, schema findings and stops are included. Other results share ${bound} places per list across rules, with at least one per rule. Search covers included rows.</p>`:""}
     ${[run,run.tried].map(part=>html`<h3>${part===run?"Active":"On trial"} · full counts</h3>
       ${Object.entries(part.counts).map(([kind,groups])=>html`<p>${cap(kind)} · ${size(groups)}</p>
-        ${Object.entries(groups).map(([id,counts])=>html`<div><code>${id}</code> · ${Object.entries(counts).map(([k,n])=>kind==="findings"?n+" "+k:n).join(" · ")}</div>`)}`)}`)}
+        ${Object.entries(groups).map(([id,counts])=>html`<div><code>${id}</code> · ${Object.entries(counts).map(([k,n])=>kind==="findings"?plural(n,k):n).join(" · ")}</div>`)}`)}`)}
     <h3>Builds</h3>
     ${Object.entries(run.builds).map(([id,b])=>html`<p><code>${id} v${b.version}</code> · module ${b.module}${b.source?" · source "+b.source:""}</p>`)}`;
 }

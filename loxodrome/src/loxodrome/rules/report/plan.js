@@ -45,7 +45,7 @@ function shape(t,to,cls) {
   const ps = t.points.map(to);
   return html`<g class="${cls} ${t.shape}">
     ${ps.length > 1 ? path(ps,"edge",t.shape === "polygon") : ""}
-    ${ps.map(p => dot(p,ps.length === 1 ? 4.5 : 2.6,"vertex"))}</g>`;
+    ${(ps.length>500 ? [ps[0],ps.at(-1)] : ps).map(p => dot(p,ps.length === 1 ? 4.5 : 2.6,"vertex"))}</g>`;
 }
 const midpoint = ([x,y],[u,v]) => [(x+u)/2,(y+v)/2];
 // Keep dense context faint and cheap to pan. A single SVG path can
@@ -80,7 +80,8 @@ function evidence(f) {
 }
 for (const f of all) f.plan = evidence(f);
 const extent = plan=>plan.ends.concat(plan.things.flatMap(t=>t.points));
-const local = all.every(f=>!f.plan || Math.hypot(...f.plan.pin)<20000);
+const local = land.every(t=>t.points.every(p=>Math.hypot(...p)<20000)) &&
+  all.every(f=>!f.plan || f.plan.ends.every(p=>Math.hypot(...p)<20000));
 const offsets = p=>p.map(x=>x.toFixed(3)).join(" m E, ")+" m N";
 
 // Shows are named places. Their separation need not be the reading.

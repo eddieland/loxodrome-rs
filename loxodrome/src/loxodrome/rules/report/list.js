@@ -26,7 +26,7 @@ function mount(content) {
   }
   put(document.body,html`${heading()}${omissions()}
     <nav aria-label="Results">${nav}<span class="note">A gap means no verdict.</span>
-      <div class="options"><button id="switch">Map</button><button id="run">Run details</button>${units}<button id="theme"></button></div></nav>
+      <div class="options"><button id="switch">Map</button><button id="run">Run details</button><button id="print">Print</button>${units}<button id="theme"></button></div></nav>
     <main>${content}</main>
     <dialog aria-label="Run details"></dialog>`);
   $("h1").prepend(mark.cloneNode(true));
@@ -197,12 +197,12 @@ function notice() {
   const coverage = missing.length + Object.keys(run.not_in_data).length + Object.keys(run.tried.not_in_data).length;
   const note = coverage ? html`<button class="jump" id="missing">Missing tables or columns (${coverage})</button>` : "";
   switch(section) {
-    case "Findings": return html`<span>${levels.filter(s=>count(s)).map(s=>plural(count(s),s)).join(" · ")}</span>
+    case "Findings": return html`<span>${breakdown()}</span>
       ${schemaRows.length ? html`<button class="jump" id="bad">${schemaRows.length} schema · ${plural(rejected.length,"rejected row")}</button>`:""}${note}`;
     case "Gaps": return html`No verdict.${note}`;
     case "Stopped": return "No results kept for a stopped rule.";
-    case "Trial": return html`Excluded · ${size(run.tried.counts.findings)} findings · ${size(run.tried.counts.gaps)} gaps · ${run.tried.stopped.length} stopped
-      ${run.tried.passed?html`<button class="jump" id="trialPass">${size(run.tried.counts.passed)} trial passes</button>`:""}${note}`;
+    case "Trial": return html`Excluded · ${plural(size(run.tried.counts.findings),"finding")} · ${plural(size(run.tried.counts.gaps),"gap")} · ${run.tried.stopped.length} stopped
+      ${run.tried.passed?html`<button class="jump" id="trialPass">${plural(size(run.tried.counts.passed),"trial pass")}</button>`:""}${note}`;
     case "Passes": return "Only comparison keys were recorded.";
   }
 }

@@ -30,11 +30,12 @@ function renderList(rows,groups) {
     const f = members[0], collapsed = folded.has(rule), begin = offset;
     if (!collapsed) offset+=members.length;
     if (offset<=start && !collapsed || begin>=start+batch) return "";
+    const mixed = members.some(g=>level(g)!==level(f));
     const i=index++, first=Math.max(0,start-begin);
     const data = collapsed ? [] : members.slice(first,start+batch-begin).map((item,j)=>{
       const pos = begin+first+j;
       return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${level(item)} ${item.number}, ${item.rule}, ${full(item)}, ${summary(item)}">
-        <td class="${item.severity}">${item.number}</td><td>${ids(item)||"—"}</td><td>${item.kind||"—"}</td>
+        <td class="${item.severity}">${item.number}</td><td>${ids(item)||"—"}${mixed?html` <small class="${item.severity}">${level(item)}</small>`:""}</td><td>${item.kind||"—"}</td>
         ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}</td><td>${delta(item)}</td>` :
           html`<td colspan="3">${item.row ? "Row "+item.row+(item.rejected?" rejected":" · "+item.property) : item.why?"Stopped":cause(item)||"Passed"}</td>`}
       </tr>`;
@@ -42,7 +43,7 @@ function renderList(rows,groups) {
     return html`<tbody><tr class="group"><th colspan="${compact.matches?5:6}"><button data-group="${rule}" data-index="${i}" aria-expanded="${!collapsed}">
       <span class="caret">${collapsed?"▸":"▾"}</span> ${title(f)} <code>${rule}</code>
       <span class="num">${included(members.length,ruleSize(rule))}</span>
-      <span class="status ${f.severity}">${members.every(g=>level(g)===level(f))?level(f):"Mixed"}</span></button></th></tr>${data}</tbody>`;
+      <span class="status ${f.severity}">${mixed?"Mixed":level(f)}</span></button></th></tr>${data}</tbody>`;
   });
   put($("#list"),html`<table aria-label="${section} by rule"><thead><tr>${head}${heads.length===3?html`<th colspan="3">Result</th>`:""}</tr></thead>${bodies}</table>`);
   for (const b of document.querySelectorAll("[data-sort]")) b.onclick = () => {
@@ -78,7 +79,7 @@ function detail(f,focus,open) {
     <div id="inspection">
       ${controls(f)}
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
-      ${f.limit ? html`<p class="comparison">${reading(f)} <span>Limit</span> ${limit(f)}
+      ${f.limit ? html`<p class="comparison">${reading(f)} <span>${f.unit?"Limit":f.limit.name}</span> ${limit(f)}
         <strong>${delta(f)}</strong></p>` : html`<p>${summary(f)}</p>`}
       ${plan(f)}
       ${next(f)?html`<p class="action">${next(f)}</p>`:""}
@@ -95,7 +96,7 @@ function detail(f,focus,open) {
       ${f.subjects.map(id=>byId.get(id)).filter(Boolean).map(t=>html`<dt>${t.id}</dt>
         <dd>${t.kind} row ${t.row}</dd>`)}
       </dl>${f.kind?html`<p>${get(about,f.kind)}</p>`:""}</details>
-      ${links.length?html`<h3>Related findings${omitted?" in sample":""}</h3>${links.slice(0,30).map(g=>html`<button class="related" data-link="${g.number}">
+      ${links.length?html`<h3>Related findings${omitted?" in sample":""}${links.length>30?" · 30 of "+links.length:""}</h3>${links.slice(0,30).map(g=>html`<button class="related" data-link="${g.number}">
         <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
     </div>`);
   $("#results").inert = expanded;
