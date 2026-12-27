@@ -59,6 +59,8 @@ A rule on a link holds each end against its own limit. If both are broken, the o
 
 For a number reviewed once for the folder, see [shared settings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#share-a-number).
 
+In `where`, bare `false` selects an optional choice or link with an explicit null. For a flag it selects false.
+
 Use `Below` or `Above` when equality itself is a fault.
 
 For one measurement that fails strictly between two settings, use [a band](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#fail-between-two-values). The finding gives both ends.

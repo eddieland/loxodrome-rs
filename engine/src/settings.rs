@@ -10,12 +10,12 @@ use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
 use crate::rule::{Declared, Exception, Number, Section, Severity, Unit, check_names};
-use crate::schema::Schema;
+use crate::schema::{Answer, Schema};
 
 /// Times at which a rule can run, the earliest first.
 pub const TIMES: [&str; 4] = ["instant", "debounced", "on demand", "batch"];
 
-/// A number declared under [shared] in schema.toml.
+/// A number declared under `[shared]` in `schema.toml`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shared {
@@ -104,7 +104,7 @@ pub(crate) struct Settings {
   pub laid: usize,
 }
 
-type Place = BTreeMap<String, String>;
+type Place = BTreeMap<String, Answer>;
 
 /// One file, or what a profile has for one rule. Numbers are in the unit of the
 /// limit.
@@ -337,7 +337,7 @@ impl Settings {
       return Err(format!("`when` is one of {}", TIMES.join(", ")));
     }
     all.order(schema, kinds)?;
-    all.check_bands(schema, &rule.limit.name)?;
+    all.check_bands(schema, kinds, &rule.limit.name)?;
     Ok(all)
   }
 
@@ -350,9 +350,67 @@ impl Settings {
     self.numbers[self.slots..].iter().find(|n| n.name == *name)
   }
 
+  pub(crate) fn matching(&self, places: &[Vec<Option<Answer>>]) -> impl Iterator<Item = usize> {
+    // Sort just the exceptions that match. Enumerating subsets of all the
+    // known flags doubles the work with every flag in an `any` line. Earlier
+    // selectors take precedence, then inner links, then later declarations.
+    let mut matches = Vec::new();
+    for (at, one) in self.exceptions.iter().enumerate() {
+      let rank: Option<Vec<_>> = places
+        .iter()
+        .zip(&self.limits_by)
+        .map(|(values, name)| {
+          let wanted = one.place.get(name);
+          values.iter().position(|value| value.as_ref() == wanted)
+        })
+        .collect();
+      if let Some(rank) = rank {
+        matches.push((rank, at));
+      }
+    }
+    matches.sort_unstable();
+    matches.into_iter().map(|(_, at)| at)
+  }
+
+  /// Two distinct link ids can both apply when one place is inside another.
+  /// Test both orders. A choice, flag or explicit absence excludes other
+  /// answers.
+  fn intersections(&self, schema: &Schema, kinds: &[u8], a: &Place, b: &Place) -> Vec<Vec<Vec<Option<Answer>>>> {
+    let mut cases: Vec<Vec<_>> = vec![Vec::new()];
+    for key in &self.limits_by {
+      let mut values = vec![None];
+      values.extend(a.get(key).or_else(|| b.get(key)).cloned().map(Some));
+      if let (Some(x), Some(y)) = (a.get(key), b.get(key))
+        && x != y
+      {
+        let nested = kinds
+          .iter()
+          .flat_map(|&kind| schema.of(kind))
+          .any(|p| p.name == *key && p.link == "one" && p.to.iter().any(|&to| schema.parent_link(to).is_some()));
+        if !nested || *x == Answer::None || *y == Answer::None {
+          return Vec::new();
+        }
+        values.push(Some(y.clone()));
+        let mut reverse = cases.clone();
+        for case in &mut reverse {
+          case.push(vec![None, Some(y.clone()), Some(x.clone())]);
+        }
+        for case in &mut cases {
+          case.push(values.clone());
+        }
+        cases.extend(reverse);
+      } else {
+        for case in &mut cases {
+          case.push(values.clone());
+        }
+      }
+    }
+    cases
+  }
+
   /// A pair can come from two different exceptions. Check their intersection
   /// with the same precedence as the judge, including a more specific repair.
-  fn check_bands(&self, schema: &Schema, primary: &str) -> Result<(), String> {
+  fn check_bands(&self, schema: &Schema, kinds: &[u8], primary: &str) -> Result<(), String> {
     let bands = std::iter::once((primary, self.limit, &self.upper)).chain(
       self
         .slots()
@@ -371,30 +429,37 @@ impl Settings {
       };
       let upper = |one: &Exception| one.numbers.get(&end.name).map(|&v| v as f64);
       let empty = Place::new();
-      let places = |get: &dyn Fn(&Exception) -> Option<f64>| {
-        std::iter::once(&empty)
-          .chain(self.exceptions.iter().filter(|e| get(e).is_some()).map(|e| &e.place))
+      let places = |default, get: &dyn Fn(&Exception) -> Option<f64>| {
+        std::iter::once((&empty, default))
+          .chain(self.exceptions.iter().filter_map(|e| Some((&e.place, get(e)?))))
           .collect::<Vec<_>>()
       };
-      let highs = places(&upper);
-      for a in places(&lower) {
-        for b in &highs {
-          if a.iter().any(|(key, v)| b.get(key).is_some_and(|w| v != w)) {
+      let highs = places(high, &upper);
+      for (a, first) in places(low, &lower) {
+        for &(b, last) in &highs {
+          if last - first >= 2.0 {
             continue;
           }
-          let both: Place = a.clone().into_iter().chain((*b).clone()).collect();
-          let here = |get: &dyn Fn(&Exception) -> Option<f64>| {
-            self
-              .last(self.exceptions.len(), &both, |e| get(e).is_some())
-              .and_then(|at| get(&self.exceptions[at]))
-          };
-          let (low, high) = (here(&lower).unwrap_or(low), here(&upper).unwrap_or(high));
-          if high - low < 2.0 {
-            return Err(format!(
-              "Leave at least one whole value between {name} = {low} and {} = {high} for {}",
-              end.name,
-              told(schema, &both)
-            ));
+          for case in self.intersections(schema, kinds, a, b) {
+            let (mut low, mut high) = (low, high);
+            for at in self.matching(&case) {
+              let one = &self.exceptions[at];
+              low = lower(one).unwrap_or(low);
+              high = upper(one).unwrap_or(high);
+            }
+            if high - low < 2.0 {
+              let where_ = if is_in(a, b) {
+                told(schema, b)
+              } else if is_in(b, a) {
+                told(schema, a)
+              } else {
+                format!("{} and {}", told(schema, a), told(schema, b))
+              };
+              return Err(format!(
+                "Leave at least one whole value between {name} = {low} and {} = {high} for {where_}",
+                end.name,
+              ));
+            }
           }
         }
       }
@@ -404,7 +469,14 @@ impl Settings {
 
   /// Work out by what the exceptions go, and refuse those that hold nowhere.
   fn order(&mut self, schema: &Schema, kinds: &[u8]) -> Result<(), String> {
-    for name in self.exceptions.iter().flat_map(|one| one.place.keys()) {
+    for (name, value) in self.exceptions.iter().flat_map(|one| &one.place) {
+      if *value == Answer::None
+        && !kinds
+          .iter()
+          .any(|&kind| schema.of(kind).any(|p| p.name == *name && p.can_be_none()))
+      {
+        return Err(format!("{name} cannot be none on what this rule judges"));
+      }
       if !kinds
         .iter()
         .any(|&kind| schema.of(kind).any(|property| property.name == *name))
@@ -545,7 +617,7 @@ impl Settings {
     let more = more.collect::<Result<Vec<_>, String>>()?;
     self.exceptions.extend(more);
     self.order(schema, kinds)?;
-    self.check_bands(schema, &rule.limit.name)?;
+    self.check_bands(schema, kinds, &rule.limit.name)?;
     let everywhere = Exception {
       place: Place::new(),
       limit: lines.limit.map(|v| v as f64),
@@ -613,7 +685,7 @@ impl Settings {
     for line in [everywhere].into_iter().chain(&self.exceptions[self.laid..]) {
       for (at, own) in self.exceptions[..self.laid].iter().enumerate() {
         // It names that place, or both never hold at once.
-        let differs = |(name, is): (&String, &String)| line.place.get(name).is_some_and(|other| other != is);
+        let differs = |(name, is): (&String, &Answer)| line.place.get(name).is_some_and(|other| other != is);
         if is_in(&own.place, &line.place) || own.place.iter().any(differs) {
           continue;
         }
@@ -710,10 +782,13 @@ pub(crate) fn told(schema: &Schema, place: &Place) -> String {
     return "everywhere".to_owned();
   }
   // Keep a diagnostic usable as TOML, even for a text that happens to
-  // spell "true". The finding still carries only strings in its place.
+  // spell "true".
   let all: Vec<_> = place
     .iter()
     .map(|(name, is)| {
+      let Answer::Text(is) = is else {
+        return format!("{name} = false");
+      };
       if schema.properties.iter().any(|p| p.name == *name && p.holds == "bool") {
         format!("{name} = {is}")
       } else {

@@ -249,7 +249,7 @@ struct Except {
 #[derive(Debug, Clone)]
 pub(crate) struct Exception {
   /// The selectors named by this exception.
-  pub place: BTreeMap<String, String>,
+  pub place: BTreeMap<String, crate::schema::Answer>,
   pub limit: Option<f64>,
   pub numbers: BTreeMap<String, i64>,
   pub off: Option<bool>,

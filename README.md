@@ -58,7 +58,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
-- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group.
+- `limits_by = ["age_group"]` on top: a rule may have another limit for one age group. For an optional choice or link, `where = { age_group = false }` selects an explicit null.
 
 `kinds.py` beside it is printed from it by `lox check`, so run that after a change. A page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
 

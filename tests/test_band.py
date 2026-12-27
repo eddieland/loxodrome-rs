@@ -41,11 +41,25 @@ def test_each_edge_needs_both_examples(remove: str, name: str) -> None:
         "level_mm=2000\nroom_mm=2000",
         "level_mm=2100\nroom_mm=2000",
         "except=[{where={staffed=false},level_mm=2300},{where={has_rail=true},room_mm=2200}]",
+        'except=[{where={staffed=false,corner="north"},level_mm=2300},{where={staffed=false,corner="court"},room_mm=2200}]',
     ],
 )
 def test_a_profile_cannot_empty_the_band(change: str) -> None:
     with closing(Judge(USE.schema, RULE)) as judge, pytest.raises(SchemaError, match="level_mm|room_mm"):
         judge.lay(profile=PROFILE + change)
+
+
+def test_each_inner_place_can_choose_a_different_whole_band() -> None:
+    profile = (
+        PROFILE
+        + """except = [
+      {where={staffed=false,corner="court"},level_mm=2300,room_mm=3000},
+      {where={staffed=false,corner="north"},level_mm=1000,room_mm=2000},
+      {where={staffed=false,corner=false},level_mm=1000,room_mm=2100},
+    ]"""
+    )
+    with closing(Judge(USE.schema, RULE)) as judge:
+        judge.lay(profile=profile)
 
 
 def test_keep_the_pair_even_when_the_exception_is_unknown() -> None:

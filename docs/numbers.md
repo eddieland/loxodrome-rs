@@ -22,7 +22,8 @@ Use `Band("level_mm", "room_mm", Length)` in Python,
 [The file](../tests/park/rules/chute_clearance.toml) sets the first end
 at the top and the second under `[numbers]`. Give each its own reason
 and range. An exception or profile can set either or both by name.
-Every pair must leave a whole value inside.
+Every pair must leave a whole value inside. Check exceptions together,
+including a place and its parent when the schema allows nested places.
 
 Return the clearance once. For an additional band use `also` with its first
 name. Test passes at 1000 and 3000 and findings at 1001 and 2999.
@@ -126,7 +127,11 @@ either limit, both, severity or `off`. Profile exceptions extend the rule's
 list. At the same place only fields the profile sets replace earlier ones.
 For example, setting the platform limit for staff leaves the exit exception
 in force. Inputs apply to the whole rule.
-An explicit null on an optional flag matches neither boolean. An earlier
+Use `where = { style = false }` for a gate whose optional choice has no
+style, or `where = { corner = false }` for an optional link to no corner.
+A missing field still leaves all possible answers open, including none.
+A flag keeps its boolean meaning. An explicit null on an optional flag
+matches neither boolean. An earlier
 selector in `limits_by` takes precedence between two single-property matches.
 Naming both together takes precedence over either.
 
@@ -255,8 +260,8 @@ them and expects an explicit gap. A drawing can move by a fraction of a
 millimetre when rotated. Here the rule counts the run to the nearest
 millimetre before applying the cutoff, so 1 m reliably counts.
 
-For each limit show a pass exactly at its default and a finding one unit
-beyond. Keep the other limits satisfied. One pass can demonstrate two edges.
+For each `AtMost` or `AtLeast` show a pass at its default and a finding
+one unit beyond. Keep the other limits satisfied. One pass can demonstrate two edges.
 Test each exception, missing data, and the input's effect as well.
 `AtLeast` reverses the boundary. For counts omit `Length` in declarations
 and reads. A search with `near` still needs a fixed `reach` covering the

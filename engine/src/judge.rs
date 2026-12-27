@@ -20,7 +20,7 @@ use serde_json::{Map as Object, Value, json};
 
 use crate::map::{Shape, Thing};
 use crate::rule::{Number, Section, Severity, Unit};
-use crate::schema::{Kind, Property, Schema};
+use crate::schema::{Answer, Kind, Property, Schema};
 use crate::session::{self, Emission, Label, Slot, with};
 use crate::settings::{self, Settings};
 
@@ -567,7 +567,7 @@ pub fn judge_reads(rule: i32, yes: i32) -> i32 {
 
 /// What holds where a thing is, or nothing if the rule is off. Beside it
 /// the exceptions that say something there, as [`Met`] has them.
-fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<String>>]) -> (Option<Held>, MetThere) {
+fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Answer>>]) -> (Option<Held>, MetThere) {
   let mut met = MetThere::new();
   let upper = holds.end(number.map_or(&holds.upper, |n| &n.upper));
   let mut held = Held {
@@ -577,25 +577,7 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Stri
     severity: holds.severity,
   };
   let mut off = None;
-  // Sort just the exceptions that match. Enumerating subsets of all the
-  // known flags doubles the work with every flag in an `any` line. Earlier
-  // selectors take precedence, then inner links, then later declarations.
-  let mut matches = Vec::new();
-  for (at, one) in holds.exceptions.iter().enumerate() {
-    let rank: Option<Vec<_>> = places
-      .iter()
-      .zip(&holds.limits_by)
-      .map(|(values, name)| {
-        let wanted = one.place.get(name);
-        values.iter().position(|value| value.as_ref() == wanted)
-      })
-      .collect();
-    if let Some(rank) = rank {
-      matches.push((rank, at));
-    }
-  }
-  matches.sort_unstable();
-  for (_, at) in matches {
+  for at in holds.matching(places) {
     let one = &holds.exceptions[at];
     met.insert(at, None);
     off = one.off.map_or(off, |off| off.then_some(at));
@@ -1272,7 +1254,14 @@ impl Rule {
       let place = held.by.map(|at| &self.holds().exceptions[at].place);
       let place = place.filter(|place| !place.is_empty());
       place.map_or("*".to_owned(), |place| {
-        place.values().map(String::as_str).collect::<Vec<_>>().join(",")
+        place
+          .values()
+          .map(|value| match value {
+            Answer::Text(s) => s.as_str(),
+            Answer::None => "false",
+          })
+          .collect::<Vec<_>>()
+          .join(",")
       })
     };
     let stricter = (one.limit - other.limit) * f64::from(direction);
@@ -1287,7 +1276,7 @@ impl Rule {
     let mut unknown = Vec::new();
     // One list for each property, the innermost place last, and several of
     // these if nobody knows a property.
-    let mut places: Vec<Vec<Vec<Option<String>>>> = vec![Vec::new()];
+    let mut places: Vec<Vec<Vec<Option<Answer>>>> = vec![Vec::new()];
     for name in &holds.limits_by {
       let kind = u8::try_from(session::kind(thing)).unwrap_or(crate::map::NOT_HERE);
       let property = self.schema.of(kind).find(|one| one.name == *name);
@@ -1297,15 +1286,23 @@ impl Rule {
       let mut can = vec![[&[None], &known[..]].concat()];
       if let Some((gap, property)) = gap.zip(property) {
         let named = holds.exceptions.iter().filter_map(|one| one.place.get(name));
-        let mut named: BTreeSet<&String> = named.collect();
+        let mut named: BTreeSet<&Answer> = named.collect();
+        // An unknown parent can add an outer place, but cannot undo
+        // a known direct link. Only the direct link can be absent.
+        if !known.is_empty() || !property.can_be_none() {
+          named.remove(&Answer::None);
+        }
         // Kinds can have different choices under the same name. An
         // unnamed choice or an explicit null can still take the default.
         if property.holds == "bool" && !property.optional && named.len() == 2 {
           can.clear();
         }
         if let Some(choices) = &property.choices {
-          named.retain(|value| choices.contains(value));
-          if !property.optional && choices.iter().all(|value| named.contains(value)) {
+          named.retain(|value| match value {
+            Answer::Text(s) => choices.contains(s),
+            Answer::None => true,
+          });
+          if named.len() == choices.len() + usize::from(property.optional) {
             can.clear();
           }
         }
@@ -1342,7 +1339,7 @@ impl Rule {
 
   /// What an exception can name for a property of a thing, the innermost last.
   /// And why nobody knows all of it: what is missing lies around the rest.
-  fn values(&self, thing: i32, property: Option<&Property>, judged: i32) -> (Vec<Option<String>>, Option<Gap>) {
+  fn values(&self, thing: i32, property: Option<&Property>, judged: i32) -> (Vec<Option<Answer>>, Option<Gap>) {
     let Some(one) = property else {
       return (Vec::new(), None);
     };
@@ -1353,14 +1350,14 @@ impl Rule {
       } else if value.is_infinite() {
         (Vec::new(), None)
       } else {
-        (vec![Some((value != 0.0).to_string())], None)
+        (vec![Some(Answer::Text((value != 0.0).to_string()))], None)
       };
     }
     if one.link.is_empty() {
       return match session::text_of(thing, one.number as i32) {
         -1 => (Vec::new(), Some(missing(one, thing, MISSING_VALUE, judged))),
-        -2 => (Vec::new(), None),
-        found => (vec![Some(text(found))], None),
+        -2 => (vec![Some(Answer::None)], None),
+        found => (vec![Some(Answer::Text(text(found)))], None),
       };
     }
     // What it is a part of, and what that is a part of in turn.
@@ -1372,6 +1369,7 @@ impl Rule {
           gap = Some(missing(property, thing, MISSING_LINK, judged));
           break;
         }
+        0 if up.is_empty() && one.optional => return (vec![Some(Answer::None)], None),
         0 => break,
         _ => here = session::link_at(here, property.number as i32, 0),
       }
@@ -1382,13 +1380,14 @@ impl Rule {
       let Ok(kind) = u8::try_from(session::kind(here)) else {
         break;
       };
-      let next = self
-        .schema
-        .of(kind)
-        .find(|one| one.link == "one" && one.to.contains(&kind));
-      let Some(next) = next else { break };
+      let Some(next) = self.schema.parent_link(kind) else {
+        break;
+      };
       property = next;
     }
-    (up.into_iter().rev().map(|one| Some(id(one))).collect(), gap)
+    (
+      up.into_iter().rev().map(|one| Some(Answer::Text(id(one)))).collect(),
+      gap,
+    )
   }
 }

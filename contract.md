@@ -87,7 +87,11 @@ except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "w
 Each `except` has one nonempty `where` table (all entries) or one nonempty
 `any` list of such tables (any alternative). The reader expands alternatives
 in order. Use a TOML boolean for a flag, a string for a text or a single
-link id. The section carries the same types in `where`. The field
+link id. For an optional choice or single link only, boolean `false`
+matches explicit null. The string `"false"` is still text. The section
+carries the same types in `where`. A finding reports a matched absence
+as JSON null. An omitted selector admits every possible answer, including
+none where permitted. A known link with an unknown parent cannot be none. The field
 `limit.where` in a finding spells flag values as strings. A required flag
 can be true or false even when missing. An optional one can also be empty.
 Only possible matches enter the comparison. See [three files](docs/limits.md).

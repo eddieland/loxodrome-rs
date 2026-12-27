@@ -16,6 +16,15 @@ pub const FORMAT: u32 = 2;
 /// Most kinds with things of their own: one number is for what is not there.
 const KINDS: usize = crate::map::NOT_HERE as usize;
 
+/// A named selector value. A known absence is distinct from every text,
+/// including the empty string and the word "false".
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(untagged)]
+pub enum Answer {
+  Text(String),
+  None,
+}
+
 /// A schema.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Schema {
@@ -97,6 +106,10 @@ pub struct Property {
 }
 
 impl Property {
+  pub(crate) fn can_be_none(&self) -> bool {
+    self.optional && (self.choices.is_some() || self.link == "one")
+  }
+
   pub fn geometry(&self) -> bool {
     self.link.is_empty()
       && matches!(
@@ -260,7 +273,7 @@ impl Schema {
   ///
   /// # Errors
   /// Says what `limits_by` has not got, or which values there are.
-  pub fn place(&self, said: &BTreeMap<String, Value>) -> Result<BTreeMap<String, String>, String> {
+  pub fn place(&self, said: &BTreeMap<String, Value>) -> Result<BTreeMap<String, Answer>, String> {
     let mut place = BTreeMap::new();
     for (name, value) in said {
       if !self.limits_by.contains(name) {
@@ -275,6 +288,15 @@ impl Schema {
       let value = match (flag, value) {
         (true, Value::Bool(b)) => b.to_string(),
         (false, Value::String(text)) => text.clone(),
+        (false, Value::Bool(false)) => {
+          if !self.properties.iter().any(|p| p.name == *name && p.can_be_none()) {
+            return Err(format!(
+              "Use false only for an optional choice or single link. {name} cannot select none"
+            ));
+          }
+          place.insert(name.clone(), Answer::None);
+          continue;
+        }
         (true, _) => return Err(format!("{name} needs true or false, without quotes")),
         (false, _) => return Err(format!("{name} needs a text")),
       };
@@ -287,7 +309,7 @@ impl Schema {
           known.join(", ")
         ));
       }
-      place.insert(name.clone(), value);
+      place.insert(name.clone(), Answer::Text(value));
     }
     Ok(place)
   }
@@ -318,6 +340,11 @@ impl Schema {
       self.name,
       known.join(", ")
     ))
+  }
+
+  /// A single link to a containing place of the same kind.
+  pub(crate) fn parent_link(&self, kind: u8) -> Option<&Property> {
+    self.of(kind).find(|p| p.link == "one" && p.to.contains(&kind))
   }
 
   /// Name of a kind by its number.

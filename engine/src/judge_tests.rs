@@ -1835,3 +1835,43 @@ fn the_same_threshold_can_pass_or_fail_at_equality() {
     }
   }
 }
+
+#[test]
+fn none_is_a_choice_even_when_all_text_choices_have_exceptions() {
+  let mut said = section();
+  said["rule"]["limit"] = json!({"name":"max_count","value":2,"stricter":1,"why":"two"});
+  said["rule"]["exceptions"] = json!([
+    {"where":{"sort":"x"},"limit":0},
+    {"where":{"sort":"y"},"limit":0},
+    {"where":{"sort":false},"limit":0}
+  ]);
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"},{"id":"B","sort":null}]}));
+  for (threshold, mixed) in [(0, false), (2, true)] {
+    said["rule"]["exceptions"][2]["limit"] = json!(threshold);
+    let rule = open(&said).unwrap();
+    for thing in [1, 2] {
+      assert_eq!(judge_at(rule, thing, 0), -1);
+      let expected = if !mixed {
+        1
+      } else if thing == 1 {
+        2
+      } else {
+        0
+      };
+      assert_eq!(judge_measured(rule, 1., place_on(0, 0)), expected);
+      let out = judge_said(rule).unwrap();
+      if !mixed && thing == 2 {
+        assert_eq!(out["findings"][0]["limit"]["where"], json!({"sort":null}));
+      }
+    }
+  }
+  let mut layout = on();
+  layout["kinds"][2]["properties"][1]["optional"] = json!(false);
+  let layout = signed(layout);
+  said["schema"] = layout["digest"].clone();
+  assert!(
+    open_rule(&layout.to_string(), &said.to_string(), "", "")
+      .unwrap_err()
+      .contains("cannot select none")
+  );
+}
