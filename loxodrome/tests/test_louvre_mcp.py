@@ -212,3 +212,23 @@ def test_only_publish_on_request(server: Louvre, tmp_path: Path) -> None:
     assert TOKEN not in failure.stdout + failure.stderr
     assert len(server.calls) == 3 and server.calls[2]["artifact_id"] == "park-7"
     assert file.read_bytes() == local
+
+
+def test_saved_run_refusal_and_stop_keep_their_status(server: Louvre, tmp_path: Path) -> None:
+    args = playground(tmp_path)
+    args += ["--to", "louvre", "--address", server.address]
+    rows = tmp_path / "willow.json"
+    clean = '{"crs":"OGC:CRS84","swing":[]}'
+    rows.write_text(clean)
+    saved = command(tmp_path, 0, "judge", "example/playground", "--map", rows.name, "--json")
+    (tmp_path / "run.json").write_text(saved.stdout)
+    command(tmp_path, 0, *args, "--report", "run.json")
+    rows.write_text('{"crs":"wrong"}')
+    args += ["--artifact", "park-7"]
+    command(tmp_path, 2, *args, "--report", "run.json")
+    assert len(server.calls) == 1
+    command(tmp_path, 3, *args)
+    rows.write_text(clean)
+    (tmp_path / "example/playground/rules/broken.wasm").write_bytes(b"bad module")
+    command(tmp_path, 1, *args)
+    assert len(server.calls) == 3
