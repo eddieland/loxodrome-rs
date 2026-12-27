@@ -1,0 +1,15 @@
+name = "park"
+version = 2
+crs = "OGC:CRS84"
+
+[kind.Chute]
+about = "A playground slide."
+
+[kind.Chute.descent]
+about = "The surveyed path from the top of the slide to its exit."
+holds = "line_z"
+required = true
+unit = "mm"
+datum = "park-bench-1"
+severity = "error"
+height_severity = "warning"

@@ -29,7 +29,7 @@ pub fn of_layout(layout: &Value) -> String {
 /// have more names, and the digest of a schema that does not use them stays.
 fn meaning(layout: &Value) -> String {
   let mut layout = layout.clone();
-  leave_out(&mut layout, &["format", "digest", "words", "measures", "version"]);
+  leave_out(&mut layout, &["digest", "words", "measures", "version"]);
   for kind in all(&mut layout, "kinds") {
     leave_out(kind, &["class", "about"]);
     for one in all(kind, "properties") {
@@ -104,7 +104,7 @@ mod tests {
 
   fn layout() -> Value {
     json!({
-      "format": 2, "name": "park", "version": 3, "digest": "x", "words": {"words.py": "1"}, "measures": {"sag": {}},
+      "format": 2, "crs":"OGC:CRS84", "name": "park", "version": 3, "digest": "x", "words": {"words.py": "1"}, "measures": {"sag": {}},
       "limits_by": [], "quantities": {"Length": {"mm": 1000.0, "in": 25_400.5}},
       "kinds": [{"name": "post", "class": "Post", "number": 0, "is": [], "about": "It stands.",
         "properties": [{"number": 0, "name": "wood", "unit": null, "optional": true, "choices": ["", "oak"], "about": "What."}]}],
@@ -113,7 +113,7 @@ mod tests {
 
   #[test]
   fn it_is_the_one_that_the_contract_defines() {
-    let text = r#"{"kinds":[{"name":"post","number":0,"properties":[{"choices":["","oak"],"name":"wood","number":0,"optional":true}]}],"name":"park","quantities":{"Length":{"in":25400.5,"mm":1000}}}"#;
+    let text = r#"{"crs":"OGC:CRS84","format":2,"kinds":[{"name":"post","number":0,"properties":[{"choices":["","oak"],"name":"wood","number":0,"optional":true}]}],"name":"park","quantities":{"Length":{"in":25400.5,"mm":1000}}}"#;
     assert_eq!(meaning(&layout()), text);
     // From another program: FNV-1a of nothing and of "a".
     assert_eq!([digest(""), digest("a")], ["cbf29ce484222325", "af63dc4c8601ec8c"]);

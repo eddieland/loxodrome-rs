@@ -24,15 +24,16 @@ def chute_ends(chute: Chute) -> Measured:
     depth = pit.depth
     if depth is None:
         return Measured.nothing()
-    height = end.height()
+    height = chute.geometry.height_at(end)
     if chute.is_wet:
         height = height * 2
     return Measured(max(height - depth, mm(0))).at(end)
 
 
 def _chute(height: float, **values: Any) -> Drawn:
-    heights = [meters(2), meters(height)]
-    return draw(Chute, "C", [(0, 0), (4, 0)], **{"into": "P", "is_wet": False, "heights": heights, **values})
+    return draw(
+        Chute, "C", geometry=[(0, 0, meters(2)), (4, 0, meters(height))], **{"into": "P", "is_wet": False, **values}
+    )
 
 
 def _pit(east: float, **values: Any) -> Drawn:

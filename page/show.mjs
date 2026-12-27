@@ -32,9 +32,9 @@ async function main() {
 /** Seen from straight above the first position, with its north up: true in scale there, also at a pole and across the date line. */
 function seenFrom(home) {
   const angles = (at) => [at[0], at[1]].map((ndeg) => (ndeg / 1e9) * (Math.PI / 180));
-  const [lat0, lon0] = angles(home);
+  const [lon0, lat0] = angles(home);
   return (at) => {
-    const [lat, lon] = angles(at);
+    const [lon, lat] = angles(at);
     const [east, south] = [
       Math.cos(lat) * Math.sin(lon - lon0),
       Math.sin(lat0) * Math.cos(lat) * Math.cos(lon - lon0) - Math.cos(lat0) * Math.sin(lat),
@@ -49,11 +49,23 @@ function seenFrom(home) {
 
 function draw({ kinds }, rows, said) {
   const kindOf = new Map(kinds.map(kind => [kind.name, kind]));
-  const skipped = new Set(said.problems.filter(p => p.code !== "invalid_unit").map(p => p.id));
-  const all = Object.entries(rows).flatMap(([name, rows]) => (kindOf.has(name) && Array.isArray(rows) ? rows.filter(row => typeof row?.id === "string" && !skipped.has(row.id)).map((row) => [kindOf.get(name), row]) : []));
-  const isOnEarth = ([lat, lon]) => Math.abs(lat) <= 90e9 && Math.abs(lon) <= 180e9;
-  const placed = all.filter(([{ shape }, { at }]) => shape !== "none" && at?.length && at.every(isOnEarth));
-  const begins = new Map(placed.map(([, { id, at }]) => [id, at[0]]));
+  const skipped = new Set(said.findings.filter(f=>f.row && f.rule !== "schema.invalid_unit").flatMap(f=>f.subjects));
+  const placed = [];
+  for (const [name, table] of Object.entries(rows)) {
+    const kind = kindOf.get(name);
+    if (!kind || !Array.isArray(table)) continue;
+    const column = [kind, ...kind.is.map(base=>kindOf.get(base))].flatMap(k=>k.properties)
+      .find(p=>!p.link && ["point","line","line_z","line_maybe_z","polygon"].includes(p.type));
+    if (!column) continue;
+    const shape = column.type === "point" ? "point" : column.type === "polygon" ? "area" : "line";
+    for (const row of table) {
+      if (typeof row?.id !== "string" || skipped.has(row.id)) continue;
+      const plan = row[column.name];
+      if (!plan) continue;
+      placed.push([{shape}, {id: row.id, vertices: shape === "point" ? [plan] : plan.shell ?? plan}]);
+    }
+  }
+  const begins = new Map(placed.map(([, { id, vertices }]) => [id, vertices[0]]));
 
   const looks = new Map();
   const look = (id, one) => {
@@ -62,11 +74,15 @@ function draw({ kinds }, rows, said) {
   const [lines, sums] = [[], []];
   for (const [told, more] of [[said, ""], [said.tried, ", on trial"]]) {
     for (const { rule, why } of told.stopped) lines.push([`stopped${more}: ${rule ?? "a file"}: ${why}`]);
-    for (const { rule, subjects, measured, unit, severity, limit, at } of told.findings) {
+    for (const { rule, subjects, measured, unit, severity, limit, at, detail } of told.findings) {
       for (const id of subjects) look(id, severity);
+      if (detail) {
+        lines.push([`${severity}: ${rule}: ${subjects.join(", ")}: ${detail}`, at && [at.lon_ndeg,at.lat_ndeg]]);
+        continue;
+      }
       const [found, allowed] = [measured, limit.value].map((value) => `${value} ${unit}`.trim());
       const what = limit.certain ? "the limit" : "a possible limit";
-      lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, ${what} is ${describeLimit(limit, allowed)}`, [at.lat_ndeg, at.lon_ndeg]]);
+      lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, ${what} is ${describeLimit(limit, allowed)}`, at && [at.lon_ndeg, at.lat_ndeg]]);
     }
     for (const { rule, subjects, reason, about } of told.gaps) {
       for (const id of subjects) look(id, "unknown");
@@ -75,19 +91,16 @@ function draw({ kinds }, rows, said) {
     for (const [what, count] of Object.entries(told.not_in_data)) lines.push([`no verdict${more}: ${count} times, because the map has no ${what}`]);
     sums.push(`Findings${more}: ${told.findings.length}, without a verdict: ${told.gaps.length}, rules that stopped: ${told.stopped.length}.`);
   }
-  for (const { at, text } of said.problems) {
-    lines.push([text, at ? [at.lat_ndeg, at.lon_ndeg] : undefined]);
-  }
   for (const { rule, text } of said.notes) lines.push([`note: ${rule}: ${text}`]);
-  counts.textContent = `${sums.join(" ")} Map problems: ${said.problems.length}.`;
+  counts.textContent = `${sums.join(" ")}`;
 
   if (placed.length) {
-    const shown = seenFrom(placed[0][1].at[0]);
+    const shown = seenFrom(placed[0][1].vertices[0]);
     // One path for all things of one shape that look the same, so that very many of them are drawn at once.
     const paths = new Map();
     let [west, north, east, south] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const [{ shape }, { id, at }] of placed) {
-      const spots = at.map(shown);
+    for (const [{ shape }, { id, vertices }] of placed) {
+      const spots = vertices.map(shown);
       for (const [x, y] of spots) [west, north, east, south] = [Math.min(west, x), Math.min(north, y), Math.max(east, x), Math.max(south, y)];
       const way = `M${spots.map((one) => one.join(" ")).join("L")}${shape === "area" ? "Z" : shape === "point" ? "h0" : ""}`;
       const name = `${shape} ${looks.get(id) ?? ""}`;

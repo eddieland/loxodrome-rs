@@ -29,10 +29,12 @@ import sys
 import types
 import typing
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, TypeVar, Union
 
 from loxodrome.rules import core
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import NoVerdict, SchemaError
 from loxodrome.rules.measure import Place, area_holds
 from loxodrome.rules.quantities import Length, Quantity
@@ -43,8 +45,6 @@ _T = TypeVar("_T")
 Links: TypeAlias = tuple[_T, ...]
 
 _EMPTY = math.inf
-#: Columns that every kind may have in the data.
-_TAKEN = ("at", "heights_mm")
 #: Names in rows that are no kind.
 _NO_KIND = ("units", "removed")
 
@@ -73,6 +73,9 @@ class Property:
         #: What it means, from the text below it.
         self.about = ""
         #: Names that it had before.
+        self.required = False
+        self.datum: str | None = None
+        self.height_unit: str | None = None
         self.optional = False
         #: The one of them all, by its type: a kind of quantity, `float`, `int`,
         #: `bool`, `str`, or the kind that it links to.
@@ -105,7 +108,7 @@ class Property:
         """Nobody knows it: for this thing, or at all."""
         if not core.has_column(self.number) and self.reverse_of is None:
             return NoVerdict("not_in_data", self.column)
-        return NoVerdict(reason, self.name if _judged[0] == thing._n else thing.id)
+        return NoVerdict(reason, self.name if _judged.get() == thing._n else thing.id)
 
     def _number(self, thing: Thing) -> Any:
         count = core.number_of(thing._n, self.number)
@@ -163,9 +166,17 @@ class Property:
             if not all(isinstance(choice, str) for choice in self.choices):
                 raise SchemaError(f"{where}: a Literal has texts only. Use an int for a number")
             one = str
-        if not isinstance(one, type) or not (issubclass(one, Quantity) or one in (float, int, bool, str)):
+        if not isinstance(one, type) or not (issubclass(one, (Quantity, Geometry)) or one in (float, int, bool, str)):
             raise SchemaError(f"{where}: a value is a quantity, a float, an int, a bool, a str or a Literal, not {one}")
         self.type = kind = one
+        if issubclass(one, Geometry):
+
+            def view(thing: Thing) -> Geometry | None:
+                result = kind(thing._n, self.number)
+                return None if result._n == -1 else result
+
+            self._read = view
+            return
         if issubclass(one, Quantity):
             if self.unit is None:
                 raise SchemaError(f"{where} needs a unit: `= value(unit={next(iter(kind.units))!r})`")
@@ -205,7 +216,7 @@ def reverse(of: Any) -> Any:
 
 #: Number of what is judged. A message names its property, and otherwise the
 #: thing that lacks something.
-_judged = [-1]
+_judged: ContextVar[int] = ContextVar("judged", default=-1)
 
 
 class Thing:
@@ -378,7 +389,7 @@ class Schema:
                     one.about = texts.get((kind.__name__, name), "")
                     if not one.about:
                         raise SchemaError(f"{where} does not say what it means: write a text below it")
-                    if any(hasattr(base, name) for base in _BASES if issubclass(kind, base)) or name in _TAKEN:
+                    if any(hasattr(base, name) for base in _BASES if issubclass(kind, base)):
                         raise SchemaError(f"{where}: this name is taken. Choose another")
                     for base in kind.__mro__[1:]:
                         if isinstance(vars(base).get(name), Property):
@@ -450,8 +461,3 @@ def schema_of(module: types.ModuleType) -> Schema:
     if not isinstance(schema, Schema):
         raise SchemaError(f'{module.__name__} has no `SCHEMA = Schema("…", version=1)`')
     return schema if schema.kinds else schema.complete(module)
-
-
-def judged(number: int) -> None:
-    """Say what is judged now, for messages."""
-    _judged[0] = number

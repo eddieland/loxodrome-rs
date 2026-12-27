@@ -32,14 +32,14 @@ for (let seed = 1; seed <= 120; seed++) {
   const { rows } = draw(seed, 2 + seed % 7);
   const index = (seed * 17) % rows.net.length;
   const net = rows.net[index], slide = rows.slide[index];
-  const [y,x] = slide.at[0];
-  const cuts = [[y,y+1],[x-1,x,x+1,x+4000]];
+  const [x,y] = slide.geometry[0];
+  const cuts = [[x-1,x,x+1,x+4000],[y,y+1]];
   // The net and slide share a post. A third post is within the reach of
   // both searches. A different group is outside it.
   const post = rows.post[2*index], near = rows.post[2*index+1];
   net.age_group = slide.age_group = "toddlers";
   net.tested_with = seed%4 ? 10 : 100;
-  near.at = [[y+900,x+400]];
+  near.geometry = [x+400,y+900];
   // An independent net alternates between a certain pass and a finding.
   const control = rows.net[(index + 1) % rows.net.length];
   control.tested_with = seed % 2 ? 500 : 1;
@@ -47,13 +47,13 @@ for (let seed = 1; seed <= 120; seed++) {
   assert.deepEqual(before.report.problems, []);
   const [row, key, value] = [
     [net,"age_group","typo"], [post,"age_group","typo"],
-    [slide,"posts",42], [near,"at",[[91000000000,0]]],
+    [slide,"posts",42], [near,"geometry",[0,91000000000]],
     [rows.pit[index],"depth","deep"], [rows.chute[index],"is_wet","yes"],
-    [net,"tested_with","heavy"], [slide,"heights_mm",[1]],
+    [net,"tested_with","heavy"], [slide,"geometry",[[0,1]]],
   ][seed%8];
   row[key] = value;
   const after = check(rows, cuts);
-  assert.equal(after.report.problems.length,1);
+  assert.equal(after.report.findings.filter(f=>f.rule.startsWith("schema.")).length,1);
   const job = (result,rule,id) => result.jobs.find(j=>j.rule===rule && j.first===id);
   assert.equal(job(after, 4, control.id).status, seed % 2 ? "passed" : "findings");
   const gap = (rule,id) => {
@@ -91,9 +91,9 @@ console.log("120 pairs of sound and damaged parks, whole and in pieces");
 // A table with no rows supplies evidence. An absent table supplies none.
 // Cut the unknown source away from the post to exercise the manifest.
 {
-  const cuts = [[], [1]];
-  const slide = id => ({id, at:[[0,90000],[0,120000]], posts:["P"], age_group:"toddlers"});
-  const rows = {post:[{id:"P",at:[[0,0]],age_group:null}], slide:[slide("A"),slide("B")], net:[]};
+  const cuts = [[1], []];
+  const slide = id => ({id, geometry:[[90000,0],[120000,0]], posts:["P"], age_group:"toddlers"});
+  const rows = {crs:"OGC:CRS84", post:[{id:"P",geometry:[0,0],age_group:null}], slide:[slide("A"),slide("B")], net:[]};
   const load = data => check(data, cuts).jobs.find(j => j.rule === 1);
   assert.equal(load(rows).status, "findings");
   const lost = structuredClone(rows);

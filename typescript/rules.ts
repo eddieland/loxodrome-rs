@@ -98,27 +98,75 @@ export const noVerdictOn = (reason: Exclude<Reason, "beyond_reach">, thing: Thin
 // Things on a map, and what can be measured on them. The core does it.
 
 /** A place on a thing: a drawn position, or one between two of them. */
-export class Place {
+export class Ground {
   readonly _number: number;
 
   constructor(number: number) {
     this._number = number;
   }
   /** Straight from here to there, seen from above. */
-  distanceTo(other: Place): Length {
+  distanceTo(other: Ground): Length {
     return new Length(core.place_distance(this._number, other._number));
   }
-  /** Height above zero. Between two positions it is in proportion. */
-  height(): Length {
-    const height = core.place_height(this._number);
-    if (Number.isNaN(height)) throw new _Unknown("missing_height", core.place_thing(this._number));
-    return new Length(height);
+}
+
+export class Surveyed extends Ground {
+  heightUm(): number { return core.vertex_height(this._number, 1); }
+}
+
+const issued = Symbol("issued by the engine");
+class Geometry {
+  readonly _number: number;
+  constructor(token: typeof issued, number: number) {
+    this._number = number;
+    if (token !== issued) throw new Error("invalid geometry");
   }
 }
+export function _geometry<T extends Geometry>(thing: Thing, column: number, survey: number,
+    view: new (token: typeof issued, ticket: number) => T): T | null {
+  const ticket = core.geometry_of(thing._number, column, survey);
+  return ticket === -1 ? null : new view(issued, ticket);
+}
+export class GeoPoint extends Geometry {
+  place(): Ground { return new Ground(core.geometry_vertex(this._number, 0)); }
+}
+export class GeoLine extends Geometry {
+  start(): Ground { return new Ground(core.geometry_vertex(this._number, 0)); }
+  end(): Ground { return new Ground(core.geometry_vertex(this._number, -1)); }
+  length(): Length { return new Length(core.geometry_length(this._number)); }
+}
+class Survey extends GeoLine {
+  heightAt(point: Ground): Length {
+    const h = core.geometry_height(this._number, point._number);
+    if (Number.isNaN(h)) throw new _Unknown("missing_height", core.place_thing(point._number));
+    return new Length(h);
+  }
+}
+export class GeoLineZ extends Survey {
+  override start(): Surveyed { return new Surveyed(core.geometry_vertex(this._number, 0)); }
+  override end(): Surveyed { return new Surveyed(core.geometry_vertex(this._number, -1)); }
+}
+export class MaybeSurveyed extends Ground {
+  heightUm(): number | null {
+    const h = core.vertex_height(this._number, 2);
+    return Number.isNaN(h) ? null : h;
+  }
+}
+export class GeoLineMaybeZ extends Survey {
+  override start(): MaybeSurveyed { return new MaybeSurveyed(core.geometry_vertex(this._number, 0)); }
+  override end(): MaybeSurveyed { return new MaybeSurveyed(core.geometry_vertex(this._number, -1)); }
+}
+export class GeoPolygon extends Geometry {
+  holds(point: Ground): boolean { return core.geometry_holds(this._number, point._number) === 1; }
+  squareMeters(): number { return core.geometry_size(this._number); }
+}
+
+export class Place extends Ground {}
 
 /** Something with an id. The kinds of a schema are classes below it. */
 export class Thing {
   /** Name of the kind in the data. */
+  static readonly _drawing: readonly [string,string] | null = null;
   static readonly _table: string = "";
   /** Numbers of the kinds that it can be. */
   static readonly _kinds: readonly number[] = [];
@@ -214,6 +262,7 @@ export class Area extends Thing {
 /** The class of a kind. */
 export interface Kind<T extends Thing = Thing> {
   new (number: number): T;
+  readonly _drawing: readonly [string,string] | null;
   readonly _table: string;
   readonly _kinds: readonly number[];
   readonly _names: Readonly<Record<string, string>>;
@@ -461,9 +510,9 @@ export function also(name: string, value: Value): void {
 export interface Measured<T extends Value> {
   readonly value: T;
   /** Where a finding points. Without it, at the first position of what is judged. */
-  readonly at?: Place;
+  readonly at?: Ground;
   /** Other places that a finding shows. Their names stand in `shows` of the rule. */
-  readonly show?: Readonly<Record<string, Place>>;
+  readonly show?: Readonly<Record<string, Ground>>;
 }
 
 /** Give one measurement per other thing. Finish with null. */
@@ -536,16 +585,19 @@ export type Position = readonly [east: number, north: number];
 export interface Drawn {
   readonly kind: Kind;
   readonly id: string;
-  readonly at: readonly Position[];
   readonly values: object;
-  readonly heights: readonly Length[] | undefined;
 }
 
 /** A thing of an example, with its positions in meters east and north. What it does not say is not known. */
 export function draw<K extends Kind>(
   kind: K, id: string, at: readonly Position[], values: K["_values"] = {}, heights?: readonly Length[],
 ): Drawn {
-  return { kind, id, at, values, heights };
+  if (!at.length) return { kind, id, values };
+  const [name, shape] = kind._drawing!;
+  if (heights && heights.length !== at.length) throw new Error("one height per vertex");
+  const path = shape === "point" ? at[0] : shape === "polygon" ? { shell: at }
+    : heights || shape === "line_maybe_z" ? at.map(([x,y],i)=>[x,y,plain(heights?.[i] ?? null)]) : at;
+  return { kind, id, values: { ...values, [name]: path } };
 }
 
 export interface Expected {
@@ -554,7 +606,7 @@ export interface Expected {
   readonly value?: Value;
   readonly at?: Position;
   readonly shown?: Readonly<Record<string, Position>>;
-  readonly reason?: Reason;
+  readonly reason?: Reason | "schema";
 }
 
 export interface Example {
@@ -575,11 +627,11 @@ export const fails = (on: string, value: Value, at: Position, shown: Readonly<Re
   ({ on, value, at, shown, ...(limit && { limit }) });
 
 /** No verdict on this thing, and why. */
-export const noVerdict = (on: string, reason: Reason): Expected => ({ on, reason });
+export const noVerdict = (on: string, reason: Reason | "schema"): Expected => ({ on, reason });
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [2, 1];
+const [FORMAT, WORDS_OF_CORE] = [2, 2];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;
@@ -627,17 +679,18 @@ export function _said(rule: Rule, about: Files) {
     examples: examples.map(({ name, things, expect, north_up }) => ({
       name,
       ...(north_up && { north_up }),
-      things: things.map(({ kind, id, at, values, heights }) => ({
+      things: things.map(({ kind, id, values }) => ({
         kind: kind._table,
         id,
-        at,
-        values: { ...named(values, kind), ...(heights && { heights: heights.map(plain) }) },
+        values: named(values, kind),
       })),
       expect: expect.map((one) => ({ ...one, ...("value" in one && { value: plain(one.value) }) })),
     })),
   };
 }
 type Side = Line | readonly Line[];
+type WithSurvey = Line & { readonly _survey: true };
+type SurveySide = WithSurvey | readonly WithSurvey[];
 
 function side(lines: Side): number {
   const all = lines instanceof Line ? [lines] : lines;
@@ -667,12 +720,12 @@ export function pairedGap(left: Side, right: Side): Profile {
 }
 
 /** Signed height of the first bank above the second, paired as for pairedGap. */
-export function heightAbove(left: Side, right: Side): Profile {
+export function heightAbove(left: SurveySide, right: SurveySide): Profile {
   return new Profile(knownProfile(core.along_open(1, side(left), side(right))));
 }
 
 /** Height above zero. Its rate of change is the signed slope. */
-export function heights(line: Side): Profile {
+export function heights(line: SurveySide): Profile {
   return new Profile(knownProfile(core.along_open(2, side(line), -1)));
 }
 

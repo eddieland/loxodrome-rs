@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Property, Schema
 
@@ -12,6 +13,7 @@ def markdown(schema: Schema) -> str:
     """A page for people who use the schema."""
     lines = [f"# The schema {schema.name}, version {schema.version}", ""]
     lines += ["Written by `lox describe`. Do not change it here.", ""]
+    lines += ['Maps and edits require `"crs":"OGC:CRS84"`. Give longitude then latitude in nanodegrees.', ""]
     for kind in schema.kinds:
         lines += [f"## `{kind.table}`", "", f"{_line(kind.__doc__ or '')} In the data it is a {kind.shape}.", ""]
         if kind.shape == "none":
@@ -20,7 +22,8 @@ def markdown(schema: Schema) -> str:
         if properties:
             lines += ["| Property | Type | Unit | If it is empty | Meaning |", "|---|---|---|---|---|"]
             lines += [
-                f"| `{one.name}` | {_words(one)} | {one.unit or ''} | {_empty(one)} | {_line(one.about)} |"
+                f"| `{one.name}` | {_words(one)} | {one.unit or one.height_unit or ''} | "
+                f"{_empty(one)} | {_line(one.about)} |"
                 for one in properties
             ]
             lines.append("")
@@ -32,6 +35,15 @@ def markdown(schema: Schema) -> str:
 
 
 def _words(one: Property) -> str:
+    if issubclass(one.type, Geometry):
+        label = {
+            "GeoPoint": "point",
+            "GeoPolygon": "polygon",
+            "GeoLine": "line",
+            "GeoLineZ": "line_z",
+            "GeoLineMaybeZ": "line_maybe_z",
+        }[one.type.__name__]
+        return f"`{label}` above {_line(one.datum)}" if one.datum else f"`{label}`"
     if one.links or one.reverse_of:
         return f"links to `{one.type.table}`" if one.several else f"a link to `{one.type.table}`"  # type: ignore[attr-defined]
     if one.choices:
@@ -42,6 +54,8 @@ def _words(one: Property) -> str:
 
 
 def _empty(one: Property) -> str:
+    if one.required:
+        return "schema finding"
     if one.reverse_of:
         return "follows from the links; not in the data"
     if one.optional:
@@ -55,20 +69,21 @@ def typescript(schema: Schema) -> str:
     """TypeScript types for the rows of this schema."""
     lines = [f"// Rows of the schema {schema.name}, version {schema.version}. Written by `lox types`.", ""]
     lines += [
-        "/** Latitude and longitude in units of 10⁻⁹ degrees. */",
+        "/** Longitude and latitude in units of 10⁻⁹ degrees. */",
         "export type Position = [number, number];",
         "",
     ]
     for kind in schema.kinds:
         name = kind.__name__
         lines += [f"/** {_line(kind.__doc__ or '')} */", f"export interface {name} {{", "  id: string;"]
-        if kind.shape != "none":
-            lines += ["  at: Position[];", "  heights_mm?: number[] | null;"]
         for one in schema.of(kind):
             if one.reverse_of:
                 continue
             unit = f" In {one.unit}." if one.unit else ""
-            lines += [f"  /** {_line(one.about)}{unit} Left out: not known. */", f"  {one.name}?: {_type(one)};"]
+            if one.datum:
+                unit += f" Heights in {one.height_unit} above {one.datum}."
+            mark = "" if one.required else "?"
+            lines += [f"  /** {_line(one.about)}{unit} */", f"  {one.name}{mark}: {_type(one)};"]
         lines += ["}", ""]
     units = {
         kind.table: {one.name: one.unit for one in schema.of(kind) if one.unit}
@@ -77,14 +92,22 @@ def typescript(schema: Schema) -> str:
     }
     lines += ["/** Units of the numbers above. A map says them once. */"]
     lines += [f"export const UNITS = {json.dumps(units)} as const;", ""]
-    lines += ["export interface Rows {", "  units: Record<string, Record<string, string>>;"]
+    lines += ["export interface Rows {", '  crs: "OGC:CRS84";', "  units?: Record<string, Record<string, string>>;"]
     lines += [f"  {kind.table}?: {kind.__name__}[];" for kind in schema.kinds]
     lines += ["  /** Ids to remove. */", "  removed?: string[];", "}"]
     return "\n".join(lines) + "\n"
 
 
 def _type(one: Property) -> str:
-    if one.links:
+    if issubclass(one.type, Geometry):
+        plain = {
+            "GeoPoint": "Position",
+            "GeoLine": "Position[]",
+            "GeoLineZ": "[number, number, number][]",
+            "GeoLineMaybeZ": "[number, number, number | null][]",
+            "GeoPolygon": "{ shell: Position[] }",
+        }[one.type.__name__]
+    elif one.links:
         plain = "string[]" if one.several else "string"
     elif one.choices:
         plain = " | ".join(json.dumps(choice) for choice in one.choices)

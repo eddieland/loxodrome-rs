@@ -36,9 +36,9 @@ In that [swing rule](https://github.com/eddieland/loxodrome-rs/blob/main/example
 
 ## A row was rejected
 
-Suppose slide S links to post P and has an invalid age group. Find S in `problems` by its key `schema.invalid_choice/S@age_group`. A rule on S loses the whole row, even if it would have used only another field. A judgement on S gets `bad_row`. Counting frames at P or following a link to S gets `missing_thing`. A damaged list of posts can affect any reverse list for that property, giving `unknown_incoming`. Each known pair on a sound list keeps its own judgement.
+Suppose slide S links to post P and has an invalid age group. Find S in `findings` by its key `schema.invalid_choice/S@age_group`. A rule on S loses the whole row, even if it would have used only another field. A judgement on S gets `schema`. Counting frames at P or following a link to S gives a gap with the same `cause`. A damaged list of posts can affect any reverse list for that property, giving `unknown_incoming`. Each known pair on a sound list keeps its own judgement.
 
-A search that could include S gets `missing_thing`, even if the remaining list is empty. Its outline can rule out a distant search. Without a usable location every search for its kind is uncertain. The same checks apply to links followed while choosing a limit. Repairing the row restores those judgements.
+A search that could include S gets a gap pointing to S’s finding, even if the remaining list is empty. Its outline can rule out a distant search. Without a usable location every search for its kind is uncertain. The same checks apply to links followed while choosing a limit. Repairing the row restores those judgements.
 
 ## Counting the other way
 
@@ -58,8 +58,8 @@ Slide A stands 498 mm from P and names only Q as its support. Q is far away. A b
 
 ## Unknown unit
 
-If net N declares `stones` for `tested_with`, its problem records the supplied unit and the accepted units. A read of that value gets `invalid_unit`. The same net can still take part in `post.near`. An edit can restore the value by supplying N with a recognised unit.
+If net N declares `stones` for `tested_with`, its `schema.invalid_unit` finding records the supplied unit and the accepted units. A read of that value gets a gap with the key of that finding. The same net can still take part in `post.near`. An edit can restore the value by supplying N with a recognised unit.
 
 ## Anonymous edits
 
-Row numbers restart on every edit. Two unnamed slides in row 1 of successive edits might be different slides. The engine keeps both outlines, both sets of links and two distinct problem keys. A new valid id can account for one occurrence with the same kind, usable outline, heights and other fields. Sending the same named object twice still accounts for only one occurrence. A scalar such as `7` or an object without a usable outline stays uncertain until you open a fresh map. An empty edit leaves existing rows alone.
+Row numbers restart on every edit. Two unnamed slides in row 1 of successive edits might be different slides. The engine keeps both outlines, both sets of links and two distinct finding keys. A new valid id can account for one occurrence with the same kind, usable named drawing, heights and other fields. Sending the same named object twice still accounts for only one occurrence. A scalar such as `7` or an object without a usable outline stays uncertain until you open a fresh map. An empty edit leaves existing rows alone.

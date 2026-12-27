@@ -27,7 +27,7 @@ pub fn judge(chute: Chute) -> Judged<Length> {
     return nothing();
   }
   let after = place_along(chute, length_before(chute, place)? + meters(1.0))?.unwrap_or(chute.end());
-  Ok(measured(place.height()? - after.height()?).at(place))
+  Ok(measured(chute.geometry().height_at(place)? - chute.geometry().height_at(after)?).at(place))
 }
 
 pub fn examples() -> Vec<Example> {

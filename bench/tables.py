@@ -15,10 +15,15 @@ from loxodrome.rules.run import Map
 def rows(count: int, size: int) -> dict[str, Any]:
     """A family of eastbound beams. Supply the rows, as a caller would."""
     return {
+        "crs": "OGC:CRS84",
         "swing": [
-            {"id": str(i), "seats": 2, "at": [[10_000_000_000 + i, 20_000_000_000 + j * 5000] for j in range(size)]}
+            {
+                "id": str(i),
+                "seats": 2,
+                "geometry": [[20_000_000_000 + j * 5000, 10_000_000_000 + i] for j in range(size)],
+            }
             for i in range(count)
-        ]
+        ],
     }
 
 

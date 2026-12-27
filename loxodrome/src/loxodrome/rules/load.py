@@ -97,6 +97,16 @@ def schema_at(folder: Path) -> Schema:
         sys.modules[name] = module
         schema = schema_of(module)
     schema.layout = layout
+    for table in json.loads(schema.layout)["kinds"]:
+        for field in table["properties"]:
+            prop = schema.properties[field["number"]]
+            prop.required = field.get("required", False)
+            if field["type"] in {"line", "line_z", "line_maybe_z", "polygon", "point"} and not prop.links:
+                # Column adapters also need the shape of an optional drawing.
+                prop.owner.shape = {"polygon": "area", "point": "point"}.get(field["type"], "line")
+            prop.datum = field.get("datum")
+            if prop.datum:
+                prop.height_unit = field["unit"]
     schema.folder = folder
     return schema
 

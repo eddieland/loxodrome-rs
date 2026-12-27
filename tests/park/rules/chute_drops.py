@@ -17,12 +17,12 @@ def chute_drops(chute: Chute) -> Measured:
 
 def chute(*heights: float) -> Drawn:
     """From the west into the pit."""
-    return draw(Chute, "C", at=[(0, 0), (2, 0), (4, 0)], into="P", heights=[meters(one) for one in heights])
+    return draw(Chute, "C", geometry=[(2 * i, 0, meters(z)) for i, z in enumerate(heights)], into="P")
 
 
 def pit(depth: Length | None) -> Drawn:
     """At the end of the chute."""
-    return draw(Pit, "P", at=[(4, -1), (6, -1), (6, 1), (4, 1)], depth=depth)
+    return draw(Pit, "P", [(4, -1), (6, -1), (6, 1), (4, 1)], depth=depth)
 
 
 EXAMPLES = [
@@ -33,12 +33,12 @@ EXAMPLES = [
     Example("It is flat", [chute(1, 1, 1)]),
     Example(
         "Nobody knows how deep the sand is",
-        [chute(2, 1, 0), draw(Pit, "P", at=[(4, -1), (6, -1), (6, 1), (4, 1)])],
+        [chute(2, 1, 0), draw(Pit, "P", [(4, -1), (6, -1), (6, 1), (4, 1)])],
         no_verdict("C", "missing_value"),
     ),
     Example(
         "Nobody measured how high it is",
-        [draw(Chute, "C", at=[(0, 0), (2, 0)], into="P"), pit(None)],
+        [draw(Chute, "C", [(0, 0), (2, 0)], into="P"), pit(None)],
         no_verdict("C", "missing_height"),
     ),
 ]

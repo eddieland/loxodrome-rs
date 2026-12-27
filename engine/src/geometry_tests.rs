@@ -73,10 +73,9 @@ fn a_place_lies_so_far_along_a_line() {
 #[test]
 fn an_exact_length_finds_the_end_of_a_submicrometer_edge() {
   let mut map = open();
-  let rows = json!({"line": [{
+  let rows = json!({"crs":"OGC:CRS84","line": [{
     "id": "near-pole",
-    "at": [[89_999_898_000_i64, 0], [89_999_900_000_i64, 0], [89_999_900_000_i64, 1]],
-    "heights_mm": [0, 100, 200]
+    "plan":[[0,89_999_898_000_i64,0],[0,89_999_900_000_i64,100],[1,89_999_900_000_i64,200]]
   }]});
   edit(&mut map, &rows.to_string()).unwrap();
   judge(map);
@@ -93,7 +92,7 @@ fn short_edges_after_many_long_ones_still_reach_the_drawn_end() {
   let mut at = vec![[0, 0]];
   at.extend((0..422).map(|i| [0, if i % 2 == 0 { 179_000_000 } else { -179_000_000 }]));
   at.extend((0..560).map(|i| [0, 46 * (i % 2)]));
-  edit(&mut map, &json!({"line": [{"id": "a", "at": at}]}).to_string()).unwrap();
+  edit(&mut map, &json!({"crs":"OGC:CRS84","line": [{"id": "a", "plan":at.iter().map(|[y,x]|json!([x,y,null])).collect::<Vec<_>>()}]}).to_string()).unwrap();
   judge(map);
   let length = line_length(0);
   assert_eq!(length, length_before(0, place_on(0, -1)));
@@ -123,7 +122,7 @@ fn two_positions_on_each_other_are_no_way() {
   let at = [[0, 0], [0, 90_000], [0, 90_000], [0, 180_000]];
   edit(
     &mut map,
-    &json!({"line": [{"id": "0", "at": at}, {"id": "1", "at": [[0, 0], [0, 0]]}]}).to_string(),
+    &json!({"crs":"OGC:CRS84","line": [{"id": "0", "plan":at.iter().map(|[y,x]|json!([x,y,null])).collect::<Vec<_>>()}, {"id": "1", "plan": [[0, 0,null], [0, 0,null]]}]}).to_string(),
   )
   .unwrap();
   judge(map);
@@ -132,8 +131,8 @@ fn two_positions_on_each_other_are_no_way() {
     is_near(line_direction_deg(0, place_on(0, position)), 90.0, 1e-9);
   }
   assert!(line_direction_deg(1, place_on(1, 0)).is_nan());
-  assert_eq!(reason(), Some((TOO_SHORT, 1)));
-  assert_eq!(place_distance(place_along(1, 0.0), place_on(1, 0)), 0.0);
+  assert_eq!(reason(), None);
+  assert_eq!(place_on(1, 0), -1);
 }
 
 #[test]
@@ -199,15 +198,14 @@ fn a_border_goes_from_the_last_position_to_the_first() {
   let at: Vec<[i64; 2]> = at_m
     .iter()
     .map(|at| crate::measure::drawn_at(10.0, 20.0, 0.0, *at).unwrap().position)
-    .map(|at| [at.lat_ndeg, at.lon_ndeg])
+    .map(|at| [at.lon_ndeg, at.lat_ndeg])
     .collect();
-  let ring = json!({"ring": [{"id": "0", "at": at, "heights_mm": [1000, 0, 0, 3000]}]});
+  let ring = json!({"crs":"OGC:CRS84","ring": [{"id": "0", "plan":{"shell": at}}]});
   edit(&mut map, &ring.to_string()).unwrap();
   judge(map);
   let near = border_nearest(0, place_at(10.0, 20.0, 0.0, 3.0, 5.0));
   is_at(near, 0.0, 5.0);
-  // A quarter of the way back from the last height to the first one.
-  is_near(place_height(near) / M, 1.5, 1e-4);
+  assert!(place_height(near).is_nan());
   is_at(border_nearest(0, place_at(10.0, 20.0, 0.0, -3.0, -5.0)), 0.0, 0.0);
 }
 
@@ -245,29 +243,15 @@ fn who_shares_an_end_touches_there() {
 }
 
 #[test]
-fn an_upright_line_touches_once_at_its_first_height() {
+fn an_upright_line_has_no_plan_to_cross() {
   let mut map = open();
-  let rows = json!({"line": [
-    {"id": "a", "at": [[0, 0], [0, 0]], "heights_mm": [100, 200]},
-    {"id": "b", "at": [[0, 0], [0, 100_000]]},
-    {"id": "c", "at": [[0, -100_000], [0, 100_000]]},
-    {"id": "d", "at": [[0, 0], [0, 0]]},
-    {"id": "e", "at": [[0, 1], [0, 1]]}
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"a","plan":[[0,0,100],[0,0,200]]},
+    {"id":"b","plan":[[0,0,null],[100000,0,null]]}
   ]});
   edit(&mut map, &rows.to_string()).unwrap();
-  judge(map);
-  for other in [1, 2, 3] {
-    for (a, b) in [(0, other), (other, 0)] {
-      let found = all(crossings(a, b));
-      assert_eq!(found.len(), 1);
-      assert_eq!(place_distance(found[0], place_on(0, 0)), 0.0);
-      if a == 0 {
-        assert_eq!(place_height(found[0]), 100_000.0);
-      }
-    }
-  }
-  assert_eq!(list_count(crossings(0, 4)), 0);
-  assert_eq!(list_count(own_crossings(0)), 0);
+  assert_eq!(map.things(0).count(), 1);
+  assert_eq!(map.validation("").unwrap().findings[0]["rule"], "schema.geometry");
 }
 
 #[test]
@@ -367,8 +351,12 @@ fn the_nearest_things_come_first() {
 fn an_unrelated_edit_cannot_clear_an_anonymous_nearby_candidate() {
   let mut map = open();
   draw(&mut map, "right", "0", &[[0.0, 0.0]]);
-  edit(&mut map, r#"{"left":[{"at":[[91000000000,0]]}]}"#).unwrap();
-  edit(&mut map, r#"{"left":[{"id":"unrelated","at":[[0,0]]}]}"#).unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"plan":[0,91000000000]}]}"#).unwrap();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"unrelated","plan":[0,0]}]}"#,
+  )
+  .unwrap();
   judge(map);
   may_look(2.0);
   assert_eq!(near_thing(0, kinds(&[3]), M), -1);
@@ -451,14 +439,15 @@ fn reach_covers_the_whole_linked_area_even_where_a_hole_touches_its_border() {
   outline.extend([[0, 0], [100_000, 50_000], [50_000, 100_000]]);
   for full in [true, false] {
     let mut map = open();
-    let rings = json!({"ring": [{"id": "A", "at": outline}, {"id": "B", "at": square}]});
+    let rings =
+      json!({"crs":"OGC:CRS84","ring": [{"id": "A", "plan":{"shell":outline}}, {"id": "B", "plan":{"shell":square}}]});
     edit(&mut map, &rings.to_string()).unwrap();
     let points = if full {
-      json!([{"id": "P", "at": [[50_000, 50_000]]}])
+      json!([{"id": "P", "plan":[50_000, 50_000]}])
     } else {
       json!([])
     };
-    edit(&mut map, &json!({"left": points}).to_string()).unwrap();
+    edit(&mut map, &json!({"crs":"OGC:CRS84","left": points}).to_string()).unwrap();
     judge(map);
     may_look(1.0);
     // The middle of the hole can be left out even with a meter to spare.
@@ -489,7 +478,7 @@ fn where_two_things_meet_all_of_the_reach_is_left() {
 fn nothing_on_the_other_side_of_the_earth_is_near() {
   let mut map = open();
   draw(&mut map, "line", "0", &[[0.0, 0.0], [10.0, 0.0]]);
-  let far = json!({"line": [{"id": "1", "at": [[-10_000_000_000_i64, -160_000_000_000_i64], [-10_000_010_000_i64, -160_000_000_000_i64]]}]});
+  let far = json!({"crs":"OGC:CRS84","line": [{"id": "1", "plan":[[-160_000_000_000_i64,-10_000_000_000_i64,null],[-160_000_000_000_i64,-10_000_010_000_i64,null]]}]});
   edit(&mut map, &far.to_string()).unwrap();
   judge(map);
   may_look(300.0);
@@ -521,7 +510,7 @@ fn a_tree_of_boxes_loses_nothing() {
       });
       edit(
         &mut map,
-        &json!({kind: [{"id": number.to_string(), "at": at}]}).to_string(),
+        &json!({"crs":"OGC:CRS84",kind: [{"id": number.to_string(), "plan":if kind=="ring"{json!({"shell":at.map(|[y,x]|[x,y])})}else{json!(at.map(|[y,x]|json!([x,y,null]))) }}]}).to_string(),
       )
       .unwrap();
     }
@@ -623,9 +612,9 @@ fn a_made_line_has_the_heights_of_its_places() {
   let mut map = open();
   edit(
     &mut map,
-    &json!({ "line": [
-      { "id": "high", "at": [[0, 0], [10_000, 0]], "heights_mm": [1000, 3000] },
-      { "id": "flat", "at": [[20_000, 0], [30_000, 0]] },
+    &json!({"crs":"OGC:CRS84", "line": [
+      { "id": "high", "plan":[[0,0,1000],[0,10000,3000]] },
+      { "id": "flat", "plan":[[0,20000,null],[0,30000,null]] },
     ]})
     .to_string(),
   )

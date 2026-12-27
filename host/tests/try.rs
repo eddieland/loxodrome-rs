@@ -21,7 +21,9 @@ fn mm(count: i64) -> Value {
 
 fn pit(id: &str, depth: Option<i64>) -> Value {
   let values = depth.map_or(json!({}), |depth| json!({"depth": mm(depth)}));
-  json!({"kind": "pit", "id": id, "at": [[0, 0], [2, 0], [0, 2]], "values": values})
+  let mut values = values;
+  values["geometry"] = json!({"shell":[[0,0],[2,0],[0,2]]});
+  json!({"kind":"pit","id":id,"values":values})
 }
 
 /// An example with a pit, and whether it fails.
@@ -52,12 +54,12 @@ fn pits(depths: &[Option<i64>]) -> Value {
     let at_most = json!([[0, north], [2_000, north], [0, north + 2_000]]);
     let id = format!("pit-{at}");
     depth.map_or(
-      json!({"id": id, "at": at_most}),
-      |depth| json!({"id": id, "at": at_most, "depth": depth}),
+      json!({"id": id, "geometry": {"shell":at_most}}),
+      |depth| json!({"id": id, "geometry": {"shell":at_most}, "depth": depth}),
     )
   };
   let pits: Vec<_> = depths.iter().enumerate().map(pit).collect();
-  json!({"units": {"pit": {"depth": "mm"}}, "pit": pits})
+  json!({"crs":"OGC:CRS84","units": {"pit": {"depth": "mm"}}, "pit": pits})
 }
 
 /// What it says of any rule, from what that says about itself, and a map.
@@ -72,7 +74,7 @@ fn told(name: &str, about: Value, body: &str, map: &Value) -> Value {
 fn run(name: &str, about: Value, body: &str, map: &Value, as_json: bool) -> Output {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let mut section = json!({
-    "format": 2, "words_of_core": 1, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
+    "format": 2, "words_of_core": 2, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
     "files": ["rules/some.py"],
   });
   for (key, value) in about.as_object().expect("it is an object") {
@@ -158,13 +160,13 @@ fn a_gap_with_a_slash_in_its_id_is_not_a_near_pass() {
       "exceptions": [{"where": {"staffed": true}, "limit": mm(50)}],
     },
     "examples": [{
-      "name": "Unstaffed", "things": [{"id": "A", "kind": "chute", "at": [[0, 0], [2, 0]], "values": {"staffed": false}}],
+      "name": "Unstaffed", "things": [{"id": "A", "kind": "chute", "values": {"geometry":[[0,0,null],[2,0,null]],"staffed": false}}],
       "expect": [{"on": "A", "value": mm(75), "at": [0, 0]}],
     }],
   });
-  let map = json!({"chute": [
-    {"id": "c/one", "at": [[0, 0], [2000, 0]]},
-    {"id": "staffed", "at": [[0, 0], [2000, 0]], "staffed": true},
+  let map = json!({"crs":"OGC:CRS84","chute": [
+    {"id": "c/one", "geometry": [[0,0,null],[2000,0,null]]},
+    {"id": "staffed", "geometry": [[0,0,null],[2000,0,null]], "staffed": true},
   ]});
   let body = "(f64.store (i32.const 16) (f64.const 75000)) (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
   let report = told("gap-with-slash", about, body, &map);
@@ -275,7 +277,7 @@ fn what_nobody_knows_taken_for_none() {
 fn into(depth: i64, fails: bool) -> Value {
   let mut one = example(depth, fails);
   one["things"] = json!([
-    {"kind": "chute", "id": "C", "at": [[0, 0], [4, 0]], "values": {"into": "A"}},
+    {"kind": "chute", "id": "C", "values":{"geometry":[[0,0,null],[4,0,null]],"into": "A"}},
     pit("A", Some(depth)),
   ]);
   if fails {
@@ -325,9 +327,9 @@ fn a_link_taken_for_none() {
   let body = "(f64.store (i32.const 16) (f64.mul (f64.const 1000)
       (f64.convert_i32_s (i32.gt_s (call $link_count (local.get $first) (global.get $property)) (i32.const 0)))))
     (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
-  let post = json!({"kind": "post", "id": "P", "at": [[0, 0]], "values": {}});
+  let post = json!({"kind": "post", "id": "P", "values":{"geometry":[0,0],}});
   let slide = |name: &str, posts: Value, expect: Value| {
-    let slide = json!({"kind": "slide", "id": "S", "at": [[0, 0], [4, 0]], "values": {"posts": posts}});
+    let slide = json!({"kind": "slide", "id": "S", "values":{"geometry":[[0, 0], [4, 0]],"posts": posts}});
     json!({"name": name, "things": [slide, post], "expect": expect})
   };
   let none = json!([{"on": "S", "value": mm(0), "at": [0, 0], "shown": {}}]);
@@ -379,8 +381,8 @@ fn a_link_that_nobody_knows_may_pass() {
     (if (i32.lt_s (local.get $n) (i32.const 1)) (then (return (i32.const 1))))
     (f64.store (i32.const 16) (f64.mul (f64.convert_i32_s (local.get $n)) (f64.const 1000)))
     (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
-  let slide = |id: &str| json!({"kind": "slide", "id": id, "at": [[0, 0], [4, 0]], "values": {"posts": ["A"]}});
-  let post = json!({"kind": "post", "id": "A", "at": [[0, 0]], "values": {}});
+  let slide = |id: &str| json!({"kind": "slide", "id": id, "values":{"geometry":[[0, 0], [4, 0]],"posts": ["A"]}});
+  let post = json!({"kind": "post", "id": "A", "values":{"geometry":[0,0],}});
   let one = json!([{"on": "A", "value": mm(1), "at": [0, 0], "shown": {}}]);
   let examples = [
     json!({"name": "One", "things": [post, slide("S")], "expect": one}),
@@ -407,7 +409,7 @@ fn a_size_is_a_little_off_and_not_the_same_everywhere() {
     (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
   let square = |name: &str, side: f64, expect: Value| {
     let at = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]];
-    json!({"name": name, "things": [{"kind": "pit", "id": "A", "at": at, "values": {}}], "expect": expect})
+    json!({"name": name, "things": [{"kind": "pit", "id": "A", "values":{"geometry":{"shell":at}}}], "expect": expect})
   };
   let less = json!([{"on": "A", "value": mm(1_000_000), "at": [0, 0], "shown": {}}]);
   let examples = [square("Just enough", 6.0, json!([])), square("Too small", 1.0, less)];
@@ -457,12 +459,12 @@ const POSTS: &str = "(f64.store (i32.const 16)
 /// A frame for somebody, on so many posts, and whether that is too many.
 fn on_posts(group: &str, count: i64, fails: bool) -> Value {
   let ids: Vec<_> = (0..count).map(|at| format!("P{at}")).collect();
-  let mut things = vec![json!({"kind": "net", "id": "F", "at": [[0, 0], [4, 0]],
-    "values": {"posts": ids, "age_group": group}})];
+  let mut things =
+    vec![json!({"kind": "net", "id": "F", "values":{"geometry":[[0, 0], [4, 0]],"posts": ids, "age_group": group}})];
   things.extend(
     ids
       .iter()
-      .map(|id| json!({"kind": "post", "id": id, "at": [[0, 0]], "values": {"age_group": "all"}})),
+      .map(|id| json!({"kind": "post", "id": id, "values":{"geometry":[0,0],"age_group": "all"}})),
   );
   let finding = |id: &String| json!({"on": format!("F/{id}"), "value": um(count), "at": [0, 0], "shown": {}});
   let expect: Vec<_> = ids.iter().filter(|_| fails).map(finding).collect();
@@ -493,8 +495,8 @@ fn an_exception_and_the_stricter_end_of_a_link() {
   // The frame is for all, and one of its posts for toddlers.
   let at = json!([[0, 0], [2_000, 0]]);
   let map = json!({
-    "net": [{"id": "F", "at": at, "posts": ["P", "Q"], "age_group": "all"}],
-    "post": [{"id": "P", "at": [[0, 0]], "age_group": "all"}, {"id": "Q", "at": [[0, 0]], "age_group": "toddlers"}],
+    "crs":"OGC:CRS84","net": [{"id": "F", "geometry": at, "posts": ["P", "Q"], "age_group": "all"}],
+    "post": [{"id": "P", "geometry":[0,0], "age_group": "all"}, {"id": "Q", "geometry":[0,0], "age_group": "toddlers"}],
   });
   let said = told("exception", posts(&near), POSTS, &map);
   says(&said, "wrong", &[]);
@@ -528,8 +530,8 @@ fn what_the_engine_settles_before_it_asks_the_rule() {
   let mut about = posts(&near);
   about["rule"]["exceptions"][0]["off"] = json!(true);
   let frames = |group: Value| {
-    let frame = |id: &str| json!({"id": id, "at": [[0, 0], [2_000, 0]], "posts": ["P"], "age_group": group});
-    json!({"net": [frame("F"), frame("G")], "post": [{"id": "P", "at": [[0, 0]], "age_group": group}]})
+    let frame = |id: &str| json!({"id": id, "geometry":[[0,0],[0,2_000]], "posts": ["P"], "age_group": group});
+    json!({"crs":"OGC:CRS84","net": [frame("F"), frame("G")], "post": [{"id": "P", "geometry":[0,0], "age_group": group}]})
   };
   let last = |said: &Value| said["look"].as_array().and_then(|all| all.last()).cloned();
   let said = told("off", about.clone(), POSTS, &frames(json!("toddlers")));
@@ -611,7 +613,7 @@ fn each_example_that_does_not_hold_once() {
 fn a_row_that_the_engine_left_out() {
   let body = format!("{DEPTH} (i32.const 0)");
   let mut map = pits(&[Some(150), Some(250)]);
-  map["pit"][0]["at"] = json!([[0, 0], [2_000, 0]]);
+  map["pit"][0]["geometry"]["shell"] = json!([[0, 0], [2_000, 0]]);
   let about = json!({
     "properties": [["pit", "depth"]],
     "rule": {"numbers": [],
@@ -625,7 +627,7 @@ fn a_row_that_the_engine_left_out() {
     &told,
     "look",
     &[
-      "pit row 1 (id \"pit-0\") was left out. It has [[0,0],[2000,0]] for at. Expected three positions or more.",
+      "pit row 1 (id \"pit-0\") was left out. It has {\"shell\":[[0,0],[2000,0]]} for geometry. Expected a polygon needs a shell with three corners and no holes.",
       "it finds nothing",
     ],
   );
@@ -642,14 +644,14 @@ fn a_link_to_what_is_not_on_the_map() {
     "examples": sound(),
   });
   let mut map = pits(&[Some(150), Some(250)]);
-  let chute = |id: &str, into: &str| json!({"id": id, "at": [[0, 0], [9_000, 0]], "into": into});
+  let chute = |id: &str, into: &str| json!({"id": id, "geometry":[[0,0,null],[0,9_000,null]], "into": into});
   map["chute"] = json!([chute("A", "pit-0"), chute("B", "pitt-1"), chute("C", "pitt-1")]);
   let told = told("lost", about, &format!("{DEPTH} (i32.const 0)"), &map);
   says(
     &told,
     "look",
     &[concat!(
-      "2 rows were left out. chute row 2 (id \"B\") was left out. ",
+      "2 schema findings. chute row 2 (id \"B\") was left out. ",
       "It has {\"id\":\"pitt-1\",\"kind\":null} for into. Expected an id of an existing pit."
     )],
   );
@@ -798,9 +800,9 @@ fn a_unit_too_coarse_for_an_exception_only() {
   let m = |count: i64| json!({"count": count, "unit": "m", "of": "Length"});
   let net = |name: &str, group: &str, posts: usize, found: Option<i64>| {
     let ids: Vec<_> = (0..posts).map(|at| format!("P{at}")).collect();
-    let values = json!({"posts": ids, "age_group": group});
-    let mut things = vec![json!({"kind": "net", "id": "N", "at": [[0, 0], [4, 0]], "values": values})];
-    let post = |id: &String| json!({"kind": "post", "id": id, "at": [[0, 0]], "values": {"age_group": null}});
+    let values = json!({"posts": ids, "age_group": group,"geometry":[[0,0],[4,0]]});
+    let mut things = vec![json!({"kind": "net", "id": "N", "values":values})];
+    let post = |id: &String| json!({"kind": "post", "id": id, "values":{"geometry":[0,0],"age_group": null}});
     things.extend(ids.iter().map(post));
     let expect: Vec<_> = found
       .iter()
@@ -820,9 +822,9 @@ fn a_unit_too_coarse_for_an_exception_only() {
       net("Small", "toddlers", 1, None), net("Too much for toddlers", "toddlers", 3, Some(2)),
     ],
   });
-  let post = |id: &str| json!({"id": id, "at": [[0, 0]], "age_group": null});
+  let post = |id: &str| json!({"id": id, "geometry":[0,0], "age_group": null});
   let map = json!({
-    "net": [{"id": "M", "at": [[0, 0], [2_000, 0]], "posts": ["P", "Q"], "age_group": "toddlers"}],
+    "crs":"OGC:CRS84","net": [{"id": "M", "geometry":[[0,0],[0,2_000]], "posts": ["P", "Q"], "age_group": "toddlers"}],
     "post": [post("P"), post("Q")],
   });
   let told = told("coarse-exception", about, body, &map);

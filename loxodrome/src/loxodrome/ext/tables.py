@@ -61,16 +61,16 @@ def open_map(schema: Schema, **tables: Any) -> Map:
             core.load_tables(batches)
         except ValueError as e:
             raise SchemaError(str(e)) from None
-        if problems := on.problems:
+        if problems := on.findings:
             problem = problems[0]
-            target = problem["id"]
+            target = next(iter(problem["subjects"]), None)
             for batch in batches:
                 if target in batch.ids:
                     col = batch.names.get(problem["property"], batch.table.geometry)
                     raise SchemaError(
-                        f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {problem['text']}"
+                        f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {problem['detail']}"
                     )
-            raise SchemaError(problem["text"])
+            raise SchemaError(problem["detail"])
         return on
     except BaseException:
         on.close()

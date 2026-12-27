@@ -122,7 +122,7 @@ fn stamp(value: &impl Serialize) -> String {
   digest(serde_json::to_vec(value).expect("a serializable manifest"))
 }
 
-/// Sorted latitude and longitude boundaries in units of 10⁻⁹ degrees.
+/// Sorted longitude and latitude boundaries in units of 10⁻⁹ degrees.
 pub type Cuts = [Vec<i64>; 2];
 type Owner = [usize; 2];
 type Inventory = BTreeMap<String, String>;
@@ -145,6 +145,8 @@ pub struct Job {
   pub ends: Vec<String>,
   pub need: Vec<String>,
   pub blocked: Option<Hole>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub cause: Option<String>,
 }
 
 /// Send one of these with the corresponding list of encoded rows.
@@ -192,7 +194,7 @@ impl Manifest {
 pub struct Plan {
   pub rules: Vec<Inputs>,
   pub pieces: Vec<Manifest>,
-  problems: Vec<Value>,
+  findings: Vec<Value>,
   tag: String,
 }
 
@@ -201,7 +203,7 @@ impl Plan {
     stamp(&(
       &self.rules,
       self.pieces.iter().map(|p| &p.tag).collect::<Vec<_>>(),
-      &self.problems,
+      &self.findings,
     ))
   }
 }
@@ -324,7 +326,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   }
   let mut raw = vec![String::new(); map.ids.count()];
   for (kind, table) in header.as_object_mut().ok_or("expected a map")? {
-    if kind == "units" {
+    if kind == "units" || kind == "crs" {
       continue;
     }
     for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {
@@ -360,8 +362,8 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       } else {
         let p = map.position(first, 0);
         [
-          cuts[0].partition_point(|&x| x <= p.lat_ndeg),
-          cuts[1].partition_point(|&x| x <= p.lon_ndeg),
+          cuts[0].partition_point(|&x| x <= p.lon_ndeg),
+          cuts[1].partition_point(|&y| y <= p.lat_ndeg),
         ]
       };
       let tile = tiles.entry(owner).or_insert_with(|| Manifest {
@@ -390,6 +392,10 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
           .collect(),
         need: Vec::new(),
         blocked: None,
+        cause: map
+          .omission(first)
+          .and_then(|o| o.finding["key"].as_str())
+          .map(str::to_owned),
       };
       if map.kind(first) == NOT_HERE {
         job.ends = map.omitted_ends(first, rule.each);
@@ -428,11 +434,11 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
     );
     pieces.push(tile);
   }
-  let problems = map.problems().into_iter().cloned().collect();
+  let findings = map.validation("")?.findings;
   let mut plan = Plan {
     rules: rules.to_vec(),
     pieces,
-    problems,
+    findings,
     tag: String::new(),
   };
   plan.tag = plan.signature();

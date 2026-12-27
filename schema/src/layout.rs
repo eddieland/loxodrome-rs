@@ -15,6 +15,7 @@ pub type Units = IndexMap<String, f64>;
 pub struct Layout {
   pub name: String,
   pub version: u32,
+  pub crs: String,
   pub limits_by: Vec<String>,
   pub quantities: IndexMap<String, Units>,
   /// By the name in the data, such as `rope_net`.
@@ -97,6 +98,24 @@ pub struct Kind {
   pub properties: IndexMap<String, Property>,
 }
 
+impl Kind {
+  /// Only expose owner-level plan methods when the kind guarantees a drawing
+  /// and those names are free. Property access is always available.
+  pub(crate) fn spatial_base(&self) -> &str {
+    if self.properties.iter().any(|(name, p)| {
+      (p.geometry().is_some() && !p.required)
+        || matches!(
+          name.as_str(),
+          "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
+        )
+    }) {
+      "none"
+    } else {
+      &self.shape
+    }
+  }
+}
+
 /// What is known about a thing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Property {
@@ -104,6 +123,10 @@ pub struct Property {
   pub of: String,
   /// A quantity, `float`, `int`, `bool`, `str`, or the kind that it links to.
   pub holds: String,
+  pub required: bool,
+  pub datum: Option<String>,
+  pub severity: Option<String>,
+  pub height_severity: Option<String>,
   pub unit: Option<String>,
   /// A thing can have none. That is an answer, and not the same as unknown.
   pub optional: bool,
@@ -113,6 +136,22 @@ pub struct Property {
   pub at_least: u32,
   pub reverse_of: Option<String>,
   pub about: String,
+}
+
+impl Property {
+  pub(crate) fn geometry(&self) -> Option<&'static str> {
+    if !self.link.is_empty() {
+      return None;
+    }
+    match self.holds.as_str() {
+      "point" => Some("GeoPoint"),
+      "polygon" => Some("GeoPolygon"),
+      "line" => Some("GeoLine"),
+      "line_z" => Some("GeoLineZ"),
+      "line_maybe_z" => Some("GeoLineMaybeZ"),
+      _ => None,
+    }
+  }
 }
 
 /// Quantities that every schema has. A schema adds its own.
@@ -204,7 +243,7 @@ const PRINTED: [&str; 45] = [
 ];
 
 /// What every property, or everything with a shape, has already in a language.
-const THERE: [&str; 36] = [
+const THERE: [&str; 25] = [
   "has_own_property",
   "is_prototype_of",
   "property_is_enumerable",
@@ -213,33 +252,22 @@ const THERE: [&str; 36] = [
   "to_string",
   "value",
   "value_of",
-  "at",
   "bool",
   "constructor",
-  "distance_to",
   "draw",
-  "end",
   "equals",
   "float",
-  "heights_mm",
-  "holds",
   "id",
   "int",
   "knows",
-  "length",
   "link",
   "links_to",
   "name_in_finding",
-  "nearest",
   "not_known",
-  "place",
-  "places",
   "prototype",
   "reverse",
   "schema",
   "shape",
-  "square_meters",
-  "start",
   "str",
 ];
 
@@ -356,6 +384,38 @@ impl Layout {
   /// # Errors
   /// Names the property and says what it can be.
   pub(crate) fn check(&self) -> Result<(), Wrong> {
+    {
+      if self.crs != "OGC:CRS84" {
+        return Err(("crs".into(), "use OGC:CRS84 (longitude then latitude)".into()));
+      }
+      let mut datum = None;
+      for kind in self.kinds.values() {
+        if kind.properties.values().filter(|p| p.geometry().is_some()).count() > 1 {
+          return Err((kind.class.clone(), "only one geometry per kind is built yet".into()));
+        }
+        for one in kind.properties.values() {
+          if let Some(d) = &one.datum
+            && datum.replace(d).is_some_and(|old| old != d)
+          {
+            return Err((kind.class.clone(), "use one vertical datum across the map".into()));
+          }
+        }
+      }
+      for name in [
+        "GeoPoint",
+        "GeoPolygon",
+        "GeoLine",
+        "GeoLineZ",
+        "GeoLineMaybeZ",
+        "Ground",
+        "Surveyed",
+        "MaybeSurveyed",
+      ] {
+        if self.kinds.values().any(|k| k.class == name) || self.quantities.contains_key(name) {
+          return Err((name.into(), format!("{name} already names a geometry type")));
+        }
+      }
+    }
     // Names first: what comes after takes them for names.
     for kind in self.kinds.values() {
       about(&kind.class, self.check_names(kind))?;
@@ -502,7 +562,7 @@ impl Layout {
     let class = &kind.class;
     class_name(class)?;
     let name = table(class);
-    if TAKEN.contains(&name.as_str()) || ["removed", "units", "format"].contains(&name.as_str()) {
+    if TAKEN.contains(&name.as_str()) || ["crs", "removed", "units", "format"].contains(&name.as_str()) {
       return Err(format!(
         "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
       ));
@@ -563,6 +623,38 @@ impl Layout {
     }
     if one.link == "several" && one.optional {
       return Err("may be none anyway, as `links` can have no thing, so leave out `may_be_none`".to_owned());
+    }
+    if one.geometry().is_some()
+      || one.required
+      || one.datum.is_some()
+      || one.severity.is_some()
+      || one.height_severity.is_some()
+    {
+      for level in one.severity.iter().chain(&one.height_severity) {
+        if !matches!(level.as_str(), "info" | "warning" | "error") {
+          return Err("severity is error, warning or info".into());
+        }
+      }
+      let z = one.geometry().is_some() && one.holds.ends_with("_z");
+      if z != one.datum.is_some()
+        || one.datum.as_ref().is_some_and(|d| d.trim().is_empty())
+        || (!z && one.height_severity.is_some())
+      {
+        return Err("give a nonempty datum and optional height_severity only on a line with heights".into());
+      }
+      if one.optional {
+        return Err("use required instead of may_be_none".into());
+      }
+      if one.geometry().is_some() {
+        return match (z, one.unit.as_deref()) {
+          (false, None) | (true, Some("m" | "mm" | "um")) => Ok(()),
+          (false, _) => Err("has no heights, leave out unit".into()),
+          _ => Err("needs a height unit of m, mm or um".into()),
+        };
+      }
+      if !one.required || !one.link.is_empty() || one.holds != "int" {
+        return Err("required and severity apply to a line or a required whole number".into());
+      }
     }
     if one.at_least > 0 && one.reverse_of.is_some() {
       return Err("follows from what links here, so `at_least` cannot be asked of it".to_owned());
@@ -699,7 +791,7 @@ impl Layout {
       let own: Vec<Value> = own
         .zip(&mut count)
         .map(|((name, one), number): (_, u32)| {
-          json!({
+          let mut cell = json!({
             "number": number,
             "name": name,
             "type": one.holds,
@@ -710,7 +802,16 @@ impl Layout {
             "at_least": one.at_least,
             "reverse_of": one.reverse_of,
             "about": one.about,
-          })
+          });
+          if one.geometry().is_some() || one.required {
+            cell["required"] = one.required.into();
+            cell["severity"] = one.severity.as_deref().unwrap_or("error").into();
+            if let Some(datum) = &one.datum {
+              cell["datum"] = datum.clone().into();
+              cell["height_severity"] = one.height_severity.as_deref().unwrap_or("error").into();
+            }
+          }
+          cell
         })
         .collect();
       let number: Option<u32> = if split { None } else { tables.next() };
@@ -718,20 +819,21 @@ impl Layout {
         "name": name,
         "class": kind.class,
         "number": number,
-        "shape": kind.shape,
         "about": kind.about,
         "is": kind.is,
         "properties": own,
       }));
     }
-    json!({
+    let layout = json!({
       "format": FORMAT,
+      "crs": self.crs,
       "name": self.name,
       "version": self.version,
       "limits_by": self.limits_by,
       "quantities": self.quantities,
       "kinds": kinds,
-    })
+    });
+    layout
   }
 
   /// Take the edition of each measurement of a built module, if it fits.
@@ -799,6 +901,7 @@ pub(crate) fn list(names: impl IntoIterator<Item = impl AsRef<str>>) -> String {
 mod tests {
   const OWN: &str = r#"
     name = "own"
+    crs = "OGC:CRS84"
     version = 1
     [measure.turn_deg]
     about = "Another one."

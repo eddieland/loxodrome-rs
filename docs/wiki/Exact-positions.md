@@ -16,7 +16,7 @@ The engine answers the question about the positions it has. Use `crossings` for 
 
 ## Two grids and a limit
 
-1. **Read the row.** Latitude then longitude, in nanodegrees stored as 64-bit integers. A step north is roughly 0.11 mm. A step east shrinks towards a pole. The separate `heights_mm` array takes 32-bit integers. Valid counts fit exactly in a JavaScript number.
+1. **Read the row.** Longitude then latitude, in nanodegrees stored as 64-bit integers. A step north is roughly 0.11 mm. A step east shrinks towards a pole. A surveyed vertex adds a third ordinate in the declared unit. Valid counts fit exactly in a JavaScript number.
 2. **Lay down a plane.** [frame.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs) converts both points to space on WGS84. Project onto east and north at A and round each coordinate to a whole micrometre. Products of coordinate differences use wider integers. The sign that decides which side of an edge a point lies on is exact on this grid.
 3. **Compare in the rule's unit.** Lengths can have fractions. The engine rounds the measured value to the unit in the limit name before it compares. A one-bit change near a half step can change that count. The engine pins [libm](https://github.com/eddieland/loxodrome-rs/blob/main/engine/Cargo.toml) so the projection uses the same trigonometry in each build.
 
@@ -28,7 +28,7 @@ The plan distance here runs from A to B′. Line length adds chords like AB. The
 
 | Input | What happens |
 | --- | --- |
-| A map row | At latitude ±90° use longitude **0**. Another longitude leaves the row out with the problem `longitude at a pole must be 0`. Elsewhere longitude runs from −180° inclusive to +180° exclusive. [map.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/map.rs) checks this before the geometry runs. |
+| A map row | At latitude ±90° use longitude **0**. Another longitude leaves the row out with a `schema.geometry` finding. Elsewhere longitude runs from −180° inclusive to +180° exclusive. [map.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/map.rs) checks this before the geometry runs. |
 | A plan in metres | [drawn_at](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/measure.rs) accepts an origin up to 89° north or south, and offsets up to 20 km. The Python `position` helper raises `SchemaError` outside the limits. |
 | Two points in [[Distances]] | Different longitudes at the same pole name one point. Distance and both bearings for coincident points are zero. |
 

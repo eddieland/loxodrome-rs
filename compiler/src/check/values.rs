@@ -929,6 +929,24 @@ impl Body<'_, '_> {
         out.push(get(target));
         return Ok(of);
       }
+      Holds::Value(Type::Geometry(view)) => {
+        let view = *view;
+        let survey = match view {
+          "GeoLineZ" => 1,
+          "GeoLineMaybeZ" => 2,
+          "GeoPoint" => 3,
+          "GeoPolygon" => 4,
+          _ => 0,
+        };
+        out.extend([Op::Property(place), Op::W(W::I32Const(survey))]);
+        Self::word("geometry_of", out);
+        let kind = Type::Geometry(view);
+        if optional && !there {
+          out.extend([tee(thing), Op::W(W::I32Const(-1)), Op::W(W::I32Ne), get(thing)]);
+          return Ok(kind.maybe());
+        }
+        return Ok(kind);
+      }
       Holds::Value(kind) if kind.is_text() => (kind.clone(), ValType::I32),
       Holds::Value(kind) => (kind.clone(), ValType::F64),
       // `strange` has already told whoever asks.

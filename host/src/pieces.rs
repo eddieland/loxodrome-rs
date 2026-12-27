@@ -8,7 +8,7 @@ pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Plan, Receipt, Status};
 use serde_json::{Value, json};
 use wasmtime::{Caller, Config};
 
-use crate::{Asked, Host, Measures, Rule, State, Sums, Watch, asked};
+use crate::{Asked, Host, Measures, Rule, State, Sums, Watch, asked, checked_read};
 
 /// A report in the usual form and one answer even for jobs that passed.
 pub struct Joined {
@@ -48,12 +48,12 @@ impl Pieces {
           linker.func_wrap("core", "link_count", |mut c: Caller<'_, State>, t: i32, p: i32| {
             asked(&mut c)?;
             pieces::observe_link(p);
-            Ok(session::link_count(t, p))
+            checked_read(session::link_count(t, p))
           })?;
           linker.func_wrap("core", "link_at", |mut c: Caller<'_, State>, t: i32, p: i32, i: i32| {
             asked(&mut c)?;
             pieces::observe_link(p);
-            Ok(session::link_at(t, p, i))
+            checked_read(session::link_at(t, p, i))
           })?;
           linker.func_wrap(
             "core",
@@ -61,7 +61,7 @@ impl Pieces {
             |mut c: Caller<'_, State>, t: i32, p: i32, other: i32| {
               asked(&mut c)?;
               pieces::observe_link(p);
-              Ok(session::links_to(t, p, other))
+              checked_read(session::links_to(t, p, other))
             },
           )?;
           Ok(())
@@ -163,9 +163,13 @@ impl Pieces {
   pub fn join(&self, plan: &Plan, replies: Vec<Receipt>) -> Result<Joined, String> {
     let numbers: Vec<_> = self.rules.iter().map(|r| r.number).collect();
     let merged = pieces::merge(&numbers, &self.inputs, plan, replies)?;
-    let ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
+    let checks = settings::validation(&self.profile, merged.findings)?;
+    let mut ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
+    ids.extend(checks.ids);
     let mut notes = settings::strangers(&self.profile, &ids)?;
     let (mut main, mut tried) = (Sums::default(), Sums::default());
+    notes.extend(checks.notes);
+    main.findings = checks.findings;
     for one in merged.heard {
       let sums = if one.trial { &mut tried } else { &mut main };
       if let Some(why) = one.why {
@@ -177,7 +181,7 @@ impl Pieces {
     }
     notes.sort();
     let mut report = main.said();
-    report["problems"] = merged.problems.into();
+    report["problems"] = json!([]);
     report["tried"] = tried.said();
     report["notes"] = notes
       .into_iter()

@@ -53,7 +53,7 @@ await page.mouse.down();
 await page.mouse.move(x - 24, y + 6);
 await page.mouse.up();
 const rows = JSON.parse(readFileSync("example/data/playground.json", "utf8"));
-rows.swing[0].at[1][1] = rows.swing[0].at[0][1] + Math.round((x - 24 - (await page.locator("svg").boundingBox()).x - 40) * 100);
+rows.swing[0].geometry[1][0] = rows.swing[0].geometry[0][0] + Math.round((x - 24 - (await page.locator("svg").boundingBox()).x - 40) * 100);
 writeFileSync("target/dragged.json", JSON.stringify(rows));
 const second = await agree("target/dragged.json");
 if (second.findings.length !== first.findings.length + 1) wrong.push("the drag changed nothing");
@@ -73,11 +73,11 @@ await page.unroute("**/rules.mjs");
 await page.goto(`http://127.0.0.1:${server.address().port}/target/show/example/playground/index.html`);
 await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
 const shown = JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));
-const things = Object.values(JSON.parse(readFileSync("example/data/playground.json", "utf8"))).flat().filter(({ at }) => at?.length).length;
+const things = Object.values(JSON.parse(readFileSync("example/data/playground.json", "utf8"))).flat().filter(({ geometry }) => geometry?.length).length;
 const drawnThere = await page.locator("svg path").evaluateAll((all) => all.map((one) => one.getAttribute("d").split("M").length - 1));
 if (!same(shown?.findings, first.findings) || !same(shown?.gaps, first.gaps)) wrong.push(`the page of a folder says ${JSON.stringify(shown)}`);
 // One line that leads east is still a drawing with some height.
-await page.route("**/map.json", (route) => route.fulfill({ json: { swing: [{ id: "A", at: [[35e9, 139e9], [35e9, 139.0001e9]] }] } }));
+await page.route("**/map.json", (route) => route.fulfill({ json: { crs: "OGC:CRS84", swing: [{ id: "A", geometry: [[139000000000.0, 35000000000.0], [139000100000.0, 35000000000.0]] }] } }));
 await page.reload();
 await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
 const [, , wide, high] = ((await page.getAttribute("svg", "viewBox")) ?? "0 0 0 0").split(" ").map(Number);
@@ -86,13 +86,13 @@ if (drawnThere.reduce((sum, one) => sum + one, 0) !== things) wrong.push(`it dra
 
 await page.unroute("**/map.json");
 await page.route("**/map.json", (route) => route.fulfill({ json: {
-  units: { swing: { seats: "widgets" } },
-  swing: [{ id: "A", at: [[35e9, 139e9], [35e9, 139.0001e9]], seats: 2 }],
+  crs: "OGC:CRS84", units: { swing: { seats: "widgets" } },
+  swing: [{ id: "A", geometry: [[139e9, 35e9], [139.0001e9, 35e9]], seats: 2 }],
 } }));
 await page.reload();
 await page.waitForFunction(() => document.body.dataset.said);
 const withBadUnit = JSON.parse(await page.evaluate(() => document.body.dataset.said));
-if (withBadUnit.problems[0]?.code !== "invalid_unit" || await page.locator("svg path").count() !== 1) {
+if (withBadUnit.findings[0]?.rule !== "schema.invalid_unit" || await page.locator("svg path").count() !== 1) {
   wrong.push(`a bad unit should leave its row visible: ${JSON.stringify(withBadUnit)}`);
 }
 

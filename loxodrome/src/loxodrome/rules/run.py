@@ -16,7 +16,7 @@ from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.rule import Measured, _emitted_type, _numbers
-from loxodrome.rules.schema import Schema, Thing, judged
+from loxodrome.rules.schema import Schema, Thing, _judged
 
 Said = dict[str, Any]
 
@@ -35,7 +35,7 @@ def _divided_by_zero(error: Exception) -> bool:
 
 
 #: A map as rows. What a row does not name, nobody knows.
-#: `{"units": {"slide": {"height": "m"}}, "slide": [{"id": "A", "at": [[lat, lon], …], "height": 2}]}`
+#: `{"crs":"OGC:CRS84","slide":[{"id":"A","geometry":[[lon,lat], …]}]}`
 Rows = Mapping[str, Any]
 
 
@@ -72,10 +72,10 @@ class Map:
         self.number = core.open_map(schema.layout)
 
     @property
-    def problems(self) -> list[Said]:
-        """What is wrong with single things of the data."""
+    def findings(self) -> list[Said]:
+        """Schema findings on the current map, once per broken promise."""
         self.use()
-        entries: list[Said] = json.loads(core.row_problems())
+        entries: list[Said] = json.loads(core.validation(""))["findings"]
         return entries
 
     @classmethod
@@ -196,19 +196,25 @@ class Judge:
 
     def some(self, things: Iterable[int]) -> None:
         """Judge some things. What comes of it waits for `said`."""
-        with self.asked.here():
-            token = _emitted_type.set(self.rule.rule.limit.of or int)
-            numbers = _numbers.set(self.rule.rule.numbers)
-            try:
-                self._some(things)
-            finally:
-                _numbers.reset(numbers)
-                _emitted_type.reset(token)
+        core.judge_enter(self.number)
+        try:
+            with self.asked.here():
+                token = _emitted_type.set(self.rule.rule.limit.of or int)
+                numbers = _numbers.set(self.rule.rule.numbers)
+                subject = _judged.set(-1)
+                try:
+                    self._some(things)
+                finally:
+                    _judged.reset(subject)
+                    _numbers.reset(numbers)
+                    _emitted_type.reset(token)
+        finally:
+            core.judge_leave(self.number)
 
     def _some(self, things: Iterable[int]) -> None:
         rule, kinds = self.number, self.kinds
         for number in things:
-            judged(number)
+            _judged.set(number)
             for at in range(core.judge_begin(rule, number)):
                 other = core.judge_at(rule, number, at)
                 if other < -1:
@@ -233,6 +239,11 @@ class Judge:
                 measured = self.rule.judge(*things)
             finally:
                 raise_fault()
+            if core.read_status() == 1:
+                core.judge_nothing(self.number)
+                return
+            if core.read_status() == 2:
+                raise self._wrong("invalid or expired geometry view")
             if not isinstance(measured, Measured):
                 name = self.rule.judge.__name__
                 raise self._wrong(f"`{name}` in {self.rule.file} gave {measured!r}. Give back `Measured(…)`")
@@ -255,9 +266,15 @@ class Judge:
             self._take(core.judge_gap_said, gap.reason, about)
             return
         except SchemaError:
+            if core.read_status() == 1:
+                core.judge_nothing(self.number)
+                return
             self._forget()
             raise
         except Exception as wrong:
+            if core.read_status() == 1:
+                core.judge_nothing(self.number)
+                return
             if _divided_by_zero(wrong):
                 self._take(core.judge_gap_said, "arithmetic", things[0].id)
                 return
@@ -327,6 +344,7 @@ class Live:
     def outcome(self) -> Outcome:
         """Everything that holds now."""
         out = Outcome()
+        out.findings.extend(self.on.findings)
         for said in self.said.values():
             out.add(said)
         return out.sorted()

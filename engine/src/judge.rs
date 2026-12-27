@@ -138,6 +138,8 @@ pub(crate) struct Rule {
   link: Option<Link>,
   /// What is judged now.
   now: Option<(i32, i32)>,
+  /// The map selection and revision seen at the start of the judgement.
+  map_epoch: u64,
   /// What holds for each of these.
   ends: Vec<End>,
   shown: Object<String, Value>,
@@ -176,7 +178,19 @@ pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, Strin
 fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
   on(number, |rule| {
     rule.collect_number_error();
-    let said = call(rule);
+    let (changed, invalid) = with(|s| {
+      (
+        rule.now.is_some() && rule.map_epoch != s.map_epoch(),
+        s.read_status() == 2,
+      )
+    });
+    let said = if changed {
+      Err("the selected map changed while the rule was running".into())
+    } else if invalid {
+      Err("invalid or expired geometry view".into())
+    } else {
+      call(rule)
+    };
     if let Err(wrong) = &said {
       rule.wrong.get_or_insert_with(|| wrong.clone());
     }
@@ -228,6 +242,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "kinds": rule.kinds,
       "whole": rule.unit.of.is_empty(),
       "properties": properties,
+      "reads": section.reads,
       "covers": covers,
       "texts": section.texts.len(),
       "files": section.files,
@@ -393,7 +408,7 @@ pub fn judge_shows_said(rule: i32, label: &str, place: i32) -> Result<(), String
 /// -1 if that cannot be: see [`judge_said`].
 pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
   answered(rule, |rule| {
-    if with(|s| !s.emitted.is_empty()) {
+    if with(|s| !s.call.emitted.is_empty()) {
       return Err("after emit, finish with an empty return".into());
     }
     if rule.blocked() {
@@ -412,7 +427,12 @@ pub fn judge_emitted(rule: i32) -> i32 {
     return 0;
   }
   answered(rule, |rule| {
-    if with(|s| s.numbers.iter().any(|(slot, v)| *slot != Slot::Input && v.is_some())) {
+    if with(|s| {
+      s.call
+        .numbers
+        .iter()
+        .any(|(slot, v)| *slot != Slot::Input && v.is_some())
+    }) {
       return Err("give additional readings before each emit".into());
     }
     if rule.blocked() {
@@ -526,7 +546,7 @@ pub fn judge_reuse(previous: i32, next: i32) -> i32 {
 
 /// Record a completed call with no applicable measurement.
 pub fn judge_nothing(rule: i32) -> i32 {
-  on(rule, |r| {
+  answered(rule, |r| {
     if !r.blocked() {
       r.save(reuse::Saved::Nothing);
     }
@@ -592,14 +612,23 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Stri
   (off.is_none().then_some(held), met)
 }
 
+/// Finish a batch before restoring the caller. The host may ask for the
+/// accumulated results later, after another rule has begun.
+pub fn judge_leave(number: i32) {
+  let _ = on(number, |rule| {
+    rule.finish();
+    Ok(())
+  });
+  with(session::Session::leave);
+}
+
 /// Everything that a rule said since the last time.
 ///
 /// # Errors
 /// Says what the rule or its host did wrong.
 pub fn judge_said(number: i32) -> Result<Value, String> {
   on(number, |rule| {
-    rule.collect();
-    rule.now = None;
+    rule.finish();
     let mut reads = rule.reads.replace(Vec::new());
     if reads.is_none() {
       rule.reads = None;
@@ -763,6 +792,7 @@ impl Rule {
       source: source.to_owned(),
       cache: None,
       now: None,
+      map_epoch: 0,
       ends: Vec::new(),
       shown: Object::new(),
       findings: Vec::new(),
@@ -806,12 +836,20 @@ impl Rule {
   }
 
   fn collect_number_error(&mut self) {
-    if let Some((slot, problem)) = with(|s| s.number_error) {
+    if let Some((slot, problem)) = with(|s| s.call.number_error) {
       let name = self.section.rule.numbers.get(slot as usize);
       self.wrong.get_or_insert_with(|| {
         let name = name.map_or_else(|| format!("slot {slot}"), |n| n.name.clone());
         format!("{problem} for the additional reading {name}")
       });
+    }
+  }
+
+  fn finish(&mut self) {
+    if self.now.is_some() {
+      self.collect();
+      with(session::Session::clear);
+      self.now = None;
     }
   }
 
@@ -829,8 +867,8 @@ impl Rule {
       if let Some(reads) = &mut self.reads {
         reads.extend(session.touched());
       }
-      if !session.emitted.is_empty() {
-        session.emitted.clear();
+      if !session.call.emitted.is_empty() {
+        session.call.emitted.clear();
         self
           .wrong
           .get_or_insert_with(|| "the host did not finish the emitted measurements".into());
@@ -852,7 +890,7 @@ impl Rule {
       };
       self.show(name, place)?;
     }
-    with(|s| s.numbers = one.numbers);
+    with(|s| s.call.numbers = one.numbers);
     self.measured(one.value, one.place, Some((one.other, &one.named)))
   }
 
@@ -863,12 +901,12 @@ impl Rule {
     self.gap_start = self.gaps.len();
     self.now = Some((first, second));
     self.ends.clear();
-    session::begin(first, second);
     let numbers = &self.holds().numbers;
-    with(|session| {
+    self.map_epoch = with(|session| {
+      session.start(first, second);
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
-      session.numbers.extend(numbers.iter().map(|n| {
+      session.call.numbers.extend(numbers.iter().map(|n| {
         if n.stricter == 0 {
           (
             Slot::Input,
@@ -880,6 +918,7 @@ impl Rule {
           (Slot::Quantity, None)
         }
       }));
+      session.map_epoch()
     });
   }
 
@@ -893,7 +932,7 @@ impl Rule {
   }
 
   fn blocked(&mut self) -> bool {
-    let Some((reason, about)) = with(|s| s.blocked.clone()) else {
+    let Some((reason, about)) = with(|s| s.call.blocked.clone()) else {
       return false;
     };
     let Some((first, _)) = self.now else { return false };
@@ -915,13 +954,19 @@ impl Rule {
       }
       let o = map.omission(thing as Thing)?;
       let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
-      Some((o.id.clone(), ends, o.reason()))
+      let cause = Some(o.finding["key"].clone());
+      Some((o.id.clone(), ends, o.reason(), cause))
     });
-    if let Some((first, ends, (reason, missing))) = rejected {
+    if let Some((first, ends, (reason, missing), cause)) = rejected {
       self.turn(thing, NOTHING);
-      self
-        .gaps
-        .extend(source_gaps(&self.section.rule.id, &first, &ends, reason, &missing));
+      let mut gaps = source_gaps(&self.section.rule.id, &first, &ends, reason, &missing);
+      if let Some(key) = cause {
+        for gap in &mut gaps {
+          gap["reason"] = "schema".into();
+          gap["cause"] = key.clone();
+        }
+      }
+      self.gaps.extend(gaps);
       return 0;
     }
     let Some((number, at_least)) = self.link.as_ref().map(|link| (link.number, link.at_least)) else {
@@ -1018,10 +1063,24 @@ impl Rule {
     }
     let second = self.now.map_or(NOTHING, |now| now.1);
     let (key, subjects) = self.identity(thing, second, emitted);
-    let gap = json!({
+    let mut gap = json!({
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
       "reason": reason, "about": about,
     });
+    let cause = with(|s| {
+      s.cause().or_else(|| {
+        if !matches!(reason.as_str(), "missing_thing" | "unknown_incoming") {
+          return None;
+        }
+        let m = s.map()?;
+        let t = m.ids.find(&about)?;
+        Some(m.omission(t)?.finding["key"].as_str()?.to_owned())
+      })
+    });
+    if let Some(cause) = cause {
+      gap["cause"] = cause.into();
+      gap["reason"] = "schema".into();
+    }
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
     if emitted.is_some() || !self.gaps[self.gap_start..].contains(&gap) {
@@ -1061,7 +1120,7 @@ impl Rule {
       });
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
-        (names.to_vec(), s.numbers.clone())
+        (names.to_vec(), s.call.numbers.clone())
       });
       self.save(reuse::Saved::Reading {
         other: emitted.map(|(other, _)| other),
@@ -1104,7 +1163,7 @@ impl Rule {
           &n.unit,
           n.stricter,
           n.value.unwrap_or_default() as f64,
-          with(|s| s.numbers.get(at).and_then(|n| n.1)),
+          with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
     let checking = !own.numbers.is_empty() && self.is_drawn();

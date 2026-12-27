@@ -223,6 +223,14 @@ impl Running {
     })
   }
 
+  /// Reinstantiation after unwinding a blocked import must not refill fuel.
+  pub(crate) fn budget(&self) -> (usize, usize, u64) {
+    (self.things, self.calls, self.left)
+  }
+  pub(crate) fn restore_budget(&mut self, budget: (usize, usize, u64)) {
+    (self.things, self.calls, self.left) = budget;
+  }
+
   /// Whether the module stopped because its budget was used up: then it can ask
   /// for more.
   pub fn is_used_up(&self) -> bool {
@@ -340,7 +348,7 @@ impl Alone {
     self.store.set_fuel(most).map_err(|error| wrong(said(error)))?;
     self.store.data_mut().refused = None;
     if let Err(error) = made.call(&mut self.store, &given, &mut gives) {
-      self.stopped = true;
+      self.stopped = session::read_status() != 1;
       let (text, line) = left(self.memory.data(&self.store)).unwrap_or_default();
       let mut why = text.unwrap_or_else(|| trapped(error, self.times));
       if is_used_up(&self.store) {
@@ -502,6 +510,15 @@ pub fn charge_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::R
   Ok(())
 }
 
+/// Apply the same read barrier to ordinary, traced and piece imports.
+pub fn checked_read<T>(result: T) -> wasmtime::Result<T> {
+  match session::read_status() {
+    0 => Ok(result),
+    1 => Err(wasmtime::Error::msg("blocked map read")),
+    _ => Err(wasmtime::Error::msg("invalid or expired geometry view")),
+  }
+}
+
 /// What a module may ask, and the numbers that it takes: the rest of the core
 /// is not for it.
 fn link(engine: &Engine, store: &mut Store<State>, part: &Part, texts: Vec<i32>) -> Result<Linker<State>, String> {
@@ -527,7 +544,7 @@ fn link(engine: &Engine, store: &mut Store<State>, part: &Part, texts: Vec<i32>)
                 limit_profile(&mut caller, stringify!($name))?;
                 let result = session::$name($($value),*);
                 charge_profile(&mut caller, stringify!($name))?;
-                Ok(result)
+                checked_read(result)
               },
             )
             .map_err(said)?;

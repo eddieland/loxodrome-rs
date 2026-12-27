@@ -162,15 +162,23 @@ pub(crate) fn variant(choice: &str) -> String {
 
 fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   let class = &kind.class;
+  let drawing = kind
+    .properties
+    .iter()
+    .find(|(_, p)| p.geometry().is_some())
+    .map(|(name, p)| (name, &p.holds));
   let _ = write!(
     out,
     "\n/// {}\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct {class}(i32);\n\n\
-     impl loxodrome_rules::Thing for {class} {{\n  const TABLE: &'static str = {table:?};\n  const KINDS: &'static [i32] = &{:?};\n  \
+     impl loxodrome_rules::Thing for {class} {{\n  const TABLE: &'static str = {table:?};\n  const DRAWING: Option<(&'static str,&'static str)> = {drawing:?};\n  const KINDS: &'static [i32] = &{:?};\n  \
      fn at(number: i32) -> Self {{\n    Self(number)\n  }}\n  fn number(self) -> i32 {{\n    self.0\n  }}\n}}\n",
     kind.about,
     layout.covers(table),
   );
-  if kind.shape != "none" {
+  if kind.spatial_base() == "line" && kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+    let _ = writeln!(out, "\nimpl loxodrome_rules::WithSurvey for {class} {{}}");
+  }
+  if kind.spatial_base() != "none" {
     let _ = writeln!(out, "\nimpl loxodrome_rules::{} for {class} {{}}", camel(&kind.shape));
   }
   for base in &kind.is {
@@ -194,11 +202,15 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     } else {
       "printed::Several"
     };
-    let drawn = match (one.link.as_str(), one.optional) {
-      ("", false) => holds.clone(),
-      ("", true) => format!("Option<{holds}>"),
-      (_, false) => format!("{said}<{holds}>"),
-      (_, true) => format!("Option<{said}<{holds}>>"),
+    let drawn = if one.geometry().is_some() {
+      "loxodrome_rules::Json".into()
+    } else {
+      match (one.link.as_str(), one.optional) {
+        ("", false) => holds.clone(),
+        ("", true) => format!("Option<{holds}>"),
+        (_, false) => format!("{said}<{holds}>"),
+        (_, true) => format!("Option<{said}<{holds}>>"),
+      }
     };
     let upper = name.to_uppercase();
     let (number, _) = layout.number(name, one);
@@ -208,7 +220,30 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       one.about
     );
     if !free {
+      if one.geometry().is_some() {
+        let number = layout.number(name, one).0;
+        let (gives, suffix) = if one.required {
+          (holds.clone(), ".expect(\"required geometry\")")
+        } else {
+          (format!("Option<{holds}>"), "")
+        };
+        let _ = writeln!(
+          out,
+          "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    {holds}::read(self.0, {number}){suffix}\n  }}",
+          one.about
+        );
+        continue;
+      }
       let (gives, read) = read(layout, name, one, &holds);
+      if one.required {
+        let number = layout.number(name, one).0;
+        let _ = write!(
+          out,
+          "\n  /// {}\n  pub fn {name}(self) -> {gives} {{\n    printed::required(self.0, {number})\n  }}\n",
+          one.about
+        );
+        continue;
+      }
       let _ = write!(
         out,
         "\n  /// {}\n  ///\n  /// # Errors\n  /// Nobody knows.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
@@ -221,6 +256,9 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
 
 /// The type of a property, or of the things that it leads to.
 fn holds(layout: &Layout, name: &str, one: &Property) -> String {
+  if let Some(geometry) = one.geometry() {
+    return format!("loxodrome_rules::{geometry}");
+  }
   if !one.link.is_empty() {
     return layout.kinds[&one.holds].class.clone();
   }

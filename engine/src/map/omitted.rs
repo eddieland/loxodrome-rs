@@ -38,7 +38,7 @@ pub(crate) struct Defects {
 pub(crate) struct Omitted {
   pub kind: u8,
   pub id: String,
-  pub at: Vec<[i64; 2]>,
+  pub plan: Vec<[i64; 2]>,
   // Absence of a list leaves every possible destination in doubt.
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
@@ -46,8 +46,7 @@ pub(crate) struct Omitted {
   pub missing_tables: Vec<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
-  #[serde(skip)]
-  pub problem: Value,
+  pub finding: Value,
   #[serde(skip)]
   pub repair: Option<Box<crate::rows::Repair>>,
 }
@@ -62,8 +61,8 @@ impl Omitted {
     edit: usize,
   ) -> Self {
     let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
-    let at = if located {
-      range.map(|i| [batch.lat_ndeg[i], batch.lon_ndeg[i]]).collect()
+    let plan = if located {
+      range.map(|i| [batch.lon_ndeg[i], batch.lat_ndeg[i]]).collect()
     } else {
       Vec::new()
     };
@@ -81,12 +80,12 @@ impl Omitted {
     let mut omitted = Self {
       kind: batch.kind,
       id: id.into(),
-      at,
+      plan,
       links,
       missing: Vec::new(),
       missing_tables: Vec::new(),
       bad_targets: Vec::new(),
-      problem: Value::Null,
+      finding: Value::Null,
       repair: None,
     };
     omitted.describe(kind, row, defect, edit);
@@ -127,9 +126,9 @@ impl Omitted {
       .chain(submission.as_deref());
     let key = crate::judge::result_key(&rule, judged, [property.as_str()]);
     let at = self
-      .at
+      .plan
       .first()
-      .map(|[lat, lon]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
+      .map(|[lon, lat]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
     found.sort_all_objects();
     let where_ = format!("{} row {}{label}", kind.name, row + 1);
     let text = if code == "invalid_unit" {
@@ -138,10 +137,12 @@ impl Omitted {
       format!("{where_} was left out. It has {found} for {property}. Expected {expected}.")
     };
     crate::rows::preserve_diagnostic_integers(&mut found);
-    self.problem = json!({
-      "code":code, "key":key, "at":at,
-      "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
-      "text":text,
+    let subjects: Vec<_> = id.into_iter().collect();
+    self.finding = json!({
+      "rule":rule, "version":1, "key":key, "at":at, "subjects":subjects,
+      "kind":kind.name, "row":row+1, "property":property, "found":found, "expected":expected,
+      "detail":text, "shown":{}, "measured":0, "unit":"values",
+      "limit":{"name":"required","value":1,"where":{},"certain":true,"alternatives":[]},
     });
     if anonymous {
       // A legal id cannot contain a space.
@@ -161,7 +162,8 @@ impl Map {
     let mut subjects: Vec<_> = kinds.iter().flat_map(|&kind| self.things(kind)).collect();
     let mut rejected = std::collections::HashSet::new();
     for o in &self.omitted {
-      if kinds.contains(&o.kind)
+      if !o.finding["subjects"][0].is_null()
+        && kinds.contains(&o.kind)
         && let Some(t) = self.ids.find(&o.id)
         && rejected.insert(t)
       {
@@ -250,14 +252,14 @@ impl Map {
                 kind: k as u8,
                 id: self.ids.name(thing).into(),
                 links,
-                at: self
+                plan: self
                   .range(thing)
-                  .map(|i| [self.lat_ndeg[i], self.lon_ndeg[i]])
+                  .map(|i| [self.lon_ndeg[i], self.lat_ndeg[i]])
                   .collect(),
                 missing: Vec::new(),
                 missing_tables: Vec::new(),
                 bad_targets: Vec::new(),
-                problem: Value::Null,
+                finding: Value::Null,
                 repair: None,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();

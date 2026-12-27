@@ -36,7 +36,7 @@ impl NoVerdict {
   pub fn on(reason: Reason, thing: impl Thing) -> Self {
     Self::about(reason, thing.number())
   }
-  fn about(reason: Reason, thing: i32) -> Self {
+  pub(crate) fn about(reason: Reason, thing: i32) -> Self {
     Self {
       said: [reason as i32, A_THING, thing, 0],
     }
@@ -67,23 +67,14 @@ impl Place {
   pub fn distance_to(self, other: Self) -> Length {
     Length::of_base(core::place_distance(self.0, other.0))
   }
-  /// Height above zero. Between two positions it is in proportion.
-  ///
-  /// # Errors
-  /// Nobody measured the height there.
-  pub fn height(self) -> Known<Length> {
-    let height = core::place_height(self.0);
-    if height.is_nan() {
-      return Err(NoVerdict::about(Reason::MissingHeight, core::place_thing(self.0)));
-    }
-    Ok(Length::of_base(height))
-  }
 }
 
 /// A thing of one kind, or of the kinds below it.
 pub trait Thing: Copy + 'static {
   /// Name of the kind in the data.
   const TABLE: &'static str;
+  #[doc(hidden)]
+  const DRAWING: Option<(&'static str, &'static str)> = None;
   /// Numbers of the kinds that it can be.
   const KINDS: &'static [i32];
   fn at(number: i32) -> Self;

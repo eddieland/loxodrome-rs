@@ -58,15 +58,16 @@ for(const lang of ["py","rs","ts"]){
   const damaged = readFileSync("tests/park/three.json", "utf8");
   const rows = JSON.parse(damaged);
   rows.slide[0].age_group = "misspelled";
-  const incomplete = check(worker, rules, JSON.stringify(rows), [[], [50000]]);
-  assert.equal(incomplete.report.problems[0].id, "A@/%");
-  assert.equal(incomplete.report.problems[0].key, "schema.invalid_choice/A%40%2F%25@age_group");
+  const incomplete = check(worker, rules, JSON.stringify(rows), [[50000], []]);
+  const invalidChoice = incomplete.report.findings.find(f => f.rule === "schema.invalid_choice");
+  assert.deepEqual(invalidChoice.subjects, ["A@/%"]);
+  assert.equal(invalidChoice.key, "schema.invalid_choice/A%40%2F%25@age_group");
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});
   // Membership uses the ids on A. Following the very same link needs Q.
   const supports = JSON.parse(damaged);
-  const cuts = [[], [50000]];
+  const cuts = [[50000], []];
   const clearance = result => result.report.findings.filter(f => f.rule === "post.clear" && f.subjects[0] === "P@/%");
   const original = clearance(check(worker, rules, damaged, cuts));
   assert.deepEqual(original.map(f => f.measured), [498]);
@@ -91,15 +92,15 @@ for(const lang of ["py","rs","ts"]){
   assert.ok(!prefix.findings.some(f => f.rule === "post.room"));
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
-    const [y,x]=rows.post[0].at[0];
+    const [x,y]=rows.post[0].geometry;
     // Cut on corners, through areas and along lines. Sub-millimetre slivers.
-    const cuts=[[y-1,y,y+1,y+30000],[x,x+1,x+pick(400000)+2,x+2000000,x+5500000]];
+    const cuts=[[x,x+1,x+pick(400000)+2,x+2000000,x+5500000],[y-1,y,y+1,y+30000]];
     if(i%2===0) rows.slide[0].posts.push(rows.post[0].id);
     if(i%3===0) {
       rows.corner=[{id:"old",part_of:null},{id:"A",part_of:"old"}];
       rows.net[0].corner="A";
     }
-    if(i%4===0) rows.slide[0].at=[[y,x-50000000],[y,x+50000000]];
+    if(i%4===0) rows.slide[0].geometry=[[x-50000000,y],[x+50000000,y]];
     const one=check(worker,rules,JSON.stringify(rows),cuts);
     if(i===0) cases.push({...one,modules});
     if(i%5===0) {
@@ -127,37 +128,37 @@ for(const lang of ["py","rs","ts"]){
       assert.throws(()=>worker.work(bad,left),/manifest/);
     }
   }
-  const part=(id,posts,x)=>({id,at:[[0,x],[0,x+20000]],posts,corner:null,age_group:"all"});
+  const part=(id,posts,x)=>({id,geometry:[[x,0],[x+20000,0]],posts,corner:null,age_group:"all"});
   // Only repeated occurrences of the same pair share a key.
   const data=JSON.stringify({
-    post:[{id:"B/C",at:[[0,900000]]},{id:"C",at:[[0,-900000]]}],
+    crs:"OGC:CRS84",post:[{id:"B/C",geometry:[900000,0]},{id:"C",geometry:[-900000,0]}],
     slide:[part("A",["B/C","B/C"],500000),part("A/B",["C"],-500000)],
     net:[],pit:[],chute:[],corner:[]
   });
-  const overlap=check(worker,rules,data,[[],[0]]);
+  const overlap=check(worker,rules,data,[[0],[]]);
   const links = report => report.findings.filter(f => f.rule === "post.near").map(f => f.key);
   assert.deepEqual(links(overlap.report), ["post.near/A%2FB/C", "post.near/A/B%2FC", "post.near/A/B%2FC"]);
   const absent = worker.join(overlap.plan, []).report.gaps.filter(g => g.rule === "post.near");
   assert.deepEqual(absent.map(g => g.key), links(overlap.report));
   // A search with no hits can acquire a neighbour across a cut.
-  const point=(id,x)=>({id,at:[[0,x]],age_group:null});
-  const points={post:[point("here",-10)],net:[],slide:[]};
-  const lonely=check(worker,rules,JSON.stringify(points),[[],[0]]);
+  const point=(id,x)=>({id,geometry:[x,0],age_group:null});
+  const points={crs:"OGC:CRS84",post:[point("here",-10)],net:[],slide:[]};
+  const lonely=check(worker,rules,JSON.stringify(points),[[0],[]]);
   const clear=(result)=>result.report.findings.filter(f=>f.rule==="post.clear");
   assert.equal(clear(lonely).length,0);
   points.post.push(point("new",10));
-  const pair=check(worker,rules,JSON.stringify(points),[[],[0]]);
+  const pair=check(worker,rules,JSON.stringify(points),[[0],[]]);
   assert.equal(clear(pair).length,2);
   assert.throws(()=>worker.join(pair.plan,lonely.replies),/stale/);
   const changed=new Pieces(core,schema,bytes);
   assert.throws(()=>changed.work(pair.plan.pieces[0],pair.rows[0]),/rules/);
   changed.close();
-  const doubtful=worker.cut(JSON.stringify({...points,slide:[part("unknown",undefined,1)]}),[[],[0]]);
+  const doubtful=worker.cut(JSON.stringify({...points,slide:[part("unknown",undefined,1)]}),[[0],[]]);
   const receipts=doubtful.plan.pieces.map((piece,i)=>worker.work(piece,doubtful.rows[i]));
   const unsure=worker.join(doubtful.plan,receipts).jobs.find(j=>j.rule===3 && j.first==="here");
   assert.equal(unsure.reason,"unknown_incoming");
   assert.deepEqual(unsure.missing,["unknown"]);
-  const empty=check(worker,rules,"{}",[[],[]]);
+  const empty=check(worker,rules,JSON.stringify({crs:"OGC:CRS84"}),[[],[]]);
   assert.deepEqual(empty.replies,[]);
   for(const rule of rules)rule.close();
   own.close();
@@ -184,9 +185,9 @@ for(const lang of ["py","rs","ts"]){
   const modules=["target/post_fills.ts.wasm","target/post_passage.ts.wasm"].map(f=>readFileSync(f));
   const worker=new Pieces(core,schema,modules,{profile});
   const rules=modules.map(b=>new Rule(plain,schema,b,[],{profile}));
-  const data=JSON.stringify({post:[{id:"ok",at:[[0,-1]],age_group:null},{id:"slow",at:[[0,1]],age_group:"toddlers"}],net:[],slide:[]});
+  const data=JSON.stringify({crs:"OGC:CRS84",post:[{id:"ok",geometry:[-1,0],age_group:null},{id:"slow",geometry:[1,0],age_group:"toddlers"}],net:[],slide:[]});
   const map=openMap(plain,schema,data);
-  const {plan,rows}=worker.cut(data,[[],[0]]);
+  const {plan,rows}=worker.cut(data,[[0],[]]);
   const result=worker.join(plan,plan.pieces.map((p,i)=>worker.work(p,rows[i])));
   assert.equal(result.jobs.length,4);
   assert.equal(result.jobs[1].reason,"stopped");
@@ -222,7 +223,7 @@ for (const language of ["py", "rs", "ts"]) {
     assert.equal(calls, 2); // P@/% and the distant support Q, just once each
     assert.deepEqual(await judge(schema, data, bytes, { profile }), fresh);
     const worker = new Pieces(core, schema, bytes, { profile });
-    const cuts = [[], [50000]];
+    const cuts = [[50000], []];
     const { plan, rows } = worker.cut(data, cuts);
     assert.ok(plan.pieces.length > 1);
     const replies = plan.pieces.map((piece, i) => worker.work(piece, rows[i])).reverse();

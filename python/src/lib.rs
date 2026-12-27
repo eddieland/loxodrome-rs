@@ -131,8 +131,9 @@ mod rules {
 
   /// What is wrong with individual rows of the open map.
   #[pyfunction]
-  fn row_problems() -> String {
-    serde_json::Value::Array(loxodrome_host::problems()).to_string()
+  fn validation(profile: &str) -> PyResult<String> {
+    let result = loxodrome_engine::session::validation(profile).map_err(PyValueError::new_err)?;
+    Ok(serde_json::json!(result).to_string())
   }
 
   #[pyfunction]
@@ -216,6 +217,16 @@ mod rules {
   #[pyfunction]
   fn judge_near(rule: i32, thing: i32) -> PyResult<Vec<i32>> {
     judge::judge_near(rule, thing).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  fn judge_enter(rule: i32) -> PyResult<()> {
+    with(|s| s.enter(rule)).map_err(PyValueError::new_err)
+  }
+
+  #[pyfunction]
+  fn judge_leave(rule: i32) {
+    judge::judge_leave(rule);
   }
 
   /// JSON with everything that a rule said since the last time.
@@ -337,8 +348,16 @@ mod numbers {
     ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
       $(
         #[pyfunction]
-        pub fn $name($($value: $kind),*) -> $gives {
-          loxodrome_engine::session::$name($($value),*)
+        pub fn $name($($value: $kind),*) -> PyResult<$gives> {
+          let result=loxodrome_engine::session::$name($($value),*);
+          if loxodrome_engine::session::WORDS.contains(&stringify!($name)) {
+            match loxodrome_engine::session::read_status() {
+              1=>return Err(pyo3::exceptions::PyValueError::new_err("blocked map read")),
+              2=>return Err(pyo3::exceptions::PyValueError::new_err("invalid or expired geometry view")),
+              _=>{}
+            }
+          }
+          Ok(result)
         }
       )*
     };

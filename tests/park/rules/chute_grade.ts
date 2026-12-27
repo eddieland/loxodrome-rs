@@ -13,7 +13,7 @@ export default rule({
 
   judge(chute) {
     if (chute.isWet) throw noVerdictOn("cannot_measure", chute);
-    const fall = chute.start().height().minus(chute.end().height());
+    const fall = chute.geometry.heightAt(chute.start()).minus(chute.geometry.heightAt(chute.end()));
     return Math.round(fall.count("mm") / chute.length().count("m"));
   },
 
@@ -21,7 +21,7 @@ export default rule({
     example(
       "A vertical drop and a wet chute do not hide a steep one",
       [dry("A", 0, 500), draw(Chute, "B", [[0, 0], [1, 0]], { isWet: true }), dry("C", 1, 501)],
-      noVerdict("A", "arithmetic"),
+      noVerdict("A", "schema"),
       noVerdict("B", "cannot_measure"),
       fails("C", 501, [0, 0]),
     ),

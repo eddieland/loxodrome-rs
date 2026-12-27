@@ -1,0 +1,104 @@
+// The park author's rule, and a second one that rarely reads a height.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { loadCore } from "../page/core.mjs";
+import { judge } from "../page/index.mjs";
+import { ask, openMap } from "../page/rules.mjs";
+import { nativeReport } from "./same.mjs";
+
+const schema = "target/survey.json";
+const read = file => readFileSync(file, "utf8");
+const profile = "tests/survey/check.toml";
+// Native and page hosts expose the same word list to compiled guests.
+// They cannot run a nested judgement or reset a failed read.
+const core = await loadCore(readFileSync("page/engine.wasm"));
+const words = ask(core, "words");
+for (const hostOnly of ["begin", "select", "judge_begin", "judge_at", "judge_said", "read_status"]) {
+  assert.ok(!words.includes(hostOnly), hostOnly);
+}
+// A word must trap before returning a bad height, even when called
+// directly from WebAssembly. Only the host may inspect the failure.
+const map = openMap(core, read(schema), read("tests/survey/data/repair.json"));
+core.begin(0, -1);
+const path = core.geometry_of(0, 0, 1);
+const first = core.geometry_vertex(path, 0);
+assert.throws(() => core.vertex_height(first, 1), WebAssembly.RuntimeError);
+assert.equal(core.read_status(), 1);
+core.begin(2, -1);
+assert.throws(() => core.vertex_height(first, 1), WebAssembly.RuntimeError);
+assert.equal(core.read_status(), 2);
+core.begin(2, -1);
+assert.equal(core.vertex_height(core.geometry_vertex(core.geometry_of(2, 0, 1), 0), 1), 1700000);
+core.drop_map(map);
+
+const reference = `
+from pathlib import Path
+from example.judge import judge
+from loxodrome.rules.load import Use
+import sys, json
+profile = Path(sys.argv[2]).read_text() if len(sys.argv) > 2 else ""
+print(json.dumps(judge(Use(Path("tests/survey")), Path(sys.argv[1]).read_text(), profile)))
+`;
+for (const name of ["park", "repair"]) {
+  const path = "tests/survey/data/" + name + ".json";
+  for (const override of [false, true]) {
+    const expected = JSON.parse(execFileSync(".venv/bin/python", ["-c", reference, path, ...(override ? [profile] : [])]));
+    assert.deepEqual(expected.stopped, []);
+    assert.deepEqual(expected.problems, []);
+    if (name === "repair") {
+      const schemaChecks = expected.findings.filter(f => f.rule === "schema.height");
+      assert.deepEqual(schemaChecks.map(f => f.severity), override ? ["error", "info"] : ["warning", "warning"]);
+      assert.equal(expected.findings.length, 4);
+      assert.deepEqual(expected.gaps.map(g => [g.key, g.cause]), [
+        ["chute.drop/rare%2F%40%25", schemaChecks[0].key],
+        ["chute.drop/short", schemaChecks[1].key],
+        ["chute.exit/rare%2F%40%25", schemaChecks[0].key],
+      ]);
+      assert.equal(schemaChecks[0].measured, 2);
+      assert.equal(schemaChecks[0].at.lon_ndeg, 150000);
+    } else {
+      assert.deepEqual(expected.findings.map(f => f.key), ["chute.drop/oak"]);
+    }
+    for (const lang of ["rs", "ts", "py"]) {
+      const modules = ["chute_drop", "chute_exit"].map(rule => "target/" + rule + "." + lang + ".wasm");
+      const bytes = modules.map(file => readFileSync(file));
+      for (const code of bytes) {
+        const wasm = new WebAssembly.Module(code);
+        const [header] = WebAssembly.Module.customSections(wasm, "rule");
+        const section = JSON.parse(new TextDecoder().decode(header));
+        assert.equal(section.format, 2);
+        assert.equal(section.needs, undefined);
+        assert.ok(section.reads.includes("vertex_height"));
+      }
+      const native = nativeReport([...(override ? ["--profile", profile] : []), schema, path, ...modules]);
+      assert.deepEqual(JSON.parse(native), expected, lang + " on native");
+      const page = await judge(read(schema), read(path), bytes, { profile: override ? read(profile) : "" });
+      assert.deepEqual(page, expected, lang + " on the page");
+    }
+  }
+}
+for (const crs of [undefined, "EPSG:4326", { flat: "park.shed" }]) {
+  const refused = await judge(read(schema), JSON.stringify({ crs, chute: [{}] }), []);
+  assert.equal(refused.problems.length, 1);
+  assert.ok(refused.problems[0].fatal);
+  assert.equal(refused.findings.length, 0);
+  assert.match(refused.problems[0].text, typeof crs === "object" ? /not built yet/ : /OGC:CRS84/);
+}
+// A previous rule cannot bind even if its remaining imports are available.
+const old = readFileSync("target/chute_drop.py.wasm");
+const format = Buffer.from('"format":2');
+const start = old.indexOf(format);
+assert.ok(start >= 0);
+old[start + format.length - 1] = 49;
+const mismatch = await judge(read(schema), read("tests/survey/data/park.json"), [old]);
+const reason = "Rule format 1 is unsupported, rebuild for format 2.";
+assert.deepEqual(mismatch.stopped.map(r => r.why), [reason]);
+const file = "target/old-park.wasm";
+writeFileSync(file, old);
+const refused = spawnSync("target/debug/lox-judge", [schema, "tests/survey/data/park.json", file], { encoding: "utf8" });
+assert.equal(refused.status, 1);
+assert.equal(refused.stderr, "");
+assert.deepEqual(JSON.parse(refused.stdout).stopped.map(r => r.why), [file + ": " + reason]);
+assert.deepEqual(mismatch.findings, []);
+console.log("The three park compilers agree with Python on the native host and the page.");

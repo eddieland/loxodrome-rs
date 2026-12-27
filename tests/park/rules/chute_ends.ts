@@ -25,7 +25,7 @@ export default rule({
     if (!pit.holds(end)) return null;
     const depth = pit.depth;
     if (depth === null) return null;
-    let height = end.height();
+    let height = chute.geometry.heightAt(end);
     if (chute.isWet) height = height.times(2);
     return { value: height.minus(depth).max(mm(0)), at: end };
   },

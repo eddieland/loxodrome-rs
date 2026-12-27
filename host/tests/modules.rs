@@ -20,12 +20,12 @@ fn module(rest: &str) -> Vec<u8> {
   let example = |id: &str, count: i64| {
     json!({
       "name": id,
-      "things": [{"kind": "post", "id": id, "at": [[0, 0]], "values": {}}],
+      "things": [{"kind": "post", "id": id, "values":{"geometry":[0,0],}}],
       "expect": [{"on": id, "value": mm(count), "at": [0, 0], "shown": {}}],
     })
   };
   let section = json!({
-    "format": 2, "words_of_core": 1, "schema": layout.digest(), "words": {},
+    "format": 2, "words_of_core": 2, "schema": layout.digest(), "words": {},
     "properties": [], "kinds": [], "texts": ["toddlers"], "labels": [], "files": ["rules/some.wat"],
     "rule": {"numbers": [],
       "id": "post.some", "version": 1, "text": "Some.", "kind": "post", "link": null,
@@ -125,8 +125,8 @@ fn after_a_stop_it_starts_anew() {
   let body = "(global.set $calls (i32.add (global.get $calls) (i32.const 1)))
     (if (i32.eq (global.get $calls) (i32.const 2)) (then unreachable)) (i32.const 0)";
   let mut rule = load(&judge(body)).expect("it can be loaded");
-  let two = r#"{"post": [{"id": "A", "at": [[0, 0]]}, {"id": "B", "at": [[0, 0]]}]}"#;
-  let one = r#"{"post": [{"id": "A", "at": [[0, 0]]}]}"#;
+  let two = r#"{"crs":"OGC:CRS84","post": [{"id": "A", "geometry":[0,0]}, {"id": "B", "geometry":[0,0]}]}"#;
+  let one = r#"{"crs":"OGC:CRS84","post": [{"id": "A", "geometry":[0,0]}]}"#;
   let open = |rows: &str| open_map(&layout(), rows).expect("the map is sound");
   open(two);
   refused(rule.all(), "it stopped at B");
@@ -143,7 +143,11 @@ fn nothing_goes_from_one_map_to_the_next() {
     (i32.const 0)";
   let mut rule = load(&judge(body)).expect("it can be loaded");
   for _ in 0..2 {
-    open_map(&layout(), r#"{"post": [{"id": "A", "at": [[0, 0]]}]}"#).expect("the map is sound");
+    open_map(
+      &layout(),
+      r#"{"crs":"OGC:CRS84","post": [{"id": "A", "geometry":[0,0]}]}"#,
+    )
+    .expect("the map is sound");
     let said = rule.all().expect("it judges");
     assert_eq!(said["findings"].as_array().map(Vec::len), Some(1), "{said}");
   }
@@ -163,8 +167,8 @@ fn it_can_ask_for_its_texts_as_it_starts() {
   );
   let mut rule = load(&bytes).expect("it can be loaded");
   assert_eq!(rule.check(), Ok(vec![]));
-  let rows = r#"{"post": [{"id": "A", "at": [[0, 0]], "age_group": "all"},
-    {"id": "B", "at": [[0, 0]], "age_group": "toddlers"}]}"#;
+  let rows = r#"{"crs":"OGC:CRS84","post": [{"id": "A", "geometry":[0,0], "age_group": "all"},
+    {"id": "B", "geometry":[0,0], "age_group": "toddlers"}]}"#;
   open_map(&layout(), rows).expect("the map is sound");
   let said = rule.all().expect("it judges");
   assert_eq!(said["findings"].as_array().map(Vec::len), Some(2), "{said}");
@@ -192,7 +196,7 @@ fn a_map_on_another_schema_is_refused() {
   refused(open_map(&without_digest, "{}"), "does not belong to what it says");
   other["digest"] = json!(loxodrome_digest::of_layout(&other));
   // It has no post, so nobody would ask the rule.
-  open_map(&other.to_string(), "{}").expect("the map is sound");
+  open_map(&other.to_string(), r#"{"crs":"OGC:CRS84"}"#).expect("the map is sound");
   refused(rule.all(), "post.some: the open map has another schema");
 }
 
@@ -229,7 +233,11 @@ fn a_rule_may_ask_only_what_the_contract_names() {
 #[test]
 fn a_map_keeps_its_place() {
   let mut rule = load(&judge("(i32.const 0)")).expect("it can be loaded");
-  open_map(&layout(), r#"{"post": [{"id": "C", "at": [[0, 0]]}]}"#).expect("the map is sound");
+  open_map(
+    &layout(),
+    r#"{"crs":"OGC:CRS84","post": [{"id": "C", "geometry":[0,0]}]}"#,
+  )
+  .expect("the map is sound");
   assert_eq!(rule.check(), Ok(vec![]));
   let said: Value = rule.all().expect("the map is still the selected one");
   assert_eq!(said["findings"].as_array().map(Vec::len), Some(1), "{said}");
@@ -246,7 +254,7 @@ fn a_native_review_only_calls_the_module_again_for_an_input() -> Result<(), Stri
     {"name":"ahead_mm","of":"Length","stricter":0,"value":50,"range":[1,100],"why":"Search"}
   ]);
   let mut rule = load(&bytes)?.again(&schema, &section.to_string())?;
-  open_map(&schema, r#"{"post":[{"id":"P","at":[[0,0]]}]}"#)?;
+  open_map(&schema, r#"{"crs":"OGC:CRS84","post":[{"id":"P","geometry":[0,0]}]}"#)?;
   rule.remember(true);
   for (choice, calls, findings) in [
     ("", 1, 1),

@@ -62,7 +62,7 @@ def test_column_load_and_row_edit(monkeypatch: pytest.MonkeyPatch) -> None:
         assert [core.link_at(0, prop.kinds.number, i) for i in (0, 1)] == [2, 1]
         with pytest.raises(ValueError, match="fresh"):
             core.load_tables([])
-        on.change({"property": [{"id": "1", "kinds": []}]})
+        on.change({"crs": "OGC:CRS84", "property": [{"id": "1", "kinds": []}]})
         assert core.link_count(0, prop.kinds.number) == 0
         assert core.text_of(0, prop.fields.number) == -1
 
@@ -70,13 +70,14 @@ def test_column_load_and_row_edit(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_invalid_rows_never_reach_judgement() -> None:
     s = pytest.importorskip("shapely")
     with pytest.raises(SchemaError, match="post.id row 0.*twice"):
-        open_map(schema, corner={"id": ["2"]}, post=Table({"id": [2], "geometry": [s.Point(0, 0)]}, crs=4326))
+        open_map(schema, corner={"id": ["2"]}, post=Table({"id": [2], "geometry": [s.Point(0, 0)]}, crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="slide.posts row 1.*corner.*existing post"):
         open_map(
             schema,
             corner={"id": ["2"]},
             slide=Table(
-                {"id": [3, 4], "geometry": [s.LineString([(0, 0), (0, 0.001)])] * 2, "posts": [[], [2]]}, crs=4326
+                {"id": [3, 4], "geometry": [s.LineString([(0, 0), (0, 0.001)])] * 2, "posts": [[], [2]]},
+                crs="OGC:CRS84",
             ),
         )
     # Unlike a JSON report this adapter promises to return a map only
@@ -85,18 +86,19 @@ def test_invalid_rows_never_reach_judgement() -> None:
         open_map(
             schema,
             slide=Table(
-                {"id": ["S"], "geometry": [s.LineString([(0, 0), (0, 0.001)])], "posts": [["missing"]]}, crs=4326
+                {"id": ["S"], "geometry": [s.LineString([(0, 0), (0, 0.001)])], "posts": [["missing"]]}, crs="OGC:CRS84"
             ),
         )
     with pytest.raises(SchemaError, match="chute.path row 0.*20000"):
         open_map(
-            schema, chute=Table({"id": ["A"], "path": [s.LineString([(0, 0), (0, 1)])]}, crs=4326, geometry="path")
+            schema,
+            chute=Table({"id": ["A"], "path": [s.LineString([(0, 0), (0, 1)])]}, crs="OGC:CRS84", geometry="path"),
         )
 
 
 def _report(on: Map) -> list[Any]:
     with closing(on):
-        assert not on.problems
+        assert not on.findings
         answer = []
         for name in ("chute.steep", "chute.ends", "pit.size", "post.near", "post.clear", "post.load", "net.tested"):
             with closing(Judge(schema, park.rule(name))) as j:
@@ -111,7 +113,7 @@ def test_random_maps(lat: float, lon: float) -> None:
     rng = random.Random(731)
 
     def position(dy: int, dx: int) -> list[int]:
-        return [round(lat * 1e9) + dy, (round(lon * 1e9) + dx + 180_000_000_000) % 360_000_000_000 - 180_000_000_000]
+        return [(round(lon * 1e9) + dx + 180_000_000_000) % 360_000_000_000 - 180_000_000_000, round(lat * 1e9) + dy]
 
     for _ in range(10):
         rows: dict[str, Any] = {"post": [], "chute": [], "pit": [], "net": []}
@@ -119,22 +121,21 @@ def test_random_maps(lat: float, lon: float) -> None:
             way = [position(rng.randint(-20000, 20000), x) for x in [-30000, 0, 30000]]
             if rng.randrange(2):
                 way.reverse()
-            rows["post"].append(dict(id=f"P{i}", at=[way[0]], age_group=rng.choice(["toddlers", None, "all"])))
+            rows["post"].append(dict(id=f"P{i}", geometry=way[0], age_group=rng.choice(["toddlers", None, "all"])))
             rows["chute"].append(
                 dict(
                     id=f"C{i}",
-                    at=way,
-                    heights_mm=[rng.randint(-500, 3000) for p in way],
+                    geometry=[[*p, rng.randint(-500, 3000)] for p in way],
                     is_wet=bool(i % 2),
                     into=f"A{i}",
                 )
             )
             pit = [position(y, x) for y, x in [(-40000, -40000), (-40000, 40000), (40000, 40000), (40000, -40000)]]
-            rows["pit"].append(dict(id=f"A{i}", at=pit, depth=rng.choice([None, 0, 1.25])))
+            rows["pit"].append(dict(id=f"A{i}", geometry={"shell": pit}, depth=rng.choice([None, 0, 1.25])))
             rows["net"].append(
                 dict(
                     id=f"N{i}",
-                    at=way,
+                    geometry=way,
                     posts=[f"P{rng.randrange(4)}" for j in range(i)],
                     corner=None,
                     age_group="all",
@@ -142,17 +143,17 @@ def test_random_maps(lat: float, lon: float) -> None:
                 )
             )
         units = {"net": {"tested_with": "kg"}, "pit": {"depth": "m"}}
-        reference = _report(Map.of_rows(schema, dict(rows, units=units)))
+        reference = _report(Map.of_rows(schema, dict(rows, crs="OGC:CRS84", units=units)))
         assert any(r["findings"] for r in reference)
         for arrow in [False, True]:
             tables = {}
             for name, items in rows.items():
-                data = {key: [row[key] for row in items] for key in items[0] if key not in ("at", "heights_mm")}
+                data = {key: [row[key] for row in items] for key in items[0] if key != "geometry"}
                 shapes = []
                 for row in items:
-                    coords = [(x / 1e9, y / 1e9) for y, x in row["at"]]
-                    if "heights_mm" in row:
-                        coords = [(*p, h / 1000) for p, h in zip(coords, row["heights_mm"])]
+                    plan = row["geometry"]
+                    points = [plan] if name == "post" else plan["shell"] if name == "pit" else plan
+                    coords = [(x / 1e9, y / 1e9, *(h / 1000 for h in z)) for x, y, *z in points]
                     make = {"post": s.Point, "chute": s.LineString, "pit": s.Polygon, "net": s.LineString}[name]
                     g = make(coords)
                     shapes.append(g.wkb if arrow else g)
@@ -160,7 +161,7 @@ def test_random_maps(lat: float, lon: float) -> None:
                 data["geometry"] = shapes
                 tables[name] = Table(
                     pa.table(data) if arrow else data,
-                    crs=4326,
+                    crs="OGC:CRS84",
                     z="m" if name == "chute" else None,
                     nulls=policies,
                     units=units.get(name, {}),
@@ -172,7 +173,7 @@ def test_maps_stay_selected_when_an_import_fails() -> None:
     s = pytest.importorskip("shapely")
     with closing(open_map(schema, corner={"id": ["before"]})) as before:
         with pytest.raises(SchemaError, match="chute.geometry row 0"):
-            open_map(schema, chute=Table({"id": [1], "geometry": [s.LineString([(0, 0), (0, 1)])]}, crs=4326))
+            open_map(schema, chute=Table({"id": [1], "geometry": [s.LineString([(0, 0), (0, 1)])]}, crs="OGC:CRS84"))
         assert core.selected() == before.number and core.id_of(0) == "before"
 
 

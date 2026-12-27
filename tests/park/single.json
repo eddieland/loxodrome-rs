@@ -1,1 +1,9 @@
-{"slide":[{"id":"S","at":[[0,0],[0,20000]],"posts":["P"],"age_group":null}],"post":[{"id":"P","at":[[10000,10000]],"age_group":null}]}
+{
+  "crs": "OGC:CRS84",
+  "slide": [
+    {"id": "S", "geometry": [[0, 0], [20000, 0]], "posts": ["P"], "age_group": null}
+  ],
+  "post": [
+    {"id": "P", "geometry": [10000, 10000], "age_group": null}
+  ]
+}

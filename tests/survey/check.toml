@@ -1,0 +1,8 @@
+["schema.height"]
+severity = "error"
+why = "A slide is about to open"
+
+[["schema.height".except]]
+where = { kind = "chute", id = "short", property = "descent" }
+severity = "info"
+why = "The short slide is closed"

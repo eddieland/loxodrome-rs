@@ -2,6 +2,7 @@
 # rule calls the function of that name in `engine/src/geometry.rs`. A schema that declares one of the same name has its
 # own instead.
 name = "engine"
+crs = "OGC:CRS84"
 version = 1
 
 [measure.place_along]

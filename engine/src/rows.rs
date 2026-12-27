@@ -1,21 +1,12 @@
-//! Maps as rows, with names and units: what a person or another program writes.
-//!
-//! ```json
-//! {"units": {"swing": {"height": "m"}},
-//!  "swing": [{"id": "A", "at": [[10000000000, 20000000000], …], "heights_mm": [0, …], "height": 2.5}],
-//!  "removed": ["B"]}
-//! ```
-//!
-//! Positions are latitude and longitude in units of 10⁻⁹ degrees. A quantity
-//! has its unit under `units`. `null` says that a thing has none. What a row
-//! does not name, nobody knows.
+//! Render a map edit as typed, aligned columns. Positions are longitude then
+//! latitude in nanodegrees, with the optional third ordinate in the declared
+//! unit.
 
+mod named;
 mod refusal;
 use std::collections::{BTreeMap, HashSet};
 
 pub use refusal::{fatal, refused};
-use serde::de::{MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
 use serde_json::{Map as Object, Value};
 
 use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, Text, Thing, UNKNOWN};
@@ -42,90 +33,22 @@ pub(crate) fn preserve_diagnostic_integers(value: &mut Value) {
 
 type Row = Object<String, Value>;
 
-/// Read each position as two integers, without a JSON array of its own.
-#[derive(Default, Deserialize)]
+#[derive(Default)]
 struct Drawn {
-  #[serde(default)]
   id: Value,
-  #[serde(default)]
-  at: Vec<[i64; 2]>,
-  heights_mm: Option<Vec<i32>>,
-  #[serde(flatten)]
   values: Row,
-  #[serde(skip)]
   malformed: Option<Box<Value>>,
 }
 
-/// Keep the rest of an anonymous object only while it awaits an id.
-/// The trusted outline and kind are already stored with the omission.
-#[derive(Debug, Clone)]
-pub(crate) struct Repair {
-  values: Row,
-  heights_mm: Option<Vec<i32>>,
-}
+/// The original fields except the id. Keep the named drawing verbatim:
+/// an invalid height and an unmeasured sample share a storage sentinel.
+pub(crate) type Repair = Row;
 
 #[derive(Default)]
 struct Input {
   header: Row,
   // By name, so that the same things get the same numbers everywhere.
   tables: BTreeMap<String, Option<Vec<Drawn>>>,
-}
-
-// Only the two names in the header are known before we read the map.
-impl<'de> Visitor<'de> for Input {
-  type Value = Self;
-  fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    f.write_str("rows of each kind")
-  }
-  fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<Self, A::Error> {
-    while let Some(name) = map.next_key::<String>()? {
-      if matches!(name.as_str(), "units" | "removed") {
-        self.header.insert(name, map.next_value()?);
-      } else {
-        self.tables.insert(name, Some(map.next_value()?));
-      }
-    }
-    Ok(self)
-  }
-}
-
-fn decode(text: &str) -> Result<Input, String> {
-  let mut parser = serde_json::Deserializer::from_str(text);
-  if let Ok(input) = parser.deserialize_map(Input::default())
-    && parser.end().is_ok()
-  {
-    return Ok(input);
-  }
-  // Read malformed rows as ordinary JSON to report the same id and the
-  // first problem in schema order. Repeated keys take their last value.
-  let all: Row = serde_json::from_str(text).map_err(|error| format!("these are no rows: {error}"))?;
-  let mut input = Input::default();
-  for (name, value) in all {
-    if matches!(name.as_str(), "units" | "removed") {
-      input.header.insert(name, value);
-      continue;
-    }
-    let row = |value: Value| {
-      if value.is_object()
-        && let Ok(row) = Drawn::deserialize(&value)
-      {
-        return row;
-      }
-      Drawn {
-        id: value["id"].clone(),
-        at: Vec::deserialize(&value["at"]).unwrap_or_default(),
-        values: value.as_object().cloned().unwrap_or_default(),
-        malformed: Some(Box::new(value)),
-        ..Drawn::default()
-      }
-    };
-    let table = match value {
-      Value::Array(rows) => Some(rows.into_iter().map(row).collect()),
-      _ => None,
-    };
-    input.tables.insert(name, table);
-  }
-  Ok(input)
 }
 
 /// Rows of a map, with the numbers of the schema.
@@ -173,53 +96,19 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   let mut bad = Defects::default();
   for (i, row) in rows.iter().enumerate() {
     batch.ids.push(row.id.as_str().unwrap_or_default());
-    if batch.ids[i].is_empty() && row.malformed.is_none() && !row.at.is_empty() {
-      bad.repairs.insert(
-        i,
-        Box::new(Repair {
-          values: row.values.clone(),
-          heights_mm: row.heights_mm.clone(),
-        }),
-      );
-    }
     if !row.id.is_string() && row.malformed.as_ref().is_none_or(|raw| raw.is_object()) {
       bad
         .rows
         .insert(i, Defect::new("invalid_id", "id", row.id.clone(), "a text id"));
     } else if let Some(raw) = &row.malformed {
-      let defect = if !raw.is_object() {
-        Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id")
-      } else if let Some(given) = raw
-        .get("heights_mm")
-        .filter(|v| !v.is_null() && Vec::<i32>::deserialize(*v).is_err())
-      {
-        Defect::new(
-          "invalid_height",
-          "heights_mm",
-          given.clone(),
-          "one whole millimeter height per position",
-        )
-      } else {
-        Defect::new(
-          "invalid_position",
-          "at",
-          raw["at"].clone(),
-          "a list of [latitude, longitude] integer pairs",
-        )
-      };
-      bad.rows.insert(i, defect);
+      bad.rows.insert(
+        i,
+        Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id"),
+      );
     }
-    if positions(&mut batch, row).is_none() {
-      bad.rows.entry(i).or_insert_with(|| {
-        Defect::new(
-          "height_count",
-          "heights_mm",
-          serde_json::json!(row.heights_mm),
-          format!("{} heights, one per position", row.at.len()),
-        )
-      });
-      batch.heights_mm.resize(batch.lat_ndeg.len(), 0);
-      batch.starts.push(batch.lat_ndeg.len() as u32);
+    named::plan(schema, row, i, &mut batch, &mut bad);
+    if batch.ids[i].is_empty() && batch.starts[i] != batch.starts[i + 1] {
+      bad.repairs.insert(i, Box::new(row.values.clone()));
     }
     let invalid = row.values.keys().filter_map(|key| {
       let (code, expected) = match property(schema, kind, key) {
@@ -260,8 +149,19 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     property(schema, kind, key)?;
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<Option<&Value>> = rows.iter().map(|row| row.values.get(&one.name)).collect();
-    let cells = if !one.link.is_empty() {
+    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
+    if one.geometry() {
+      if units.contains_key(&one.name) {
+        return Err(format!("{} takes its height unit from the schema", one.column()));
+      }
+      continue;
+    }
+    let cells = if one.required {
+      if units.contains_key(&one.name) {
+        return Err(format!("{} has no unit", one.column()));
+      }
+      named::required(&mut batch, one, &values)
+    } else if !one.link.is_empty() {
       links(one, &values, &mut bad)
     } else if one.holds == "str" {
       if let Some(unit) = units.get(&one.name) {
@@ -274,26 +174,6 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     batch.cells.push((one.number, cells));
   }
   Ok((batch, bad))
-}
-
-/// Take the positions of a row. Nothing if they do not fit together.
-fn positions(batch: &mut Batch<'_>, row: &Drawn) -> Option<()> {
-  for &[lat, lon] in &row.at {
-    batch.lat_ndeg.push(lat);
-    batch.lon_ndeg.push(lon);
-  }
-  let count = batch.lat_ndeg.len();
-  batch.has_heights.push(row.heights_mm.is_some());
-  if let Some(heights) = &row.heights_mm {
-    if heights.len() != row.at.len() {
-      return None;
-    }
-    batch.heights_mm.extend_from_slice(heights);
-  } else {
-    batch.heights_mm.resize(count, 0);
-  }
-  batch.starts.push(count as u32);
-  Some(())
 }
 
 /// The property that data has under this name.
@@ -481,10 +361,24 @@ pub(crate) fn partial(map: &mut Map, text: &str) -> Result<Changed, String> {
 }
 
 fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
-  let mut all = decode(text)?;
-  all.header.sort_keys();
-  all.header.values_mut().for_each(Value::sort_all_objects);
-  let Given { mut tables, removed } = read(&map.schema, &all)?;
+  // Only the general reader retains the original field values for
+  // comparison with an earlier anonymous row.
+  let pending = map.omitted.iter().any(|o| o.repair.is_some());
+  let simple = if pending {
+    None
+  } else {
+    named::simple(&map.schema, text)
+  };
+  let mut all = Input::default();
+  let given = if let Some(batch) = simple {
+    batch
+  } else {
+    all = named::decode(text)?;
+    all.header.sort_keys();
+    all.header.values_mut().for_each(Value::sort_all_objects);
+    read(&map.schema, &all)?
+  };
+  let Given { mut tables, removed } = given;
   let mut edited = HashSet::with_capacity(tables.iter().map(|(t, _)| t.ids.len()).sum());
   let mut repeated = HashSet::new();
   for (batch, _) in &tables {
@@ -521,9 +415,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
       return !all.tables.get(name).and_then(Option::as_ref).is_some_and(|rows| {
         rows.iter().any(|row| {
           let Some(id) = row.id.as_str() else { return false };
-          row.at == o.at
-            && row.values == repair.values
-            && row.heights_mm == repair.heights_mm
+          row.values == **repair
             && row.malformed.is_none()
             && crate::map::check_id(id).is_ok()
             && !repeated.contains(id)
@@ -532,12 +424,9 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
         })
       });
     }
-    o.problem["id"].is_null() || !edited.contains(o.id.as_str())
+    o.finding["subjects"].as_array().is_some_and(Vec::is_empty) || !edited.contains(o.id.as_str())
   });
   map.omitted = omitted;
-  map
-    .bad_units
-    .retain(|(thing, _), _| !edited.contains(map.ids.name(*thing)));
   let mut changed = map.remove(&removed);
   let mut came = Vec::new();
   for (batch, bad) in tables {

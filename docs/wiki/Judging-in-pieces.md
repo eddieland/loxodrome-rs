@@ -8,7 +8,7 @@ Giving both workers the border rows helps. Now both might judge P. Removing dupl
 
 ## When the snapshot has bad rows
 
-The source rejects every claimant to a repeated id and lists each occurrence in `report.problems`. The plan retains the job for each rejected first id and the known link occurrences. A gap made at the source survives even a lost piece. Every manifest carries the omitted kinds, ids, usable positions and known links. Workers use them to check actual link reads, reverse counts and nearby searches, even across a cut. They cannot read a rejected row as data. Sending the same worker row twice remains a delivery error. Rebuild plans when updating workers.
+The source rejects every claimant to a repeated id and lists each occurrence in `report.findings`. The plan retains the job for each rejected first id and the known link occurrences. A gap made at the source survives even a lost piece. Every manifest carries the omitted kinds, ids, usable positions and known links. Workers use them to check actual link reads, reverse counts and nearby searches, even across a cut. They cannot read a rejected row as data. Sending the same worker row twice remains a delivery error. Rebuild plans when updating workers.
 
 ## Give the job one owner
 
@@ -38,7 +38,7 @@ With complete evidence, well-behaved rules and successful execution in both mode
 | --- | --- |
 | A worker never returned | Omit its receipt. Look for `missing_piece`. A source gap survives the loss. |
 | A row or answer was lost | `missing_rows` lists absent inputs. `missing_reply` signals a missing answer with inputs accounted for. |
-| A first row was rejected | Check `bad_row` or `missing_thing` and match the id to `report.problems`. |
+| A first row was rejected | Check `schema` or `missing_thing` and match the id to `report.findings`. |
 | Expansion could not finish | `missing_thing` or `input_budget`. Check `missing` for ids. |
 | The map lacks evidence | `missing_table` names the absent list. For `unknown_incoming`, the manifest identifies a source whose destinations are unknown even outside this piece. The worker checks when the rule reads the reverse list. |
 

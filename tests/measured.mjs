@@ -15,8 +15,8 @@ export function isRight({ findings, gaps }) {
 }
 
 /** On this map the rule `slide.total` asks for something that makes the measurement stop. */
-export const STOPS = {
-  slide: [{ id: "S", at: [[0, 0], [0, 100]], posts: ["P", "P", "P", "P"] }],
-  post: [{ id: "P", at: [[0, 0]], age_group: "all" }],
+export const STOPS = { crs: "OGC:CRS84",
+  slide: [{ id: "S", geometry: [[0, 0], [100, 0]], posts: ["P", "P", "P", "P"] }],
+  post: [{ id: "P", geometry: [0, 0], age_group: "all" }],
 };
 export const WHY = /slide\.total: it stopped at S: measures\/lib\.rs, line \d+: -1 is less than none/;

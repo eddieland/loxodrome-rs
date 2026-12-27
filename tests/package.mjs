@@ -55,9 +55,9 @@ for (const end of ["py", "rs", "ts"]) {
 }
 // A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
 for (const [fieldName, version, diagnosis] of [
-  ['"format":2', 1, /Rebuild the rule in format 2/],
-  ['"words_of_core":1', 0, /Rebuild .* for core words/],
-  ['"words_of_core":1', 2, /Rebuild .* for core words/],
+  ['"format":2', 1, /rebuild for format 2/],
+  ['"words_of_core":2', 0, /rebuild for revision 2/],
+  ['"words_of_core":2', 3, /rebuild for revision 2/],
 ]) {
   const bytes = readFileSync("page/swing_room.py.wasm");
   const field = Buffer.from(fieldName);

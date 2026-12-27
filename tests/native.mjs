@@ -27,16 +27,17 @@ for (const ending of LANGUAGES) {
   judge("target/park.json", "tests/park/empty.json", ...PARK.map((name) => `target/${name}.${ending}.wasm`));
 }
 // Rows that no rule can see are said too, and ids come in the order of their letters.
-const odd = ["A\"", "A!", "A", "AZ", "A\\"].map((id) => ({ id, at: [[0, 0], [0, 10000]], seats: 9, age_group: "all" }));
-const rows = { swing: [...odd, { id: "B 1", at: [[0, 0], [0, 10000]] }, { id: "C", at: [[0, 0]] }] };
+const odd = ["A\"", "A!", "A", "AZ", "A\\"].map((id) => ({ id, geometry: [[0, 0], [10000, 0]], seats: 9, age_group: "all" }));
+const rows = { crs: "OGC:CRS84", swing: [...odd, { id: "B 1", geometry: [[0, 0], [10000, 0]] }, { id: "C", geometry: [0, 0] }] };
 writeFileSync("target/odd.json", JSON.stringify(rows));
 const report = [JSON.parse(judge("page/schema.json", "target/odd.json", "page/swing_room.rs.wasm")), python("target/odd.json")];
 const [{ problems, findings }] = report;
-if (!same(...report) || problems.length !== 2 || findings.length !== 5) wrong.push(JSON.stringify(report));
+if (!same(...report) || problems.length !== 0 || findings.length !== 7) wrong.push(JSON.stringify(report));
 const stops = (map, name, why) => {
-  const { status, stderr } = spawnSync("target/debug/lox-judge", ["target/park.json", map, `target/${name}.wasm`], { encoding: "utf8" });
-  if (status !== 1 || !stderr.includes(`it stopped at P: ${why}`)) wrong.push(`${name}: ${stderr}`);
-  return stderr;
+  const { status, stdout } = spawnSync("target/debug/lox-judge", ["target/park.json", map, `target/${name}.wasm`], { encoding: "utf8" });
+  const message = JSON.parse(stdout).stopped[0].why;
+  if (status !== 1 || !message.includes(`it stopped at P: ${why}`)) wrong.push(`${name}: ${message}`);
+  return message;
 };
 for (const [name, why] of [
   ["post_stops.rs", "rules/post_stops.rs, line 11: index out of bounds: the len is 0 but the index is 0"],
@@ -50,7 +51,7 @@ for (const [name, why] of [
 for (const [group, why] of [
   ["toddlers", "rules/post_fills.ts, line 19: reason 3"], ["all", "rules/post_fills.ts, line 7: reason 4"],
 ]) {
-  writeFileSync("target/fills.json", JSON.stringify({ post: [{ id: "P", at: [[0, 0]], age_group: group }] }));
+  writeFileSync("target/fills.json", JSON.stringify({ crs: "OGC:CRS84", post: [{ id: "P", geometry: [0, 0], age_group: group }] }));
   const said = stops("target/fills.json", "post_fills.ts", why);
   if (!said.includes('["post.fills"] with times = 10')) wrong.push(said);
 }
@@ -69,9 +70,9 @@ for (const ending of CALLING) {
   asked.push(costs);
   if (!same(costs.map(([name, calls]) => [name, calls]), [["drops", "3"], ["sand", "3"], ["steepest", "5"]])) wrong.push(counted.stderr);
   const alone = tell("target/park.json", CHUTES, drops);
-  if (alone.status !== 1 || !alone.stderr.includes("nobody handed over the module")) wrong.push(alone.stderr);
+  if (alone.status !== 1 || !JSON.parse(alone.stdout).stopped[0].why.includes("nobody handed over the module")) wrong.push(alone.stdout);
   const stopped = tell("target/park.json", "target/stops.json", total, MEASURES);
-  if (stopped.status !== 1 || !WHY.test(stopped.stderr)) wrong.push(`${ending}: ${stopped.stderr}`);
+  if (stopped.status !== 1 || !WHY.test(JSON.parse(stopped.stdout).stopped[0].why)) wrong.push(`${ending}: ${stopped.stdout}`);
 }
 if (!asked.every((one) => same(one, asked[0]))) wrong.push(JSON.stringify(asked));
 console.log(wrong.length ? wrong.join("\n") : "the native host and Python agree");

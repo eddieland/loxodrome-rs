@@ -41,7 +41,8 @@ const publicWords = new WeakMap();
 /** Start a module with what its facts and the open map say. */
 export function start(core, module, facts, texts, more = {}) {
   const numbered = (all) => Object.fromEntries(all.map((one, at) => [at, one]));
-  // Only what a module may ask: the rest of the core is not for it.
+  // Bind only public words. Each checks the read in WebAssembly, so a
+  // successful call between modules never needs to enter JavaScript.
   let words = publicWords.get(core);
   if (!words) {
     words = Object.fromEntries(ask(core, "words").map((name) => [name, core[name]]));
@@ -67,11 +68,6 @@ export function openMap(core, schema, rows) {
     throw wrong;
   }
   return number;
-}
-
-/** What is wrong with rows of the open map. No rule says it: a row that cannot be read is on no map. */
-export function problems(core) {
-  return ask(core, "problems");
 }
 
 /** What a rule says of the open map, or why it stopped, for `together`. */
@@ -100,11 +96,13 @@ export function report(core, rules, profile = "", refused = []) {
 export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule, trial, why: message });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
-export function together(core, all, silent, profile = "", issues = problems(core)) {
+export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile)) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
-  const out = { problems: issues, ...lists(), tried: lists() };
+  const out = { problems: [], ...lists(), tried: lists() };
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
-  const notes = ask(core, "strangers", JSON.stringify([profile, ids]));
+  for (const finding of checks.findings) out.findings.push(finding);
+  const notes = ask(core, "strangers", JSON.stringify([profile, ids.concat(checks.ids)]));
+  for (const note of checks.notes) notes.push(note);
   for (const { id, trial, said: one, why, notes: own } of all) {
     const said = trial ? out.tried : out;
     if (!one) {
@@ -171,6 +169,10 @@ export class Rule {
     }
     try {
       this.facts = ask(core, "rule_facts", "", this.number);
+      const reads = WebAssembly.Module.imports(this.module).filter(i => i.module === "core").map(i => i.name).sort();
+      if (this.facts.reads && JSON.stringify(reads) !== JSON.stringify(this.facts.reads)) {
+        throw new Error("The rule's recorded reads disagree with its imports.");
+      }
       const called = Object.entries(this.facts.measures).map(([name, edition]) => {
         // Not only the name: they can be open for another edition of the schema.
         const one = measures.find(({ facts }) => facts.measures[name] === edition);
@@ -289,6 +291,13 @@ export class Rule {
     try {
       code = this.run(first, second);
     } catch (wrong) {
+      const status = core.read_status();
+      if (status === 1) {
+        this.taken(core.judge_nothing(number));
+        this.start();
+        return;
+      }
+      if (status === 2) this.stopped(first, "invalid or expired geometry view", 0);
       // The rule, or a measurement that it called.
       for (const { facts, exports } of this.parts) {
         const { buffer } = exports.memory;

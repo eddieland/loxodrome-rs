@@ -66,9 +66,9 @@ console.log(`The same bits for ${calls[0].length} numbers read by Python, TypeSc
 
 // Every bounding box overlaps when both banks retrace the same edge.
 // A budget supplied before the search must stop it before making a profile.
-const folded = Array.from({ length: 33 }, (_, i) => [0, i % 2 * 20000]);
-const foldMap = openMap(core, schema, JSON.stringify({
-  chute: [{ id: "A", at: folded }, { id: "B", at: folded }],
+const folded = Array.from({ length: 33 }, (_, i) => [i % 2 * 20000, 0, null]);
+const foldMap = openMap(core, schema, JSON.stringify({ crs: "OGC:CRS84",
+  chute: [{ id: "A", geometry: folded }, { id: "B", geometry: folded }],
 }));
 const [out, back] = ask(core, "things", "", kind.number).map(side);
 const overlapCost = 2 * 16 + 66 * 128 + 32 * (32 * 96 + 31 * (24 + 80));
@@ -92,11 +92,10 @@ console.log(`Folded banks cost ${overlapCost} steps and stop at 10,000`);
 core.drop_map(foldMap);
 
 // These banks need more steps than a compiled rule has without a reason.
-const retraced = Array.from({ length: 1025 }, (_, i) => [0, i % 2 * 20000]);
-const overBudget = openMap(core, schema, JSON.stringify({
-  post: [{ id: "P", at: [[0, 0]] }],
-  net: [],
-  slide: ["A", "B"].map((id) => ({ id, at: retraced, posts: ["P"] })),
+const retraced = Array.from({ length: 1025 }, (_, i) => [i % 2 * 20000, 0]);
+const overBudget = openMap(core, schema, JSON.stringify({ crs: "OGC:CRS84",
+  net: [], post: [{ id: "P", geometry: [0, 0] }],
+  slide: ["A", "B"].map((id) => ({ id, geometry: retraced, posts: ["P"] })),
 }));
 for (const language of ["py", "ts"]) {
   const limits = [];

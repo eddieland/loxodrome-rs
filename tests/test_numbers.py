@@ -62,8 +62,9 @@ def test_try_reports_the_broken_limit_and_never_calls_a_gap_a_pass() -> None:
 
 
 def test_a_certain_failure_wins_over_an_unknown_exit_limit() -> None:
-    ride = dict(RIDES["chute"][5], heights_mm=[2001, 301])
-    said = judge(USE, {"chute": [ride]})
+    ride = json.loads(json.dumps(RIDES["chute"][5]))
+    ride["geometry"][0][2], ride["geometry"][1][2] = 2001, 301
+    said = judge(USE, {"crs": "OGC:CRS84", "chute": [ride]})
     assert not said["gaps"]
     assert [finding["limit"]["name"] for finding in said["findings"]] == ["max_start_mm"]
 
@@ -141,7 +142,7 @@ def test_review_calls_only_when_an_input_changes() -> None:
         with pytest.raises(SchemaError, match="max_end_mm"):
             running.lay(profile=PROFILE + "max_end_mm=900")
         assert vars(running.all()) == vars(said)
-        data.change({"removed": ["c"]})
+        data.change({"crs": "OGC:CRS84", "removed": ["c"]})
         assert all(f["subjects"] != ["c"] for f in running.all().findings)
         assert len(calls) == 3 * count - 1
     finally:

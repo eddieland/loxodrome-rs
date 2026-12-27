@@ -22,6 +22,8 @@ The project supports one current contract. Regenerate maps and rebuild modules a
 
 The engine reads layout, rule and measurement format 2. It refuses unknown fields in a rule declaration. `words_of_core` identifies the meaning of the engine operations. The host must offer every import the module uses.
 
+Only layout 2, rule format 2 and core revision 2 are supported. Rebuild after changing a geometry type, required flag, survey unit, vertical datum or validation severity.
+
 ## Recover a refused build
 
 Read the refusal in [rule.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rule.rs). Start with the schema and helper files the program actually opened. Rebuild the measurements first, regenerate the layout with those editions present, then rebuild the calling rules and check their examples. In the park, `make measures` builds the measurements. The [[tour|A tour]] command does that step too. Never repair just the number in the JSON.

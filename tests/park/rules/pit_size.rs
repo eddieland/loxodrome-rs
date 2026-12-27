@@ -1,6 +1,6 @@
 //! A pit has room, seen from above.
 
-use loxodrome_rules::{Area, AtLeast, Example, Judged, Rule, checked_round, example, measured};
+use loxodrome_rules::{AtLeast, Example, Judged, Rule, checked_round, example, measured};
 
 use crate::kinds::Pit;
 
@@ -13,7 +13,7 @@ pub const RULE: Rule<i64> = Rule::new(
 );
 
 pub fn judge(pit: Pit) -> Judged<i64> {
-  Ok(measured(checked_round(pit.square_meters() * 100.0, pit)?))
+  Ok(measured(checked_round(pit.geometry().square_meters() * 100.0, pit)?))
 }
 
 pub fn examples() -> Vec<Example> {

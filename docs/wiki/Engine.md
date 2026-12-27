@@ -46,7 +46,7 @@ Rows come in through one door, `edit` in [`rows.rs`](https://github.com/eddielan
 
 The reader takes each position straight from JSON as a pair of integers, and each height as an integer too. The schema decides what the other values mean. If the shape of the input gets in the way, it reads the original JSON again to name the same first problem and let the last of two repeated keys stand.
 
-**A bad row replaces the old one and leaves a problem.** A bad choice, unknown property, invalid shape, unmatched heights or a quantity with no unit rejects that row. An absent link destination or a destination of the wrong kind rejects its source. Every claimant to a repeated id loses it, even across kinds. The order of the tables cannot establish which one was intended. A link to a rejected id stays unresolved.
+**A damaged survey still has a plan.** A bad height or a missing required whole number gives one schema finding and blocks reads of that promise. A bad choice, unknown property, invalid shape or quantity with no unit rejects the row and contributes a schema finding. An absent link destination or a destination of the wrong kind rejects its source. Every claimant to a repeated id loses it, even across kinds. The order of the tables cannot establish which one was intended. A link to a rejected id stays unresolved.
 
 The engine keeps each rejected row's kind, id, usable positions and known links apart from the live columns. `subjects` includes those ids so that a rule gets a gap even when its first row is missing. See [[Missing values]] and [[Judging in pieces]]. Invalid JSON, a malformed table or header, or an unknown kind refuses the map. [[Hosts]] describes the fatal report and exit statuses.
 

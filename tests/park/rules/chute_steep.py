@@ -19,7 +19,7 @@ def chute_steep(chute: Chute) -> Measured:
     worst = -1
     at, to = places[0], places[0]
     for one, next_one in zip(places, places[1:]):
-        fall = abs(next_one.height() - one.height())
+        fall = abs(chute.geometry.height_at(next_one) - chute.geometry.height_at(one))
         steep = round(fall.part_of(max(one.distance_to(next_one), mm(1))) * 1000)
         if steep > worst:
             worst, at, to = steep, one, next_one
@@ -28,7 +28,7 @@ def chute_steep(chute: Chute) -> Measured:
 
 def _chute(*heights: Length) -> Drawn:
     """With a position each 2 m."""
-    return draw(Chute, "C", [(2.0 * at, 0) for at in range(len(heights))], heights=list(heights))
+    return draw(Chute, "C", geometry=[(2 * i, 0, z) for i, z in enumerate(heights)])
 
 
 EXAMPLES = [

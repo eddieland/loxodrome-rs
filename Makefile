@@ -145,6 +145,7 @@ lint: types measures ## Check format, lints and types
 	uv sync -q --locked
 	uv run lox check example/playground
 	uv run lox check tests/park
+	uv run lox check tests/survey
 	uv run ruff check
 	uv run ruff format --check
 	uv run mypy
@@ -260,7 +261,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	node tests/mistakes.mjs
 
 .PHONY: test-native
-test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-geometry test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs
@@ -316,3 +317,15 @@ test-piece-controls: ## Remove each safeguard in a private copy and check the te
 test-package: page ## Pack the private npm module, check its types and compare its reports with Python
 	python3 .github/scripts/notices.py
 	node tests/package.mjs
+
+.PHONY: test-geometry
+test-geometry: page/engine.wasm types ## Check the park survey with all three compilers and hosts
+	cargo build -q --locked -p loxodrome-host
+	$(schema) layout tests/survey/schema.toml > target/survey.json
+	$(call module,tests/survey/rules/chute_drop.py,target/chute_drop.py.wasm)
+	$(call module,tests/survey/rules/chute_exit.py,target/chute_exit.py.wasm)
+	$(call rust,tests/survey,chute_drop,target/chute_drop.rs.wasm)
+	$(call rust,tests/survey,chute_exit,target/chute_exit.rs.wasm)
+	$(call script,tests/survey,chute_drop,target/chute_drop.ts.wasm)
+	$(call script,tests/survey,chute_exit,target/chute_exit.ts.wasm)
+	node tests/geometry.mjs

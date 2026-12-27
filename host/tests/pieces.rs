@@ -9,10 +9,15 @@ fn layout() -> loxodrome_schema::Layout {
     "line.toml",
     r#"
 name="line"
+crs="OGC:CRS84"
 version=1
 [kind.Track]
-is="line"
+
 about="A part of the way"
+[kind.Track.geometry]
+holds="line"
+required=true
+about="Survey."
 [kind.Track.next]
 links="Track"
 about="The way forward"
@@ -32,13 +37,13 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
     ("walk", "next", "a", 0)
   };
   let section = json!({
-    "format":2,"words_of_core":1,"schema":layout().digest(),
+    "format": 2,"words_of_core": 2,"schema":layout().digest(),
     "properties":[["track",if wrong {"next"}else{p}]],
     "rule":{"numbers": [],"id":format!("track.{name}"),"version":2,"kind":"track","link":null,"text":"Count steps.",
       "limit":{"name":"max_steps","value":0,"stricter":1,"why":"Every step matters"}},
     "examples":[{"name":"A step","things":[
-      {"kind":"track","id":"a","values":{"next":["b"]},"at":[[0,0],[1,0]]},
-      {"kind":"track","id":"b","values":{"next":[]},"at":[[1,0],[2,0]]}],
+      {"kind":"track","id":"a","values":{"geometry":[[0,0],[1,0]],"next":["b"]}},
+      {"kind":"track","id":"b","values":{"geometry":[[1,0],[2,0]],"next":[]}}],
       "expect":[{"on":id,"value":1,"at":[x,0],"shown":{}}]}]
   });
   let text = section.to_string().replace('"', "\\\"");
@@ -54,7 +59,7 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
       (local.set $n (i32.add (local.get $n)(i32.const 1)))
       (br_if $again (i32.ne (local.get $t)(local.get $first)))))"#;
   let count = if wrong {
-    "(local.set $n (call $count (local.get $first)(i32.const 1)))"
+    "(local.set $n (call $count (local.get $first)(i32.const 2)))"
   } else {
     "(local.set $n (call $count (local.get $first)(global.get $p)))"
   };
@@ -83,10 +88,10 @@ fn line(cycle: bool) -> Value {
       } else {
         vec![]
       };
-      json!({"id":format!("t{i}"),"at":[[0,x],[0,x+100000]],"next":next})
+      json!({"id":format!("t{i}"),"geometry":[[x,0],[x+100000,0]],"next":next})
     })
     .collect();
-  json!({"track":rows})
+  json!({"crs":"OGC:CRS84","track":rows})
 }
 
 #[test]
@@ -109,7 +114,7 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
   let host = Host::new().unwrap();
   let mut whole = bytes.map(|b| Rule::new(&host, &schema, b, &[]).unwrap());
   let mut worker = Pieces::new(&schema, &bytes, "", &Default::default(), &Default::default()).unwrap();
-  let cuts = [vec![], (1..10).map(|n| n * 100000).collect()];
+  let cuts = [(1..10).map(|n| n * 100000).collect(), vec![]];
   for cycle in [false, true] {
     let data = line(cycle).to_string();
     let expected = report(&schema, &data, &mut whole, "").unwrap();
@@ -117,8 +122,8 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       let mut fragment = line(false);
       fragment["track"].as_array_mut().unwrap().pop();
       let bare = report(&schema, &fragment.to_string(), &mut whole[..1], "").unwrap();
-      assert_eq!(bare["findings"], json!([]));
-      assert_eq!(bare["problems"][0]["id"], "t8");
+      assert_eq!(bare["problems"], json!([]));
+      assert_eq!(bare["findings"][0]["subjects"][0], "t8");
       assert_eq!(bare["gaps"].as_array().unwrap().len(), 9);
       assert_eq!(bare["gaps"][0]["about"], "t8");
       assert_eq!(bare["gaps"][8]["about"], "t9");
@@ -238,7 +243,7 @@ fn replay_three_readings_whole_and_in_pieces() -> Result<(), Box<dyn std::error:
       assert_eq!(expected["stopped"], json!([]));
       assert_eq!(replay, expected, "{language} review {i}");
       let mut worker = Pieces::new(&schema, &[&bytes], profile, &Default::default(), &Default::default())?;
-      let cut = worker.cut(data, &[vec![], vec![50000]], 32)?;
+      let cut = worker.cut(data, &[vec![50000], vec![]], 32)?;
       assert!(cut.plan.pieces.len() > 1);
       let mut replies = Vec::new();
       for (piece, rows) in cut.plan.pieces.iter().zip(&cut.rows).rev() {

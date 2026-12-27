@@ -41,6 +41,16 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
     return report(text, "invalid_map", None, None, value, "an object of tables by kind");
   };
   if let Ok(schema) = Schema::read(layout) {
+    if value["crs"] != "OGC:CRS84" {
+      return report(
+        text,
+        "crs",
+        None,
+        Some("crs"),
+        value["crs"].clone(),
+        "OGC:CRS84 (longitude then latitude)",
+      );
+    }
     let units = value["units"].as_object().into_iter().flat_map(|table| table.keys());
     for name in tables
       .keys()
@@ -59,6 +69,9 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
       }
     }
     for (kind, rows) in tables {
+      if kind == "crs" {
+        continue;
+      }
       if !matches!(kind.as_str(), "removed" | "units") && !rows.is_array() {
         return report(
           text,

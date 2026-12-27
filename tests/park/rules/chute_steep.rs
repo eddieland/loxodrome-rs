@@ -19,7 +19,7 @@ pub fn judge(chute: Chute) -> Judged<i64> {
   let (mut worst, mut at, mut to) = (-1, chute.start(), chute.end());
   for pair in places.windows(2) {
     let (one, next) = (pair[0], pair[1]);
-    let fall = (next.height()? - one.height()?).abs();
+    let fall = (chute.geometry().height_at(next)? - chute.geometry().height_at(one)?).abs();
     let steep = checked_round(fall.part_of(one.distance_to(next).max(mm(1.0))) * 1000.0, chute)?;
     if steep > worst {
       (worst, at, to) = (steep, one, next);

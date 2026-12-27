@@ -12,7 +12,7 @@ from tests.park.kinds import Pit
 )
 def pit_size(pit: Pit) -> Measured:
     """A pit has room, seen from above."""
-    return Measured(round(pit.square_meters() * 100))
+    return Measured(round(pit.geometry.square_meters() * 100))
 
 
 def _pit(north: float) -> Drawn:

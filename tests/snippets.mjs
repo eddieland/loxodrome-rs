@@ -2,34 +2,34 @@
 // compiler could read a line otherwise than JavaScript does, so write one here for each that you find.
 
 /** On these things each of them is judged. Some values are not known, and some are none. */
-export const MAP = {
+export const MAP = { crs: "OGC:CRS84",
   units: { pit: { depth: "mm" }, net: { tested_with: "kg" } },
   corner: [{ id: "north", part_of: null }, { id: "sand", part_of: "north" }, { id: "lost" }],
   post: [
-    { id: "P1", at: [[0, 0]], heights_mm: [100], age_group: "all" },
-    { id: "P2", at: [[0, 20000]], age_group: "toddlers" },
-    { id: "P3", at: [[30000, 20000]], heights_mm: [-250], age_group: null },
-    { id: "P4", at: [[30000, 0]] },
+    { id: "P1", geometry: [0, 0], age_group: "all" },
+    { id: "P2", geometry: [20000, 0], age_group: "toddlers" },
+    { id: "P3", geometry: [20000, 30000], age_group: null },
+    { id: "P4", geometry: [0, 30000] },
   ],
   slide: [
-    { id: "S1", at: [[0, 0], [0, 20000], [15000, 20000]], heights_mm: [2000, 900, 0], posts: ["P1", "P2", "P3"], age_group: "all", corner: "sand" },
-    { id: "S2", at: [[30000, 0], [0, 0]], posts: ["P4"], age_group: null, corner: null },
-    { id: "S3", at: [[0, 100], [0, 200]], heights_mm: [10, 10], posts: ["P2", "P1"], corner: "lost" },
-    { id: "S4", at: [[0, 0], [5, 0]], age_group: "toddlers" },
+    { id: "S1", geometry: [[0, 0], [20000, 0], [20000, 15000]], posts: ["P1", "P2", "P3"], age_group: "all", corner: "sand" },
+    { id: "S2", geometry: [[0, 30000], [0, 0]], posts: ["P4"], age_group: null, corner: null },
+    { id: "S3", geometry: [[100, 0], [200, 0]], posts: ["P2", "P1"], corner: "lost" },
+    { id: "S4", geometry: [[0, 0], [0, 5]], age_group: "toddlers" },
   ],
   net: [
-    { id: "N1", at: [[0, 0], [30000, 20000]], posts: ["P3", "P1"], tested_with: 80, age_group: "toddlers", corner: "north" },
-    { id: "N2", at: [[0, 0], [0, 7]], posts: ["P2"], age_group: "all", corner: null },
+    { id: "N1", geometry: [[0, 0], [20000, 30000]], posts: ["P3", "P1"], tested_with: 80, age_group: "toddlers", corner: "north" },
+    { id: "N2", geometry: [[0, 0], [7, 0]], posts: ["P2"], age_group: "all", corner: null },
   ],
   pit: [
-    { id: "hard", at: [[0, 0], [0, 10000], [10000, 10000]], depth: null },
-    { id: "deep", at: [[0, 0], [0, 10000], [10000, 10000]], depth: 400 },
-    { id: "unseen", at: [[0, 0], [0, 10000], [10000, 10000]] },
+    { id: "hard", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]}, depth: null },
+    { id: "deep", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]}, depth: 400 },
+    { id: "unseen", geometry: {"shell": [[0, 0], [10000, 0], [10000, 10000]]} },
   ],
   chute: [
-    { id: "A", at: [[0, 0], [0, 20000], [0, 40000]], heights_mm: [2000, 1900, 0], into: "hard", is_wet: true },
-    { id: "B", at: [[0, 0], [0, 20000], [0, 40000]], heights_mm: [2000, 1900, 0], into: "deep", is_wet: false },
-    { id: "C", at: [[0, 0], [10000, 20000]], into: "unseen" },
+    { id: "A", geometry: [[0, 0, 2000], [20000, 0, 1900], [40000, 0, 0]], into: "hard", is_wet: true },
+    { id: "B", geometry: [[0, 0, 2000], [20000, 0, 1900], [40000, 0, 0]], into: "deep", is_wet: false },
+    { id: "C", geometry: [[0, 0, null], [20000, 10000, null]], into: "unseen" },
   ],
 };
 
@@ -42,9 +42,9 @@ export const SAME = [
   count("Chute", "return it.linksTo(Chute.into, it.into) ? 1 : 0;"),
   // Profiles are kept in the engine. A section and a list both survive other questions.
   size("Slide", "const p = pairedGap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
-  size("Slide", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
-  count("Slide", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
-  size("Slide", "const p = heightAbove(it, [it]); return p.length().plus(p.max().value).minus(p.min().value);"),
+  size("Chute", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),
+  count("Chute", "const p = heights(it).between(mm(1), meters(1)); return Math.round((p.maxRate() + p.rateAt(mm(0)) + p.shareBelow(mm(800))) * 1000);"),
+  size("Chute", "const p = heightAbove(it, [it]); return p.length().plus(p.max().value).minus(p.min().value);"),
   size("Slide", "return nearestGap(it, []).mean();"),
   size("Slide", "return nearestGap(it, [it]).upTo(meters(12)).mean();"),
   count("Slide", "return Math.round(nearestGap(it, it).upTo(meters(12)).trim(meters(1)).shareBelow(mm(850)) * 100);"),
@@ -194,7 +194,7 @@ export const SAME = [
   // The words of `loxodrome.rules`.
   size("Slide", "return it.length();"),
   size("Slide", "return { value: it.start().distanceTo(it.end()), at: it.end() };"),
-  size("Slide", "return { value: it.start().height(), at: it.start() };"),
+  size("Chute", "return { value: it.geometry.heightAt(it.start()), at: it.start() };"),
   { ...size("Slide", "return it.length().dividedBy(it.posts.length - 1);"), arithmetic: it => it.posts.length === 1 },
   size("Slide", "return mm(it.length().partOf(mm(0)) + it.length().partOf(meters(3)) * 1000);"),
   size("Slide", "return it.length().times(-1).abs().plus(mm(5)).minus(mm(7));"),
@@ -266,6 +266,9 @@ const no = (kind, body, says, top = "", limit = "") => ({ kind, body, says, top,
 
 /** Each is refused where it is built, with this in the message. */
 export const REFUSED = [
+  no("Slide", "return it.geometry.start().heightUm();", "does not exist"),
+  no("Slide", "return it.start().height();", "does not exist"),
+  no("Slide", "return heights(it).maxRate();", "not assignable"),
   no("Slide", String.raw`return ["\ud83d"].length;`, "inside of a character"),
   // What runs while the file is read can change a constant too.
   no("Slide", "return D[0]!;", "stays as it is written", "const D = [3, 1, 2]; export const S = D.sort((a, b) => a - b);"),
@@ -342,7 +345,7 @@ export const REFUSED = [
   no("Slide", "let n; n = 3; return n;", "give this a value here"),
   no("Slide", "return it.posts.length > 1 ? \"a\".length : 0;", "cannot ask|only a list"),
   no("Slide", "const group = it.ageGroup; return typeof group === \"string\" ? 1 : 0;", "ask for `null` instead"),
-  no("Slide", "return it.start() === it.end() ? 1 : 0;", "one object"),
+  no("Slide", "return it.start() === it.end() ? 1 : 0;", "cannot compare Place and Place"),
   no("Chute", "const pit = it.into; const depth = pit.depth; const is = depth !== null; return is && depth > mm(1) ? 1 : 0;", "Ask first in the same line|ask first in the same line"),
   no("Chute", "const depth = it.into.depth; const is = depth !== null; if (is) return depth; return mm(1);", "sk first in the same line", "", ", Length"),
   no("Slide", "const all = []; all.push(1); return all.length;", "say what this list holds|any"),

@@ -26,7 +26,7 @@ Record = dict[str, Any]
 FLAGS = ("staffed", "has_rail", "is_wet")
 LIMITS = ("max_start_mm", "max_end_mm")
 LEVELS = ("info", "warning", "error")
-CUTS = [[], [800000, 1600000]]
+CUTS = [[800000, 1600000], []]
 
 
 def rides() -> Record:
@@ -35,16 +35,20 @@ def rides() -> Record:
     choices = product([None, False, True], repeat=3)
     for i, (corner, flags) in enumerate(product([None, "outer", "inner"], choices)):
         x = i * 30000
+        start, end = (2000, 300) if i == 0 else (rng.randrange(1900, 2101), rng.randrange(200, 401))
         rows.append(
             {
                 "id": f"ride{i:02}",
-                "at": [[0, x], [0, x + 20000]],
-                "heights_mm": [2000, 300] if i == 0 else [rng.randrange(1900, 2101), rng.randrange(200, 401)],
+                "geometry": [[x, 0, start], [x + 20000, 0, end]],
                 "corner": corner,
                 **{name: flag for name, flag in zip(FLAGS, flags, strict=True) if flag is not None},
             }
         )
-    return {"corner": [{"id": "outer", "part_of": None}, {"id": "inner", "part_of": "outer"}], "chute": rows}
+    return {
+        "crs": "OGC:CRS84",
+        "corner": [{"id": "outer", "part_of": None}, {"id": "inner", "part_of": "outer"}],
+        "chute": rows,
+    }
 
 
 def settings() -> list[str]:
@@ -106,7 +110,7 @@ def completed(rule: Record, row: Record, flags: Record) -> dict[str, tuple[int, 
         return {}
     return {
         name: (settings[name], settings["severity"])
-        for name, height in zip(LIMITS, row["heights_mm"], strict=True)
+        for name, height in zip(LIMITS, (v[2] for v in row["geometry"]), strict=True)
         if height > settings[name]
     }
 
@@ -137,7 +141,7 @@ def expected(rule: Record, row: Record) -> tuple[Any, ...]:
         bool(certain),
         [k for k in possible if k != name],
         severity,
-        row["heights_mm"][LIMITS.index(name)],
+        row["geometry"][LIMITS.index(name)][2],
     )
 
 
@@ -183,7 +187,8 @@ def reviews() -> Record:
             out = Lists()
             out.out.add(judge.all())
             assert not judge.notes()
-            return {**out.said(), "problems": data.problems, "tried": Lists().said(), "notes": []}
+            assert not data.findings
+            return {**out.said(), "problems": [], "tried": Lists().said(), "notes": []}
 
         for file in settings():
             with closing(Judge(USE.schema, RULE)) as fresh:

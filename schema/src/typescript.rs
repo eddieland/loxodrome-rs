@@ -106,17 +106,25 @@ fn held_one(what: &str) -> String {
 fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   let class = &kind.class;
   let base = kind.is.first().map_or_else(
-    || match kind.shape.as_str() {
+    || match kind.spatial_base() {
       "none" => "lox.Thing".to_owned(),
       shape => format!("lox.{}", camel(shape)),
     },
     |base| layout.kinds[base].class.clone(),
   );
+  let drawing = kind
+    .properties
+    .iter()
+    .find(|(_, p)| p.geometry().is_some())
+    .map_or_else(
+      || "null".to_owned(),
+      |(name, p)| format!("[{:?}, {:?}]", low(name), p.holds),
+    );
   let names = kind.properties.keys().map(|name| format!("{}: {name:?}", low(name)));
   let _ = write!(
     out,
     "\n/** {} */\nexport class {class} extends {base} {{\n  \
-     static override readonly _table: string = {table:?};\n  \
+     static override readonly _table: string = {table:?};\n  static override readonly _drawing: readonly [string,string] | null = {drawing};\n  \
      static override readonly _kinds: readonly number[] = {:?};\n  \
      static override readonly _names: Readonly<Record<string, string>> = {{ {} }};\n  \
      declare static readonly _values: {{\n",
@@ -126,6 +134,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   );
   for (name, one) in kind.properties.iter().filter(|(_, one)| one.reverse_of.is_none()) {
     let said = match one.link.as_str() {
+      "" if one.geometry().is_some() => "unknown".into(),
       "" => holds(one),
       "one" => "string".to_owned(),
       _ => "readonly string[]".to_owned(),
@@ -133,6 +142,9 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
     let _ = writeln!(out, "    readonly {}?: {said}{};", low(name), or_null(one));
   }
   out.push_str("  };\n");
+  if kind.properties.values().any(|p| p.required && p.holds.ends_with("_z")) {
+    out.push_str("  declare readonly _survey: true;\n");
+  }
   let own = || kind.properties.iter().filter(|(_, one)| one.of == table);
   for (name, one) in own().filter(|(_, one)| !one.link.is_empty()) {
     let to = &layout.kinds[&one.holds].class;
@@ -176,6 +188,9 @@ fn or_null(one: &Property) -> &str {
 
 /// The type of a value.
 fn holds(one: &Property) -> String {
+  if let Some(geometry) = one.geometry() {
+    return format!("lox.{geometry}");
+  }
   if let Some(choices) = &one.choices {
     return choices
       .iter()
@@ -200,6 +215,21 @@ fn text(text: &str) -> String {
 /// What reading a property gives, and how.
 fn read(layout: &Layout, name: &str, one: &Property) -> (String, String) {
   let (number, first) = layout.number(name, one);
+  if let Some(geo) = one.geometry() {
+    let nullable = if one.required { "" } else { " | null" };
+    let demand = if one.required { "!" } else { "" };
+    let survey = match geo {
+      "GeoLineZ" => 1,
+      "GeoLineMaybeZ" => 2,
+      "GeoPoint" => 3,
+      "GeoPolygon" => 4,
+      _ => 0,
+    };
+    return (
+      format!("lox.{geo}{nullable}"),
+      format!("lox._geometry(this, {number}, {survey}, lox.{geo}){demand}"),
+    );
+  }
   let or_none = or_null(one);
   let known = |read: String, reason: &str| {
     if one.optional {

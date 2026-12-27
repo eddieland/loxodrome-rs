@@ -24,7 +24,7 @@ export default rule({
     const swing = leftOf(chute.start(), chute.end(), place);
     if (swing === null || swing.abs() > meters(3)) return null;
     const after = placeAlong(chute, lengthBefore(chute, place).plus(meters(1))) ?? chute.end();
-    return { value: place.height().minus(after.height()), at: place };
+    return { value: chute.geometry.heightAt(place).minus(chute.geometry.heightAt(after)), at: place };
   },
 
   examples: [

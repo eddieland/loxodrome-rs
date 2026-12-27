@@ -9,7 +9,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 ```json
 {
   "format": 2,
-  "words_of_core": 1,
+  "words_of_core": 2,
   "schema": "81c1a52f5a0be8ad",
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
   "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
@@ -23,7 +23,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
   },
   "examples": [{
     "name": "Too close",
-    "things": [{ "kind": "swing", "id": "A", "at": [[0, 0], [2, 0]], "values": { "seats": 2 } }],
+    "things": [{ "kind": "swing", "id": "A", "values": { "geometry": [[0, 0], [2, 0]], "seats": 2 } }],
     "expect": [{ "on": "A", "value": { "count": 1, "unit": "m", "of": "Length" }, "at": [0, 0], "shown": {} }]
   }]
 }
@@ -37,15 +37,31 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 - **`exceptions`**: another limit or severity for some values of the `limits_by` of the schema, or `"off": true`. The innermost place that is named holds. For a link each end is held against its own limit, and of two that are broken the one with the higher severity is told. One by a property that nothing of what is judged has is refused.
 - **`severity`** is `info`, `warning` (also if it is left out) or `error`. **`range`** is what others may set the limit to, in its unit; without it they may not. **`trial`** and **`when`** are said to the host, in the facts. The engine does nothing with them: a host puts what a rule on trial says apart, and a page runs each rule at its time. [How they get here](#the-file-beside-a-rule-and-a-profile).
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
-- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and `heights` in it is a list of lengths, one for each position. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
+- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
 ### Package and engine versions
 
-The schema layout, rules and measurement modules use `format = 2`. A module
-requires `words_of_core = 1` and every import it names. A host refuses a
-different format or word version and identifies the module under `stopped`.
-Rebuild the layout, measurements and rules together. A rule's `version`
-identifies its settings for profile choices. The schema has its own version.
+Layout, rule and measurement sections use format 2 and core revision 2.
+The host refuses an older section before decoding its body. Rebuild the rule
+and keep its layout and measurements together. The author versions of the
+schema and rule are independent.
+
+Use current schema names in rows and profiles. The alternative selector `any` is reserved, including as a primary limit name.
+
+The compilers write `reads` from the final core imports, including helpers and
+branches. Hosts compare the sorted names to the module. No declaration grants
+a read. On every import, check `read_status` before returning to guest code.
+One interrupts this call and discards its staged answer. Two stops the rule.
+A zero permits the result, including the missing-sample marker for an optional
+height. A nested Python judgement has its own reads, failures and pending
+answer. Returning to the caller restores its first failure even if it caught
+the exception. Compiled rules cannot import the host's judgement controls.
+A new call, map selection or edit retires all tickets. `geometry_of`
+binds a ticket to the owner, property and declared type. `geometry_vertex`
+issues original vertices, `vertex_height` reads observations and
+`geometry_height` interpolates only on that same owner. A judgement cannot
+report a result after an edit or a switch to another map while the rule was
+running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
@@ -133,7 +149,7 @@ reads bypass the cache. `judge_remember(rule, 0)` releases it.
 FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody who wants to deceive.
 
 - **Of a file with words**, `words.` with any ending beside the schema, and **of a module with measurements**: of its bytes.
-- **Of a schema**: of its layout, written as JSON in one way. It leaves out `format`, `digest`, `words`, `measures` and `version`, in each kind `class` and `about`, in each property `about`, and everywhere a name whose value is `null`, `false` or empty. Names stand in the order of their bytes, and there are no spaces. A whole number has no point, and another one is the shortest that reads as the same `f64`; all are below 2^53. In a text only `"`, `\` and what comes before the space are escaped, as short as JSON can. An object in a list or with a name stays, as `{}`, if all in it is left out. So a rule needs no new build for another text or version, nor for a later form of the layout that it does not use.
+- **Of a schema**: of its layout, written as JSON in one way. It includes `format` and `crs`. It leaves out `digest`, `words`, `measures` and `version`, in each kind `class` and `about`, in each property `about`, and everywhere a name whose value is `null`, `false` or empty. Names stand in the order of their bytes, and there are no spaces. A whole number has no point, and another one is the shortest that reads as the same `f64`; all are below 2^53. In a text only `"`, `\` and what comes before the space are escaped, as short as JSON can. An object in a list or with a name stays, as `{}`, if all in it is left out. So a rule needs no new build for another text or author version. A new layout format changes the digest.
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
 
@@ -143,7 +159,7 @@ This is an optional host protocol. The module format, words and ordinary whole-m
 
 * Open the compiled rules and measurements. Check examples on their small maps in both orders before admitting a rule. Reject a failed check, an imported search without `reach`, or an observed link outside the inferred set. Examples cannot prove all branches. The engine enforces reach on every search and the piece hosts check both link words at run time, including a count of zero. A breach during work stops the rule on that piece.
 * `inputs` describes each effective rule by id, version, schema, edition, trial status and numbers of first kinds. `each` is a single link property, if any. Follow `links` in any order until there is no new id. They come from module imports and property globals. Embedded numbers without globals and opaque measurements can require all link properties. Include the parents used by `limits_by` on both ends. Keep full rows, including complete shapes for walks along two sides.
-* `cut` enumerates a job for each rule and first id, including every occurrence of an `each` link in that job. For a link job, `ends` preserves the known target ids in order, including repeated links. The reader can therefore name both subjects of a delivery gap even if no worker replied. The first drawn position owns it. A tie goes north or east, a thing without positions to piece (0, 0). Include all spatial candidates around the whole shape within `reach_um` plus 1 mm, and links from those candidates. With no anchor, search from reachable shapes too. The source checks the forward lists behind reverse links. A missing target or unknown incoming list can block a job even when the code would have skipped that branch.
+* `cut` takes two increasing lists of boundaries, longitude then latitude in integer nanodegrees. It enumerates a job for each rule and first id, including every occurrence of an `each` link in that job. For a link job, `ends` preserves the known target ids in order, including repeated links. The reader can therefore name both subjects of a delivery gap even if no worker replied. The first drawn position owns it. A tie goes north or east, a thing without positions to piece (0, 0). Include all spatial candidates around the whole shape within `reach_um` plus 1 mm, and links from those candidates. With no anchor, search from reachable shapes too. The source checks the forward lists behind reverse links. A missing target or unknown incoming list can block a job even when the code would have skipped that branch.
 * Keep the returned plan. Each manifest binds the snapshot, cuts, budget, rules and owner to jobs, expected ids and revisions. It carries the source's column presence, the declared texts in use and evidence for omitted rows. This includes ids, kinds, usable outlines and known links. Every worker can therefore check negative search results and reverse links across cuts. Rebuild plans when updating workers. Send it with its list of opaque JSON strings, one per row. Keep receipt fields in the order the worker returns them, including the evidence for notes. `work` checks rows before running a job and checks its reads afterwards. `join` checks the inventory and the digest of each answer against its manifest. Stale, extra, repeated, changed and misplaced deliveries are errors. Replan after edits.
 * `jobs` is in source order. Each answer has an ordinal, a zero-based rule index, first id and status `passed`, `findings` or `no_verdict`. Inspect `reason`, `missing` (row ids or table names), `stopped` (detail) and `said` (engine results). A gap takes precedence over findings on other occurrences. Those findings remain in `said`. A missing value can have no missing row. `missing_rows` lists every absent requirement, `missing_piece` the planned inputs, `missing_reply` a lost answer. `bad_row` marks a rejected first id. `missing_thing` names missing link targets or omitted spatial candidates. `missing_table` names a required table absent from the snapshot. An explicit empty table is complete. `unknown_incoming` identifies a source whose destinations are unknown. Workers consult the signed evidence when reading a reverse list, even if the source lies outside the piece. `input_budget` names the first obstruction found when expansion ran out.
 * `report` uses the usual host assembly. Preserve the original order among equal keys. Merge observations for profile notes before wording them. With complete evidence and successful execution in both modes, the reports have the same bytes in that host. On incomplete delivery read the job answers too. Planning and delivery holes add gaps. A stopped rule contributes no partial findings to the report, even from other workers.
@@ -239,7 +255,7 @@ It says about itself, in the custom section `measures`:
 
 ```json
 {
-  "format": 2, "words_of_core": 1, "schema": "81c1a52f5a0be8ad",
+  "format": 2, "words_of_core": 2, "schema": "81c1a52f5a0be8ad",
   "properties": [], "kinds": [], "texts": [], "files": ["measures/ropes.rs"],
   "quantities": { "Length": { "um": 1, "mm": 1000 } },
   "measures": { "sag": { "takes": ["Rope"], "gives": "Length", "may_be_none": false } }
@@ -257,15 +273,19 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
 5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
-6. `judge_said` returns findings with severities, gaps and counts for absent columns. Read `problems` once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
+6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
 
-A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
-Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
-Without a readable id, `id` is null. Each anonymous occurrence has a separate subject.
-In an incremental edit its key and subject also identify the edit. An incoming row with
-a new valid id can replace one occurrence of the same kind with a matching trusted
-outline, heights and remaining fields. Otherwise keep the evidence until a new snapshot. A gap names the affected judgement and why it has no verdict.
+The engine adds each broken promise once to `findings` with a `schema.` rule,
+`key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
+A rejected row includes its one-based source `row`. A gap caused by the finding
+names its key in `cause`. A usable plan can still be measured after a bad survey.
+
+Each anonymous occurrence has its own key. Later submissions include the
+edit number because row numbers start again. A new valid id accounts for one
+occurrence of the same kind with an exact match on all other fields, including
+the named drawing and every height. Without a usable drawing the evidence
+remains until the next snapshot.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 The core import `links_to(thing, property, other) -> i32` takes three i32 values.
@@ -308,6 +328,6 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 | `along_budget(steps)` | Supply the compiled rule's remaining steps as `f64` for the next open, read, stat or walk. Returns 0 |
 | `along_steps()` | Extra steps for the last open, read, stat or walk as an `i32`. If it stopped for lack of steps, reports one more than the allowance |
 
-[Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A required height that nobody measured gives `missing_height` on the relevant line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
+[Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
 
 In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.

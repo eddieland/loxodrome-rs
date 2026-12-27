@@ -53,7 +53,7 @@ def test_replay_all_three_without_calling_the_rule_again() -> None:
 
     counted.judge = measure
     cases = reviews()
-    with closing(Map.of_rows(USE.schema, ROWS)) as data, closing(Judge(USE.schema, counted)) as rule:
+    with closing(Map.of_rows(USE.schema, ROWS)), closing(Judge(USE.schema, counted)) as rule:
         rule.remember()
         for case in cases:
             rule.lay(profile=case["profile"])
@@ -62,7 +62,7 @@ def test_replay_all_three_without_calling_the_rule_again() -> None:
             assert sorted(calls) == ["P@/%", "Q"]
             assert {
                 **results.said(),
-                "problems": data.problems,
+                "problems": [],
                 "tried": Lists().said(),
                 "notes": [{"rule": "post.room", "text": text} for text in sorted(rule.notes())],
             } == case["fresh"]

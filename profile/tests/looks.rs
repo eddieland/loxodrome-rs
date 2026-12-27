@@ -22,7 +22,7 @@ fn module(version: i32, body: &str) -> Vec<u8> {
 fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> Vec<u8> {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let section = json!({
-    "format": 2, "words_of_core": 1, "schema": schema.unwrap_or(&layout.digest()), "words": {},
+    "format": 2, "words_of_core": 2, "schema": schema.unwrap_or(&layout.digest()), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"], "examples": [],
     "rule": {"numbers": [],
       "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": null, "exceptions": [],
@@ -55,10 +55,10 @@ fn times(count: u32, body: &str) -> String {
 }
 
 /// Nets of 2, 3 and 4 positions.
-const ROWS: &str = r#"{"net": [
-  {"id": "A", "at": [[0, 0], [1000, 0]]},
-  {"id": "B", "at": [[0, 0], [1000, 0], [2000, 0]]},
-  {"id": "C", "at": [[0, 0], [1000, 0], [2000, 0], [3000, 0]]}
+const ROWS: &str = r#"{"crs":"OGC:CRS84","net": [
+  {"id": "A", "geometry":[[0,0],[0,1000]]},
+  {"id": "B", "geometry":[[0,0],[0,1000],[0,2000]]},
+  {"id": "C", "geometry":[[0,0],[0,1000],[0,2000],[0,3000]]}
 ]}"#;
 
 fn look(module: &[u8], before: Option<&[u8]>) -> Value {
@@ -208,7 +208,7 @@ fn a_stop_keeps_the_time_of_the_maps_before() {
     "{} (if (f64.gt (call $line_length (local.get $one)) (f64.const 5000000)) (then unreachable))",
     times(3_000_000, "")
   );
-  let long = r#"{"net": [{"id": "Z", "at": [[0, 0], [9000000, 0]]}]}"#;
+  let long = r#"{"crs":"OGC:CRS84","net": [{"id": "Z", "geometry":[[0,0],[0,9000000]]}]}"#;
   let mut profile = Profile::new(&layout(), &[(&module(1, &body), None)], &[], 3).expect("the rule fits");
   let mut look = |rows: &str| {
     profile
@@ -241,7 +241,7 @@ fn odd_modules_stop_nobody() {
 fn a_map_without_such_a_thing_is_no_measurement() {
   let mut profile = Profile::new(&layout(), &[(&module(1, ""), None)], &[], 3).expect("the rule fits");
   profile
-    .look_at("none", "{}", 1, Duration::ZERO)
+    .look_at("none", r#"{"crs":"OGC:CRS84"}"#, 1, Duration::ZERO)
     .expect("the map is sound");
   let text = table(&profile.finish(Path::new("."), &[]).0);
   assert!(text.contains("Nothing was judged"), "{text}");
@@ -307,9 +307,9 @@ fn a_cost_is_the_same_each_time_and_without_what_starts_a_module() {
 fn a_cost_says_if_it_grows_faster_than_a_thing() {
   let nets = (1..100).map(|net| {
     let at: Vec<_> = (0..net * 2).map(|x| json!([x * 1000, net * 9000])).collect();
-    json!({"id": format!("N{net}"), "at": at})
+    json!({"id": format!("N{net}"), "geometry":at})
   });
-  let rows = json!({"net": nets.collect::<Vec<_>>()}).to_string();
+  let rows = json!({"crs":"OGC:CRS84","net": nets.collect::<Vec<_>>()}).to_string();
   let twice = |body: &str| {
     let mut counter = Counter::new(&layout(), &module(1, body), &[]).expect("the rule fits");
     let map = loxodrome_host::open_map(&layout(), &rows).expect("the map is sound");

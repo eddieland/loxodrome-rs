@@ -12,20 +12,20 @@ use serde_json::{Map as Object, Value, json};
 use crate::judge::on;
 use crate::map::Map;
 use crate::measure::{Home, drawn_at};
-use crate::rows::{partial as edit, whole};
+use crate::rows::partial as edit;
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
 
-/// Where examples are drawn: latitude, longitude, and by how much they are
+/// Where examples are drawn: longitude, latitude, and by how much they are
 /// turned to the left, all in degrees. Near the line where the date changes and
 /// far from the equator, a rule that measures by itself in degrees gives itself
 /// away.
 const HOMES: [[f64; 3]; 4] = [
   [0.0, 0.0, 0.0],
-  [45.0, 100.0, 90.0],
-  [-17.0, 179.999_9, 200.0],
-  [70.0, -40.0, 315.0],
+  [100.0, 45.0, 90.0],
+  [179.999_9, -17.0, 200.0],
+  [-40.0, 70.0, 315.0],
 ];
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
@@ -50,8 +50,7 @@ pub(crate) struct Example {
 struct Drawn {
   kind: String,
   id: String,
-  #[serde(default)]
-  at: Vec<[f64; 2]>,
+
   #[serde(default)]
   values: BTreeMap<String, Value>,
 }
@@ -106,16 +105,18 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
       .map_err(|error| example.about(number, &error))?;
     let mut map = Map::new((*rule.schema).clone())?;
     edit(&mut map, &drawn.to_string()).map_err(|error| example.about(number, &error))?;
-    let wrong: Vec<String> = map
-      .problems()
-      .iter()
-      .filter_map(|p| p["text"].as_str().map(str::to_owned))
-      .collect();
-    if !wrong.is_empty() {
-      return Err(example.about(
-        number,
-        &format!("the example does not fit the schema: {}", wrong.join("; ")),
-      ));
+    // Examples may deliberately demonstrate a blocked read.
+    for problem in map.validation("")?.findings {
+      if !example
+        .expect
+        .iter()
+        .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
+      {
+        return Err(example.about(
+          number,
+          &format!("the example does not fit the schema: {}", problem["detail"]),
+        ));
+      }
     }
     Ok(map)
   })?;
@@ -164,29 +165,30 @@ impl crate::judge::Rule {
   fn example(&self, number: usize) -> Result<(Example, [f64; 3]), String> {
     let example = self.section.examples.get(number / HOMES.len());
     let example = example.cloned().ok_or("there is no such example")?;
-    let [lat, lon, turned] = HOMES[number % HOMES.len()];
+    let [lon, lat, turned] = HOMES[number % HOMES.len()];
     let turned = if example.north_up { 0.0 } else { turned };
-    Ok((example, [lat, lon, turned]))
+    Ok((example, [lon, lat, turned]))
   }
 }
 
 impl Example {
-  /// A text about it, with where it was drawn if it holds at the first place.
+  /// A text about it, with where it was drawn away from the equator.
   fn about(&self, number: usize, text: &str) -> String {
     let at = number % HOMES.len();
-    let [lat, lon, turned] = HOMES[at];
+    let [lon, lat, turned] = HOMES[at];
     let place = if at == 0 {
       String::new()
     } else {
-      format!(", drawn at {lat}, {lon} and turned by {turned} degrees")
+      let turned = if self.north_up { 0.0 } else { turned };
+      format!(", drawn at {lon} longitude, {lat} latitude and turned by {turned} degrees")
     };
     format!("{}{place}: {text}", self.name)
   }
 
   /// The example as rows, each quantity in its smallest unit.
-  fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
+  fn draw(&self, schema: &Schema, [lon, lat, turned]: [f64; 3]) -> Result<Value, String> {
     // An example draws the entire population, including zero of a kind.
-    let mut all = json!({ "units": {} });
+    let mut all = json!({ "crs":schema.crs,"units": {} });
     for table in schema.tables() {
       all[&table.name] = json!([]);
     }
@@ -194,28 +196,43 @@ impl Example {
       let kind = schema.kind(&one.kind)?;
       let mut row = Object::new();
       row.insert("id".to_owned(), json!(one.id));
-      let mut at = Vec::new();
-      for place in &one.at {
-        let drawn = drawn_at(lat, lon, turned, *place).ok_or("a position is no place")?;
-        at.push([drawn.position.lat_ndeg, drawn.position.lon_ndeg]);
-      }
-      if !at.is_empty() {
-        row.insert("at".to_owned(), json!(at));
-      }
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
-        if name == "heights" {
-          let heights = value
-            .as_array()
-            .ok_or("`heights` is a list of lengths, one for each position")?;
-          let heights: Result<Vec<i64>, String> = heights
-            .iter()
-            .map(|height| match quantity(schema, height)? {
-              Some((height, of)) if of == "Length" => Ok(whole(height / 1e3) as i64),
-              _ => Err(format!("a height is a length, not {height}")),
-            })
-            .collect();
-          row.insert("heights_mm".to_owned(), json!(heights.map_err(of)?));
+        if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.name == *name) {
+          let vertex = |v: &Value| -> Result<Value, String> {
+            let mut point = v
+              .as_array()
+              .filter(|v| v.len() >= 2)
+              .ok_or("expected east and north")?
+              .clone();
+            let xy = [point[0].as_f64().ok_or("east")?, point[1].as_f64().ok_or("north")?];
+            let pos = drawn_at(lat, lon, turned, xy).ok_or("a position is no place")?.position;
+            point[0] = pos.lon_ndeg.into();
+            point[1] = pos.lat_ndeg.into();
+            if let Some(z) = point.get_mut(2).filter(|v| v.is_object()) {
+              let (um, what) = quantity(schema, z)?.ok_or("expected a Length")?;
+              if what != "Length" {
+                return Err("expected a Length".into());
+              }
+              let unit = p.unit.as_deref().ok_or("unexpected height")?;
+              let h = um / schema.quantities["Length"][unit];
+              if (h - h.round()).abs() > 1e-8 {
+                return Err(format!("expected whole {unit}"));
+              }
+              *z = json!(h.round() as i64);
+            }
+            Ok(Value::Array(point))
+          };
+          let path = |v: &Value| -> Result<Value, String> {
+            v.as_array().ok_or("expected vertices")?.iter().map(vertex).collect()
+          };
+          let grid = match p.holds.as_str() {
+            _ if value.is_null() => Value::Null,
+            "point" => vertex(value)?,
+            "polygon" => json!({"shell":path(&value["shell"])?}),
+            _ => path(value)?,
+          };
+          row.insert(name.clone(), grid);
           continue;
         }
         let there = schema.of(kind).find(|one| one.name == *name);
@@ -343,9 +360,28 @@ fn text(value: &Value) -> &str {
   value.as_str().unwrap_or_default()
 }
 
-fn apart_um([lat, lon, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option<f64> {
+fn apart_um([lon, lat, turned]: [f64; 3], at: [f64; 2], there: &Value) -> Option<f64> {
   let one = drawn_at(lat, lon, turned, at)?;
   let degrees = |name: &str| Some(there[name].as_f64()? / 1e9);
   let other = drawn_at(degrees("lat_ndeg")?, degrees("lon_ndeg")?, 0.0, [0.0, 0.0])?;
   Some(Home::at(&one).distance_um(&one, &other))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::Example;
+
+  #[test]
+  fn an_example_reports_longitude_first_and_the_actual_turn() {
+    let example = Example {
+      name: "North up".into(),
+      things: Vec::new(),
+      expect: Vec::new(),
+      north_up: true,
+    };
+    assert_eq!(
+      example.about(2, "no finding"),
+      "North up, drawn at 179.9999 longitude, -17 latitude and turned by 0 degrees: no finding"
+    );
+  }
 }

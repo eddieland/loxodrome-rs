@@ -13,7 +13,7 @@ export default rule({
   limit: atLeast("min_size_dm2"),
 
   judge(pit) {
-    return Math.round(pit.squareMeters() * 100);
+    return Math.round(pit.geometry.squareMeters() * 100);
   },
 
   examples: [

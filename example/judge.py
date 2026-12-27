@@ -37,8 +37,11 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         refused: dict[str, Any] = json.loads(core.fatal(why, use.schema.layout, text))
         return refused
     counts, tried = Lists(), Lists()
-    notes = core.strangers(profile, [rule.rule.id for rule in use.rules])
     accepted: set[str] = set()
+    checks = json.loads(core.validation(profile))
+    counts.out.findings.extend(checks["findings"])
+    notes = core.strangers(profile, [rule.rule.id for rule in use.rules] + checks["ids"])
+    notes.extend((name, text) for name, text in checks["notes"])
     for rule in use.rules:
         # The rule before may have been stopped while an example was the open map.
         on.use()
@@ -61,7 +64,7 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         except SchemaError as why:
             lists.stopped.append({"rule": rule.rule.id, "why": str(why)})
     said = {
-        "problems": on.problems,
+        "problems": [],
         **counts.said(),
         "tried": tried.said(),
         "notes": [{"rule": id, "text": text} for id, text in sorted(notes)],

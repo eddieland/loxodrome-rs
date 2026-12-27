@@ -28,7 +28,7 @@ def report(profile: str = "") -> dict[str, Any]:
     return judge(USE, ROWS, profile)
 
 
-def key_map() -> dict[str, list[Any]]:
+def key_map() -> dict[str, Any]:
     """Separate groups of three. Each has one ordinary link and one emitted target."""
     rng = Random(489)
     ids = ["/", "@", "%", "%40", "a/b", "a%2Fb", "a@b", "a%40b"]
@@ -37,25 +37,28 @@ def key_map() -> dict[str, list[Any]]:
         if name not in ids:
             ids.append(name)
     rng.shuffle(ids)
-    rows: dict[str, list[Any]] = {"post": [], "slide": [], "net": []}
+    rows: dict[str, Any] = {"crs": "OGC:CRS84", "net": [], "post": [], "slide": []}
     for i in range(0, len(ids), 3):
         x = i * 100000
         post, slide, support = ids[i : i + 3]
-        rows["post"].extend([{"id": post, "at": [[0, x]]}, {"id": support, "at": [[0, x + 90000]]}])
-        rows["slide"].append({"id": slide, "at": [[4500, x - 10000], [4500, x + 10000]], "posts": [support]})
+        rows["post"].extend([{"id": post, "geometry": [x, 0]}, {"id": support, "geometry": [x + 90000, 0]}])
+        rows["slide"].append({"id": slide, "geometry": [[x - 10000, 4500], [x + 10000, 4500]], "posts": [support]})
     # A missing link end can have an empty id, even though a valid row cannot.
-    rows["slide"].append({"id": "lost", "at": [[0, -90000], [0, -80000]], "posts": [""]})
+    rows["slide"].append({"id": "lost", "geometry": [[-90000, 0], [-80000, 0]], "posts": [""]})
     return rows
 
 
 def test_read_every_key_back() -> None:
     rows = key_map()
     out = judge(USE, rows)
-    assert len(out["findings"]) == 128 and len(out["gaps"]) == 1
+    assert len(out["findings"]) == 129 and len(out["gaps"]) == 1
     for answer in out["findings"] + out["gaps"]:
         left, marker, right = answer["key"].partition("@")
         rule, *judged = map(unquote, left.split("/"))
         targets = list(map(unquote, right.split("/"))) if marker else []
+        if rule.startswith("schema."):
+            assert judged == answer["subjects"] and targets == [answer["property"]]
+            continue
         split = 1 if answer["rule"] == "post.room" else 2
         subjects = answer["subjects"]
         assert (rule, judged, targets) == (answer["rule"], subjects[:split], subjects[split:])
@@ -83,16 +86,17 @@ def test_both_ends_survive_the_same_uncertainty() -> None:
 
 def test_one_call_can_give_two_findings_and_replace_them_on_edit() -> None:
     live = Live(Map.of_rows(USE.schema, ROWS), [USE.rule("post.room")])
-    a, b = live.outcome().findings
+    a, b, broken = live.outcome().findings
+    assert broken["rule"] == "schema.geometry"
     assert [a["key"], b["key"]] == ["post.room/P@A", "post.room/P@B"]
     assert [a["subjects"], b["subjects"]] == [["P", "A"], ["P", "B"]]
     assert a["measured"] < b["measured"] and a["at"] != b["at"]
     assert a["shown"] == b["shown"] == {"post": {"lat_ndeg": 0, "lon_ndeg": 0}}
-    moved = {**ROWS["slide"][0], "at": [[25000, -10000], [25000, 10000]]}
-    live.change({"slide": [moved]})
-    assert live.outcome().findings == [b]
-    live.change({"slide": ROWS["slide"][::-1]})
-    assert live.outcome().findings == [a, b]
+    moved = {**ROWS["slide"][0], "geometry": [[-10000, 25000], [10000, 25000]]}
+    live.change({"crs": "OGC:CRS84", "slide": [moved]})
+    assert live.outcome().findings == [b, broken]
+    live.change({"crs": "OGC:CRS84", "slide": ROWS["slide"][::-1]})
+    assert live.outcome().findings == [a, b, broken]
     live.on.close()
 
 
@@ -100,7 +104,7 @@ def test_only_the_local_calculation_is_lost() -> None:
     said = report()
     assert not said["stopped"]
     assert [(g["subjects"], g["reason"]) for g in said["gaps"] if g["rule"] == "chute.grade"] == [
-        (["upright"], "arithmetic"),
+        (["upright"], "schema"),
         (["wet"], "cannot_measure"),
     ]
     assert [f["key"] for f in said["findings"] if f["rule"] == "chute.grade"] == ["chute.grade/steep"]
@@ -166,8 +170,8 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
     # Keep one judged post. Both frames must still be readable by the search
     # so the test reaches the failure after the second emission.
     slides = [{**row, "posts": ["P"]} for row in ROWS["slide"][:2]]
-    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1], "slide": slides, "net": []})
-    assert not on.problems
+    on = Map.of_rows(USE.schema, {"crs": "OGC:CRS84", "net": [], "post": ROWS["post"][:1], "slide": slides})
+    assert not on.findings
     one = Judge(USE.schema, rule)
     if problem in {"domain", "log", "divide", "declined"}:
         out = one.all()

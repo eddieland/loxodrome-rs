@@ -18,7 +18,7 @@ use loxodrome_engine::schema::Schema;
 use loxodrome_engine::session::{self, with};
 use loxodrome_engine::{example, judge, measures, rows};
 use running::{Alone, Running};
-pub use running::{Cost, State, asked, charge_profile, limit_profile};
+pub use running::{Cost, State, asked, charge_profile, checked_read, limit_profile};
 use serde_json::{Value, json};
 pub use wasmtime;
 use wasmtime::{Config, Engine, ExternType, Module, ValType};
@@ -134,15 +134,6 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
   std::str::from_utf8(section)
     .map(str::to_owned)
     .map_err(|error| error.to_string())
-}
-
-/// What is wrong with rows of the open map. A rule sees none of them, or not
-/// the value that it is about.
-pub fn problems() -> Vec<Value> {
-  with(|session| {
-    let all = session.map().map(Map::problems).unwrap_or_default();
-    all.into_iter().cloned().collect()
-  })
 }
 
 /// What a rule was asked the last time that it judged a map.
@@ -422,6 +413,15 @@ impl Rule {
     let examples = section["examples"].as_array().into_iter().flatten();
     let examples = examples.map(|one| one["name"].as_str().unwrap_or_default().to_owned());
     let ready = judge::rule_facts(number).and_then(|facts| {
+      let mut reads: Vec<_> = module
+        .imports()
+        .filter(|i| i.module() == "core")
+        .map(|i| i.name())
+        .collect();
+      reads.sort_unstable();
+      if !facts["reads"].is_null() && facts["reads"] != serde_json::json!(reads) {
+        return Err("The rule's recorded reads disagree with its imports.".into());
+      }
       let properties = whole_numbers(&facts["properties"]);
       let measures = called(&facts, measures)?;
       let part = Part { module, facts };
@@ -655,6 +655,15 @@ impl Rule {
       asked.first = running.steps - running.words * running::WORD;
     }
     asked.judged += 1;
+    if loxodrome_engine::session::read_status() == 1 {
+      asked.no_verdict += 1;
+      taken(number, judge::judge_nothing(number))?;
+      // A trapped guest has not restored its stack or its allocator.
+      let budget = running.budget();
+      self.start()?;
+      self.running.restore_budget(budget);
+      return Ok(());
+    }
     let code = match answer {
       Ok(code) => code,
       Err(error) => {
@@ -805,8 +814,8 @@ impl Sums {
 }
 
 /// Judge a map with rules, and give one report: what `example/judge.py` does
-/// for rules in Python. `problems` in it are what is wrong with single
-/// rows, such as those that no rule saw.
+/// for rules in Python. Findings include the validation of the source,
+/// even without a rule. Only refused maps have `problems`.
 ///
 /// A rule that stops is set aside, and the others go on: `stopped` says which
 /// ones and why. What it said before is not in the report. So a report with
@@ -832,10 +841,13 @@ pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Re
 /// # Errors
 /// The profile is no profile.
 pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
-  let problems = problems();
   let (mut counts, mut tried) = (Sums::default(), Sums::default());
-  let ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  let validation = loxodrome_engine::session::validation(profile)?;
+  counts.findings = validation.findings;
+  let mut ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
+  ids.extend(validation.ids);
   let mut notes = loxodrome_engine::settings::strangers(profile, &ids)?;
+  notes.extend(validation.notes);
   for rule in rules.iter_mut() {
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
     match rule.all() {
@@ -851,7 +863,7 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
     .into_iter()
     .map(|(rule, text)| json!({ "rule": rule, "text": text }));
   let mut out = counts.said();
-  out["problems"] = problems.into();
+  out["problems"] = json!([]);
   out["tried"] = tried.said();
   out["notes"] = notes.collect();
   Ok(out)

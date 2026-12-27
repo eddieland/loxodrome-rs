@@ -38,9 +38,9 @@ from loxodrome.rules.run import Map
 schema = Use(Path("tests/park")).schema
 from tests.park.kinds import Slide
 
-rows = {"slide": [
-    {"id": "S", "at": [[0, 0], [0, 170680156]]},
-    {"id": "T", "at": [[0, 153612098], [0, 153612100]]},
+rows = {"crs": "OGC:CRS84", "slide": [
+    {"id": "S", "geometry": [[0, 0], [170680156, 0]]},
+    {"id": "T", "geometry": [[153612098, 0], [153612100, 0]]},
 ]}
 on = Map.of_rows(schema, rows)
 first, second = core.things(schema.kinds.index(Slide))

@@ -23,7 +23,28 @@ macro_rules! export {
     )*
   };
 }
-each_word!(export);
+// Link guests straight to WebAssembly. Trap before the guest can see a
+// failed read. Return from the operation (and release any session borrow
+// and stack storage) before trapping, since the host reuses this instance.
+macro_rules! word {
+  ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => {
+    $(
+      #[unsafe(no_mangle)]
+      extern "C" fn $name($($value: $kind),*) -> $gives {
+        #[inline(never)]
+        fn run($($value: $kind),*) -> $gives {
+          crate::session::$name($($value),*)
+        }
+        let answer = run($($value),*);
+        if crate::session::read_status() != 0 {
+          core::arch::wasm32::unreachable();
+        }
+        answer
+      }
+    )*
+  };
+}
+each_word!(word);
 each_call!(export);
 
 macro_rules! export_step {
@@ -119,15 +140,13 @@ unsafe extern "C" fn text_call(
     }
     "fatal" => answer(two(&given).map(|[layout, data, error]: [String; 3]| rows::refused(&layout, &data, &error))),
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
-    "problems" => answer(Ok(on_known(|map| {
-      let issues = map.problems().into_iter().cloned();
-      #[cfg(feature = "pieces")]
-      let issues = issues.map(|mut issue| {
-        issue.sort_all_objects();
-        issue
-      });
-      issues.collect::<Vec<_>>()
-    }))),
+    "validation" => answer(crate::session::validation(&given)),
+    #[cfg(feature = "pieces")]
+    "piece_validation" => answer(
+      two(&given).and_then(|(profile, findings): (String, Vec<serde_json::Value>)| {
+        crate::settings::validation(&profile, findings)
+      }),
+    ),
     // Enumerating subjects must not advance the revision used by replay.
     "subjects" => answer(two(&given).and_then(|kinds: Vec<u8>| {
       with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| "no map is open".to_owned())
@@ -235,7 +254,7 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
         // Workers keep insertion order for a native merger. A page
         // orders JSON keys as in the ordinary page engine.
         let mut result = pieces::merge(&numbers, &rules, &plan, replies)?;
-        for problem in &mut result.problems {
+        for problem in &mut result.findings {
           problem.sort_all_objects();
         }
         for one in &mut result.heard {

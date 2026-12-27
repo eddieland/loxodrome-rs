@@ -109,8 +109,6 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
             if not isinstance(types, list) or any(t != expected for t in types):
                 raise ValueError(f"expected {expected} in geometry_types, got {types}, check Z")
             sources.append(spec)
-            if "crs" not in spec:
-                spec["crs"] = "OGC:CRS84"
         for source in sources:
             if source.get("edges", "planar") != "planar":
                 raise ValueError("only planar edges are supported")
@@ -135,12 +133,12 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
 
 
 def _crs(value: Any) -> None:
-    if value in ("OGC:CRS84", "EPSG:4326", 4326):
+    if value == "OGC:CRS84":
         return
     proj = import_module("pyproj")
     try:
         crs = proj.CRS.from_user_input(value)
-        if crs.equals(proj.CRS("OGC:CRS84"), ignore_axis_order=True):
+        if crs.to_authority() == ("OGC", "CRS84") and crs.equals(proj.CRS("OGC:CRS84")):
             return
     except proj.exceptions.CRSError:
         pass
@@ -209,6 +207,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("shown", pa.list_(point)),
             ("reason", text),
             ("about", text),
+            ("cause", text),
             ("count", integer),
         ]
     )

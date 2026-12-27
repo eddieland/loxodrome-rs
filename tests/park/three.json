@@ -1,12 +1,13 @@
 {
+  "crs": "OGC:CRS84",
   "net": [],
   "post": [
-    {"id":"P@/%","at":[[0,0]]},
-    {"id":"Q","at":[[0,90000]],"age_group":null}
+    {"id": "P@/%", "geometry": [0, 0]},
+    {"id": "Q", "geometry": [90000, 0], "age_group": null}
   ],
   "slide": [
-    {"id":"A@/%","at":[[4500,-10000],[4500,10000]],"posts":["Q"],"age_group":null},
-    {"id":"B%40/@","at":[[-9000,-10000],[-9000,10000]],"posts":["Q"],"age_group":null},
-    {"id":"C/%2F@","at":[[15000,-10000],[15000,10000]],"posts":["Q"],"age_group":null}
+    {"id": "A@/%", "geometry": [[-10000, 4500], [10000, 4500]], "posts": ["Q"], "age_group": null},
+    {"id": "B%40/@", "geometry": [[-10000, -9000], [10000, -9000]], "posts": ["Q"], "age_group": null},
+    {"id": "C/%2F@", "geometry": [[-10000, 15000], [10000, 15000]], "posts": ["Q"], "age_group": null}
   ]
 }

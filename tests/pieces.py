@@ -19,15 +19,16 @@ def run() -> None:
     )
     map_text = json.dumps(
         {
+            "crs": "OGC:CRS84",
             "post": [
-                {"id": "slow", "at": [[0, -1]], "age_group": "toddlers"},
-                {"id": "fine", "at": [[0, 1]], "age_group": None},
+                {"id": "slow", "geometry": [-1, 0], "age_group": "toddlers"},
+                {"id": "fine", "geometry": [1, 0], "age_group": None},
             ],
             "net": [],
             "slide": [],
         }
     )
-    two = budget.cut(map_text, [[], [0]])
+    two = budget.cut(map_text, [[0], []])
     receipts = [budget.work(piece, rows) for piece, rows in zip(two["plan"]["pieces"], two["rows"])]
     joined = budget.join(two["plan"], receipts)
     assert joined["report"]["stopped"][0]["rule"] == "post.fills"

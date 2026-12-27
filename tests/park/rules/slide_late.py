@@ -24,6 +24,6 @@ def slide_late(slide: Slide) -> Measured:
 
 EXAMPLES = [
     # 100 and 1000, and then 20 more.
-    Example("Each has all", [draw(Slide, "S", at=[(0, 0), (4, 0)])], fails("S", mm(2220), at=(0, 0))),
+    Example("Each has all", [draw(Slide, "S", [(0, 0), (4, 0)])], fails("S", mm(2220), at=(0, 0))),
     Example("There is none", []),
 ]

@@ -40,29 +40,29 @@ function pair(seed) {
   const i = (17 * seed) % rows.slide.length;
   const post = rows.post[2 * i], other = rows.post[2 * i + 1];
   const slide = rows.slide[i], net = rows.net[i], pit = rows.pit[i], chute = rows.chute[i];
-  const [y, x] = post.at[0];
-  const cuts = [[y - 1, y, y + seed % 8000 + 1], [x - 1, x, x + 1, x + 4000]];
+  const [x, y] = post.geometry;
+  const cuts = [[x - 1, x, x + 1, x + 4000], [y - 1, y, y + seed % 8000 + 1]];
   rows.corner = [{id:"old", part_of:null}, {id:"inner", part_of:"old"}];
   post.age_group = other.age_group = net.age_group = slide.age_group = "toddlers";
   net.tested_with = 5;
   net.corner = seed % 16 === 9 ? "inner" : null;
-  chute.heights_mm = [2500, 2200, 0];
+  chute.geometry.forEach((point, i) => { point[2] = [2500, 2200, 0][i]; });
   pit.depth = 100;
-  other.at = [[y, x + 80000]];
-  const at = dy => [[y + dy, x - 10000], [y + dy, x + 10000]];
+  other.geometry = [x + 80000, y];
+  const at = dy => [[x - 10000, y + dy], [x + 10000, y + dy]];
   const delta = 500 + seed * 104729 % 11000;
   const test = seed % 16;
   if ([3, 4, 14].includes(test)) {
     // The known first neighbour can itself be a pass or a finding.
-    slide.at = at(delta + (seed & 16 ? 4500 : 0));
-    net.at = test === 14 ? slide.at : at(16500);
+    slide.geometry = at(delta + (seed & 16 ? 4500 : 0));
+    net.geometry = test === 14 ? slide.geometry : at(16500);
     slide.posts = net.posts = [other.id];
   }
   if (test === 2) {
-    rows.slide.push({...slide, id:"second", at:at(50000)});
+    rows.slide.push({...slide, id:"second", geometry:at(50000)});
     net.posts = [other.id];
   }
-  if (test === 5) other.at = [[y + 500, x]];
+  if (test === 5) other.geometry = [x, y + 500];
   const before = check(rows, cuts);
   const broken = test === 14 ? slide : net;
   const missing = ["net", "slide", null, null, null, null, "post", "pit", null, "corner"][test];
@@ -72,10 +72,10 @@ function pair(seed) {
     case 2: delete slide.posts; break;
     case 3: case 14: broken.age_group = "typo"; break;
     case 4: slide.age_group = "typo"; break;
-    case 5: other.at = [[91000000000, x]]; break;
+    case 5: other.geometry = [x, 91000000000]; break;
     case 8: post.age_group = "typo"; break;
     case 10: pit.depth = "deep"; break;
-    case 11: slide.at = []; break;
+    case 11: slide.geometry = []; break;
     case 12: delete chute.into; break;
     case 13: net.posts = 42; break;
     case 15: rows.units.net.tested_with = "stones"; break;
@@ -103,10 +103,10 @@ function pair(seed) {
     const key = "post_clear/" + post.id;
     assert.notEqual(before.get(key).status, "no_verdict");
     assert.equal(after.get(key).status, before.get(key).status);
-    expect("post_room", post.id, "missing_thing", broken.id);
+    expect("post_room", post.id, "schema", broken.id);
     retained++;
   }
-  if ([4, 5, 11].includes(test)) expect("post_clear", post.id, "missing_thing");
+  if ([4, 5, 11].includes(test)) expect("post_clear", post.id, "schema");
   if (test === 6) expect("post_near", slide.id, "missing_table", "post");
   if (test === 7) {
     expect("chute_ends", chute.id, "missing_table", "pit");
@@ -123,7 +123,7 @@ function pair(seed) {
     }
   }
   if (test === 9) expect("net_tested", net.id, "missing_table", "corner");
-  if (test === 15) expect("net_tested", net.id, "invalid_unit");
+  if (test === 15) expect("net_tested", net.id, "schema");
   for (const [key, a] of before) {
     const b = after.get(key);
     if (!b) {

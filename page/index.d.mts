@@ -10,7 +10,9 @@ export interface Result {
 }
 export interface Finding extends Result {
   version: number;
-  at: Place;
+  at: Place | null;
+  property?: string;
+  detail?: string;
   measured: number;
   unit: string;
   severity: "info" | "warning" | "error";
@@ -20,6 +22,7 @@ export interface Finding extends Result {
 export interface Gap extends Result {
   /** Missing rows when a checked piece could not answer. */
   missing?: string[];
+  cause?: string;
   reason: string;
   about: string | null;
 }
@@ -31,10 +34,8 @@ export interface Results {
 }
 export interface Report extends Results {
   tried: Results;
-  problems: Array<{ code: string; key: string; at: Place | null; found: unknown; expected: string } & (
-    | { fatal?: false; kind: string; id: string | null; row: number; property: string; text: string }
-    | { fatal: true; kind: string | null; id: null; property: string | null; text: string }
-  )>;
+  problems: Array<{ fatal: true; code: string; key: string; at: Place | null; found: unknown; expected: string;
+    kind: string | null; id: null; property: string | null; text: string }>;
   notes: { rule: string; text: string }[];
 }
 /** JSON texts from lox layout and a map, then the bytes of trusted compiled modules. */
