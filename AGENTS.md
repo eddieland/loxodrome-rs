@@ -22,6 +22,7 @@ uv run lox compile rules/tree_load.py --out out/tree_load.wasm
 uv run lox profile rules/tree_load.py --against clean
 ```
 
+Run [`lox watch RULE [FOLDER] --map FILE`](docs/watch.md) to see what changed on save, or add `--once --json` for one comparison.
 Use [`lox explain KEY`](docs/explain.md) with the same folder, map and profile to check one comparison and draw it with `--html FILE`.
 
 For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.

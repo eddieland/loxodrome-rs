@@ -335,6 +335,7 @@ page/pieces.wasm: ## The page engine with the calls for cutting and joining
 
 .PHONY: whole
 whole: library test test-native ## Check the library, whole maps and checked pieces in all hosts
+	.venv/bin/python -m tests.test_watch
 
 .PHONY: test-piece-controls
 test-piece-controls: ## Remove each safeguard in a private copy and check the test that fails
