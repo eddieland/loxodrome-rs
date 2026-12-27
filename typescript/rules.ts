@@ -78,7 +78,7 @@ export const meters = (count: number): Length => new Length(count, "m");
 /** By their numbers. What a measurement said is handed on as `as_said`. */
 const REASONS = [
   "missing_value", "missing_link", "missing_thing", "missing_height", "too_short", "not_in_data", "as_said", "beyond_reach",
-  "arithmetic", "cannot_measure",
+  "arithmetic", "cannot_measure", "horizon",
 ] as const;
 export type Reason = Exclude<(typeof REASONS)[number], "as_said">;
 
@@ -111,7 +111,11 @@ export class Ground {
 }
 
 export class Surveyed extends Ground {
-  heightUm(): number { return core.vertex_height(this._number, 1); }
+  heightUm(): number {
+    const h = core.vertex_height(this._number, 1);
+    if (Number.isNaN(h)) throw new _Unknown("missing_height", core.place_thing(this._number));
+    return h;
+  }
 }
 
 const issued = Symbol("issued by the engine");
@@ -136,6 +140,9 @@ export class GeoLine extends Geometry {
   length(): Length { return new Length(core.geometry_length(this._number)); }
 }
 class Survey extends GeoLine {
+  knowsHeight(point: Ground): boolean {
+    return core.knows_height(this._number, point._number) === 1;
+  }
   heightAt(point: Ground): Length {
     const h = core.geometry_height(this._number, point._number);
     if (Number.isNaN(h)) throw new _Unknown("missing_height", core.place_thing(point._number));
@@ -184,6 +191,16 @@ export class Thing {
   /** Let a finding name this too. What is judged is always named. */
   nameInFinding(): void {
     core.name(this._number);
+  }
+  /** Does this end own the pair in a symmetric search? */
+  precedes(other: Thing): boolean {
+    return core.precedes(this._number, other._number) === 1;
+  }
+  /** Count forward entries without following them. */
+  written(link: Link<Thing, Thing>): number {
+    const count = core.written(this._number, link.number);
+    if (count < 0) throw new _Unknown("missing_link", this._number, link.number);
+    return count;
   }
   /** Whether a link names this thing, without reading the other targets. */
   linksTo<B extends Thing>(link: Link<Thing, B>, other: B): boolean {
@@ -509,15 +526,44 @@ export function also(name: string, value: Value): void {
 /** What a rule measured. The engine compares it with the limit. */
 export interface Measured<T extends Value> {
   readonly value: T;
+  readonly lowerBound?: readonly [BoundReason, Thing];
+  readonly upperBound?: readonly [BoundReason, Thing];
   /** Where a finding points. Without it, at the first position of what is judged. */
   readonly at?: Ground;
   /** Other places that a finding shows. Their names stand in `shows` of the rule. */
   readonly show?: Readonly<Record<string, Ground>>;
 }
 
-/** Give one measurement per other thing. Finish with null. */
-export function emit<T extends Value>(other: Thing, measured: Measured<T>): void {
-  if (core.emit(other._number, Number(measured.value), measured.at?._number ?? -1) < 0) {
+type BoundReason = Exclude<Reason, "not_in_data" | "beyond_reach">;
+
+function sendBound(one: Measured<Value>): void {
+  const bound = one.lowerBound ?? one.upperBound;
+  if (!bound) return;
+  if ((one.lowerBound && one.upperBound) ||
+      core.rule_bound(one.lowerBound ? 1 : -1, REASONS.indexOf(bound[0]), bound[1]._number) < 0) {
+    throw new TypeError("give one bound on a measurement");
+  }
+}
+
+/** A callback keeps an unknown read on this partner. To judge the
+ * same partner twice, give distinct places on the first thing. Finish with null. */
+export function emit<T extends Value>(other: Thing, measured: () => Measured<T>, along?: Ground): void;
+export function emit<T extends Value>(other: Thing, measured: Measured<T>): void;
+export function emit<T extends Value>(other: Thing, measured: Measured<T> | (() => Measured<T>), along?: Ground): void {
+  let target = other._number;
+  if (typeof measured === "function") {
+    if (core.emit_begin(target, along?._number ?? -1) < 0) throw new TypeError("invalid emission");
+    target = -1;
+    try {
+      measured = measured();
+    } catch (why) {
+      if (!(why instanceof _Unknown)) throw why;
+      if (core.emit_gap(...why.numbers) < 0) throw new TypeError("invalid emission gap");
+      return;
+    }
+  }
+  sendBound(measured);
+  if (core.emit(target, Number(measured.value), measured.at?._number ?? -1) < 0) {
     throw new TypeError("invalid or repeated measurement in emit");
   }
   for (const [name, place] of Object.entries(measured.show ?? {})) {
@@ -550,6 +596,8 @@ interface Said<T extends Value> {
   readonly shows?: readonly string[];
   /** How far it looks with `near`. Whoever judges only a part of a map needs that much around it. */
   readonly reach?: Length;
+  /** Largest limit supported by the walk. */
+  readonly horizon?: NoInfer<T>;
   readonly examples: readonly Example[];
 }
 interface OnThing<T extends Value, A extends Thing> extends Said<T> {
@@ -567,11 +615,13 @@ export function rule<T extends Value, A extends Thing, B extends Thing>(said: On
 export function rule<T extends Value, A extends Thing>(said: OnThing<T, A>): Rule;
 export function rule(said: unknown): Rule {
   const declaration = said as Rule;
-  if (!declaration.numbers) return declaration;
+
   return { ...declaration, judge(...things: Thing[]) {
     active.push(declaration.numbers ?? []);
     try {
-      return (declaration.judge as (...args: Thing[]) => Judged<Value>)(...things);
+      const result = (declaration.judge as (...args: Thing[]) => Judged<Value>)(...things);
+      if (result && typeof result === "object" && "value" in result) sendBound(result);
+      return result;
     } finally {
       active.pop();
     }
@@ -631,7 +681,7 @@ export const noVerdict = (on: string, reason: Reason | "schema"): Expected => ({
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [2, 2];
+const [FORMAT, WORDS_OF_CORE] = [3, 3];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;
@@ -675,6 +725,7 @@ export function _said(rule: Rule, about: Files) {
       limit: { ...limit, of: limit.of?.name ?? null },
       numbers: (rule.numbers ?? []).map((n) => ({ ...n, of: n.of?.name ?? null })),
       ...(reach && { reach: plain(reach) }),
+      ...(rule.horizon !== undefined && { horizon: plain(rule.horizon) }),
     },
     examples: examples.map(({ name, things, expect, north_up }) => ({
       name,

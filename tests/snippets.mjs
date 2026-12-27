@@ -38,6 +38,16 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Slide", "return it.written(Frame.posts);"),
+  count("Slide", 'return it.knows("corner") ? 1 : 0;'),
+  count("Chute", "return it.geometry.knowsHeight(it.start()) ? 1 : 0;"),
+  count("Post", "for (const p of near(Post, it, meters(2))) if (it.precedes(p)) emit(p, { value: 1 }); return null;"),
+  count("Post", 'return { value: 1, upperBound: ["missing_link", it] };'),
+  count("Post", 'return { value: 1, lowerBound: ["missing_link", it] };'),
+  count("Slide", 'for (const p of it.posts) emit(p, () => ({ value: p.ageGroup === "all" ? 1 : 0 })); return null;'),
+  count("Slide", 'for (const p of it.posts) { emit(p, () => ({ value: 1 }), it.start()); emit(p, () => ({ value: 2 }), it.end()); } return null;'),
+  count("Slide", 'for (const p of it.posts) emit(p, () => ({ value: 1, upperBound: ["missing_link", p] })); return null;'),
+  size("Slide", 'for (const p of it.posts) emit(p, () => ({ value: mm(squareRoot(-1, p)) })); return null;'),
   count("Post", "let n = 0; for (const frame of near(Frame, it, meters(2))) if (frame.linksTo(Frame.posts, it)) n += 1; return n;"),
   count("Chute", "return it.linksTo(Chute.into, it.into) ? 1 : 0;"),
   // Profiles are kept in the engine. A section and a list both survive other questions.
@@ -333,7 +343,7 @@ export const REFUSED = [
   no("Slide", "return it.posts[it.posts.length / 2] ? 1 : 0;", "a position is a whole number"),
   no("Slide", "return it.length().base;", "ask a quantity for `.count("),
   no("Slide", "return new Length(3).count(\"mm\") > 1 ? 1 : 0;", "say the unit"),
-  no("Slide", "return it.knows(\"posts\") ? 1 : 0;", "only for a value, and not for a link"),
+  no("Slide", "return it.knows(\"posts\") ? 1 : 0;", "knows needs a value or single link"),
   no("Slide", "return seen.length;", "stand at the top of a rule|stays as it is written", "const seen: string[] = []; seen.push(\"a\");"),
   no("Slide", "return count(3);", "calls itself|needs a loop", "function count(n: number): number { return n > 0 ? count(n - 1) : 0; }"),
   no("Slide", "return pick([1]) ?? 0;", "without `<T>`", "function pick<T>(all: T[]): T | undefined { return all[0]; }"),

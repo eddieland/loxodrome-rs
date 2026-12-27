@@ -429,7 +429,11 @@ impl Told {
             let limit = &finding["limit"];
             let mut line = vec![
               json!(on),
-              json!(in_unit(&finding["measured"])),
+              json!(format!(
+                "{}{}",
+                crate::judging::bound(finding),
+                in_unit(&finding["measured"])
+              )),
               json!(crate::judging::describe_limit(limit, &in_unit(&limit["value"]))),
             ];
             if let Some(names) = named.get(&on) {
@@ -446,10 +450,23 @@ impl Told {
         .filter(|one| !undecided.contains(&one.on));
       some
         .take(most)
-        .map(|one| json!([one.on, unit.says(one.value), unit.says(one.limit)]))
+        .map(|one| {
+          json!([
+            one.on,
+            format!("{}{}", one.bound, unit.says(one.value)),
+            unit.says(one.limit)
+          ])
+        })
         .collect()
     };
+    // A bound or a pass at the diagnostic cap can hide a reading even
+    // when we try to force a failure. Do not claim a range or a total.
+    let incomplete = (!tried.is_largest() && tried.section["rule"].get("horizon").is_some())
+      || list(&tried.section, "reads").iter().any(|word| word == "rule_bound");
     let ends = |all: fn(f64, f64) -> f64| {
+      if incomplete {
+        return None;
+      }
       measured
         .iter()
         .map(|one| one.value)
@@ -478,12 +495,12 @@ impl Told {
     let count = measured.len();
     if judged == 0 {
       self.look(tried.judges_nothing(asked));
-    } else if count == 0 && unknown == 0 {
+    } else if count == 0 && unknown == 0 && findings.is_empty() && asked.nothing == asked.judged {
       self.look("it measures nothing on the whole map. Is the condition the right way round?");
     } else if findings.is_empty() && count > 0 {
       self.look("it finds nothing on this map. If you know of something there that is wrong, look for its value above");
     }
-    if count >= 5 && findings.len() * 2 > count {
+    if !incomplete && count >= 5 && findings.len() * 2 > count {
       self.look(format!(
         "it finds {} of {count} that it measures. Is the limit in the right unit, and is that what somebody wants to read?",
         findings.len()
@@ -519,7 +536,7 @@ impl Told {
     let lost: Vec<_> = measured
       .iter()
       .filter(over)
-      .filter(|one| !fails.contains(&one.on))
+      .filter(|one| one.bound.is_empty() && !fails.contains(&one.on))
       .collect();
     if let Some(worst) = lost.last() {
       let list = if worst.limit == 0.0 { "look" } else { "wrong" };
@@ -684,8 +701,8 @@ impl Tried<'_> {
 
   /// Everything that it measures on the map, the worst last.
   fn measured(&self) -> Result<Vec<Measured>, String> {
-    // With limits that nothing keeps, a finding has every value. They differ,
-    // so that it also says which of them it is.
+    // Force failures to recover readings. A declared horizon caps even
+    // this diagnostic run. A value at the cap can still pass a minimum.
     let way = if self.is_largest() { 1.0 } else { -1.0 };
     let mut section = self.section.clone();
     let rule = &mut section["rule"];
@@ -697,9 +714,13 @@ impl Tried<'_> {
     // In the order of the real ones: of both ends of a link, the stricter
     // limit has to be the same as before.
     let limits = self.limits();
+    let mut base = FAR * way;
+    if let Some(horizon) = rule.get("horizon") {
+      base = base.min(self.count(horizon).floor() - (limits.len() - 1) as f64);
+    }
     let instead = |limit: f64| {
       let at = limits.iter().position(|one| *one == limit).unwrap_or_default();
-      FAR * way + at as f64
+      base + at as f64
     };
     self.set(&mut rule["limit"]["value"], instead(self.limit()));
     rule["exceptions"] = exceptions
@@ -716,10 +737,11 @@ impl Tried<'_> {
     let mut all: Vec<Measured> = list(&said, "findings")
       .iter()
       .filter_map(|one| {
-        let which = one["limit"]["value"].as_f64()? - FAR * way;
+        let which = one["limit"]["value"].as_f64()? - base;
         let limit = *limits.get(which as usize)?;
         Some(Measured {
           value: one["measured"].as_f64()?,
+          bound: crate::judging::bound(one),
           limit,
           on: subject(one),
         })
@@ -888,6 +910,7 @@ impl Tried<'_> {
 /// What was measured on a thing or a link, in the smallest unit.
 struct Measured {
   value: f64,
+  bound: &'static str,
   limit: f64,
   on: String,
 }

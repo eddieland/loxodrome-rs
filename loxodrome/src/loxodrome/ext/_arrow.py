@@ -196,6 +196,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("subjects", pa.list_(text)),
             ("severity", text),
             ("measured", integer),
+            ("bound", text),
             ("unit", text),
             ("limit_name", text),
             ("limit_value", integer),

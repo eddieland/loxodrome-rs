@@ -43,7 +43,47 @@ impl End {
 }
 
 impl Rule {
-  pub(super) fn verdict(&self, readings: &[Reading<'_>]) -> Result<Option<Breach>, Gap> {
+  /// With fixed settings, failure is monotone in the primary reading.
+  /// Compare both extremes of the interval with all the same selectors.
+  pub(super) fn verdict(
+    &self,
+    readings: &mut [Reading<'_>],
+    bound: Option<&crate::session::Bound>,
+  ) -> Result<Option<Breach>, Gap> {
+    let Some(bound) = bound else {
+      return self.exact(readings);
+    };
+    let count = readings[0].count;
+    let endpoint = self.exact(readings);
+    readings[0].count = f64::from(bound.direction) * f64::INFINITY;
+    let unbounded = self.exact(readings);
+    readings[0].count = count;
+    let (best, worst) = if bound.direction == i32::from(readings[0].direction) {
+      (endpoint, unbounded)
+    } else {
+      (unbounded, endpoint)
+    };
+    match (best, worst) {
+      (Ok(Some(mut breach)), Ok(Some(other))) => {
+        // The best case proves the failure. The worst sees every
+        // possible additional breach, including a more severe one.
+        breach.held.severity = other.held.severity;
+        let name = readings[breach.slot].name;
+        breach.alternatives = readings
+          .iter()
+          .enumerate()
+          .filter(|(i, r)| r.name != name && (*i == other.slot || other.alternatives.iter().any(|n| n == r.name)))
+          .map(|(_, r)| r.name.to_owned())
+          .collect();
+        Ok(Some(breach))
+      }
+      (_, Ok(None)) => Ok(None),
+      (Err(a), Err(b)) if a == b => Err(a),
+      _ => Err(bound.gap.clone()),
+    }
+  }
+
+  fn exact(&self, readings: &[Reading<'_>]) -> Result<Option<Breach>, Gap> {
     let mut possible = vec![false; readings.len()];
     let mut severity = Severity::Info;
     let mut unsure = None;

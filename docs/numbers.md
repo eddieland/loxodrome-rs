@@ -266,3 +266,40 @@ keeps its own names, location, shown places and any extra measurements
 given with `also`.
 A gap raised by the rule cancels that call's pending readings. In that case
 review reuses the gap itself until an input or the map changes.
+
+## Bounds and horizons
+
+The [longest walk](../tests/park/rules/post_depth.py) follows each frame's
+chain of corners. A known null ends a chain. When an outgoing link is
+missing, keep the longest prefix seen on **any** branch and the frame whose
+chain could continue.
+
+| Language | Lower bound on depth | Declaration on the rule |
+| --- | --- | --- |
+| Python | `Measured(depth).lower_bound("missing_link", frame)` | `horizon=4` |
+| TypeScript | `{ value: depth, lowerBound: ["missing_link", frame] }` | `horizon: 4` |
+| Rust | `measured(depth).lower_bound(Reason::MissingLink, frame)` | `.horizon(4)` |
+
+With a maximum of two levels, three already break the limit. Two with
+an unknown remainder give a gap about that frame. At depth four the rule
+stops even on a cycle and gives a lower bound with reason `horizon`.
+A maximum of four then gives a gap. A maximum of five is refused on
+loading, even as the upper end of a range, in an exception or in a profile.
+
+For an upper bound write `upper_bound` or `upperBound`. The primary reading
+may have one bound. Every additional reading stays exact. After rounding in
+the limit's unit, the engine checks the endpoint and the open end of the
+interval with the same settings. A pass or failure is certain only when
+every possible completion agrees. A finding reports `bound` if the reading
+shown is bounded. Replaying with a different limit can turn it into a gap.
+
+For a distance obtained from a search, use the same length for the search,
+`reach` and `horizon` as in [post pair](../tests/park/rules/post_pair.ts).
+A length horizon cannot exceed the declared reach. Reach alone constrains
+where a rule can look. For instance, the vertical clearance between two
+crossing chutes can exceed their horizontal search radius.
+
+`lox try` labels bounded findings “at least” or “at most”. For rules that
+can return a bound or have a minimum with a horizon, the preview omits
+the overall range. Its list of near misses can leave out passing readings
+at the horizon. The rule still judges them against the real limit.

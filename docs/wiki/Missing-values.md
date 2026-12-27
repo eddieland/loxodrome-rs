@@ -50,6 +50,8 @@ Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.
 
 ## How far a search reads
 
+To check a height without claiming it is known, ask `knows_height` (`knowsHeight` in TypeScript) at a place on that survey. A missing observation makes it false. To give a gap for one partner without losing another finding, make the read inside the `emit` callback. A read that fails while selecting partners still ends the call. See the [park crossings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
+
 The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. The rule checks the supports of each frame it visits. `post.room` needs both frames, so it gets a gap and its partial findings are discarded. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.
 
 ## Checking one id

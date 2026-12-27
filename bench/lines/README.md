@@ -75,8 +75,8 @@ and height checks still apply on every read.
 
 ## What changed in the park
 
-* The file and module boundary is layout 2, rule and measurement format 2,
-  core revision 2. Removed the format 1 reader, kind shape declarations,
+* The file and module boundary is layout 2, rule and measurement format 3,
+  core revision 3. Removed the format 1 reader, kind shape declarations,
   latitude-first rows, special `at` and parallel `heights_mm` columns,
   untyped height reads, `was` aliases, prior word sets and the page fallback. Rebuild the
   modules together. There is no converter. A finding's `at` still marks its

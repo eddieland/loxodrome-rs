@@ -885,6 +885,11 @@ impl<'s, 'a> Body<'s, 'a> {
           None if matches!(gives, Type::Maybe(_)) => zeros(&gives, out),
           None => return Err(Problem::new(at, format!("return a value: {}", gives.shown()))),
         }
+        if gives == Type::Measured && self.shared.world.rule().ok() == Some(self.number) {
+          let address = self.local(ValType::I32);
+          out.push(tee(address));
+          self.send_bound(address, at, out);
+        }
         out.push(Op::W(W::Return));
         self.known = None;
       }

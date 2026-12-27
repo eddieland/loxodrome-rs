@@ -21,12 +21,12 @@ use serde_json::{Map as Object, Value, json};
 use crate::map::{Shape, Thing};
 use crate::rule::{Number, Section, Severity, Unit};
 use crate::schema::{Kind, Property, Schema};
-use crate::session::{self, Emission, Label, Slot, with};
+use crate::session::{self, Destination, Emission, Failure, Label, Slot, Unknown, with};
 use crate::settings::{self, Settings};
 
 /// Why there is no verdict, by the number that a module says. [`SAID`] is none
 /// of them, and only holds its place.
-pub const REASONS: [&str; 10] = [
+pub const REASONS: [&str; 11] = [
   "missing_value",
   "missing_link",
   "missing_thing",
@@ -37,6 +37,7 @@ pub const REASONS: [&str; 10] = [
   "beyond_reach",
   "arithmetic",
   "cannot_measure",
+  "horizon",
 ];
 const MISSING_VALUE: &str = REASONS[0];
 const MISSING_LINK: &str = REASONS[1];
@@ -78,7 +79,7 @@ struct Link {
 type Gap = (String, String);
 
 /// The other thing in an emission and the subjects of that measurement.
-type Target<'a> = (i32, &'a [Thing]);
+type Target<'a> = (&'a Destination, &'a [Thing]);
 
 /// What holds for a thing: the limit in its unit, the exception that set it,
 /// and how bad it is to break it.
@@ -249,6 +250,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "examples": section.examples.len(),
       "measures": section.measures,
       "reach_um": rule.reach,
+      "horizon":section.rule.horizon,
       "has_place": has_place,
       "version": section.rule.version,
       "rerun": rule.settings.numbers.iter().filter(|n| n.stricter == 0).map(|n|&n.name).collect::<Vec<_>>(),
@@ -452,48 +454,16 @@ pub fn judge_emitted(rule: i32) -> i32 {
 /// number of what a measurement said. -1 if that cannot be: see [`judge_said`].
 pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32 {
   let noted = answered(rule, |rule| {
-    let (reason, about, subject, property) = if reason == SAID {
-      let said = with(|session| session.reason(subject));
-      let said = said.ok_or("the rule hands on a reason that nobody gave")?;
-      (said.reason, said.about, said.subject, said.property)
-    } else {
-      (reason, about, subject, property)
-    };
     let (first, _) = rule.now.ok_or("a gap without a judgement")?;
-    let why = reason_of(reason).ok_or("the rule gives a reason that there is not")?;
-    let gap = match about {
-      A_TEXT => {
-        let own = ABSENT.checked_sub(subject).and_then(|at| usize::try_from(at).ok());
-        let own = own.and_then(|at| rule.section.texts.get(at)).cloned();
-        let text = own
-          .or_else(|| with(|session| session.map()?.texts.get(subject as u32).map(str::to_owned)))
-          .ok_or("the rule gives a text that there is not")?;
-        (why.to_owned(), text)
-      }
-      A_THING => {
-        let name = with(|session| session.map()?.known_id(subject as Thing).map(str::to_owned))
-          .ok_or("the rule has no verdict on something that there is not")?;
-        (why.to_owned(), name)
-      }
-      A_PROPERTY
-        if with(|session| {
-          session
-            .map()
-            .is_some_and(|map| map.known_id(subject as Thing).is_some())
-        }) =>
-      {
-        let property = usize::try_from(property)
-          .ok()
-          .and_then(|number| rule.schema.properties.get(number));
-        missing(
-          property.ok_or("the rule misses a property that there is not")?,
-          subject,
-          why,
-          first,
-        )
-      }
-      _ => return Err("the rule has no verdict on something that there is not".to_owned()),
-    };
+    let gap = rule.read_gap(
+      Unknown {
+        reason,
+        about,
+        subject,
+        property,
+      },
+      false,
+    )?;
     with(session::Session::take_emissions);
     if rule.blocked() {
       return Ok(());
@@ -547,7 +517,9 @@ pub fn judge_reuse(previous: i32, next: i32) -> i32 {
 /// Record a completed call with no applicable measurement.
 pub fn judge_nothing(rule: i32) -> i32 {
   answered(rule, |r| {
-    if !r.blocked() {
+    if r.blocked() {
+      with(session::Session::take_emissions);
+    } else {
       r.save(reuse::Saved::Nothing);
     }
     Ok(())
@@ -697,8 +669,13 @@ fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: 
 }
 
 pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
-  if id.contains(['%', '/', '@']) {
-    Cow::Owned(id.replace('%', "%25").replace('/', "%2F").replace('@', "%40"))
+  if id.contains(['%', '/', '@', '#']) {
+    Cow::Owned(
+      id.replace('%', "%25")
+        .replace('/', "%2F")
+        .replace('@', "%40")
+        .replace('#', "%23"),
+    )
   } else {
     Cow::Borrowed(id)
   }
@@ -743,6 +720,19 @@ fn missing(one: &Property, thing: i32, reason: &str, judged: i32) -> Gap {
 pub(crate) fn position(place: i32) -> Option<Value> {
   let (lat, lon) = (session::place_lat_ndeg(place), session::place_lon_ndeg(place));
   (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
+}
+
+fn pin(first: i32, place: i32) -> Option<Value> {
+  if place >= 0 {
+    return position(place);
+  }
+  if let Some(at) = with(|s| {
+    let source = s.call.source_list.as_ref()?.thing;
+    Some(s.map()?.omission(source)?.finding["at"].clone())
+  }) {
+    return (!at.is_null()).then_some(at);
+  }
+  position(session::place_on(first, 0))
 }
 
 impl Rule {
@@ -876,7 +866,89 @@ impl Rule {
     });
   }
 
+  fn read_gap(&self, read: Unknown, local: bool) -> Result<Gap, String> {
+    let Unknown {
+      reason,
+      about,
+      subject,
+      property,
+    } = read;
+    let (reason, about, subject, property) = if reason == SAID {
+      let said = with(|session| session.reason(subject));
+      let said = said.ok_or("the rule hands on a reason that nobody gave")?;
+      (said.reason, said.about, said.subject, said.property)
+    } else if local && about == A_PROPERTY {
+      let (kind, name) = self
+        .section
+        .properties
+        .get(property as usize)
+        .ok_or("unknown property in emission")?;
+      let property = self
+        .schema
+        .properties
+        .iter()
+        .find(|p| &p.of == kind && &p.name == name)
+        .ok_or("unknown property in emission")?;
+      (reason, about, subject, property.number as i32)
+    } else {
+      (reason, about, subject, property)
+    };
+    let (first, _) = self.now.ok_or("a gap without a judgement")?;
+    let why = reason_of(reason).ok_or("the rule gives a reason that there is not")?;
+    let gap = match about {
+      A_TEXT => {
+        let own = ABSENT.checked_sub(subject).and_then(|at| usize::try_from(at).ok());
+        let own = own.and_then(|at| self.section.texts.get(at)).cloned();
+        let text = own
+          .or_else(|| with(|session| session.map()?.texts.get(subject as u32).map(str::to_owned)))
+          .ok_or("the rule gives a text that there is not")?;
+        (why.to_owned(), text)
+      }
+      A_THING => {
+        let name = with(|session| session.map()?.known_id(subject as Thing).map(str::to_owned))
+          .ok_or("the rule has no verdict on something that there is not")?;
+        (why.to_owned(), name)
+      }
+      A_PROPERTY
+        if with(|session| {
+          session
+            .map()
+            .is_some_and(|map| map.known_id(subject as Thing).is_some())
+        }) =>
+      {
+        let property = usize::try_from(property)
+          .ok()
+          .and_then(|number| self.schema.properties.get(number));
+        missing(
+          property.ok_or("the rule misses a property that there is not")?,
+          subject,
+          why,
+          first,
+        )
+      }
+      _ => return Err("the rule has no verdict on something that there is not".to_owned()),
+    };
+    Ok(gap)
+  }
+
   fn finish_emission(&mut self, mut one: Emission) -> Result<i32, String> {
+    if let Some(failure) = one.gap {
+      let gap = match failure {
+        Failure::Read(read) => self.read_gap(read, true)?,
+        Failure::Said(reason, about) => (reason, about),
+      };
+      let (first, _) = self.now.ok_or("a gap without a judgement")?;
+      if self.saving() {
+        self.save(reuse::Saved::Unknown {
+          gap: gap.clone(),
+          named: one.named.clone(),
+          target: Some(one.target.clone()),
+          cause: one.cause.clone(),
+        });
+      }
+      self.note_cause(first, gap, Some((&one.target, &one.named)), one.cause);
+      return Ok(2);
+    }
     self.shown.clear();
     for (label, place) in one.shown.drain(..) {
       let name = match label {
@@ -890,8 +962,11 @@ impl Rule {
       };
       self.show(name, place)?;
     }
-    with(|s| s.call.numbers = one.numbers);
-    self.measured(one.value, one.place, Some((one.other, &one.named)))
+    with(|s| {
+      s.call.numbers = one.numbers;
+      s.call.bound = one.bound;
+    });
+    self.measured(one.value, one.place, Some((&one.target, &one.named)))
   }
 
   /// Something else is judged now.
@@ -932,6 +1007,16 @@ impl Rule {
   }
 
   fn blocked(&mut self) -> bool {
+    if let Some(gaps) = with(|s| {
+      let source = s.call.source_list.as_ref().filter(|source| !source.read)?;
+      let o = s.map()?.omission(source.thing)?;
+      let mut gaps = source_gaps(&self.section.rule.id, &o.id, &[], "schema", &o.reason().1);
+      gaps[0]["cause"] = o.finding["key"].clone();
+      Some(gaps)
+    }) {
+      self.gaps.extend(gaps);
+      return true;
+    }
     let Some((reason, about)) = with(|s| s.call.blocked.clone()) else {
       return false;
     };
@@ -940,6 +1025,19 @@ impl Rule {
     // This may be an exception lookup. Another profile may never read it.
     self.note(first, gap, None);
     true
+  }
+
+  // A source rejected solely for absent destinations still has a trusted
+  // written list. Its evidence cannot stand in for any other columns.
+  // An interpreted rule has no import list. Check its actual read at finish.
+  fn entries_only(&self) -> bool {
+    self.link.is_none()
+      && self.reach.is_none()
+      && self.settings.limits_by.is_empty()
+      && self.section.measures.is_empty()
+      && self.section.reads.as_ref().is_none_or(|reads| {
+        reads.iter().any(|name| name == "written") && reads.iter().all(|name| session::list_word(name))
+      })
   }
 
   fn begin(&mut self, thing: i32) -> i32 {
@@ -953,6 +1051,12 @@ impl Rule {
         return None;
       }
       let o = map.omission(thing as Thing)?;
+      if self.entries_only()
+        && (self.section.reads.is_some() || s.interpreting())
+        && o.finding["rule"] == "schema.missing_target"
+      {
+        return None;
+      }
       let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
       let cause = Some(o.finding["key"].clone());
       Some((o.id.clone(), ends, o.reason(), cause))
@@ -1008,10 +1112,22 @@ impl Rule {
     self.turn(thing, other);
     self.look_up(&[thing, other], thing);
     if self.blocked() || self.is_off() || (self.cache.is_some() && self.replay()) {
-      NEXT
-    } else {
-      other
+      return NEXT;
     }
+    with(|s| {
+      if let Some(map) = s.map()
+        && map.kind(thing as Thing) == crate::map::NOT_HERE
+        && let Some(o) = map.omission(thing as Thing)
+        && o.finding["rule"] == "schema.missing_target"
+      {
+        s.call.source_list = Some(session::ListSource {
+          thing: thing as Thing,
+          kind: o.kind,
+          read: false,
+        });
+      }
+    });
+    other
   }
 
   /// What holds for these things, for the measurement that comes.
@@ -1057,7 +1173,11 @@ impl Rule {
   }
 
   fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>) {
-    if reason == NOT_IN_DATA {
+    self.note_cause(thing, (reason, about), emitted, None);
+  }
+
+  fn note_cause(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>, cause: Option<String>) {
+    if reason == NOT_IN_DATA && emitted.is_none() {
       *self.not_in_data.entry(about).or_default() += 1;
       return;
     }
@@ -1068,7 +1188,7 @@ impl Rule {
       "reason": reason, "about": about,
     });
     let cause = with(|s| {
-      s.cause().or_else(|| {
+      cause.or_else(|| s.cause()).or_else(|| {
         if !matches!(reason.as_str(), "missing_thing" | "unknown_incoming") {
           return None;
         }
@@ -1096,8 +1216,12 @@ impl Rule {
         .into_iter()
         .filter(|&t| t >= 0)
         .map(|t| name(t as Thing));
-      let target = emitted.map(|(other, _)| name(other as Thing));
-      let key = result_key(&self.section.rule.id, judged, target);
+      let target = emitted.map(|(other, _)| name(other.other as Thing));
+      let mut key = result_key(&self.section.rule.id, judged, target);
+      if let Some(station) = emitted.and_then(|(target, _)| target.station.as_ref()) {
+        key.push('#');
+        key.push_str(station);
+      }
       let named = emitted.map_or(session.named(), |(_, named)| named);
       let subjects = named.iter().map(|&t| name(t).to_owned()).collect();
       (key, subjects)
@@ -1113,17 +1237,14 @@ impl Rule {
 
   fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
-      let at = position(if place < 0 {
-        session::place_on(self.now.ok_or("nothing is judged")?.0, 0)
-      } else {
-        place
-      });
+      let at = pin(self.now.ok_or("nothing is judged")?.0, place);
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
         (names.to_vec(), s.call.numbers.clone())
       });
       self.save(reuse::Saved::Reading {
-        other: emitted.map(|(other, _)| other),
+        bound: with(|s| s.call.bound.clone()),
+        target: emitted.map(|(target, _)| target.clone()),
         value,
         at,
         named,
@@ -1181,7 +1302,11 @@ impl Rule {
         count,
       });
     }
-    let verdict = self.verdict(&readings);
+    let bound = with(|s| s.call.bound.take());
+    if bound.as_ref().is_some_and(|b| b.gap.0 == "horizon") && rule.horizon.is_none() {
+      return Err("declare the horizon on the rule".into());
+    }
+    let verdict = self.verdict(&mut readings, bound.as_ref());
     if checking {
       for (slot, reading) in readings.iter().enumerate() {
         let distance = (reading.count - reading.default) * f64::from(reading.direction);
@@ -1212,11 +1337,11 @@ impl Rule {
     let (name, unit, count) = (reading.name.to_owned(), reading.unit.to_owned(), reading.count);
     self.meets(held.by.map(|at| (at, None)));
     let at = saved
-      .unwrap_or_else(|| position(if place < 0 { session::place_on(first, 0) } else { place }))
+      .unwrap_or_else(|| pin(first, place))
       .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
-    self.findings.push(json!({
+    let mut finding = json!({
       "key": key,
       "rule": rule.id,
       "version": rule.version,
@@ -1233,7 +1358,13 @@ impl Rule {
         "where": held.by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place)),
       },
       "shown": std::mem::take(&mut self.shown),
-    }));
+    });
+    if breach.slot == 0
+      && let Some(bound) = bound
+    {
+      finding["bound"] = if bound.direction == 1 { "lower" } else { "upper" }.into();
+    }
+    self.findings.push(finding);
     Ok(1)
   }
 

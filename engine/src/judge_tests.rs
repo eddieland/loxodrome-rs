@@ -26,7 +26,7 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 2, "words_of_core": 2, "schema": on()["digest"], "words": {},
+    "format": 3, "words_of_core": 3, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
     "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
@@ -375,7 +375,7 @@ fn a_reason_goes_from_a_measurement_to_a_rule() {
   // The same as if the rule had read it, so twice the same is there once.
   assert_eq!(json!([["missing_value", "b"], ["too_short", "a"]]), json!(gaps));
   // A text, no such reason, and one that nobody gave.
-  for (reason, about, subject) in [(0, 0, -3), (10, 1, 0), (-1, 1, 0), (6, 0, 1 << 30)] {
+  for (reason, about, subject) in [(0, 0, -3), (11, 1, 0), (-1, 1, 0), (6, 0, 1 << 30)] {
     unknown(4, 1, 0, 0);
     assert_eq!((unknown(reason, about, subject, 0), why()), (-1, -1), "{reason}");
   }
@@ -466,7 +466,7 @@ fn a_rule_that_does_not_fit_is_refused() {
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
     ("/format", json!(1), "rebuild for format"),
-    ("/format", json!(3), "rebuild for format"),
+    ("/format", json!(2), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -1276,9 +1276,9 @@ fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_
   old["format"] = json!(1);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 1 is unsupported, rebuild for format 2."
+    "Rule format 1 is unsupported, rebuild for format 3."
   );
-  old["format"] = json!(2);
+  old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
 }
 
@@ -1782,4 +1782,104 @@ fn joint_gap_ignores_a_flag_that_only_changes_severity() {
     120000.,
   );
   assert_eq!(report["gaps"][0]["about"], "count");
+}
+
+#[test]
+fn an_emission_owns_its_reads_its_place_and_its_extra_names() {
+  use crate::judge::{judge_emitted, judge_remember};
+  use crate::session::{emit, emit_begin, emit_gap, name};
+  let mut section = section();
+  section["rule"]["kind"] = json!("line");
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({"crs":"OGC:CRS84",
+    "line":[{"id":"L#1","plan":[[0,0,null],[90,0,null]]}],
+    "thing":[{"id":"P"},{"id":"extra"}]
+  }));
+  judge_remember(rule, 1);
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  let a = place_on(0, 0);
+  let b = place_on(0, 1);
+  assert_eq!(emit_begin(1, b), 0);
+  name(2);
+  assert_eq!(emit_gap(0, 2, 1, 0), 0);
+  assert_eq!(emit_begin(1, a), 0);
+  assert_eq!(emit(-1, 99_000., a), 0);
+  assert_eq!(judge_emitted(rule), 2);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["findings"][0]["key"], "thing.wide/L%231@P#0");
+  assert_eq!(said["findings"][0]["subjects"], json!(["L#1", "P"]));
+  assert_eq!(said["gaps"][0]["key"], "thing.wide/L%231@P#1");
+  assert_eq!(said["gaps"][0]["subjects"], json!(["L#1", "P", "extra"]));
+  assert_eq!(said["gaps"][0]["reason"], "missing_value");
+  assert_eq!(judge_at(rule, 0, 0), -2);
+  assert_eq!(judge_said(rule).unwrap(), said);
+}
+
+#[test]
+fn a_started_measurement_must_finish_even_on_an_empty_return() {
+  use crate::judge::judge_nothing;
+  use crate::session::{emit_begin, emit_gap};
+  let mut section = section();
+  section["rule"]["exceptions"] = json!([]);
+  for duplicate in [false, true] {
+    let rule = open(&section).unwrap();
+    map(&json!({"crs":"OGC:CRS84","thing":[{"id":"first"},{"id":"second"}]}));
+    assert_eq!(judge_at(rule, 0, 0), -1);
+    assert_eq!(emit_begin(1, -1), 0);
+    if duplicate {
+      assert_eq!(emit_gap(3, 1, 1, 0), 0);
+      assert_eq!(emit_begin(1, -1), 0);
+      assert_eq!(emit_gap(3, 1, 1, 0), -1);
+    }
+    if crate::judge::judge_emitted(rule) == 0 {
+      judge_nothing(rule);
+    }
+    let error = judge_said(rule).unwrap_err();
+    assert!(
+      error.contains(if duplicate {
+        "same thing twice"
+      } else {
+        "unfinished emission"
+      }),
+      "{error}"
+    );
+  }
+}
+
+#[test]
+fn inclusive_limits_compare_the_entire_half_line() {
+  use crate::session::rule_bound;
+  for stricter in [-1, 1] {
+    let mut section = section();
+    section["rule"]["exceptions"] = json!([]);
+    section["rule"]["limit"]["stricter"] = json!(stricter);
+    let rule = open(&section).unwrap();
+    map(&json!({"crs":"OGC:CRS84","thing":[{"id":"first"},{"id":"branch"}]}));
+    for direction in [-1, 1] {
+      for distance in [-1, 0, 1] {
+        assert_eq!(judge_at(rule, 0, 0), -1);
+        assert_eq!(rule_bound(direction, 1, 1), 0);
+        let certain_failure = stricter == direction && distance > 0;
+        let certain_pass = stricter != direction && distance <= 0;
+        let at = crate::session::place_at(0., 0., 0., 0., 0.);
+        let result = judge_measured(rule, f64::from(100_000 + 1000 * stricter * distance), at);
+        let said = judge_said(rule).unwrap();
+        if certain_failure {
+          assert_eq!(result, 1);
+          assert_eq!(
+            said["findings"][0]["bound"],
+            if direction == 1 { "lower" } else { "upper" }
+          );
+        } else if certain_pass {
+          assert_eq!(result, 0);
+          assert_eq!(said["gaps"], json!([]));
+          assert_eq!(said["findings"], json!([]));
+        } else {
+          assert_eq!(result, 2);
+          assert_eq!(said["gaps"][0]["about"], "branch");
+        }
+      }
+    }
+  }
 }

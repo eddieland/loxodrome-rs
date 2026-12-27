@@ -77,6 +77,7 @@ pub struct Rule<T: 'static> {
   pub(crate) ends: &'static [i32],
   pub(crate) shows: &'static [&'static str],
   pub(crate) reach: Option<Length>,
+  pub(crate) horizon: Option<T>,
 }
 
 impl<T: Value> Rule<T> {
@@ -91,6 +92,7 @@ impl<T: Value> Rule<T> {
       ends: &[],
       shows: &[],
       reach: None,
+      horizon: None,
     }
   }
   /// Inputs and further limits, in tie-breaking order.
@@ -148,6 +150,11 @@ impl<T: Value> Rule<T> {
   /// of a map needs that much around it.
   pub const fn reach(mut self, reach: Length) -> Self {
     self.reach = Some(reach);
+    self
+  }
+  /// Largest allowed limit when the walk can stop early.
+  pub const fn horizon(mut self, end: T) -> Self {
+    self.horizon = Some(end);
     self
   }
   /// Names of the other places that a finding shows.

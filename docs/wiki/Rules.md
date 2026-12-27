@@ -1,6 +1,6 @@
 # Rules
 
-A rule judges one thing or one link at a time. It can return one measurement or emit one for each target. The engine decides whether each value breaks a limit and writes the finding. Start with [[A tour]] to see one run, or [[Debug a rule]] if the result surprised you. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md) covers writing the rule.
+A rule judges one thing or one link at a time. It can return one measurement or emit one for each target or crossing. The engine decides whether each value breaks a limit and writes the finding. Start with [[A tour]] to see one run, or [[Debug a rule]] if the result surprised you. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md) covers writing the rule.
 
 ## Where does a finding get its position?
 
@@ -39,7 +39,7 @@ The host asks `judge_begin` how many times to judge a row. A link can occur more
 
 **If the rule stops, it loses its partial report.** `judge_said` returns an error. Half a list of findings could look like a complete one. A gap is different. It records a completed attempt without a verdict.
 
-`emit` saves all readings, names and places for one target. Supply additional readings with `also` before each emission. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A rule that searches for targets should cover the full range of allowed profile limits. On a map edit, replace all results from each affected first thing.
+`emit` saves all readings, names and places for one target or crossing. Put reads in the callback to keep missing answers local to that emission. Outside the callback an unanswered read still cancels the whole call. The callback must supply one measurement or a reason for a gap. Supply additional readings with `also` before each emission. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A rule that searches for targets should cover the full range of allowed profile limits. On a map edit, replace all results from each affected first thing.
 
 With `remember` enabled, the engine keeps every target, even a pass or a reading that gave no verdict. After a limit edit, the engine uses the same [key builder](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) as a fresh run and compares each reading again. See the [three targets with reserved characters in their ids](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#three-readings-from-one-post). A gap returned by the rule itself cancels the pending measurements and is saved with its names. Checked pieces need a new plan for a new profile.
 
@@ -56,6 +56,8 @@ A flag works like a choice with two values. Write `where = { staffed = false }` 
 With a missing selector, the engine considers all possible limits. [[Missing values]] walks through a swing whose age group is missing. For a required choice with an exception for every possible value there is no extra general case. An optional choice can also be empty.
 
 A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. Judge a forward link. A computed reverse link cannot be the link the rule judges.
+
+A measurement can give a lower or upper bound and name an unfinished branch. The engine checks every possible completion. If the result depends on that branch, its reason and id go in a gap. A finding reports `bound` when the value shown is bounded. A declared horizon caps the default, exceptions, range and profiles.
 
 With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
 
@@ -78,7 +80,7 @@ A profile is checked against its rule. It cannot silently loosen an exception. A
 
 ## Findings and gaps
 
-A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. An emission adds its target after `@`, so `post.room/P@A` judges P alone. Split at `@` and then `/` before decoding `%2F`, `%40` and `%25` in each id. A change of value or version leaves that key alone. Keep repeated keys. [[Judging in pieces]] explains why repeated keys matter.
+A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. An emission adds its target after `@`, so `post.room/P@A` judges P alone. A place along the first thing adds `#vertex` or `#segment:longitude:latitude`. Split at `#`, `@` and then `/` before decoding `%23`, `%2F`, `%40` and `%25` in each id. A change of value or version leaves that key alone. Keep repeated keys. [[Judging in pieces]] explains why repeated keys matter.
 
 A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. Read `reason` and `about` together. See the [report reader's guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
@@ -91,6 +93,7 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 | `missing_thing` | A missing dependency without a schema finding |
 | `schema` | A required read failed. Match `cause` to the key in `findings`. |
 | `too_short` | The requested place or stretch could not be made |
+| `horizon` | The rule stopped its walk at its declared maximum and the comparison needs more |
 | `beyond_reach` | A search from a linked shape extends beyond the allowance |
 | `arithmetic` | A checked operation such as division by zero or a negative square root |
 | `cannot_measure` | The rule's reason for declining this measurement |

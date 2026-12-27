@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dis
 import json
 import math
 import traceback
@@ -11,7 +10,7 @@ from contextlib import suppress
 from typing import Any
 
 from loxodrome.rules import core
-from loxodrome.rules.errors import NoVerdict, SchemaError, told
+from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
 from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
@@ -19,19 +18,6 @@ from loxodrome.rules.rule import Measured, _emitted_type, _numbers
 from loxodrome.rules.schema import Schema, Thing, _judged
 
 Said = dict[str, Any]
-
-
-def _divided_by_zero(error: Exception) -> bool:
-    """Recognise division, including in a helper, without catching a user-raised exception."""
-    if type(error) is not ZeroDivisionError:
-        return False
-    frame = error.__traceback__
-    if frame is None:
-        return False
-    while frame.tb_next is not None:
-        frame = frame.tb_next
-    code = frame.tb_frame.f_code
-    return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
 
 
 #: A map as rows. What a row does not name, nobody knows.
@@ -285,6 +271,7 @@ class Judge:
         for name, place in measured.shown.items():
             self._take(core.judge_shows_said, name, place._n)
         base = value._base if isinstance(value, Quantity) else value
+        measured._send_bound()
         if core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n) < 0:
             self.said()
 

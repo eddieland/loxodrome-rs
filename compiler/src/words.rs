@@ -27,6 +27,12 @@ pub const AS_SAID: i32 = 6;
 
 #[rustfmt::skip]
 pub const WORDS: &[Word] = &[
+  word("emit_begin", &[I, I], I),
+  word("emit_gap", &[I, I, I, I], I),
+  word("knows_height", &[I, I], I),
+  word("written", &[I, I], I),
+  word("precedes", &[I, I], I),
+  word("rule_bound", &[I, I, I], I),
   word("emit", &[I, F, I], I),
   word("emit_show", &[I, I], I),
   word("natural_log", &[F], F),

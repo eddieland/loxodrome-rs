@@ -286,6 +286,16 @@ pub fn rule(world: &World) -> Done<Rule> {
     }
     said["reach"] = plain(&length);
   }
+  if let Some(horizon) = argument(rule, "horizon", 9).filter(|v| !matches!(v.kind, Kind::Nothing)) {
+    let amount = read.amount(horizon)?;
+    if amount.kind != limit_type {
+      return Err(Problem::new(
+        horizon.at,
+        "give the horizon in the same quantity as the limit",
+      ));
+    }
+    said["horizon"] = plain(&amount);
+  }
   Ok(Rule {
     at: rule.at,
     limit_type,

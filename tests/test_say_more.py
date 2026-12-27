@@ -1,0 +1,211 @@
+"""The same five park rules before repairs, on a live map and after a fresh load."""
+
+import json
+from contextlib import closing
+from copy import copy, deepcopy
+from pathlib import Path
+from typing import Any
+
+import pytest
+from loxodrome.rules import Measured, Place, SchemaError, core, emit, meters, mm, near
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Judge, Live, Map
+
+from example.judge import judge
+from tests.park.kinds import Chute, Frame, crossings
+
+PARK = Path("tests/park")
+NAMES = ["chute.clearance", "chute.surveys", "post.depth", "frame.posts", "post.pair"]
+USE = Use(PARK)
+USE.rules = [USE.rule(name) for name in NAMES]
+ROWS = json.loads((PARK / "say-more.json").read_text())
+REVIEW = '["post.depth"]\nversion=1\nmax_levels=3\nwhy="one more level"\n["chute.clearance"]\nversion=1\nmin_clearance_mm=1400\nwhy="narrow"'
+STEM = "chute.surveys/R%23@S%23%25%2F%40#"
+
+
+def snapshots() -> list[dict[str, Any]]:
+    before = deepcopy(ROWS)
+    reordered = deepcopy(before)
+    reordered["chute"].reverse()
+    reordered["post"].reverse()
+    reordered["slide"].insert(
+        0, {"id": "E", "geometry": [[105000, -10000], [105000, 10000]], "posts": ["Q"], "corner": None}
+    )
+    after = deepcopy(reordered)
+    after["chute"][0]["geometry"] = [[100000, 0, 0], [120000, 0, 0], [140000, 0, None]]
+    after["chute"][2]["geometry"] = [[10000, -10000, 501], [10000, 10000, 501]]
+    after["corner"][1]["part_of"] = None
+    after["slide"][1]["posts"] = ["P", "Q"]
+    after["post"][1]["geometry"] = [2100000, 0]
+    loop = deepcopy(after)
+    loop["corner"][1]["part_of"] = "inner"
+    return [before, reordered, after, loop]
+
+
+def damaged_survey() -> dict[str, Any]:
+    rows = snapshots()[1]
+    for chute in rows["chute"]:
+        if chute["id"] == "A":
+            for vertex in chute["geometry"]:
+                vertex[2] = 501
+        if chute["id"] in ("B", "R#"):
+            chute["geometry"][0][2] = "bad"
+    return rows
+
+
+def test_schema_gaps_belong_to_one_emission_and_probes_do_not_consume_them() -> None:
+    out = judge(USE, damaged_survey())
+    assert not out["stopped"]
+    [gap] = out["gaps"]
+    assert gap["key"] == "chute.clearance/C@B"
+    assert gap["cause"] == "schema.height/B@geometry"
+    keys = {f["key"] for f in out["findings"]}
+    assert {"chute.clearance/C@A", "schema.height/R%23@geometry", STEM + "1:130000:0"} <= keys
+
+
+def test_repairs() -> None:
+    before, reordered, after, loop = snapshots()
+    expected = [judge(USE, rows) for rows in (before, reordered, after, loop)]
+    assert all(not out["stopped"] for out in expected)
+    findings = [{f["key"]: f for f in out["findings"]} for out in expected]
+    first, extra, fixed, cycle = findings
+    assert set(first) == {
+        "chute.clearance/C@B",
+        STEM + "0:110000:0",
+        STEM + "1:130000:0",
+        "post.depth/P",
+        "frame.posts/S%23%25%2F%40",
+        "post.pair/P@Q",
+    }
+    assert first["post.depth/P"]["bound"] == "lower"
+    assert first["post.depth/P"]["measured"] == 3
+    assert first["frame.posts/S%23%25%2F%40"]["measured"] == 3
+    assert first["chute.clearance/C@B"]["measured"] == 1499
+    assert [(g["key"], g["reason"], g["about"]) for g in expected[0]["gaps"]] == [
+        ("chute.clearance/C@A", "missing_height", "A")
+    ]
+    assert first.items() <= extra.items()
+    assert len(extra) == len(first) + 1
+    assert set(fixed) == {"chute.clearance/C@A", "chute.clearance/C@B", STEM + "1:130000:0"}
+    assert fixed[STEM + "1:130000:0"] == first[STEM + "1:130000:0"]
+    assert [(g["key"], g["reason"], g["about"]) for g in expected[2]["gaps"]] == [("post.depth/P", "missing_link", "U")]
+    assert all(cycle["post.depth/" + end]["measured"] == 4 for end in "PQ")
+    capped = judge(USE, loop, REVIEW.replace("max_levels=3", "max_levels=4"))
+    assert [(g["key"], g["reason"]) for g in capped["gaps"]] == [("post.depth/" + end, "horizon") for end in "PQ"]
+    with closing(Map.of_rows(USE.schema, before)) as on:
+        live = Live(on, USE.rules)
+        for rows, fresh in zip((reordered, after, loop, before), (*expected[1:], expected[0])):
+            edit = {**rows, "removed": ["E"]} if rows is before else rows
+            live.change(edit)
+            assert live.outcome().findings == fresh["findings"]
+            assert live.outcome().gaps == fresh["gaps"]
+        for rule in live.judges:
+            rule.close()
+
+
+def test_the_written_list_survives_an_absent_post() -> None:
+    sheet = {"id": "S", "geometry": [[0, 0], [1000, 0]], "posts": ["P", "Q", "P"]}
+    rows = {"crs": "OGC:CRS84", "post": [{"id": "P", "geometry": [0, 0]}], "slide": [sheet], "net": []}
+    count = USE.rule("frame.posts")
+    with closing(Map.of_rows(USE.schema, rows)) as on, closing(Judge(USE.schema, count)) as rule:
+
+        def resolved(frame: Frame) -> Measured:
+            return Measured(len(frame.posts))
+
+        follow = copy(count)
+        follow.judge = resolved
+        with closing(Judge(USE.schema, follow)) as other:
+            gap = other.all().gaps[0]
+            assert gap["reason"] == "schema"
+            assert gap["cause"] == "schema.missing_target/S@posts"
+
+        rule.remember()
+        for _ in range(2):
+            result = rule.all()
+            assert not result.gaps
+            assert [(f["key"], f["measured"]) for f in result.findings] == [("frame.posts/S", 3)]
+        on.change({"crs": "OGC:CRS84", "post": [{"id": "Q", "geometry": [1000000, 0]}]})
+        assert rule.all().findings == result.findings
+        on.change({"crs": "OGC:CRS84", "removed": ["Q"]})
+        assert rule.all().findings == result.findings
+        on.change({"crs": "OGC:CRS84", "slide": [{**sheet, "posts": ["P", "Q"]}]})
+        result = rule.all()
+        assert not result.findings and not result.gaps
+
+
+def test_a_window_does_not_transfer_the_pair() -> None:
+    with closing(Map.of_rows(USE.schema, ROWS)), closing(Judge(USE.schema, USE.rule("post.pair"))) as rule:
+        posts = {core.id_of(post): post for post in core.subjects(rule.judges)}
+        assert not rule.again(posts["Q"])[0].findings
+        assert [f["key"] for f in rule.again(posts["P"])[0].findings] == ["post.pair/P@Q"]
+
+
+def test_upper_bound_and_edge() -> None:
+    original = USE.rule("chute.clearance")
+    limited = copy(original)
+
+    def upper(chute: Chute) -> Measured:
+        return Measured(mm(1499 if chute.is_wet else 1500)).upper_bound("missing_height", chute)
+
+    limited.judge = upper
+    with closing(Map.of_rows(USE.schema, ROWS)), closing(Judge(USE.schema, limited)) as rule:
+        rule.remember()
+        result = rule.all()
+        assert [(f["key"], f["bound"]) for f in result.findings] == [("chute.clearance/C", "upper")]
+        assert [(g["reason"], g["about"]) for g in result.gaps] == [("missing_height", id) for id in ("A", "B", "R#")]
+        rule.lay(profile=REVIEW)
+        assert len(rule.all().gaps) == 4
+
+
+def test_duplicate_or_unfinished_emission_stops_the_rule() -> None:
+    def repeat(chute: Chute) -> Measured:
+        for other in near(Chute, chute, meters(1)):
+            for at in crossings(chute, other):
+                twice(other, at)
+        return Measured.nothing()
+
+    def twice(other: Chute, at: Place) -> None:
+        emit(other, lambda: Measured(mm(10)).at(at), at)
+        emit(other, lambda: Measured(mm(20)).at(at), at)
+
+    def empty(chute: Chute) -> Measured:
+        emit(chute, lambda: Measured.nothing())
+        return Measured.nothing()
+
+    for function in (repeat, empty):
+        loaded = copy(USE.rule("chute.clearance"))
+        loaded.judge = function
+        with (
+            closing(Map.of_rows(USE.schema, ROWS)),
+            closing(Judge(USE.schema, loaded)) as rule,
+            pytest.raises(SchemaError),
+        ):
+            rule.all()
+
+
+def test_horizon_rejects_a_longer_walk() -> None:
+    file = (PARK / "rules/post_depth.toml").read_text()
+    with closing(Judge(USE.schema, USE.rule("post.depth"))) as rule:
+        with pytest.raises(SchemaError, match="horizon"):
+            rule.lay(file=file.replace("[1, 4]", "[1, 5]"))
+        with pytest.raises(SchemaError, match="horizon"):
+            rule.lay(file=file.replace("range = [1, 4]", 'except = [{ where = {age_group="all"}, max_levels=5 }]'))
+        with pytest.raises(SchemaError, match="horizon"):
+            rule.lay(profile=REVIEW.replace("max_levels=3", "max_levels=5"))
+        with pytest.raises(SchemaError, match="horizon"):
+            rule.lay(profile=REVIEW.replace("max_levels=3", 'except=[{where={age_group="all"},max_levels=5}]'))
+    with closing(Judge(USE.schema, USE.rule("post.pair"))) as pair:
+        with pytest.raises(SchemaError, match="horizon"):
+            pair.lay(file=(PARK / "rules/post_pair.toml").read_text().replace("1500", "2001"))
+
+
+if __name__ == "__main__":
+    print(
+        json.dumps(
+            [
+                dict(data=rows, profile=profile, expected=judge(USE, rows, profile))
+                for rows in [*snapshots(), damaged_survey()]
+                for profile in ("", REVIEW, REVIEW.replace("max_levels=3", "max_levels=4"))
+            ]
+        )
+    )

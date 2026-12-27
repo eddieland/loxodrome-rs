@@ -153,6 +153,18 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       }
     }
   }
+  if rule.get("horizon").is_some() {
+    let declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
+    declared.check_horizon(
+      &schema,
+      &unit,
+      [limit]
+        .into_iter()
+        .chain(lines.range.into_iter().flatten())
+        .chain(lines.except.iter().filter_map(|e| e.limit))
+        .map(|n| n as f64),
+    )?;
+  }
   Ok(said.to_string())
 }
 
@@ -214,6 +226,14 @@ impl Settings {
     if !TIMES.contains(&&*all.when) {
       return Err(format!("`when` is one of {}", TIMES.join(", ")));
     }
+    rule.check_horizon(
+      schema,
+      unit,
+      [all.limit]
+        .into_iter()
+        .chain(all.range.into_iter().flatten())
+        .chain(all.exceptions.iter().filter_map(|e| e.limit)),
+    )?;
     all.order(schema, kinds)?;
     Ok(all)
   }
@@ -271,6 +291,7 @@ impl Settings {
       .limit
       .into_iter()
       .chain(lines.except.iter().filter_map(|one| one.limit));
+    rule.check_horizon(schema, unit, limits.clone().map(|n| n as f64))?;
     match self.range {
       None if limits.next().is_some() => {
         return Err(format!(

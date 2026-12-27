@@ -32,6 +32,8 @@ Start with a complete snapshot and the **compiled** rules, even in Python. [[Hos
 
 ## Read both answers
 
+`written` reads the forward list on the source. This operation alone adds no destination rows. For a standalone count where a missing end caused a schema finding, the manifest already has the signed list of ids. The worker can count it without treating the source as a valid row. Taking the length after following the links still requires them. For a symmetric search, the earlier end under `precedes` reports each pair. A copy of the earlier end in the other end's search margin has no job there. Judging only the later end gives no report for that pair.
+
 With complete evidence, well-behaved rules and successful execution in both modes, expect the same report bytes in that host. Read `jobs` too. A job can be `passed`, `findings` or `no_verdict`. A gap on one occurrence wins over a finding on another in the job status. `said` keeps that finding. A stopped rule loses its partial findings across workers in the report.
 
 | What happened | What to inspect |

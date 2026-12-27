@@ -1,0 +1,23 @@
+{
+  "crs": "OGC:CRS84",
+  "chute": [
+    {"id":"C","geometry":[[0,0,2000],[40000,0,2000]],"is_wet":true},
+    {"id":"A","geometry":[[10000,-10000,null],[10000,10000,null]],"is_wet":false},
+    {"id":"B","geometry":[[20000,-10000,501],[20000,10000,501]],"is_wet":false},
+    {"id":"R#","geometry":[[100000,0,null],[120000,0,null],[140000,0,null]],"is_wet":false}
+  ],
+  "post": [
+    {"id":"Q","geometry":[2008000,0]},
+    {"id":"P","geometry":[2000000,0]}
+  ],
+  "net": [],
+  "slide": [
+    {"id":"S#%/@","geometry":[[110000,-10000],[110000,10000],[130000,10000],[130000,-10000]],"posts":["P","P","P"],"corner":"inner"},
+    {"id":"U","geometry":[[800000,0],[900000,0]],"posts":["P"]}
+  ],
+  "corner": [
+    {"id":"inner","part_of":"middle"},
+    {"id":"middle","part_of":"outer"},
+    {"id":"outer","part_of":null}
+  ]
+}

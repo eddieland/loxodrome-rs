@@ -10,11 +10,41 @@ The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, incl
 
 ## One call, several measurements
 
-Call `emit(other, measurement)` once per other thing and finish with the ordinary empty return. Each measurement gets its own value, place, shown places and names. Its key adds the target after `@`, as in `post.room/P@A`. A repeated target or mixing emissions with a single return stops the rule. A gap raised by the rule cancels the pending measurements for that call. Uncertainty in a comparison affects only that measurement.
+Use `emit(other, measurement)` once per partner and finish with the ordinary empty return. A missing answer while computing that argument still ends the call. To give each partner its own chance, put the reads inside the emission.
 
-To read any key, split once at `@`, then split each side at `/`. The left side gives the rule and judged ids. The right side gives the targets. A missing right side means no targets. Keep empty fields. Decode each part once, replacing `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. That keeps the link `post.near/A/B` distinct from the emission `post.near/A@B`.
+| Language | Read just for this partner |
+| --- | --- |
+| Python | `emit(other, lambda: Measured(height(other)).at(at))` |
+| TypeScript | `emit(other, () => ({ value: height(other), at }))` |
+| Rust | `RULE.emit_with(other, \|\| Ok(measured(height(other)?).at(at)))` |
 
-Two alternatives lose information. A list of bare values cannot say which thing or place to mark. Numbering by loop position gives a different neighbour the key after an edit or a change of search order.
+The [clearance rule](../tests/park/rules/chute_clearance.py) measures 1499 mm for B and lacks a height for A. It gives a finding on `chute.clearance/C@B` and a gap on `chute.clearance/C@A`, in either order of visits. A local gap has the same key and subjects as a measurement would, including any extra names. A rejected sample can still give `cause`. A missing column here gives a keyed `not_in_data` gap. A missing answer outside the callback cancels **all** pending answers for that call. Traps and invalid answers stop the rule. So do a nested emission, an empty callback result and mixing emissions with an ordinary measured return.
+
+## Two places for one partner
+
+For [two crossings](../tests/park/rules/chute_surveys.ts), pass the place along the first judged thing as a third argument to `emit` with a callback. In Rust write `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. The place supplied to the emission identifies the occurrence. The measurement's `at` is the pin to display and may be elsewhere. For one target in a call, supply a distinct place every time or omit it and emit just once. This includes gaps and passes. An unlocated duplicate, a repeated place or a place on the wrong thing stops the rule.
+
+For example, `chute.surveys/R%23@S%23%25%2F%40#1:130000:0` identifies chute `R#` and frame `S#%/@`. [Split the key](../tests/keys.ts) in this order.
+
+1. Separate the optional suffix at the literal `#`. It only occurs after a target. `#i` names drawn vertex `i`. `#i:lon:lat` names a position inside the segment starting at vertex `i`, with signed integer longitude and latitude in nanodegrees. Indices start at zero. Keep the segment even when the line visits the same coordinates twice.
+2. Split the remaining string once at `@`, then split each side at `/`. The left gives the rule and judged ids. The right gives the targets. An absent right side means no targets. A trailing `@` names one empty target. Keep empty fields.
+3. Decode each id exactly once. Replace `%23` with `#`, `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. Thus `post.near/A/B` and `post.near/A@B` remain distinct.
+
+Editing a third thing or reversing the order of a search cannot renumber these crossings. Changing the judged drawing itself can change a vertex or segment index. Keep repeated keys from separate judgements of a repeated link.
+
+## A bound can settle the question
+
+[Post depth](../tests/park/rules/post_depth.py) can follow one branch for three levels. Even if another branch is unknown, the longest is at least three. With a maximum of two, the finding gives `"measured": 3, "bound": "lower"`. With a maximum of three the same evidence gives a gap, naming the unfinished branch in `about`. At an explicitly declared stopping distance or depth the reason can be `horizon`. An upper bound works the other way. With a minimum of 1500 mm, an upper bound of 1499 fails and a lower bound of 1500 passes.
+
+Read `bound` with `measured`. A missing field means the reported reading is exact. The same limit, severity and selector rules apply over all possible completions. See [declaring the horizon](numbers.md#bounds-and-horizons).
+
+## Counting and choosing one end
+
+[Frame posts](../tests/park/rules/frame_posts.py) uses `frame.written(Frame.posts)` to count the entries on the sheet. Repeats count. An explicit empty list gives zero. An absent list gives a gap. Following the list, including taking its length as things, still needs the destinations.
+
+On a whole map, a missing target still gets a `schema.missing_target` finding. The [standalone count](../tests/park/rules/frame_posts.rs) can use the recorded entries and the frame's first position even then. Keep this count separate from rules that need other columns, exception selectors, searches or resolved links. A worker can read the source list without any post rows. A malformed list or an otherwise rejected source cannot supply this count.
+
+[Post pair](../tests/park/rules/post_pair.rs) uses `post.precedes(other)` as its symmetry test. Only the earlier end reports. Use this when both directions find the same candidates and have the same limits and exceptions. Judging only the later end in a window gives no report for this pair. Include the earlier end among the things judged and the later end in search range. In pieces, the job for the earlier end owns the answer. A neighbour copied across a cut is available to read. It gains no second job there. A missing owner job leaves a delivery gap and ownership never transfers.
 
 ## When measurement fails
 
@@ -35,7 +65,7 @@ There may be two ends, several possible exceptions or an off switch. Reading a l
 
 The live cache keeps verdicts and dependencies. Passing measurements are discarded. A map edit replaces all results for each affected first thing using recorded reads and reach. A profile change needs fresh judgements and piece plans.
 
-For settings review on an unchanged whole map, [opt into retaining measurements](numbers.md#when-to-run-again). This keeps every candidate, including passing ones, with its target, readings, names and coordinates. Replaying the comparisons can turn a pass into a gap or resolve a gap. A gap returned by the rule itself still cancels pending emissions, and the cache retains that gap.
+For settings review on an unchanged whole map, [opt into retaining measurements](numbers.md#when-to-run-again). This keeps every candidate, including passing ones, with its target, readings, names and coordinates. Replaying the comparisons can turn a pass into a gap or resolve a gap. A gap from a callback stays with its candidate. Bounds retain the reason and subject for a future comparison. A gap returned for the whole call cancels pending emissions and is itself retained.
 
 ## Schema problems
 

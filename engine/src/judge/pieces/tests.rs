@@ -8,6 +8,7 @@ fn spec(layout: &Value, links: Vec<usize>, reach_um: Option<u64>) -> Inputs {
     kinds: vec![0],
     each: None,
     links,
+    entries_only: false,
     limits_by: vec![],
     reach_um,
     trial: false,
@@ -101,7 +102,7 @@ fn a_list_with_an_unknown_member_never_shrinks() {
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {
-  let section = json!({"format":2, "words_of_core":2, "schema":layout["digest"],
+  let section = json!({"format":3, "words_of_core":3, "schema":layout["digest"],
     "rule":{"numbers": [],"id":"line.cross","version":1,"kind":"line","text":"Every crossing matters.",
     "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep lines apart"},
     "reach":{"count":1000,"unit":"um","of":"Length"}}});

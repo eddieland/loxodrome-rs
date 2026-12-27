@@ -7,6 +7,7 @@ export interface Inputs {
   kinds: number[];
   each: number | null;
   links: number[];
+  entries_only: boolean;
   limits_by: string[];
   reach_um: number | null;
   trial: boolean;

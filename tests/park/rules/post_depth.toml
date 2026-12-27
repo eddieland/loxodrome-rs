@@ -1,0 +1,4 @@
+severity = "warning"
+max_levels = 2
+range = [1, 4]
+why = "Keep the chain of responsible corners short for any repair to a shared post."

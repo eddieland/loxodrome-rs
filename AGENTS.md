@@ -78,6 +78,11 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
 | A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| A gap on just one crossing partner | [`chute_clearance`](tests/park/rules/chute_clearance.py) |
+| Each crossing of a pair, with or without heights | [`chute_surveys`](tests/park/rules/chute_surveys.py) |
+| A bound on a walk along links | [`post_depth`](tests/park/rules/post_depth.py) |
+| Count entries even when a target is missing | [`frame_posts`](tests/park/rules/frame_posts.py) |
+| Report a symmetric pair once | [`post_pair`](tests/park/rules/post_pair.py) |
 | Cannot measure here, or a division that may fail | [`chute_grade`](tests/park/rules/chute_grade.py) |
 | What lies near, linked or not | [`post_clear`](tests/park/rules/post_clear.py) |
 | A direction, or a turn between two | [`chute_shade`](tests/park/rules/chute_shade.py) |
@@ -93,6 +98,9 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Places of a point and a line | `.place()`, `.start()`, `.end()`, `.places()` | the same | the same |
 | Between places, and from a line | `.distance_to(place)`, `.nearest(place)` | `.distanceTo(place)`, `.nearest(place)` | `.distance_to(place)`, `.nearest(place)?` |
 | Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
+| Is the height known here? | `run.knows_height(place)` | `run.knowsHeight(place)` | `run.knows_height(place)` |
+| Count written entries | `frame.written(Frame.posts)` | `frame.written(Frame.posts)` | `frame.written(Frame::POSTS)?` |
+| Earlier end of a symmetric pair | `post.precedes(other)` | `post.precedes(other)` | `post.precedes(other)` |
 | Interpolated height on a survey | `run.height_at(place)` | `run.heightAt(place)` | `run.height_at(place)?` |
 | An area, and its corners | `.holds(place)`, `.square_meters()`, `.places()` | `.holds(place)`, `.squareMeters()`, `.places()` | `.holds(place)`, `.square_meters()`, `.places()` |
 | Quantities | `a + b`, `a * 2`, `a.part_of(b)`, `max(a, b)`, `abs(a)` | `a.plus(b)`, `a.times(2)`, `a.partOf(b)`, `a.max(b)`, `a.abs()` | `a + b`, `a * 2.0`, `a.part_of(b)`, `a.max(b)`, `a.abs()` |
@@ -115,6 +123,8 @@ Use `links_to` when you only need to check membership. A frame can name a differ
 
 **`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
 
+Count [written entries](tests/park/rules/frame_posts.py) on a forward list with `written`, including repeats. Omission gives a gap. A standalone list count still works when a missing target causes a schema finding. Keep it separate from reads of other columns. Taking the length of the things still follows them. For a [symmetric search](tests/park/rules/post_pair.py), guard `emit` with `if post.precedes(other)`. Use this only when either end would give the same verdict. Judging only the later end skips the pair, even when the earlier one is visible. A piece containing the earlier end's job owns the answer.
+
 **On [pieces](contract.md#checked-pieces) the same rule file works.** Give `make try` a small example that exercises the farthest search. The engine checks `reach` there and again on the real map. It works out which links to follow from the compiled rule and its measurements. A search around a list member can need rows far from the first member. The native host checks aggregate fuel separately on each piece.
 
 For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
@@ -127,9 +137,9 @@ Lengths, distances, `nearest` and `place_along` use the plan. A line needs two d
 
 ## More than one answer
 
-Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. A call with no emissions and an empty return passes.
+Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. Normally give one measurement per partner. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. A call with no emissions and an empty return passes.
 
-The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P@A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P@B", …)` for B. Use `S/P` for a finding or gap on the link from S to P, and `S/P@A` for an emission about A. The key follows those ids even when the search order changes. In every expected key write `%25` for `%`, `%2F` for `/` and `%40` for `@` inside an id. Keep the original ids when drawing the map.
+The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P@A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P@B", …)` for B. Use `S/P` for a finding or gap on the link from S to P, and `S/P@A` for an emission about A. The key follows those ids even when the search order changes. In every expected key write `%25` for `%`, `%2F` for `/`, `%40` for `@` and `%23` for `#` inside an id. Keep the original ids when drawing the map.
 
 When a rule has additional limits, supply each `also` reading before **each** `emit`. The readings belong to that target alone. An input such as a search distance stays the same throughout the call. See [how a limit change affects three readings](docs/numbers.md#three-readings-from-one-post).
 
@@ -137,7 +147,11 @@ When a rule has additional limits, supply each `also` reading before **each** `e
 
 **A gap means no verdict.** When the rule cannot measure this case, use the line above for `cannot_measure` and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`. Leave missing data to the engine.
 
-**One judgement gives a complete answer.** If a rule emits readings for A and B and then cannot measure C, the engine reports one gap for that judgement and discards both earlier readings. Keeping them would make the report depend on the order of the search. Once the rule finishes successfully, uncertainty about the limit for one reading affects only that comparison.
+**Choose the scope of a missing answer.** An ordinary read still ends the whole call on failure and discards pending answers. When only one partner depends on it, make the read inside `emit(other, lambda: Measured(value_for(other)))`, `emit(other, () => ({ value: valueFor(other) }))` or `RULE.emit_with(other, || Ok(measured(value_for(other)?)))`. A gap now names just that partner. Always return a measurement inside the callback. A probe followed by `continue` can silently skip a missing answer. See [chute clearance](tests/park/rules/chute_clearance.py).
+
+**Two crossings of one pair** need two distinct places on the first judged thing. Pass each place as the third argument after the callback, or use `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. A repeat at the same place stops the rule. See the [survey example](tests/park/rules/chute_surveys.ts) and [how to split a key](docs/results.md#two-places-for-one-partner).
+
+**When the answer is at least this much**, give `Measured(n).lower_bound("missing_link", frame)`, `{ value: n, lowerBound: ["missing_link", frame] }` or `measured(n).lower_bound(Reason::MissingLink, frame)`. An upper bound uses `upper_bound` or `upperBound`. For a walk that stops at four, declare `horizon=4`, `horizon: 4` or `.horizon(4)` and name `horizon` as the reason. Give a search distance the same horizon as the search. [Post depth](tests/park/rules/post_depth.rs) shows both a broken branch and a cycle. [Bounds and horizons](docs/numbers.md#bounds-and-horizons) explains which limits can decide the result.
 
 Use `square_root(value, post)` and `logarithm(value, post)` for a root and natural logarithm. TypeScript spells the first `squareRoot`. In Rust use the Python names with `?` and `f64` values. These helpers give `arithmetic` for a negative root input or a nonpositive logarithm input. A bare Python `ValueError` stops the interpreted rule, including one raised by `math.sqrt` or `math.log`. Division by zero gives `arithmetic` in Python and compiled TypeScript. In Rust use `divide(a, b, post)?` to request the same gap. A panic or bad index still stops the rule.
 

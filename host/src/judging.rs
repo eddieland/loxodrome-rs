@@ -102,6 +102,15 @@ pub(crate) fn describe_limit(limit: &Value, threshold: &str) -> String {
   }
 }
 
+/// Qualify the reading in both the judgement and the author's map preview.
+pub(crate) fn bound(finding: &Value) -> &'static str {
+  match finding["bound"].as_str() {
+    Some("lower") => "at least ",
+    Some("upper") => "at most ",
+    _ => "",
+  }
+}
+
 fn lines(report: &Value) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
@@ -122,8 +131,9 @@ fn lines(report: &Value) -> String {
       let subjects: Vec<_> = list(&one["subjects"]).iter().map(text).collect();
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
+      let bound = bound(one);
       out += &format!(
-        "{}{on_trial}: {}: {}: {}{unit}, {} {}\n",
+        "{}{on_trial}: {}: {}: {bound}{}{unit}, {} {}\n",
         text(&one["severity"]),
         text(&one["rule"]),
         subjects.join(", "),

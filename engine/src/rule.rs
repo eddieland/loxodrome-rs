@@ -4,7 +4,7 @@
 //! judges without a module hands over the same text.
 //!
 //! ```json
-//! {"format": 2, "words_of_core": 2,
+//! {"format": 3, "words_of_core": 3,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
 //!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
@@ -27,10 +27,10 @@ use crate::rows::whole;
 use crate::schema::Schema;
 
 /// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// Goes up when a word in [`each_word`](crate::each_word) goes or means
 /// something else, but not for a new one.
-pub const WORDS: u32 = 2;
+pub const WORDS: u32 = 3;
 
 /// Everything that a rule says. A name that is not here is refused, and not
 /// passed over: it would change a verdict, or mean a newer engine.
@@ -91,6 +91,8 @@ pub(crate) struct Declared {
   exceptions: Vec<Except>,
   /// How far it looks for what is near, a length.
   reach: Option<Value>,
+  /// Largest supported primary limit, in the measurement quantity.
+  pub horizon: Option<Value>,
   pub severity: Option<Severity>,
   /// What others may set as the limit, in its unit.
   pub range: Option<[f64; 2]>,
@@ -404,6 +406,29 @@ impl Section {
 }
 
 impl Declared {
+  pub(crate) fn check_horizon(
+    &self,
+    schema: &Schema,
+    unit: &Unit,
+    limits: impl IntoIterator<Item = f64>,
+  ) -> Result<(), String> {
+    let Some(value) = &self.horizon else { return Ok(()) };
+    let end = unit.count(schema, value).map_err(|why| format!("horizon: {why}"))?;
+    if end <= 0. {
+      return Err("a horizon must be positive".into());
+    }
+    if unit.of == "Length" && self.reach(schema)?.is_some_and(|reach| end * unit.factor > reach) {
+      return Err("the search horizon is beyond reach".into());
+    }
+    if let Some(value) = limits.into_iter().find(|&v| v > end) {
+      return Err(format!(
+        "{} = {value} is beyond the horizon of {end} {}",
+        self.limit.name, unit.name
+      ));
+    }
+    Ok(())
+  }
+
   /// How far it looks, in micrometers.
   ///
   /// # Errors

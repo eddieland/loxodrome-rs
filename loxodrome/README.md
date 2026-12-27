@@ -177,13 +177,24 @@ A refused map has one problem with `fatal: true`. It keeps the code and key, wit
 Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
 Keep repeated link occurrences. In a finding, `limit.certain` says whether that limit always fails.
 `limit.alternatives` lists the other limits that could break.
-An emitted target follows `@` in the key. Split at `@` and then `/` before applying `urllib.parse.unquote` to each part.
+An emitted target follows `@` in the key. First split off any `#vertex` or `#segment:longitude:latitude` suffix.
+Then split at `@` and `/` before applying `urllib.parse.unquote` to each id. A reported `bound` of `lower` or
+`upper` means the value is at least or at most `measured` respectively.
 A zero divisor gives an `arithmetic` gap on this judgement. Use `square_root(value, thing)` or `logarithm(value, thing)` for checked math. A bare `ValueError` stops the interpreted rule.
 To decline a measurement explicitly, import `NoVerdict` and raise `NoVerdict("cannot_measure", tree)`.
 Expect `no_verdict("B", "cannot_measure")` in an example. A gap never counts as a pass.
 
-When checking several neighbours, import `emit` and call `emit(other, Measured(value).at(place))` once per
-other thing. Finish with `return Measured.nothing()`. Each value meets the same limit independently.
+When checking several neighbours, import `emit` and call `emit(other, Measured(value).at(place))`.
+Finish with `return Measured.nothing()`. Each value meets the same limit independently.
+Use `emit(other, lambda: Measured(read(other)).at(place))` to keep an unanswered read on that neighbour's key.
+With two crossings, pass each distinct place on the judged thing as a third argument after the lambda.
+A missing answer outside the lambda still ends this call. Use `run.knows_height(place)` to probe a survey.
+
+A longest walk can already exceed a limit even when one branch is unknown.
+Return `Measured(longest).lower_bound("missing_link", branch)` to let the engine decide.
+Use `upper_bound` when the rest can only lower the value. Declare `horizon=4` if you stop at four levels.
+For the length of a written list use `frame.written(Frame.posts)`. For a symmetric pair, guard `emit`
+with `if post.precedes(other)`. Only the earlier end reports, even in a window or on a piece.
 See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 ### Change the example

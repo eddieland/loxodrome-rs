@@ -55,6 +55,7 @@ pub struct Inputs {
   pub kinds: Vec<u8>,
   pub each: Option<usize>,
   pub links: Vec<usize>,
+  pub entries_only: bool,
   pub limits_by: Vec<String>,
   pub reach_um: Option<u64>,
   pub trial: bool,
@@ -108,6 +109,7 @@ pub fn inputs(
       kinds: rule.kinds.clone(),
       each: rule.link.as_ref().map(|one| one.number),
       links: links.map(|p| p.number).collect(),
+      entries_only: rule.entries_only() && section.reads.is_some(),
       limits_by: rule.settings.limits_by.clone(),
       reach_um: rule.reach.map(|v| v.ceil() as u64),
       trial: rule.settings.trial,
@@ -255,7 +257,7 @@ impl Source<'_> {
       let kind = map.kind(here);
       if kind == NOT_HERE {
         if let Some(o) = map.omission(here) {
-          if here == first {
+          if here == first && !(rule.entries_only && o.finding["rule"] == "schema.missing_target") {
             let (reason, missing) = o.reason();
             return Err(Hole {
               reason: reason.into(),

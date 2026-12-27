@@ -7,6 +7,7 @@ import { loadCore } from "../page/core.mjs";
 import { Measures, Rule, openMap, report } from "../page/rules.mjs";
 import { judge } from "../page/index.mjs";
 import { Pieces } from "../page/pieces.mjs";
+import { sayMore } from "./say-more.mjs";
 
 const core = await loadCore(readFileSync("page/pieces.wasm"));
 const plain = await loadCore(readFileSync("page/engine.wasm"));
@@ -238,6 +239,7 @@ for (const language of ["py", "rs", "ts"]) {
 }
 plain.drop_map(map);
 
+sayMore(plain, core, schema, cases);
 const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
 const responses = replies.trim().split("\n");
 assert.equal(responses.length, cases.length);

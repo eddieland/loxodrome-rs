@@ -10,8 +10,8 @@ use crate::quantity::{Length, Value};
 use crate::rule::Rule;
 
 /// The form of the data, and the edition of the words in `core.rs`.
-const FORMAT: u32 = 2;
-const WORDS_OF_CORE: u32 = 2;
+const FORMAT: u32 = 3;
+const WORDS_OF_CORE: u32 = 3;
 
 /// A rule, to say what it is.
 pub struct Native {
@@ -139,6 +139,9 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
     .iter()
     .map(|n| json!({"name":n.name,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
     .collect();
+  if let Some(end) = rule.horizon {
+    said["horizon"] = plain(end);
+  }
   if let Some(reach) = rule.reach {
     said["reach"] = plain(reach);
   }

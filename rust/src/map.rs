@@ -16,6 +16,8 @@ pub enum Reason {
   Arithmetic = 8,
   /// The author knows this particular case cannot be measured.
   CannotMeasure = 9,
+  /// The walk reached its declared horizon.
+  Horizon = 10,
 }
 
 /// What the subject of a [`NoVerdict`] is.
@@ -79,6 +81,22 @@ pub trait Thing: Copy + 'static {
   const KINDS: &'static [i32];
   fn at(number: i32) -> Self;
   fn number(self) -> i32;
+  /// Does this end own the pair in a symmetric search?
+  fn precedes(self, other: impl Thing) -> bool {
+    core::precedes(self.number(), other.number()) == 1
+  }
+
+  /// Count entries of a forward list without following the links.
+  ///
+  /// # Errors
+  /// The list is unknown.
+  fn written<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> Known<i64> {
+    match core::written(self.number(), link.number) {
+      ..0 => Err(missing(Reason::MissingLink, self.number(), link.number)),
+      n => Ok(n.into()),
+    }
+  }
+
   /// Whether this link names the given thing, without reading its other
   /// targets.
   ///

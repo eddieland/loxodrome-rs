@@ -3,7 +3,7 @@
 //! for things previously switched off (which may need a first measurement).
 use std::collections::HashMap;
 
-use super::{Gap, Object, RULES, Rule, Thing, Value, session, with};
+use super::{Destination, Gap, Object, RULES, Rule, Thing, Value, session, with};
 
 #[derive(Default)]
 pub(super) struct Cache {
@@ -18,10 +18,13 @@ pub(super) enum Saved {
   Nothing,
   Unknown {
     gap: Gap,
+    target: Option<Destination>,
+    cause: Option<String>,
     named: Vec<Thing>,
   },
   Reading {
-    other: Option<i32>,
+    bound: Option<session::Bound>,
+    target: Option<Destination>,
     value: f64,
     at: Option<Value>,
     named: Vec<Thing>,
@@ -71,6 +74,8 @@ impl Rule {
     if self.saving() {
       self.save(Saved::Unknown {
         gap: gap.clone(),
+        target: None,
+        cause: None,
         named: with(|s| s.named().to_vec()),
       });
     }
@@ -101,12 +106,22 @@ impl Rule {
     for reading in readings {
       match reading {
         Saved::Nothing => {}
-        Saved::Unknown { gap, named } => {
-          restore(named);
-          self.note(key.0, gap, None);
+        Saved::Unknown {
+          gap,
+          named,
+          target,
+          cause,
+        } => {
+          if let Some(target) = target {
+            self.note_cause(key.0, gap, Some((&target, &named)), cause);
+          } else {
+            restore(named);
+            self.note(key.0, gap, None);
+          }
         }
         Saved::Reading {
-          other,
+          bound,
+          target,
           value,
           at,
           named,
@@ -114,9 +129,12 @@ impl Rule {
           shown,
         } => {
           self.shown = shown;
-          with(|s| s.call.numbers = numbers);
-          let emitted = if let Some(other) = other {
-            Some((other, named.as_slice()))
+          with(|s| {
+            s.call.numbers = numbers;
+            s.call.bound = bound;
+          });
+          let emitted = if let Some(target) = &target {
+            Some((target, named.as_slice()))
           } else {
             restore(named);
             None

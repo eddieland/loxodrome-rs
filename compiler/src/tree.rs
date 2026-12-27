@@ -105,6 +105,17 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
     let length = plain(Kind::Call(Box::new(name("loxodrome.rules", "Length")), given, vec![]));
     named.push(("reach".to_owned(), length));
   }
+  let horizon = &said["horizon"];
+  if !horizon.is_null() {
+    let value = if let Some(of) = horizon["of"].as_str() {
+      let count = horizon["count"].as_f64().ok_or("invalid horizon")?;
+      let args = vec![plain(Kind::Float(count)), plain(Kind::Text(text(&horizon["unit"])?))];
+      plain(Kind::Call(Box::new(name(from(of), of)), args, vec![]))
+    } else {
+      plain(Kind::Int(horizon.as_i64().ok_or("expected a whole horizon")?))
+    };
+    named.push(("horizon".into(), value));
+  }
   let above = plain(Kind::Call(
     Box::new(name("loxodrome.rules", "rule")),
     vec![plain(Kind::Text(word))],
@@ -196,6 +207,7 @@ impl Reader {
       "float" => Kind::Float(part(0).as_f64().ok_or("no number")?),
       "text" => Kind::Text(text(part(0))?),
       "bool" => Kind::Bool(part(0) == true),
+      "lambda" => Kind::Lambda(vec![], self.boxed(part(0))?),
       "nothing" => Kind::Nothing,
       "name" => Kind::Name(text(part(0))?),
       "attribute" => Kind::Attribute(self.boxed(part(0))?, text(part(1))?),

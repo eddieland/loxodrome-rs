@@ -14,6 +14,7 @@ export interface Finding extends Result {
   property?: string;
   detail?: string;
   measured: number;
+  bound?: "lower" | "upper";
   unit: string;
   severity: "info" | "warning" | "error";
   limit: { name: string; value: number; where: Record<string, unknown>; certain: boolean; alternatives: string[] };

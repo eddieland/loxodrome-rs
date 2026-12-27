@@ -195,6 +195,12 @@ mod rules {
     judge::rule_texts(rule).map_err(PyValueError::new_err)
   }
 
+  /// The reason an interpreted callback could not measure its target.
+  #[pyfunction]
+  fn emit_gap_said(reason: String, about: String) -> i32 {
+    loxodrome_engine::session::emit_gap_said(reason, about)
+  }
+
   /// A named place in a measurement from Python.
   #[pyfunction]
   fn emit_show_said(label: String, place: i32) -> i32 {
@@ -349,8 +355,12 @@ mod numbers {
       $(
         #[pyfunction]
         pub fn $name($($value: $kind),*) -> PyResult<$gives> {
+          let word = loxodrome_engine::session::WORDS.contains(&stringify!($name));
+          if word && !loxodrome_engine::session::interpreted_read(stringify!($name)) {
+            return Err(pyo3::exceptions::PyValueError::new_err("blocked map read"));
+          }
           let result=loxodrome_engine::session::$name($($value),*);
-          if loxodrome_engine::session::WORDS.contains(&stringify!($name)) {
+          if word {
             match loxodrome_engine::session::read_status() {
               1=>return Err(pyo3::exceptions::PyValueError::new_err("blocked map read")),
               2=>return Err(pyo3::exceptions::PyValueError::new_err("invalid or expired geometry view")),

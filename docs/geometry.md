@@ -80,6 +80,11 @@ gives the measured value and the pin in drawing meters. `height_um()` always
 returns micrometers. For a place between vertices use `run.height_at(place)`
 for a Length, or `run.heightAt(place)` in TypeScript. A missing sample
 needed for interpolation gives a gap. The place must belong to this survey.
+Use `run.knows_height(place)` in Python or Rust, `run.knowsHeight(place)`
+in TypeScript, to check first. Zero is a known height. At an original
+vertex only that observation matters. Between vertices both must be
+known. A rejected survey still has its schema finding. The probe alone
+adds no gap. See [two crossings](../tests/park/rules/chute_surveys.py).
 A `whole number` property can also use `required = true` and `severity`.
 A missing required number gives `schema.required`. `length()` gives a Length measured in plan.
 
