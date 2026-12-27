@@ -1,0 +1,13 @@
+:root {
+  --paper:#fff; --ink:#202124; --sub:#606367; --faint:#f6f6f7;
+  --line:#d8d9db; --edge:#afb1b5; --band:#ededee;
+  --pick:#1455b3; --tint:#e9f1ff; --error:#b22d23; --warning:#945400;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  font:14px/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --paper:#191a1c; --ink:#eeeff0; --sub:#b0b3b7; --faint:#202123;
+  --line:#37393c; --edge:#616369; --band:#2b2d30;
+  --pick:#91baff; --tint:#213656; --error:#ff928a; --warning:#ffc16e;
+}

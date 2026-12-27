@@ -6,6 +6,7 @@ import base64
 import hashlib
 import math
 from html import escape
+from pathlib import Path
 from typing import Any
 
 from .text import PLAN_DISTANCES, STATUS, amount, context, distance_label, sections
@@ -16,7 +17,8 @@ XY = tuple[float, float]
 
 def page(result: Record) -> str:
     """Render only escaped text and numeric drawing primitives. No external resources."""
-    style_hash = base64.b64encode(hashlib.sha256(_STYLE.encode()).digest()).decode()
+    style = _style()
+    style_hash = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
     key = escape(result["key"])
     status = escape(STATUS[result["status"]])
     title, _, more = result.get("text", "").partition("\n\n")
@@ -27,7 +29,7 @@ def page(result: Record) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{style_hash}';
 base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{status} · {key}</title><style>{_STYLE}</style></head>
+<title>{status} · {key}</title><style>{style}</style></head>
 <body class="{badge}"><main><div class="label"><strong>{status}</strong> <code>{key}</code></div>"""
     ]
     if title:
@@ -132,7 +134,7 @@ def _plan(a: Record) -> str:
                 tone += " area"
             out.append(f'<path class="{tone}" d="{d}"/>')
         for u, v in coords:
-            out.append(f'<circle class="{tone}" cx="{u:.3f}" cy="{v:.3f}" r="4.5"/>')
+            out.append(f'<circle class="{tone}" cx="{u:.3f}" cy="{v:.3f}" r="3"/>')
         name = t["id"] if 0 < len(t["id"]) <= 10 else f"[{i}]"
         labels.append((x, y, name))
     used: list[tuple[float, float, float]] = []
@@ -167,7 +169,7 @@ def _plan(a: Record) -> str:
             below.add((x, y) if y > v else (u, v))
     for pin in pins:
         x, y = xy(pin)
-        out.append(f'<circle class="pin" cx="{x:.3f}" cy="{y:.3f}" r="7"/>')
+        out.append(f'<circle class="pin" cx="{x:.3f}" cy="{y:.3f}" r="5"/>')
     for x, y, name in labels:
         half = 5.3 * len(name) + 3
         steps: tuple[int, ...] = (27, -17) if (x, y) in below else (-17, 27)
@@ -209,54 +211,40 @@ def _plan(a: Record) -> str:
     return "".join(out)
 
 
-_STYLE = """
-:root {
-  color-scheme: light dark;
-  --page: #f7f8f4; --paper: #fff; --ink: #192f2b; --muted: #536962; --line: #dce3dc;
-  --green: #12634f; --tint: #e4efe7; --blue: #426ba1; --red: #b1382a; --rose: #fcece6;
-  --ochre: #955309; --sand: #fcf1d9; --grid: #dce7df; --plan: #f2f6f1; --edge: #869e93;
-  --plot: #d4e9dd;
-  font: 16px/1.55 system-ui, sans-serif;
-}
-@media screen and (prefers-color-scheme:dark) {
-  :root {
-    --page: #101c1b; --paper: #182826; --ink: #edf6ef; --muted: #adc1ba; --line: #354a44;
-    --green: #89debf; --tint: #203e35; --blue: #a0c6ff; --red: #ff9f8f; --rose: #482d29;
-    --ochre: #ffc775; --sand: #433521; --grid: #293e39; --plan: #11201e; --edge: #829a92;
-    --plot: #234f41;
-  }
-}
+def _style() -> str:
+    palette = Path(__file__).parents[1].joinpath("palette.css").read_text(encoding="utf-8")
+    light, dark = palette.split(':root[data-theme="dark"]')
+    return light + "@media screen and (prefers-color-scheme:dark){:root" + dark + "}" + _PAGE
+
+
+_PAGE = """
 * {box-sizing:border-box}
-body{max-width:1060px;margin:auto;padding:0 4vw 4rem;background:var(--page);color:var(--ink);overflow-wrap:anywhere}
-.good{--alarm:var(--green);--tint2:var(--tint)}
-.bad{--alarm:var(--red);--tint2:var(--rose)}
-.unsure{--alarm:var(--ochre);--tint2:var(--sand)}
-.label{display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap;margin:1.5rem 0 .6rem}
-strong{color:var(--alarm);background:var(--tint2);padding:4px 10px;border-radius:7px}
-code{font:.97rem ui-monospace,monospace;min-width:0}
-h1{font:500 clamp(1.6rem,3.6vw,2.55rem)/1.15 Georgia,serif;letter-spacing:-.035em;max-width:28em;margin:.5rem 0}
-h2{font-size:1.2rem;letter-spacing:-.02em;margin:0 0 .4rem}
-p{margin:.26rem 0} small,main>p,figcaption{display:block;color:var(--muted)}
+body{max-width:1060px;margin:auto;padding:0 4vw 4rem;background:var(--paper);color:var(--ink);overflow-wrap:anywhere}
+.good{--alarm:var(--pick)}.bad{--alarm:var(--error)}.unsure{--alarm:var(--warning)}
+.label{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--edge)}
+strong{color:var(--alarm)}
+code{font:13px var(--mono);min-width:0}
+h1{font-size:20px;line-height:1.3;letter-spacing:-.025em;margin:1rem 0 .5rem}
+h2{font-size:16px;letter-spacing:-.015em;margin:0 0 .4rem}
+p{margin:.26rem 0} small,main>p,figcaption{display:block;color:var(--sub)}
 article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2rem;align-items:start;
 border-top:1px solid var(--line);padding-top:1.3rem;margin-top:1.3rem}
-figure{margin:0 0 1rem} figcaption{font-size:.92rem;margin:.3rem 0}
+figure{margin:0 0 1rem} figcaption{font-size:13px;margin:.3rem 0}
 section+section{margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem}
-section p{font-variant-numeric:tabular-nums} section small{padding-left:1rem}
-small{font-size:.9rem;margin-bottom:.45rem}
+section small{padding-left:1rem}
+small{font-size:13px;margin-bottom:.45rem}
 svg{display:block;width:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.plan{border:1px solid var(--line);background-color:var(--plan);
-background-image:linear-gradient(var(--grid) 1px,transparent 1px),
-linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-background-size:10% 14.57%;stroke-width:4}
-text{font:600 18px system-ui,sans-serif;fill:var(--ink);stroke:var(--plan);stroke-width:5;paint-order:stroke;
-text-anchor:middle}
-.subject{stroke:var(--green)}.against{stroke:var(--blue)}.area{fill:var(--plot);fill-rule:evenodd}
-.coverage{stroke:var(--edge);fill:var(--plot);fill-opacity:.8;stroke-width:2}
-circle.search{stroke:var(--ochre);stroke-dasharray:5 6;fill:none;stroke-width:3}
-.route{stroke:var(--ochre);stroke-dasharray:6 5;stroke-width:3}
-.distance,.pin{stroke:var(--alarm)}.distance{stroke-dasharray:6 6}
-circle.contact{fill:var(--alarm);stroke:var(--paper);stroke-width:2}
-circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:2.5}
+.plan{border:1px solid var(--line);background-color:var(--faint);
+background-image:linear-gradient(var(--line) .7px,transparent .7px),
+linear-gradient(90deg,var(--line) .7px,transparent .7px);
+background-size:10% 14.57%;stroke-width:2.5}
+text{font:600 14px var(--mono);fill:var(--ink);stroke:var(--faint);stroke-width:5;paint-order:stroke;text-anchor:middle}
+.subject,.against{stroke:var(--ink)}path.area{fill:var(--edge);fill-rule:evenodd;fill-opacity:.24}
+.coverage{stroke:var(--edge);fill:var(--tint);fill-opacity:.8;stroke-width:2}
+circle.search,.route{stroke:var(--warning);stroke-dasharray:6 5;fill:none}
+.distance,.pin{stroke:var(--pick);stroke-width:3}
+circle.contact{fill:var(--pick);stroke:var(--paper);stroke-width:2}
+circle{fill:var(--paper)}.north{stroke:var(--ink);stroke-width:1.7}
 @media(max-width:750px){article{display:block}.visual{margin:0 auto 1.2rem;max-width:30rem}}
 @media print{article{display:block;border:0;padding:0}.visual{max-width:26rem}figure,section{break-inside:avoid}}
 """
