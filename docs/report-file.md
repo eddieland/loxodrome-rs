@@ -28,4 +28,4 @@ Use the original folder and profile. The command rechecks builds and results usi
 
 The file keeps all counts, errors, schema findings and stops. Other findings, gaps and passes each share 1,500 places across rules, at least one per rule. Trials have separate allowances. Search covers included rows. Drawings share 300,000 vertices. Print takes up to 1,500 rule findings and 1,500 schema findings per section. The header states omissions.
 
-For invented two-point swings, 3, 800 and 100,000 errors took 71 KB, 356 KB and 2.75 MB. With 100,000 warnings the file took 644 KB and omitted 98,500 rows. Complex inputs can exceed 5 MB.
+For invented two-point swings, 3, 800 and 100,000 errors took 78 KB, 362 KB and 2.76 MB. With 100,000 warnings the file took 650 KB and omitted 98,500 rows. Complex inputs can exceed 5 MB.
