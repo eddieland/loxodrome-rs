@@ -261,8 +261,14 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
+.PHONY: test-random-rules
+test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
+	uv sync -q --locked
+	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
+	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
+
 .PHONY: test-native
-test-native: test-wasm test-geometry test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs
