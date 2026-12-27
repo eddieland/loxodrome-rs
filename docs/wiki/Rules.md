@@ -87,6 +87,7 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 | `missing_value` or `missing_height` | An unknown property or a missing height needed for this reading |
 | `missing_link` | An unknown list or too few links |
 | `missing_table` | A search or link needs a table that the map omits. See `about` for its name. |
+| `outside_coverage` | A search or possible incoming link extends beyond a table's declared window. See `about` for the table. |
 | `unknown_incoming` | A reverse list may be incomplete. See `about` for a source id. |
 | `missing_thing` | A missing dependency without a schema finding |
 | `schema` | A required read failed. Match `cause` to the key in `findings`. |

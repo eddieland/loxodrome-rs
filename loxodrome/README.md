@@ -190,6 +190,7 @@ See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs
 
 ### Change the example
 
+- For a [survey window](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md), give a `covers` header with a shell in longitude and latitude nanodegrees. See `loxodrome.rules.run.Covers` for table overrides and incoming link bounds. A search or reverse read beyond that extent gives `outside_coverage`.
 - The map key is the lower-case name of the kind. Each id is unique. Give `geometry` a position in
   **longitude, latitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
   Leave out a property whose value you do not know. An undeclared name rejects its row. `null` means a known absence for properties with `may_be_none = true`.

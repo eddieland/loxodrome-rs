@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::map::{self, Holds, Shape};
 
 /// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Most kinds with things of their own: one number is for what is not there.
 const KINDS: usize = crate::map::NOT_HERE as usize;
@@ -214,12 +214,12 @@ impl Schema {
       }
     }
     if self.kinds.iter().any(|k| {
-      k.name == "crs"
+      matches!(k.name.as_str(), "crs" | "covers")
         || k
           .number
           .is_some_and(|n| self.of(n).filter(|p| p.geometry()).count() > 1)
     }) {
-      return Err("use at most one named line per kind and leave crs for the map".into());
+      return Err("use at most one named line per kind and leave crs and covers for the map".into());
     }
     Ok(())
   }

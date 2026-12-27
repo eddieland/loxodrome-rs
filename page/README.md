@@ -5,7 +5,7 @@ Install it with `npm install ./loxodrome-0.1.0.tgz`. It contains the engine, ES 
 No install scripts or runtime dependencies are needed.
 
 Use the matching Python package to run `lox compile rules/tree_load.py`. It writes the layout and rule below.
-The map is the JSON you gave to `lox judge . --json`.
+The map is the JSON you gave to `lox judge . --json`. For a survey window give a `covers` header of type `Covers` with a shell of longitude and latitude pairs in integer nanodegrees. A search or incoming link beyond the guaranteed extent gives `outside_coverage`. See [map coverage](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage).
 
 ```js
 import { readFile } from "node:fs/promises";

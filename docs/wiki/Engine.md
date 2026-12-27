@@ -18,6 +18,7 @@ A judgement normally uses the plane at the first position of the thing being jud
 | Length of a line | Sum of the straight chords in space |
 | Direction | A plane of its own |
 | Does the area hold the point? How large is it? | Both use the plane at the area's first position |
+| Does the survey cover a search? | Test one point in a central projection, then check clearance from nearby border arcs in the search plane |
 
 - **Heights do not count** in a distance, a length or an area. All of these are as seen from above. A line drawn straight up can touch another line or a border at its one position. The contact on the upright line has its first height.
 - **A place between two positions** is worked out on the straight line in space, and then put on the ellipsoid. To take the middle of two latitudes and longitudes instead would be off by meters on a long line, and by more near a pole.
@@ -35,6 +36,12 @@ For a simple ring the engine sums signed triangle areas in whole square micromet
 If the outline touches or crosses itself, it cuts the plane into horizontal bands at every corner and crossing. A cut considers only the edges that reach its band. Within a band, each filled interval widens or narrows at a constant rate. The engine keeps the band levels and cut positions as exact fractions, so coincident edges cancel even when one has extra drawn positions. It multiplies each interval’s middle width by the band height to get its area.
 
 See `membership_uses_the_area_plane_in_every_judgement` and `size_counts_the_same_inside_as_membership` in [tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/tests.rs).
+
+## Survey outlines
+
+A survey can reach 600 km from its first corner. Each pair of corners and the center of Earth define a plane. Its shorter arc on WGS84 projects to a straight segment when viewed from the center. This works across 180° and around a pole. The engine indexes those segments by horizontal band and marks interior cells of a grid for detailed outlines.
+
+For a search near an edge the engine bounds how far the arc can bow from its chord in the search plane. It splits the arc where the difference could change the result. A gap remains if it cannot prove clearance at millimeter precision. See [the bounds and measurements](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md) and [[Missing values]].
 
 ## A map is tables of numbers
 

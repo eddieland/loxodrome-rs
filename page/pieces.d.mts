@@ -14,6 +14,8 @@ export interface Inputs {
   edition: string;
   schema: string;
 }
+/** First ids mapped to zero-based longitude and latitude cell indices. */
+export type Owners = Record<string, [number, number]>;
 export interface Job {
   ordinal: number;
   rule: number;
@@ -57,7 +59,7 @@ export class Pieces {
     times?: Record<string, number>;
   });
   readonly inputs: Inputs[];
-  cut(rows: string, cuts: [number[], number[]], maxRows?: number): { plan: Plan; rows: string[][] };
+  cut(rows: string, cuts: [number[], number[]], maxRows?: number, owners?: Owners): { plan: Plan; rows: string[][] };
   work(piece: Manifest, rows: string[]): Receipt;
   join(plan: Plan, replies: Receipt[]): {
     jobs: Answer[];

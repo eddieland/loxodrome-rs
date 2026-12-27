@@ -1,4 +1,4 @@
-//! Layout 2. The frame belongs to the entire edit, including a removal.
+//! Layout 3. The frame belongs to the entire edit, including a removal.
 //! A bad survey with a sound plan is evidence on a live row.
 use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
@@ -26,7 +26,7 @@ pub(super) fn decode(text: &str) -> Result<Input, String> {
   }
   let mut input = Input::default();
   for (key, v) in all {
-    if matches!(key.as_str(), "units" | "removed") {
+    if matches!(key.as_str(), "units" | "removed" | "covers") {
       input.header.insert(key, v);
       continue;
     }

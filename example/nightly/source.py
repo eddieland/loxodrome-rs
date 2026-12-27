@@ -62,6 +62,17 @@ def pits(db: sqlite3.Connection, area: str | None = None) -> list[Row]:
     return result
 
 
+def west(db: sqlite3.Connection) -> Row:
+    """The survey boundary comes from the park, independently of the returned pits."""
+    shell = [
+        [5_122_950_000, 52_339_950_000],
+        [5_123_150_000, 52_339_950_000],
+        [5_123_150_000, 52_340_050_000],
+        [5_122_950_000, 52_340_050_000],
+    ]
+    return {"crs": "OGC:CRS84", "covers": {"shell": shell}, "units": {"pit": {"depth": "mm"}}, "pit": pits(db, "west")}
+
+
 def chutes(db: sqlite3.Connection) -> list[Row]:
     """Read each track in drawing order, including both ends."""
     points = db.execute("SELECT slide, landing_tag, east_udeg, north_udeg FROM track ORDER BY slide, seq")

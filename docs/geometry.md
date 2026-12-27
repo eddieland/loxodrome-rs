@@ -23,7 +23,7 @@ height_severity = "warning"
 
 Choose a property name such as `run`. One kind has room for one drawing, including
 any it inherits. Each kind and property needs an `about`. The file's version
-is yours. The compiler writes layout 2. Use the same vertical datum for the
+is yours. The compiler writes layout 3. Use the same vertical datum for the
 park, with whole heights in `m`, `mm` or `um`. The range in mm is −2147483648
 through 2147483647. The engine does no datum conversion.
 

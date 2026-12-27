@@ -58,7 +58,15 @@ def run() -> None:
             worker = Pieces(
                 layout.read_text(), [p.read_bytes() for p in paths], profile.read_text(), record_passes=record
             )
-            cut = worker.cut(case["data"], case["cuts"])
+            cut = worker.cut(case["data"], case["cuts"], owners=case.get("owners"))
+            if case.get("owners"):
+                assert [p["owner"] for p in cut["plan"]["pieces"]] == [[0, 1], [1, 1]]
+                try:
+                    worker.cut(case["data"], case["cuts"], owners={"P": (0, 2)})
+                except ValueError as error:
+                    assert "outside the cuts" in str(error)
+                else:
+                    raise AssertionError("accepted an owner outside the cuts")
             assert cut["plan"]["rules"] == case["plan"]["rules"]
             replies = [worker.work(m, rows) for m, rows in zip(cut["plan"]["pieces"], cut["rows"])]
             result = worker.join(cut["plan"], reversed(replies))

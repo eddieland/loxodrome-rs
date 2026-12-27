@@ -18,9 +18,15 @@ about = "From platform to pool."
 "#;
 
 #[test]
-fn crs_is_reserved_for_the_map_header() {
-  let schema = format!("{PARK}\n[kind.Crs]\nabout = \"A kind with the map header's name.\"\n");
-  assert!(read("park", &schema).unwrap_err().contains("Crs is crs in the data"));
+fn names_reserved_for_the_map_header() {
+  for name in ["Crs", "Covers"] {
+    let schema = format!("{PARK}\n[kind.{name}]\nabout = \"A kind with the map header's name.\"\n");
+    assert!(
+      read("park", &schema)
+        .unwrap_err()
+        .contains(&format!("{name} is {} in the data", name.to_lowercase()))
+    );
+  }
 }
 
 #[test]
@@ -28,7 +34,7 @@ fn the_layout_binds_the_survey() {
   let layout = read("park", PARK).unwrap();
   let printed = layout.json();
   let parsed = Schema::read(&printed).unwrap();
-  assert_eq!(parsed.format, 2);
+  assert_eq!(parsed.format, 3);
   for (was, now) in [
     ("park-bench-1", "pool"),
     ("mm", "um"),

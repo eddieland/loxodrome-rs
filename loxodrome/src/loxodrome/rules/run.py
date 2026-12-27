@@ -6,9 +6,11 @@ import dis
 import json
 import math
 import traceback
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
-from typing import Any
+from typing import Any, Literal, TypedDict
+
+from typing_extensions import NotRequired
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, told
@@ -32,6 +34,19 @@ def _divided_by_zero(error: Exception) -> bool:
         frame = frame.tb_next
     code = frame.tb_frame.f_code
     return dis.opname[code.co_code[frame.tb_lasti]].startswith(("BINARY_", "INPLACE_"))
+
+
+class Outline(TypedDict):
+    """A closed shell in longitude, latitude nanodegrees."""
+
+    shell: Sequence[tuple[int, int] | list[int]]
+
+
+class Covers(Outline):
+    """A map's completeness claim, with overrides and bounds on incoming links in meters."""
+
+    kinds: NotRequired[dict[str, Outline | Literal["world"]]]
+    incoming_m: NotRequired[dict[str, float]]
 
 
 #: A map as rows. What a row does not name, nobody knows.
