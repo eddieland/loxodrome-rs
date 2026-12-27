@@ -124,7 +124,7 @@ def test_watch_notices_a_table_even_without_jobs(tmp_path: Path) -> None:
     empty = run(post=[])
     assert "missing_tables" not in empty["judge"]
     absent = run()
-    assert absent["judge"] == full(tmp_path)
+    assert comparable(absent["judge"]) == comparable(full(tmp_path))
     assert absent["judge"]["missing_tables"] == {"post": ["post.clear"]}
     assert changes(absent) == [("missing_table", "new", "post")]
     assert "post.clear" in watch._text(absent, absent["diff"])
