@@ -1,5 +1,5 @@
-//! Offline facts for schema-change. Keep the declaration checked by the host
-//! intact.
+//! Offline facts for schema-change and find. Keep the declaration checked by
+//! the host intact.
 
 use std::collections::BTreeSet;
 
@@ -8,8 +8,10 @@ use loxodrome_engine::judge;
 use serde_json::{Value, json};
 use wasmparser::{ElementItems, ExternalKind, Operator, Parser, Payload, TypeRef};
 
+use crate::lines::Lines;
+
 /// Check a declaration against its original layout and describe its reads.
-/// Only the comparison sees the additional facts.
+/// Only the offline tools see the additional facts.
 ///
 /// # Errors
 /// Refuses a mismatched build or unreadable module.
@@ -34,21 +36,41 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
       .collect();
   }
   let mut reads = Reads::default();
-  if facts["files"][0].as_str().is_some_and(|f| f.ends_with(".rs")) {
+  let rust = facts["files"][0].as_str().is_some_and(|f| f.ends_with(".rs"));
+  if rust {
     // Rust's properties and texts are the entire layout in slot order.
     facts["properties"] = json!([]);
     facts["texts"] = json!([]);
-    reads
-      .follow(module, |name| name == "judge")
-      .map_err(|e| e.to_string())?;
   }
+  let files = facts["files"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    .map(str::to_owned);
+  let lines = Lines::new(module, files.collect())?;
+  reads
+    .follow(module, "judge", !rust, Some(&lines))
+    .map_err(|e| e.to_string())?;
+  let mut missing: BTreeSet<_> = facts["measures"]
+    .as_object()
+    .into_iter()
+    .flat_map(|m| m.keys())
+    .collect();
   for bytes in measures {
     let (edition, names) = loxodrome_host::Measures::said_in(bytes);
-    let used = |name: &str| facts["measures"][name] == edition;
-    if names.iter().any(|name| used(name)) {
-      reads.follow(bytes, used).map_err(|e| e.to_string())?;
+    for name in names {
+      if facts["measures"][&name] == edition && missing.remove(&name) {
+        reads.follow(bytes, &name, false, None).map_err(|e| e.to_string())?;
+      }
     }
   }
+  if let Some(name) = missing.first() {
+    return Err(format!(
+      "missing or different measurement module for {name}. Supply the same build"
+    ));
+  }
+  facts["sites"] = Value::Array(reads.sites);
   facts["slots"] = json!(reads.slots);
   facts["search"] = json!(reads.search);
   facts["uncertain"] = json!(reads.uncertain);
@@ -57,6 +79,7 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
 
 #[derive(Default)]
 struct Reads {
+  sites: Vec<Value>,
   slots: BTreeSet<i32>,
   search: BTreeSet<i64>,
   uncertain: BTreeSet<String>,
@@ -65,7 +88,8 @@ struct Reads {
 impl Reads {
   // Only follow calls from the named exports. A single measurement module
   // can contain many unrelated functions. No examples have to hit a branch.
-  fn follow(&mut self, bytes: &[u8], used: impl Fn(&str) -> bool) -> wasmparser::Result<()> {
+  fn follow(&mut self, bytes: &[u8], export: &str, symbolic: bool, lines: Option<&Lines>) -> wasmparser::Result<()> {
+    let mut globals = Vec::new();
     let mut imports = Vec::new();
     let mut bodies = Vec::new();
     let mut todo = Vec::new();
@@ -76,15 +100,17 @@ impl Reads {
           for one in all.into_imports() {
             let one = one?;
             if matches!(one.ty, TypeRef::Func(_)) {
-              imports.push(if one.module == "core" { one.name } else { "" });
+              imports.push((one.module, one.name));
+            } else if matches!(one.ty, TypeRef::Global(_)) {
+              globals.push((one.module, one.name.parse::<usize>().ok()));
             }
           }
         }
         Payload::ExportSection(all) => {
           for one in all {
             let one = one?;
-            if one.kind == ExternalKind::Func && used(one.name) {
-              todo.push(one.index as usize);
+            if one.kind == ExternalKind::Func && one.name == export {
+              todo.push((one.index as usize, false));
             }
           }
         }
@@ -93,14 +119,14 @@ impl Reads {
             match element?.items {
               ElementItems::Functions(functions) => {
                 for index in functions {
-                  indirect.push(index? as usize);
+                  indirect.push((index? as usize, true));
                 }
               }
               ElementItems::Expressions(_, expressions) => {
                 for expression in expressions {
                   for op in expression?.get_operators_reader() {
                     if let Operator::RefFunc { function_index } = op? {
-                      indirect.push(function_index as usize);
+                      indirect.push((function_index as usize, true));
                     }
                   }
                 }
@@ -108,14 +134,19 @@ impl Reads {
             }
           }
         }
-        Payload::CodeSectionEntry(body) => bodies.push(Some(body)),
+        Payload::CodeSectionEntry(body) => bodies.push(body),
         _ => {}
       }
     }
     let mut near = false;
     let mut list = BTreeSet::new();
-    while let Some(index) = todo.pop() {
-      if let Some(&word) = imports.get(index) {
+    let mut visited = BTreeSet::new();
+    while let Some((index, guarded)) = todo.pop() {
+      if !visited.insert((index, guarded)) {
+        continue;
+      }
+      if let Some(&(_, word)) = imports.get(index) {
+        self.sites.push(json!({"word":word, "via":export, "when":"possible"}));
         // A table can contain an imported word. Its operands are unknown.
         match word {
           "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
@@ -128,16 +159,34 @@ impl Reads {
         }
         continue;
       }
-      let Some(body) = index
-        .checked_sub(imports.len())
-        .and_then(|i| bodies.get_mut(i))
-        .and_then(Option::take)
-      else {
+      let Some(body) = index.checked_sub(imports.len()).and_then(|i| bodies.get(i)) else {
         continue;
       };
       let (mut before, mut last) = (Operator::Nop, Operator::Nop);
-      for op in body.get_operators_reader()? {
-        let op = op?;
+      let mut branch = Branch::new(guarded);
+      let mut mask = None;
+      for (i, op) in body.get_operators_reader()?.into_iter_with_offsets().enumerate() {
+        let (op, offset) = op?;
+        branch.visit(&op, symbolic && i == 2);
+        let mut site = |mut item: Value| {
+          item["when"] = branch.when().into();
+          item["via"] = export.into();
+          if let Some(lines) = lines.filter(|l| l.are_there())
+            && let Some(frame) = lines.at(offset as usize).into_iter().find(|f| !f.file.is_empty())
+          {
+            item["file"] = frame.file.into();
+            item["line"] = frame.line.into();
+          }
+          self.sites.push(item);
+        };
+        if let Operator::GlobalGet { global_index } = op {
+          match globals.get(global_index as usize) {
+            Some(("property", Some(n))) => site(json!({"property":n})),
+            Some(("kind", Some(n))) => mask = Some(*n),
+            _ => {}
+          }
+        }
+
         // A Rust helper can be called through a table instead of by index.
         // Visit its possible targets once when it is used.
         if matches!(
@@ -151,52 +200,72 @@ impl Reads {
         }
         if let Operator::Call { function_index } | Operator::ReturnCall { function_index } = op {
           let index = function_index as usize;
-          if let Some(&word) = imports.get(index) {
-            // Only an immediate at the exact argument position proves a slot.
-            let slot = match word {
-              "number_of" | "text_of" | "written" | "link_count" => Some(&last),
-              "links_to" | "geometry_of" | "link_at"
-                if matches!(last, Operator::I32Const { .. } | Operator::LocalGet { .. }) =>
-              {
-                Some(&before)
+          if let Some(&(from, word)) = imports.get(index) {
+            if from == "measure" {
+              site(json!({"measure":word}));
+            } else if from == "core" {
+              if matches!(
+                word,
+                "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered"
+              ) {
+                // The shared compiler builds a list from the last imported kind
+                // mask immediately before calling near. Rust uses literal
+                // slots.
+                site(json!({"word":word,"target":mask.take()}));
+              } else {
+                site(json!({"word":word}));
               }
-              "links_to" | "geometry_of" | "link_at" => Some(&Operator::Nop),
-              "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
-                near = true;
-                None
+            }
+            // The shared compiler passes property globals to generic helpers.
+            // Only Rust embeds raw schema slots at the actual core call.
+            if !symbolic && from == "core" {
+              // Only an immediate at the exact argument position proves a slot.
+              let slot = match word {
+                "number_of" | "text_of" | "written" | "link_count" => Some(&last),
+                "links_to" | "geometry_of" | "link_at"
+                  if matches!(last, Operator::I32Const { .. } | Operator::LocalGet { .. }) =>
+                {
+                  Some(&before)
+                }
+                "links_to" | "geometry_of" | "link_at" => Some(&Operator::Nop),
+                "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" => {
+                  near = true;
+                  None
+                }
+                // near::<T> passes T::KINDS as a list of widened integers.
+                // Other lists can only widen our estimate of its targets.
+                "list_add" => {
+                  list.insert(match (&before, &last) {
+                    (Operator::I64Const { value }, Operator::Call { .. }) => *value,
+                    _ => -1,
+                  });
+                  None
+                }
+                _ => None,
+              };
+              match slot {
+                Some(Operator::I32Const { value }) => {
+                  self.slots.insert(*value);
+                  site(json!({"slot":value}));
+                }
+                Some(_) => {
+                  // A non-inlined drawing accessor still gives the survey type.
+                  let what = match (word, &last) {
+                    ("geometry_of", Operator::I32Const { value }) => {
+                      ["line", "line_z", "line_maybe_z", "point", "polygon"]
+                        .get(*value as usize)
+                        .copied()
+                        .unwrap_or(word)
+                    }
+                    _ => word,
+                  };
+                  self.uncertain.insert(what.to_owned());
+                }
+                None => {}
               }
-              // near::<T> passes T::KINDS as a list of widened integers.
-              // Other lists can only widen our estimate of its targets.
-              "list_add" => {
-                list.insert(match (&before, &last) {
-                  (Operator::I64Const { value }, Operator::Call { .. }) => *value,
-                  _ => -1,
-                });
-                None
-              }
-              _ => None,
-            };
-            match slot {
-              Some(Operator::I32Const { value }) => {
-                self.slots.insert(*value);
-              }
-              Some(_) => {
-                // A non-inlined drawing accessor still gives the survey type.
-                let what = match (word, &last) {
-                  ("geometry_of", Operator::I32Const { value }) => {
-                    ["line", "line_z", "line_maybe_z", "point", "polygon"]
-                      .get(*value as usize)
-                      .copied()
-                      .unwrap_or(word)
-                  }
-                  _ => word,
-                };
-                self.uncertain.insert(what.to_owned());
-              }
-              None => {}
             }
           } else {
-            todo.push(index);
+            todo.push((index, branch.when() != "always"));
           }
         }
         (before, last) = (last, op);
@@ -210,6 +279,57 @@ impl Reads {
       }
     }
     Ok(())
+  }
+}
+
+// Only a straight-line prefix earns "always". After a potential early
+// exit, a later site is conditional even if it is outside the block.
+struct Branch {
+  conditional: bool,
+  blocks: Vec<bool>,
+  budget: bool,
+}
+
+impl Branch {
+  fn new(conditional: bool) -> Self {
+    Self {
+      conditional,
+      blocks: Vec::new(),
+      budget: false,
+    }
+  }
+
+  fn when(&self) -> &'static str {
+    if self.conditional || self.blocks.contains(&true) {
+      "branch"
+    } else {
+      "always"
+    }
+  }
+
+  fn visit(&mut self, op: &Operator<'_>, prologue: bool) {
+    match op {
+      // The first instructions in a shared-compiler function debit
+      // fuel. A stopped rule has no judgement.
+      Operator::I64LtS if prologue => self.budget = true,
+      Operator::If { .. } => self.blocks.push(true),
+      Operator::Block { .. } | Operator::Loop { .. } => self.blocks.push(false),
+      Operator::End => {
+        self.blocks.pop();
+        if self.blocks.is_empty() {
+          self.budget = false;
+        }
+      }
+      Operator::Return if self.budget => {}
+      Operator::Return
+      | Operator::Br { .. }
+      | Operator::BrIf { .. }
+      | Operator::BrTable { .. }
+      | Operator::Unreachable
+      | Operator::ReturnCall { .. }
+      | Operator::ReturnCallIndirect { .. } => self.conditional = true,
+      _ => {}
+    }
   }
 }
 
@@ -237,8 +357,47 @@ mod tests {
     )
     .unwrap();
     let mut reads = Reads::default();
-    reads.follow(&wasm, |name| name == "measure").unwrap();
+    reads.follow(&wasm, "measure", false, None).unwrap();
     assert_eq!(reads.slots, BTreeSet::from([4, 8, 12]));
     assert!(reads.uncertain.is_empty());
+  }
+
+  #[test]
+  fn distinguishes_an_unconditional_helper_from_a_branch() {
+    let wasm = wat::parse_str(
+      r#"(module
+      (import "property" "0" (global $a i32))
+      (import "property" "1" (global $b i32))
+      (func $first global.get $a drop)
+      (func $sometimes global.get $b drop)
+      (func (export "judge") (param i32)
+        call $first local.get 0 if call $sometimes end))"#,
+    )
+    .unwrap();
+    let mut reads = Reads::default();
+    reads.follow(&wasm, "judge", true, None).unwrap();
+    for (number, when) in [(0, "always"), (1, "branch")] {
+      assert!(
+        reads
+          .sites
+          .contains(&json!({"property":number,"via":"judge","when":when}))
+      );
+    }
+  }
+
+  #[test]
+  fn computed_target_does_not_become_an_empty_search() {
+    let wasm = wat::parse_str(
+      r#"(module
+      (import "core" "list_add" (func $add (param i32 f64)))
+      (import "core" "near_place" (func $near (param i32 i32 f64)))
+      (func (export "judge") (param i32)
+        i32.const 4 local.get 0 f64.convert_i32_u call $add
+        i32.const 0 i32.const 4 f64.const 50 call $near))"#,
+    )
+    .unwrap();
+    let mut reads = Reads::default();
+    reads.follow(&wasm, "judge", false, None).unwrap();
+    assert!(reads.uncertain.contains("near"));
   }
 }
