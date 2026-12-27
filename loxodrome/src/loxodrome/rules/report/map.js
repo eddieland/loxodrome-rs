@@ -13,7 +13,7 @@ function renderMapList() {
     <span>Cluster counts</span>` : "No pins");
   $("#total").textContent = `${located} on plan` + (shown.length>located ? ` · ${shown.length-located} unplaced` : "");
   put($("#list"),shown.slice(start,start+batch).map((f,i)=>html`<button tabindex="-1" data-pos="${start+i}">
-    <span class="num">${f.number}</span>
+    <span class="num">${embedded?"":f.number}</span>
     <span><b class="mono">${ids(f)||f.rule}</b> <span class="sub">${f.kind}</span><small>${title(f)}</small></span>
     <span class="result"><span class="${f.severity}">${level(f)}</span>
     <code>${f.limit ? delta(f) : cause(f)||""}</code></span>
@@ -28,7 +28,7 @@ function mapDetail(f,focus) {
   put($("#detail"),!f ? "No result selected." : html`
     ${f.plan ? plan(f,true) : ""}
     <div>
-      <div class="line"><strong class="${f.severity}">${level(f)} ${f.number}</strong>
+      <div class="line"><strong class="${f.severity}">${resultLabel(f)}</strong>
         <code>${f.key||f.rule}</code></div>
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
       <div class="sub">${hint}</div>
@@ -79,7 +79,7 @@ function marker({x,y,items},i) {
   const n = items.length, unit = n===1?6:11;
   const r = unit + Math.max(0,String(n).length-1)*2.5;
   const warning = severity==="warning";
-  const desc = n===1 ? `${level(items[0])} ${items[0].number} · ${ids(items[0])}` : `Show ${n} results here`;
+  const desc = n===1 ? `${resultLabel(items[0])} · ${ids(items[0])}` : `Show ${n} results here`;
   return html`<g transform="translate(${x} ${y})" class="marker ${active?"active":severity}" data-group-index="${i}">
     <title>${desc}</title>
     <circle r="18" fill="transparent"/>

@@ -6,8 +6,9 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import zlib
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 
 from loxodrome.rules import core
@@ -44,10 +45,13 @@ def write(
     return 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
 
 
-def page(data: Record) -> bytes:
+def page(data: Record, *, embedded: bool = False) -> bytes:
     """Keep all input in one inert text node. Both hashes cover only packaged sources."""
-    style = palette() + _join("report.css", "list.css", "table.css", "map.css", "sheet.css")
-    script = _join("report.js", "plan.js", "list.js", "table.js", "map.js", "sheet.js")
+    style = palette() + _join("report.css", "list.css", "table.css", "map.css")
+    script = _join("report.js", "plan.js", "list.js", "table.js", "map.js")
+    if not embedded:
+        style += "\n" + _join("sheet.css")
+        script += "\n" + _join("sheet.js")
     script = '"use strict";\n(async () => {\n' + script + "\n})();\n"
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False, sort_keys=True)
     packed = len(payload) > 3_000_000
@@ -64,7 +68,7 @@ def page(data: Record) -> bytes:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(data["name"])} · Inspection</title>{FAVICON}
 <style>{style}</style>
-<body class="table">
+<body class="table"{" data-embedded" if embedded else ""}>
 <noscript>Enable JavaScript to read this inspection.</noscript>
 <template id="mark">{TITLE_MARK_SVG}</template>
 <template id="snapshot" data-packed="{int(packed)}">{escape(payload, quote=False)}</template>
@@ -72,6 +76,20 @@ def page(data: Record) -> bytes:
 </body>
 </html>
 """.encode()
+
+
+def read_snapshot(file: Path) -> Record:
+    """Recover the inert data from a trusted inspection, discarding its scripts and markup."""
+    match = re.search(r'<template id="snapshot" data-packed="([01])">(.*?)</template>', file.read_text("utf-8"), re.S)
+    if match:
+        packed, payload = match.groups()
+        try:
+            data = json.loads(zlib.decompress(base64.b64decode(payload)) if packed == "1" else unescape(payload))
+            if isinstance(data, dict) and "name" in data and "run" in data:
+                return data
+        except (ValueError, zlib.error):
+            pass
+    raise SchemaError("Give an HTML file written by lox report.")
 
 
 def _read(file: Path) -> Record:

@@ -28,7 +28,7 @@ function mount(content) {
   }
   put(document.body,html`${heading()}${omissions()}
     <nav aria-label="Results">${nav}<span class="note">A gap means no verdict.</span>
-      <div class="options"><button id="switch">Map</button><button id="run">Run details</button><button id="print">Print</button>${units}<button id="theme"></button></div></nav>
+      <div class="options"><button id="switch">Map</button><button id="run">Run details</button>${embedded?"":html`<button id="print">Print</button>`}${units}<button id="theme"></button></div></nav>
     <main>${content}</main>
     <dialog aria-label="Run details"></dialog>`);
   $("h1").prepend(mark.cloneNode(true));
@@ -177,7 +177,7 @@ function step(direction) {
 function controls(f) {
   const i=shown.indexOf(f);
   return html`<div class="line">
-    <b class="${f.severity}">${level(f)} ${f.number}</b>
+    <b class="${f.severity}">${resultLabel(f)}</b>
     <code>${f.rule || f.file}${version(f) ? " v"+version(f) : ""}</code>
     <div class="steps">
       <button id="prev" aria-label="Previous result" ${i===0?"disabled":""}>↑</button>

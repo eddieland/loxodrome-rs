@@ -82,6 +82,41 @@ try {
   await body.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.equal(await report.locator("#sheets article").count(), 0);
   assert.equal(await report.locator("#query").inputValue(), "onload");
+  // A reader comments on these words in an opaque frame. The host policy
+  // and the inspection's own hashes must both allow the list and the plan.
+  const sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+  const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+  async function embedded() {
+    const render = spawnSync(".venv/bin/python", ["-c", `
+import sys
+from pathlib import Path
+from loxodrome.rules.report import page, read_snapshot
+sys.stdout.buffer.write(page(read_snapshot(Path(sys.argv[1])), embedded=True))
+`, out]);
+    assert.equal(render.status, 0, render.stderr.toString());
+    const source = render.stdout.toString().replace("<meta charset",
+      `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta charset`);
+    await page.setContent(`<iframe width="1300" height="800" sandbox="${sandbox}"></iframe>`);
+    await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, source);
+    await report.locator("#run").click();
+    assert.equal(await body.evaluate(() => window.origin), "null");
+    assert.equal(await report.locator("#print, #sheets").count(), 0);
+    assert.match(await report.locator("dialog[open]").innerText(), /printed sheet/);
+    await report.locator("#close").click();
+    await report.locator("#query").fill("third");
+    const row = await current.innerText();
+    assert.equal(await current.locator("td").nth(1).innerText(), "third");
+    await report.locator("#switch").click();
+    await report.locator("#focus").click();
+    assert.equal(await report.locator("#drawing .subject").count(), 1);
+    return [row, await current.innerText(), await report.locator("#detail div.line").innerText()];
+  }
+  const words = await embedded();
+  writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", swing: [swing[2]] }));
+  const again = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map,
+    "--profile", profile, "--out", out, "--time", "The next night"]);
+  assert.equal(again.status, 4, again.stderr.toString());
+  assert.deepEqual(await embedded(), words);
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

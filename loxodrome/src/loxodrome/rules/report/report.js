@@ -12,6 +12,7 @@ function escape(value) {
 const html = (strings, ...args) => new Markup(strings.reduce((s, part, i) => s + escape(args[i-1]) + part, ""));
 const $ = selector => document.querySelector(selector);
 const put = (node, content) => { node.innerHTML = escape(content); };
+const embedded = document.body.hasAttribute("data-embedded");
 const node = $("#snapshot");
 let payload = node.content.textContent;
 if (node.dataset.packed==="1") {
@@ -90,6 +91,9 @@ if (run.passed) {
 }
 const trialPasses = (run.tried.passed||[]).map(pass);
 const level = f => f.type==="Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
+// Sheet numbers change when another finding appears. Keep them out of passages
+// that readers can annotate across editions.
+const resultLabel = f => embedded ? level(f) : level(f)+" "+f.number;
 const title = f => f.label;
 // A rule may check several readings with the same unit and report only one.
 const several = new Set(Object.keys(rules).filter(id=>Object.values(rules[id].sense).filter(Boolean).length>1));
@@ -147,6 +151,7 @@ function details() {
   return html`<h2>Run details</h2><p>${name} · ${run.map_digest}</p>
     <p>Schema ${schema.name} v${schema.version} · ${schema.digest}</p>
     ${profile?html`<p>Profile · ${profile}</p>`:""}
+    ${embedded?html`<p>For a printed sheet, open the original inspection file.</p>`:""}
     ${coverage()}
     ${run.passed?"":html`<p>Passes were not recorded.</p>`}
     ${omitted?html`<p>All errors, schema findings and stops are included. Other results share ${bound} places per list across rules, with at least one per rule. Search covers included rows.</p>`:""}
