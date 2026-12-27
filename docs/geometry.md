@@ -101,10 +101,11 @@ Their optional values use Option and null. The compiler takes the reads
 from the rule. A branch that skips a broken height can still measure length.
 
 A broken survey gives one `schema.height` finding per slide. A blocked
-judgement has a gap whose `cause` is that finding's key. A missing required
-drawing or an unusable plan gives `schema.geometry`. Both severities default
-to error. Changing severity leaves the gap in place. For a temporary exception
-in a profile, write
+judgement has a gap whose `cause` is that finding's key. If a required drawing
+is missing or unusable, `schema.geometry` names the thing to fix and every
+applicable rule gives it a linked gap, even a rule that reads only a number.
+Both severities default to error. Changing severity leaves the gap in place.
+For a temporary exception in a profile, write
 
 ```toml
 ["schema.height"]

@@ -29,8 +29,11 @@ kind, the source stays available for independent checks and the link stays unres
 
 ## What could have been read
 
-A malformed plan or unusable identity excludes the row. A broken height
-or required whole number withholds that read. The other measurements can run.
+If a required drawing is missing or unusable, `schema.geometry` names the
+thing to fix and every applicable rule gives it a linked gap, even a rule
+that reads only a number. An unusable identity also excludes the row.
+A broken height or required whole number withholds that read. The other
+measurements can run.
 
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.

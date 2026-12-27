@@ -94,6 +94,40 @@ for (const [i, text] of samples.entries()) {
   }
 }
 
+// net.tested reads only the test weight. Without a plan even an ample
+// weight cannot earn a pass, nor can a low weight produce a verdict.
+const nets = JSON.stringify({
+  crs: "OGC:CRS84", units: { net: { tested_with: "kg" } },
+  net: [
+    { id: "west", corner: null, age_group: "all", tested_with: 220 },
+    { id: "north", corner: null, age_group: "all", tested_with: 20 },
+    { id: "east", corner: null, age_group: "all", tested_with: 20, geometry: [[0, 0], [50000, 0]] },
+  ],
+});
+const [weights] = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows", "--net"], {
+  input: JSON.stringify([nets]),
+}));
+assert.deepEqual(weights.problems, []);
+assert.deepEqual(weights.stopped, []);
+assert.deepEqual(weights.findings.map(f => [f.key, f.subjects]), [
+  ["net.tested/east", ["east"]],
+  ["schema.geometry/north@geometry", ["north"]],
+  ["schema.geometry/west@geometry", ["west"]],
+]);
+assert.deepEqual(weights.gaps.map(g => [g.key, g.reason, g.cause]), [
+  ["net.tested/north", "schema", "schema.geometry/north@geometry"],
+  ["net.tested/west", "schema", "schema.geometry/west@geometry"],
+]);
+const netsPath = "target/bad-nets.json";
+writeFileSync(netsPath, nets);
+for (const lang of ["py", "rs", "ts"]) {
+  const module = `target/net_tested.${lang}.wasm`;
+  const native = spawnSync("target/debug/lox-judge", [layout, netsPath, module], { encoding: "utf8" });
+  assert.equal(native.status, 4, native.stderr);
+  assert.deepEqual(JSON.parse(native.stdout), weights);
+  assert.deepEqual(await judge(read(layout), nets, [readFileSync(module)]), weights);
+}
+
 // The property is the target of the diagnostic, even with reserved characters.
 // Its key must survive a change in row order.
 const special = structuredClone(park);
