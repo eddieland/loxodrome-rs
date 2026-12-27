@@ -110,7 +110,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
       if !example
         .expect
         .iter()
-        .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["id"]==*on))
+        .any(|e| matches!(e, Expected::Gap{on, reason} if reason=="schema" && problem["subjects"][0]==*on))
       {
         return Err(example.about(
           number,

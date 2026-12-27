@@ -106,7 +106,7 @@ def test_sliced_lines_match_json_after_releasing_source() -> None:
         assert snapshot() == expected
 
 
-def test_geoparquet_default_crs_differs_from_null() -> None:
+def test_geoparquet_requires_an_explicit_crs() -> None:
     def data(**spec: Any) -> Any:
         geo = {
             "version": "1.1.0",
@@ -115,7 +115,9 @@ def test_geoparquet_default_crs_differs_from_null() -> None:
         }
         return pa.table({"code": [1], "loc": [point]}).replace_schema_metadata({"geo": json.dumps(geo)})
 
-    with closing(open_map(schema, post=Table(data(), id="code", geometry="loc"))):
+    with pytest.raises(SchemaError, match="post.loc.*crs"):
+        open_map(schema, post=Table(data(), id="code", geometry="loc"))
+    with closing(open_map(schema, post=Table(data(crs="OGC:CRS84"), id="code", geometry="loc"))):
         assert core.place_lon_ndeg(core.place_on(0, 0)) == 120_000_000_000
     with pytest.raises(SchemaError, match="post.loc.*crs"):
         open_map(schema, post=Table(data(crs=None), id="code", geometry="loc"))

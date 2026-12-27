@@ -59,8 +59,9 @@ for(const lang of ["py","rs","ts"]){
   const rows = JSON.parse(damaged);
   rows.slide[0].age_group = "misspelled";
   const incomplete = check(worker, rules, JSON.stringify(rows), [[], [50000]]);
-  assert.equal(incomplete.report.problems[0].id, "A@/%");
-  assert.equal(incomplete.report.problems[0].key, "schema.invalid_choice/A%40%2F%25@age_group");
+  const rejected = incomplete.report.findings.find(f => f.rule === "schema.invalid_choice");
+  assert.deepEqual(rejected.subjects, ["A@/%"]);
+  assert.equal(rejected.key, "schema.invalid_choice/A%40%2F%25@age_group");
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});
@@ -102,10 +103,10 @@ for(const lang of ["py","rs","ts"]){
       assert.throws(()=>worker.work(bad,left),/manifest/);
     }
   }
-  const part=(id,posts,x)=>({id,at:[[0,x],[0,x+20000]],posts,corner:null,age_group:"all"});
+  const part=(id,posts,x)=>({id,geometry:[[x,0],[x+20000,0]],posts,corner:null,age_group:"all"});
   // Only repeated occurrences of the same pair share a key.
   const data=JSON.stringify({
-    post:[{id:"B/C",at:[[0,900000]]},{id:"C",at:[[0,-900000]]}],
+    crs:"OGC:CRS84",post:[{id:"B/C",geometry:[900000,0]},{id:"C",geometry:[-900000,0]}],
     slide:[part("A",["B/C","B/C"],500000),part("A/B",["C"],-500000)],
     net:[],pit:[],chute:[],corner:[]
   });
@@ -115,8 +116,8 @@ for(const lang of ["py","rs","ts"]){
   const absent = worker.join(overlap.plan, []).report.gaps.filter(g => g.rule === "post.near");
   assert.deepEqual(absent.map(g => g.key), links(overlap.report));
   // A search with no hits can acquire a neighbour across a cut.
-  const point=(id,x)=>({id,at:[[0,x]],age_group:null});
-  const points={post:[point("here",-10)],net:[],slide:[]};
+  const point=(id,x)=>({id,geometry:[x,0],age_group:null});
+  const points={crs:"OGC:CRS84",post:[point("here",-10)],net:[],slide:[]};
   const lonely=check(worker,rules,JSON.stringify(points),[[],[0]]);
   const clear=(result)=>result.report.findings.filter(f=>f.rule==="post.clear");
   assert.equal(clear(lonely).length,0);
@@ -132,7 +133,7 @@ for(const lang of ["py","rs","ts"]){
   const unsure=worker.join(doubtful.plan,receipts).jobs.find(j=>j.rule===3 && j.first==="here");
   assert.equal(unsure.reason,"unknown_incoming");
   assert.deepEqual(unsure.missing,["unknown"]);
-  const empty=check(worker,rules,"{}",[[],[]]);
+  const empty=check(worker,rules,JSON.stringify({crs:"OGC:CRS84"}),[[],[]]);
   assert.deepEqual(empty.replies,[]);
   for(const rule of rules)rule.close();
   own.close();
@@ -159,7 +160,7 @@ for(const lang of ["py","rs","ts"]){
   const modules=["target/post_fills.ts.wasm","target/post_passage.ts.wasm"].map(f=>readFileSync(f));
   const worker=new Pieces(core,schema,modules,{profile});
   const rules=modules.map(b=>new Rule(plain,schema,b,[],{profile}));
-  const data=JSON.stringify({post:[{id:"ok",at:[[0,-1]],age_group:null},{id:"slow",at:[[0,1]],age_group:"toddlers"}],net:[],slide:[]});
+  const data=JSON.stringify({crs:"OGC:CRS84",post:[{id:"ok",geometry:[-1,0],age_group:null},{id:"slow",geometry:[1,0],age_group:"toddlers"}],net:[],slide:[]});
   const map=openMap(plain,schema,data);
   const {plan,rows}=worker.cut(data,[[],[0]]);
   const result=worker.join(plan,plan.pieces.map((p,i)=>worker.work(p,rows[i])));

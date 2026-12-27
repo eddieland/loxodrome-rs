@@ -814,8 +814,8 @@ impl Sums {
 }
 
 /// Judge a map with rules, and give one report: what `example/judge.py` does
-/// for rules in Python. `problems` in it are what is wrong with single
-/// rows, such as those that no rule saw.
+/// for rules in Python. Findings include the validation of the source,
+/// even without a rule. Only refused maps have `problems`.
 ///
 /// A rule that stops is set aside, and the others go on: `stopped` says which
 /// ones and why. What it said before is not in the report. So a report with

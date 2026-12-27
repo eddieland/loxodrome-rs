@@ -260,7 +260,7 @@ test-wasm: test-try test-typescript page measures ## Judge the small map with wh
 	node tests/mistakes.mjs
 
 .PHONY: test-native
-test-native: test-wasm test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
+test-native: test-wasm test-geometry test-profile page/pieces.wasm ## Judge with the same modules outside of a browser, and compare with Python
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs

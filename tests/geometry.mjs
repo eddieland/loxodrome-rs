@@ -60,4 +60,13 @@ for (const crs of [undefined, "EPSG:4326", {flat:"park.shed"}]) {
   assert.equal(refused.findings.length,0);
   assert.match(refused.problems[0].text,typeof crs === "object"? /not built yet/:/OGC:CRS84/);
 }
+// A previous rule cannot bind even if its remaining imports are available.
+const old = readFileSync("target/chute_drop.py.wasm");
+const format = Buffer.from('"format":2');
+const start = old.indexOf(format);
+assert.ok(start >= 0);
+old[start + format.length - 1] = 49;
+const mismatch = await judge(read(schema), read("tests/survey/data/park.json"), [old]);
+assert.deepEqual(mismatch.stopped.map(r => r.why), ["Rule format 1 is unsupported, rebuild for format 2."]);
+assert.deepEqual(mismatch.findings, []);
 console.log("The three park compilers agree with Python on the native host and the page.");

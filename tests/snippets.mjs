@@ -343,7 +343,7 @@ export const REFUSED = [
   no("Slide", "let n; n = 3; return n;", "give this a value here"),
   no("Slide", "return it.posts.length > 1 ? \"a\".length : 0;", "cannot ask|only a list"),
   no("Slide", "const group = it.ageGroup; return typeof group === \"string\" ? 1 : 0;", "ask for `null` instead"),
-  no("Slide", "return it.start() === it.end() ? 1 : 0;", "one object"),
+  no("Slide", "return it.start() === it.end() ? 1 : 0;", "cannot compare Place and Place"),
   no("Chute", "const pit = it.into; const depth = pit.depth; const is = depth !== null; return is && depth > mm(1) ? 1 : 0;", "Ask first in the same line|ask first in the same line"),
   no("Chute", "const depth = it.into.depth; const is = depth !== null; if (is) return depth; return mm(1);", "sk first in the same line", "", ", Length"),
   no("Slide", "const all = []; all.push(1); return all.length;", "say what this list holds|any"),

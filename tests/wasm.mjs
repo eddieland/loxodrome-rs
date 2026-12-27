@@ -80,8 +80,8 @@ checked(park, "target/net_tested", 8);
 checked(park, "target/post_near", 8);
 checked(park, "target/post_room", 2);
 checked(park, "target/chute_grade", 3);
-checked(park, "target/post_passage", 6);
-checked(park, "target/post_load", 6);
+checked(park, "target/post_passage", 5);
+checked(park, "target/post_load", 5);
 checked(park, "target/chute_ends", 9);
 checked(park, "target/chute_run", 10);
 checked(park, "target/chute_steep", 5);
@@ -176,7 +176,7 @@ const refuses = (text, call) => {
   refuses("does not say what it measures", () => new Measures(core, park, readFileSync("target/chute_drops.rs.wasm")));
 }
 for (const rule of swings) {
-  openMap(core, park, "{}");
+  openMap(core, park, JSON.stringify({crs:"OGC:CRS84"}));
   refuses("the open map has another schema", () => rule.all());
 }
 for (const ending of LANGUAGES) {

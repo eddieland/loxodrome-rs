@@ -205,6 +205,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("shown", pa.list_(point)),
             ("reason", text),
             ("about", text),
+            ("cause", text),
             ("count", integer),
         ]
     )

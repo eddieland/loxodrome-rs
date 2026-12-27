@@ -47,9 +47,13 @@ for (const path of ["", "tests/park/room.toml"]) {
     if (!path) {
       core.select(randomMap);
       const { findings, gaps } = report(core, rules);
-      assert.equal(findings.length, 128);
+      assert.equal(findings.length, 129);
       assert.equal(gaps.length, 1);
-      for (const { key, rule, subjects } of [...findings, ...gaps]) {
+      for (const { key, rule, subjects, property } of [...findings, ...gaps]) {
+        if (rule.startsWith("schema.")) {
+          assert.deepEqual(readKey(key), [rule, subjects, [property]]);
+          continue;
+        }
         const split = rule === "post.room" ? 1 : 2;
         assert.deepEqual(readKey(key), [rule, subjects.slice(0, split), subjects.slice(split)]);
       }

@@ -94,3 +94,81 @@ def test_an_edit_must_name_the_frame_and_is_atomic() -> None:
                 on.change({**data, "removed": ["elm"]})
             assert len(str(error.value).splitlines()) == 1
             assert core.id_of(0) == "elm"
+
+
+def test_an_interpolated_place_belongs_to_its_survey() -> None:
+    rows = survey(4)
+    rows["chute"].append({**rows["chute"][0], "id": "ash"})
+    with closing(Map.of_rows(park.schema, rows)):
+        core.begin(0, -1)
+        elm = core.geometry_of(0, 0, 1)
+        ash = core.geometry_of(1, 0, 1)
+        with pytest.raises(ValueError, match="invalid"):
+            core.geometry_height(elm, core.geometry_vertex(ash, 0))
+
+
+def test_catching_a_block_does_not_rescue_a_pass() -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured
+    from loxodrome.rules.run import Judge
+
+    def caught(chute: Any) -> Measured:
+        try:
+            chute.descent.end().height_um()
+        except ValueError:
+            return Measured(0)
+        return Measured(1600000)
+
+    rule = copy(park.rule("chute.drop"))
+    rule.judge = caught
+    with closing(Map.of_rows(park.schema, survey(None))) as on, closing(Judge(park.schema, rule)) as judge:
+        outcome = judge.all()
+        assert not outcome.findings
+        [gap] = outcome.gaps
+        assert gap["cause"] == on.findings[0]["key"]
+        on.change(survey())
+        assert judge.all().findings[0]["measured"] == 1600000
+
+
+def test_a_missing_number_withholds_only_that_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules.describe import typescript
+    from loxodrome.rules.load import schema_at
+
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "park_gate"
+    folder.mkdir()
+    (folder / "schema.toml").write_text(
+        """name = "park"
+version = 2
+crs = "OGC:CRS84"
+[kind.Gate]
+about = "The gate to the playground."
+[kind.Gate.sill_um]
+holds = "whole number"
+about = "The height of the threshold."
+required = true
+severity = "info"
+[kind.Gate.route]
+holds = "line"
+required = false
+about = "The way to the sand."
+"""
+    )
+    schema = schema_at(folder)
+    types = typescript(schema)
+    assert "sill_um: number;" in types and "route?: Position[]" in types
+    gate = schema.module.Gate
+    with closing(Map.of_rows(schema, {"crs": crs, "gate": [{"id": "west", "route": [[0, 0], [5, 6]]}]})) as on:
+        [missing] = on.findings
+        assert missing["key"] == "schema.required/west@sill_um"
+        assert missing["severity"] == "info"
+        core.begin(0, -1)
+        assert gate(0).route.length().count("um") > 0
+        with pytest.raises(ValueError, match="blocked"):
+            _ = gate(0).sill_um
+        on.change({"crs": crs, "gate": [{"id": "west", "sill_um": 0}]})
+        assert not on.findings
+        core.begin(0, -1)
+        assert gate(0).route is None
+        assert gate(0).sill_um == 0

@@ -19,7 +19,7 @@ def chute_run(chute: Chute) -> Measured:
 
 
 def _ride(start: int, end: int, **flags: bool) -> Drawn:
-    return draw(Chute, "C", geometry=[(0, 0, start), (2, 0, end)], **flags)
+    return draw(Chute, "C", geometry=[(0, 0, mm(start)), (2, 0, mm(end))], **flags)
 
 
 def _alone(start: int, end: int) -> Drawn:

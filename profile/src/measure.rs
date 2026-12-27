@@ -431,7 +431,7 @@ fn thing(judged: Judged, map: usize) -> Thing {
       ids: judged.iter().filter_map(|&one| named(open, one)).collect(),
       at: open.filter(|open| !open.ecef(first).is_empty()).map(|open| {
         let at = open.position(first, 0);
-        [at.lat_ndeg as f64 / 1e9, at.lon_ndeg as f64 / 1e9]
+        [at.lon_ndeg as f64 / 1e9, at.lat_ndeg as f64 / 1e9]
       }),
       map,
       time: Duration::MAX,

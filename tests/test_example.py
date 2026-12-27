@@ -111,7 +111,9 @@ def test_a_list_with_nothing_in_it_says_that_there_is_none() -> None:
 def test_what_comes_near_after_an_edit_is_seen() -> None:
     """The post never read it before, so what it read does not say that it has to be judged again."""
     live = Live(
-        Map.of_rows(PARK.schema, {"crs": "OGC:CRS84", "slide": [], "net": [], "post": [{"id": "P", "geometry": [0, 0]}]}),
+        Map.of_rows(
+            PARK.schema, {"crs": "OGC:CRS84", "slide": [], "net": [], "post": [{"id": "P", "geometry": [0, 0]}]}
+        ),
         [PARK.rule("post.clear")],
     )
 

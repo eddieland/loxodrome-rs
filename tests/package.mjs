@@ -52,9 +52,9 @@ for (const end of ["py", "rs", "ts"]) {
   assert.deepEqual(refused.findings, python(map).findings);
 }
 // A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
-for (const [version, advice] of [[0, /Build it again/], [2, /Upgrade loxodrome/]]) {
+for (const [version, advice] of [[1, /rebuild for revision 2/], [3, /rebuild for revision 2/]]) {
   const bytes = readFileSync("page/swing_room.py.wasm");
-  const field = Buffer.from('"words_of_core":1');
+  const field = Buffer.from('"words_of_core":2');
   const start = bytes.indexOf(field);
   assert.ok(start >= 0);
   bytes[start + field.length - 1] = 48 + version;

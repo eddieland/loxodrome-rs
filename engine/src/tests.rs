@@ -287,7 +287,10 @@ fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
   let b = map.ids.find("b").unwrap();
   assert_eq!(map.links(b, 3), Some([a].as_slice()));
   things(&mut map, &json!([{"id":"a", "likes":[], "liked":["b"]}])).unwrap();
-  assert_eq!(map.validation("").unwrap().findings[0]["code"], "repeated_property");
+  assert_eq!(
+    map.validation("").unwrap().findings[0]["rule"],
+    "schema.repeated_property"
+  );
   assert_eq!(map.blocked_link(b, 3), Some(("unknown_incoming", "a".into())));
 }
 
@@ -477,7 +480,7 @@ fn integer_diagnostics_cross_json_without_rounding() {
       "18446744073709551615"
     ])
   );
-  assert!(problems[0]["text"].as_str().unwrap().contains(&numbers.to_string()));
+  assert!(problems[0]["detail"].as_str().unwrap().contains(&numbers.to_string()));
 }
 
 #[test]
@@ -490,7 +493,7 @@ fn a_diagnostic_uses_the_same_property_order_in_every_host() {
   .unwrap();
   let problems = map.validation("").unwrap().findings;
   assert_eq!(problems[0]["property"], "aaa");
-  assert!(problems[0]["text"].as_str().unwrap().contains(r#"{"a":2,"z":1}"#));
+  assert!(problems[0]["detail"].as_str().unwrap().contains(r#"{"a":2,"z":1}"#));
 }
 
 #[test]
@@ -503,11 +506,11 @@ fn the_diagnostic_text_identifies_the_row_on_its_own() {
   .unwrap();
   let problems = map.validation("").unwrap().findings;
   assert_eq!(
-    problems[1]["text"],
+    problems[1]["detail"],
     "thing row 2 (id \"B\") was left out. It has 1.5 for count. Expected a whole number with magnitude below 2^53."
   );
   assert_eq!(
-    problems[0]["text"],
+    problems[0]["detail"],
     "thing row 3 was left out. It has null for id. Expected a text id."
   );
 }

@@ -94,7 +94,7 @@ core.drop_map(foldMap);
 // These banks need more steps than a compiled rule has without a reason.
 const retraced = Array.from({ length: 1025 }, (_, i) => [i % 2 * 20000, 0]);
 const overBudget = openMap(core, schema, JSON.stringify({ crs: "OGC:CRS84",
-  post: [{ id: "P", geometry: [0, 0] }],
+  net: [], post: [{ id: "P", geometry: [0, 0] }],
   slide: ["A", "B"].map((id) => ({ id, geometry: retraced, posts: ["P"] })),
 }));
 for (const language of ["py", "ts"]) {

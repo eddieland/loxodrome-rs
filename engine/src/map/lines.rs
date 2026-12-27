@@ -189,7 +189,12 @@ impl Map {
       entry["version"] = 1.into();
       entry["severity"] = severity.into();
       entry["shown"] = json!({});
-      entry["detail"] = entry["text"].clone();
+      entry["detail"] = entry["text"].take();
+      if let Some(fields) = entry.as_object_mut() {
+        for name in ["id", "text", "code"] {
+          fields.remove(name);
+        }
+      }
       entry["limit"] = json!({"name":"required","value":1,"where":{}});
       entry["measured"] = 0.into();
       entry["unit"] = "values".into();

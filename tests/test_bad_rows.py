@@ -64,7 +64,7 @@ def test_neither_copy_wins(reverse: bool) -> None:
     if reverse:
         rows["post"].reverse()
     with closing(Map.of_rows(PARK.schema, rows)) as on, closing(Judge(PARK.schema, PARK.rule("post.near"))) as rule:
-        assert [p["id"] for p in on.findings] == ["P", "P"]
+        assert [p["subjects"][0] for p in on.findings] == ["P", "P"]
         out = rule.all()
         assert not out.findings
         assert [(g["key"], g["about"]) for g in out.gaps] == [("post.near/S/P", "P")]
@@ -77,7 +77,7 @@ def test_duplicate_in_another_kind_and_both_reverse_lists() -> None:
     data = json.loads(Path("tests/park/three.json").read_text())
     data["net"] = [{**data["slide"][0], "posts": ["P@/%"]}]
     with closing(Map.of_rows(PARK.schema, data)) as on, closing(Judge(PARK.schema, PARK.rule("post.load"))) as rule:
-        assert {(p["kind"], p["id"]) for p in on.findings} == {("slide", "A@/%"), ("net", "A@/%")}
+        assert {(p["kind"], p["subjects"][0]) for p in on.findings} == {("slide", "A@/%"), ("net", "A@/%")}
         assert [(g["subjects"][0], g["about"]) for g in rule.all().gaps] == [("P@/%", "A@/%"), ("Q", "A@/%")]
 
 

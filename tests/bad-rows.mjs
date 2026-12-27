@@ -65,7 +65,7 @@ for (const [i, text] of samples.entries()) {
   assert.equal(new Set(issues.map(p=>p.key)).size, issues.length);
   for (const p of issues) {
     assert.ok(p.key.startsWith(p.rule ?? "schema."+p.code));
-    if (p.fatal || p.code==="geometry" || p.code==="invalid_row") assert.equal(p.at,null);
+    if (p.fatal || p.rule==="schema.geometry" || p.rule==="schema.invalid_row") assert.equal(p.at,null);
     else if (p.rule==="schema.height") assert.deepEqual(p.at,{lon_ndeg:20000,lat_ndeg:0});
     else {
       const g = JSON.parse(text)[p.kind][p.row-1].geometry;
@@ -77,7 +77,7 @@ for (const [i, text] of samples.entries()) {
     const { plan, rows } = pieces.cut(text, [[1], [1]]);
     const replies = plan.pieces.map((part, j) => pieces.work(part, rows[j]));
     assert.deepEqual(pieces.join(plan, replies.reverse()).report, report);
-    assert.deepEqual(issues.map(p => [p.kind, String(p.subjects?.[0] ?? p.id), p.property].join(".")), expected);
+    assert.deepEqual(issues.map(p => [p.kind, String(p.subjects[0] ?? null), p.property].join(".")), expected);
     assert.ok(report.findings.some(f => f.key === "post.near/T/Q"));
   } else {
     assert.equal(report.problems.length, 1);
@@ -114,7 +114,7 @@ assert.equal(JSON.parse(aside.stdout).findings.length, 2);
 assert.equal(JSON.parse(aside.stdout).stopped.length, 1);
 assert.equal(run().status, 2);
 assert.equal(run("--help").status, 0);
-writeFileSync(file, "{}");
+writeFileSync(file, JSON.stringify({crs:"OGC:CRS84"}));
 assert.equal(run(layout, file, path).status, 0);
 writeFileSync(file, "{");
 const fatal = run("--text", layout, file, path);

@@ -1,4 +1,4 @@
-from loxodrome.rules import AtMost, Example, Measured, NoVerdict, draw, fails, no_verdict, rule
+from loxodrome.rules import AtMost, Example, Measured, NoVerdict, draw, fails, mm, no_verdict, rule
 
 from tests.park.kinds import Chute
 
@@ -16,14 +16,14 @@ EXAMPLES = [
     Example(
         "A vertical drop and a wet chute do not hide a steep one",
         [
-            draw(Chute, "A", geometry=[(0, 0, 500), (0, 0, 0)], is_wet=False),
+            draw(Chute, "A", geometry=[(0, 0, mm(500)), (0, 0, mm(0))], is_wet=False),
             draw(Chute, "B", [(0, 0), (1, 0)], is_wet=True),
-            draw(Chute, "C", geometry=[(0, 0, 501), (1, 0, 0)], is_wet=False),
+            draw(Chute, "C", geometry=[(0, 0, mm(501)), (1, 0, mm(0))], is_wet=False),
         ],
         no_verdict("A", "schema"),
         no_verdict("B", "cannot_measure"),
         fails("C", 501, at=(0, 0)),
     ),
-    Example("At the limit", [draw(Chute, "D", geometry=[(0, 0, 500), (1, 0, 0)], is_wet=False)]),
+    Example("At the limit", [draw(Chute, "D", geometry=[(0, 0, mm(500)), (1, 0, mm(0))], is_wet=False)]),
     Example("No survey", [draw(Chute, "E", [(0, 0), (1, 0)])], no_verdict("E", "missing_value")),
 ]

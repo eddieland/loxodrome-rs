@@ -260,8 +260,9 @@ impl Session {
   fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
     let thing = self.touch(thing)?;
     if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
-      if let Some(t) = self.map()?.ids.find(&target)
-        && reason != "missing_table"
+      if reason != "missing_table"
+        && let Some(t) = self.map()?.ids.find(&target)
+        && self.map()?.omission(t).is_some()
       {
         self.block(reason, t);
       } else {

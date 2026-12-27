@@ -114,7 +114,7 @@ assert.throws(() => page({ a: ["instant", 1] }, { when: { b: "batch" } }), /no r
   const rounds = new Rounds(core, [rule], { when: { "swing.room": "debounced" }, wait: (what) => (rest = what), stop: () => {} });
   const measured = () => rounds.report().findings.map((one) => one.measured);
   rounds.changed();
-  const other = openMap(core, schema, "{}");
+  const other = openMap(core, schema, JSON.stringify({crs:"OGC:CRS84"}));
   rest();
   assert.deepEqual([core.selected(), measured().length], [other, 1]);
   core.drop_map(map);

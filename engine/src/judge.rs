@@ -1032,6 +1032,9 @@ impl Rule {
     });
     let cause = with(|s| {
       s.cause().or_else(|| {
+        if !matches!(reason.as_str(), "missing_thing" | "unknown_incoming") {
+          return None;
+        }
         let m = s.map()?;
         let t = m.ids.find(&about)?;
         Some(m.omission(t)?.problem["key"].as_str()?.to_owned())
