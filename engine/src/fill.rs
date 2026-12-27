@@ -4,13 +4,13 @@ use num_rational::BigRational as Fraction;
 use num_traits::ToPrimitive;
 
 use crate::frame::PlanePoint;
-use crate::meet::{At, meet, meet_itself};
+use crate::meet::{At, meet, ring_contacts};
 
 /// Whether every filled part of `one` lies in `other`. Check the drawn border
 /// separately, since an edge can run back over itself and enclose nothing.
 pub(crate) fn covered(one: &[PlanePoint], other: &[PlanePoint]) -> bool {
-  let mut levels = heights(one, meet_itself(one, true));
-  levels.extend(heights(other, meet_itself(other, true)));
+  let mut levels = heights(one, ring_contacts(one));
+  levels.extend(heights(other, ring_contacts(other)));
   levels.extend(meet((one, true), (other, true)).into_iter().map(|at| height(one, at)));
   let mut cuts = Cuts::new(&[(one, 1), (other, 2)]);
   bands(levels).all(|(y, _)| {
@@ -29,7 +29,7 @@ pub(crate) fn covered(one: &[PlanePoint], other: &[PlanePoint]) -> bool {
 /// A simple ring has one winding throughout, so keep its exact integer
 /// sum. Where edges meet again, measure the intervals inside instead.
 pub(crate) fn size_m2(ring: &[PlanePoint]) -> f64 {
-  let contacts = meet_itself(ring, true);
+  let contacts = ring_contacts(ring);
   if !contacts.is_empty() {
     let mut area = 0.0;
     let mut cuts = Cuts::new(&[(ring, 1)]);

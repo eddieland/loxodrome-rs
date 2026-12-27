@@ -8,7 +8,7 @@ use crate::frame::{Ecef, Gnomonic, LocalFrame, PlanePoint, arc_middle, chord_m, 
 use crate::grid::GridPosition;
 use crate::map::{Shape, check_shape_with_limit};
 use crate::measure::crosses_ray;
-use crate::meet::meet_itself;
+use crate::meet::ring_contacts;
 use crate::nearby::{self, apart_um};
 
 // At 600 km even the lowest corner has depth > 6,300 km in the chart
@@ -39,7 +39,7 @@ impl Outline {
       lon_ndeg: lon[0],
     });
     let ring: Vec<_> = positions.iter().map(|&p| chart.project(p).unwrap()).collect();
-    if ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| a == b) || !meet_itself(&ring, true).is_empty() {
+    if ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| a == b) || !ring_contacts(&ring).is_empty() {
       return Err("give one simple outline without crossings or repeated corners".into());
     }
     // Both ray crossings and clearance need only edges in the relevant
