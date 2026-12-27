@@ -1091,13 +1091,12 @@ impl Body<'_, '_> {
       } else {
         None
       };
-      let minimum = own.at_least;
       let place = self.used(found);
       out.extend([get(thing), Op::Property(place)]);
       if list {
-        // Probe membership without following targets. A missing list gives -1.
+        // An empty list is supplied even if it falls short of the minimum.
         Self::word("written", out);
-        out.extend([Op::W(W::I32Const(minimum)), Op::W(W::I32GeS)]);
+        out.extend([Op::W(W::I32Const(0)), Op::W(W::I32GeS)]);
       } else if let Some((to, optional)) = link {
         // The single-link helper can fail only with a missing list or
         // target. An explicitly absent optional end is known.

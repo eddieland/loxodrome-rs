@@ -6,6 +6,12 @@ Use [`lox fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.m
 
 Run `lox explain KEY --report run.json` on the same map to compare builds. For a stop, read the failed row and follow the calls from the rule down to the helper.
 
+For an outside reference use `--against 'cmd:python old.py'` for one process per map or `--against 'stream:python compare.py'` to start once. The [Python example](https://github.com/eddieland/loxodrome-rs/blob/main/example/reference.py) echoes the request ID on each reply. `--reference-seconds` limits each call within the search budget.
+
+If the budget expires during judgement, the printed command saves the last map. The JSON report keeps it as `last.map` with the case in `last.index`. Even a walk that returns to its start can be tried again.
+
+Compare the branch counts at the top of `lox try` (your examples) and `lox fuzz` (generated maps). Both show up to five missed sides with source locations, including helper files when available. Use `--json` for the full list in `branches.missing`.
+
 ## Move a pin without moving a point
 
 Start with the map and compiled rule from [[A tour]]. Change just one link in a copy. N now hangs from P. S and N are both exempt, so T should be the first frame left. Use the same module to isolate the change.

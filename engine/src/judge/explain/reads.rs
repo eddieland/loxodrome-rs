@@ -250,7 +250,7 @@ impl Reads {
         }
         r
       }
-      "near_place" | "near_thing" => {
+      "near_place" | "near_thing" | "near_place_if_covered" | "near_thing_if_covered" => {
         let tables = with(|s| {
           s.peek_list(y)
             .iter()
@@ -258,7 +258,7 @@ impl Reads {
             .collect::<Vec<_>>()
         });
         let mut r = json!({"within_mm":number(a[2]/1000.),"tables":tables,"known":got>=0});
-        if op == "near_place" {
+        if matches!(op, "near_place" | "near_place_if_covered") {
           r["at"] = place(x);
           r["id"] = r["at"]["id"].clone();
         } else {
@@ -268,6 +268,15 @@ impl Reads {
           r["value"] = names(got);
         }
         r
+      }
+      "own_crossings" if let Some(route) = with(|s| Some(json!(s.map()?.made.get(x as u32)?.positions))) => {
+        // A made line can grow again. Keep this walk, and don't attribute
+        // a crossing on a join to the drawing at the start of the edge.
+        let points = with(|s| s.peek_list(got))
+          .into_iter()
+          .map(|p| position(p as i32))
+          .collect::<Vec<_>>();
+        json!({"constructed":true,"points":route,"known":got>=0,"value":points})
       }
       "crossings" | "own_crossings" => {
         let points = with(|s| s.peek_list(got))
@@ -343,7 +352,11 @@ impl Reads {
       }
       _ => return,
     };
-    if matches!(op, "near_thing" | "near_place" | "crossings" | "own_crossings") && got >= 0 {
+    if matches!(
+      op,
+      "near_thing" | "near_place" | "near_place_if_covered" | "near_thing_if_covered" | "crossings" | "own_crossings"
+    ) && got >= 0
+    {
       self.lists.insert(got, self.events.len());
     }
     if op == "reading_place" {

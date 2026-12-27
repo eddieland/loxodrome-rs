@@ -30,6 +30,20 @@ The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short dist
 
 Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. For membership and size, the engine uses the **even-odd rule**. Crossing an edge changes inside to outside or outside to inside. Two loops drawn in opposite directions can both add to the size. Drawing the same loop twice leaves only the border.
 
+For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
+
+## Does a strip enclose one area?
+
+The park's `strip_crossings(left, right)` walks the left side, joins the ends, walks the right side back and joins the starts. Draw both from the same end. Opposite directions can make the joins cross. The measurement never swaps ends or pairs distances, however unequal the sides.
+
+Both sides and both joins use one judgement plane, falling back to the left start if it is over 20 km from home. Keep every point within 20 km of that start. A side of two equal points is invalid on the map. A side with no plan extent or an outline beyond that reach gives `too_short`.
+
+A join of zero length disappears. Neighbours can share a corner, including at the start. The turn-back rule above still applies. Other touches and crossings count, including overlaps and identical sides. Each map position comes once, in order of first encounter. An empty list means one simple area of positive size. A flat outline has to double back.
+
+For a single segment a measurement could call `crossings(AnyLine::through([a, b])?, line)`. That leaves each author to check both joins against both sides and each other, discard ordinary corners and sort out repeats. The [park measurement](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) makes one closed line and asks `own_crossings` once.
+
+The [test](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_strip.py) compares every pin with a slow scan of all edge pairs. On the long straight example, the warm Python call took 5.5 ms for 10,000 positions per side and 54 ms for 100,000. These are medians of 11 calls on an open map, in CPU time. Folded lines with many overlapping edges can take longer.
+
 ## Area inside a border
 
 For a simple ring the engine sums signed triangle areas in whole square micrometers before dividing. It recognizes convex rings by their turns and how many times their direction goes round. For other long rings, groups of successive edges share boxes so the crossing search can skip distant groups.

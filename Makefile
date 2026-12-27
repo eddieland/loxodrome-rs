@@ -60,13 +60,16 @@ try: ## Everything a machine can say about one rule: make try rule=FILE [map=FIL
 module:
 	@$(call lox,compile) "$(rule)"
 
-.PHONY: own-measures foreign foreign-lines foreign-plain
+.PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
 foreign-plain:
 	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
 own-measures:
 	@$(call measures,$(use),$(own))
 foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
+foreign-try: profiled = $(trying)/$(one)
+foreign-try: $(if $(filter %.ts,$(rule)),kinds)
+	$(if $(filter %.rs,$(rule)),cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && )$(lines$(suffix $(rule)))
 foreign-lines: $(if $(filter %.ts,$(rule)),kinds)
 	@$(lines$(suffix $(rule)))
 
@@ -210,6 +213,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call module,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
 	$(call module,tests/park/rules/post_near.py,target/post_near.py.wasm)
 	$(call module,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
+	$(call module,tests/park/rules/post_strip.py,target/post_strip.py.wasm)
 	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
 	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
 	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
@@ -221,6 +225,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
 	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
 	$(call rust,tests/park,post_passage,target/post_passage.rs.wasm)
+	$(call rust,tests/park,post_strip,target/post_strip.rs.wasm)
 	$(call rust,tests/park,post_load,target/post_load.rs.wasm)
 	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
 	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
@@ -236,17 +241,20 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call module,tests/park/rules/chute_shade.py,target/chute_shade.py.wasm)
 	$(call module,tests/park/rules/post_clear.py,target/post_clear.py.wasm)
 	$(call module,tests/park/rules/chute_enters.py,target/chute_enters.py.wasm)
+	$(call module,tests/park/rules/chute_turns.py,target/chute_turns.py.wasm)
 	$(call rust,tests/park,post_rope,target/post_rope.rs.wasm)
 	$(call rust,tests/park,slide_total,target/slide_total.rs.wasm)
 	$(call rust,tests/park,chute_shade,target/chute_shade.rs.wasm)
 	$(call rust,tests/park,post_clear,target/post_clear.rs.wasm)
 	$(call rust,tests/park,chute_enters,target/chute_enters.rs.wasm)
+	$(call rust,tests/park,chute_turns,target/chute_turns.rs.wasm)
 	$(call rust,tests/park,post_doubles,target/post_doubles.rs.wasm)
 	$(call rust,tests/park,post_stops,target/post_stops.rs.wasm)
 	$(call rust,tests/park,post_keeps,target/post_keeps.rs.wasm)
 	$(call script,tests/park,net_tested,target/net_tested.ts.wasm)
 	$(call script,tests/park,post_near,target/post_near.ts.wasm)
 	$(call script,tests/park,post_passage,target/post_passage.ts.wasm)
+	$(call script,tests/park,post_strip,target/post_strip.ts.wasm)
 	$(call script,tests/park,post_load,target/post_load.ts.wasm)
 	$(call script,tests/park,chute_ends,target/chute_ends.ts.wasm)
 	$(call script,tests/park,chute_steep,target/chute_steep.ts.wasm)
@@ -259,6 +267,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	$(call script,tests/park,chute_shade,target/chute_shade.ts.wasm)
 	$(call script,tests/park,post_clear,target/post_clear.ts.wasm)
 	$(call script,tests/park,chute_enters,target/chute_enters.ts.wasm)
+	$(call script,tests/park,chute_turns,target/chute_turns.ts.wasm)
 	$(call script,tests/park,post_doubles,target/post_doubles.ts.wasm)
 	$(call script,tests/park,post_stops,target/post_stops.ts.wasm)
 	$(call script,tests/park,post_fills,target/post_fills.ts.wasm)
@@ -275,7 +284,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
-say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts post_pair post_apron
+say_more = slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
 .PHONY: test-say-more
 test-say-more: types measures
 	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true

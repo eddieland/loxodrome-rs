@@ -12,7 +12,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 [Watch one rule on save](docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
 
-[Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. The search clock starts after the build.
+[Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. Both `lox try` and `lox fuzz` show how many branch sides they reached. The search clock starts after the build. To compare with a program that takes time to start, [keep it running across maps](docs/fuzz.md#compare-with-a-command).
 [Check a proposed schema with `lox schema-change OLD NEW`](docs/schema-change.md) to see which rules and loaders need work before merging.
 
 **To change what is in here, read [`CONTRIBUTING.md`](CONTRIBUTING.md).**
@@ -96,7 +96,7 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
-- A link is an id or a list of ids. An id missing from a globally complete set of destinations gives a schema finding on the source property. A read that needs the absent or rejected target gives a gap. A wrong-kind target rejects the source row. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Use `frame.written(Frame.posts)` to count repeated entries even when an end is absent. Both rows claiming the same id are rejected.
+- A link is an id or a list of ids. An id missing from a globally complete set of destinations gives a schema finding on the source property. A read that needs the absent or rejected target gives a gap. A wrong-kind target rejects the source row. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. If `frame.knows(Frame.posts)` is true, `frame.written(Frame.posts)` counts every entry even when an end is absent. A supplied `[]` counts as zero. Both rows claiming the same id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Keep each drawing within 20 km of its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
 - An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. In an edit, `"swing": null` withdraws the whole table. Omitting it leaves it unchanged. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, you withdraw its table or you open a fresh map. See [anonymous edits](docs/wiki/Missing-values.md#anonymous-edits).
@@ -108,6 +108,8 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 Give [`covers.shell`](contract.md#map-coverage) alongside `crs` for a window cut from a larger map. Use the same longitude and latitude pairs as a drawing. Survey corners can be up to 600 km from the first corner. Each edge follows the shorter arc cut from WGS84 by a plane through both corners and Earth's center. Include every shape that touches the window. Use `covers.kinds` for a smaller or larger outline per table, or `"world"` for a complete table. Without `covers` the engine assumes global scope.
 
 When a slide names a post beyond the survey, the written count still includes it. If the `post` table is absent, following the id gives `missing_table` about `post`. If supplied and windowed, it gives `outside_coverage`. If supplied and complete, even as `[]`, the same absence gives a `schema.missing_target` finding.
+
+In [chute.bare](tests/park/rules/chute_bare.py), six surveyed marks without a post already break a limit of five. When `near_if_covered` reaches the survey edge, [return the count so far](docs/numbers.md#bounds-and-horizons). Five or fewer leave a gap about `post`.
 
 A post half a meter inside the window needs more map for a two-meter search. The gap says `outside_coverage` and names the table. Even an interior post can carry a slide outside the window. If the host knows that every frame comes within 3 m of each post it names, give `"incoming_m": {"frame.posts": 3}` inside `covers` to allow interior counts. [Worked example and measurements](docs/coverage.md).
 
@@ -317,6 +319,8 @@ pub fn sand(chute: Chute) -> Known<Option<Length>> {
 ```
 
 A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. Rules measure on it as on any other line, but `near` does not look around it.
+
+In the park, `strip_crossings(left, right)` (`stripCrossings` in TypeScript) makes a closed line and asks `own_crossings` about it. A join can cross a side even when the sides never meet. Draw both sides from the same end. An empty list means [one simple area](docs/wiki/Engine.md#does-a-strip-enclose-one-area). [`post.strip`](tests/park/rules/post_strip.py) takes the two frames in ID order, so renaming them can change which crossing it marks first.
 
 `measures` in the [`Makefile`](Makefile) builds it into the folder `measures` beside the schema. A rule remembers the edition that it was built with, so after a change build the measurement first and then its rules. What a value is between the modules, and what "nobody knows" is, stands in [`contract.md`](contract.md#measurements-in-a-module-of-their-own). A rule in Python takes it from `kinds.py`, `from example.playground.kinds import sand`, and `loxodrome.rules` finds the module in that folder.
 

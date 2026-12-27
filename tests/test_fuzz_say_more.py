@@ -1,6 +1,7 @@
 """Exercise format 3 with generated rows and real compiled judgements."""
 
 import json
+import random
 import shutil
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,40 @@ def test_two_clearances_beside_an_unknown_partner() -> None:
     first, second = said["findings"][:2]
     assert first["key"].split("#")[0] == second["key"].split("#")[0]
     assert first["key"] != second["key"] and first["measured"] == second["measured"] == 1
+
+
+def test_windows_never_pass_a_bare_chute() -> None:
+    engine = fuzz(PARK / "rules/chute_bare.py")
+    rng = random.Random(71)
+    seen = set()
+
+    def run(rows: Rows, mode: str) -> Rows:
+        result = json.loads(engine.run(json.dumps(rows), mode, "", [[50000, 100000], []]))
+        assert not result.get("stopped") and not result.get("invalid") and not result.get("holes")
+        return dict(result)
+
+    for _ in range(64):
+        posts: list[Rows] = [dict(id=str(i), geometry=[rng.randrange(180000), 0]) for i in range(rng.randrange(18))]
+        rows = dict(crs="OGC:CRS84", chute=[dict(id="C", geometry=[[0, 0, None], [179663, 0, None]])], post=posts)
+        whole = run(rows, "whole")
+        east = rng.randrange(220000)
+        shell = [[-20000, -20000], [east, -20000], [east, 20000], [-20000, 20000]]
+        part = dict(rows, covers=dict(shell=shell), post=[p for p in posts if p["geometry"][0] <= east])
+        window = run(part, "pieces")
+        assert not compare.window(whole, window)
+        if window["gaps"]:
+            seen.add("gap")
+            assert window["gaps"][0]["reason"] == "outside_coverage"
+        elif window["findings"]:
+            [finding] = window["findings"]
+            [original] = whole["findings"]
+            assert finding["key"] == original["key"]
+            assert 5 < finding["measured"] <= original["measured"]
+            seen.add(finding.get("bound", "exact"))
+        else:
+            assert window["passed"] == ["chute.bare/C"]
+            seen.add("pass")
+    assert {"gap", "lower", "pass"} <= seen
 
 
 def test_walk_past_the_horizon_and_unknown_branch() -> None:

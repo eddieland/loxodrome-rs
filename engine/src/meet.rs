@@ -3,6 +3,9 @@
 
 use crate::frame::{PlanePoint, nearest_on_segment};
 
+/// Allow 0.1 mm of sideways drift from rounding map positions.
+const RETRACE_UM: i128 = 100;
+
 /// Edges in one box, so that far ones are passed over together.
 const BLOCK: usize = 16;
 
@@ -12,6 +15,12 @@ struct Edge {
   /// Its first position.
   index: usize,
   ends: [PlanePoint; 2],
+}
+
+impl Edge {
+  fn way(&self) -> [i128; 2] {
+    [0, 1].map(|axis| i128::from(self.ends[1][axis] - self.ends[0][axis]))
+  }
 }
 
 /// A place on a line: the position that comes before it, and the exact part of
@@ -63,9 +72,17 @@ fn overlapping_blocks(tree: &[Box], at: usize, want: &Box, each: &mut impl FnMut
   }
 }
 
-/// Every pair of edges whose boxes overlap, by number.
-fn near(one: &[Edge], other: &[Edge], mut each: impl FnMut(usize, usize)) {
-  let blocks: Vec<Box> = other.chunks(BLOCK).map(box_of).collect();
+/// Every pair of edges whose boxes overlap, by number. On one line
+/// visit each pair only once, in drawing order.
+fn near(one: &[Edge], other: Option<&[Edge]>, mut each: impl FnMut(usize, usize)) {
+  let same = other.is_none();
+  let other = other.unwrap_or(one);
+  // A single block cannot exclude any edge of the line itself.
+  let blocks: Vec<Box> = if same && one.len() <= BLOCK {
+    Vec::new()
+  } else {
+    other.chunks(BLOCK).map(box_of).collect()
+  };
   // On a long border most groups are far from the edge in question.
   // Keep groups in drawn order so overlapping pairs are visited as before.
   let tree = (blocks.len() > 4).then(|| {
@@ -80,9 +97,10 @@ fn near(one: &[Edge], other: &[Edge], mut each: impl FnMut(usize, usize)) {
   });
   for (first, edge) in one.iter().enumerate() {
     let own = box_of(std::slice::from_ref(edge));
-    let mut visit = |number| {
+    let begin = if same { first + 1 } else { 0 };
+    let mut visit = |number: usize| {
       let start = number * BLOCK;
-      for second in start..other.len().min(start + BLOCK) {
+      for second in start.max(begin)..other.len().min(start + BLOCK) {
         if !is_apart(&own, &box_of(&other[second..=second])) {
           each(first, second);
         }
@@ -90,6 +108,8 @@ fn near(one: &[Edge], other: &[Edge], mut each: impl FnMut(usize, usize)) {
     };
     if let Some(tree) = &tree {
       overlapping_blocks(tree, 1, &own, &mut visit);
+    } else if blocks.is_empty() {
+      visit(0);
     } else {
       for (number, _) in blocks.iter().enumerate().filter(|(_, block)| !is_apart(&own, block)) {
         visit(number);
@@ -136,33 +156,43 @@ fn contacts(one: &Edge, other: &Edge, mut each: impl FnMut(At)) {
 pub fn meet(one: (&[PlanePoint], bool), other: (&[PlanePoint], bool)) -> Vec<At> {
   let (one, other) = (edges(one.0, one.1), edges(other.0, other.1));
   let mut found = Vec::new();
-  near(&one, &other, |first, second| {
+  near(&one, Some(&other), |first, second| {
     contacts(&one[first], &other[second], |at| found.push(at))
   });
   found
 }
 
 /// Where a line meets itself, the same way: on the edge that comes first. Edges
-/// that follow each other meet only where the second runs back over the first.
+/// that follow each other meet only at a reversal, allowing 0.1 mm of drift
+/// when the shared run exceeds 0.1 mm.
 /// If the line ends where it starts, its first edge follows the last one.
 pub fn meet_itself(points: &[PlanePoint], is_closed: bool) -> Vec<At> {
+  self_contacts(points, is_closed, RETRACE_UM)
+}
+
+/// Area and survey checks need exact contacts, even on a very thin ring.
+pub(crate) fn ring_contacts(points: &[PlanePoint]) -> Vec<At> {
+  self_contacts(points, true, 0)
+}
+
+fn self_contacts(points: &[PlanePoint], is_closed: bool, tolerance_um: i128) -> Vec<At> {
   let all = edges(points, is_closed);
-  if is_closed && turns_once(&all) {
+  if is_closed && turns_once(&all, tolerance_um) {
     return Vec::new();
   }
   let is_ring = is_closed || points.first() == points.last();
   let mut found = Vec::new();
-  near(&all, &all, |first, second| {
+  near(&all, None, |first, second| {
     let (one, other) = (&all[first], &all[second]);
     let follows = second == first + 1;
     let is_seam = is_ring && first == 0 && second + 1 == all.len();
-    if follows && runs_back(one, other) {
+    if follows && runs_back(one.way(), other.way(), tolerance_um) {
       found.push((one.index, 1, 1));
     }
-    if is_seam && first != second && runs_back(other, one) {
+    if is_seam && runs_back(other.way(), one.way(), tolerance_um) {
       found.push((one.index, 0, 1));
     }
-    if first < second && !follows && !is_seam {
+    if !follows && !is_seam {
       contacts(one, other, |at| found.push(at));
     }
   });
@@ -172,33 +202,52 @@ pub fn meet_itself(points: &[PlanePoint], is_closed: bool) -> Vec<At> {
 /// A closed border is convex if all its turns have the same sign and its
 /// edge directions go round exactly once. A star can turn the same way at
 /// each corner too, so count crossings of the horizontal axis.
-fn turns_once(all: &[Edge]) -> bool {
-  let way = |edge: &Edge| [0, 1].map(|axis| i128::from(edge.ends[1][axis] - edge.ends[0][axis]));
+fn turns_once(all: &[Edge], tolerance_um: i128) -> bool {
   let upper = |[x, y]: [i128; 2]| y > 0 || (y == 0 && x > 0);
   let mut turn = 0;
   let mut changes = 0;
   for (one, other) in all.iter().zip(all.iter().cycle().skip(1)) {
-    let ([ax, ay], [bx, by]) = (way(one), way(other));
-    let cross = (ax * by - ay * bx).signum();
-    if cross == 0 {
-      if ax * bx + ay * by <= 0 {
-        return false;
-      }
-    } else if turn == 0 {
-      turn = cross;
-    } else if turn != cross {
+    let (a, b) = (one.way(), other.way());
+    // A convex corner can still run back, but only if it changes
+    // direction on at least one axis.
+    if a.map(i128::is_negative) != b.map(i128::is_negative) && runs_back(a, b, tolerance_um) {
       return false;
     }
-    changes += usize::from(upper([ax, ay]) != upper([bx, by]));
+    let cross = (a[0] * b[1] - a[1] * b[0]).signum();
+    if turn == 0 {
+      turn = cross;
+    } else if cross != 0 && turn != cross {
+      return false;
+    }
+    changes += usize::from(upper(a) != upper(b));
   }
   changes == 2
 }
 
 /// Whether an edge goes back over the one before it.
-fn runs_back(one: &Edge, next: &Edge) -> bool {
-  let way = |edge: &Edge, axis: usize| i128::from(edge.ends[1][axis] - edge.ends[0][axis]);
-  let along = way(one, 0) * way(next, 0) + way(one, 1) * way(next, 1);
-  side(one.ends[0], one.ends[1], next.ends[1]) == 0 && along < 0
+#[inline]
+fn runs_back([ax, ay]: [i128; 2], [bx, by]: [i128; 2], tolerance_um: i128) -> bool {
+  let along = ax * bx + ay * by;
+  if along >= 0 {
+    return false;
+  }
+  let cross = ax * by - ay * bx;
+  if cross == 0 || tolerance_um == 0 {
+    return cross == 0;
+  }
+  // The sum of absolute components bounds the length from above.
+  // Only square products within the scaled bound to avoid overflow
+  // on long edges (at most 40 km between two positions of a drawing).
+  let bound = tolerance_um * (ax.abs() + ay.abs()).max(bx.abs() + by.abs());
+  if cross.abs() > bound {
+    return false;
+  }
+  // Project the shorter edge onto the longer, so only the part
+  // they share counts. Require more than a step of overlap before
+  // allowing a step sideways. Exact returns count at any length.
+  let longer2 = (ax * ax + ay * ay).max(bx * bx + by * by);
+  let limit2 = tolerance_um * tolerance_um * longer2;
+  cross * cross <= limit2 && (-along > bound || along * along > limit2)
 }
 
 #[cfg(test)]
@@ -267,14 +316,124 @@ mod tests {
   }
 
   #[test]
+  fn only_the_shared_run_has_to_fit_within_a_grid_step() {
+    let turn = [(0, 1, 1)];
+    for offset in [0_i64, 99, 100, -100, 101, -101] {
+      let expected = if offset.abs() <= 100 { &turn[..] } else { &[] };
+      let [a, b, c] = [[0, 0], [10_000_000, 0], [8_000_000, offset]];
+      // In reverse order the return extends well past the start.
+      for line in [[a, b, c], [c, b, a]] {
+        assert_eq!(meet_itself(&line, false), expected, "{line:?}");
+      }
+      assert_eq!(meet_itself(&[a, b, b, c], false), expected);
+    }
+
+    // A tiny exact return counts. A step of uncertainty must not
+    // turn every obtuse bend on the scale of the grid into a return.
+    let short = |end| meet_itself(&[[0, 0], [200, 0], end], false);
+    assert_eq!(short([199, 0]), turn);
+    assert_eq!(short([199, 80]), []);
+    assert_eq!(short([100, 1]), []);
+    assert_eq!(short([99, 1]), turn);
+    assert_eq!(short([200, 50]), []);
+    assert_eq!(short([500, 1]), []);
+    // Products of components fit in i128 even when their squares do not.
+    let far = 20_000_000_000;
+    assert_eq!(meet_itself(&[[0, 0], [far, 0], [1, 100]], false), turn);
+    assert_eq!(meet_itself(&[[0, 0], [far, 0], [1, far - 1]], false), []);
+  }
+
+  #[test]
+  fn a_turn_between_blocks_and_a_crossing_at_the_far_end() {
+    let mut line: Vec<_> = (0..=160).map(|i| [i * 1000, 0]).collect();
+    line.extend([[159_500, 100], [159_500, 1000], [500, 1000], [500, -1000]]);
+    assert_eq!(sorted(meet_itself(&line, false)), [(0, 0.5), (159, 1.0)]);
+  }
+
+  #[test]
+  fn a_thin_convex_border_can_turn_back_at_its_seam() {
+    let [a, b, c, d] = [[0, 0], [2_000_000, 50], [10_000_000, 200], [10_000_000, 0]];
+    assert_eq!(meet_itself(&[a, b, c, d], true), [(0, 0, 1)]);
+    assert_eq!(meet_itself(&[a, b, c, d, a], true), [(0, 0, 1)]);
+    assert_eq!(meet_itself(&[a, b, c, d, a], false), [(0, 0, 1)]);
+    assert_eq!(meet_itself(&[d, a, b, c], true), [(0, 1, 1)]);
+    // The border is still simple for area and coverage calculations.
+    assert_eq!(ring_contacts(&[a, b, c, d]), []);
+  }
+
+  #[test]
+  fn a_close_pass_is_not_a_contact() {
+    let [a, b, c, d, e] = [[0, 0], [1000, 0], [1000, 1000], [500, 1000], [500, 1]];
+    assert_eq!(meet_itself(&[a, b, c, d, e], false), []);
+    assert_eq!(meet((&[a, b], false), (&[d, e], false)), []);
+  }
+
+  #[test]
+  fn turned_returns_agree_with_a_search_along_the_longer_edge() {
+    use crate::frame::LocalFrame;
+    use crate::measure::drawn_at;
+
+    // Find the nearest point by narrowing thirds of the long segment.
+    // This needs neither a cross product nor a projection onto the edge.
+    fn gap_um(a: PlanePoint, b: PlanePoint, c: PlanePoint) -> f64 {
+      let distance = |t: f64| {
+        let delta = |i: usize| (a[i] - c[i]) as f64 + t * (b[i] - a[i]) as f64;
+        delta(0).hypot(delta(1))
+      };
+      let (mut low, mut high) = (0., 1.);
+      for _ in 0..95 {
+        let third = (high - low) / 3.;
+        if distance(low + third) < distance(high - third) {
+          high -= third;
+        } else {
+          low += third;
+        }
+      }
+      distance((low + high) / 2.)
+    }
+
+    // Rounding to nanodegrees can move even a straight return beyond
+    // 100 um, so measure the positions that actually reached the map.
+    for i in 0..32 {
+      let lon = f64::from((i * 239) % 360 - 180);
+      let lat = f64::from((i * 101) % 179 - 89);
+      for degrees in (0..360).step_by(5) {
+        let draw = |xy| drawn_at(lat, lon, f64::from(degrees), xy).unwrap();
+        let start = draw([1., 0.]);
+        let frame = LocalFrame::at(start.position);
+        let a = frame.project(start.ecef);
+        let b = frame.project(draw([1., 10.]).ecef);
+        for offset_m in [0., 0.0001, -0.0001, 0.001] {
+          let c = frame.project(draw([1. + offset_m, 8.]).ecef);
+          let gap = gap_um(a, b, c);
+          // Exactly on the limit the search can miss by its own rounding.
+          // `only_the_shared_run_has_to_fit_within_a_grid_step` has that case.
+          if (gap - 100.0).abs() < 1e-9 {
+            continue;
+          }
+          let expected = if gap <= 100.0 { &[(0, 1, 1)][..] } else { &[] };
+          let moved = [a, b, c].map(|[x, y]| [x - 9_000_000_000, y + 12_000_000_000]);
+          for line in [[a, b, c], [c, b, a], moved] {
+            assert_eq!(
+              meet_itself(&line, false),
+              expected,
+              "{lon} {lat} {degrees} {line:?} {gap}"
+            );
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
   fn a_star_turns_the_same_way_but_goes_round_twice() {
     let ring = [[0, 10], [6, -8], [-10, 3], [10, 3], [-6, -8]];
-    assert!(!turns_once(&edges(&ring, true)));
+    assert!(!turns_once(&edges(&ring, true), RETRACE_UM));
     assert_eq!(meet_itself(&ring, true).len(), 5);
     let square = [[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]];
-    assert!(turns_once(&edges(&square, true)));
+    assert!(turns_once(&edges(&square, true), RETRACE_UM));
     let reversed: Vec<_> = square.into_iter().rev().collect();
-    assert!(turns_once(&edges(&reversed, true)));
+    assert!(turns_once(&edges(&reversed, true), RETRACE_UM));
   }
 
   /// Every pair, without a look at boxes.

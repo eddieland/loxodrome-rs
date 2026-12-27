@@ -472,6 +472,21 @@ def test_rule_text_describes_zero_seats_and_an_omitted_age_group(tmp_path: Path)
     assert "An omitted age group leaves a gap." in "\n".join(lines(load))
 
 
+def test_the_strip_includes_the_join_that_crosses() -> None:
+    result = explain("post.strip/P", PARK, PARK / "strip.json")
+    [answer] = result["occurrences"]
+    assert answer["status"] == "finding" and answer["explicit"]
+    [walk] = [r for r in answer["reads"] if r["op"] == "own_crossings"]
+    assert walk["constructed"] and "id" not in walk
+    sides = {t["id"]: t["points"] for t in answer["things"]}
+    assert walk["points"] == [*sides["L"], *reversed(sides["R"]), sides["L"][0]]
+    assert walk["value"] == [answer["at"]]
+    html = page(result)
+    assert 'class="route"' in html and 'class="pin"' in html
+    assert 'class="distance"' not in html
+    assert "route of a constructed line is unknown" not in html
+
+
 def test_vertical_profile_reading_is_not_drawn_as_a_plan_distance(tmp_path: Path) -> None:
     rows = write(
         tmp_path,

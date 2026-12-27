@@ -40,7 +40,16 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
         raise SchemaError("search cancelled")
     seconds = options["seconds"]
     search.deadline = monotonic() + seconds - min(0.05, seconds / 10)
-    report = search.run()
+    try:
+        report = search.run()
+        if search.command:
+            try:
+                search.command.finish(search.deadline)
+            except SchemaError as error:
+                report["incomplete"] = str(error)
+    finally:
+        if search.command:
+            search.command.close()
     if failure := report.get("failure"):
         name = f"Fuzz {failure['check']} seed {options['seed']} case {failure['index']}"
         expected = failure["expected"]

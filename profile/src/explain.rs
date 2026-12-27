@@ -366,7 +366,7 @@ fn scene(answer: &mut Value) {
     add(&r["id"]);
     add(&r["other"]);
     match r["op"].as_str() {
-      Some("near_place" | "near_thing" | "along_open") => {
+      Some("near_place" | "near_thing" | "near_place_if_covered" | "near_thing_if_covered" | "along_open") => {
         for v in [&r["value"], &r["right"]] {
           for id in v.as_array().into_iter().flatten() {
             add(id);

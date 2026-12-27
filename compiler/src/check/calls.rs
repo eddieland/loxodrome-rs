@@ -18,6 +18,8 @@ type Named<'e> = &'e [(String, Expr)];
 /// and the list of the places that it shows.
 const MEASURED: i32 = 32;
 const DIRECTION: u64 = 20;
+// ±1 carry a reason and a thing. For a search both come from the engine.
+const SEARCH_BOUND: i32 = 2;
 const REASON: u64 = 24;
 const SUBJECT: u64 = 28;
 const IS: u64 = 0;
@@ -67,7 +69,7 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
     Type::Geometry("GeoPolygon") => vec!["holds", "square_meters"],
     Type::Ground => vec!["distance_to"],
     Type::Surveyed | Type::MaybeSurveyed => vec!["distance_to", "height_um"],
-    Type::Measured => vec!["at", "show", "lower_bound", "upper_bound"],
+    Type::Measured => vec!["at", "show", "lower_bound", "upper_bound", "so_far"],
     Type::List(_) => vec!["append", "sort"],
     _ => vec![],
   }
@@ -181,7 +183,9 @@ impl Body<'_, '_> {
       Some(Item::Known(word @ ("paired_gap" | "nearest_gap" | "height_above" | "heights"))) => {
         return self.profile(word, values, named, at, out);
       }
-      Some(Item::Known("near")) => return self.near(values, named, at, out),
+      Some(Item::Known(word @ ("near" | "near_if_covered"))) => {
+        return self.near(word == "near_if_covered", values, named, at, out);
+      }
       Some(Item::Kind(_)) => return Err(Problem::new(at, "a rule makes no things: the map has them")),
       Some(_) => return Err(Problem::new(at, format!("`{name}` has no use in what is judged"))),
       None => {}
@@ -742,10 +746,20 @@ impl Body<'_, '_> {
       Op::W(W::I32Load(offset(DIRECTION, 2))),
       Op::W(W::If(BlockType::Empty)),
     ]);
+    out.extend([
+      get(address),
+      Op::W(W::I32Load(offset(DIRECTION, 2))),
+      Op::W(W::I32Const(SEARCH_BOUND)),
+      Op::W(W::I32Eq),
+      Op::W(W::If(BlockType::Result(ValType::I32))),
+    ]);
+    Self::word("search_bound", out);
+    out.push(Op::W(W::Else));
     for field in [DIRECTION, REASON, SUBJECT] {
       out.extend([get(address), Op::W(W::I32Load(offset(field, 2)))]);
     }
     Self::word("rule_bound", out);
+    out.push(Op::W(W::End));
     self.fail_if(code(Fault::Measured, at), out);
     out.push(Op::W(W::End));
   }
@@ -869,7 +883,24 @@ impl Body<'_, '_> {
       return Err(self.unknown_word(&kind, name, at));
     }
     match (&kind, name) {
-      (Type::Measured, "lower_bound" | "upper_bound") => {
+      (Type::Measured, "lower_bound" | "upper_bound" | "so_far") => {
+        let address = self.keep(&kind, out)[0];
+        out.extend([get(address), Op::W(W::I32Load(offset(DIRECTION, 2)))]);
+        self.fail_if(code(Fault::Measured, at), out);
+        out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
+        self.fail_if(code(Fault::Measured, at), out);
+        if name == "so_far" {
+          if !values.is_empty() || !named.is_empty() {
+            return Err(Problem::new(at, "so_far needs no arguments"));
+          }
+          out.extend([
+            get(address),
+            Op::W(W::I32Const(SEARCH_BOUND)),
+            Op::W(W::I32Store(offset(DIRECTION, 2))),
+            get(address),
+          ]);
+          return Ok(Type::Measured);
+        }
         let (
           [
             Expr {
@@ -889,11 +920,6 @@ impl Body<'_, '_> {
           why if crate::words::REASONS.contains(&why) => crate::words::reason(why),
           _ => return Err(Problem::new(at, "unknown reason for a bound")),
         };
-        let address = self.keep(&kind, out)[0];
-        out.extend([get(address), Op::W(W::I32Load(offset(DIRECTION, 2)))]);
-        self.fail_if(code(Fault::Measured, at), out);
-        out.extend([get(address), Op::W(W::I32Load(offset(IS, 2))), Op::W(W::I32Eqz)]);
-        self.fail_if(code(Fault::Measured, at), out);
         let direction = if name == "lower_bound" { 1 } else { -1 };
         for (field, n) in [(DIRECTION, direction), (REASON, code_of)] {
           out.extend([

@@ -920,6 +920,21 @@ impl Parser {
         let (values, named) = self.arguments()?;
         Kind::Call(Box::new(value), values, named)
       } else if self.takes("[") {
+        if matches!(&value.kind, Kind::Name(name) if name == "tuple")
+          && let [
+            (Token::Name(kind), _),
+            (Token::Sign(","), _),
+            (Token::Sign("..."), dots),
+            ..,
+          ] = &self.words[self.at..]
+        {
+          return Err(Problem::new(
+            *dots,
+            format!(
+              "a compiled rule cannot use `tuple[{kind}, ...]`. For a list of links, import `Links` from `loxodrome.rules` and write `Links[{kind}]`"
+            ),
+          ));
+        }
         let index = self.index()?;
         self.expect("]", "after the position")?;
         Kind::Index(Box::new(value), Box::new(index))

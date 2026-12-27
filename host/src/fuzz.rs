@@ -92,7 +92,7 @@ impl Fuzzer {
   pub fn examples_pass(&mut self) -> Result<bool, String> {
     let rule = &mut self.subjects[0].workers.rules[0];
     rule
-      .check_drawings(example::drawings(rule.number, false)?)
+      .check_drawings(example::drawings(rule.number, false)?, |_| {})
       .map(|problems| problems.is_empty())
   }
 
@@ -220,6 +220,16 @@ impl Rule {
     judge::judge_leave(self.number);
     let said = judge::judge_said(self.number);
     done.and(said)
+  }
+
+  /// Read probes on each drawing before the next one resets the instance.
+  ///
+  /// # Errors
+  /// Reports a stopped rule or an example that cannot be drawn.
+  pub fn probe_examples(&mut self, observe: impl FnMut(&mut Self)) -> Result<(), String> {
+    self
+      .check_drawings(example::drawings(self.number, false)?, observe)
+      .map(|_| ())
   }
 
   /// Read a probe from an instrumented copy after it has judged a map.

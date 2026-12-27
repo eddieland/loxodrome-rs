@@ -859,8 +859,8 @@ fn many(profile: &str) -> Result<toml::Spanned<Table<'_>>, String> {
         "the profile: `{path}` stands outside of a table. There is one for each rule, such as [\"some.rule\"]"
       ));
     }
-    // No value of a rule is a table, so this is an id without its quotes. The
-    // two are what somebody can take for one.
+    // An unquoted id makes nested tables. A copied [numbers] table
+    // needs a different repair, even if the id also lacks quotes.
     let nested = |value: &DeValue<'_>| {
       let mut all = value.as_table()?.iter();
       let is_id = |name: &str| name != "except" && name != "where";
@@ -868,6 +868,12 @@ fn many(profile: &str) -> Result<toml::Spanned<Table<'_>>, String> {
       Some(name.get_ref().to_string())
     };
     while let Some(name) = nested(inner) {
+      if name == "numbers" {
+        return Err(format!(
+          "the profile: put each number directly under [{path:?}], alongside `version` and `why`. \
+           Only the rule file uses a [numbers] table. Here is a profile for a chute rule.\n[\"chute.run\"]\nversion = 1\nmin_run_mm = 700\nwhy = \"Count the short rides too\""
+        ));
+      }
       path = format!("{path}.{name}");
       inner = inner
         .as_table()

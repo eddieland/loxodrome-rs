@@ -82,7 +82,7 @@ impl Body<'_, '_> {
       && matches!(self.item(name), Some(crate::world::Item::Known("near")))
     {
       self
-        .search(values, named, list.at, out)
+        .search(false, values, named, list.at, out)
         .map(|(list, of)| Source::Nearby(list, self.local(ValType::F64), of))
     } else {
       self.source(list, out)

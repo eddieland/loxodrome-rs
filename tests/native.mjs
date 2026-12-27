@@ -3,15 +3,15 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
-import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, WHY, isRight } from "./measured.mjs";
+import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
 import { compiled, nativeReport, python, same } from "./same.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
 const LANGUAGES = ["py", "rs", "ts"];
 const PARK = [
-  "net_tested", "post_near", "post_load", "chute_ends", "chute_steep", "pit_size", "chute_enters", "chute_shade",
-  "post_clear", "post_passage", "post_room", "chute_grade", "pit_sides",
+  "net_tested", "post_near", "post_load", "chute_ends", "chute_steep", "pit_size", "chute_enters", "chute_turns",
+  "chute_shade", "post_clear", "post_passage", "post_room", "chute_grade", "pit_sides",
 ];
 const judge = (...given) => nativeReport(given, { encoding: "utf8" });
 const wrong = [];
@@ -67,6 +67,8 @@ const tell = (...given) => spawnSync("target/debug/lox-judge", given, { encoding
 writeFileSync("target/stops.json", JSON.stringify(STOPS));
 const asked = [];
 for (const ending of CALLING) {
+  const strip = JSON.parse(judge("target/park.json", STRIP, `target/post_strip.${ending}.wasm`, MEASURES));
+  if (!cutsRightSide(strip)) wrong.push(`${ending}: ${JSON.stringify(strip)}`);
   const [drops, total] = ["chute_drops", "slide_total"].map((name) => `target/${name}.${ending}.wasm`);
   const said = JSON.parse(judge("target/park.json", CHUTES, drops, total, MEASURES));
   if (!isRight(said)) wrong.push(`${ending}: ${JSON.stringify(said)}`);

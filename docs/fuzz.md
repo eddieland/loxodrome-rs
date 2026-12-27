@@ -26,7 +26,8 @@ or an absent column.
 lox fuzz rules/tree_load.py
 lox fuzz . --seed 42 --cases 200 --seconds 60
 lox fuzz rules/tree_load.py --against earlier.wasm
-lox fuzz rules/tree_load.py --against 'cmd:python old.py'
+lox fuzz rules/tree_load.py --against 'cmd:python old.py' --reference-seconds 8
+lox fuzz rules/tree_load.py --against 'stream:python compare.py'
 ```
 
 Run from the folder where imports begin. Give a rule in `rules/`, its folder, the folder with `schema.toml`
@@ -39,6 +40,12 @@ By default each rule gets **64 maps, seed 1**. The command divides the remaining
 remaining rules in filename order. Unused seconds go to the next rules. Read the share and the completed
 map count for each rule. A single slow map can exhaust a share before a count is available. Other rules
 still run. To finish a short run, give that file alone with the same seed and raise `--seconds`.
+If time expires judging a map, copy the printed shell line to save the exact rows, even for a cycle of
+links. For a source file it also runs `try` on those rows. In `--json`, keep the rule's `seed`,
+`last.index` (the zero-based case), `last.map`, `last.mode` and any `last.edit`. This can be a changed
+or reduced map. To repeat all the checks, run the original fuzz command with the same seed and a
+longer budget.
+
 The clock can shorten the stream. The schema, modules, settings, options, seed and zero-based case number
 determine each map. Reduction deletes rows and links, fields, list entries and vertices, then simplifies
 values. It repeats until no such step keeps the failure or time runs out. Repeated links can share one target.
@@ -126,7 +133,10 @@ contributes no passing key. A window failure gives the full Example and the part
 
 Moving a drawing can change rounding or bearings. Reversing a line exchanges its ends and may reverse a slope.
 Neither is assumed safe. The report lists untried checks, unmatched exception selectors and unseen sides of compiled
-`if` and `br_if` instructions. A separate copy records these on original cases. Locations can include compiler checks.
+`if` and `br_if` instructions. **Fuzz** measures the original generated cases. **Try** measures the rule’s
+examples. Both run a separate copy, show the total near the top and print up to five missed sides.
+Read `branches.missing` in `--json` for every location. When available, the location names the innermost
+helper’s file and line. Several checks can come from one expression, including checks the compiler adds.
 Optimised-away conditions are invisible. Consider an example for each missed side.
 
 ## Compare versions
@@ -134,13 +144,36 @@ Optimised-away conditions are invisible. Consider an example for each missed sid
 Use one rule ID and schema. For example, add `--against tests/park/rules/post_rope.rs` to the first command.
 Both get the same map. Comparison preserves repeated keys and crossing stations. It checks measured values,
 explicit passes, gaps and absent columns. An exact reading differs from a lower or upper bound at the same value.
-A command receives one JSON [row map](../README.md#a-map) on stdin per invocation and has up to three seconds.
-On POSIX a timeout or Ctrl-C ends the worker process group, including children of the command.
-It returns just findings on stdout, either an array or an object containing `findings`. With `cmd:`, only finding keys, multiplicities and readings are compared.
+### Compare with a command
+
+Both command forms compare finding keys, multiplicities and readings. Write progress to stderr.
+Use `--reference-seconds 8` to allow up to eight seconds per reply, including startup. The remaining
+search budget always limits the wait. On POSIX a timeout or Ctrl-C ends the worker process group,
+including children of the command.
+
+With **`cmd:`**, fuzz starts the program for each map, writes one JSON [row map](../README.md#a-map)
+to stdin and closes it. The default limit is three seconds per call. Print an array of findings or an
+object containing `findings`.
 
 ```json
 [{"key":"post.rope/t3_1","measured":18000,"unit":"mm"}]
 ```
+
+With **`stream:`**, start once and read one JSON object per line, including during reduction. By default
+a call can use the remaining search budget. Each request contains a fresh string `id` and the row map
+in `map`. Echo that ID with `findings` on **one line**, flush it and read again. Exit successfully at EOF.
+Copy [this Python example](../example/reference.py) and try it from the checkout.
+
+```bash
+uv run lox fuzz tests/park/rules/frame_posts.py --against 'stream:python example/reference.py' --cases 20 --seconds 60
+```
+
+For example, the reply to a map with ID `abc` and no findings is `{"id":"abc","findings":[]}`.
+Extra output, a partial line, an incorrect ID or a timeout makes the run incomplete (exit 2).
+If the pipe closes before a reply, fuzz names the command and retries the same map with a new ID
+within the original time limit. It restarts at most once in the entire search.
+
+### Allow a difference
 
 Omitting the unit uses the main limit's unit. For lengths, `--tolerance-mm 1` is a good start when comparing with an old check.
 Use `place.distance_to(frame)` for a clearance. For a post at `[0,14592]` and a frame from `[0,0]` to

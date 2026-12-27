@@ -1,6 +1,8 @@
 //! Exact edge probes in a second copy of a module. This copy never decides
 //! a verdict or spends any of the real run's fuel.
 
+use std::collections::HashSet;
+
 use loxodrome_engine::session;
 use loxodrome_host::{Host, Measures, Rule, open_map};
 use serde_json::{Value, json};
@@ -21,20 +23,63 @@ pub struct Branches {
   pub asks_known: bool,
 }
 
+/// Measure the examples separately, leaving their verdicts and cost alone.
+///
+/// # Errors
+/// The copy cannot be instrumented or loaded.
+pub fn examples(host: &Host, layout: &str, module: &[u8], measures: &[Measures], times: u32) -> Result<Value, String> {
+  let mut branches = Branches::load(host, layout, module, measures, "", times)?;
+  let sites = &mut branches.sites;
+  if !sites.is_empty() && branches.rule.probe_examples(|rule| record(rule, sites)).is_err() {
+    branches.incomplete += 1;
+  }
+  Ok(branches.report())
+}
+
+fn record(rule: &mut Rule, sites: &mut [(String, i32)]) {
+  for (i, (_, bits)) in sites.iter_mut().enumerate() {
+    *bits |= rule.probe(&format!("lox.edge.{i}")).unwrap_or(0);
+  }
+}
+
 impl Branches {
-  /// Restrict DWARF locations to the rule file. Without lines use byte offsets.
+  /// Restrict DWARF locations to the author's files. Without lines use byte
+  /// offsets.
   ///
   /// # Errors
   /// Reports incompatible modules and unreadable instrumentation.
   pub fn new(layout: &str, module: &[u8], measures: &[Vec<u8>], file: &str, times: u32) -> Result<Self, String> {
-    let lines = Lines::new(module, vec![file.into()])?;
-    let (copy, sites, asks_known) = instrument(module, &lines).map_err(|e| e.to_string())?;
     let host = Host::new()?;
     let measures = measures
       .iter()
       .map(|m| Measures::new(&host, layout, m))
       .collect::<Result<Vec<_>, _>>()?;
-    let mut rule = Rule::new(&host, layout, &copy, &measures)?;
+    Self::load(&host, layout, module, &measures, file, times)
+  }
+
+  fn load(
+    host: &Host,
+    layout: &str,
+    module: &[u8],
+    measures: &[Measures],
+    file: &str,
+    times: u32,
+  ) -> Result<Self, String> {
+    // DWARF lists the innermost frame first. Keep imported helpers so
+    // that an inlined branch retains its own line instead of the call.
+    let section: Value = serde_json::from_str(&loxodrome_host::says(module)?).map_err(|e| e.to_string())?;
+    let mut files: Vec<_> = section["files"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter_map(|f| f.as_str().map(str::to_owned))
+      .collect();
+    if files.is_empty() && !file.is_empty() {
+      files.push(file.to_owned());
+    }
+    let lines = Lines::new(module, files)?;
+    let (copy, sites, asks_known) = instrument(module, &lines).map_err(|e| e.to_string())?;
+    let mut rule = Rule::new(host, layout, &copy, measures)?;
     rule.allow(times);
     Ok(Self {
       rule,
@@ -58,9 +103,7 @@ impl Branches {
     if self.rule.all().is_err() {
       self.incomplete += 1;
     } else {
-      for (i, (_, bits)) in self.sites.iter_mut().enumerate() {
-        *bits |= self.rule.probe(&format!("lox.edge.{i}")).unwrap_or(0);
-      }
+      record(&mut self.rule, &mut self.sites);
     }
     session::drop_map(map);
     session::select(previous);
@@ -68,14 +111,21 @@ impl Branches {
 
   /// Unobserved sides of each branch and total number of sides.
   pub fn report(&self) -> Value {
+    // In a short listing, show different lines before further compiler
+    // checks at the same call. JSON still includes every missed side.
+    let mut shown = HashSet::new();
     let mut missing = Vec::new();
+    let mut rest = Vec::new();
     for (site, bits) in &self.sites {
+      let place = site.rsplit_once(" +").map_or(site.as_str(), |(place, _)| place);
       for (flag, side) in [(1, "taken"), (2, "fallthrough")] {
         if bits & flag == 0 {
-          missing.push(format!("{site} {side}"));
+          let list = if shown.insert(place) { &mut missing } else { &mut rest };
+          list.push(format!("{site} {side}"));
         }
       }
     }
+    missing.extend(rest);
     json!({"total":2*self.sites.len(),"missing":missing,"incomplete":self.incomplete})
   }
 }
