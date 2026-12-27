@@ -1,0 +1,155 @@
+//! Compare the public words, including the spatial index and both ends of a
+//! threshold.
+use serde_json::json;
+
+use super::{M, all, drawn, is_near, judge, kinds, may_look, reason};
+use crate::judge::TOO_SHORT;
+use crate::rows::edit;
+use crate::session::{
+  begin, border_distance, distance_to_thing, drop_map, kind, line_nearest, near_place, near_thing, place_along,
+  place_distance, place_on, thing_distance, with,
+};
+use crate::tests::open;
+
+#[test]
+fn a_pin_is_not_a_measurement() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[{"id":"F","plan":[[0,0,null],[10000,4000,null]]}],
+    "left":[{"id":"P","plan":[0,14592]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  let frame = map.ids.find("F").unwrap() as i32;
+  let post = map.ids.find("P").unwrap() as i32;
+  judge(map);
+  begin(post, -1);
+  may_look(2.);
+  let p = place_on(post, 0);
+  let d = distance_to_thing(p, frame);
+  is_near(d, 1_499_478., 1.);
+  assert_eq!(d, thing_distance(post, frame));
+  let pin = line_nearest(frame, p);
+  is_near(place_distance(p, pin), 1_499_540., 1.);
+  assert_eq!(all(near_place(p, kinds(&[0]), 1_499_500.)), [frame]);
+  assert_eq!(distance_to_thing(pin, frame), 0.);
+  assert_eq!(all(near_place(pin, kinds(&[0]), 0.)), [frame]);
+}
+
+#[test]
+fn interiors_borders_and_crossings() {
+  drawn(&[
+    ("ring", &[[0., 0.], [5., 0.], [5., 5.], [0., 5.]]),
+    ("line", &[[1., 2.], [4., 2.]]),
+    ("line", &[[2., -1.], [2., 6.]]),
+    ("thing", &[]),
+  ]);
+  assert_eq!(thing_distance(1, 2), 0.);
+  with(|session| assert_eq!(session.touched(), [0, 1, 2]));
+  let p = place_on(1, 0);
+  assert_eq!(distance_to_thing(p, 0), 0.);
+  is_near(border_distance(0, p), M, 150.);
+  assert_eq!(border_distance(0, place_on(0, 0)), 0.);
+  assert_eq!(thing_distance(0, 1), 0.);
+  assert_eq!(thing_distance(1, 1), 0.);
+  assert!(thing_distance(3, 0).is_nan());
+  assert_eq!(reason(), Some((TOO_SHORT, 3)));
+  assert!(distance_to_thing(p, 3).is_nan());
+  assert_eq!(reason(), Some((TOO_SHORT, 3)));
+}
+
+#[test]
+fn the_near_ends_can_be_close_when_the_starts_are_far_apart() {
+  drawn(&[
+    ("line", &[[-15_000., 0.], [0., 0.]]),
+    ("line", &[[15_000., 0.], [1., 0.]]),
+    ("left", &[[-10_000., 0.]]),
+    ("left", &[[15_000., 0.]]),
+  ]);
+  may_look(20_000.);
+  let lines = kinds(&[kind(0)]);
+  let gap = thing_distance(0, 1);
+  is_near(gap, M, 150.);
+  assert_eq!(all(near_thing(0, lines, gap)), [1]);
+  assert!(all(near_thing(0, lines, gap.next_down())).is_empty());
+  begin(2, -1);
+  may_look(20_000.);
+  let post = place_on(2, 0);
+  let gap = distance_to_thing(post, 1);
+  assert_eq!(gap, thing_distance(2, 1));
+  let lines = kinds(&[kind(0)]);
+  assert_eq!(all(near_place(post, lines, gap)), [0, 1]);
+  assert_eq!(all(near_place(post, lines, gap.next_down())), [0]);
+  assert!(distance_to_thing(post, 3).is_nan());
+  assert_eq!(reason(), Some((TOO_SHORT, 3)));
+}
+
+#[test]
+fn a_hundred_thousand_pairs_in_random_parks() {
+  let mut state = 17_u64;
+  let mut random = |n: i64| {
+    state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+    ((state >> 1) as i64) % n
+  };
+  for park in 0..1000 {
+    let mut map = open();
+    let mut rows = json!({"crs":"OGC:CRS84","left":[],"line":[],"ring":[]});
+    for i in 0..11 {
+      let mut position = || {
+        let (x, y) = (random(60_000_000) - 30_000_000, random(60_000_000) - 30_000_000);
+        match park % 4 {
+          0 => [x, y],
+          1 => [x - x.signum() * 180_000_000_000, y],
+          pole if i == 0 => [0, if pole == 2 { 90_000_000_000 } else { -90_000_000_000 }],
+          pole => [
+            x * 6000,
+            (90_000_000_000 - y.abs() - 1) * if pole == 2 { 1 } else { -1 },
+          ],
+        }
+      };
+      let (table, plan) = match i % 3 {
+        0 => ("left", json!(position())),
+        1 => (
+          "line",
+          json!([position(), position(), position()].map(|[x, y]| json!([x, y, null]))),
+        ),
+        _ => ("ring", json!({"shell":[position(),position(),position(),position()]})),
+      };
+      rows[table]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":i.to_string(),"plan":plan}));
+    }
+    edit(&mut map, &rows.to_string()).unwrap();
+    let handle = with(|s| s.hold_map(map));
+    for from in 0..10 {
+      begin(from, -1);
+      may_look(20_000.);
+      let p = if kind(from) == 0 {
+        place_along(from, M)
+      } else {
+        place_on(from, 0)
+      };
+      for other in (0..11).filter(|&i| i != from) {
+        let wanted = kinds(&[kind(other)]);
+        for (origin, distance, search) in [
+          (
+            from,
+            thing_distance(from, other),
+            near_thing as fn(i32, i32, f64) -> i32,
+          ),
+          (p, distance_to_thing(p, other), near_place),
+        ] {
+          assert!(distance.is_finite(), "park {park}, {from} to {other}");
+          for d in [distance.next_down(), distance, random(8000) as f64 * M] {
+            let found = search(origin, wanted, d);
+            assert!(found >= 0);
+            assert_eq!(
+              all(found).contains(&other),
+              distance <= d,
+              "park {park}, {from} to {other}, {distance} vs {d}"
+            );
+          }
+        }
+      }
+    }
+    drop_map(handle);
+  }
+}

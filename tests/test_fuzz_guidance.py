@@ -30,7 +30,7 @@ def test_single_millimetre(tmp_path: Path) -> None:
     def run(text: str, *args: str, status: int = 0) -> dict[str, Any]:
         (tmp_path / path).write_text(text)
         result = subprocess.run(
-            [LOX, "fuzz", path, "--cases", "8", "--skip", "ids", "--json", *args],
+            [LOX, "fuzz", path, "--cases", "8", "--json", *args],
             cwd=tmp_path,
             capture_output=True,
             text=True,
@@ -38,6 +38,12 @@ def test_single_millimetre(tmp_path: Path) -> None:
         assert result.returncode == status, result.stdout + result.stderr
         return dict(json.loads(result.stdout)["rules"][0])
 
+    assert not run(source)["literals"]["numbers"][0]["accepted"]
+    # Remove the two boundary examples to exercise the original coverage hole.
+    source = (
+        source[: source.index('    Example(\n        "Just inside')]
+        + source[source.index('    Example(\n        "The nearest') :]
+    )
     original = run(source)["literals"]["numbers"][0]
     below = next(s for s in original["suggestions"] if 299 in s["alternatives"])
     assert "0.2995" in below["example"] and below["example"].count("fails(") == 2
@@ -58,7 +64,7 @@ def test_single_millimetre(tmp_path: Path) -> None:
     assert not failure["actual"]["findings"] and len(failure["expected"]["findings"]) == 2
     advice = run(mutant)["literals"]
     [number] = [n for n in advice["numbers"] if n["count"] == 299]
-    assert number["line"] == 17 and number["file"].endswith("post_clear.py")
+    assert number["line"] == 29 and number["file"].endswith("post_clear.py")
     assert number["unit"] == "mm" and number["accepted"] == [300, 298]
     above = next(s for s in number["suggestions"] if 300 in s["alternatives"])
     assert above["witness"]["map"] == failure["map"]
@@ -109,7 +115,7 @@ def test_aim_at_each_number() -> None:
     shares = core.Fuzzer(layout, [_module(PARK / "rules/slide_total.py")], measures, {})
     values = json.loads(shares.sections())[0]["literals"]
     share = next(n for n in values if n["of"] == "share")
-    assert share["count"] == 0.5 and share["line"] == 13
+    assert share["count"] == 0.5 and share["line"] == 14
     starts = []
     for i in range(share["first"], share["first"] + 5):
         case = json.loads(shares.map(1, i, False))

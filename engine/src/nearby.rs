@@ -5,7 +5,7 @@
 
 use crate::frame::{Ecef, LocalFrame, PlanePoint, chord_m, nearest_on_segment, plane_distance_um};
 use crate::map::{Map, Thing};
-use crate::measure::in_ring;
+use crate::measure::{in_ring, nearest_edge};
 use crate::meet::meet;
 
 /// So many things lie in the last boxes.
@@ -147,6 +147,19 @@ pub type Shape = (Vec<PlanePoint>, bool);
 /// The shape of a thing.
 pub fn shape(map: &Map, frame: &LocalFrame, thing: Thing) -> Shape {
   (frame.project_all(map.ecef(thing)), map.is_area(thing))
+}
+
+/// Both searches and direct distances use this test. A single point needs
+/// only the closest edge of a line, so it can reuse the projection and boxes
+/// used to find a pin.
+pub(crate) fn to_thing_um(map: &Map, frame: &LocalFrame, own: &Shape, other: Thing, within: f64) -> Option<f64> {
+  if let [here] = own.0.as_slice()
+    && !map.is_area(other)
+  {
+    let distance = nearest_edge(map, *frame, other, *here)?.distance_um;
+    return (distance <= within).then_some(distance);
+  }
+  apart_um(own, &shape(map, frame, other), within)
 }
 
 /// How far two shapes are apart, in micrometers: 0 if they meet or one lies in

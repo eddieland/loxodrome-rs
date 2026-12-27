@@ -47,12 +47,10 @@ for (const [name, why] of [
 ]) {
   stops("tests/park/empty.json", name, why);
 }
-for (const [lang, line] of [["py", 10], ["rs", 11], ["ts", 13]]) {
-  const name = `slide_offset.${lang}`;
-  const path = lang === "py" ? "tests/park/rules" : "rules";
-  const why = `${path}/${name}, line ${line}: emit repeated partner "P"`;
-  const message = stops("tests/park/say-more.json", name, why, "S#%/@");
-  if (!message.includes("different place")) wrong.push(message);
+for (const lang of LANGUAGES) {
+  const offsets = JSON.parse(judge("target/park.json", "tests/park/say-more.json", `target/slide_offset.${lang}.wasm`));
+  const keys = offsets.findings.map(f => f.key);
+  if (!same(keys, ["slide.offset/S%23%25%2F%40@P", "slide.offset/U@P"])) wrong.push(JSON.stringify(offsets));
 }
 // Its own limits come before those of the host, which know no line.
 for (const [group, why] of [

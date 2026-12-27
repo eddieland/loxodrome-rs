@@ -99,7 +99,8 @@ function pair(seed) {
     expect("post_load", post.id, "unknown_incoming", slide.id);
     expect("post_near", slide.id);
   }
-  if ([3, 14].includes(test)) {
+  // On a tie the net id sorts before the rejected slide id.
+  if (test === 3 || test === 14) {
     const key = "post_clear/" + post.id;
     assert.notEqual(before.get(key).status, "no_verdict");
     assert.equal(after.get(key).status, before.get(key).status);

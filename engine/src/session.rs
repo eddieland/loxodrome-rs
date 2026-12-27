@@ -148,7 +148,7 @@ pub(crate) struct Judgement {
   emission_labels: usize,
   /// Everything that was read, also what is not on the map.
   touched: Vec<Thing>,
-  home: Option<Home>,
+  pub(crate) home: Option<Home>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
   /// Preserve the first missing dependency even if a module ignores the
@@ -504,7 +504,7 @@ impl Session {
     let Some(place) = place else { return NOTHING };
     self.places.put(place)
   }
-  fn place(&self, number: i32) -> Option<Place> {
+  pub(crate) fn place(&self, number: i32) -> Option<Place> {
     self.places.get(number).copied()
   }
   /// Everything is measured in the plane at the first position of what is
@@ -574,6 +574,8 @@ macro_rules! each_word {
       position_count(thing: i32) -> i32;
       place_on(thing: i32, position: i32) -> i32;
       geometry_height(ticket: i32, place: i32) -> f64;
+      distance_to_thing(place: i32, thing: i32) -> f64;
+      thing_distance(one: i32, other: i32) -> f64;
       place_distance(one: i32, other: i32) -> f64;
       place_thing(place: i32) -> i32;
       area_holds(area: i32, place: i32) -> i32;
@@ -586,6 +588,7 @@ macro_rules! each_word {
       line_direction_deg(line: i32, spot: i32) -> f64;
       turn_deg(before: f64, after: f64) -> f64;
       left_of(begin: i32, towards: i32, spot: i32) -> f64;
+      border_distance(area: i32, spot: i32) -> f64;
       border_nearest(area: i32, spot: i32) -> i32;
       crossings(one: i32, other: i32) -> i32;
       own_crossings(one: i32) -> i32;

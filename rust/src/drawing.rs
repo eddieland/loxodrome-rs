@@ -1,6 +1,6 @@
 //! Typed views of required columns. Only a surveyed vertex has height_um.
 
-use crate::map::{Held, Place};
+use crate::map::{Destination, Held, Place};
 use crate::quantity::Length;
 use crate::{Known, NoVerdict, Reason, core};
 
@@ -50,13 +50,13 @@ impl From<Place> for Ground {
 }
 impl Ground {
   /// Seen from above.
-  pub fn distance_to(self, other: impl Into<Ground>) -> Length {
-    self.0.distance_to(other.into().0)
+  pub fn distance_to<T: Destination>(self, other: T) -> T::Distance {
+    self.0.distance_to(other)
   }
 }
 impl Surveyed {
   /// Seen from above.
-  pub fn distance_to(self, other: impl Into<Ground>) -> Length {
+  pub fn distance_to<T: Destination>(self, other: T) -> T::Distance {
     Ground::from(self).distance_to(other)
   }
 }
@@ -130,7 +130,7 @@ impl From<GeoLineMaybeZ> for GeoLine {
   }
 }
 impl MaybeSurveyed {
-  pub fn distance_to(self, other: impl Into<Ground>) -> Length {
+  pub fn distance_to<T: Destination>(self, other: T) -> T::Distance {
     Ground::from(self).distance_to(other)
   }
 }

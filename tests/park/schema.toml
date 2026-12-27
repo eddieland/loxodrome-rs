@@ -179,7 +179,8 @@ gives = "whole number"
 [measure.rope]
 about = """
 One line along all of these: from the place on to the line with the nearest end, along it, and so on from there. Each is \
-taken from the end that is nearer."""
+taken from the end that is nearer. If ends tie, take the longer line first, then compare the drawn positions in order \
+by bearing clockwise from north and distance from the post."""
 takes = { lines = { list = "Line" }, from_spot = "Place" }
 gives = "Line"
 

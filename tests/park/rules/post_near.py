@@ -8,14 +8,14 @@ from tests.park.kinds import Frame, Post, Slide
 
 @rule(
     "post.near",
-    version=3,
+    version=4,
     each=Frame.posts,
     limit=AtMost("max_gap_mm", Length),
 )
 def post_near(frame: Frame, post: Post) -> Measured:
     """A post stands near what it carries."""
     near = frame.nearest(post.place())
-    return Measured(near.distance_to(post.place())).at(post.place()).show(near=near)
+    return Measured(post.place().distance_to(frame)).at(post.place()).show(near=near)
 
 
 def _slide(**values: Any) -> Drawn:

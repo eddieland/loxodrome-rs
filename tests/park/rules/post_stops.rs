@@ -1,4 +1,4 @@
-//! It stops at a post that carries nothing.
+//! Deliberately faulty fixture. Indexing an empty list must stop the rule.
 
 use loxodrome_rules::{AtMost, Example, Judged, Rule, example, measured};
 

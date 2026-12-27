@@ -1,4 +1,4 @@
-//! What it measures means nothing. It passes and gets all that a measurement can take and give.
+//! Deliberately faulty fixture. Four links send a negative count to the measurement.
 
 use loxodrome_rules::{AtMost, Example, Judged, Length, Line, Point, Rule, example, measured, meters, mm};
 

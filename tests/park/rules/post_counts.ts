@@ -1,4 +1,4 @@
-/** It takes more steps than a rule may, and `budgets.toml` says why it does. */
+/** Deliberately faulty fixture. Spend more than the usual step budget. */
 import { atMost, draw, example, fails, rule } from "loxodrome/rules";
 import { Post } from "../kinds.ts";
 

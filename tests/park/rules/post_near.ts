@@ -8,14 +8,14 @@ const post = (gap: number, values: typeof Post._values = {}) => draw(Post, "P", 
 
 export default rule({
   id: "post.near",
-  version: 3,
+  version: 4,
   each: Frame.posts,
   limit: atMost("max_gap_mm", Length),
   shows: ["near"],
 
   judge(frame, post) {
     const near = frame.nearest(post.place());
-    return { value: near.distanceTo(post.place()), at: post.place(), show: { near } };
+    return { value: post.place().distanceTo(frame), at: post.place(), show: { near } };
   },
 
   examples: [

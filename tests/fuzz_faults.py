@@ -19,7 +19,12 @@ PARK = Path("tests/park")
 FAULTS = [
     ("limit", "chute_run.py", '< setting("min_run_mm"', '<= setting("min_run_mm"'),
     ("reach", "post_room.py", "reach=meters(2.1), horizon=meters(2.1)", "reach=meters(2), horizon=meters(2)"),
-    ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n            break"),
+    (
+        "first neighbour",
+        "post_room.py",
+        "    return Measured.nothing()",
+        "        break\n    return Measured.nothing()",
+    ),
     (
         "unknown as none",
         "chute_run.py",
@@ -37,8 +42,8 @@ FAULTS = [
     (
         "unit",
         "post_near.py",
-        "Measured(near.distance_to(post.place()))",
-        'Measured(mm(near.distance_to(post.place()).count("m")))',
+        "Measured(post.place().distance_to(frame))",
+        'Measured(mm(post.place().distance_to(frame).count("m")))',
     ),
     ("exception", "net_tested.toml", '  { where = { age_group = "toddlers" }, min_weight_kg = 50 },\n', ""),
     (
@@ -148,6 +153,11 @@ def plant(folder: Path, i: int) -> tuple[Path, Path]:
         if file == source:
             assert text.count(before) == 1, before
             text = text.replace(before, after)
+            if filename == "post_clear.py":
+                # Restore the old hole in the examples on the private mutant.
+                first = text.index('    Example(\n        "Just inside')
+                last = text.index('    Example(\n        "The nearest')
+                text = text[:first] + text[last:]
             if "frame.links_to" in after:
                 text = text.replace("import Post, Slide", "import Frame, Post, Slide")
         text = text.replace("tests.park.kinds", ".".join(root.parts) + ".kinds")
@@ -177,7 +187,8 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         "1",
     ]
     if label == "literal":
-        # Both copies already have the same id-sensitive tie.
+        # Isolate the literal change. Both copies have the same id-sensitive tie,
+        # exercised separately by test_rename_still_checks_every_verdict.
         args.extend(["--skip", "ids", "--cases", "256"])
     if reference:
         args.extend(["--against", str(reference)])
@@ -201,7 +212,7 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
         else:
             assert not failure and answer["cases"] == 256
             site = next(v for v in answer["literals"]["numbers"] if v["count"] == 299)
-            assert site["line"] == 17 and 300 in site["accepted"]
+            assert site["line"] == 29 and 300 in site["accepted"]
             assert any(300 in s["alternatives"] and "0.2995" in s["example"] for s in site["suggestions"])
             return "untouched"
     if mutant and reference and label in ("stop after gap", "worst crossing", "short horizon", "both owners"):
