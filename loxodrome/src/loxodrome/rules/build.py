@@ -63,7 +63,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
         if name == "report":
-            parser.add_argument("--map", type=Path, required=True, metavar="FILE", help="JSON map for this run")
+            parser.add_argument(
+                "--map", type=Path, metavar="FILE", help="JSON map (with --report defaults to adjacent map.json)"
+            )
             parser.set_defaults(make=False)
             continue
         if name == "compile":
@@ -79,6 +81,10 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 def run(args: argparse.Namespace) -> int:
     """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
     export = args.command == "report"
+    if export and not args.map:
+        if not args.report:
+            raise SchemaError("Give the map to judge with --map FILE.")
+        args.map = args.report.with_name("map.json")
     multi = args.command == "judge" or export
     lines = args.command == "profile"
     use = _relative(args.use if multi else args.rule.parent.parent)
