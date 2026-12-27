@@ -54,6 +54,8 @@ pub const WORDS: &[Word] = &[
   word("position_count", &[I], I),
   word("place_on", &[I, I], I),
   word("geometry_height", &[I,I], F),
+  word("distance_to_thing", &[I, I], F),
+  word("thing_distance", &[I, I], F),
   word("place_distance", &[I, I], F),
   word("place_thing", &[I], I),
   word("area_holds", &[I, I], I),

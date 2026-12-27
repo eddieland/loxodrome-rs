@@ -14,6 +14,13 @@ against the scale. The rule rounds 1658.614 mm to 1659 mm. The busy-day profile 
 1800 mm, so the rounded separation needs another 141 mm. Moving a vertex can also move
 the nearest point, change the neighbours or remove the comparison. Survey and judge again.
 
+For `distance_to`, the dashed segment joins a place to the closest point on a drawing,
+or the closest points on two drawings. A dot marks zero distance, including a crossing
+or a place inside an area. With `border_distance` the segment ends on the outline even
+from inside. The label gives the distance the rule received. If putting the endpoints
+on the map grid changes the count in the rule's unit, the measurement also tells you
+how far apart the drawn points are.
+
 In the second example, nobody recorded L's age group. At 332 mm, the 200 mm toddler
 limit fails and the 500 mm default passes. Check slide row 4. Enter only what you know.
 An omitted value is unknown. Explicit `null` means none where the schema allows it.
@@ -76,6 +83,10 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `tables`, `within_mm` and `selected` for a subset. Profiles can give `field` on the profile and its readings,
   `right`, `how`, `offset_mm` and `after` (distance along). A `constructed: true` read refers to
   a line made by the rule. Turns give `before` and `after` in degrees.
+- For `place_distance`, `distance_to_thing`, `thing_distance` and `border_distance`,
+  `value` is the unrounded distance in millimetres. The closest points are `at` and `to`,
+  in the order `id` to `other` (place to outline for a border). They coincide at zero.
+  Only a different rounded count adds `drawn_mm`, the distance between the grid points.
 - `changes` are independent reversals tested with the same comparison, nearest first per reading.
   Each gives `name`, signed `delta`, `to`, `unit`. `together` requires complete readings and all
   listed changes. With a bound its delta is relative to the bound. The true change is unknown.

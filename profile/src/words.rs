@@ -64,6 +64,17 @@ const ALL: &[Word] = &[
   asks("position_count", "how many positions a thing has", &[Thing]),
   place("place_on", "a position of a thing", &[Thing, Other]),
   asks("geometry_height", "the height of a place", &[Other, Place]),
+  all(asks(
+    "distance_to_thing",
+    "how far a place is from a thing",
+    &[Place, Thing],
+  )),
+  all(asks("thing_distance", "how far two things are apart", &[Thing, Thing])),
+  all(asks(
+    "border_distance",
+    "how far a place is from a border",
+    &[Thing, Place],
+  )),
   asks("place_distance", "how far two places are apart", &[Place, Place]),
   asks("place_thing", "the thing that a place is on", &[Place]),
   all(asks("area_holds", "whether a place is in an area", &[Thing, Place])),

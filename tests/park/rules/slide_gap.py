@@ -3,7 +3,7 @@ from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, mm, 
 from tests.park.kinds import Net, Post, Slide
 
 
-@rule("slide.gap", version=1, limit=AtMost("max_gap_mm", Length))
+@rule("slide.gap", version=2, limit=AtMost("max_gap_mm", Length))
 def slide_gap(slide: Slide) -> Measured:
     """A frame on the same post stays close at each drawn position of the slide."""
     worst = mm(0)
@@ -14,10 +14,9 @@ def slide_gap(slide: Slide) -> Measured:
             if frame == slide:
                 continue
             for place in slide.places():
-                near = frame.nearest(place)
-                gap = place.distance_to(near)
+                gap = place.distance_to(frame)
                 if gap > worst:
-                    worst, at, beside = gap, place, near
+                    worst, at, beside = gap, place, frame.nearest(place)
     return Measured(worst).at(at).show(beside=beside)
 
 

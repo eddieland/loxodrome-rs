@@ -3,7 +3,7 @@
 
 use loxodrome_rules::{AnyLine, Known, Length, Line, Place, Point, meters};
 
-use crate::kinds::{Chute, Post, PostAgeGroup, Slide};
+use crate::kinds::{Chute, Post, PostAgeGroup, Slide, direction_deg};
 
 pub mod kinds {
   //! Printed from `schema.toml`: a type for each kind.
@@ -70,7 +70,23 @@ pub fn how_many(posts: Vec<Post>) -> Known<i64> {
   Ok(posts.len() as i64)
 }
 
-pub fn rope(mut lines: Vec<AnyLine>, from_spot: Place) -> Known<AnyLine> {
+pub fn rope(lines: Vec<AnyLine>, from_spot: Place) -> Known<AnyLine> {
+  // min_by keeps the first tie. Put the longer frame first, then compare
+  // its drawn route clockwise from north and outwards from the post.
+  let mut routes = Vec::new();
+  for line in lines {
+    let mut route = Vec::new();
+    for p in line.places() {
+      route.push((direction_deg(from_spot, p)?, from_spot.distance_to(p)));
+    }
+    routes.push((-line.length().count("m"), route, line));
+  }
+  routes.sort_by(|a, b| {
+    (a.0, &a.1)
+      .partial_cmp(&(b.0, &b.1))
+      .expect("finite distances and bearings")
+  });
+  let mut lines: Vec<_> = routes.into_iter().map(|(_, _, line)| line).collect();
   let mut places = vec![from_spot];
   while !lines.is_empty() {
     let here = places[places.len() - 1];

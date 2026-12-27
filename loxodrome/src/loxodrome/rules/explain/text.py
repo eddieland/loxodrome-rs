@@ -7,6 +7,8 @@ from typing import Any, Iterator
 
 Record = dict[str, Any]
 
+PLAN_DISTANCES = {"place_distance", "distance_to_thing", "thing_distance", "border_distance"}
+
 STATUS = {
     "gap": "Gap · no verdict",
     "pass": "Pass",
@@ -104,6 +106,11 @@ def _measurement(a: Record) -> Iterator[str]:
                 yield f"{b['direction'].capitalize()} bound only · {b['reason']} on {b['about']}"
             action = "Measured" if r["unit"] else "Counted"
             yield f"{action} {prefix}" + amount(r["measured"], r["unit"]) + f" against {r['name']}"
+    for read in a.get("reads", []):
+        if "drawn_mm" in read:
+            exact = amount(read["value"], "mm")
+            drawn = amount(read["drawn_mm"], "mm")
+            yield f"{distance_label(read)} is {exact}. The rounded map points are {drawn} apart."
     if a.get("at"):
         label = "Marked" if a["explicit"] else "Default map pin (first position only)"
         pins = [f"{label} {point(a['at'])}"] + [f"{k} {point(v)}" for k, v in a["shown"].items()]
@@ -321,15 +328,30 @@ def _reads(a: Record) -> Iterator[str]:
         label = _read(r)
         if r.get("code"):
             label += " · " + _location(r["code"])
-        by_id.setdefault(r.get("id", "Rule"), []).append(label)
+        by_id.setdefault(r.get("id") or "Rule", []).append(label)
     locations = {t["id"]: f"{t['kind']} row {t['row']}" for t in a["things"] if "row" in t}
     for name, items in by_id.items():
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
     if any(r.get("constructed") for r in reads):
         yield "The route of a constructed line is unknown from these reads."
-    if sum(r["op"] == "place_distance" for r in reads) > 1 and not a.get("shown"):
+    if sum(r["op"] in PLAN_DISTANCES for r in reads) > 1 and not a.get("shown"):
         yield "The trace leaves open which distances determined the answer."
+
+
+def distance_label(r: Record) -> str:
+    """Name the operands even when both closest points are at the same place."""
+    op = r["op"]
+    start = r.get("id") or "the constructed line"
+    end = r.get("other") or "the constructed line"
+    if op == "thing_distance":
+        return f"Shortest distance between drawings {start} and {end}"
+    place = f"the place on {start}" if r.get("id") else "the place"
+    if op == "border_distance":
+        return f"Distance from {place} to the border of {end}"
+    if op == "distance_to_thing":
+        return f"Distance from {place} to drawing {end}"
+    return "Plan distance"
 
 
 def _read(r: Record) -> str:
@@ -390,8 +412,11 @@ def _read(r: Record) -> str:
             label = "height difference"
         elif r.get("field") == "height":
             label = "height"
-    if op == "place_distance":
-        label = "plan distance"
+    if op in PLAN_DISTANCES:
+        label = f"{distance_label(r)} = {value}"
+        if at and to:
+            label += f" · {at}" if r["value"] == 0 else f" · {at} to {to}"
+        return label
     if r.get("constructed"):
         label = "constructed line · " + label
     if at:

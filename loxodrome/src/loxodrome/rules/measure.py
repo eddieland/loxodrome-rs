@@ -10,7 +10,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.quantities import Length
 
 if TYPE_CHECKING:
-    from loxodrome.rules.schema import Area
+    from loxodrome.rules.schema import Area, Thing
 
 
 class Ground:
@@ -21,9 +21,23 @@ class Ground:
     def __init__(self, number: int) -> None:
         self._n = number
 
-    def distance_to(self, other: Ground) -> Length:
-        """Straight from here to there, seen from above."""
-        return Length.of_base(core.place_distance(self._n, other._n))
+    def distance_to(self, other: Ground | Thing) -> Length:
+        """Plan distance to a place or a whole drawing, zero inside an area."""
+        if isinstance(other, Ground):
+            return Length.of_base(core.place_distance(self._n, other._n))
+        from loxodrome.rules.schema import Thing
+
+        if not isinstance(other, Thing):
+            raise TypeError("distance_to takes a place or a thing")
+        return _distance(core.distance_to_thing(self._n, other._n))
+
+
+def _distance(value: float) -> Length:
+    if value != value:
+        from loxodrome.rules.measurement import Unknown
+
+        raise Unknown("distance_to", core.why())
+    return Length.of_base(value)
 
 
 class Place(Ground):

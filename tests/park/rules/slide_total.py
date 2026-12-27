@@ -1,3 +1,4 @@
+# Deliberately faulty fixture. Four links send a negative count to the measurement.
 from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, meters, mm, no_verdict, rule
 
 from tests.park.kinds import Post, Slide, closest, for_toddlers, how_many, leaning, total
@@ -5,7 +6,7 @@ from tests.park.kinds import Post, Slide, closest, for_toddlers, how_many, leani
 
 @rule("slide.total", version=1, limit=AtMost("max_total_mm", Length))
 def slide_total(slide: Slide) -> Measured:
-    """What it measures means nothing. It passes and gets all that a measurement can take and give."""
+    """Deliberately faulty fixture. Four links send a negative count to the measurement."""
     posts = leaning(slide, slide.start())
     is_twice = for_toddlers(posts)
     # Below 0 for more than three.

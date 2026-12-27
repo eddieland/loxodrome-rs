@@ -135,9 +135,8 @@ def test_pass_must_be_new_and_on_the_same_key() -> None:
     assert compare.omissions(before, after) == ([a], [b], [c])
 
 
-@pytest.mark.parametrize("name", ["post_clear.py", "post_passage.py"])
-def test_rename_only_changes_presentation(name: str) -> None:
-    report = run(name, "--seed", "17")
+def test_rename_only_changes_presentation() -> None:
+    report = run("post_passage.py", "--seed", "17")
     [note] = report["advice"]
     assert note["check"] == "ids" and "example" not in note
     assert compare.change(note["before"], note["after"], note["undo"]) == {"part": "presentation"}
@@ -145,12 +144,30 @@ def test_rename_only_changes_presentation(name: str) -> None:
 
 
 def test_rename_still_checks_every_verdict() -> None:
-    report = run("post_clear.py", "--seed", "1", status=1)
+    # The first tied frame can now change a finding to a gap. Keep reporting it.
+    report = run("post_clear.py", "--seed", "61", status=1)
     [note] = report["advice"]
     failure = report["failure"]
     assert note["index"] < failure["index"] and note["check"] == failure["check"] == "ids"
+    assert failure["index"] == 32
+    assert failure["actual"]["passed"] == failure["expected"]["passed"] == []
     assert failure["change"]["units"] == [["gap missing_link"], ["mm"]]
     assert failure["minimal"] and failure["example"]
+
+
+def test_reduction_keeps_the_measurement_disagreement() -> None:
+    # Deliberately depend on the first reverse link. Both orders must fail the limit.
+    path = Path("rules/post_rope.py")
+    source = (PARK / path).read_text().split("    line = rope(")[0].replace(", rope", "")
+    result = run_copy(path, source + "    return Measured(meters(11) + post.carries[0].length())\n\nEXAMPLES = []\n")
+    assert result.returncode == 1, result.stdout + result.stderr
+    failure = json.loads(result.stdout)["rules"][0]["failure"]
+    assert failure["check"] == "ids"
+    assert failure["change"]["part"] == "measurement"
+    actual, expected = (failure[side]["findings"] for side in ("actual", "expected"))
+    assert len(actual) == len(expected) == 1
+    assert actual[0]["measured"] != expected[0]["measured"]
+    assert failure["minimal"] and failure["example"].startswith('Example("Fuzz ids seed 1')
 
 
 def test_partner_and_limit_are_part_of_the_decision() -> None:

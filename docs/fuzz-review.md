@@ -87,7 +87,7 @@ Each location gave the same alternatives on all six seeds.
 
 | Rule | Check | Reports | True? | Why |
 | --- | --- | ---: | --- | --- |
-| `post.counts` | Time | 6 | Yes | This fixture loops 100 million times per post. It exhausted its share. The following rules still ran. |
+| `post.counts` | Time | 6 | Yes | This fixture loops on purpose until its share is used up. The following rules still ran. |
 | `slide_early.ts` | Build | 6 | Yes | The fixture calls `howMany` while declaring an example. The compiler rejects it at line 11. |
 
 Four short map runs finished on replay. These were `chute.crossings` at seed 61, `chute.shade`

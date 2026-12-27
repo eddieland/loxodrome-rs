@@ -1,4 +1,4 @@
-/** What it measures means nothing. It passes and gets all that a measurement can take and give. */
+/** Deliberately faulty fixture. Four links send a negative count to the measurement. */
 import { Length, atMost, draw, example, fails, meters, mm, noVerdict, rule } from "loxodrome/rules";
 import { Post, Slide, closest, forToddlers, howMany, leaning, total } from "../kinds.ts";
 

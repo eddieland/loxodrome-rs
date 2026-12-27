@@ -28,6 +28,8 @@ declare module "core" {
   export function position_count(thing: number): number;
   export function place_on(thing: number, position: number): number;
   export function geometry_height(ticket: number, place: number): number;
+  export function distance_to_thing(place: number, thing: number): number;
+  export function thing_distance(one: number, other: number): number;
   export function place_distance(one: number, other: number): number;
   export function place_thing(place: number): number;
   export function area_holds(area: number, place: number): number;

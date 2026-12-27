@@ -27,6 +27,28 @@ def fuzz(rule: Path) -> core.Fuzzer:
     return core.Fuzzer(schema_at(rule.parent.parent).layout, [_module(rule)], [], {})
 
 
+def test_distance_to_a_linked_drawing_needs_no_search_cover() -> None:
+    rows = {
+        "crs": "OGC:CRS84",
+        "covers": {"shell": [[-30000, -30000], [30000, -30000], [30000, 10001], [-30000, 10001]]},
+        "slide": [{"id": "S", "geometry": [[0, 0], [10000, 0]], "posts": ["P"], "age_group": "all"}],
+        "post": [{"id": "P", "geometry": [5000, 10000], "age_group": "all"}],
+        "net": [],
+    }
+    data = json.dumps(rows)
+    distance = fuzz(PARK / "rules/post_near.py")
+    search = fuzz(PARK / "rules/post_clear.py")
+    for mode in ("whole", "pieces"):
+        cut = [[], [5000]]
+        direct = json.loads(distance.run(data, mode, "", cut))
+        [finding] = direct["findings"]
+        assert (finding["key"], finding["measured"]) == ("post.near/S/P", 1106)
+        assert direct["gaps"] == []
+        around = json.loads(search.run(data, mode, "", cut))
+        assert around["findings"] == []
+        assert [gap["reason"] for gap in around["gaps"]] == ["outside_coverage"]
+
+
 def test_boundary_stream() -> None:
     generator = fuzz(PARK / "rules/net_tested.py")
     data = [generator.map(42, i, False) for i in range(45)]
@@ -330,15 +352,11 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     assert reply.get("error") or reply.get("incomplete")
 
 
-def test_reduction_keeps_the_measurement_disagreement() -> None:
+@pytest.mark.parametrize("name", ["post_rope", "slide_offset"])
+def test_park_rules_survive_renaming_and_repeated_links(name: str) -> None:
     result = subprocess.run(
-        [LOX, "fuzz", PARK / "rules/post_rope.py", "--json", "--cases", "6"], capture_output=True, text=True
+        [LOX, "fuzz", PARK / f"rules/{name}.py", "--seed", "61", "--json"], capture_output=True, text=True
     )
-    assert result.returncode == 1, result.stdout + result.stderr
-    failure = json.loads(result.stdout)["rules"][0]["failure"]
-    assert failure["check"] == "ids"
-    assert failure["change"]["part"] == "measurement"
-    actual, expected = (failure[side]["findings"] for side in ("actual", "expected"))
-    assert len(actual) == len(expected) == 1
-    assert actual[0]["measured"] != expected[0]["measured"]
-    assert failure["minimal"] and failure["example"].startswith('Example("Fuzz ids seed 1')
+    assert result.returncode == 0, result.stdout + result.stderr
+    [report] = json.loads(result.stdout)["rules"]
+    assert report["cases"] == report["checks"]["ids"] == 64

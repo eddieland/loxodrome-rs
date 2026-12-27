@@ -51,15 +51,110 @@ def test_exact_profile_and_measured_segment(tmp_path: Path) -> None:
     assert answer["changes"] == [dict(name="min_room_mm", delta=141, to=1800, unit="mm")]
     source = answer["ends"][0]["cases"][0]["limits"][0]["source"]
     assert (source["file"], source["line"], source["layer"]) == ("tests/park/room.toml", 3, "profile")
-    assert answer["code"] == dict(file="tests/park/rules/post_room.py", line=13)
+    assert answer["code"] == dict(file="tests/park/rules/post_room.py", line=28)
     assert [t["id"] for t in answer["things"]] == ["P", "C"]
-    [distance] = [r for r in answer["reads"] if r["op"] == "place_distance"]
-    assert distance["at"]["lat_ndeg"] == 15000 and distance["to"]["lat_ndeg"] == 0
+    [distance] = [r for r in answer["reads"] if r["op"] == "thing_distance"]
+    assert (distance["id"], distance["other"]) == ("P", "C")
+    assert distance["at"]["lat_ndeg"] == 0 and distance["to"]["lat_ndeg"] == 15000
+    assert "drawn_mm" not in distance
     assert distance["value"] == pytest.approx(1658.614)
     data = json.loads(RESULTS.read_text())
     data["slide"][2]["geometry"] = [[-10000, 16280], [10000, 16280]]
     rows = write(tmp_path, **{k: v for k, v in data.items() if k != "crs"})
     assert one("post.room/P@C", rows, "pass", PARK / "room.toml")["readings"][0]["measured"] == 1800
+
+
+def check_clearances(tmp_path: Path, language: str | None = None) -> None:
+    """The grid foot would change a 1499 mm finding into a 1500 mm pass."""
+    for key, support, op, label in (
+        ("post.room/P@F", "Q", "thing_distance", "Shortest distance between drawings P and F"),
+        ("post.near/F/P", "P", "distance_to_thing", "Distance from the place on P to drawing F"),
+    ):
+        stem = key.split("/")[0].replace(".", "_")
+        rule = Path(f"target/{stem}.{language}.wasm") if language else None
+        post = dict(id="P", geometry=[0, 14592], age_group=None)
+        slide = dict(id="F", geometry=[[0, 0], [10000, 4000]], posts=[support], age_group=None)
+        rows = write(tmp_path, post=[post, dict(id="Q", geometry=[100000, 0])], slide=[slide], net=[])
+        result = explain(key, PARK, rows, rule=rule)
+        assert result["status"] == "finding"
+        [answer] = result["occurrences"]
+        [d] = [r for r in answer["reads"] if r["op"] == op]
+        assert d["value"] == pytest.approx(1499.477768, abs=1e-6)
+        assert d["drawn_mm"] == pytest.approx(1499.539524, abs=1e-6)
+        assert (d["at"]["id"], d["to"]["id"]) == ("P", "F")
+        assert (d["to"]["lon_ndeg"], d["to"]["lat_ndeg"]) == (4974, 1989)
+        assert answer["readings"][0]["measured"] == 1499
+        html = page(result)
+        for output in ("\n".join(lines(result)), html):
+            assert label in output and "1499.477768 mm" in output
+            assert "rounded map points are 1499.539524 mm apart" in output
+        assert 'class="distance"' in html and ">1499.477768 mm</text>" in html
+
+
+def test_clearances_before_grid_rounding(tmp_path: Path) -> None:
+    check_clearances(tmp_path)
+    # The foot moves on the grid, but both lengths still round to 1499 mm.
+    rows = write(
+        tmp_path,
+        post=[dict(id="P", geometry=[0, 14591], age_group=None)],
+        slide=[dict(id="F", geometry=[[0, 0], [10000, 4000]], posts=["P"], age_group=None)],
+    )
+    result = explain("post.near/F/P", PARK, rows)
+    [d] = [r for r in result["occurrences"][0]["reads"] if r["op"] == "distance_to_thing"]
+    assert d["value"] == pytest.approx(1499.374613, abs=1e-6)
+    assert "drawn_mm" not in d and "rounded map points" not in page(result)
+
+
+def test_closest_points_on_a_border_and_filled_area(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "demo"
+    rules = folder / "rules"
+    rules.mkdir(parents=True)
+    shutil.copyfile(PARK / "schema.toml", folder / "schema.toml")
+    (rules / "chute_room.toml").write_text('severity = "warning"\nmin_room_mm = "passage_mm"\n')
+    (rules / "chute_room.py").write_text(
+        '''from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm, rule
+from demo.kinds import Chute, Pit, border_distance
+
+@rule("chute.room", version=1, limit=AtLeast("min_room_mm", Length))
+def chute_room(chute: Chute) -> Measured:
+    """Measure a chute against its pit."""
+    if chute.is_wet:
+        return Measured(border_distance(chute.into, chute.start()))
+    return Measured(chute.distance_to(chute.into))
+
+PIT = draw(Pit, "A", [(0, 0), (1, 0), (1, 1), (0, 1)])
+EXAMPLES = [
+    Example("Apart", [PIT, draw(Chute, "C", [(3, 0), (4, 0)], into="A", is_wet=True)]),
+    Example("Touching", [PIT, draw(Chute, "C", [(1, 0), (4, 0)], into="A", is_wet=False)], fails("C", mm(0), at=(1, 0))),
+]
+'''
+    )
+    monkeypatch.chdir(tmp_path)
+    pit = dict(id="A", geometry=dict(shell=[[0, 0], [10000, 0], [10000, 10000], [0, 10000]]))
+
+    def check(wet: bool, x: int, end: int, y: int, expected: tuple[int, int, int, int], mm: float) -> None:
+        chute = dict(id="C", into="A", is_wet=wet, geometry=[[x, y, None], [end, y, None]])
+        result = explain("chute.room/C", folder, write(tmp_path, chute=[chute], pit=[pit]))
+        [answer] = result["occurrences"]
+        op = "border_distance" if wet else "thing_distance"
+        [d] = [r for r in answer["reads"] if r["op"] == op]
+        assert d["value"] == pytest.approx(mm)
+        assert tuple(d[p][axis] for p in ("at", "to") for axis in ("lon_ndeg", "lat_ndeg")) == expected
+        html = page(result)
+        assert ('class="distance"' in html) == (mm > 0)
+        assert ('class="contact"' in html) == (mm == 0)
+        label = "to the border of A" if wet else "between drawings C and A"
+        for output in ("\n".join(lines(result)), html):
+            assert label in output and "rounded map points" not in output
+
+    # From inside to the closing edge, then the same line inside the filled pit.
+    check(True, 1000, 2000, 4000, (1000, 4000, 0, 4000), 111.319)
+    check(False, 1000, 2000, 4000, (1000, 4000, 1000, 4000), 0)
+    # Neither endpoint is in the pit. Mark an actual crossing, not an endpoint.
+    check(False, -5000, 15000, 4000, (0, 4000, 0, 4000), 0)
+    # The nearest vertex belongs to the second drawing.
+    check(False, -5000, 15000, -4000, (0, -4000, 0, 0), 442.297)
+    check(True, 0, 2000, 4000, (0, 4000, 0, 4000), 0)
 
 
 def test_missing_selector_and_both_ends(tmp_path: Path) -> None:
@@ -312,6 +407,7 @@ def test_plain_plan_and_comparison() -> None:
     assert "<header" not in html and "track" not in html and html.count("<svg") == 1
     assert 'class="distance"' in html and 'class="north"' in html and ">N</text>" in html
     assert "Requires at least 1800 mm. 1659 mm fails." in html
+    assert "rounded map points" not in html
 
 
 def test_reading_targets_do_not_prescribe_a_map_edit(tmp_path: Path) -> None:
@@ -448,6 +544,7 @@ def languages() -> None:
         with readonly(root), ThreadPoolExecutor(max_workers=2) as pool:
             original = tree(root)
             for language in ("py", "ts", "rs"):
+                check_clearances(Path(tmp), language)
                 source = PARK / f"rules/chute_crossings.{language}"
                 pair = [
                     pool.submit(check, CROSSING, "finding"),

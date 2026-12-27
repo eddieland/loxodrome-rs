@@ -1080,8 +1080,9 @@ impl Body<'_, '_> {
       let own = &self.shared.world.properties[found];
       let fits = self.shared.world.kinds[kind].kinds.is(own.owner) || kind == THING;
       let holds = &own.holds;
-      if !fits || matches!(holds, Holds::Links(_, true)) {
-        let text = "knows needs a value or single link of this kind";
+      let list = matches!(holds, Holds::Links(_, true));
+      if !fits || (list && own.reverse_of.is_some()) {
+        let text = "knows needs a value, single link or forward list of this kind";
         return Err(Problem::new(value.at, text));
       }
       let text = matches!(holds, Holds::Value(kind) if kind.is_text());
@@ -1090,9 +1091,14 @@ impl Body<'_, '_> {
       } else {
         None
       };
+      let minimum = own.at_least;
       let place = self.used(found);
       out.extend([get(thing), Op::Property(place)]);
-      if let Some((to, optional)) = link {
+      if list {
+        // Probe membership without following targets. A missing list gives -1.
+        Self::word("written", out);
+        out.extend([Op::W(W::I32Const(minimum)), Op::W(W::I32GeS)]);
+      } else if let Some((to, optional)) = link {
         // The single-link helper can fail only with a missing list or
         // target. An explicitly absent optional end is known.
         let covers = self.covers(to);

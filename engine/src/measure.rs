@@ -209,7 +209,50 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
     return None;
   }
   let frame = home.plane_from(from);
-  let here = frame.project(from.ecef);
+  let foot = nearest_edge(map, frame, line, frame.project(from.ecef))?;
+  Some(foot.place(map, line))
+}
+
+/// Retain the distance before converting the fraction to a grid position.
+pub(crate) struct Foot {
+  pub distance_um: f64,
+  index: usize,
+  along: i128,
+  whole: i128,
+}
+
+impl Foot {
+  pub(crate) fn place(&self, map: &Map, line: Thing) -> Place {
+    Place::between(map, line, self.index, self.along, self.whole)
+  }
+
+  fn on(here: PlanePoint, index: usize, edge: &[PlanePoint]) -> Self {
+    let (mut distance_um, along, whole) = nearest_on_segment(here, edge);
+    // A floating-point fraction can leave a residual on an exact contact.
+    // Use the same integer test as meet.
+    if along > 0 && along < whole && crate::meet::side(edge[0], edge[1], here) == 0 {
+      distance_um = 0.;
+    }
+    Self {
+      distance_um,
+      index,
+      along,
+      whole,
+    }
+  }
+}
+
+/// The closest edge of a drawing, including the closing edge of an area.
+pub(crate) fn nearest_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint) -> Option<Foot> {
+  let drawn = map.ecef(line);
+  if drawn.len() < 2 {
+    return Some(Foot {
+      distance_um: plane_distance_um(here, frame.project(*drawn.first()?)),
+      index: 0,
+      along: 0,
+      whole: 1,
+    });
+  }
   let project = || {
     let mut points = frame.project_all(drawn);
     if map.is_area(line) {
@@ -220,21 +263,16 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
   // A made line can grow between two questions.
   if drawn.len() < 2 * BLOCK || line >= crate::made::FIRST {
     let points = project();
-    let best = points
+    return points
       .windows(2)
       .enumerate()
-      .map(|(index, edge)| (index, nearest_on_segment(here, edge)))
-      .min_by(|a, b| a.1.0.total_cmp(&b.1.0));
-    return Some(match best {
-      Some((index, (_, along, whole))) => Place::between(map, line, index, along, whole),
-      None => Place::drawn(map, line, 0),
-    });
+      .map(|(index, edge)| Foot::on(here, index, edge))
+      .min_by(|a, b| a.distance_um.total_cmp(&b.distance_um));
   }
   let mut saved = map.projected.borrow_mut();
   saved.take_if(|old| old.line != line || old.frame != frame);
   let projected = saved.get_or_insert_with(|| Projected::new(line, frame, project()));
-  let (index, along, whole) = projected.nearest(here);
-  Some(Place::between(map, line, index, along, whole))
+  Some(projected.nearest(here))
 }
 
 /// Each box covers this many edges, including both ends.
@@ -275,14 +313,14 @@ impl Projected {
     }
   }
 
-  fn nearest(&mut self, point: PlanePoint) -> (usize, i128, i128) {
+  fn nearest(&mut self, point: PlanePoint) -> Foot {
     // Begin where the last search ended, but break ties in drawing order.
-    let near = |index: usize| nearest_on_segment(point, &self.points[index..]);
+    let near = |index: usize| Foot::on(point, index, &self.points[index..]);
     let previous = self.last;
     let mut best = near(previous);
     for (block, [low, high]) in self.boxes.iter().enumerate() {
       // On either axis the gap to the box bounds every distance inside it.
-      if (0..2).any(|axis| (low[axis] - point[axis]).max(point[axis] - high[axis]) as f64 > best.0) {
+      if (0..2).any(|axis| (low[axis] - point[axis]).max(point[axis] - high[axis]) as f64 > best.distance_um) {
         continue;
       }
       let start = block * BLOCK;
@@ -291,13 +329,13 @@ impl Projected {
           continue;
         }
         let candidate = near(index);
-        if (candidate.0, index) < (best.0, self.last) {
+        if (candidate.distance_um, index) < (best.distance_um, best.index) {
           best = candidate;
-          self.last = index;
         }
       }
     }
-    (self.last, best.1, best.2)
+    self.last = best.index;
+    best
   }
 }
 
@@ -348,6 +386,9 @@ mod tests {
             .map(|(i, edge)| (i, nearest_on_segment(here, edge)))
             .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
             .unwrap();
+          let distance = nearest_edge(&map, frame, 0, here).unwrap().distance_um;
+          let scanned = crate::nearby::apart_um(&(vec![here], false), &(all, false), f64::INFINITY);
+          assert_eq!(Some(distance), scanned);
           let expected = Place::between(&map, 0, index, along, whole);
           let found = nearest(&map, &home, 0, &from).unwrap();
           let exact = |p: Place| (p.index, p.part.to_bits(), p.position);

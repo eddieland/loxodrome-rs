@@ -15,6 +15,7 @@ A judgement normally uses the plane at the first position of the thing being jud
 | Question | Where the engine measures |
 | --- | --- |
 | Distance between two places | In a local plane, or the straight chord through the Earth when the chord exceeds 20 km |
+| Distance to a drawing or border | The search plane at the place or first drawing, with the same local origin as `near` |
 | Length of a line | Sum of the straight chords in space |
 | Direction | A plane of its own |
 | Does the area hold the point? How large is it? | Both use the plane at the area's first position |
@@ -78,6 +79,8 @@ A box surrounds each group of eight edges. The last winning edge gives a first d
 ## What is near
 
 [`nearby.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/nearby.rs) puts a box in space around each thing, and the boxes into a tree. The tree is built when somebody asks for the first time, and thrown away by each edit. It only says what could be near. How far that really is, a plane says.
+
+Use `place.distance_to(frame)` or `one.distance_to(other)` for the distance used by a search around that place or drawing. An area includes its interior. Use `border_distance(area, place)` for the outline alone. The measurement never rounds a foot to a place. [The threshold tests](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/geometry_tests/distance.rs) check 100,000 pairs including the date line and both poles.
 
 [The search](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs) orders matches by distance and then id. A search from a place includes the thing it lies on if its kind matches. A search from a thing excludes that thing. See `the_nearest_things_come_first` and `a_place_finds_what_it_is_on_also_between_two_positions` in [geometry_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/geometry_tests.rs).
 

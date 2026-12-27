@@ -1,4 +1,4 @@
-/** It stops at a post that carries nothing. */
+/** Deliberately faulty fixture. Indexing an empty list must stop the rule. */
 import { atMost, draw, example, fails, rule } from "loxodrome/rules";
 import { Post, Slide } from "../kinds.ts";
 

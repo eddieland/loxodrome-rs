@@ -19,10 +19,10 @@ In the “A little more” example for `post.near`, slide S runs from (0, 0) to 
 
 ```python
 near = frame.nearest(post.place())
-return Measured(near.distance_to(post.place())).at(post.place()).show(near=near)
+return Measured(post.place().distance_to(frame)).at(post.place()).show(near=near)
 ```
 
-The 600 mm gap exceeds the 500 mm maximum. In the equatorial run, these are the finding's fields for the pin and the additional place. Without the explicit `.at(post.place())`, the pin would go to the start of S, the first thing judged.
+The rule measures straight to the frame. The shown foot lies on a 0.1 mm grid and can round a borderline reading the other way. The 600 mm gap exceeds the 500 mm maximum. In the equatorial run, these are the finding's fields for the pin and the additional place. Without the explicit `.at(post.place())`, the pin would go to the start of S, the first thing judged.
 
 ```json
 {
