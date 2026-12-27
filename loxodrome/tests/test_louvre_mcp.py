@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_louvre import park
+from test_louvre import park, playground
+from test_report import command
 
 from loxodrome.rules.report import louvre, page, read_snapshot
 from loxodrome.rules.report.data import Record
@@ -186,3 +187,28 @@ def test_token_file_and_dry_run(server: Louvre, report: Path, monkeypatch: pytes
     token.chmod(0o600)
     assert louvre.publish(report, address=server.address)
     assert len(server.calls) == 1
+
+
+def test_only_publish_on_request(server: Louvre, tmp_path: Path) -> None:
+    args = playground(tmp_path)
+    command(tmp_path, 4, *args)
+    file = tmp_path / "west.html"
+    local = file.read_bytes()
+    args += ["--to", "louvre", "--address", server.address, "--title", "West park"]
+    dry = command(tmp_path, 4, *args, "--dry-run")
+    assert not server.paths and "West park" in dry.stderr and server.address in dry.stderr
+    first = command(tmp_path, 4, *args)
+    assert "park-7" in first.stdout and "version 1" in first.stdout
+    assert f"{len(server.calls[0]['content'])} characters" in dry.stderr
+    assert server.calls[0]["title"] == "West park"
+    assert TOKEN not in first.stdout + first.stderr
+    args += ["--artifact", "park-7"]
+    version = command(tmp_path, 4, *args)
+    assert "version 2" in version.stdout and server.calls[1]["artifact_id"] == "park-7"
+    server.mode = "gone"
+    file.unlink()
+    failure = command(tmp_path, 5, *args)
+    assert "west.html" in failure.stderr and "namespace" in failure.stderr
+    assert TOKEN not in failure.stdout + failure.stderr
+    assert len(server.calls) == 3 and server.calls[2]["artifact_id"] == "park-7"
+    assert file.read_bytes() == local

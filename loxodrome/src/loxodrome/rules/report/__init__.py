@@ -22,6 +22,9 @@ def write(
     args: argparse.Namespace, layout: Path, rows: Path, modules: list[Path], files: list[str], sources: dict[str, str]
 ) -> int:
     """Use the same compiled files and exit codes as judge, including on refusal."""
+    from . import louvre
+
+    louvre.check_options(args)
     if any(args.out.resolve() == p.resolve() for p in [rows, layout, args.report, args.profile, *modules] if p):
         raise SchemaError("Choose a separate output file for the report.")
     saved = _read(args.report) if args.report else None
@@ -42,7 +45,8 @@ def write(
     data = snapshot(run, schema, {} if refused else json.loads(raw), rules)
     data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
     args.out.write_bytes(page(data))
-    return 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
+    status = 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
+    return louvre.send(args, status) if args.to == "louvre" else status
 
 
 def page(data: Record, *, embedded: bool = False, pack: bool = False) -> bytes:

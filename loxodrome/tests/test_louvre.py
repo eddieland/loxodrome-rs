@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from pathlib import Path
+from shutil import copyfile
 
 import pytest
+from test_report import command
 
 from loxodrome.rules.report import page, read_snapshot
 from loxodrome.rules.report.data import Record, sample, snapshot
@@ -90,3 +93,30 @@ def test_addresses(tmp_path: Path) -> None:
     for address in ("http://localhost", "http://127.0.0.1", "http://[::1]", "https://park.invalid/a/"):
         assert publish(file, address=address, dry_run=True) is None
     assert publish(file, address="http://park.invalid", allow_http=True, dry_run=True) is None
+
+
+def playground(folder: Path) -> list[str]:
+    example = Path(__file__).resolve().parents[2] / "example"
+    park = folder / "example/playground"
+    (park / "rules").mkdir(parents=True)
+    for name in ("schema.toml", "words.py", "rules/swing_room.py", "rules/swing_room.toml"):
+        copyfile(example / "playground" / name, park / name)
+    copyfile(example / "data/playground.json", folder / "willow.json")
+    return ["report", "example/playground", "--map", "willow.json", "--out", "west.html"]
+
+
+def test_command_without_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOUVRE_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("LOUVRE_TOKEN", raising=False)
+    args = playground(tmp_path)
+    command(tmp_path, 4, *args)
+    local = (tmp_path / "west.html").read_bytes()
+    error = command(tmp_path, 2, *args, "--artifact", "park-7")
+    assert "--to louvre" in error.stderr
+    dry = command(tmp_path, 4, *args, "--to", "louvre", "--dry-run")
+    assert "http://127.0.0.1:8437/mcp" in dry.stderr and "willow" in dry.stderr
+    assert "new artifact" in dry.stderr and "characters" in dry.stderr
+    failure = command(tmp_path, 5, *args, "--to", "louvre")
+    assert "west.html" in failure.stderr
+    assert ("loxodrome[louvre]" if find_spec("mcp") is None else "LOUVRE_TOKEN") in failure.stderr
+    assert (tmp_path / "west.html").read_bytes() == local

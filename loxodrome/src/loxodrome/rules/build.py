@@ -63,6 +63,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
         if name == "report":
+            from loxodrome.rules.report.louvre import arguments as publish_arguments
+
+            publish_arguments(parser)
             parser.add_argument(
                 "--map", type=Path, metavar="FILE", help="JSON map (with --report defaults to adjacent map.json)"
             )
