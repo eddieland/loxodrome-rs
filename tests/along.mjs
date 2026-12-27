@@ -95,6 +95,7 @@ core.drop_map(foldMap);
 const retraced = Array.from({ length: 1025 }, (_, i) => [0, i % 2 * 20000]);
 const overBudget = openMap(core, schema, JSON.stringify({
   post: [{ id: "P", at: [[0, 0]] }],
+  net: [],
   slide: ["A", "B"].map((id) => ({ id, at: retraced, posts: ["P"] })),
 }));
 for (const language of ["py", "ts"]) {

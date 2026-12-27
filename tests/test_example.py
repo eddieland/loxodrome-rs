@@ -278,7 +278,10 @@ def test_a_rule_that_stops_is_set_aside_and_the_others_go_on() -> None:
         return sound.judge(swing)
 
     use = copy(USE)
-    use.rules = [_with(sound, judge=stops), sound]
+    broken = _with(sound, judge=stops)
+    broken.rule = copy(sound.rule)
+    broken.rule.id = "swing.stops"
+    use.rules = [broken, sound]
     said = judge(use, json.loads(Path("example/data/playground.json").read_text()))
     assert [one["key"] for one in said["findings"]] == ["swing.room/by-the-gate"]
     [stopped] = said["stopped"]
