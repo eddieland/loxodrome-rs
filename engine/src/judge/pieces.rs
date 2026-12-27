@@ -58,6 +58,8 @@ pub struct Inputs {
   pub limits_by: Vec<String>,
   pub reach_um: Option<u64>,
   pub trial: bool,
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub record_passes: bool,
   schema: String,
   edition: String,
   texts: Vec<String>,
@@ -111,6 +113,7 @@ pub fn inputs(
       limits_by: rule.settings.limits_by.clone(),
       reach_um: rule.reach.map(|v| v.ceil() as u64),
       trial: rule.settings.trial,
+      record_passes: false,
       schema: rule.schema.digest.clone(),
       edition: stamp(&(&module.edition, file, profile, times)),
       texts: texts.into_iter().collect(),

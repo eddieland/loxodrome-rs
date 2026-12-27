@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import struct
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Any
@@ -11,6 +12,9 @@ from typing import Any
 import numpy as np
 
 from loxodrome.rules import SchemaError, Thing
+from loxodrome.rules.drawing import GeoLineMaybeZ
+from loxodrome.rules.quantities import whole
+from loxodrome.rules.schema import Property
 
 from .tables import Table
 
@@ -34,24 +38,25 @@ def shapely_positions(values: Sequence[Any], kind: type[Thing], table: Table) ->
     if table.crs != "OGC:CRS84":
         raise SchemaError(f"{where}: declare crs='OGC:CRS84', got {table.crs!r}")
 
-    def shapes() -> Iterable[Any]:
-        for i, g in enumerate(values):
-            at = f"{where} row {i}"
-            if not isinstance(g, shapely.Geometry) or g.is_empty:
-                raise SchemaError(f"{at}: missing or empty geometry")
-            if g.geom_type != SHAPES[kind.shape]:
-                raise SchemaError(f"{at}: expected {SHAPES[kind.shape]}, got {g.geom_type}")
-            if getattr(g, "has_m", False):
-                raise SchemaError(f"{at}: M is not a height")
-            if (srid := shapely.get_srid(g)) != 0:
-                raise SchemaError(f"{at}: unexpected SRID {srid}")
-            if kind.shape == "area":
-                if g.interiors:
-                    raise SchemaError(f"{at}: a ring with a hole needs another representation")
-                g = g.exterior
-            yield np.asarray(g.coords)
+    shapes = (shapely_shape(g, kind, shapely, f"{where} row {i}") for i, g in enumerate(values))
+    return sequences(shapes, kind, table)
 
-    return sequences(shapes(), kind, table)
+
+def shapely_shape(g: Any, kind: type[Thing], shapely: Any, at: str) -> Any:
+    """Read one geometry without dropping extra parts or measures."""
+    if not isinstance(g, shapely.Geometry) or g.is_empty:
+        raise SchemaError(f"{at}: missing or empty geometry")
+    if g.geom_type != SHAPES[kind.shape]:
+        raise SchemaError(f"{at}: expected {SHAPES[kind.shape]}, got {g.geom_type}")
+    if getattr(g, "has_m", False):
+        raise SchemaError(f"{at}: M is not a height")
+    if (srid := shapely.get_srid(g)) != 0:
+        raise SchemaError(f"{at}: unexpected SRID {srid}")
+    if kind.shape == "area":
+        if g.interiors:
+            raise SchemaError(f"{at}: a ring with a hole needs another representation")
+        g = g.exterior
+    return np.asarray(g.coords)
 
 
 def wkb_positions(values: Iterable[bytes], kind: type[Thing], table: Table) -> Positions:
@@ -155,3 +160,67 @@ def _whole(values: Any, dtype: Any) -> Any:
     whole += fraction >= 0.5
     whole -= fraction <= -0.5
     return whole
+
+
+def geometry_rows(data: Any, kind: type[Thing], table: Table, prop: Property) -> Iterable[Any]:
+    """Keep each source ordinal, including unreadable outlines and partial heights."""
+    where = f"{kind.table}.{table.geometry}"
+    if table.z not in (None, "m", "mm"):
+        raise SchemaError(f"{where}: set z='m' or 'mm' for XYZ")
+    if isinstance(data, Mapping):
+        if table.crs != "OGC:CRS84":
+            raise SchemaError(f"{where}: declare crs='OGC:CRS84', got {table.crs!r}")
+        shapely = import_module("shapely")
+        for g in data[table.geometry]:
+            try:
+                yield _drawing(shapely_shape(g, kind, shapely, where), kind.shape, table, prop)
+            except SchemaError:
+                yield []
+        return
+
+    from ._arrow import native_axes, storage
+
+    array, wkb = storage(data, kind, table)
+    if not wkb:
+        array = array.combine_chunks()
+        _, axes = native_axes(array.slice(0, 0), kind, table)
+        if len(axes) != (3 if table.z else 2):
+            raise SchemaError(f"{where}: Z differs from declaration")
+    for i in range(len(array)):
+        try:
+            if wkb:
+                coords = _wkb(array[i].as_py(), kind.shape)
+            else:
+                _, axes = native_axes(array.slice(i, 1), kind, table)
+                coords = np.column_stack(axes)
+            yield _drawing(coords, kind.shape, table, prop)
+        except (SchemaError, ValueError, TypeError, IndexError, struct.error):
+            yield []
+
+
+def _drawing(coords: Any, shape: str, table: Table, prop: Property) -> Any:
+    # [] is an invalid plan even for an optional geometry. Never drop a row
+    # or guess a position when its encoding cannot represent a JSON drawing.
+    if coords.shape[1] == 3 and not table.z:
+        return []
+    if table.z and not prop.height_unit:
+        return []
+    if shape == "area":
+        if len(coords) < 4 or not np.array_equal(coords[0], coords[-1]):
+            return []
+        coords = coords[:-1]
+    vertices = []
+    for x, y, *z in coords.tolist():
+        if not math.isfinite(x) or abs(x) > 180 or not math.isfinite(y * 1e9):
+            return []
+        vertex: list[Any] = [whole(x * 1e9), whole(y * 1e9)]
+        if z:
+            scale = {"m": 1, "mm": 1000, "um": 1000000}
+            height = z[0] * (scale[prop.height_unit or "mm"] / scale[table.z or "mm"])
+            vertex.append(whole(height) if math.isfinite(height) else "invalid")
+        elif not table.z and prop.type is GeoLineMaybeZ:
+            vertex.append(None)
+        vertices.append(vertex)
+    if shape == "point":
+        return vertices[0]
+    return {"shell": vertices} if shape == "area" else vertices

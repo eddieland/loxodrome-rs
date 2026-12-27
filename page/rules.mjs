@@ -71,10 +71,10 @@ export function openMap(core, schema, rows) {
 }
 
 /** What a rule says of the open map, or why it stopped, for `together`. */
-export function heard(core, rule) {
+export function heard(core, rule, options) {
   const { id, trial } = rule.facts;
   try {
-    const said = rule.all();
+    const said = rule.all(options);
     return { id, trial, said, notes: ask(core, "rule_notes", "", rule.number) };
   } catch ({ message }) {
     return { id, trial, why: message };
@@ -88,17 +88,30 @@ export function heard(core, rule) {
  * `refused` has what `new Rule` threw for those that are not there: they stand in `stopped` too,
  * and with `trial: true` in that of `tried`.
  */
-export function report(core, rules, profile = "", refused = []) {
-  return together(core, [...refused.map(notThere), ...rules.map((rule) => heard(core, rule))], [], profile);
+export function report(core, rules, profile = "", refused = [], { recordPasses = false } = {}) {
+  const all = [...refused.map(notThere), ...rules.map((rule) => heard(core, rule, { recordPasses }))];
+  return together(core, all, [], profile, undefined, recordPasses);
+}
+
+// UTF-16 order differs from Rust and Python for some non-BMP rule ids.
+function byCodePoint(a, b) {
+  for (let i = 0; i < a.length && i < b.length; i++) {
+    if (a[i] !== b[i]) return a.codePointAt(i) - b.codePointAt(i);
+  }
+  return a.length - b.length;
 }
 
 /** What stands in a report for a rule that `new Rule` refused. */
 export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule, trial, why: message });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
-export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile)) {
+export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile), recordPasses = false) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
   const out = { problems: [], ...lists(), tried: lists() };
+  if (recordPasses) {
+    out.passed = [];
+    out.tried.passed = [];
+  }
   const ids = [...all.map(({ id }) => id), ...silent].filter((id) => id !== null);
   for (const finding of checks.findings) out.findings.push(finding);
   const notes = ask(core, "strangers", JSON.stringify([profile, ids.concat(checks.ids)]));
@@ -110,6 +123,7 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
       continue;
     }
     // One by one: a call takes only so many values.
+    if (recordPasses) for (const key of one.passed) said.passed.push(key);
     for (const finding of one.findings) said.findings.push(finding);
     for (const gap of one.gaps) said.gaps.push(gap);
     for (const [what, count] of Object.entries(one.not_in_data)) said.not_in_data[what] = (said.not_in_data[what] ?? 0) + count;
@@ -120,6 +134,7 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
     return name ? (one[name] < other[name] ? -1 : 1) : 0;
   };
   for (const said of [out, out.tried]) {
+    if (recordPasses) said.passed.sort(byCodePoint);
     said.findings.sort(by("key"));
     said.gaps.sort(by("rule", "key", "reason", "about"));
   }
@@ -208,7 +223,8 @@ export class Rule {
   }
 
   /** Judge the open map. */
-  all() {
+  all({ recordPasses = false } = {}) {
+    this.core.judge_passes(this.number, Number(recordPasses));
     this.start();
     this.everything();
     return ask(this.core, "judge_said", "", this.number);

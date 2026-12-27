@@ -176,11 +176,22 @@ def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
         open_map(schema, net=Table(data, crs="OGC:CRS84", units={"tested_with_g": "kg"}))
 
 
-def test_a_table_map_can_give_a_window_in_nanodegrees() -> None:
+@pytest.mark.parametrize("recover", [False, True])
+def test_a_table_map_can_give_a_window_in_nanodegrees(recover: bool) -> None:
     empty = Table({"id": [], "geometry": []}, crs="OGC:CRS84")
     shell = [(-100000, -100000), (100000, -100000), (100000, 100000), (-100000, 100000)]
+    posts = Table({"id": ["P", "I"], "geometry": [s.Point(0.000099, 0), s.Point(0, 0)]}, crs="OGC:CRS84")
+    tables = {"post": posts, "net": empty, "slide": empty}
+    if recover:
+        # An unrelated bad row should survive as a finding in the same snapshot.
+        tables["pit"] = table(s.Point(0, 0))
     with closing(
-        open_map(schema, post=table(s.Point(0.000099, 0)), net=empty, slide=empty, covers={"shell": shell})
+        open_map(schema, recover=recover, covers={"shell": shell, "incoming_m": {"frame.posts": 3}}, **tables)
     ) as on:
+        assert bool(on.findings) == recover
+        with closing(Judge(schema, park.rule("post.load"))) as rule:
+            out = rule.all(record_passes=True)
+        assert out.passed == ["post.load/I"]
+        assert [(gap["key"], gap["reason"]) for gap in out.gaps] == [("post.load/P", "outside_coverage")]
         [gap] = judge(on, "post.clear").gaps
         assert (gap["reason"], gap["about"]) == ("outside_coverage", "post")

@@ -21,9 +21,9 @@ const files = ["net_tested","post_near","post_clear","post_load","post_passage",
 let seed = 454;
 const pick = (n) => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) % n;
 
-function check(ruleSet, rules, data, cuts, owners = {}) {
+function check(ruleSet, rules, data, cuts, owners = {}, options = {}) {
   const map = openMap(plain,schema,data);
-  const whole = report(plain,rules,profile);
+  const whole = report(plain,rules,profile,[],options);
   assert.deepEqual(whole.stopped, []);
   assert.deepEqual(whole.tried.stopped, []);
   const before=core.selected();
@@ -187,6 +187,17 @@ for(const lang of ["py","rs","ts"]){
   bad.header = JSON.stringify({...JSON.parse(bad.header),covers:null});
   assert.throws(() => worker.work(bad,moved.rows[0]), /manifest/);
   cases.push({...moved,modules});
+  // Move the edge job and request exact comparison keys in the same plan.
+  const options = {recordPasses:true};
+  const tracked = new Pieces(core,schema,bytes,{profile,...options});
+  const recorded = check(tracked,rules,snapshot,borders,overrides,options);
+  assert.deepEqual(recorded.report.gaps,moved.report.gaps);
+  assert.deepEqual(recorded.report.passed.filter(key => key.startsWith("post.load/")), ["post.load/I"]);
+  const load = recorded.replies.flatMap(r => r.answers).find(a => a.rule === 3 && a.first === "P");
+  assert.equal(load.reason,"outside_coverage");
+  assert.deepEqual(load.said.passed,[]);
+  cases.push({...recorded,modules});
+  tracked.close();
   delete window.net;
   const absentNet = check(worker,rules,JSON.stringify(window),borders);
   assert.ok(absentNet.report.gaps.some(g => g.reason === "missing_table" && g.about === "net"));
@@ -257,10 +268,11 @@ for (const language of ["py", "rs", "ts"]) {
   let previous;
   for (const { profile, fresh } of reviews) {
     rule.lay({ profile });
-    assert.deepEqual(report(plain, [rule], profile), fresh);
+    assert.deepEqual(report(plain, [rule], profile, [], { recordPasses: true }), fresh);
+    assert.equal("passed" in rule.all(), false);
     assert.equal(calls, 2); // P@/% and the distant support Q, just once each
-    assert.deepEqual(await judge(schema, data, bytes, { profile }), fresh);
-    const worker = new Pieces(core, schema, bytes, { profile });
+    assert.deepEqual(await judge(schema, data, bytes, { profile, recordPasses: true }), fresh);
+    const worker = new Pieces(core, schema, bytes, { profile, recordPasses: true });
     const cuts = [[50000], []];
     const { plan, rows } = worker.cut(data, cuts);
     assert.ok(plan.pieces.length > 1);
@@ -276,12 +288,70 @@ for (const language of ["py", "rs", "ts"]) {
 }
 plain.drop_map(map);
 
+async function recording(names, snapshot, passed, tried = []) {
+  const modules = names.map(name => `target/${name}.py.wasm`);
+  const bytes = modules.map(file => readFileSync(file));
+  const data = JSON.stringify(snapshot);
+  const options = { recordPasses: true };
+  const report = await judge(schema, data, bytes, options);
+  assert.deepEqual(report.passed, passed);
+  assert.deepEqual(report.tried.passed, tried);
+  const cuts = [[50000], []];
+  const worker = new Pieces(core, schema, bytes, options);
+  const { plan, rows } = worker.cut(data, cuts);
+  const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();
+  assert.deepEqual(worker.join(plan, replies).report, report);
+  const missing = worker.join(plan, []).report;
+  assert.deepEqual(missing.passed, []);
+  assert.deepEqual(missing.tried.passed, []);
+  const ordinary = new Pieces(core, schema, bytes);
+  assert.throws(() => ordinary.work(plan.pieces[0], rows[0]), /rules/);
+  assert.throws(() => ordinary.join(plan, replies));
+  cases.push({ data, cuts, plan, rows, replies, profile: "", modules, report });
+  ordinary.close();
+  worker.close();
+  return report;
+}
+
+// Only the passing target remains. Q's empty search adds nothing.
+const frames = JSON.parse(data);
+frames.slide = frames.slide.slice(2);
+await recording(["post_room"], frames, ["post.room/P%40%2F%25@C%2F%252F%40"]);
+
+// P can still see the passing frame, but its search also leaves the survey.
+const limited = await recording(["post_room"], {
+  ...frames, covers: {shell: [[-1000,-100000],[150000,-100000],[150000,100000],[-1000,100000]]},
+}, []);
+assert.deepEqual(limited.gaps.map(g => [g.key,g.reason]), [["post.room/P%40%2F%25","outside_coverage"]]);
+
+// A repeated link passes twice. Q carries two slides and passes a trial rule.
+await recording(["post_near", "post_passage", "post_room"], {
+  crs: "OGC:CRS84", net: [],
+  post: [{ id: "P@", geometry: [0, 0] }, { id: "Q", geometry: [100000, 0] }],
+  slide: [
+    { id: "S/%", geometry: [[0, 0], [10000, 0]], posts: ["P@", "P@"] },
+    { id: "A", geometry: [[100000, 0], [110000, 0]], posts: ["Q"] },
+    { id: "B", geometry: [[100000, 20000], [110000, 20000]], posts: ["Q"] },
+  ],
+}, ["post.near/A/Q", "post.near/S%2F%25/P%40", "post.near/S%2F%25/P%40"], ["post.passage/Q"]);
+
+// The old corner switches off N. A bad id gives a schema finding.
+await recording(["net_tested"], {
+  crs: "OGC:CRS84", units: { net: { tested_with: "kg" } },
+  corner: [{ id: "old", part_of: null }],
+  net: ["Z", "A", "N", "bad id"].map(id => ({
+    id, geometry: [[0, 0], [10000, 0]], age_group: "all", tested_with: 300, corner: id === "N" ? "old" : null,
+  })),
+}, ["net.tested/A", "net.tested/Z"]);
+
 const replies=execFileSync("uv",["run","python","tests/pieces.py"],{input:JSON.stringify(cases),encoding:"utf8",maxBuffer:16000000});
 const responses = replies.trim().split("\n");
 assert.equal(responses.length, cases.length);
 for(const [index,line] of responses.entries()){
   const sample=cases[index];
-  const reader=new Pieces(core,schema,sample.modules.map(f=>readFileSync(f)),{profile:sample.profile});
+  const reader = new Pieces(core, schema, sample.modules.map(f => readFileSync(f)), {
+    profile: sample.profile, recordPasses: "passed" in sample.report,
+  });
   assert.equal(JSON.stringify(reader.join(sample.plan,JSON.parse(line)).report),JSON.stringify(sample.report));
   reader.close();
 }

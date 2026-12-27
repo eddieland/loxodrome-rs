@@ -41,6 +41,21 @@ def test_a_header_only_edit_invalidates_empty_searches_and_counts() -> None:
         assert not live.outcome().gaps
 
 
+def test_a_window_edit_cannot_replay_an_earlier_passing_target() -> None:
+    slide = {"id": "S", "geometry": [[90000, 15000], [100000, 15000]], "posts": ["inner"]}
+    with closing(Map.of_rows(PARK.schema, {**ROWS, "slide": [slide]})) as on:
+        with closing(Judge(PARK.schema, PARK.rule("post.room"))) as judge:
+            judge.remember()
+            assert judge.all(record_passes=True).passed == ["post.room/P@S"]
+            on.change({"crs": CRS, "covers": {"shell": SHELL}})
+            for _ in range(2):
+                result = judge.all(record_passes=True)
+                assert [(g["key"], g["reason"]) for g in result.gaps] == [("post.room/P", "outside_coverage")]
+                assert result.passed == []
+            on.change({"crs": CRS, "covers": None})
+            assert judge.all(record_passes=True).passed == ["post.room/P@S"]
+
+
 def test_a_table_still_has_to_be_present_and_a_link_list_has_to_be_known() -> None:
     covers: Covers = {"shell": SHELL, "kinds": {"net": "world", "slide": "world"}}
     rows: dict[str, Any] = {**ROWS, "covers": covers}

@@ -172,6 +172,23 @@ Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use t
 
 Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. Keep the results of rules on trial separate.
 
+## Keep the other rows
+
+The default is strict. For a [nightly run](in-and-out.md) use
+`open_map(park.schema, recover=True, post=points, chute=lines)`. Read
+`on.findings` once for the map and each judge's findings and gaps separately.
+Follow `gap["cause"]` to the [schema finding](results.md#schema-problems)
+with that key. Its `row` is **one-based in the source table**, across chunks.
+The strict adapter's error messages use zero-based indices.
+
+Recovery builds JSON rows in memory and sends all kinds through one edit.
+This costs a copy. It keeps each occurrence, even one that cannot be drawn,
+so missing targets and searches see the same evidence as on a JSON map.
+An undecodable shape becomes an invalid plan. A readable plan with a bad
+height remains measurable in two dimensions. Bad declarations such as
+conflicting units, an unknown column, missing null policy, incompatible
+Arrow storage, different column lengths or a missing CRS still stop import.
+
 ## What the owner says
 
 The same choices apply to Python columns and Arrow fields. Give Python columns in row order and with the same length. `nulls` and `units` use source names, including any suffix.
@@ -189,9 +206,9 @@ The same choices apply to Python columns and Arrow fields. Give Python columns i
 
 A present column of nulls needs a policy even if every cell is null. Every null in one column must mean the same thing. If one source mixes both meanings, separate them before import or use [individual rows](../README.md) with omitted keys for unknown and explicit null for none. The engine treats a property omitted from every row of a supplied kind as unknown on those rows. Its `not_in_data` counts refer to missing kinds.
 
-* **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. An absent or wrong-kind link target fails this strict import. For a report on the remaining rows, use the JSON row reader. It names the rejected source in `problems` and gives affected judgements a gap.
+* **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. An absent or wrong-kind link target fails this strict import. With [recovery](#keep-the-other-rows) the rejected source gets a schema finding and affected judgements get a gap.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. Use the current property name. The schema's display unit is no default for input. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.
-* **Survey window**. Pass `covers={"shell": corners}` to `open_map` alongside the named tables. Give `corners` as longitude and latitude in **integer nanodegrees**, even when the table itself uses degrees. For per-table outlines, incoming links and the host guarantee see [map coverage](../contract.md#map-coverage).
+* **Survey window**. Pass `covers={"shell": corners}` to `open_map` alongside the named tables, including with `recover=True`. Give `corners` as longitude and latitude in **integer nanodegrees**, even when the table itself uses degrees. For per-table outlines, incoming links and the host guarantee see [map coverage](../contract.md#map-coverage).
 * **Positions** are x longitude then y latitude in WGS84 degrees. Supply `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
 * **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart and holed geometries fail. The reader rejects an M dimension when it can see it. Shapely 2.1 or newer with GEOS 3.12 or newer exposes M. Earlier versions can already have turned `POINT M` into `POINT Z` before import. Declare `z="m"` or `z="mm"` to require finite heights at **every** vertex, including ring closure. This catches a dropped dimension when you expect XYZ. A plausible axis swap, an incorrect declaration, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
 

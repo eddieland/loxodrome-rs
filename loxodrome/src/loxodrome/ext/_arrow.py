@@ -75,6 +75,15 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
 
 def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     """Read geometric meaning from field and schema metadata before looking at storage."""
+    array, wkb = storage(data, kind, table)
+    if wkb:
+        return wkb_positions((v.as_py() for v in array), kind, table)
+    starts, axes = native_axes(array.combine_chunks(), kind, table)
+    return positions(starts, axes, kind, table)
+
+
+def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
+    """Check field declarations once, even when recovering individual rows."""
     where = f"{kind.table}.{table.geometry}"
     field = data.schema.field(table.geometry)
     array = data[table.geometry]
@@ -126,10 +135,10 @@ def geometry(data: Any, kind: type[Thing], table: Table) -> Positions:
     if encoding == "wkb":
         if not (pa.types.is_binary(array.type) or pa.types.is_large_binary(array.type)):
             raise SchemaError(f"{where}: expected binary WKB or declared GeoArrow coordinates")
-        return wkb_positions((v.as_py() for v in array), kind, table)
+        return array, True
     if encoding != SHAPES[kind.shape].lower():
         raise SchemaError(f"{where}: expected {SHAPES[kind.shape]}, got {encoding}")
-    return _native(array.combine_chunks(), kind, table)
+    return array, False
 
 
 def _crs(value: Any) -> None:
@@ -145,7 +154,8 @@ def _crs(value: Any) -> None:
     raise ValueError(f"expected WGS84 degrees, got crs {value!r}")
 
 
-def _native(a: Any, kind: type[Thing], table: Table) -> Positions:
+def native_axes(a: Any, kind: type[Thing], table: Table) -> tuple[Any, list[Any]]:
+    """Unpack one native geometry column without quantizing vertices."""
     where = f"{kind.table}.{table.geometry}"
 
     def required(values: Any, starts: Any = None) -> None:
@@ -180,7 +190,7 @@ def _native(a: Any, kind: type[Thing], table: Table) -> Positions:
     axes = [f.to_numpy(zero_copy_only=False) for f in fields]
     if len(axes) == 1:
         axes = list(axes[0].reshape(len(a), a.type.list_size).T)
-    return positions(starts, axes, kind, table)
+    return starts, axes
 
 
 def report(outcome: Outcome, geometry: bool) -> Any:

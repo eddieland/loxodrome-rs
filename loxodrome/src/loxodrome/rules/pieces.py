@@ -23,8 +23,9 @@ class Pieces:
         *,
         files: Mapping[str, str] | None = None,
         times: Mapping[str, int] | None = None,
+        record_passes: bool = False,
     ) -> None:
-        settings = json.dumps([dict(files or {}), dict(times or {})])
+        settings = json.dumps([dict(files or {}), dict(times or {}), record_passes])
         self._rules = core.Pieces(layout, list(modules), profile, settings)
         self.inputs: list[Record] = json.loads(self._rules.inputs())
 

@@ -18,6 +18,7 @@ pub struct Joined {
 
 /// Use one per thread. No change to the linker of a whole-map host.
 pub struct Pieces {
+  record_passes: bool,
   layout: String,
   profile: String,
   rules: Vec<Rule>,
@@ -99,11 +100,20 @@ impl Pieces {
       inputs.push(spec);
     }
     Ok(Self {
+      record_passes: false,
       layout: layout.into(),
       profile: profile.into(),
       rules,
       inputs,
     })
+  }
+
+  /// Use the same setting on the planner, workers and merger.
+  pub fn record_passes(&mut self, yes: bool) {
+    self.record_passes = yes;
+    for spec in &mut self.inputs {
+      spec.record_passes = yes;
+    }
   }
 
   /// What each rule may need, before seeing any data.
@@ -176,7 +186,7 @@ impl Pieces {
     let mut ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
     ids.extend(checks.ids);
     let mut notes = settings::strangers(&self.profile, &ids)?;
-    let (mut main, mut tried) = (Sums::default(), Sums::default());
+    let (mut main, mut tried) = (Sums::new(self.record_passes), Sums::new(self.record_passes));
     notes.extend(checks.notes);
     main.findings = checks.findings;
     for one in merged.heard {
