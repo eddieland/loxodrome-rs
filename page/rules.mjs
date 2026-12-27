@@ -23,27 +23,29 @@ function answer(text) {
 /** A call of the core with a text. */
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
+/** Tie the displayed threshold to its limit and explain a variable breach. */
+export function describeLimit({ name, certain, alternatives }, threshold) {
+  const others = alternatives.join(", ");
+  if (certain) return `${threshold} (${name}${others ? `, possibly also ${others}` : ""})`;
+  const possible = others ? ` Other possible breaches include ${others}.` : "";
+  return `${threshold} (${name}, possible breach). At least one limit is broken.${possible}`;
+}
+
 /** The numbers of the texts of a module while there is no map. */
 const absent = ({ texts }) => Array.from({ length: texts }, (_, at) => ABSENT - at);
 
 // The engine's public words are the same for every map. A profiler that
 // wraps the engine to count calls has a table of its own.
 const publicWords = new WeakMap();
-const blockedRead = Symbol("blocked map read");
 
 /** Start a module with what its facts and the open map say. */
 export function start(core, module, facts, texts, more = {}) {
   const numbered = (all) => Object.fromEntries(all.map((one, at) => [at, one]));
-  // Only what a module may ask: the rest of the core is not for it.
+  // Bind only public words. Each checks the read in WebAssembly, so a
+  // successful call between modules never needs to enter JavaScript.
   let words = publicWords.get(core);
   if (!words) {
-    words = Object.fromEntries(ask(core, "words").map((name) => [name, (...args) => {
-      const answer = core[name](...args);
-      const status = core.read_status();
-      if (status === 1) throw blockedRead;
-      if (status !== 0) throw new Error("invalid or expired geometry view");
-      return answer;
-    }]));
+    words = Object.fromEntries(ask(core, "words").map((name) => [name, core[name]]));
     publicWords.set(core, words);
   }
   const { exports } = new WebAssembly.Instance(module, {
@@ -151,6 +153,7 @@ export class Measures {
  */
 export class Rule {
   constructor(core, schema, bytes, measures = [], { file = "", profile = "" } = {}) {
+    if (typeof core.judge_nothing !== "function") throw new Error("Update the engine to finish calls without readings.");
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
     const [section] = WebAssembly.Module.customSections(this.module, "rule");
@@ -288,11 +291,13 @@ export class Rule {
     try {
       code = this.run(first, second);
     } catch (wrong) {
-      if (wrong === blockedRead && core.read_status() === 1) {
+      const status = core.read_status();
+      if (status === 1) {
         this.taken(core.judge_nothing(number));
         this.start();
         return;
       }
+      if (status === 2) this.stopped(first, "invalid or expired geometry view", 0);
       // The rule, or a measurement that it called.
       for (const { facts, exports } of this.parts) {
         const { buffer } = exports.memory;

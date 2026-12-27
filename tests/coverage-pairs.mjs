@@ -112,7 +112,16 @@ function pair(seed) {
     expect("chute_ends", chute.id, "missing_table", "pit");
     expect("chute_drops", chute.id, "missing_table", "pit");
   }
-  if (test === 8) expect("slide_total", slide.id);
+  if (test === 8) {
+    expect("slide_total", slide.id);
+    // The rejected support is outside the other post's search for posts.
+    // Its id still tells us which frames the other post carries.
+    for (const name of ["post_clear", "post_room"]) {
+      const key = name + "/" + other.id;
+      assert.equal(after.get(key).status, before.get(key).status, key);
+      assert.deepEqual(after.get(key).said, before.get(key).said, key);
+    }
+  }
   if (test === 9) expect("net_tested", net.id, "missing_table", "corner");
   if (test === 15) expect("net_tested", net.id, "schema");
   for (const [key, a] of before) {

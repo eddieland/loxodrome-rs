@@ -563,9 +563,16 @@ fn a_bad_header_changes_nothing() {
   things(&mut map, &json!([{"id":"a","size":1}])).unwrap();
   for (rows, says) in [
     (json!({"crs":"OGC:CRS84","thing":{"id":"a"}}), "write a list"),
-    (json!({"crs":"OGC:CRS84","tree":[]}), "no kind"),
-    (json!({"crs":"OGC:CRS84","one":[{"id":"a"}]}), "no kind"),
-    (json!({"crs":"OGC:CRS84","removed":[1]}), "an id is a text"),
+    (
+      json!({"crs":"OGC:CRS84","tree": []}),
+      "no kind \"tree\" among line, ring, thing, left, right",
+    ),
+    (
+      json!({"crs":"OGC:CRS84","both": [{"id": "a"}]}),
+      "Choose a concrete kind for \"both\" from left, right",
+    ),
+    (json!({"crs":"OGC:CRS84","item": [{"id": "a"}]}), "no kind \"item\""),
+    (json!({"crs":"OGC:CRS84","removed": [1]}), "an id is a text"),
     (json!([]), "these are no rows"),
   ] {
     let said = edit(&mut map, &rows.to_string()).unwrap_err();
@@ -603,10 +610,28 @@ fn link_diagnostics_keep_the_input_row_after_skips_and_edits() {
 }
 
 #[test]
+fn a_base_kind_cannot_supply_rows_even_with_a_single_concrete_kind() {
+  let mut layout = schema();
+  layout["kinds"]
+    .as_array_mut()
+    .unwrap()
+    .retain(|kind| kind["name"] != "right");
+  let schema = Schema::read(&signed(layout).to_string()).unwrap();
+  assert_eq!(
+    schema.kind("both").unwrap_err(),
+    "Choose a concrete kind for \"both\" from left."
+  );
+}
+
+#[test]
 fn a_schema_of_another_form_is_refused() {
   let mut other = schema();
   other["format"] = json!(1);
-  assert!(Schema::read(&other.to_string()).unwrap_err().contains("the form 1"));
+  assert!(
+    Schema::read(&other.to_string())
+      .unwrap_err()
+      .contains("cannot read format 1")
+  );
   let mut other = schema();
   other["kinds"][2]["properties"][1]["number"] = json!(7);
   assert!(

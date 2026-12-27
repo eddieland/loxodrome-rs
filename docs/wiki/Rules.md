@@ -57,7 +57,9 @@ With a missing selector, the engine considers all possible limits. [[Missing val
 
 A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. Judge a forward link. A computed reverse link cannot be the link the rule judges.
 
-With several limits, give the primary reading and supply the others with `also`. One certain breach suffices for a finding. The highest severity wins, then the first declared limit. The finding's `limit.name`, measurement, unit and limit all come from that comparison. For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.
+With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
+
+For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.
 
 ## Settings
 

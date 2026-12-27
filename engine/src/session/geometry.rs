@@ -41,7 +41,9 @@ impl Session {
   /// What has no place itself says yes, since a rule looks from each thing that
   /// it leads to.
   fn is_by_judged(&self, map: &Map, frame: &LocalFrame, (place, shape_of): (&Place, &Shape), most: f64) -> bool {
-    let Some(&judged) = self.named.first() else { return true };
+    let Some(&judged) = self.call.named.first() else {
+      return true;
+    };
     let own = map.ecef(judged);
     if own.is_empty() {
       return true;
@@ -166,15 +168,15 @@ impl Session {
     let kinds = self.full_list(kinds)?.clone();
     // A `reach` is whole micrometers, so a third of a meter is not above
     // itself.
-    let left = self.reach.map(|reach| reach + 0.5 - within);
+    let left = self.call.reach.map(|reach| reach + 0.5 - within);
     let Some(left) = left.filter(|&left| left >= 0.0) else {
-      self.wrong_look = Some("it looks farther than the `reach` that it says");
+      self.call.wrong_look = Some("it looks farther than the `reach` that it says");
       return None;
     };
     // Parts of such a line lie where the map has nothing. After an edit there,
     // nobody could tell that this has to be judged again.
     if from.thing >= made::FIRST && from.thing != Thing::MAX {
-      self.wrong_look = Some("it looks around a line that is not on the map");
+      self.call.wrong_look = Some("it looks around a line that is not on the map");
       return None;
     }
     let home = self.home(from);
@@ -191,7 +193,7 @@ impl Session {
       return None;
     }
     if let Some(name) = kinds.iter().find_map(|&k| map.missing_table(k as u8)) {
-      self.blocked.get_or_insert(("missing_table", name.to_owned()));
+      self.call.blocked.get_or_insert(("missing_table", name.to_owned()));
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
       return None;
     }
@@ -247,7 +249,7 @@ impl Session {
         return None;
       }
     }
-    self.touched.extend(found.iter().map(|one| one.1));
+    self.call.touched.extend(found.iter().map(|one| one.1));
     let numbers = found.into_iter().map(|one| one.1.into()).collect();
     let list = self.lists.put(numbers);
     if let Some((_, thing)) = first_missing {

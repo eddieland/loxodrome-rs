@@ -1367,6 +1367,14 @@ class Body {
     }
     if (this.isThing(sort)) {
       if (name === "equals") return this.make(node, "compare", this.expr(owner), [["==", this.expr(given[0])]]);
+      if (name === "linksTo") {
+        const link = bare(given[0]);
+        const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
+        const property = this.kinds.get(ownerKind)?.get(link.name.text);
+        if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
+        const part = this.make(link, "attribute", this.lox(link, ownerKind), property.name);
+        return this.call(node, this.expr(owner), word, part, this.expr(given[1]));
+      }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
     }
     if (sort === "Profile" && ["min", "max", "at", "first", "upTo", "trim", "between", "length", "mean", "shareBelow", "maxRate", "rateAt", "readings"].includes(name)) {

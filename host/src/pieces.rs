@@ -8,7 +8,7 @@ pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Plan, Receipt, Status};
 use serde_json::{Value, json};
 use wasmtime::{Caller, Config};
 
-use crate::{Asked, Host, Measures, Rule, State, Sums, Watch, asked};
+use crate::{Asked, Host, Measures, Rule, State, Sums, Watch, asked, checked_read};
 
 /// A report in the usual form and one answer even for jobs that passed.
 pub struct Joined {
@@ -48,13 +48,22 @@ impl Pieces {
           linker.func_wrap("core", "link_count", |mut c: Caller<'_, State>, t: i32, p: i32| {
             asked(&mut c)?;
             pieces::observe_link(p);
-            Ok(session::link_count(t, p))
+            checked_read(session::link_count(t, p))
           })?;
           linker.func_wrap("core", "link_at", |mut c: Caller<'_, State>, t: i32, p: i32, i: i32| {
             asked(&mut c)?;
             pieces::observe_link(p);
-            Ok(session::link_at(t, p, i))
+            checked_read(session::link_at(t, p, i))
           })?;
+          linker.func_wrap(
+            "core",
+            "links_to",
+            |mut c: Caller<'_, State>, t: i32, p: i32, other: i32| {
+              asked(&mut c)?;
+              pieces::observe_link(p);
+              checked_read(session::links_to(t, p, other))
+            },
+          )?;
           Ok(())
         },
       },

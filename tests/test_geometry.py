@@ -18,6 +18,20 @@ def survey(first: Any = 0, last: Any = -37) -> dict[str, Any]:
     return {"crs": crs, "chute": [{"id": "elm", "descent": [[120000000000, 2, first], [120000004000, 2, last]]}]}
 
 
+def test_anonymous_repair_matches_every_height_of_the_named_descent() -> None:
+    rows = survey()
+    rows["chute"][0]["id"] = ""
+    with closing(Map.of_rows(park.schema, rows)) as on:
+        [anonymous] = on.findings
+        assert anonymous["rule"] == "schema.invalid_id"
+        other = survey(last=-38)
+        other["chute"][0]["id"] = "ash"
+        on.change(other)
+        assert on.findings == [anonymous]
+        on.change(survey())
+        assert not on.findings
+
+
 def test_height_has_its_own_promise() -> None:
     with closing(Map.of_rows(park.schema, survey(None))) as on:
         [bad] = on.findings
@@ -117,6 +131,10 @@ def test_catching_a_block_does_not_rescue_a_pass() -> None:
         try:
             chute.descent.end().height_um()
         except ValueError:
+            # A drawing helper can empty the shelves, and asking for the
+            # map's findings reselects the same map. Neither ends the call.
+            core.begin(-1, -1)
+            assert on.findings
             return Measured(0)
         return Measured(1600000)
 
@@ -129,6 +147,93 @@ def test_catching_a_block_does_not_rescue_a_pass() -> None:
         assert gap["cause"] == on.findings[0]["key"]
         on.change(survey())
         assert judge.all().findings[0]["measured"] == 1600000
+
+
+@pytest.mark.parametrize("inside_first", [False, True])
+@pytest.mark.parametrize("catch", [False, True])
+@pytest.mark.parametrize("sound", [0, 1, 2])
+def test_nested_judgements_keep_their_own_failed_read(inside_first: bool, catch: bool, sound: int) -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured
+    from loxodrome.rules.run import Judge, Outcome
+
+    # The two broken surveys must point to different findings. The sound
+    # survey must still produce its own verdict, wherever it is in the stack.
+    ids = ["elm", "oak", "ash"]
+    rows = [
+        {"id": name, "descent": [[0, 0, 1600 if i == sound else None], [10000, 0, 0]]} for i, name in enumerate(ids)
+    ]
+    answers: dict[int, tuple[Outcome, list[int]]] = {}
+
+    def run(i: int) -> None:
+        def inside() -> None:
+            if i + 1 < len(ids):
+                run(i + 1)
+
+        def read(chute: Any) -> Measured:
+            if inside_first:
+                inside()
+            try:
+                return Measured(chute.descent.start().height_um())
+            except ValueError:
+                if not catch:
+                    raise
+                return Measured(0)
+            finally:
+                if not inside_first:
+                    inside()
+
+        rule = copy(park.rule("chute.drop"))
+        rule.judge = read
+        with closing(Judge(park.schema, rule)) as judge:
+            answers[i] = judge.again(i)
+
+    with closing(Map.of_rows(park.schema, {"crs": crs, "chute": rows})) as on:
+        causes = {f["subjects"][0]: f["key"] for f in on.findings}
+        run(0)
+        for i, name in enumerate(ids):
+            outcome, reads = answers[i]
+            if i == sound:
+                assert not outcome.gaps
+                assert [f["key"] for f in outcome.findings] == [f"chute.drop/{name}"]
+            else:
+                assert not outcome.findings
+                [gap] = outcome.gaps
+                assert (gap["key"], gap["cause"]) == (f"chute.drop/{name}", causes[name])
+            assert reads == [i]
+        # No earlier failure leaks into a subsequent judgement.
+        with closing(Judge(park.schema, park.rule("chute.drop"))) as later:
+            assert [f["key"] for f in later.again(sound)[0].findings] == [f"chute.drop/{ids[sound]}"]
+
+
+def test_inner_survey_failure_does_not_change_an_outer_missing_value() -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured
+    from loxodrome.rules.run import Judge
+
+    use = Use(Path("tests/park"), only=Path("tests/park/rules/chute_grade.py"))
+    grade = use.rule("chute.grade")
+    plan = [[0, 0, 1600], [10000, 0, 0]]
+    rows = [
+        {"id": "west", "geometry": plan},
+        {"id": "east", "geometry": [[0, 0, "bad"], [10000, 0, 0]], "is_wet": False},
+    ]
+
+    def read(chute: Any) -> Measured:
+        with closing(Judge(use.schema, grade)) as inside:
+            [gap] = inside.again(1)[0].gaps
+            assert gap["cause"] == "schema.height/east@geometry"
+        return Measured(int(chute.is_wet))
+
+    rule = copy(grade)
+    rule.judge = read
+    with closing(Map.of_rows(use.schema, {"crs": crs, "chute": rows})), closing(Judge(use.schema, rule)) as outer:
+        [missing] = outer.again(0)[0].gaps
+        assert missing["key"] == "chute.grade/west"
+        assert (missing["reason"], missing["about"]) == ("missing_value", "is_wet")
+        assert "cause" not in missing
 
 
 @pytest.mark.parametrize("change", ["edit", "switch"])

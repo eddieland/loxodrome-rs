@@ -24,7 +24,7 @@ fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> V
   let section = json!({
     "format": 2, "words_of_core": 2, "schema": schema.unwrap_or(&layout.digest()), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"], "examples": [],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "frame.some", "version": version, "text": "Some.", "kind": "frame", "link": null, "exceptions": [],
       "limit": {"name": "min_mm", "value": {"count": 5, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "So"},
     },

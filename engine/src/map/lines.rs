@@ -41,7 +41,7 @@ impl Survey {
     let key = result_key(rule, [id], [p.name.as_str()]);
     let finding = json!({"key":key,"rule":rule,"version":1,"subjects":[id],"kind":p.of,"row":row+1,"property":p.name,
       "found":found,"expected":expected,"measured":found,"unit":unit,
-      "limit":{"name":"required","value":expected,"where":{}},
+      "limit":{"name":"required","value":expected,"where":{},"certain":true,"alternatives":[]},
       "at":at,"severity":level.map(|s|s.name()).unwrap_or("error"),"shown":{},"detail":detail});
     self.failures.entry(row).or_default().push(Failure {
       property: p.number,

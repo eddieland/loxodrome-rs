@@ -263,7 +263,10 @@ impl<'de> Visitor<'de> for RowSeed<'_, 'de> {
     if !plan {
       return Err(A::Error::custom("absent line"));
     }
-    self.1.ids.push(id.ok_or_else(|| A::Error::custom("id"))?);
+    self
+      .1
+      .ids
+      .push(id.filter(|s| !s.is_empty()).ok_or_else(|| A::Error::custom("id"))?);
     self.1.starts.push(self.1.lat_ndeg.len() as u32);
     Ok(())
   }

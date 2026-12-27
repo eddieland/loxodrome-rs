@@ -42,6 +42,37 @@ number, length and survey offset. Heights occupy one array with a missing
 bitmap allocated as needed. The indexed length moves work into loading.
 The reader keeps diagnostics off the path for sound rows.
 
+## Judging open park maps in Node
+
+A separate test times `report(core, [rule])` on a map already open in Node
+24.22.3. Each cell is the median percentage change in elapsed time within
+paired passes. A negative value means faster. The base is `5e103c5` and the
+reviewed version is `ab1574e`.
+
+| 100,000 rows | Reviewed vs main | Guard in WebAssembly vs reviewed | Guard in WebAssembly vs main |
+| --- | ---: | ---: | ---: |
+| Plain, `swing.room` | +18.3% | −15.4% | +1.9% |
+| Surveyed, `chute.grade` | +95.1% | −33.1% | +34.0% |
+
+Use the Rust rules from the playground and the park, respectively. Row i runs
+east from longitude i to i + 30,000 nanodegrees on the equator. Give each
+swing two seats and age group `all`. Give each dry chute heights of 750 and
+0 mm. All rows pass. Check each report against the first after timing it.
+Each of two runs used six warmups and 36 timed passes, cycling through all
+six orders of the three builds. The first run pinned Node to one CPU. The
+second used the default affinity. Other builds shared the machine, so the
+small difference for swings falls within the variation between runs.
+
+In a separate V8 profile of `Rule.all()`, crossing into JavaScript and
+checking each read there took 9% of plain samples and 24% of surveyed
+samples. Checking in the WebAssembly export removes those crossings.
+The swing makes three calls per row. The chute makes eight, including
+two calls to `geometry_of` to open the survey and two to `geometry_height`
+to read it.
+Those two operations accounted for about 11% and 7% of the revised chute
+profile, respectively, including their callees. The owner, type, lifetime
+and height checks still apply on every read.
+
 ## What changed in the park
 
 * The file and module boundary is layout 2, rule and measurement format 2,

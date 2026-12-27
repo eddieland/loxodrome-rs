@@ -15,7 +15,7 @@ export default rule({
 
   judge(post) {
     for (const frame of near(Frame, post, meters(2.1))) {
-      if (frame.posts.some((support) => support.equals(post))) continue;
+      if (frame.linksTo(Frame.posts, post)) continue;
       const foot = frame.nearest(post.place());
       emit(frame, { value: foot.distanceTo(post.place()), at: foot, show: { post: post.place() } });
     }

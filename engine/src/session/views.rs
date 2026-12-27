@@ -19,8 +19,6 @@ pub(super) struct Views {
   before: usize,
   // Only original vertices can be read as exact observations.
   vertices: std::collections::HashMap<i32, View>,
-  pub(super) invalid: bool,
-  pub(super) cause: Option<String>,
 }
 
 impl Views {
@@ -28,17 +26,15 @@ impl Views {
     self.before += self.issued.len();
     self.issued.clear();
     self.vertices.clear();
-    self.invalid = false;
-    self.cause = None;
   }
 }
 
 impl Session {
   pub(crate) fn read_status(&self) -> i32 {
-    if self.views.invalid {
+    if self.call.invalid {
       2
     } else {
-      i32::from(self.blocked.is_some())
+      i32::from(self.call.blocked.is_some())
     }
   }
 
@@ -93,7 +89,7 @@ impl Session {
     let Some(key) = self.map()?.failure(t, p).map(str::to_owned) else {
       return Some(());
     };
-    self.views.cause.get_or_insert(key);
+    self.call.cause.get_or_insert(key);
     self.block("schema", t);
     None
   }
@@ -105,8 +101,8 @@ fn checked<T>(failed: T, f: impl FnOnce(&mut Session) -> Option<T>) -> T {
   with(|s| match f(s) {
     Some(value) => value,
     None => {
-      if s.blocked.is_none() {
-        s.views.invalid = true;
+      if s.call.blocked.is_none() {
+        s.call.invalid = true;
       }
       failed
     }

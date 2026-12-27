@@ -12,7 +12,7 @@ export class Pieces {
       core.piece_link(property);
       return word(thing, property, ...rest);
     };
-    this.core = { ...core, link_count: link(core.link_count), link_at: link(core.link_at) };
+    this.core = { ...core, link_count: link(core.link_count), link_at: link(core.link_at), links_to: link(core.links_to) };
     this.layout = layout;
     this.profile = profile;
     this.measures = [];

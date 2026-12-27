@@ -114,7 +114,7 @@ impl Rule {
           shown,
         } => {
           self.shown = shown;
-          with(|s| s.numbers = numbers);
+          with(|s| s.call.numbers = numbers);
           let emitted = if let Some(other) = other {
             Some((other, named.as_slice()))
           } else {

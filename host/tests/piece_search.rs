@@ -53,7 +53,7 @@ fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Ve
   let schema = layout();
   let mut section = json!({
     "format": 2, "words_of_core": 2, "schema": schema.digest(), "properties": properties,
-    "rule": {"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
+    "rule": {"numbers": [],"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
       "limit": {"name": "max_count", "value": 0, "stricter": 1, "why": "Count them"}},
     "examples": [{"name": "One dot", "things": [
       {"kind":"dot","id":"sample","values":{"geometry":[0,0],"next":[],"mood":"quiet"}}],
@@ -486,7 +486,7 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
         &id,
         &[("strip", "sides")],
         json!({
-          "rule":{"id":id,"version":1,"kind":"strip","text":"Walk between the sides.","link":"sides",
+          "rule":{"numbers": [],"id":id,"version":1,"kind":"strip","text":"Walk between the sides.","link":"sides",
             "limit":{"name":"max_width_mm","value":{"count":0,"unit":"mm","of":"Length"},"stricter":1,"why":"Find a width"}},
           "examples":[{"name":"Parallel","things":[
             {"kind":"strip","id":"L","values":{"geometry":[[0,0],[4,0]],"sides":["R"]}},

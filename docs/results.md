@@ -36,7 +36,7 @@ have no corresponding rule pass.
 
 ## One call, several measurements
 
-Call `emit(other, measurement)` once per other thing and finish with the ordinary empty return. Each measurement gets its own value, place, shown places and names. Its key adds the target after `@`, as in `post.room/P@A`. A repeated target or mixing emissions with a single return stops the rule. A gap raised by the rule cancels the pending measurements for that call. Uncertainty in a comparison affects only that measurement. Ordinary keys stay the same unless an id contains a reserved character.
+Call `emit(other, measurement)` once per other thing and finish with the ordinary empty return. Each measurement gets its own value, place, shown places and names. Its key adds the target after `@`, as in `post.room/P@A`. A repeated target or mixing emissions with a single return stops the rule. A gap raised by the rule cancels the pending measurements for that call. Uncertainty in a comparison affects only that measurement.
 
 To read any key, split once at `@`, then split each side at `/`. The left side gives the rule and judged ids. The right side gives the targets. A missing right side means no targets. Keep empty fields. Decode each part once, replacing `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. That keeps the link `post.near/A/B` distinct from the emission `post.near/A@B`.
 
@@ -44,7 +44,16 @@ Two alternatives lose information. A list of bare values cannot say which thing 
 
 ## When measurement fails
 
-A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use the checked helpers described in the [rule guide](../AGENTS.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Rebuild compiled rules for the new handling. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
+A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use the checked helpers described in the [rule guide](../AGENTS.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
+
+## Which limit broke?
+
+A finding means every possible setting breaks at least one limit. Prefer a
+limit that always fails, then declaration order. `limit.certain` says whether
+that named limit always breaks. `limit.alternatives` lists the other limits
+that can break. Severity is the highest among actual failures. See the
+[ride that fails either way](numbers.md#when-the-flag-is-missing). A gap
+from a comparison names a selector that can change the verdict by itself.
 
 ## Keep the limit in the engine
 
@@ -69,6 +78,8 @@ The engine uses the result key
 builder above, with `schema.` followed by the code, the judged id and the property as
 target. The key survives reordering of ordinary rows. When the id is missing or
 ambiguous, append the kind and one-based row number to the available judged parts.
+For an anonymous row in a later edit, another part identifies the edit, as in
+`schema.invalid_id/slide/1/edit 2@id`. The reported row is local to the edit.
 For example the two occurrences of post P in the [park comparison](bad-rows.md)
 have keys `schema.duplicate_id/P/post/1@id` and `schema.duplicate_id/P/post/3@id`.
 A fatal problem has no judged id. An unknown table has its kind as target.

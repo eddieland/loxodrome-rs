@@ -8,7 +8,7 @@ def post_room(post: Post) -> Measured:
     """Leave room between a post and every frame it does not carry."""
     # Cover the full range of profiles. The engine tests each distance.
     for frame in near(Frame, post, meters(2.1)):
-        if post not in frame.posts:
+        if not frame.links_to(Frame.posts, post):
             foot = frame.nearest(post.place())
             emit(frame, Measured(foot.distance_to(post.place())).at(foot).show(post=post.place()))
     return Measured.nothing()

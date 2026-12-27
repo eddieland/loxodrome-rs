@@ -2,12 +2,36 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { loadCore } from "../page/core.mjs";
 import { judge } from "../page/index.mjs";
+import { ask, openMap } from "../page/rules.mjs";
 import { nativeReport } from "./same.mjs";
 
 const schema = "target/survey.json";
 const read = file => readFileSync(file, "utf8");
 const profile = "tests/survey/check.toml";
+// Native and page hosts expose the same word list to compiled guests.
+// They cannot run a nested judgement or reset a failed read.
+const core = await loadCore(readFileSync("page/engine.wasm"));
+const words = ask(core, "words");
+for (const hostOnly of ["begin", "select", "judge_begin", "judge_at", "judge_said", "read_status"]) {
+  assert.ok(!words.includes(hostOnly), hostOnly);
+}
+// A word must trap before returning a bad height, even when called
+// directly from WebAssembly. Only the host may inspect the failure.
+const map = openMap(core, read(schema), read("tests/survey/data/repair.json"));
+core.begin(0, -1);
+const path = core.geometry_of(0, 0, 1);
+const first = core.geometry_vertex(path, 0);
+assert.throws(() => core.vertex_height(first, 1), WebAssembly.RuntimeError);
+assert.equal(core.read_status(), 1);
+core.begin(2, -1);
+assert.throws(() => core.vertex_height(first, 1), WebAssembly.RuntimeError);
+assert.equal(core.read_status(), 2);
+core.begin(2, -1);
+assert.equal(core.vertex_height(core.geometry_vertex(core.geometry_of(2, 0, 1), 0), 1), 1700000);
+core.drop_map(map);
+
 const reference = `
 from pathlib import Path
 from example.judge import judge

@@ -1,7 +1,7 @@
 # Review the numbers beside a rule
 
 Each pair shows the whole settings file before and after a park review.
-The first number keeps its old spelling. The rule declares what each number
+The rule declares what each number
 measures and which way it decides. All defaults and reasons live here.
 
 ### Chute clearance
@@ -67,14 +67,15 @@ max_end_mm = { value = 300, range = [100, 500], why = "One step down" }
 ```
 
 The minimum run changes what gets measured. Both height limits can reuse
-the measurements. One finding names the broken limit. If both break with
-equal severity, the first declared wins. For a local choice put
+the measurements. If every flag combination fails, give one finding.
+[Prefer a certain breach](numbers.md#when-the-flag-is-missing), then declaration
+order. List other possible breaches and use the highest failing severity. For a local choice put
 `max_end_mm = 250` with `version = 1` and `why = "Younger riders"` under
 `["chute.run"]` in a profile. Examples still check the original defaults.
 
 **Check before accepting.** A misspelling, quoted boolean, empty alternative,
 wrong unit, fraction, missing reason or out-of-range choice is an error.
-A stale version prompts review. A legal value can still be in the wrong
+A stale version is refused. A legal value can still be in the wrong
 scale, a range too wide, or a later exception more specific than intended.
 Check a pass at each limit and a failure one unit beyond it in isolation.
 

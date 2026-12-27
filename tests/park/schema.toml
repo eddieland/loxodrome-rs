@@ -3,7 +3,7 @@ crs = "OGC:CRS84"
 
 name = "park"
 version = 2
-limits_by = ["corner", "age_group", "staffed", "has_rail"]
+limits_by = ["corner", "age_group", "staffed", "has_rail", "is_wet"]
 
 [quantity.Weight]
 units = { g = 1, kg = 1000 }
@@ -96,6 +96,11 @@ required = true
 unit = "mm"
 datum = "park-bench-1"
 about = "The chute as surveyed in the park."
+
+[kind.Chute.corner]
+link = "Corner"
+may_be_none = true
+about = "The part of the park that the ride belongs to."
 
 [kind.Chute.into]
 link = "Pit"

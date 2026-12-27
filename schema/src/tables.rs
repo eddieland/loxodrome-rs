@@ -288,7 +288,7 @@ impl File<'_> {
     match table.iter().find(|(key, _)| !names.contains(&key.get_ref().as_ref())) {
       Some((key, _)) => Err(self.at(
         key.span().start,
-        &format!("{what} has no {:?}. It has: {}", key.get_ref(), list(names)),
+        &format!("{what} has no {:?} among {}.", key.get_ref(), list(names)),
       )),
       None => Ok(()),
     }

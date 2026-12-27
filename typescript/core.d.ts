@@ -17,6 +17,7 @@ declare module "core" {
   export function number_of(thing: number, property: number): number;
   export function text_of(thing: number, property: number): number;
   export function link_count(thing: number, property: number): number;
+  export function links_to(thing: number, property: number, other: number): number;
   export function link_at(thing: number, property: number, at: number): number;
   export function position_count(thing: number): number;
   export function place_on(thing: number, position: number): number;

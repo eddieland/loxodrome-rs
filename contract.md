@@ -15,7 +15,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
   "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
   "rule": {
     "id": "swing.room", "version": 1, "text": "Seats hang far enough apart.",
-    "kind": "swing", "link": null,
+    "kind": "swing", "link": null, "numbers": [],
     "limit": { "name": "min_room_mm", "value": { "count": 1200, "unit": "mm", "of": "Length" }, "stricter": -1, "why": "Where it comes from" },
     "exceptions": [{ "where": { "age_group": "toddlers" }, "limit": { "count": 900, "unit": "mm", "of": "Length" }, "off": null, "severity": "warning" }],
     "severity": "error", "range": [500, 3000], "trial": false, "when": "instant",
@@ -53,7 +53,10 @@ branches. Hosts compare the sorted names to the module. No declaration grants
 a read. On every import, check `read_status` before returning to guest code.
 One interrupts this call and discards its staged answer. Two stops the rule.
 A zero permits the result, including the missing-sample marker for an optional
-height. A new call, map selection or edit retires all tickets. `geometry_of`
+height. A nested Python judgement has its own reads, failures and pending
+answer. Returning to the caller restores its first failure even if it caught
+the exception. Compiled rules cannot import the host's judgement controls.
+A new call, map selection or edit retires all tickets. `geometry_of`
 binds a ticket to the owner, property and declared type. `geometry_vertex`
 issues original vertices, `vertex_height` reads observations and
 `geometry_height` interpolates only on that same owner. A judgement cannot
@@ -76,28 +79,28 @@ except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "w
 
 - **`fill` puts that into what a rule says about itself**: `lox-schema finish SCHEMA.toml SAID.json RULE.toml IN.wasm OUT.wasm`, or `fill_settings(layout, said, file)` for a rule that is no module. What a library says before that has `"limit": { "name": "min_room_mm", "of": "Length", "stricter": -1 }` and none of the rest. So a module is a whole rule, and needs no other file.
 - **`open_rule` takes the same file once more**, if it is newer than the module, and a profile. Its examples are judged with what the module was built with.
-- **A profile is one file for many rules**: a table for each id, `["swing.room"]`, with the same names but `range` and `when`, and with `version`. `why` is asked for, and `version` if it sets a number. It is refused if a number is out of the range; if a number or a severity of it would loosen an exception of the rule that it does not name; and if one of its exceptions does nothing, because the rule is off there and it does not say `off = false`. `off = true` for a place means all of that place, also where the rule has other limits, but not where the rule itself says `off = false`; `rule_notes` has that.
-- **`rule_notes`** says after a map is judged what whoever wrote the profile should know: that it was written for another version, which of the rule's exceptions are looser than what it sets, and in which of its places nothing lay on that map, or the rule was off. Ask while the map is still open. `strangers` says which rules it names that are not there. For [checked pieces](#checked-pieces), merge the observations behind the notes. A piece with no matching thing cannot say whether the rule was off everywhere else.
+- **A profile is one file for many rules**: a table for each id, `["swing.room"]`, with the same names but `range` and `when`, and with `version`. `why` is asked for, and `version` if it sets a number. A mismatched version is refused. It is refused if a number is out of the range; if a number or a severity of it would loosen an exception of the rule that it does not name; and if one of its exceptions does nothing, because the rule is off there and it does not say `off = false`. `off = true` for a place means all of that place, also where the rule has other limits, but not where the rule itself says `off = false`; `rule_notes` has that.
+- **`rule_notes`** says after a map is judged what whoever wrote the profile should know: which of the rule's exceptions are looser than what it sets, and in which of its places nothing lay on that map, or the rule was off. Ask while the map is still open. `strangers` says which rules it names that are not there. For [checked pieces](#checked-pieces), merge the observations behind the notes. A piece with no matching thing cannot say whether the rule was off everywhere else.
 
 ### Flags and additional numbers
 
 Each `except` has one nonempty `where` table (all entries) or one nonempty
 `any` list of such tables (any alternative). The reader expands alternatives
 in order. Use a TOML boolean for a flag, a string for a text or a single
-link id. The section carries the same types in `where`. The existing
+link id. The section carries the same types in `where`. The field
 `limit.where` in a finding spells flag values as strings. A required flag
 can be true or false even when missing. An optional one can also be empty.
 Only possible matches enter the comparison. See [three files](docs/limits.md).
 
-The primary `limit` keeps its form. Optional `rule.numbers` is an ordered
-list. Each entry declares `name`, `of` (quantity or null for a count) and
+`rule.numbers` lists additional numbers in declaration order. Use an empty
+list for a single limit. Each entry declares `name`, `of` (quantity or null for a count) and
 `stricter` (1 for a maximum, -1 for a minimum, 0 for an input). A name must
 be distinct from every other number and from the settings keys. The file's
 `[numbers]` table gives each name a table with whole `value`, nonempty
 `why` and optional inclusive `range`, in its named unit. The filled section
 has these fields on each entry. In a profile the names go directly beside
 `version` and `why`. A profile needs a version even for a choice made only
-in an exception. A mismatch gives a note. Every choice must have its own
+in an exception. Every choice must have its own
 permitted range. Exceptions may change any limits by name. In the section
 additional overrides are a `numbers` object of names to whole values.
 Inputs hold throughout the rule.
@@ -106,11 +109,20 @@ Slots count from zero in declaration order in `numbers`, excluding the
 primary limit. `rule_input(i32) -> f64` reads an input in base units.
 `rule_also(i32, f64) -> i32` gives an additional reading in base units,
 returning zero on success. Bad slots, wrong roles, duplicate readings and
-missing readings on a measured result are errors. The primary measurement
-keeps the original return convention. A certain breach wins over uncertainty,
-then higher severity wins, then declaration order, primary first. Emit one
-finding with the winning `limit.name`, value, unit and place. An expected
-failure may name its `limit`. For rules with additional numbers, examples
+missing readings on a measured result are errors. Return the primary measurement directly.
+Compare all readings under each possible assignment of selectors. A setting
+with the rule off passes. All passes mean a pass. Mixed verdicts give a gap
+on the first selector in schema order that can flip the verdict with the other
+selectors fixed. All failures give one finding, even if the breach varies.
+
+Prefer an individually certain breach, then the failing end with higher
+severity, then declaration order, primary first. `limit.certain` describes
+the named limit. `limit.alternatives` lists all other possible breaches
+in declaration order. Report the named reading, unit and loosest threshold
+it broke at that end. Use the highest severity of any possible failure at
+either end. See [the worked example](docs/numbers.md#when-the-flag-is-missing).
+
+An expected failure may name its `limit`. For rules with additional numbers, examples
 must demonstrate a pass at each default limit and a finding for that limit
 one unit beyond.
 
@@ -204,7 +216,7 @@ A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MiB and giv
 
 A rule can call the imported word `emit(other: i32, value: f64, place: i32) -> i32` once for each distinct other thing in a call. Give a finite value in the smallest unit, a whole number for counts, and a place or -1 for the default. The engine saves the judged subjects, the other thing and any names added since the previous emission. Then `emit_show(label: i32, place: i32) -> i32` adds a shown place to the latest measurement, with the index in `labels`. Both give 0 on success. A bad argument or a repeated target gives -1 and invalidates the rule even if ignored. Finish with 1. A return of 0 after emitting is an error. A return of 2 discards the pending measurements for this call.
 
-A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result. Rebuild old modules to get the new handling of arithmetic.
+A checked zero divisor, negative square-root input or nonpositive logarithm input can give reason 8. The gap can name the thing whose calculation failed in `about`. Use 9 when the author knows this particular measurement cannot be made. Hosts must still refuse a trap, a negative return, a bad index or an invalid result.
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
@@ -260,7 +272,7 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 2. `open_rule` with the layout of the schema, the text above, a newer file beside the rule and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
 3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
-5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. **If nobody knows the age group, or whatever else the limit goes by, the engine looks at all limits that could hold there**: a value that breaks each is a finding, one that breaks none passes, and one between has no verdict, which gives 2. If the rule may be off there, no value breaks all of them, so there is no verdict in place of a finding. A certain finding has the highest severity of any limit the value could break at either end. The limit shown must be one that is certainly broken. For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
+5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. A comparison without a verdict gives 2. See [joint decisions](#flags-and-additional-numbers). For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
 6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
 
@@ -268,7 +280,21 @@ The engine adds each broken promise once to `findings` with a `schema.` rule,
 `key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
 Both rejected rows and unreadable cells on live rows carry the one-based
 source `row`. A gap caused by the finding names its key in `cause`. A usable plan can still be measured after a bad survey.
+
+Each anonymous occurrence has its own key. Later submissions include the
+edit number because row numbers start again. A new valid id accounts for one
+occurrence of the same kind with an exact match on all other fields, including
+the named drawing and every height. Without a usable drawing the evidence
+remains until the next snapshot.
+
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
+
+The core import `links_to(thing, property, other) -> i32` takes three i32 values.
+It tests membership by id, returning 1 for yes, 0 for no and −1 for unknown.
+The link must be supplied and meet its minimum length. A reverse list requires
+the same coverage evidence as a count. The other targets can be rejected.
+Counting or following the list still needs the targets. Plan and record the
+property read on a worker as for `link_at`.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
@@ -281,7 +307,7 @@ Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `
 
 Python's optional `Outcome.passed` records the keys of direct measurements for which `judge_measured` returned 0 on this call. It leaves out empty returns, emissions and replays. The [nightly park](docs/in-and-out.md) saves them separately for active and trial rules. The wire report remains unchanged for passes.
 
-In an example name the whole link or emission after the rule prefix. See [the result key format](docs/results.md).
+In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).
 
 `example_open` makes a map and selects it. The host drops it, and selects its own again.
 
@@ -291,7 +317,7 @@ In a page, what takes or gives a text is `call(name, text, number)`, and `open_m
 
 ## Profiles along lines
 
-A module using them needs a host with these imports. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
+The host supplies these imports from `core`. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
 
 | Word | Answer |
 | --- | --- |

@@ -53,6 +53,7 @@ cd loxodrome && uv run maturin develop && uv run pytest -q tests/test_ops.py
 - **Easy to read comes before fast,** in rules above all.
 - What nobody knows is never guessed. A rule that lacks a value says so.
 - Backward compatibility is not a project goal. Keep one current contract for maps, modules and reports. Update readers, writers, examples and documentation together. Use `format` and `words_of_core` to diagnose a mismatched build.
+- Keep one contract across all hosts. Change `format` when the data changes meaning and `words_of_core` when an engine word changes meaning. Refuse a mismatch with one sentence explaining what to rebuild.
 
 ## Conventions
 

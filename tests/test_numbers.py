@@ -53,7 +53,11 @@ def test_try_reports_the_broken_limit_and_never_calls_a_gap_a_pass() -> None:
     assert "wrong" not in tried
     assert tried["map"]["no_verdict"] == 2
     named = {line[0]: line[2] for line in tried["map"]["fail"]}
-    assert named == {"b": "2000 mm (max_start_mm)", "c": "300 mm (max_end_mm)", "g": "450 mm (max_end_mm)"}
+    assert named == {
+        "b": "2000 mm (max_start_mm, possibly also max_end_mm)",
+        "c": "300 mm (max_end_mm)",
+        "g": "450 mm (max_end_mm)",
+    }
     assert all(line[0] not in {"f", "i"} for line in tried["map"]["nearly_fail"])
 
 
@@ -171,9 +175,8 @@ def test_an_exception_alone_still_belongs_to_a_version() -> None:
     choice = '["chute.run"]\nwhy="winter"\nexcept=[{where={staffed=true},max_end_mm=200}]\n'
     with pytest.raises(SchemaError, match="version"):
         Judge(USE.schema, RULE, choice)
-    said = judge(USE, RIDES, choice + "version=2")
-    assert not said["stopped"]
-    assert any("version 2" in note["text"] for note in said["notes"])
+    with pytest.raises(SchemaError, match="Update the profile.*version 2"):
+        Judge(USE.schema, RULE, choice + "version=2")
 
 
 if __name__ == "__main__":

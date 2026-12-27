@@ -58,6 +58,6 @@ After these changes, `measure::nearest` still accounted for 39% of native judgem
 
 Rebuilding links in `Map::connect` accounted for 92% of native edit samples and 84% in WebAssembly. A prototype that kept reverse links when their inputs were unchanged saved about 0.3 ms per edit in a loop moving one post. It needed another way to apply rows and track when links were valid. Moving the findings saved more time per map with much less code.
 
-No new input format was needed. There is still one JSON reader for every host and the old contract stands. Parallel rules would leave the single expensive rule on one core. Next, measure winding lines and lines that double back before trying another level of boxes. Each search still visits all the boxes of one line.
+Every host uses the same JSON reader. Parallel rules would leave the single expensive rule on one core. Next, measure winding lines and lines that double back before trying another level of boxes. Each search still visits all the boxes of one line.
 
 An independent comparison against `5a86cb2` covered 256 random maps and 1,536 edits, including 317 refusals. The old and new engines agreed on 724,449 nearest places including the bits of the fraction, 1,792 page reports and 6,232 JSON edge cases. A separate check compared 512 reports from the native host with the page. They all matched.

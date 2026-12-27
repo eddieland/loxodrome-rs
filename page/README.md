@@ -21,7 +21,7 @@ console.log(report.findings, report.gaps, report.tried, report.stopped);
 
 Both findings and gaps give a `rule`, a `key` and ordered `subjects`. The first two ids identify a link.
 A rule can emit one measurement per neighbour. Its id follows `@` in the key. Split at `@` and then `/` before applying `decodeURIComponent` to each part. Keep repeated
-occurrences. An `arithmetic` or `cannot_measure`
+occurrences. Read `limit.certain` and `limit.alternatives` for possible breaches. An `arithmetic` or `cannot_measure`
 gap means the rule could give no verdict. Check the same fields under `tried` for trial rules.
 
 For a page, serve the package directory at `/loxodrome/`, including `engine.wasm`. In a module script use

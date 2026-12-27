@@ -235,6 +235,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     said["limit"]["value"] = json!({ "of": world.quantities[number].name });
   }
   let mut numbers = Vec::new();
+  let mut declarations = Vec::new();
   if let Some(extra) = argument(rule, "numbers", 9) {
     let Kind::List(list) = &read.named(extra).kind else {
       return Err(Problem::new(
@@ -242,7 +243,6 @@ pub fn rule(world: &World) -> Done<Rule> {
         "write numbers as a list of Input, AtLeast or AtMost",
       ));
     };
-    let mut declarations = Vec::new();
     for one in list {
       let one = read.named(one);
       let Kind::Call(function, ..) = &one.kind else {
@@ -277,10 +277,8 @@ pub fn rule(world: &World) -> Done<Rule> {
         input: stricter == 0,
       });
     }
-    if !numbers.is_empty() {
-      said["numbers"] = json!(declarations);
-    }
   }
+  said["numbers"] = json!(declarations);
   if let Some(reach) = argument(rule, "reach", 9).filter(|value| !matches!(value.kind, Kind::Nothing)) {
     let length = read.amount(reach)?;
     if length.kind != Type::length() {

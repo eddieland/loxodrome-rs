@@ -5,8 +5,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { judge } from "../page/index.mjs";
 import { loadCore } from "../page/core.mjs";
-import { Rule, openMap, report } from "../page/rules.mjs";
+import { Rule, describeLimit, openMap, report } from "../page/rules.mjs";
 import { scripts } from "../typescript/scripts-in-node.mjs";
+
+assert.equal(
+  describeLimit({ name: "max_start_mm", certain: false, alternatives: ["max_end_mm"] }, "1900 mm"),
+  "1900 mm (max_start_mm, possible breach). At least one limit is broken. Other possible breaches include max_end_mm.",
+);
 
 const { also, atMost, Length, rule: interpreted } = await import(scripts("export const rule_also = () => -1;"));
 for (const [declaration, value, need] of [
@@ -70,4 +75,6 @@ for (const language of ["py", "rs", "ts"]) {
   rule.close();
 }
 
+const { judge_nothing: _rememberNothing, ...incomplete } = core;
+assert.throws(() => new Rule(incomplete, schema, readFileSync("target/post_room.py.wasm")), /Update the engine/);
 console.log("Named numbers agree in every host and limit edits reuse readings");

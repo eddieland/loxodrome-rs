@@ -148,9 +148,10 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   let own = || kind.properties.iter().filter(|(_, one)| one.of == table);
   for (name, one) in own().filter(|(_, one)| !one.link.is_empty()) {
     let to = &layout.kinds[&one.holds].class;
+    let (number, _) = layout.number(name, one);
     let _ = writeln!(
       out,
-      "  /** {} */\n  static readonly {}: lox.Link<{class}, {to}> = {{ name: {name:?}, from: {class}, to: () => {to} }};",
+      "  /** {} */\n  static readonly {}: lox.Link<{class}, {to}> = {{ name: {name:?}, number: {number}, from: {class}, to: () => {to} }};",
       comment(&one.about),
       low(name)
     );
