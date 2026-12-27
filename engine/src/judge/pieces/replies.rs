@@ -266,6 +266,15 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
         )
       })
       .filter_map(|gap| gap["about"].as_str().map(str::to_owned))
+      .chain(
+        said["gaps"]
+          .as_array()
+          .into_iter()
+          .flatten()
+          .filter(|gap| gap["reason"] == "missing_link")
+          .flat_map(|gap| gap["missing"].as_array().into_iter().flatten())
+          .filter_map(|id| id.as_str().map(str::to_owned)),
+      )
       .collect();
     job.gap(reason, missing)
   } else if said["not_in_data"].as_object().is_some_and(|o| !o.is_empty()) {

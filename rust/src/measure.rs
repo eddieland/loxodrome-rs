@@ -254,6 +254,36 @@ pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIt
   Ok(Neighbours(found, 0, std::marker::PhantomData::<T>))
 }
 
+/// Minimum clearance from a point to lines that do not list it. Ties in
+/// the unit of the limit share a pin on the point.
+///
+/// # Errors
+/// A search cannot be completed. An uncertain minimum goes to the judge
+/// as a lower bound so a passing distance can still settle the question.
+///
+/// # Panics
+/// Requires a forward list on a line, a minimum length limit and enough reach.
+pub fn nearest_unlinked<T: Point>(
+  point: T,
+  link: crate::declare::Property<crate::declare::Several<T>>,
+  within: Length,
+) -> answer::Judged<Length> {
+  core::why();
+  let found = core::nearest_unlinked(point.number(), within.out(), link.number);
+  if found < 0 {
+    let why = core::why();
+    assert!(
+      why >= 0,
+      "nearest_unlinked needs a forward list, a minimum length and sufficient reach"
+    );
+    return Err(NoVerdict::as_said(why));
+  }
+  if core::list_count(found) == 0 {
+    return answer::nothing();
+  }
+  Ok(answer::measured(Length::of_base(core::list_at(found, 0))).at(Place::of(core::list_at(found, 1) as i32)))
+}
+
 // Asking for the size needs more evidence than taking the nearest item.
 struct Neighbours<T>(i32, i32, std::marker::PhantomData<T>);
 

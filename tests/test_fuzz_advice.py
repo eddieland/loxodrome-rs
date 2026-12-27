@@ -148,8 +148,9 @@ def test_rename_still_checks_every_verdict() -> None:
     path = Path("rules/post_clear.py")
     source = (PARK / path).read_text()
     source = (
-        source[: source.index("        if frame.knows")]
-        + """        if frame.links_to(Frame.posts, post):
+        source[: source.index("    return nearest_unlinked")]
+        + """    for frame in near(Frame, post, meters(2)):
+        if frame.links_to(Frame.posts, post):
             continue
         frame.name_in_finding()
         return Measured(post.distance_to(frame)).at(frame.nearest(place))

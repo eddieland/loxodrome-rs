@@ -46,6 +46,7 @@ declare module "core" {
   export function reading_length(reading: number, after: number): number;
   export function reading_place(reading: number, side: number): number;
   export function near_place(place: number, kinds: number, within: number): number;
+  export function nearest_unlinked(thing: number, within: number, property: number): number;
   export function near_thing(thing: number, kinds: number, within: number): number;
   export function list_new(): number;
   export function list_add(list: number, value: number): number;

@@ -131,6 +131,14 @@ pub(crate) fn bound(finding: &Value) -> &'static str {
   }
 }
 
+/// Include every list that can change the answer in both command summaries.
+pub(crate) fn gap_about(gap: &Value) -> String {
+  if let Some(ids) = gap["missing"].as_array() {
+    return ids.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+  }
+  gap["about"].as_str().unwrap_or_default().to_owned()
+}
+
 fn lines(report: &Value, mut absent: BTreeSet<String>) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
@@ -172,7 +180,7 @@ fn lines(report: &Value, mut absent: BTreeSet<String>) -> String {
       );
     }
     for one in &gaps {
-      let about = text(&one["about"]);
+      let about = gap_about(one);
       if one["reason"] == "missing_table" {
         absent.insert(about.clone());
       }
@@ -181,7 +189,7 @@ fn lines(report: &Value, mut absent: BTreeSet<String>) -> String {
         text(&one["rule"]),
         list(&one["subjects"]).iter().map(text).collect::<Vec<_>>().join(", "),
         text(&one["reason"]),
-        if about.is_empty() || about == "null" {
+        if about.is_empty() {
           String::new()
         } else {
           format!(" ({about})")
@@ -352,6 +360,13 @@ mod tests {
     assert!(printed.contains("P: longitude -12.345678901°, latitude 34.000000000°"));
     assert!(printed.contains("P: place unknown"));
     assert!(printed.contains("on trial: post.room: P: longitude 0.000000001°, latitude 0.000000002°"));
+  }
+
+  #[test]
+  fn every_decisive_list_is_named() {
+    let gap = json!({"rule":"post.clear","subjects":["P"],"reason":"missing_link","about":"A","missing":["A","B"]});
+    let printed = lines(&json!({"gaps":[gap]}), Default::default());
+    assert!(printed.contains("post.clear: P: missing_link (A, B)"));
   }
 
   #[test]

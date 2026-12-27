@@ -52,3 +52,14 @@ def test_arrow_names_the_limit_that_depends_on_a_flag() -> None:
         assert row["subjects"] == ["ride00"]
         assert row["limit_name"] == "max_start_mm" and row["limit_certain"] is False
         assert row["limit_alternatives"] == ["max_end_mm"] and row["severity"] == "error"
+
+
+def test_arrow_keeps_every_list_named_in_a_gap() -> None:
+    out = Outcome()
+    out.gaps.append(
+        dict(
+            rule="post.clear", key="post.clear/P", subjects=["P"], reason="missing_link", about="A", missing=["A", "B"]
+        )
+    )
+    [row] = to_arrow(out).to_pylist()
+    assert (row["about"], row["missing"]) == ("A", ["A", "B"])

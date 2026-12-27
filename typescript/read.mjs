@@ -916,6 +916,11 @@ class Body {
       const [yes, no] = [value.whenTrue, value.whenFalse].map((one) => this.returns(one, one));
       return [this.make(value, "if", this.condition(value.condition), yes, no)];
     }
+    if (value.kind === Is.CallExpression && this.isLox(bare(value.expression), "nearestUnlinked")) {
+      const [point, link, within] = value.arguments;
+      return [this.make(node, "return", this.make(value, "call", this.lox(value, "nearest_unlinked"),
+        [this.expr(point), this.linkProperty(link), this.expr(within)], []))];
+    }
     if (value.kind !== Is.ObjectLiteralExpression) {
       if (!this.can(value, NONE)) return [this.make(node, "return", this.measures(value, this.measured(value)))];
       const name = this.make(value, "name", this.fresh("measured"));
@@ -1391,11 +1396,7 @@ class Body {
       if (name === "equals") return this.make(node, "compare", this.expr(owner), [["==", this.expr(given[0])]]);
       if (name === "precedes") return this.call(node, this.expr(owner), word, this.expr(given[0]));
       if (name === "linksTo" || name === "written") {
-        const link = bare(given[0]);
-        const ownerKind = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
-        const property = this.kinds.get(ownerKind)?.get(link.name.text);
-        if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
-        const part = this.make(link, "attribute", this.lox(link, ownerKind), property.name);
+        const part = this.linkProperty(given[0]);
         return this.call(node, this.expr(owner), word, part, ...given.slice(1).map(one => this.expr(one)));
       }
       if (name === "knows") return this.call(node, this.expr(owner), "knows", ...given.map((one) => this.known_(one, sort)));
@@ -1406,6 +1407,13 @@ class Body {
     const isKnown = GEOMETRIES.includes(sort) ? (name === "heightUm" || name === "heightAt" || name === "knowsHeight" || OF_THINGS.includes(name)) : sort === "Place" ? OF_PLACES.includes(name) : this.isThing(sort) && OF_THINGS.includes(name);
     if (!isKnown) throw new Refused(called.name, `a compiled rule cannot ask ${sort === "?" ? "this" : `a ${sort}`} for \`${name}\``);
     return this.call(node, this.expr(owner), word, ...given.map((one) => this.expr(one)));
+  }
+  linkProperty(given) {
+    const link = bare(given);
+    const owner = link.kind === Is.PropertyAccessExpression && this.symbolOf(link.expression)?.name;
+    const property = this.kinds.get(owner)?.get(link.name.text);
+    if (!property?.link) throw new Refused(link, "give the link with its kind, such as Frame.posts");
+    return this.make(link, "attribute", this.lox(link, owner), property.name);
   }
   /** `"height"` in `slide.knows("height")`. */
   known_(node, sort) {

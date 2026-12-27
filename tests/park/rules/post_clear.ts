@@ -1,12 +1,12 @@
 /** A post stands apart from other posts and from what it does not carry. */
-import { Length, atLeast, draw, example, fails, meters, mm, near, noVerdict, noVerdictOn, northUp, rule } from "loxodrome/rules";
+import { Length, atLeast, draw, example, fails, meters, mm, near, nearestUnlinked, noVerdict, northUp, rule } from "loxodrome/rules";
 import { Frame, Net, Post, Slide } from "../kinds.ts";
 
 const post = (id: string, east: number) => draw(Post, id, [[east, 0]]);
 
 export default rule({
   id: "post.clear",
-  version: 3,
+  version: 4,
   each: Post,
   limit: atLeast("min_room_mm", Length),
   reach: meters(2),
@@ -16,22 +16,7 @@ export default rule({
     const place = post.place();
     // The post itself is there too.
     if (near(Post, place, mm(300)).length > 1) return { value: mm(0), at: place };
-    for (const frame of near(Frame, post, meters(2))) {
-      if (frame.knows("posts") && frame.linksTo(Frame.posts, post)) continue;
-      const gap = post.distanceTo(frame);
-      // Pin a tie on the post even if a support list changes or goes missing.
-      let certain = false;
-      let tied = false;
-      for (const other of near(Frame, post, gap)) {
-        if (!other.equals(frame) && post.distanceTo(other).equals(gap)) tied = true;
-        if (other.knows("posts") && !other.linksTo(Frame.posts, post)) certain = true;
-      }
-      if (!certain) throw noVerdictOn("missing_link", frame);
-      if (tied) return { value: gap, at: place };
-      frame.nameInFinding();
-      return { value: gap, at: frame.nearest(place) };
-    }
-    return null;
+    return nearestUnlinked(post, Frame.posts, meters(2));
   },
 
   examples: [
@@ -41,6 +26,15 @@ export default rule({
       draw(Post, "u0001", [[0, 0.4999]]),
       post("u0000", 0),
     ], fails("u0000", mm(0), [0, 0]), noVerdict("u0001", "missing_link"))),
+    example("Every choice writes zero millimetres", [
+      post("P", 0), post("Q", 9),
+      draw(Net, "A", [[-1, 0], [1, 0]]),
+      draw(Slide, "B", [[-1, 0], [1, 0]]),
+      draw(Slide, "C", [[-1, 0.0001], [1, 0.0001]], { posts: ["Q"] }),
+    ], fails("P", mm(0), [0, 0])),
+    example("The nearest possible frame is already far enough", [
+      post("P", 0), draw(Net, "A", [[-1, 1.6], [1, 1.6]]),
+    ]),
     example("An unknown first cannot hide a known fault", [
       post("P", 0), post("Q", 9),
       draw(Net, "A", [[-1, 0], [1, 0]]),

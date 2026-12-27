@@ -19,6 +19,11 @@ const NONE: i32 = -2;
 /// the thing, and another one that touches it there too.
 const GRID_UM: f64 = 200.0;
 
+struct Neighbours {
+  found: Vec<(f64, Thing)>,
+  missing: Option<(f64, Thing)>,
+}
+
 impl Session {
   /// What is known, or nothing and a reason.
   pub(super) fn known<T>(&mut self, answer: Known<T>) -> Option<T> {
@@ -186,6 +191,21 @@ impl Session {
     within: f64,
   ) -> Option<i32> {
     let kinds = self.full_list(kinds)?.clone();
+    let Neighbours { found, missing } = self.neighbours(from, all, &kinds, within)?;
+    let list = self.lists.put(found.into_iter().map(|one| one.1.into()).collect());
+    if let Some((_, thing)) = missing {
+      self.prefixes.push((list, thing));
+    }
+    Some(list)
+  }
+
+  fn neighbours(
+    &mut self,
+    from: &Place,
+    all: impl FnOnce(&Map, &Home) -> (Shape, i32),
+    kinds: &[f64],
+    within: f64,
+  ) -> Option<Neighbours> {
     // A `reach` is whole micrometers, so a third of a meter is not above
     // itself.
     let distance = within / 1000.;
@@ -215,7 +235,10 @@ impl Session {
     let home = self.home(from);
     let map = self.map()?;
     if within < 0.0 {
-      return Some(self.lists.put(Vec::new()));
+      return Some(Neighbours {
+        found: Vec::new(),
+        missing: None,
+      });
     }
     let (own, but) = all(map, &home);
     let frame = home.plane_from(from);
@@ -291,13 +314,109 @@ impl Session {
       }
     }
     self.call.touched.extend(found.iter().map(|one| one.1));
-    let numbers = found.into_iter().map(|one| one.1.into()).collect();
-    let list = self.lists.put(numbers);
-    if let Some((_, thing)) = first_missing {
-      self.prefixes.push((list, thing));
-    }
-    Some(list)
+    Some(Neighbours {
+      found,
+      missing: first_missing,
+    })
   }
+}
+
+/// A minimum distance from a point to lines whose forward list excludes it.
+/// Keep the written minimum and the reason it could change together. The
+/// judge applies the actual limit, including on a later profile replay.
+pub fn nearest_unlinked(thing: i32, within: f64, property: i32) -> i32 {
+  handle(with(|s| {
+    let point = s.touch(thing)?;
+    let map = s.map()?;
+    let p = map.schema.properties.get(property as usize)?;
+    let Some(unit) = s.call.minimum_unit else {
+      s.call.wrong_look = Some(super::BadAnswer::Invalid(
+        "nearest_unlinked needs a minimum length limit",
+      ));
+      return None;
+    };
+    let sources = map.schema.below(&p.of).ok()?;
+    if p.link != "several"
+      || sources
+        .iter()
+        .any(|&k| !map.schema.of(k).any(|c| c.geometry() && c.holds.starts_with("line")))
+      || p.reverse_of.is_some()
+      || !p.to.contains(&map.kind(point))
+      || map.ecef(point).len() != 1
+      || s.call.bound.is_some()
+    {
+      s.call.wrong_look = Some(super::BadAnswer::Invalid(
+        "nearest_unlinked needs a point, a forward list and a minimum length limit",
+      ));
+      return None;
+    }
+    let count = |distance: f64| crate::rows::whole(distance / unit);
+    let minimum = p.at_least as usize;
+    let kinds: Vec<f64> = sources.into_iter().map(f64::from).collect();
+    let from = Place::drawn(map, point, 0);
+    let own = |map: &Map, home: &Home| (shape(map, &home.plane_from(&from), point), thing);
+    let Neighbours { found, missing } = s.neighbours(&from, own, &kinds, within)?;
+    let map = s.map()?;
+
+    // The first possible winner assumes every unknown list excludes the
+    // point. The first certain winner assumes every unknown includes it.
+    let mut unknown = Vec::new();
+    let mut certain = None;
+    for &(distance, row) in &found {
+      match map
+        .recorded_links(row, property as usize)
+        .filter(|ids| ids.len() >= minimum)
+      {
+        Some(ids) if ids.contains(&point) => continue,
+        Some(_) => {
+          certain = Some((distance, row));
+          break;
+        }
+        None => unknown.push((distance, row)),
+      }
+    }
+    // A rejected row inside the required prefix still blocks the search.
+    if let Some((distance, row)) = missing
+      && certain.is_none_or(|(best, _)| count(distance) <= count(best))
+    {
+      s.block("missing_thing", row);
+      s.not_known(crate::judge::MISSING_THING_CODE, row);
+      return None;
+    }
+    if let Some(&(low, first)) = unknown.first()
+      && certain.is_none_or(|(best, _)| count(low) < count(best))
+    {
+      if let Some((best, _)) = certain {
+        unknown.retain(|&(distance, _)| count(distance) < count(best));
+      }
+      s.call.bound = Some(super::Bound {
+        direction: 1,
+        at_horizon: false,
+        gap: ("missing_link".into(), map.id(first).to_owned()),
+        candidates: unknown,
+      });
+      let at = s.places.put(from);
+      return Some(s.lists.put(vec![low, f64::from(at)]));
+    }
+    let Some((best, winner)) = certain else {
+      return Some(s.lists.put(Vec::new()));
+    };
+    // Membership cannot move the pin. Count all rows in this written
+    // distance, even ones currently known to be linked.
+    let tied = found.iter().any(|&(d, row)| row != winner && count(d) == count(best));
+    let pin = if tied {
+      from
+    } else {
+      let home = s.home(&from);
+      let pin = crate::measure::nearest(s.map()?, &home, winner, &from).unwrap_or(from);
+      if s.call.names.insert(winner) {
+        s.call.named.push(winner);
+      }
+      pin
+    };
+    let at = s.places.put(pin);
+    Some(s.lists.put(vec![best, f64::from(at)]))
+  }))
 }
 
 /// The number of a list with things that are so near to a place, in

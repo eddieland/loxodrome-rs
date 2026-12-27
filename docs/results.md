@@ -12,6 +12,8 @@ The text from `lox judge` gives each finding’s `at` in degrees, longitude firs
 
 For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
 
+For a [minimum clearance](wiki/Missing-values.md#checking-one-id), a `missing_link` gap gives every list that could change the written answer. For example, `"about":"A","missing":["A","B"]` means either A or B can change it. The text report names both. The Arrow column `missing` holds their map ids.
+
 ## When a finding disappears
 
 **An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)

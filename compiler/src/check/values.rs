@@ -983,7 +983,7 @@ impl Body<'_, '_> {
     Ok(if optional && !there { wanted.maybe() } else { wanted })
   }
 
-  fn named_property(&self, value: &Expr) -> Done<usize> {
+  pub(super) fn named_property(&self, value: &Expr) -> Done<usize> {
     let wrong = || Problem::new(value.at, "write the property with its kind, such as `Slide.height`");
     let Kind::Attribute(owner, name) = &value.kind else {
       return Err(wrong());

@@ -19,7 +19,12 @@ PARK = Path("tests/park")
 FAULTS = [
     ("limit", "chute_run.py", '< setting("min_run_mm"', '<= setting("min_run_mm"'),
     ("reach", "post_room.py", "reach=meters(2.1), horizon=meters(2.1)", "reach=meters(2), horizon=meters(2)"),
-    ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n        break"),
+    (
+        "first neighbour",
+        "post_room.py",
+        "    return Measured.nothing()",
+        "        break\n    return Measured.nothing()",
+    ),
     (
         "unknown as none",
         "chute_run.py",
@@ -151,7 +156,7 @@ def plant(folder: Path, i: int) -> tuple[Path, Path]:
             if filename == "post_clear.py":
                 # Restore the old hole in the examples on the private mutant.
                 first = text.index('    Example(\n        "Just inside')
-                last = text.index('    Example(\n        "The nearest')
+                last = text.index('    Example(\n        "The nearest one of any kind')
                 text = text[:first] + text[last:]
             if "frame.links_to" in after:
                 text = text.replace("import Post, Slide", "import Frame, Post, Slide")

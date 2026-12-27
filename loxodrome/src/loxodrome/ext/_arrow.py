@@ -226,6 +226,7 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("about", text),
             ("cause", text),
             ("count", integer),
+            ("missing", pa.list_(text)),
         ]
     )
     rows: list[dict[str, Any]] = []

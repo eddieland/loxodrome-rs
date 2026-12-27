@@ -6,7 +6,7 @@ from copy import copy
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import SchemaError
+from loxodrome.rules import AtLeast, Length, SchemaError
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
 
@@ -26,7 +26,7 @@ def test_one_edit_changes_two_rules_and_a_local_choice_wins() -> None:
                 judge.lay(profile=SHARED + "passage_mm=1900")
                 assert judge.all().findings[0]["limit"]["value"] == 1900
                 assert not judge.notes()
-                judge.lay(profile=SHARED + f'passage_mm=1900\n["{name}"]\nversion=3\nwhy="local"\nmin_room_mm=1200')
+                judge.lay(profile=SHARED + f'passage_mm=1900\n["{name}"]\nversion=4\nwhy="local"\nmin_room_mm=1200')
                 assert judge.all().findings[0]["limit"]["value"] == 1200
 
 
@@ -54,3 +54,51 @@ def test_references_are_names_of_the_same_unit() -> None:
         rule.settings = f'severity="error"\ncrowded_at="{key}"'
         with pytest.raises(SchemaError, match="passage_mm"):
             rule.said(USE.schema)
+
+
+def test_only_support_lists_that_can_change_the_written_result_are_missing() -> None:
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "P", "geometry": [0, 0]}, {"id": "Q", "geometry": [90000, 0]}],
+        "net": [],
+        "slide": [
+            {"id": "A", "geometry": [[-9000, 9000], [9000, 9000]]},
+            {"id": "B", "geometry": [[-9000, 9001], [9000, 9001]]},
+            {"id": "C", "geometry": [[-9000, 15000], [9000, 15000]]},
+            {"id": "D", "geometry": [[-9000, 16000], [9000, 16000]], "posts": ["Q"]},
+            {"id": "E", "geometry": [[-9000, 16001], [9000, 16001]]},
+        ],
+    }
+    with closing(Map.of_rows(USE.schema, rows)), closing(Judge(USE.schema, USE.rule("post.clear"))) as judge:
+        judge.remember()
+        for minimum, missing in [(1500, ["A", "B"]), (500, []), (1800, ["A", "B", "C"]), (1500, ["A", "B"])]:
+            judge.lay(profile=SHARED + f"passage_mm={minimum}")
+            outcome = judge.all(record_passes=True)
+            assert not outcome.findings
+            if missing:
+                [gap] = outcome.gaps
+                assert (gap["reason"], gap["about"], gap["missing"]) == ("missing_link", "A", missing)
+                assert not outcome.passed
+            else:
+                assert not outcome.gaps
+                assert outcome.passed == ["post.clear/P"]
+
+
+def test_clearance_uses_the_written_unit_of_the_limit() -> None:
+    rule = copy(USE.rule("post.clear"))
+    rule.rule = copy(rule.rule)
+    rule.rule.limit = AtLeast("min_room_m", Length)
+    rule.settings = 'severity="error"\nmin_room_m=2\nwhy="Read the clearance in whole metres"'
+    # About 0.66 m and 1.33 m. Either frame could be nearest, but both write 1 m.
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "P", "geometry": [0, 0]}, {"id": "Q", "geometry": [90000, 0]}],
+        "slide": [{"id": "A", "geometry": [[-5000, 6000], [5000, 6000]]}],
+        "net": [{"id": "B", "geometry": [[-5000, 12000], [5000, 12000]], "posts": ["Q"]}],
+    }
+    with closing(Map.of_rows(USE.schema, rows)), closing(Judge(USE.schema, rule)) as judge:
+        outcome = judge.all()
+        assert not outcome.gaps
+        [finding] = outcome.findings
+        assert (finding["subjects"], finding["measured"], finding["unit"]) == (["P"], 1, "m")
+        assert finding["at"] == {"lon_ndeg": 0, "lat_ndeg": 0}

@@ -13,10 +13,10 @@ from typing import Any, TypeVar
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero
-from loxodrome.rules.measure import Ground
+from loxodrome.rules.measure import Ground, Place
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
-from loxodrome.rules.schema import Property, Schema, Thing
+from loxodrome.rules.schema import Point, Property, Schema, Thing
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -305,6 +305,23 @@ class Measured:
         for name, place in places.items():
             self.shown[name] = _place(place)
         return self
+
+
+def nearest_unlinked(point: Point, link: Any, within: Length) -> Measured:
+    """Measure to the nearest line that does not list this point, for a minimum length limit.
+
+    If possible completions give different written answers, the gap names the relevant lists.
+    Lines at the same written distance share a pin on the point.
+    """
+    core.why()
+    result = core.nearest_unlinked(point._n, within._base, link.number)
+    if result < 0:
+        if (why := core.why()) >= 0:
+            raise Unknown("nearest_unlinked", why)
+        raise ValueError(core.near_error() or "nearest_unlinked needs a forward list and a minimum length limit")
+    if not core.list_count(result):
+        return Measured.nothing()
+    return Measured(Length.of_base(core.list_at(result, 0))).at(Place(int(core.list_at(result, 1))))
 
 
 def logarithm(value: float, thing: Thing) -> float:

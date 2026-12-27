@@ -113,7 +113,7 @@ impl Rule {
           cause,
         } => {
           if let Some(target) = target {
-            self.note_cause(key.0, gap, Some((&target, &named)), cause);
+            self.note_cause(key.0, gap, Some((&target, &named)), cause, &[]);
           } else {
             restore(named);
             self.note(key.0, gap, None);
