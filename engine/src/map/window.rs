@@ -1,18 +1,24 @@
 //! A host's claim about where a table is complete. It covers shapes
 //! intersecting the window, including crossings with both ends outside.
 
+mod outline;
+
+#[cfg(test)]
+mod cost;
+#[cfg(test)]
+mod large;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Holds, Map, Shape, Thing, check_shape};
-use crate::frame::{Ecef, LocalFrame, chord_m, ecef};
-use crate::grid::{GridPosition, MAX_EXTENT_M};
-use crate::measure::in_ring;
-use crate::meet::meet_itself;
-use crate::nearby::{self, apart_um};
+use self::outline::Outline;
+use super::{Holds, Map, Thing};
+use crate::frame::{Ecef, LocalFrame};
+use crate::grid::MAX_EXTENT_M;
+use crate::nearby;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,49 +35,6 @@ struct Covers {
 enum Override {
   Outline { shell: Vec<[i64; 2]> },
   Scope(String),
-}
-
-#[derive(Debug)]
-struct Outline(Vec<Ecef>);
-
-impl Outline {
-  fn read(mut shell: Vec<[i64; 2]>) -> Result<Arc<Self>, String> {
-    if shell.first() == shell.last() {
-      shell.pop();
-    }
-    let (lon, lat): (Vec<_>, Vec<_>) = shell.iter().map(|&[x, y]| (x, y)).unzip();
-    let positions: Vec<_> = shell.iter().map(|&[x, y]| ecef(y, x)).collect();
-    check_shape(Shape::Area, (&lat, &lon), &positions)?;
-    let plane = LocalFrame::at(GridPosition {
-      lat_ndeg: lat[0],
-      lon_ndeg: lon[0],
-    });
-    let ring = plane.project_all(&positions);
-    if ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| a == b) || !meet_itself(&ring, true).is_empty() {
-      return Err("give one simple outline without crossings or repeated corners".into());
-    }
-    Ok(Arc::new(Self(positions)))
-  }
-
-  // Use the very plane of the search. One point inside and no contact
-  // with the boundary proves the entire connected footprint is inside.
-  // Checking just the vertices would miss an excursion through a bay.
-  fn contains(&self, start: Ecef, frame: &LocalFrame, footprint: &nearby::Shape, radius_um: f64) -> bool {
-    if chord_m(self.0[0], start) > MAX_EXTENT_M {
-      return false;
-    }
-    let mut border = frame.project_all(&self.0);
-    if !in_ring(&border, footprint.0[0]) {
-      return false;
-    }
-    border.push(border[0]);
-    // A closed disk can just touch the border. For a zero-width
-    // path, contact alone cannot distinguish a tangent from a crossing.
-    match apart_um(footprint, &(border, false), radius_um) {
-      None => true,
-      Some(d) => d == radius_um && (d > 0.0 || footprint.0.len() == 1),
-    }
-  }
 }
 
 #[derive(Debug)]
@@ -167,6 +130,8 @@ mod tests {
   use serde_json::json;
 
   use super::*;
+  use crate::frame::ecef;
+  use crate::grid::GridPosition;
   use crate::rows::edit;
   use crate::schema::Schema;
   use crate::session::{self, with};
@@ -215,12 +180,12 @@ mod tests {
       lat_ndeg: 0,
       lon_ndeg: 0,
     });
-    let corner = plane.project(outline.0[0]);
+    let corner = plane.project(ecef(-100000, -100000));
     let reaches = corner[0].abs().min(corner[1].abs()) as f64;
     let point = (vec![[0, 0]], false);
     assert!(outline.contains(start, &plane, &point, reaches));
     assert!(!outline.contains(start, &plane, &point, reaches + 1.0));
-    assert!(outline.contains(outline.0[0], &plane, &(vec![corner], false), 0.0));
+    assert!(outline.contains(ecef(-100000, -100000), &plane, &(vec![corner], false), 0.0));
   }
 
   #[test]

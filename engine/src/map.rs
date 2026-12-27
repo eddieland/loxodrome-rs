@@ -899,7 +899,16 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
-fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
+fn check_shape(shape: Shape, coordinates: (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
+  check_shape_with_limit(shape, coordinates, ecef, MAX_EXTENT_M)
+}
+
+fn check_shape_with_limit(
+  shape: Shape,
+  (lat, lon): (&[i64], &[i64]),
+  ecef: &[Ecef],
+  limit_m: f64,
+) -> Result<(), String> {
   let (fits, needs) = match shape {
     Shape::None => (lat.is_empty(), "no position"),
     Shape::Point => (lat.len() == 1, "one position"),
@@ -920,8 +929,8 @@ fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Res
       return Err("longitude 0 at a pole".into());
     }
   }
-  if ecef.iter().any(|&point| chord_m(ecef[0], point) > MAX_EXTENT_M) {
-    return Err(format!("every position within {MAX_EXTENT_M} m of the first"));
+  if ecef.iter().any(|&point| chord_m(ecef[0], point) > limit_m) {
+    return Err(format!("every position within {limit_m} m of the first"));
   }
   Ok(())
 }

@@ -126,4 +126,15 @@ console.log("SHA-256 of complete reports", complete.digest("hex"));
 if (!blind) {
   assert.equal(missed, 0);
   assert.ok(retained > 0 && gaps > 0);
+
+  // Exercise the prepared grid and the edge bands in both Wasm hosts.
+  // A 2,000-corner survey around the pole starts on the date line.
+  const shell = Array.from({length: 2000}, (_, i) => [-180e9 + i * 180e6, 89e9]);
+  const covers = {shell, incoming_m: {"frame.posts": 3}};
+  const posts = [point("center", [0, 90e9]), point("rim", shell[0])];
+  const polar = jobs({crs, covers, post: posts, slide: [], net: []}, [[0], []]);
+  for (const name of names) {
+    assert.equal(polar.get(name + "/center").status, "passed");
+    assert.equal(polar.get(name + "/rim").reason, "outside_coverage");
+  }
 }

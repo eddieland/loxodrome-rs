@@ -92,14 +92,14 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
 - A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Both copies of a repeated id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
-- **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
+- **Keep each drawing within 20 km of its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
 - An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, or you open a fresh map. See [anonymous edits](docs/wiki/Missing-values.md#anonymous-edits).
 
 `lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
 
 ## Judge a window
 
-Give [`covers.shell`](contract.md#map-coverage) alongside `crs` for a window cut from a larger map. Use the same longitude and latitude pairs as a drawing. Include every shape that touches the window. Use `covers.kinds` for a smaller or larger outline per table, or `"world"` for a complete table. Without `covers` the engine assumes global scope.
+Give [`covers.shell`](contract.md#map-coverage) alongside `crs` for a window cut from a larger map. Use the same longitude and latitude pairs as a drawing. Survey corners can be up to 600 km from the first corner. Each edge follows the shorter arc cut from WGS84 by a plane through both corners and Earth's center. Include every shape that touches the window. Use `covers.kinds` for a smaller or larger outline per table, or `"world"` for a complete table. Without `covers` the engine assumes global scope.
 
 A post half a meter inside the window needs more map for a two-meter search. The gap says `outside_coverage` and names the table. Even an interior post can carry a slide outside the window. If the host knows that every frame comes within 3 m of each post it names, give `"incoming_m": {"frame.posts": 3}` inside `covers` to allow interior counts. [Worked example and measurements](docs/coverage.md).
 

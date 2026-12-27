@@ -54,7 +54,7 @@ The engine orders neighbours by distance and then id. A direct loop over `near` 
 
 ## When the map ends
 
-A host can put a closed outline in `covers.shell`, longitude first in integer nanodegrees. Include every shape that meets that outline or its interior. Override the outline per table with `covers.kinds`. If any part of a search reaches outside the relevant window, the gap says `outside_coverage` and names the table. Even the nearest neighbour could be missing. Follow the place, line or area used for the search, including the far end of a link.
+A host can put a closed outline in `covers.shell`, longitude first in integer nanodegrees. Include every shape that meets that outline or its interior. Override the outline per table with `covers.kinds`. Keep each corner within 600 km of the first. [[Engine]] explains the path between distant corners. If any part of a search reaches outside the relevant window or the engine cannot prove clearance, the gap says `outside_coverage` and names the table. Even the nearest neighbour could be missing. Follow the place, line or area used for the search, including the far end of a link.
 
 A source outside the window could link to any post. To judge interior posts, supply a proven bound such as `"incoming_m":{"frame.posts":3}` in `covers`, or supply both source tables in full and declare them `"world"`. A missing field still counts as unknown. See the [two posts at the survey edge](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md).
 
