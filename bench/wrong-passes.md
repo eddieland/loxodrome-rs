@@ -65,8 +65,8 @@ A finite sample cannot certify a maximum.
 | `left_of` | Signed perpendicular distance to infinite line, negative right. Coincident defining places give none. | F. P alone insufficient for extrapolation or a short baseline. Open total. |
 | `area_holds`, `geometry_holds` | First area vertex plane. Border always inside, including doubled edges. Even-odd interior, holes outside. | Exact on plane grid. No positive clearance guaranteed. |
 | `area_size`, `geometry_size` | Same fill in m², border zero. Count both lobes of a bow tie, a twice-drawn loop zero. Empty has no answer. | Simple ring exact twice-area in µm² then F conversion and division (≤3u relative). Crossing cuts exact, F positive sum as for length with additional conversion and product error. |
-| `crossings` | First drawing order, including end touches, overlap vertices and area borders. Collapsed line can touch at first height. No contacts gives empty. | Exact predicate, pin output. One grid step can miss. Open for two interior contacts rounding to one pin. |
-| `own_crossings` | First encounter once per place. Ignore empty edges and ordinary adjacent corners including seam. Exact reversals any length. Otherwise shared run >100 µm and drift ≤100 µm. | Exact grid test with stated return allowance. Open for different contacts sharing a pin. |
+| `crossings` | First drawing order, including end touches, overlap vertices and area borders. Collapsed line can touch at first height. No contacts gives empty. | Exact predicate, pin output. One grid step can miss. Distinct stations survive a common pin. Emitting duplicate keys stops. |
+| `own_crossings` | First encounter once per place. Ignore empty edges and ordinary adjacent corners including seam. Exact reversals any length. Otherwise shared run >100 µm and drift ≤100 µm. | Exact grid test with stated return allowance. Once per map pin. |
 | `near_place`, `near_thing` | Inclusive direct distance then id. Place includes its owner, thing excludes itself. Empty complete table answers empty. Missing table blocks. Rejected candidates limit usable prefix. Invalid reach stops, excessive linked offset gives beyond_reach. | P and F. Open for negative radius and reach slack. Never infer absence outside coverage. |
 | `near_place_if_covered`, `near_thing_if_covered`, `search_bound` | Same, but −2 for uncovered disk, pending gap. Only explicit lower bound on completed searches can settle it. | As near. No prefix at survey edge. |
 | covers, incoming_m | Simple shell, no holes, explicit closing copy allowed. Corners ≤600 km from first. Central-section arcs, snapped central chart. Whole footprint plus radius inside each table window. Zero-radius boundary point covered, touching line or area gets gap. | Exact chart membership. Bow <½ µm uses snapped segment with positive tangency. Otherwise reserve 2 µm, refine ambiguity to ≤1 mm bow then gap. |
@@ -102,3 +102,8 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   projected grid this bounds the interior distance calculation by 5u
   relative (integer conversions, square root and division, exact zero).
   See `a_post_on_the_search_circle_is_found_in_both_directions`.
+* **Lost crossing**. Draw (0,0) to (10,0) and (4,−1), (5,3), (4,−2).
+  Two crossings of the first edge have different fractions and potentially
+  different heights. Both pins round to (4,0). Counting by pin let a
+  maximum of one pass. Compare rational stations before making pins.
+  See `distinct_crossings_can_have_the_same_pin`.

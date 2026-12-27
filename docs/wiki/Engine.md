@@ -30,6 +30,11 @@ The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short dist
 
 Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. For membership and size, the engine uses the **even-odd rule**. Crossing an edge changes inside to outside or outside to inside. Two loops drawn in opposite directions can both add to the size. Drawing the same loop twice leaves only the border.
 
+Two different crossings on one edge can share a rounded map position.
+`crossings` keeps both stations so each height can be checked. A rule
+that emits both with the same key stops. `own_crossings` counts each map
+position once.
+
 For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
 ## Does a strip enclose one area?

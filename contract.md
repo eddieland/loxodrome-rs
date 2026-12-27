@@ -344,6 +344,17 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
+A tolerance may admit a possible fault or leave a gap. It must never
+turn uncertainty about a breach into a pass. A rule that can use the
+measurement in either direction needs a definite value or an open gap.
+Apply this after choosing the documented grid and comparison unit. Do
+not widen a passing interval to hide numerical disagreement.
+
+`crossings` distinguishes exact stations along the first drawing, even
+when two stations round to the same map pin. They can have different
+heights. The key format still cannot distinguish two such interior
+stations on one edge. Emitting both under that key stops the rule.
+
 For adjacent edges, `own_crossings` reports the turn once for an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
 On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.

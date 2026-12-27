@@ -722,3 +722,17 @@ fn an_old_number_of_a_made_line_finds_nothing_on_another_map() {
   crate::session::select(first);
   assert_eq!([old, new].map(position_count), [0, 0]);
 }
+
+#[test]
+fn distinct_crossings_can_have_the_same_pin() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,0],[10,0,1000]]},
+    {"id":"B","plan":[[4,-1,null],[5,3,null],[4,-2,null]]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  let hits = all(crossings(0, 1));
+  assert_eq!(hits.len(), 2);
+  assert_eq!(place_distance(hits[0], hits[1]), 0.);
+  assert!(place_height(hits[0]) < place_height(hits[1]));
+}
