@@ -54,3 +54,17 @@ def test_build_in_the_schema_directory(tmp_path: Path) -> None:
     assert b"words.py" in module and str(tmp_path).encode() not in module
     failed = subprocess.run([lox, "judge"], cwd=tmp_path, capture_output=True, text=True)
     assert failed.returncode == 2 and "--map FILE" in failed.stderr
+
+
+def test_hyphen_in_python_folder_is_diagnosed_before_import(tmp_path: Path) -> None:
+    folder = tmp_path / "water-park"
+    (folder / "rules").mkdir(parents=True)
+    (folder / "rules/test.py").write_text("raise AssertionError()")
+    (folder / "schema.toml").touch()
+    for command in (["check", "water-park"], ["try", "water-park/rules/test.py"]):
+        result = subprocess.run(
+            [Path(".venv/bin/lox").resolve(), *command], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert result.returncode == 2
+        assert "water_park" in result.stderr and "Python cannot import a folder with a hyphen" in result.stderr
+        assert not (folder / "kinds.py").exists()

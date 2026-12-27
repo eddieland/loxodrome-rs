@@ -10,7 +10,7 @@ from pathlib import Path
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.load import Use, schema_at
+from loxodrome.rules.load import Use, python_folder, schema_at
 
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -60,6 +60,8 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError(f"{rule}: give a file in rules/ beside schema.toml")
         files = [rule]
     for file in files:
+        if file.suffix == ".py":
+            python_folder(use)
         if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
             raise SchemaError(f"{file}: the wheel compiles Python rules. For Rust or TypeScript use make in a checkout")
     work = Path("target", "profile" if lines else "try", use)

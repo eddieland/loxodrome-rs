@@ -39,7 +39,7 @@ make try rule=example/playground/rules/swing_room.py
 5. Correct what stands behind `wrong`. Think about what stands behind `look`, and about the numbers above: does it find what you see on the map?
 6. Say in your answer what you decided for whoever asked, and what the map does not know.
 
-For a folder `tests/park`, Python imports the generated kinds from `tests.park.kinds`. Replace the slashes of your folder with dots. TypeScript uses `../kinds.ts`. Import `Length`, `mm` and the rule helpers from `loxodrome.rules` in Python or `loxodrome/rules` in TypeScript. Use a quantity like `mm(299)` in `fails` for a length and a bare number for a count. Draw an area with one position per corner. The engine closes it. The default finding points at the first position.
+For a folder `tests/park`, Python imports the generated kinds from `tests.park.kinds`. Use underscores in Python folder names and replace slashes with dots. TypeScript uses `../kinds.ts`. Import `Length`, `mm` and the rule helpers from `loxodrome.rules` in Python or `loxodrome/rules` in TypeScript. Use a quantity like `mm(299)` in `fails` for a length and a bare number for a count. Draw an area with one position per corner. The engine closes it. The default finding points at the first position.
 
 An ending `.rs` or `.ts` works the same, and `map=FILE` takes another map, of the form of [`chutes.json`](tests/park/chutes.json): what no example can say, such as the names in a finding, is seen there. A Rust file also needs its name in `loxodrome_rules::rules!(…)` of `lib.rs`, and a new folder with rules in Rust its name in `members` of `Cargo.toml`. You need none of the other commands, and no script of your own.
 
