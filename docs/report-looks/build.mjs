@@ -53,3 +53,4 @@ function page(name, title, files) {
 `);
 }
 page("table", "Findings", ["plan.js", "list.js"]);
+page("map", "Map", ["plan.js", "list.js"]);
