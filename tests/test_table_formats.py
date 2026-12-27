@@ -87,6 +87,9 @@ def test_sliced_lines_match_json_after_releasing_source() -> None:
     with closing(Map.of_rows(schema, rows)):
         expected = snapshot()
         assert len(expected[0]) == 2
+        for finding, arrow, source in zip(expected[0], expected[3], (3, 8), strict=True):
+            finding["sources"] = [{"kind": "chute", "id": source}]
+            arrow["sources"] = [{"kind": "chute", "id": str(source), "integer": True}]
 
     digits = [999.0, 999.0, 999.0]  # An invalid vertex outside the slice.
     for row in rows["chute"]:

@@ -108,6 +108,7 @@ mod rules {
     for table in &mut tables {
       let batch = table.batch(py)?;
       on_map(|map| map.add(&batch).map(|_| ()))?;
+      on_map(|map| table.remember(map))?;
     }
     on_map(|map| {
       map.connect();
@@ -240,7 +241,12 @@ mod rules {
   /// JSON with everything that a rule said since the last time.
   #[pyfunction]
   fn judge_said(rule: i32) -> PyResult<String> {
-    let said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    let mut said = judge::judge_said(rule).map_err(PyValueError::new_err)?;
+    with(|session| {
+      if let Some(map) = session.map() {
+        super::columns::sources(map, &mut said);
+      }
+    });
     Ok(said.to_string())
   }
 

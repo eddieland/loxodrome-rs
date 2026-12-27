@@ -27,11 +27,13 @@ class Table:
 
     Names in nulls and units are source column names. XY means longitude and
     latitude in degrees. Set z to require a height at every vertex.
+    prefix goes before each id and every link targeting this table.
     """
 
     data: Any
     _: KW_ONLY
     id: str = "id"
+    prefix: str = ""
     geometry: str = "geometry"
     crs: str | int | None = None
     z: Literal["m", "mm"] | None = None
@@ -47,12 +49,14 @@ def open_map(schema: Schema, **tables: Any) -> Map:
     """
     kinds = {k.table: k for k in schema.kinds}
     batches = []
-    seen: set[str] = set()
+    seen: dict[str, type[Thing]] = {}
     for name, data in sorted(tables.items()):
         if name not in kinds:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
         batches.append(_read(schema, kinds[name], table, seen))
+    if any(batch.table.prefix for batch in batches):
+        _connect(schema, batches, seen)
     previous = core.selected()
     on = Map(schema)
     try:
@@ -82,7 +86,8 @@ def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
     """Findings, gaps and counts for absent data as one Arrow table.
 
     Findings and gaps share key and subjects. A finding carries limit_certain
-    and limit_alternatives. Counts have neither a key nor subjects.
+    and limit_alternatives. Table sources give the original kind, id text
+    and whether the id was an integer. Counts have neither a key nor subjects.
     Set geometry for a GeoArrow WKB point per finding and GeoParquet metadata.
     A gap has no known place. Its geometry is null.
     """
@@ -96,6 +101,8 @@ class _Batch:
     table: Table
     kind: type[Thing]
     ids: list[str]
+    prefix_bytes: int
+    integer_ids: list[bool]
     positions: Positions | None
     number: int
     names: dict[str, str] = field(default_factory=dict)
@@ -104,8 +111,34 @@ class _Batch:
     links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
 
 
-def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _Batch:
+def _connect(schema: Schema, batches: list[_Batch], seen: dict[str, type[Thing]]) -> None:
+    """Resolve source ids only after every concrete target table is known."""
+    for batch in batches:
+        for number, rows in batch.links:
+            prop = schema.properties[number]
+            assert issubclass(prop.type, Thing)
+            targets = [other for other in batches if issubclass(other.kind, prop.type)]
+            for i, row in enumerate(rows):
+                if not row:
+                    continue
+                for j, value in enumerate(row):
+                    matches = [
+                        other.table.prefix + value
+                        for other in targets
+                        if seen.get(other.table.prefix + value) is other.kind
+                    ]
+                    if len(matches) != 1:
+                        where = f"{batch.kind.table}.{batch.names[prop.name]} row {i} link {j}"
+                        if matches:
+                            raise SchemaError(f"{where}: ambiguous id {value!r} could mean {', '.join(matches)}")
+                        raise SchemaError(f"{where}: missing {prop.type.table} with source id {value!r}")
+                    row[j] = matches[0]
+
+
+def _read(schema: Schema, kind: type[Thing], table: Table, seen: dict[str, type[Thing]]) -> _Batch:
     name = kind.table
+    if not isinstance(table.prefix, str) or not re.fullmatch("[!-~]{0,63}", table.prefix):
+        raise SchemaError(f"{name}: prefix must be 0 to 63 printable ASCII characters without spaces")
     spatial = kind.shape != "none"
     data = table.data
     arrow = not isinstance(data, Mapping)
@@ -156,15 +189,19 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
                 raise ImportError("Install loxodrome[shapely] to read Shapely objects") from e
     expected_ids = len(raw)
     ids = []
+    integer_ids = []
     for i, value in enumerate(raw):
-        key = _id(value, f"{name}.{table.id} row {i}")
+        key = table.prefix + _id(value, f"{name}.{table.id} row {i}")
+        if len(key) > 64:
+            raise SchemaError(f"{name}.{table.id} row {i}: id with prefix exceeds 64 characters")
+        integer_ids.append(not isinstance(value, str))
         if key in seen:
             raise SchemaError(f"{name}.{table.id} row {i}: {key} appears twice")
-        seen.add(key)
+        seen[key] = kind
         ids.append(key)
     if len(ids) != expected_ids:
         raise SchemaError(f"{name}.{table.id}: column length differs from its values")
-    batch = _Batch(table, kind, ids, points, schema.kinds.index(kind))
+    batch = _Batch(table, kind, ids, len(table.prefix), integer_ids, points, schema.kinds.index(kind))
     if points is not None and len(points.starts) != len(ids) + 1:
         raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
     for key in names:

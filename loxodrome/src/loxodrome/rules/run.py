@@ -230,6 +230,12 @@ class Judge:
             raise SchemaError(str(wrong)) from None
         out = Outcome()
         out.findings, out.gaps = said["findings"], said["gaps"]
+        # The core carries decimal text so even a 64-digit table id is lossless.
+        for items in (out.findings, out.gaps):
+            for item in items:
+                for source in item.get("sources", ()):
+                    if source and source.pop("integer"):
+                        source["id"] = int(source["id"])
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
         return out, said.get("reads", [])
 

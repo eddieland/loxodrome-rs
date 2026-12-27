@@ -174,3 +174,48 @@ def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
         open_map(schema, net=Table(data.append_column("tested_with_kg", pa.array([1])), crs="OGC:CRS84"))
     with pytest.raises(SchemaError, match="tested_with_g.*unit"):
         open_map(schema, net=Table(data, crs="OGC:CRS84", units={"tested_with_g": "kg"}))
+
+
+def test_source_ids_on_both_ends_after_closing_the_table_map() -> None:
+    from loxodrome.ext.tables import to_arrow
+
+    pa = pytest.importorskip("pyarrow")
+    posts = Table({"code": [5], "geometry": [s.Point(0, 0)]}, id="code", crs="OGC:CRS84", prefix="P/")
+    slides = Table(
+        pa.table(
+            {
+                "id": ["5", "05"],
+                "geometry": [s.LineString([(0, y), (0.001, y)]).wkb for y in (0.00001, 0.000003)],
+                "posts": [[5], [5]],
+            }
+        ),
+        crs="OGC:CRS84",
+        prefix="S@",
+    )
+    empty = Table({"id": [], "geometry": []}, crs="OGC:CRS84")
+    with closing(open_map(schema, post=posts, slide=slides, net=empty)) as on:
+        out = judge(on, "post.near")
+        [finding] = out.findings
+        [gap] = out.gaps
+        assert finding["subjects"] == ["S@5", "P/5"]
+        assert finding["key"] == "post.near/S%405/P%2F5"
+        assert finding["sources"] == [{"kind": "slide", "id": "5"}, {"kind": "post", "id": 5}]
+        assert gap["sources"] == [{"kind": "slide", "id": "05"}, {"kind": "post", "id": 5}]
+        on.change(
+            {
+                "crs": "OGC:CRS84",
+                "slide": [
+                    dict(id=id, geometry=[[0, 0], [1000, 0]], posts=["P/5"], age_group=None) for id in ("S@5", "S@05")
+                ],
+            }
+        )
+        [load] = judge(on, "post.load").findings
+        assert load["sources"][0] == {"kind": "post", "id": 5}
+        assert sorted(it["id"] for it in load["sources"][1:]) == ["05", "5"]
+    answer, unknown = to_arrow(out).to_pylist()
+    assert answer["sources"] == [
+        {"kind": "slide", "id": "5", "integer": False},
+        {"kind": "post", "id": "5", "integer": True},
+    ]
+    assert unknown["sources"][0]["id"] == "05"
+    assert finding["sources"][1]["id"] == 5

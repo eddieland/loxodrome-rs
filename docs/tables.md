@@ -113,6 +113,14 @@ max_fall_mm_for_each_m = 700
 why = "Children reach the end sitting."
 ```
 
+## When each table starts at 1
+
+Use `Table(posts, prefix="P:", crs="OGC:CRS84")` and `Table(slides, prefix="S:", crs="OGC:CRS84")`.
+Leave source ids and links alone. Slide 5 becomes `S:5` and its `posts = [5]` leads to `P:5`.
+A prefix is literal and counts towards the 64-character limit. For a link to a base kind, exactly one compatible table must have that source id. Two matches are ambiguous. Use the map ids for later row edits and settings that name things.
+
+Findings and gaps have `sources` in the same order as `subjects`, including repeats. For those two rows Python gives `[{"kind": "slide", "id": 5}, {"kind": "post", "id": 5}]`. Arrow stores each id as text with an `integer` flag to preserve both large numbers and strings such as `"05"`. Rows added outside the tables have no source entry and leave a null in their place.
+
 ## Two posts
 
 Start with two WKB points about 11 cm apart. Here the owner says a null age group means the post has no assigned group.
