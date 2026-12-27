@@ -26,7 +26,7 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 2, "words_of_core": 2, "schema": on()["digest"], "words": {},
+    "format": 3, "words_of_core": 2, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
     "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
@@ -466,7 +466,7 @@ fn a_rule_that_does_not_fit_is_refused() {
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
     ("/format", json!(1), "rebuild for format"),
-    ("/format", json!(3), "rebuild for format"),
+    ("/format", json!(4), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -1276,9 +1276,9 @@ fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_
   old["format"] = json!(1);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 1 is unsupported, rebuild for format 2."
+    "Rule format 1 is unsupported, rebuild for format 3."
   );
-  old["format"] = json!(2);
+  old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
 }
 
@@ -1782,4 +1782,30 @@ fn joint_gap_ignores_a_flag_that_only_changes_severity() {
     120000.,
   );
   assert_eq!(report["gaps"][0]["about"], "count");
+}
+
+#[test]
+fn an_additional_band_has_one_slot_and_cannot_be_emptied() {
+  let mut said = numbered();
+  said["rule"]["numbers"][1]["upper"] = json!("enough_posts");
+  let file = format!("{NUMBERS}\nenough_posts={{value=5,why='support',range=[2,8]}}");
+  let fill = |file: &str| crate::settings::fill(&on().to_string(), &said.to_string(), file);
+  assert!(
+    fill(&file.replace("value=5", "value=3"))
+      .unwrap_err()
+      .contains("enough_posts")
+  );
+  let filled = fill(&file).unwrap();
+  let rule = open_rule(&on().to_string(), &filled, "", "").unwrap();
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  for value in 1..=6 {
+    assert_eq!(judge_at(rule, 1, 0), -1);
+    crate::session::rule_also(1, f64::from(value));
+    let fails = (3..=4).contains(&value);
+    assert_eq!(judge_measured(rule, 101_000., place_on(0, 0)), i32::from(fails));
+    let result = judge_said(rule).unwrap();
+    if fails {
+      assert_eq!(result["findings"][0]["limit"]["upper"]["value"], 5);
+    }
+  }
 }

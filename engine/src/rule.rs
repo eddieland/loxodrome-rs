@@ -4,7 +4,7 @@
 //! judges without a module hands over the same text.
 //!
 //! ```json
-//! {"format": 2, "words_of_core": 2,
+//! {"format": 3, "words_of_core": 2,
 //!  "schema": "81c1a52f5a0be8ad", "words": {"words.rs": "9d2f0a7b1c3e4f50"},
 //!  "properties": [["swing", "seats"]], "kinds": [], "texts": [], "labels": [], "files": ["rules/swing_room.rs"],
 //!  "rule": {"id": "swing.room", "version": 1, "text": "Seats hang far enough apart.", "kind": "swing", "link": null,
@@ -27,7 +27,7 @@ use crate::rows::whole;
 use crate::schema::Schema;
 
 /// The form of the text that this reads. Another one is refused.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// Goes up when a word in [`each_word`](crate::each_word) goes or means
 /// something else, but not for a new one.
 pub const WORDS: u32 = 2;
@@ -87,6 +87,9 @@ pub(crate) struct Declared {
   pub link: Option<String>,
   pub limit: Limit,
   pub numbers: Vec<Number>,
+  /// Upper ends in declaration order. They have settings but no reading slot.
+  #[serde(default)]
+  pub ends: Vec<Number>,
   #[serde(default)]
   exceptions: Vec<Except>,
   /// How far it looks for what is near, a length.
@@ -134,6 +137,7 @@ pub(crate) struct Limit {
   pub value: Value,
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub stricter: i8,
+  pub upper: Option<String>,
   why: String,
 }
 
@@ -144,6 +148,7 @@ pub(crate) struct Number {
   pub name: String,
   pub of: Option<String>,
   pub stricter: i8,
+  pub upper: Option<String>,
   pub value: Option<i64>,
   pub why: Option<String>,
   pub range: Option<[i64; 2]>,
@@ -180,7 +185,7 @@ impl Number {
   }
 }
 
-pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), String> {
+pub(crate) fn check_names<'a>(primary: &'a str, numbers: impl IntoIterator<Item = &'a Number>) -> Result<(), String> {
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
@@ -395,15 +400,45 @@ impl Section {
     if ![-1, 1].contains(&section.rule.limit.stricter) {
       return Err(format!("{id}: `stricter` is 1 or -1"));
     }
-    check_names(&section.rule.limit.name, &section.rule.numbers)?;
-    for number in &mut section.rule.numbers {
-      number.check(schema)?;
-    }
+    section.rule.check_numbers(schema)?;
     Ok(section)
   }
 }
 
 impl Declared {
+  pub fn check_numbers(&mut self, schema: &Schema) -> Result<(), String> {
+    let rule = self;
+    check_names(&rule.limit.name, rule.numbers.iter().chain(&rule.ends))?;
+    for number in rule.numbers.iter_mut().chain(&mut rule.ends) {
+      number.check(schema)?;
+    }
+    let unit = rule.unit(schema)?;
+    let mut ends = rule.ends.iter();
+    for (name, upper, direction, unit) in
+      std::iter::once((&rule.limit.name, &rule.limit.upper, rule.limit.stricter, &unit))
+        .chain(rule.numbers.iter().map(|n| (&n.name, &n.upper, n.stricter, &n.unit)))
+    {
+      if let Some(upper) = upper {
+        let end = ends
+          .next()
+          .ok_or_else(|| format!("Give the band {name} an upper end {upper}"))?;
+        if direction != 1
+          || end.stricter != -1
+          || end.upper.is_some()
+          || end.name != *upper
+          || unit.name != end.unit.name
+          || unit.of != end.unit.of
+        {
+          return Err(format!("Declare {name} and {upper} as a band in the same unit"));
+        }
+      }
+    }
+    if ends.next().is_some() {
+      return Err("Declare each upper end in a band".into());
+    }
+    Ok(())
+  }
+
   /// How far it looks, in micrometers.
   ///
   /// # Errors

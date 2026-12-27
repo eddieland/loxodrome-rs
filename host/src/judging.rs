@@ -85,6 +85,17 @@ pub fn command(mut given: Vec<String>) -> u8 {
 /// Tie the displayed threshold to its limit and explain a variable breach.
 pub(crate) fn describe_limit(limit: &Value, threshold: &str) -> String {
   let name = limit["name"].as_str().unwrap_or_default();
+  let (name, threshold) = if let Some(upper) = limit["upper"]["name"].as_str() {
+    let unit = threshold.split_once(' ').map_or("", |(_, unit)| unit);
+    (
+      format!("{name}, {upper}"),
+      format!("between {threshold} and {} {unit}", limit["upper"]["value"])
+        .trim_end()
+        .to_owned(),
+    )
+  } else {
+    (name.to_owned(), threshold.to_owned())
+  };
   let others = limit["alternatives"].as_array().expect("a list of limits");
   let names: Vec<_> = others.iter().filter_map(Value::as_str).collect();
   if limit["certain"] == true {

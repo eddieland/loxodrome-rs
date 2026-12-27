@@ -4,6 +4,23 @@ Read [the three reviews](limits.md) first. The settings for a rule live beside
 its source. All three languages share one TOML file. A **profile** is a
 separate file that chooses local values without changing the examples.
 
+## Fail between two values
+
+At a crossing, up to 1 m counts as one level and 3 m leaves room to pass.
+Use `Band("level_mm", "room_mm", Length)` in Python,
+`band("level_mm", "room_mm", Length)` in TypeScript or
+`Band("level_mm", "room_mm")` on a Rust `Rule<Length>`.
+[The file](../tests/park/rules/chute_clearance.toml) sets the first end
+at the top and the second under `[numbers]`. Give each its own reason
+and range. An exception or profile can set either or both by name.
+Every pair must leave a whole value inside.
+
+Return the clearance once. For an additional band use `also` with its first
+name. Test passes at 1000 and 3000 and findings at 1001 and 2999.
+With an unknown selector, try each possible pair together. A finding
+gives the lower end in `limit` and the matching upper end in `limit.upper`,
+each with the exception that set it.
+
 ## Change a number
 
 Here is the entire file `rules/chute_run.toml` in the invented park.

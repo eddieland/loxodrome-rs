@@ -8,7 +8,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "words_of_core": 2,
   "schema": "81c1a52f5a0be8ad",
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
@@ -41,7 +41,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 
 ### Package and engine versions
 
-Layout, rule and measurement sections use format 2 and core revision 2.
+Use layout 2, rule and measurement format 3 and core revision 2.
 The host refuses an older section before decoding its body. Rebuild the rule
 and keep its layout and measurements together. The author versions of the
 schema and rule are independent.
@@ -104,6 +104,18 @@ in an exception. Every choice must have its own
 permitted range. Exceptions may change any limits by name. In the section
 additional overrides are a `numbers` object of names to whole values.
 Inputs hold throughout the rule.
+
+A primary or additional limit with `stricter = 1` may name an `upper` end.
+The filled section lists these in `rule.ends` in declaration order as
+additional numbers with `stricter = -1`, the same quantity and unit and
+no reading slots. Both ends use the same rounded measurement. Fail only
+when it exceeds the lower end and falls below the upper end in the same
+selector assignment. Defaults and effective overrides must leave at least
+one whole value inside. Examples must pass at each default end and fail
+one unit inside each. Name the band by its lower end. A finding adds
+`limit.upper` with its own `name`, `value` and `where` from the same
+assignment as `limit.value`. For several failing pairs prefer the largest
+lower end, then the first pair in selector order.
 
 Slots count from zero in declaration order in `numbers`, excluding the
 primary limit. `rule_input(i32) -> f64` reads an input in base units.
@@ -255,7 +267,7 @@ It says about itself, in the custom section `measures`:
 
 ```json
 {
-  "format": 2, "words_of_core": 2, "schema": "81c1a52f5a0be8ad",
+  "format": 3, "words_of_core": 2, "schema": "81c1a52f5a0be8ad",
   "properties": [], "kinds": [], "texts": [], "files": ["measures/ropes.rs"],
   "quantities": { "Length": { "um": 1, "mm": 1000 } },
   "measures": { "sag": { "takes": ["Rope"], "gives": "Length", "may_be_none": false } }

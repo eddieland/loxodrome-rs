@@ -78,3 +78,22 @@ for (const language of ["py", "rs", "ts"]) {
 const { judge_nothing: _rememberNothing, ...incomplete } = core;
 assert.throws(() => new Rule(incomplete, schema, readFileSync("target/post_room.py.wasm")), /Update the engine/);
 console.log("Named numbers agree in every host and limit edits reuse readings");
+
+const crossing = JSON.stringify({
+  crs: "OGC:CRS84",
+  chute: [
+    { id: "A", geometry: [[-9000, 0, 2000], [9000, 0, 2000]] },
+    { id: "B", geometry: [[0, -9000, 0], [0, 9000, 0]] },
+  ],
+});
+writeFileSync("target/crossing.json", crossing);
+for (const language of ["py", "rs", "ts"]) {
+  const file = `target/chute_clearance.${language}.wasm`;
+  const result = await judge(schema, crossing, [readFileSync(file)]);
+  assert.deepEqual(result.stopped, []);
+  assert.deepEqual(result, JSON.parse(nativeReport([layout, "target/crossing.json", file])));
+  const [finding] = result.findings;
+  assert.equal(finding.measured, 2000);
+  assert.equal(finding.limit.value, 1200);
+  assert.deepEqual(finding.limit.upper, { name: "room_mm", value: 2800, where: { staffed: "true" } });
+}

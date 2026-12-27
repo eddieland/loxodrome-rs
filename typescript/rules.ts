@@ -455,6 +455,7 @@ export interface Limit<T extends Value> {
   /** The class of the quantity. Nothing for a whole number. */
   readonly of?: Of<T>;
   readonly stricter: 1 | -1;
+  readonly upper?: string;
 }
 type Of<T> = new (count: number) => T;
 
@@ -470,6 +471,13 @@ export function atLeast(name: string): Limit<number>;
 export function atLeast<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
 export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
   return { name, stricter: -1, ...(of && { of }) };
+}
+
+/** Fail strictly between the named ends, both in the same unit. */
+export function band(name: string, upper: string): Limit<number>;
+export function band<T extends Quantity<string, never>>(name: string, upper: string, of: Of<T>): Limit<T>;
+export function band(name: string, upper: string, of?: Of<Value>): Limit<Value> {
+  return { name, upper, stricter: 1, ...(of && { of }) };
 }
 
 type NamedNumber = Omit<Limit<Value>, "stricter"> & { readonly stricter: 0 | 1 | -1 };
@@ -631,7 +639,7 @@ export const noVerdict = (on: string, reason: Reason | "schema"): Expected => ({
 
 // What a module says of its rule: `contract.md`.
 
-const [FORMAT, WORDS_OF_CORE] = [2, 2];
+const [FORMAT, WORDS_OF_CORE] = [3, 2];
 
 function plain(value: unknown): unknown {
   if (!(value instanceof Quantity)) return value;

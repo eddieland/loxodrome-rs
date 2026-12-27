@@ -14,6 +14,7 @@ pub struct Limit<T> {
   pub(crate) name: &'static str,
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub(crate) stricter: i32,
+  pub(crate) upper: Option<&'static str>,
   of: PhantomData<T>,
 }
 
@@ -23,6 +24,7 @@ pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
     name,
     stricter: 1,
+    upper: None,
     of: PhantomData,
   }
 }
@@ -33,7 +35,17 @@ pub const fn AtLeast<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
     name,
     stricter: -1,
+    upper: None,
     of: PhantomData,
+  }
+}
+
+/// Fail strictly between the named ends, both in the same unit.
+#[allow(non_snake_case)]
+pub const fn Band<T: Value>(name: &'static str, upper: &'static str) -> Limit<T> {
+  Limit {
+    upper: Some(upper),
+    ..AtMost(name)
   }
 }
 
@@ -43,6 +55,7 @@ pub struct Number {
   pub(crate) name: &'static str,
   pub(crate) of: &'static str,
   pub(crate) stricter: i32,
+  pub(crate) upper: Option<&'static str>,
 }
 
 /// A number the rule reads while measuring.
@@ -51,6 +64,7 @@ pub const fn input<T: Value>(name: &'static str) -> Number {
     name,
     of: T::NAME,
     stricter: 0,
+    upper: None,
   }
 }
 
@@ -61,6 +75,7 @@ impl<T: Value> Limit<T> {
       name: self.name,
       of: T::NAME,
       stricter: self.stricter,
+      upper: self.upper,
     }
   }
 }

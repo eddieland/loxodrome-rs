@@ -74,7 +74,7 @@ fn told(name: &str, about: Value, body: &str, map: &Value) -> Value {
 fn run(name: &str, about: Value, body: &str, map: &Value, as_json: bool) -> Output {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let mut section = json!({
-    "format": 2, "words_of_core": 2, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
+    "format": 3, "words_of_core": 2, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
     "files": ["rules/some.py"],
   });
   for (key, value) in about.as_object().expect("it is an object") {

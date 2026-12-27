@@ -37,7 +37,7 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
     ("walk", "next", "a", 0)
   };
   let section = json!({
-    "format": 2,"words_of_core": 2,"schema":layout().digest(),
+    "format": 3,"words_of_core": 2,"schema":layout().digest(),
     "properties":[["track",if wrong {"next"}else{p}]],
     "rule":{"numbers": [],"id":format!("track.{name}"),"version":2,"kind":"track","link":null,"text":"Count steps.",
       "limit":{"name":"max_steps","value":0,"stricter":1,"why":"Every step matters"}},

@@ -6,6 +6,7 @@ pub(super) struct Reading<'a> {
   pub name: &'a str,
   pub unit: &'a str,
   pub direction: i8,
+  pub upper: Option<(&'a str, f64)>,
   pub default: f64,
   pub count: f64,
 }
@@ -56,7 +57,9 @@ impl Rule {
         let mut loosest: Option<Held> = None;
         let direction = f64::from(reading.direction);
         for (failure, choice) in failed.iter_mut().zip(end.choices(slot)) {
-          let Some(held) = choice.filter(|h| (reading.count - h.limit) * direction > 0.) else {
+          let Some(held) = choice.filter(|h| {
+            (reading.count - h.limit) * direction > 0. && h.upper.is_none_or(|(high, _)| reading.count < high)
+          }) else {
             certain = false;
             continue;
           };

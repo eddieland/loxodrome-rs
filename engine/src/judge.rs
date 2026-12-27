@@ -85,6 +85,7 @@ type Target<'a> = (i32, &'a [Thing]);
 #[derive(Debug, Clone, Copy)]
 struct Held {
   limit: f64,
+  upper: Option<(f64, Option<usize>)>,
   by: Option<usize>,
   severity: Severity,
 }
@@ -568,7 +569,9 @@ pub fn judge_reads(rule: i32, yes: i32) -> i32 {
 /// the exceptions that say something there, as [`Met`] has them.
 fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<String>>]) -> (Option<Held>, MetThere) {
   let mut met = MetThere::new();
+  let upper = holds.end(number.map_or(&holds.upper, |n| &n.upper));
   let mut held = Held {
+    upper: upper.and_then(|n| n.value).map(|v| (v as f64, None)),
     limit: number.and_then(|n| n.value).map_or(holds.limit, |v| v as f64),
     by: None,
     severity: holds.severity,
@@ -603,6 +606,9 @@ fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<Stri
     };
     if let Some(limit) = limit {
       (held.limit, held.by) = (limit, Some(at));
+    }
+    if let Some(value) = upper.and_then(|n| one.numbers.get(&n.name)) {
+      held.upper = Some((*value as f64, Some(at)));
     }
   }
   for (at, by) in &mut met {
@@ -901,7 +907,7 @@ impl Rule {
     self.gap_start = self.gaps.len();
     self.now = Some((first, second));
     self.ends.clear();
-    let numbers = &self.holds().numbers;
+    let numbers = self.holds().slots();
     self.map_epoch = with(|session| {
       session.start(first, second);
       session.look(self.reach);
@@ -1150,10 +1156,11 @@ impl Rule {
       &self.unit,
       rule.limit.stricter,
       own.limit,
+      own.end(&own.upper),
       Some(value),
     );
     let others = own
-      .numbers
+      .slots()
       .iter()
       .enumerate()
       .filter(|(_, n)| n.stricter != 0)
@@ -1163,11 +1170,12 @@ impl Rule {
           &n.unit,
           n.stricter,
           n.value.unwrap_or_default() as f64,
+          own.end(&n.upper),
           with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
     let checking = !own.numbers.is_empty() && self.is_drawn();
-    for (name, unit, direction, default, reading) in std::iter::once(primary).chain(others) {
+    for (name, unit, direction, default, upper, reading) in std::iter::once(primary).chain(others) {
       let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
       let count = crate::rows::whole(value / unit.factor);
       if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
@@ -1177,6 +1185,7 @@ impl Rule {
         name,
         unit: &unit.name,
         direction,
+        upper: upper.map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64)),
         default,
         count,
       });
@@ -1184,18 +1193,22 @@ impl Rule {
     let verdict = self.verdict(&readings);
     if checking {
       for (slot, reading) in readings.iter().enumerate() {
-        let distance = (reading.count - reading.default) * f64::from(reading.direction);
-        let at_edge = distance == 0.0
-          && matches!(verdict, Ok(None))
-          && self.ends.iter().any(|e| {
-            e.choices(slot)
-              .iter()
-              .all(|v| v.is_some_and(|h| h.limit == reading.default))
-          });
-        let beyond = distance == 1.0
-          && matches!(&verdict, Ok(Some(b)) if b.certain && b.slot == slot && b.held.limit == reading.default);
-        if at_edge || beyond {
-          self.edges.entry(reading.name.to_owned()).or_default()[usize::from(beyond)] = true;
+        let defaults = |h: Held| h.limit == reading.default && h.upper.map(|(v, _)| v) == reading.upper.map(|(_, v)| v);
+        let pass = matches!(verdict, Ok(None))
+          && self
+            .ends
+            .iter()
+            .any(|e| e.choices(slot).iter().all(|v| v.is_some_and(defaults)));
+        let fail = matches!(&verdict, Ok(Some(b)) if b.certain && b.slot == slot && defaults(b.held));
+        let first = (
+          reading.name,
+          (reading.count - reading.default) * f64::from(reading.direction),
+        );
+        let second = reading.upper.map(|(name, limit)| (name, limit - reading.count));
+        for (name, distance) in std::iter::once(first).chain(second) {
+          if (pass && distance == 0.) || (fail && distance == 1.) {
+            self.edges.entry(name.to_owned()).or_default()[usize::from(fail)] = true;
+          }
         }
       }
     }
@@ -1210,7 +1223,21 @@ impl Rule {
     let held = breach.held;
     let reading = &readings[breach.slot];
     let (name, unit, count) = (reading.name.to_owned(), reading.unit.to_owned(), reading.count);
-    self.meets(held.by.map(|at| (at, None)));
+    let source = |by: Option<usize>| by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place));
+    let mut limit = json!({
+      "name":name, "certain":breach.certain, "alternatives":breach.alternatives,
+      "value":held.limit as i64, "where":source(held.by),
+    });
+    if let Some((value, by)) = held.upper {
+      limit["upper"] = json!({"name":reading.upper.map(|(n,_)|n),"value":value as i64,"where":source(by)});
+    }
+    self.meets(
+      held
+        .by
+        .into_iter()
+        .chain(held.upper.and_then(|(_, by)| by))
+        .map(|at| (at, None)),
+    );
     let at = saved
       .unwrap_or_else(|| position(if place < 0 { session::place_on(first, 0) } else { place }))
       .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
@@ -1225,13 +1252,7 @@ impl Rule {
       "measured": count as i64,
       "unit": unit,
       "severity": held.severity.name(),
-      "limit": {
-        "name": name,
-        "certain": breach.certain,
-        "alternatives": breach.alternatives,
-        "value": held.limit as i64,
-        "where": held.by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place)),
-      },
+      "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     }));
     Ok(1)
@@ -1304,7 +1325,7 @@ impl Rule {
       one.into_iter().filter_map(both).collect()
     });
     let more = holds
-      .numbers
+      .slots()
       .iter()
       .filter(|n| n.stricter != 0)
       .map(|n| places.iter().map(|p| holds_at(holds, Some(n), p).0).collect())

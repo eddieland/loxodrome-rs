@@ -172,7 +172,7 @@ pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<V
   // Whoever has no kinds cannot depend on those of a schema.
   let any = layout.kinds.is_empty();
   let said = json!({
-    "format": 2,
+    "format": 3,
     "words_of_core": 2,
     "schema": if any { Value::Null } else { layout.digest().into() },
     "properties": layout.all_properties().map(|(kind, name, _)| json!([kind, name])).collect::<Vec<_>>(),

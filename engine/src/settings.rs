@@ -21,6 +21,9 @@ pub(crate) struct Settings {
   pub severity: Severity,
   pub limit: f64,
   pub numbers: Vec<Number>,
+  /// The first numbers have slots. Upper ends follow them.
+  slots: usize,
+  pub upper: Option<String>,
   /// Of two for the same place the later one holds.
   pub exceptions: Vec<Exception>,
   /// The properties that an exception names, as the schema orders them.
@@ -80,6 +83,14 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let unit = Unit::named(&schema, &name, &of)?;
   let mut numbers: Vec<Number> = serde_json::from_value(rule["numbers"].clone())
     .map_err(|error| format!("Declare the rule's numbers as a list ({error})."))?;
+  let slots = numbers.len();
+  let ends = std::iter::once((rule["limit"]["upper"].as_str(), Some(of.as_str())))
+    .chain(numbers.iter().map(|n| (n.upper.as_deref(), n.of.as_deref())))
+    .filter_map(|(upper, of)| Some(json!({"name":upper?, "of":of,"stricter":-1})))
+    .collect::<Vec<_>>();
+  for end in ends {
+    numbers.push(serde_json::from_value(end).map_err(|e| e.to_string())?);
+  }
   check_names(&name, &numbers)?;
   let file = parsed(file)?;
   let lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
@@ -102,7 +113,8 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       number.range = values.range;
       number.check(&schema)?;
     }
-    rule["numbers"] = json!(numbers);
+    rule["numbers"] = json!(&numbers[..slots]);
+    rule["ends"] = json!(&numbers[slots..]);
   }
   for one in &lines.except {
     schema.place(&one.place)?;
@@ -127,7 +139,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   {
     return Err(format!("{name} = {beyond} lies outside of its own range"));
   }
-  rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "why": why });
+  rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"], "why": why });
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
@@ -152,6 +164,12 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
         rule.as_object_mut().and_then(|rule| rule.remove(name));
       }
     }
+  }
+  if slots != numbers.len() {
+    let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
+    declared.check_numbers(&schema)?;
+    let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
+    Settings::of(&schema, &declared, &unit, &kinds)?;
   }
   Ok(said.to_string())
 }
@@ -196,11 +214,14 @@ impl Settings {
   /// ends of a link.
   pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
+    let numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
     for one in &exceptions {
-      check_exception(&rule.numbers, &one.numbers, false)?;
+      check_exception(&numbers, &one.numbers, false)?;
     }
     let mut all = Self {
-      numbers: rule.numbers.clone(),
+      numbers,
+      slots: rule.numbers.len(),
+      upper: rule.limit.upper.clone(),
       severity: rule.severity.unwrap_or_default(),
       limit: unit.count(schema, &rule.limit.value)?,
       laid: exceptions.len(),
@@ -215,7 +236,69 @@ impl Settings {
       return Err(format!("`when` is one of {}", TIMES.join(", ")));
     }
     all.order(schema, kinds)?;
+    all.check_bands(schema, &rule.limit.name)?;
     Ok(all)
+  }
+
+  pub fn slots(&self) -> &[Number] {
+    &self.numbers[..self.slots]
+  }
+
+  pub fn end(&self, upper: &Option<String>) -> Option<&Number> {
+    let name = upper.as_ref()?;
+    self.numbers[self.slots..].iter().find(|n| n.name == *name)
+  }
+
+  /// A pair can come from two different exceptions. Check their intersection
+  /// with the same precedence as the judge, including a more specific repair.
+  fn check_bands(&self, schema: &Schema, primary: &str) -> Result<(), String> {
+    let bands = std::iter::once((primary, self.limit, &self.upper)).chain(
+      self
+        .slots()
+        .iter()
+        .map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64, &n.upper)),
+    );
+    for (name, low, upper) in bands {
+      let Some(end) = self.end(upper) else { continue };
+      let high = end.value.unwrap_or_default() as f64;
+      let lower = |one: &Exception| {
+        if name == primary {
+          one.limit
+        } else {
+          one.numbers.get(name).map(|&v| v as f64)
+        }
+      };
+      let upper = |one: &Exception| one.numbers.get(&end.name).map(|&v| v as f64);
+      let empty = Place::new();
+      let places = |get: &dyn Fn(&Exception) -> Option<f64>| {
+        std::iter::once(&empty)
+          .chain(self.exceptions.iter().filter(|e| get(e).is_some()).map(|e| &e.place))
+          .collect::<Vec<_>>()
+      };
+      let highs = places(&upper);
+      for a in places(&lower) {
+        for b in &highs {
+          if a.iter().any(|(key, v)| b.get(key).is_some_and(|w| v != w)) {
+            continue;
+          }
+          let both: Place = a.clone().into_iter().chain((*b).clone()).collect();
+          let here = |get: &dyn Fn(&Exception) -> Option<f64>| {
+            self
+              .last(self.exceptions.len(), &both, |e| get(e).is_some())
+              .and_then(|at| get(&self.exceptions[at]))
+          };
+          let (low, high) = (here(&lower).unwrap_or(low), here(&upper).unwrap_or(high));
+          if high - low < 2.0 {
+            return Err(format!(
+              "Leave at least one whole value between {name} = {low} and {} = {high} for {}",
+              end.name,
+              told(schema, &both)
+            ));
+          }
+        }
+      }
+    }
+    Ok(())
   }
 
   /// Work out by what the exceptions go, and refuse those that hold nowhere.
@@ -322,6 +405,7 @@ impl Settings {
     let more = more.collect::<Result<Vec<_>, String>>()?;
     self.exceptions.extend(more);
     self.order(schema, kinds)?;
+    self.check_bands(schema, &rule.limit.name)?;
     let everywhere = Exception {
       place: Place::new(),
       limit: lines.limit.map(|v| v as f64),

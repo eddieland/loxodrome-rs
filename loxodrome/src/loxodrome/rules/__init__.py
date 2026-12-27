@@ -9,6 +9,7 @@ from loxodrome.rules.quantities import Length, Quantity, meters, mm
 from loxodrome.rules.rule import (
     AtLeast,
     AtMost,
+    Band,
     Drawn,
     Example,
     Input,
@@ -29,6 +30,7 @@ __all__ = [
     "Area",
     "AtLeast",
     "AtMost",
+    "Band",
     "Input",
     "also",
     "setting",

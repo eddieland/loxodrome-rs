@@ -67,6 +67,7 @@ It says which lines take the time, which things on the map are the slow ones, wh
 
 | Your rule | Copy, as `.py`, `.rs` or `.ts` |
 | --- | --- |
+| A fault between two values | [`chute_clearance`](tests/park/rules/chute_clearance.py) |
 | Two flag alternatives, a length to check and a limit at each end | [`chute_run`](docs/numbers.md) |
 | A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |

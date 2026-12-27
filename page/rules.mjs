@@ -24,7 +24,11 @@ function answer(text) {
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
 /** Tie the displayed threshold to its limit and explain a variable breach. */
-export function describeLimit({ name, certain, alternatives }, threshold) {
+export function describeLimit({ name, upper, certain, alternatives }, threshold) {
+  if (upper) {
+    name += `, ${upper.name}`;
+    threshold = `between ${threshold} and ${threshold.replace(/^-?\d+/, String(upper.value))}`;
+  }
   const others = alternatives.join(", ");
   if (certain) return `${threshold} (${name}${others ? `, possibly also ${others}` : ""})`;
   const possible = others ? ` Other possible breaches include ${others}.` : "";

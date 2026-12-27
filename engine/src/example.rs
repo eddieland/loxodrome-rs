@@ -141,8 +141,16 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
     let (example, home) = rule.example(number)?;
     let mut differs = example.differs(rule, home, &said).err();
     let declared = &rule.section.rule;
-    if differs.is_none() && !declared.numbers.is_empty() && number + 1 == rule.section.examples.len() * HOMES.len() {
-      let names = declared.numbers.iter().filter(|n| n.stricter != 0).map(|n| &n.name);
+    if differs.is_none()
+      && (!declared.numbers.is_empty() || !declared.ends.is_empty())
+      && number + 1 == rule.section.examples.len() * HOMES.len()
+    {
+      let names = declared
+        .numbers
+        .iter()
+        .chain(&declared.ends)
+        .filter(|n| n.stricter != 0)
+        .map(|n| &n.name);
       for name in std::iter::once(&declared.limit.name).chain(names) {
         let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
         if !at || !beyond {
