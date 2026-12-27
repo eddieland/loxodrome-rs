@@ -2,11 +2,14 @@
 
 import gc
 import json
+import struct
 import sys
 import tempfile
 import zlib
+from contextlib import closing
 from importlib import import_module
 from pathlib import Path
+from resource import RUSAGE_SELF, getrusage
 from time import perf_counter
 from typing import Any
 
@@ -108,5 +111,54 @@ def main(n: int, method: str) -> None:
         print(method, n, size, f"{written - start:.4f}", f"{end - written:.4f}", flush=True)
 
 
+def whole(n: int) -> None:
+    """Exercise the finished writer on a loaded WKB table, including the judgement and all passing keys."""
+    from loxodrome.ext.tables import Table, open_map
+    from loxodrome.rules.keep import replay
+    from loxodrome.rules.load import Use
+    from loxodrome.rules.run import Judge
+
+    folder = Path("tests/park")
+    rules = Use(folder, only=folder / "rules/chute_steep.py")
+
+    def chute(i: int) -> bytes:
+        x, y = 120 + (i % 1000) * 0.000007001, 4 + (i // 1000) * 0.000009001
+        z = i % 1000 * 0.001
+        return struct.pack("<BII6d", 1, 1002, 2, x, y, 1.8 + z, x + 0.000021345, y, 1.7 + z)
+
+    data = pa.table(
+        {"id": pa.array(range(n), type=pa.int64()), "geometry": pa.array(map(chute, range(n)), pa.binary())}
+    )
+    chutes = Table(data, crs="OGC:CRS84", prefix="C:", z="m")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "park.lox"
+        with (
+            closing(open_map(rules.schema, chute=chutes)) as on,
+            closing(Judge(on.schema, rules.rule("chute.steep"))) as judge,
+        ):
+            gc.collect()
+            start = perf_counter()
+            original = on.keep(path, [judge], record_passes=True)
+            written = perf_counter()
+        assert not original["stopped"] and len(original["passed"]) == n
+        del data, chutes
+        gc.collect()
+        closed = perf_counter()
+        fresh = replay(path)
+        opened = perf_counter()
+        assert original == fresh
+        print(
+            "whole",
+            n,
+            path.stat().st_size,
+            f"{written - start:.3f}",
+            f"{opened - closed:.3f}",
+            getrusage(RUSAGE_SELF).ru_maxrss,
+        )
+
+
 if __name__ == "__main__":
-    main(int(sys.argv[1]), sys.argv[2])
+    if sys.argv[2] == "whole":
+        whole(int(sys.argv[1]))
+    else:
+        main(int(sys.argv[1]), sys.argv[2])

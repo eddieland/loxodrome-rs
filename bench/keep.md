@@ -55,3 +55,31 @@ for methods in "arrow json" "json arrow" "arrow json"; do
   done
 done
 ```
+
+## Check with the finished package
+
+After choosing the codec, I also timed a complete kept judgement. Each
+invented chute has two WKB vertices and a prefixed integer id. Every
+`chute.steep` comparison passes. Keep includes compilation, sandboxed
+judgement, recording every passing key and writing the file. Replay opens
+the file, rebuilds the map, judges and compares the reports. I also checked
+the returned reports for equality after the clock stopped.
+
+| Things | File bytes | Keep (s) | Replay (s) | Peak process RSS (KiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 61,737 | 0.131 | 0.125 | 89,888 |
+| 100,000 | 2,329,294 | 0.801 | 0.711 | 360,396 |
+| 1,000,000 | 22,966,878 | 6.802 | 7.303 | 2,704,180 |
+
+Medians of three fresh processes on the same shared machine during other
+builds. The initial table import is outside both clocks. Memory covers the
+whole process including import and keeping the first report for comparison.
+Allow several GiB for a million rows even when the file is small. To repeat
+with a release build of the wheel and the Arrow extra, run from the checkout.
+
+```sh
+make measures
+for trial in 1 2 3; do
+  for n in 1000 100000 1000000; do python -m bench.keep "$n" whole; done
+done
+```
