@@ -149,6 +149,34 @@ fn a_sound_rule_and_what_it_measured() {
 }
 
 #[test]
+fn a_gap_with_a_slash_in_its_id_is_not_a_near_pass() {
+  let about = json!({
+    "properties": [["chute", "staffed"]],
+    "rule": {
+      "id": "chute.clear", "version": 1, "text": "Clear.", "kind": "chute", "numbers": [],
+      "limit": {"name": "min_width_mm", "value": mm(100), "stricter": -1, "why": "Space"},
+      "exceptions": [{"where": {"staffed": true}, "limit": mm(50)}],
+    },
+    "examples": [{
+      "name": "Unstaffed", "things": [{"id": "A", "kind": "chute", "at": [[0, 0], [2, 0]], "values": {"staffed": false}}],
+      "expect": [{"on": "A", "value": mm(75), "at": [0, 0]}],
+    }],
+  });
+  let map = json!({"chute": [
+    {"id": "c/one", "at": [[0, 0], [2000, 0]]},
+    {"id": "staffed", "at": [[0, 0], [2000, 0]], "staffed": true},
+  ]});
+  let body = "(f64.store (i32.const 16) (f64.const 75000)) (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
+  let report = told("gap-with-slash", about, body, &map);
+  assert_eq!(report["map"]["no_verdict"], 1, "{report:#}");
+  assert_eq!(
+    report["map"]["nearly_fail"],
+    json!([["staffed", "75 mm", "50 mm"]]),
+    "{report:#}"
+  );
+}
+
+#[test]
 fn what_a_finding_names_beside_the_thing() {
   let next = "(if (f64.eq (local.get $depth) (f64.const 150000)) (then (drop (call $name (i32.const 1)))))";
   let body = format!("{DEPTH} {next} (i32.const 0)");

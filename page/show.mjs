@@ -1,6 +1,7 @@
 // Any map on any schema, judged by all of its rules and drawn. `make show` puts beside it what it loads.
 
 import { judge } from "./index.mjs";
+import { describeLimit } from "./rules.mjs";
 
 const load = async (name) => {
   const response = await fetch(name);
@@ -70,12 +71,8 @@ function draw({ kinds }, rows, said) {
     for (const { rule, subjects, measured, unit, severity, limit, at } of told.findings) {
       for (const id of subjects) look(id, severity);
       const [found, allowed] = [measured, limit.value].map((value) => `${value} ${unit}`.trim());
-      const others = limit.alternatives.join(", ");
-      const names = limit.certain
-        ? limit.name + (others ? `, possibly also ${others}` : "")
-        : `one of ${limit.name}, ${others}`;
       const what = limit.certain ? "the limit" : "a possible limit";
-      lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, ${what} is ${allowed} (${names})`, [at.lat_ndeg, at.lon_ndeg]]);
+      lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, ${what} is ${describeLimit(limit, allowed)}`, [at.lat_ndeg, at.lon_ndeg]]);
     }
     for (const { rule, subjects, reason, about } of told.gaps) {
       for (const id of subjects) look(id, "unknown");

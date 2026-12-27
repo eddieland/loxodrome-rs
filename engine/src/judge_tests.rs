@@ -588,7 +588,9 @@ fn damaged_rules_are_refused_and_nothing_breaks() {
     "true",
   ];
   let mut opened = 0;
-  for _ in 0..4000 {
+  // The stricter section format refuses more mutations before they can be
+  // judged.
+  for _ in 0..5000 {
     let mut all: Vec<&str> = whole.split_inclusive([',', ':', '[', '{', '}', ']']).collect();
     for _ in 0..=next(2) {
       let at = next(all.len());
