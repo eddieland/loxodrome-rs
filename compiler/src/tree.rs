@@ -261,6 +261,7 @@ impl Reader {
         maybe(part(2), |one| self.expr(one))?,
         self.expr(part(1))?,
       ),
+      "set_present" => Do::SetPresent(self.expr(part(0))?, self.expr(part(1))?),
       "do" => Do::Expr(self.expr(part(0))?),
       "if" => Do::If(vec![(self.expr(part(0))?, body(part(1))?)], maybe(part(2), body)?),
       "while" => Do::While(self.expr(part(0))?, body(part(1))?),

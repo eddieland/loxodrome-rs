@@ -192,6 +192,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 
 - **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
 - **A list `[thing, value]` takes the place of an object of your own**, as in `posts.map((post): [Post, Length] => [post, …])`.
+- Check `let widest = widths[0]` with `if (widest === undefined) return null` before the loop. Each `widest = one` keeps that check if `one` is present. Check a possibly absent candidate before assigning it.
 - **`!` stops the rule if there is nothing**, behind `list[0]`, `at` and `find`. It is refused behind anything else: ask with `if`.
 
 ## What goes wrong most
