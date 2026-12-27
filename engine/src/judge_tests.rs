@@ -26,7 +26,7 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 2, "words_of_core": 2, "schema": on()["digest"], "words": {},
+    "format": 3, "words_of_core": 3, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
     "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
@@ -465,8 +465,8 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(1), "rebuild for format"),
-    ("/format", json!(3), "rebuild for format"),
+    ("/format", json!(crate::rule::FORMAT - 1), "rebuild for format"),
+    ("/format", json!(crate::rule::FORMAT + 1), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -1273,12 +1273,12 @@ const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=
 fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
   let mut old = section();
   old["rule"].as_object_mut().unwrap().remove("numbers");
-  old["format"] = json!(1);
+  old["format"] = json!(2);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 1 is unsupported, rebuild for format 2."
+    "Rule format 2 is unsupported, rebuild for format 3."
   );
-  old["format"] = json!(2);
+  old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
 }
 
@@ -1581,6 +1581,7 @@ fn replay_keeps_every_target_even_a_gap_and_a_pass() {
     "thing": [{"id":"first@/%","likes":[]},{"id":"A@/B"},{"id":"A%40%2FB"},{"id":"C"},{"id":"extra"}]
   }));
   let run = |rule, expected_call| {
+    crate::judge::judge_passes(rule, 1);
     let asked = judge_at(rule, 1, 0) == -1;
     assert_eq!(asked, expected_call);
     if asked {
@@ -1599,6 +1600,7 @@ fn replay_keeps_every_target_even_a_gap_and_a_pass() {
   let mut rule = open(&declared).unwrap();
   judge_remember(rule, 1);
   let initial = run(rule, true);
+  assert_eq!(initial["passed"], json!(["thing.wide/first%40%2F%25@C"]));
   assert_eq!(initial["findings"][0]["key"], "thing.wide/first%40%2F%25@A%40%2FB");
   assert_eq!(initial["gaps"][0]["key"], "thing.wide/first%40%2F%25@A%2540%252FB");
   for (limit, special, failures, gaps) in [(120, 50, 1, 2), (120, 90, 2, 1), (120, 120, 3, 0), (100, 50, 1, 1)] {
@@ -1613,6 +1615,7 @@ fn replay_keeps_every_target_even_a_gap_and_a_pass() {
     let expected = run(fresh, true);
     assert_eq!(expected["findings"].as_array().unwrap().len(), failures);
     assert_eq!(expected["gaps"].as_array().unwrap().len(), gaps);
+    assert_eq!(expected["passed"].as_array().unwrap().len(), 3 - failures - gaps);
     assert_eq!(run(rule, false), expected);
     drop_rule(fresh);
   }
@@ -1657,11 +1660,13 @@ fn a_rule_gap_cancels_pending_readings_and_replays_its_own_names() {
   map(&json!({"crs":"OGC:CRS84","thing":[{"id":"P@/%","likes":[]},{"id":"discarded"},{"id":"missing"}]}));
   judge_remember(rule, 1);
   assert_eq!(judge_at(rule, 0, 0), -1);
-  emit(1, 20_000., -1);
+  crate::judge::judge_passes(rule, 1);
+  emit(1, 110_000., -1);
   name(2);
   judge_gap_said(rule, "cannot_measure", "missing").unwrap();
   let original = judge_said(rule).unwrap();
   assert_eq!(original["findings"], json!([]));
+  assert_eq!(original["passed"], json!([]));
   assert_eq!(original["gaps"][0]["key"], "thing.wide/P%40%2F%25");
   assert_eq!(original["gaps"][0]["subjects"], json!(["P@/%", "missing"]));
   assert_eq!(judge_at(rule, 0, 0), -2);

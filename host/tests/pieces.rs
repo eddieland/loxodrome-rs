@@ -37,7 +37,7 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
     ("walk", "next", "a", 0)
   };
   let section = json!({
-    "format": 2,"words_of_core": 2,"schema":layout().digest(),
+    "format": 3,"words_of_core": 3,"schema":layout().digest(),
     "properties":[["track",if wrong {"next"}else{p}]],
     "rule":{"numbers": [],"id":format!("track.{name}"),"version":2,"kind":"track","link":null,"text":"Count steps.",
       "limit":{"name":"max_steps","value":0,"stricter":1,"why":"Every step matters"}},
@@ -235,14 +235,23 @@ fn replay_three_readings_whole_and_in_pieces() -> Result<(), Box<dyn std::error:
     for (i, profile) in [unknown, &higher, "", busy, unknown].into_iter().enumerate() {
       session::select(map);
       saved[0].lay(&schema, "", profile)?;
-      let replay = report_open(&mut saved, profile)?;
+      let replay = loxodrome_host::report_open_recording(&mut saved, profile, true)?;
       assert_eq!(saved[0].asked().judged, if i == 0 { 2 } else { 0 });
       let mut fresh = [Rule::new(&host, &schema, &bytes, &[])?];
       fresh[0].lay(&schema, "", profile)?;
-      let expected = report_open(&mut fresh, profile)?;
+      let expected = loxodrome_host::report_open_recording(&mut fresh, profile, true)?;
+      let keys = if i == 1 || i == 3 {
+        json!([])
+      } else {
+        json!(["post.room/P%40%2F%25@C%2F%252F%40"])
+      };
+      assert_eq!(expected["passed"], keys);
+      assert_eq!(expected["tried"]["passed"], json!([]));
+      assert!(report_open(&mut fresh, profile)?.get("passed").is_none());
       assert_eq!(expected["stopped"], json!([]));
       assert_eq!(replay, expected, "{language} review {i}");
       let mut worker = Pieces::new(&schema, &[&bytes], profile, &Default::default(), &Default::default())?;
+      worker.record_passes(true);
       let cut = worker.cut(data, &[vec![50000], vec![]], 32)?;
       assert!(cut.plan.pieces.len() > 1);
       let mut replies = Vec::new();

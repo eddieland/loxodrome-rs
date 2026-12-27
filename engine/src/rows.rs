@@ -378,6 +378,21 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     all.header.values_mut().for_each(Value::sort_all_objects);
     read(&map.schema, &all)?
   };
+  // An omitted header leaves a live window alone. Replace it atomically
+  // with the edit, or explicitly return to a complete map with null.
+  let window = all
+    .header
+    .get("covers")
+    .map(|value| {
+      if value.is_null() {
+        Ok(None)
+      } else {
+        crate::map::Window::read(map, value)
+          .map(Some)
+          .map_err(|why| format!("covers: {why}"))
+      }
+    })
+    .transpose()?;
   let Given { mut tables, removed } = given;
   let mut edited = HashSet::with_capacity(tables.iter().map(|(t, _)| t.ids.len()).sum());
   let mut repeated = HashSet::new();
@@ -400,6 +415,10 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     }
   }
   // Nothing can fail after this point.
+  let new_window = map.ids.count() > 0 && window.is_some();
+  if let Some(window) = window {
+    map.window = window;
+  }
   let first_table = map.ids.count() > 0 && tables.iter().any(|(batch, _)| map.missing_table(batch.kind).is_some());
   let previous = std::mem::take(&mut map.incomplete);
   let was_incomplete = !map.omitted.is_empty();
@@ -437,7 +456,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   changed.extend(map.connect_rows(partial));
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.
-  if first_table || previous != map.incomplete || was_incomplete || !map.omitted.is_empty() {
+  if new_window || first_table || previous != map.incomplete || was_incomplete || !map.omitted.is_empty() {
     changed.extend(0..map.ids.count() as Thing);
     came.extend(0..map.ids.count() as Thing);
   }

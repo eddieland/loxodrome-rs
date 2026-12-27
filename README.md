@@ -68,6 +68,8 @@ What rules ask again and again is a function beside them, as in [`words.py`](exa
 
 ## A map
 
+[Data in, verdicts out](docs/in-and-out.md) follows a park survey through a nightly Python run, an inspection lookup and a comparison with the last run. See [which fixes can be proved](docs/results.md#when-a-finding-disappears).
+
 In Python, [open a map from Shapely or Arrow](docs/tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
 
 All hosts take JSON rows of each kind, with the names and the units that you have.
@@ -88,18 +90,24 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
   Include `"crs":"OGC:CRS84"` on every map and edit.
 - If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
-- **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
+- **`"swing": []` says that there is no swing in the area supplied.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
 - A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Both copies of a repeated id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
-- **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
+- **Keep each drawing within 20 km of its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
 - An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, or you open a fresh map. See [anonymous edits](docs/wiki/Missing-values.md#anonymous-edits).
 
 `lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
 
+## Judge a window
+
+Give [`covers.shell`](contract.md#map-coverage) alongside `crs` for a window cut from a larger map. Use the same longitude and latitude pairs as a drawing. Survey corners can be up to 600 km from the first corner. Each edge follows the shorter arc cut from WGS84 by a plane through both corners and Earth's center. Include every shape that touches the window. Use `covers.kinds` for a smaller or larger outline per table, or `"world"` for a complete table. Without `covers` the engine assumes global scope.
+
+A post half a meter inside the window needs more map for a two-meter search. The gap says `outside_coverage` and names the table. Even an interior post can carry a slide outside the window. If the host knows that every frame comes within 3 m of each post it names, give `"incoming_m": {"frame.posts": 3}` inside `covers` to allow interior counts. [Worked example and measurements](docs/coverage.md).
+
 ## Judge a map in pieces
 
-A host with a complete snapshot can send work to several workers. Each job gets findings, a pass, or a reason for no verdict and the ids of any missing rows. A worker that lost the far end of a linked line cannot pass it. Rule files stay the same.
+A host with one snapshot can send work to several workers. Each job gets findings, a pass, or a reason for no verdict and the ids of any missing rows. A worker that lost the far end of a linked line cannot pass it. Rule files stay the same.
 
 ```python
 from loxodrome.rules.pieces import Pieces
@@ -111,13 +119,15 @@ replies = [host.work(piece, rows) for piece, rows in zip(plan["pieces"], cut["ro
 result = host.join(plan, replies)
 ```
 
+For a gate drawn only by its posts, the host can pass `owners={"gate7": [1, 0]}` to `cut` to give its jobs to another piece. Other jobs follow their first drawn position or default to (0, 0) without one.
+
 Keep the plan at the source. Each call of `work` can run elsewhere with the same modules and settings. Read `result["jobs"]` as well as `result["report"]`. Run whole when the native host's map-wide fuel limit matters. [Host calls in Rust, Python and TypeScript](docs/wiki/Hosts.md#checked-pieces) · [What is checked](contract.md#checked-pieces) · [When cutting pays](bench/pieces/README.md).
 
 ## Rules
 
-A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
+A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements gives no comparison key.
 
-Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Use `--record-passes` to keep each passing key in `passed`, including under `tried`. Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 
@@ -345,6 +355,8 @@ make test-wasm   # what a page loads, in Node
 ```bash
 make test-native # the same modules outside of a browser
 ```
+
+Compare [generated rules](tests/random_rules/README.md) across Python, TypeScript and Rust with `make test-random-rules`. This also runs in `make test-native`.
 
 ```bash
 make test-page   # drags a swing in Chromium and compares with Python

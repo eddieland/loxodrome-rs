@@ -335,10 +335,13 @@ mod rules {
   impl Pieces {
     #[new]
     fn new(schema: &str, modules: Vec<Vec<u8>>, profile: &str, settings: &str) -> PyResult<Self> {
-      let (files, times) = serde_json::from_str(settings).map_err(invalid)?;
+      let (files, times, record_passes) = serde_json::from_str(settings).map_err(invalid)?;
       let bytes: Vec<_> = modules.iter().map(Vec::as_slice).collect();
       loxodrome_host::pieces::Pieces::new(schema, &bytes, profile, &files, &times)
-        .map(Self)
+        .map(|mut pieces| {
+          pieces.record_passes(record_passes);
+          Self(pieces)
+        })
         .map_err(PyValueError::new_err)
     }
 
@@ -346,8 +349,12 @@ mod rules {
       serde_json::to_string(self.0.inputs()).map_err(invalid)
     }
 
-    fn cut(&self, data: &str, cuts: [Vec<i64>; 2], budget: usize) -> PyResult<String> {
-      let cut = self.0.cut(data, &cuts, budget).map_err(PyValueError::new_err)?;
+    fn cut(&self, data: &str, cuts: [Vec<i64>; 2], budget: usize, owners: &str) -> PyResult<String> {
+      let owners = serde_json::from_str(owners).map_err(invalid)?;
+      let cut = self
+        .0
+        .cut_with_owners(data, &cuts, budget, &owners)
+        .map_err(PyValueError::new_err)?;
       serde_json::to_string(&cut).map_err(invalid)
     }
 

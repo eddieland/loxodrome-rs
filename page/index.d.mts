@@ -1,4 +1,11 @@
 export type Bytes = ArrayBuffer | Uint8Array;
+/** A map header. Shell positions are [longitude, latitude] in nanodegrees. */
+export interface Covers {
+  shell: [number, number][];
+  kinds?: Record<string, { shell: [number, number][] } | "world">;
+  /** Maximum distance from a source to a target by forward property, in meters. */
+  incoming_m?: Record<string, number>;
+}
 export interface Place {
   lat_ndeg: number;
   lon_ndeg: number;
@@ -11,7 +18,12 @@ export interface Result {
 export interface Finding extends Result {
   version: number;
   at: Place | null;
+  /** One-based source row for a schema finding. */
+  row?: number;
+  kind?: string;
   property?: string;
+  found?: unknown;
+  expected?: string;
   detail?: string;
   measured: number;
   unit: string;
@@ -29,6 +41,8 @@ export interface Gap extends Result {
 export interface Results {
   findings: Finding[];
   gaps: Gap[];
+  /** One key per passing comparison, with repeats, when recordPasses is enabled. */
+  passed?: string[];
   not_in_data: Record<string, number>;
   stopped: { rule: string | null; why: string }[];
 }
@@ -43,5 +57,5 @@ export function judge(
   layout: string,
   rows: string,
   modules: readonly Bytes[],
-  options?: { profile?: string; engine?: Bytes }
+  options?: { profile?: string; engine?: Bytes; recordPasses?: boolean }
 ): Promise<Report>;

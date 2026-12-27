@@ -74,7 +74,7 @@ pub struct Session {
   pub(crate) call: Judgement,
   // Only interpreted rules can start another judgement on the same thread.
   active: Option<i32>,
-  parents: Vec<(i32, Judgement)>,
+  parents: Vec<SuspendedJudgement>,
   /// How many numbers of lines that were made are used up.
   made: Thing,
   along: along::Along,
@@ -85,6 +85,12 @@ pub struct Session {
   reasons: Shelf<Unknown>,
   /// The last of them that nobody asked for yet.
   why: Option<i32>,
+}
+
+struct SuspendedJudgement {
+  rule: i32,
+  call: Judgement,
+  emission_places: Vec<Option<Place>>,
 }
 
 /// What belongs to one judgement, even while the host runs another one.
@@ -116,6 +122,15 @@ pub(crate) struct Judgement {
   wrong_look: Option<&'static str>,
   invalid: bool,
   cause: Option<String>,
+}
+
+impl Judgement {
+  fn emission_pins(&mut self) -> impl Iterator<Item = &mut i32> {
+    self
+      .emitted
+      .iter_mut()
+      .flat_map(|one| std::iter::once(&mut one.place).chain(one.shown.iter_mut().map(|(_, place)| place)))
+  }
 }
 
 /// Additional numbers declared by the rule. An input survives every emit.
@@ -246,21 +261,35 @@ impl Session {
   /// The judge owns the accumulating report, so recursive use of that
   /// very judge would mix two reports.
   pub fn enter(&mut self, rule: i32) -> Result<(), &'static str> {
-    if self.active == Some(rule) || self.parents.iter().any(|(parent, _)| *parent == rule) {
+    if self.active == Some(rule) || self.parents.iter().any(|parent| parent.rule == rule) {
       return Err("the same judge is already running");
     }
-    if let Some(parent) = self.active.replace(rule) {
-      self.parents.push((parent, std::mem::take(&mut self.call)));
+    if let Some(rule) = self.active.replace(rule) {
+      let mut call = std::mem::take(&mut self.call);
+      // Save pins already handed to the judge before retiring the rule's
+      // tickets.
+      let emission_places = call.emission_pins().map(|pin| self.place(*pin)).collect();
+      self.parents.push(SuspendedJudgement {
+        rule,
+        call,
+        emission_places,
+      });
       self.retire();
     }
     Ok(())
   }
 
   pub(crate) fn leave(&mut self) {
-    self.active = self.parents.pop().map(|(parent, call)| {
+    self.active = self.parents.pop().map(|mut parent| {
       self.retire();
-      self.call = call;
-      parent
+      for (pin, place) in parent.call.emission_pins().zip(parent.emission_places) {
+        let restored = self.hold_place(place);
+        if restored != NOTHING {
+          *pin = restored;
+        }
+      }
+      self.call = parent.call;
+      parent.rule
     });
   }
 
@@ -316,11 +345,15 @@ impl Session {
         .map()
         .and_then(|m| m.omission(thing)?.finding["key"].as_str().map(str::to_owned));
     }
+    let id = self.map().expect("selected map").id(thing).to_owned();
+    self.block_read(reason, id);
+    self.touch(thing as i32);
+  }
+
+  fn block_read(&mut self, reason: &'static str, about: String) {
     self.call.emitted.clear();
     self.call.named.truncate(self.call.judged);
-    let id = self.map().expect("selected map").id(thing).to_owned();
-    self.call.blocked.get_or_insert((reason, id));
-    self.touch(thing as i32);
+    self.call.blocked.get_or_insert((reason, about));
   }
 
   fn full_list(&mut self, list: i32) -> Option<&Vec<f64>> {
@@ -331,22 +364,26 @@ impl Session {
     self.lists.get(list)
   }
 
-  fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
+  fn read_links(&mut self, thing: i32, property: i32, ids_only: bool) -> Option<&[Thing]> {
     let thing = self.touch(thing)?;
-    if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
-      if reason != "missing_table"
+    let map = self.map()?;
+    let gap = if ids_only {
+      map.blocked_incoming(thing, property as usize)
+    } else {
+      map.blocked_link(thing, property as usize)
+    };
+    if let Some((reason, target)) = gap {
+      if matches!(reason, "missing_thing" | "unknown_incoming")
         && let Some(t) = self.map()?.ids.find(&target)
         && self.map()?.omission(t).is_some()
       {
         self.block(reason, t);
       } else {
-        self.call.emitted.clear();
-        self.call.named.truncate(self.call.judged);
-        self.call.blocked.get_or_insert((reason, target));
+        self.block_read(reason, target);
       }
       return None;
     }
-    self.map()?.links(thing, property as usize)
+    self.map()?.recorded_links(thing, property as usize)
   }
 
   fn touch(&mut self, thing: i32) -> Option<Thing> {
@@ -493,6 +530,7 @@ macro_rules! each_step {
       judge_emitted(rule: i32) -> i32;
       judge_measured(rule: i32, value: f64, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      judge_passes(rule: i32, yes: i32) -> i32;
       judge_remember(rule: i32, yes: i32) -> i32;
       judge_reuse(previous: i32, next: i32) -> i32;
       judge_nothing(rule: i32) -> i32;
@@ -755,13 +793,15 @@ pub fn text_of(thing: i32, property: i32) -> i32 {
 
 /// How many links, -1 if the data does not say.
 pub fn link_count(thing: i32, property: i32) -> i32 {
-  handle(with(|session| Some(session.read_links(thing, property)?.len() as i32)))
+  handle(with(|session| {
+    Some(session.read_links(thing, property, false)?.len() as i32)
+  }))
 }
 
 /// The thing at a link. It may not be on the map: see [`kind`].
 pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
   handle(with(|session| {
-    let links = session.read_links(thing, property)?;
+    let links = session.read_links(thing, property, false)?;
     let target = *links.get(at as usize)? as i32;
     session.touch(target)?;
     Some(target)
@@ -772,21 +812,17 @@ pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
 /// links. As with link_count, an unknown list gives -1.
 pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
   handle(with(|session| {
-    let from = session.touch(thing)?;
     let to = session.touch(other)?;
     let p = usize::try_from(property).ok()?;
     let map = session.map()?;
-    if map.incomplete.contains_key(&p) {
-      // A reverse list must account for sources outside this piece too.
-      session.read_links(thing, property)?;
-      return None;
-    }
     let one = map.schema.properties.get(p)?;
     if !one.to.contains(&map.kind(to)) {
       return None;
     }
-    let links = map.links(from, p)?;
-    if links.len() < one.at_least as usize || (links.is_empty() && one.link == "one" && !one.optional) {
+    let minimum = one.at_least as usize;
+    let required = one.link == "one" && !one.optional;
+    let links = session.read_links(thing, property, true)?;
+    if links.len() < minimum || (links.is_empty() && required) {
       return None;
     }
     Some(i32::from(links.contains(&to)))

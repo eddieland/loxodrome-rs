@@ -192,8 +192,16 @@ impl Session {
       self.not_known(BEYOND_REACH, from.thing);
       return None;
     }
-    if let Some(name) = kinds.iter().find_map(|&k| map.missing_table(k as u8)) {
+    let requested = kinds.iter().map(|&k| k as u8);
+    if let Some(name) = requested.clone().find_map(|k| map.missing_table(k)) {
       self.call.blocked.get_or_insert(("missing_table", name.to_owned()));
+      self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
+      return None;
+    }
+    if let Some(window) = &map.window
+      && let Some(kind) = window.outside(requested, from.ecef, &frame, &own, within)
+    {
+      self.block_read("outside_coverage", map.schema.table(kind).to_owned());
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
       return None;
     }

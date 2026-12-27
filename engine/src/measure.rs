@@ -159,20 +159,25 @@ fn area_frame(map: &Map, area: Thing) -> LocalFrame {
 }
 
 /// Whether a closed ring holds a point. Its border belongs to it.
-pub(crate) fn in_ring(ring: &[PlanePoint], [x, y]: PlanePoint) -> bool {
+pub(crate) fn in_ring(ring: &[PlanePoint], point: PlanePoint) -> bool {
   let mut inside = false;
-  for (index, &[ax, ay]) in ring.iter().enumerate() {
-    let [bx, by] = ring[(index + 1) % ring.len()];
-    let side = i128::from(bx - ax) * i128::from(y - ay) - i128::from(by - ay) * i128::from(x - ax);
-    let between = |a: i64, b: i64, c: i64| a.min(b) <= c && c <= a.max(b);
-    if side == 0 && between(ax, bx, x) && between(ay, by, y) {
+  for (index, &a) in ring.iter().enumerate() {
+    let Some(crosses) = crosses_ray(a, ring[(index + 1) % ring.len()], point) else {
       return true;
-    }
-    if (ay > y) != (by > y) && (side > 0) == (by > ay) {
-      inside = !inside;
-    }
+    };
+    inside ^= crosses;
   }
   inside
+}
+
+/// Does this edge cross the ray to the right? None on the edge itself.
+/// Count just one of the two edges through a vertex on a crossing.
+pub(crate) fn crosses_ray(a: PlanePoint, b: PlanePoint, point: PlanePoint) -> Option<bool> {
+  let side = crate::meet::side(a, b, point);
+  if side == 0 && (0..2).all(|i| a[i].min(b[i]) <= point[i] && point[i] <= a[i].max(b[i])) {
+    return None;
+  }
+  Some((a[1] > point[1]) != (b[1] > point[1]) && (side > 0) == (b[1] > a[1]))
 }
 
 /// Size of an area in square meters. `None` if it has no positions.

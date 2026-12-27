@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use loxodrome_engine::{judge, pieces, session, settings};
-pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Plan, Receipt, Status};
+pub use pieces::{Answer, Cut, Cuts, Inputs, Manifest, Owner, Owners, Plan, Receipt, Status};
 use serde_json::{Value, json};
 use wasmtime::{Caller, Config};
 
@@ -18,6 +18,7 @@ pub struct Joined {
 
 /// Use one per thread. No change to the linker of a whole-map host.
 pub struct Pieces {
+  record_passes: bool,
   layout: String,
   profile: String,
   pub(crate) rules: Vec<Rule>,
@@ -114,11 +115,20 @@ impl Pieces {
       inputs.push(spec);
     }
     Ok(Self {
+      record_passes: false,
       layout: layout.into(),
       profile: profile.into(),
       rules,
       inputs,
     })
+  }
+
+  /// Use the same setting on the planner, workers and merger.
+  pub fn record_passes(&mut self, yes: bool) {
+    self.record_passes = yes;
+    for spec in &mut self.inputs {
+      spec.record_passes = yes;
+    }
   }
 
   /// What each rule may need, before seeing any data.
@@ -130,6 +140,15 @@ impl Pieces {
   /// As [pieces::cut].
   pub fn cut(&self, data: &str, cuts: &Cuts, max_rows: usize) -> Result<Cut, String> {
     pieces::cut(&self.layout, data, &self.inputs, cuts, max_rows)
+  }
+
+  /// Assign some first ids to explicit cells, keeping the first position for
+  /// the rest.
+  ///
+  /// # Errors
+  /// As [pieces::cut_with_owners].
+  pub fn cut_with_owners(&self, data: &str, cuts: &Cuts, max_rows: usize, owners: &Owners) -> Result<Cut, String> {
+    pieces::cut_with_owners(&self.layout, data, &self.inputs, cuts, max_rows, owners)
   }
 
   /// Judge the covered jobs, stopping a failed rule on this piece only.
@@ -182,7 +201,7 @@ impl Pieces {
     let mut ids: Vec<_> = self.inputs.iter().map(|r| r.id.clone()).collect();
     ids.extend(checks.ids);
     let mut notes = settings::strangers(&self.profile, &ids)?;
-    let (mut main, mut tried) = (Sums::default(), Sums::default());
+    let (mut main, mut tried) = (Sums::new(self.record_passes), Sums::new(self.record_passes));
     notes.extend(checks.notes);
     main.findings = checks.findings;
     for one in merged.heard {

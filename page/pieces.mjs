@@ -4,9 +4,11 @@ import { Measures, Rule, ask, together } from "./rules.mjs";
 
 export class Pieces {
   #inputs = [];
+  #recordPasses;
   get inputs() { return structuredClone(this.#inputs); }
 
-  constructor(core, layout, modules, { profile = "", files = {}, times = {} } = {}) {
+  constructor(core, layout, modules, { profile = "", files = {}, times = {}, recordPasses = false } = {}) {
+    this.#recordPasses = recordPasses;
     if (!core.inspect) throw new Error("load page/pieces.wasm for this host");
     const link = (word) => (thing, property, ...rest) => {
       core.piece_link(property);
@@ -41,6 +43,7 @@ export class Pieces {
         const rule = new Rule(this.core, layout, bytes, this.measures, { profile, file });
         this.rules.push(rule);
         const inputs = this.call("inputs", [inspect(bytes), parts, file, profile, times[id] ?? 1], rule);
+        if (recordPasses) inputs.record_passes = true;
         const wrong = rule.check();
         if (wrong.length) throw new Error(wrong.join("\n"));
         this.call("begin", inputs, rule);
@@ -56,8 +59,8 @@ export class Pieces {
     return ask(this.core, "piece_" + operation, JSON.stringify(args), rule?.number);
   }
 
-  cut(rows, cuts, maxRows = 4096) {
-    return this.call("cut", [this.layout, rows, this.#inputs, cuts, maxRows]);
+  cut(rows, cuts, maxRows = 4096, owners = {}) {
+    return this.call("cut", [this.layout, rows, this.#inputs, cuts, maxRows, owners]);
   }
 
   work(piece, rows) {
@@ -99,7 +102,7 @@ export class Pieces {
   join(plan, replies) {
     const numbers = this.rules.map((rule) => rule.number);
     const { jobs, heard, findings } = this.call("merge", [numbers, this.#inputs, plan, replies]);
-    return { jobs, report: together(this.core, heard, [], this.profile, this.call("validation", [this.profile, findings])) };
+    return { jobs, report: together(this.core, heard, [], this.profile, this.call("validation", [this.profile, findings]), this.#recordPasses) };
   }
 
   close() {

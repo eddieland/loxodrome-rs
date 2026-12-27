@@ -35,20 +35,53 @@ def run() -> None:
     assert joined["report"]["findings"] == []
     assert [job["status"] for job in joined["jobs"]] == ["no_verdict", "findings", "passed", "passed"]
     assert joined["jobs"][0]["reason"] == "stopped"
+    # The successful piece cannot publish a pass for a rule that stopped elsewhere.
+    recording = Pieces(
+        layout.read_text(),
+        [(root / "post_fills.ts.wasm").read_bytes()],
+        files={"post.fills": 'severity="info"\nmax_posts=1\nwhy="Allow one"'},
+        record_passes=True,
+    )
+    cut = recording.cut(map_text, [[0], []])
+    receipts = [recording.work(piece, rows) for piece, rows in zip(cut["plan"]["pieces"], cut["rows"])]
+    assert any(a["said"] and a["said"]["passed"] == ["post.fills/fine"] for r in receipts for a in r["answers"])
+    joined = recording.join(cut["plan"], reversed(receipts))
+    assert joined["report"]["stopped"] and joined["report"]["passed"] == []
+    assert all(not (job["said"] or {}).get("passed") for job in joined["jobs"])
     with TemporaryDirectory() as temp:
         data = Path(temp) / "map.json"
         profile = Path(temp) / "profile.toml"
         for case in cases:
             profile.write_text(case["profile"])
             paths = [Path(name) for name in case["modules"]]
-            worker = Pieces(layout.read_text(), [p.read_bytes() for p in paths], profile.read_text())
-            cut = worker.cut(case["data"], case["cuts"])
+            record = "passed" in case["report"]
+            worker = Pieces(
+                layout.read_text(), [p.read_bytes() for p in paths], profile.read_text(), record_passes=record
+            )
+            cut = worker.cut(case["data"], case["cuts"], owners=case.get("owners"))
+            if case.get("owners"):
+                assert [p["owner"] for p in cut["plan"]["pieces"]] == [[0, 1], [1, 1]]
+                try:
+                    worker.cut(case["data"], case["cuts"], owners={"P": (0, 2)})
+                except ValueError as error:
+                    assert "outside the cuts" in str(error)
+                else:
+                    raise AssertionError("accepted an owner outside the cuts")
             assert cut["plan"]["rules"] == case["plan"]["rules"]
             replies = [worker.work(m, rows) for m, rows in zip(cut["plan"]["pieces"], cut["rows"])]
             result = worker.join(cut["plan"], reversed(replies))
             data.write_text(case["data"])
             cmd = subprocess.run(
-                [root / "debug/lox-judge", "--profile", profile, layout, data, *paths], capture_output=True
+                [
+                    root / "debug/lox-judge",
+                    *(["--record-passes"] if record else []),
+                    "--profile",
+                    profile,
+                    layout,
+                    data,
+                    *paths,
+                ],
+                capture_output=True,
             )
             whole = json.loads(cmd.stdout)
             assert cmd.returncode == (4 if whole["findings"] else 0)

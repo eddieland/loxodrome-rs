@@ -15,6 +15,7 @@ uv run lox profile rules/tree_load.py --against clean
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
 Use [the park survey guide](docs/geometry.md) for named geometry. Give every map and edit `"crs":"OGC:CRS84"` with longitude first. A schema finding appears once. Follow a gap’s `cause` to its key.
 Give an explicit empty table for a kind known to have no members. Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
 
@@ -118,6 +119,8 @@ Use `links_to` when you only need to check membership. A frame can name a differ
 
 **`near(Kind, to, within)` finds what lies near** a place or a thing, the nearest first: `near::<Kind>(to, within)?` in Rust. It comes from `loxodrome.rules`, and the rule says how far it looks: `reach=meters(2)`, `reach: meters(2)`, `.reach(meters(2))`. That counts from what is judged: from a thing that a link leads to, less of it is left, and beyond it there is no verdict, `beyond_reach`. A place finds also the thing that it is on. What crosses there can be 0.1 mm away, as fine as the map is, so never look exactly 0 or 1 m far: an example that needs that fails at some place on Earth.
 
+**A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+
 **On [pieces](contract.md#checked-pieces) the same rule file works.** Give `make try` a small example that exercises the farthest search. The engine checks `reach` there and again on the real map. It works out which links to follow from the compiled rule and its measurements. A search around a list member can need rows far from the first member. The native host checks aggregate fuel separately on each piece.
 
 For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
@@ -130,7 +133,7 @@ Lengths, distances, `nearest` and `place_along` use the plan. A line needs two d
 
 ## More than one answer
 
-Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. A call with no emissions and an empty return passes.
+Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. An empty return with no emissions gives no comparison key.
 
 The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P@A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P@B", …)` for B. Use `S/P` for a finding or gap on the link from S to P, and `S/P@A` for an emission about A. The key follows those ids even when the search order changes. In every expected key write `%25` for `%`, `%2F` for `/` and `%40` for `@` inside an id. Keep the original ids when drawing the map.
 
@@ -169,6 +172,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 | A half, rounded | To the even one: `round(2.5)` is 2 | Up: `Math.round(2.5)` is 3, of -2.5 it is -2 | Away from zero: 3, and -3 |
 | The rest of -7 by 3 | `-7 % 3` is 2 | Refused: write `a - b * Math.floor(a / b)`, which is 2 | `-7 % 3` is -1, `rem_euclid` gives 2 |
 | Two counts divided | `/` gives 2.5, `//` 2 | `/` gives 2.5, and wants `Math.round(…)` where a whole number goes | `/` gives 2 |
+| A negative count divided | `-3 // 2` is -2, rounded down | `Math.trunc(-3 / 2)` is -1, towards zero. `Math.floor(-3 / 2)` is -2 | `-3 / 2` is -1 for integers. `(-3_i64).div_euclid(2)` is -2 |
 | Divided by zero | No verdict | No verdict in a compiled rule | `divide(a, b, post)?` gives no verdict. Plain integer division panics and floating point can give infinity or NaN |
 | A place that a list has not | Stops the rule | `list[0]` is `undefined`, and `list[0]!` stops the rule | Stops the rule, `.first()` gives an `Option` |
 | "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
@@ -186,7 +190,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **Do not catch or replace what nobody knows.** Read the value: if it is missing, the rule ends there and says "no verdict", on the thing that is judged and with its reason (`missing_value`, `missing_link`, `missing_thing`, `missing_height`). What a row leaves out is not known. `null` is an answer, "it has none", and only that you compare.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
-- **Give an example all that the rule reads**, also in the linked things. A link turned around (`reverse` in the schema) is known only if the example has a thing of the other kind.
+- **Give an example all that the rule reads**, also in the linked things. Examples supply every table, even empty ones. A link turned around (`reverse` in the schema) needs the forward field on every possible source. An explicit `[]` is known. An omitted field gives `unknown_incoming` and names the source.
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.
 - **A check that you translate from somewhere else can be wrong.** Write what it was meant to do, which its text says. Give an example for each place where it does something else, and list the things on the map on which both differ.

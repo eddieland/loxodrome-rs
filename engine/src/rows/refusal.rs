@@ -51,6 +51,16 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
         "OGC:CRS84 (longitude then latitude)",
       );
     }
+    if text.starts_with("covers:") {
+      return report(
+        text,
+        "invalid_coverage",
+        None,
+        Some("covers"),
+        value["covers"].clone(),
+        "one simple shell and valid kind and incoming link declarations",
+      );
+    }
     let units = value["units"].as_object().into_iter().flat_map(|table| table.keys());
     for name in tables
       .keys()
@@ -69,7 +79,7 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
       }
     }
     for (kind, rows) in tables {
-      if kind == "crs" {
+      if kind == "crs" || kind == "covers" {
         continue;
       }
       if !matches!(kind.as_str(), "removed" | "units") && !rows.is_array() {

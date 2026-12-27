@@ -531,6 +531,15 @@ impl Rule {
   /// Says where the rule stopped, or what is wrong with its answer. Then there
   /// is no part of an answer either.
   pub fn all(&mut self) -> Result<Value, String> {
+    self.all_recording(false)
+  }
+
+  /// As [Self::all], optionally returning the keys of passing comparisons.
+  ///
+  /// # Errors
+  /// As [Self::all].
+  pub fn all_recording(&mut self, record_passes: bool) -> Result<Value, String> {
+    judge::judge_passes(self.number, i32::from(record_passes));
     self.start()?;
     self.everything(false)?;
     judge::judge_said(self.number)
@@ -542,6 +551,7 @@ impl Rule {
   /// # Errors
   /// As [`all`](Self::all).
   pub fn all_backwards(&mut self) -> Result<Value, String> {
+    judge::judge_passes(self.number, 0);
     self.start()?;
     self.everything(true)?;
     judge::judge_said(self.number)
@@ -778,6 +788,7 @@ fn absent(part: &Part) -> Vec<i32> {
 /// What rules said, in one.
 #[derive(Default)]
 struct Sums {
+  passed: Option<Vec<Value>>,
   findings: Vec<Value>,
   gaps: Vec<Value>,
   stopped: Vec<Value>,
@@ -785,7 +796,19 @@ struct Sums {
 }
 
 impl Sums {
+  fn new(record_passes: bool) -> Self {
+    Self {
+      passed: record_passes.then(Vec::new),
+      ..Self::default()
+    }
+  }
+
   fn add(&mut self, mut said: Value) {
+    if let Some(keys) = &mut self.passed
+      && let Some(more) = said["passed"].as_array_mut()
+    {
+      keys.append(more);
+    }
     for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
       *self.not_in_data.entry(what.clone()).or_insert(0) += count.as_u64().unwrap_or(0);
     }
@@ -806,6 +829,10 @@ impl Sums {
     self.findings.sort_by_cached_key(by(&["key"]));
     self.gaps.sort_by_cached_key(by(&["rule", "key", "reason", "about"]));
     let mut report = json!({});
+    if let Some(mut keys) = self.passed {
+      keys.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
+      report["passed"] = Value::Array(keys);
+    }
     report["findings"] = Value::Array(self.findings);
     report["gaps"] = Value::Array(self.gaps);
     report["stopped"] = Value::Array(self.stopped);
@@ -828,11 +855,33 @@ impl Sums {
 /// # Errors
 /// An invalid profile. A refused map gives a fatal report.
 pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Result<Value, String> {
+  report_recording(schema, rows, rules, profile, false)
+}
+
+fn refused(mut report: Value, record_passes: bool) -> Value {
+  if record_passes {
+    report["passed"] = json!([]);
+    report["tried"]["passed"] = json!([]);
+  }
+  report
+}
+
+/// As [report], optionally including `passed` for active and trial rules.
+///
+/// # Errors
+/// As [report].
+pub fn report_recording(
+  schema: &str,
+  rows: &str,
+  rules: &mut [Rule],
+  profile: &str,
+  record_passes: bool,
+) -> Result<Value, String> {
   let map = match open_map(schema, rows) {
     Ok(map) => map,
-    Err(error) => return Ok(rows::refused(schema, rows, &error)),
+    Err(error) => return Ok(refused(rows::refused(schema, rows, &error), record_passes)),
   };
-  let said = report_open(rules, profile);
+  let said = report_open_recording(rules, profile, record_passes);
   session::drop_map(map);
   said
 }
@@ -842,7 +891,15 @@ pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Re
 /// # Errors
 /// The profile is no profile.
 pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
-  let (mut counts, mut tried) = (Sums::default(), Sums::default());
+  report_open_recording(rules, profile, false)
+}
+
+/// As [report_open], optionally including `passed` for active and trial rules.
+///
+/// # Errors
+/// As [report_open].
+pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
+  let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
   let validation = loxodrome_engine::session::validation(profile)?;
   counts.findings = validation.findings;
   let mut ids: Vec<String> = rules.iter().map(|rule| rule.id().to_owned()).collect();
@@ -851,7 +908,7 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
   notes.extend(validation.notes);
   for rule in rules.iter_mut() {
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
-    match rule.all() {
+    match rule.all_recording(record_passes) {
       Ok(said) => {
         all.add(said);
         notes.extend(rule.notes().into_iter().map(|text| (rule.id().to_owned(), text)));

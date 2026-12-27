@@ -14,6 +14,10 @@ def markdown(schema: Schema) -> str:
     lines = [f"# The schema {schema.name}, version {schema.version}", ""]
     lines += ["Written by `lox describe`. Do not change it here.", ""]
     lines += ['Maps and edits require `"crs":"OGC:CRS84"`. Give longitude then latitude in nanodegrees.', ""]
+    lines += [
+        "For a window give `covers.shell` in those coordinates. Override individual tables with `covers.kinds`.",
+        "",
+    ]
     for kind in schema.kinds:
         lines += [f"## `{kind.table}`", "", f"{_line(kind.__doc__ or '')} In the data it is a {kind.shape}.", ""]
         if kind.shape == "none":
@@ -92,7 +96,19 @@ def typescript(schema: Schema) -> str:
     }
     lines += ["/** Units of the numbers above. A map says them once. */"]
     lines += [f"export const UNITS = {json.dumps(units)} as const;", ""]
-    lines += ["export interface Rows {", '  crs: "OGC:CRS84";', "  units?: Record<string, Record<string, string>>;"]
+    kinds = " | ".join(json.dumps(k.table) for k in schema.kinds) or "never"
+    incoming = sorted({p.reverse_of.column for k in schema.kinds for p in schema.of(k) if p.reverse_of})
+    links = " | ".join(map(json.dumps, incoming)) or "never"
+    lines += [
+        "export interface Rows {",
+        '  crs: "OGC:CRS84";',
+        "  units?: Record<string, Record<string, string>>;",
+        "  covers?: {",
+        "    shell: Position[];",
+        f'    kinds?: Partial<Record<{kinds}, {{ shell: Position[] }} | "world">>;',
+        f"    incoming_m?: Partial<Record<{links}, number>>;",
+        "  } | null;",
+    ]
     lines += [f"  {kind.table}?: {kind.__name__}[];" for kind in schema.kinds]
     lines += ["  /** Ids to remove. */", "  removed?: string[];", "}"]
     return "\n".join(lines) + "\n"

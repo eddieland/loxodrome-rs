@@ -65,6 +65,8 @@ It knows `Point`, `Point3D`, `LineString` and `BoundingBox`. Another kind of geo
 
 For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md). It takes Shapely points, ordered lines with or without heights and single-ring polygons. Install `loxodrome[arrow]` for Arrow tables and for findings and gaps with optional GeoParquet points.
 
+For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md), `open_map(..., recover=True)` keeps schema findings on the map. `Judge.all(record_passes=True)` keeps each passing comparison key in `outcome.passed`, including emitted targets and replays. By default the attribute is `None`. For JSON use `lox judge . --json --record-passes`. Read `passed` and `tried.passed` separately. A missing key alone gives no verdict about a fix.
+
 ## Rules on a map of your own
 
 The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
@@ -190,6 +192,7 @@ See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs
 
 ### Change the example
 
+- For a [survey window](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md), give a `covers` header with a shell in longitude and latitude nanodegrees. See `loxodrome.rules.run.Covers` for table overrides and incoming link bounds. A search or reverse read beyond that extent gives `outside_coverage`.
 - The map key is the lower-case name of the kind. Each id is unique. Give `geometry` a position in
   **longitude, latitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
   Leave out a property whose value you do not know. An undeclared name rejects its row. `null` means a known absence for properties with `may_be_none = true`.

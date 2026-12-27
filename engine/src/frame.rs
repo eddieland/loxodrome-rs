@@ -90,6 +90,45 @@ impl LocalFrame {
   }
 }
 
+/// Central projection. A plane through the center of Earth cuts the
+/// ellipsoid in an ellipse and this chart in a straight line.
+#[derive(Debug)]
+pub(crate) struct Gnomonic {
+  normal: Ecef,
+  east: Ecef,
+  north: Ecef,
+}
+
+impl Gnomonic {
+  pub(crate) fn at(position: GridPosition) -> Self {
+    let LocalFrame { east, north, .. } = LocalFrame::at(position);
+    let normal = [0, 1, 2].map(|i| {
+      let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+      east[j] * north[k] - east[k] * north[j]
+    });
+    Self { normal, east, north }
+  }
+
+  /// Only the near cap. The far side can project to the same coordinates.
+  pub(crate) fn project(&self, point: Ecef) -> Option<PlanePoint> {
+    let dot = |v: Ecef| v[0] * point[0] + v[1] * point[1] + v[2] * point[2];
+    let depth = dot(self.normal);
+    if depth < 6_300_000.0 {
+      return None;
+    }
+    let scale = SEMI_MAJOR_M * 1e6 / depth;
+    Some([self.east, self.north].map(|axis| (dot(axis) * scale).round() as i64))
+  }
+}
+
+/// Split the shorter central section at the ray through its chord midpoint.
+pub(crate) fn arc_middle(a: Ecef, b: Ecef) -> Ecef {
+  let [x, y, z] = [0, 1, 2].map(|i| a[i] + b[i]);
+  let polar = z / (1.0 - FLATTENING);
+  let scale = SEMI_MAJOR_M / (x * x + y * y + polar * polar).sqrt();
+  [x * scale, y * scale, z * scale]
+}
+
 /// Distance from a point to an edge in micrometers, and the nearest point of
 /// the edge as an exact fraction of it.
 pub fn nearest_on_segment(point: PlanePoint, edge: &[PlanePoint]) -> (f64, i128, i128) {

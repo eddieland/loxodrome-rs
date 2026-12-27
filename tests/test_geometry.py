@@ -35,7 +35,7 @@ def test_anonymous_repair_matches_every_height_of_the_named_descent() -> None:
 def test_height_has_its_own_promise() -> None:
     with closing(Map.of_rows(park.schema, survey(None))) as on:
         [bad] = on.findings
-        assert bad["rule"] == "schema.height"
+        assert bad["rule"] == "schema.height" and bad["row"] == 1
         assert bad["severity"] == "warning"
         core.begin(0, -1)
         line = core.geometry_of(0, 0, 1)
@@ -236,6 +236,41 @@ def test_inner_survey_failure_does_not_change_an_outer_missing_value() -> None:
         assert "cause" not in missing
 
 
+@pytest.mark.parametrize("with_shown_place", [False, True])
+def test_nested_survey_failure_keeps_the_pins_of_an_outer_emission(with_shown_place: bool) -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured, emit
+    from loxodrome.rules.run import Judge
+
+    base = park.rule("chute.drop")
+    rows = survey(1600)
+    rows["chute"].append({**survey(None)["chute"][0], "id": "ash"})
+
+    def emit_and_check(chute: Any) -> Measured:
+        descent = chute.descent
+        end = descent.end()
+        measurement = Measured(descent.start().height_um()).at(end)
+        if with_shown_place:
+            measurement.show(top=descent.start())
+        emit(chute, measurement)
+        with closing(Judge(park.schema, base)) as nested:
+            [gap] = nested.again(1)[0].gaps
+            assert gap["cause"] == "schema.height/ash@descent"
+        assert math.isnan(core.place_lon_ndeg(end._n))
+        return Measured.nothing()
+
+    rule = copy(base)
+    rule.judge = emit_and_check
+    with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, rule)) as outer:
+        answer, _ = outer.again(0)
+        assert not answer.gaps
+        [finding] = answer.findings
+        assert finding["measured"] == 1600000
+        assert finding["at"] == {"lon_ndeg": 120000004000, "lat_ndeg": 2}
+        assert finding["shown"] == ({"top": {"lon_ndeg": 120000000000, "lat_ndeg": 2}} if with_shown_place else {})
+
+
 @pytest.mark.parametrize("change", ["edit", "switch"])
 def test_a_rule_cannot_return_a_reading_after_a_map_change(change: str) -> None:
     from copy import copy
@@ -335,7 +370,7 @@ about = "The way to the sand."
     with closing(Map.of_rows(schema, {"crs": crs, "gate": [{"id": "west", "route": [[0, 0], [5, 6]]}]})) as on:
         [missing] = on.findings
         assert missing["key"] == "schema.required/west@sill_um"
-        assert missing["severity"] == "info"
+        assert missing["severity"] == "info" and missing["row"] == 1
         core.begin(0, -1)
         assert gate(0).route.length().count("um") > 0
         with pytest.raises(ValueError, match="blocked"):
