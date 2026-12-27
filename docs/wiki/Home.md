@@ -15,6 +15,7 @@ Here for the distance library alone? Go straight to [[Distances]]. It measures o
 [Watch one rule on save](https://github.com/eddieland/loxodrome-rs/blob/main/docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) to see which measurements and limits led to that answer.
 [Send a run with `lox report`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/report-file.md) to inspect the same findings in a list, on a map and on paper.
+[Keep one page for a park in Louvre](https://github.com/eddieland/loxodrome-rs/blob/main/docs/louvre.md) so readers can comment across inspections.
 
 ## From a schema to a finding
 
