@@ -30,14 +30,14 @@ For settings review on an unchanged whole map, [opt into retaining measurements]
 
 ## Schema problems
 
-The engine writes a problem once in `problems`. It can cause several gaps.
-A problem does not add a rule finding or change the findings exit code.
+A schema finding has the same key, severity and judgement fields as a rule
+finding. It counts once, even when several gaps point to it. Abridged park example
 
 ```json
-{"code":"invalid_choice","key":"schema.invalid_choice/S@age_group","kind":"slide","id":"S","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"text":"slide row 1 (id \"S\") was left out. It has \"big\" for age_group. Expected one of toddlers, all."}
+{"rule":"schema.invalid_choice","key":"schema.invalid_choice/S@age_group","subjects":["S"],"kind":"slide","row":1,"property":"age_group","found":"big","expected":"one of toddlers, all","at":{"lat_ndeg":0,"lon_ndeg":0},"severity":"error"}
 ```
 
-Use the code for a decision and the text for a person. In `found`, integers with
+Use `rule` for a decision and `detail` for a person. In `found`, integers with
 magnitude at least 2^53 use decimal strings so browsers can display their exact digits.
 The engine uses the result key
 builder above, with `schema.` followed by the code, the judged id and the property as
@@ -50,15 +50,14 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 | What failed | Codes |
 | --- | --- |
 | Row or identity | `invalid_row`, `invalid_id`, `duplicate_id` |
-| Drawing | `invalid_position`, `invalid_height`, `height_count` |
+| Drawing | `geometry`, `height`, `required` |
 | Property name | `unknown_property`, `reverse_property`, `repeated_property` |
 | Value | `invalid_choice`, `invalid_text`, `invalid_boolean`, `invalid_number`, `missing_unit` |
 | Link | `invalid_link`, `wrong_link_kind`, `missing_target` |
 | Whole map | `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `unknown_kind`, `invalid_table` |
 
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
-field is null. Rejected rows stay out of the live columns. To keep the other
-properties safely, the reader would need a state for a rejected cell distinct from
-an omitted property or an explicit null. Every read would have to carry that state
-through comparisons, link counts, reverse lists, settings, saved measurements and
-piece workers. Otherwise an invalid flag could select a passing default.
+field is null. Rejected rows stay out of the live columns.
+An invalid survey or missing required whole number is recorded against
+that column on a live row. A dependent gap has reason `schema` and names
+the finding by `cause`. Only map refusals appear under `problems`.

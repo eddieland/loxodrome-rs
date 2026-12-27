@@ -86,8 +86,8 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 | `missing_link` | An unknown list or too few links |
 | `missing_table` | A search or link needs a table that the map omits. See `about` for its name. |
 | `unknown_incoming` | A reverse list may be incomplete. See `about` for a source id. |
-| `missing_thing` | A missing or wrong-kind link target, a rejected dependency or a missing spatial candidate |
-| `bad_row` | The first subject was left out. Find the row in `problems`. |
+| `missing_thing` | A missing dependency without a schema finding |
+| `schema` | A required read failed. Match `cause` to the key in `findings`. |
 | `too_short` | The requested place or stretch could not be made |
 | `beyond_reach` | A search from a linked shape extends beyond the allowance |
 | `arithmetic` | A checked operation such as division by zero or a negative square root |

@@ -87,12 +87,17 @@ The commands import your code and can reformat it and fix lints.
 `schema.toml`
 
 ```toml
-name = "orchard"
-version = 1
+name = "park"
+version = 2
+crs = "OGC:CRS84"
 
 [kind.Tree]
-is = "point"
-about = "One planted tree."
+about = "One apple tree in the park."
+
+[kind.Tree.geometry]
+holds = "point"
+required = true
+about = "The base of the trunk."
 
 [kind.Tree.apples]
 holds = "whole number"
@@ -132,7 +137,7 @@ why = "Protect young branches."
 `data/rows.json`
 
 ```json
-{"tree":[{"id":"A","at":[[0,0]],"apples":3},{"id":"B","at":[[0,10000]],"apples":4},{"id":"C","at":[[0,20000]]}]}
+{"crs":"OGC:CRS84","tree":[{"id":"A","geometry":[0,0],"apples":3},{"id":"B","geometry":[10000,0],"apples":4},{"id":"C","geometry":[20000,0]}]}
 ```
 
 Run from this directory. `kinds.py` is generated beside the schema before the first import.
@@ -163,9 +168,10 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
 Read the report on stdout with `--json`. A refused map always prints JSON.
 
-A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
-Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
-Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+The engine adds each broken promise once to `findings` with a `schema.` rule,
+`key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
+A rejected row includes its one-based source `row`. A gap caused by the finding
+names its key in `cause`. A usable plan can still be measured after a bad survey.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
@@ -181,11 +187,11 @@ See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs
 
 ### Change the example
 
-- The map key is the lower-case name of the kind. Each id is unique. Give `at` a list of positions in
-  **latitude, longitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
+- The map key is the lower-case name of the kind. Each id is unique. Give `geometry` a position in
+  **longitude, latitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
   Leave out a property whose value you do not know. An undeclared name rejects its row. `null` means a known absence for properties with `may_be_none = true`.
-- Use `is = "line"` for a path with two or more positions. To test its length, import `Length` and `mm`
-  from `loxodrome.rules`, use `AtMost("max_length_mm", Length)`, `return Measured(path.length())` and
+- Use `holds = "line"` on a geometry property for a path with two or more positions. To test its length, import `Length` and `mm`
+  from `loxodrome.rules`, use `AtMost("max_length_mm", Length)`, `return Measured(path.geometry.length())` and
   `fails("B", mm(1001), at=(0, 0))` for a 1.001 m example. In TOML write `max_length_mm = 1000`, a whole
   number in the unit named by the limit. A finding points at the first vertex unless you set another place
   with `.at(...)` on the measurement. Include a failing example one unit beyond the limit. A larger violation

@@ -28,12 +28,20 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 
 ## What there is on a map
 
+Start with [a surveyed slide in the park](docs/geometry.md) for a complete schema, map and rule.
+
 [`schema.toml`](example/playground/schema.toml) has a table for each kind of thing and for each property:
 
 ```toml
+crs = "OGC:CRS84"
+
 [kind.Swing]
-is = "line"                  # or point, area, none, or a kind above it that it is a sort of
 about = "A frame with seats that hang from its beam."
+
+[kind.Swing.geometry]
+holds = "line"
+required = true
+about = "The beam, from post to post."
 
 [kind.Swing.height]
 holds = "Length"             # or text, number, whole number, yes or no, or a quantity of your own
@@ -63,16 +71,18 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
 
 ```json
 {
+  "crs": "OGC:CRS84",
   "units": { "swing": { "height": "m" } },
   "swing": [
-    { "id": "A", "at": [[10000000000, 20000000000], [10000000000, 20000022211]], "height": 2.5 },
-    { "id": "B", "at": [[10000060000, 20000000000], [10000060000, 20000022211]], "height": null }
+    { "id": "A", "geometry": [[20000000000, 10000000000], [20000022211, 10000000000]], "height": 2.5 },
+    { "id": "B", "geometry": [[20000000000, 10000060000], [20000022211, 10000060000]], "height": null }
   ]
 }
 ```
 
-- `at` has latitude and longitude in units of 10⁻⁹ degrees, and `heights_mm` beside it may have a height for each. At a pole the longitude is 0.
-  From a plan in meters, `position(lat_deg, lon_deg, meters(3), meters(4))` of `loxodrome.rules` gives them, for 3 m east and 4 m north of a place.
+- Each position is longitude then latitude in integer billionths of a degree. At a pole longitude is zero.
+  Use `position(lon_deg, lat_deg, meters(3), meters(4))` for a point 3 m east and 4 m north of a park landmark.
+  Include `"crs":"OGC:CRS84"` on every map and edit.
 - If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
 - **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
@@ -297,9 +307,10 @@ target/debug/lox-judge page/schema.json example/data/playground.json page/swing_
 Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.
 
-A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
-Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
-Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+The engine adds each broken promise once to `findings` with a `schema.` rule,
+`key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
+A rejected row includes its one-based source `row`. A gap caused by the finding
+names its key in `cause`. A usable plan can still be measured after a bad survey.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty. See the [park comparison](docs/bad-rows.md).
 
 With `--cost` it also says how often each rule called each measurement, and what that took.

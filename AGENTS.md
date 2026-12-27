@@ -14,7 +14,8 @@ uv run lox profile rules/tree_load.py --against clean
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
-Read `problems` and `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
+Use [the park survey guide](docs/geometry.md) for named geometry. Give every map and edit `"crs":"OGC:CRS84"` with longitude first. A schema finding appears once. Follow a gap’s `cause` to its key.
+Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
 
 `compile` puts `schema.json` beside the module. `--profile FILE` sets overrides for `judge`. Pass `--map FILE` to choose
 a map. The wheel compiles Python rules. Use the checkout for Rust and TypeScript sources, building custom measurements
@@ -89,7 +90,7 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Places of a point and a line | `.place()`, `.start()`, `.end()`, `.places()` | the same | the same |
 | Between places, and from a line | `.distance_to(place)`, `.nearest(place)` | `.distanceTo(place)`, `.nearest(place)` | `.distance_to(place)`, `.nearest(place)?` |
 | Length of a line, seen from above | `.length()` | `.length()` | `.length()` |
-| Height of a place | `.height()` | `.height()` | `.height()?` |
+| Interpolated height on a survey | `run.height_at(place)` | `run.heightAt(place)` | `run.height_at(place)?` |
 | An area, and its corners | `.holds(place)`, `.square_meters()`, `.places()` | `.holds(place)`, `.squareMeters()`, `.places()` | `.holds(place)`, `.square_meters()`, `.places()` |
 | Quantities | `a + b`, `a * 2`, `a.part_of(b)`, `max(a, b)`, `abs(a)` | `a.plus(b)`, `a.times(2)`, `a.partOf(b)`, `a.max(b)`, `a.abs()` | `a + b`, `a * 2.0`, `a.part_of(b)`, `a.max(b)`, `a.abs()` |
 | Which one is more | `a > b`, `a == b` | `a > b`, `a.equals(b)` | `a > b`, `a == b` |
@@ -113,7 +114,7 @@ More is measured by functions that you import from `kinds`: `place_along`, `leng
 
 For the distance from one place to a line, use `place.distance_to(line.nearest(place))`. For the least distance between two lines with length, use [the whole walk](#room-all-along-a-strip). They might cross between drawn places.
 
-**All is seen from above**: lengths, distances, `nearest` and `place_along`. Something upright has the length 0, and its nearest place is the first one that was drawn. If things lie above each other, compare `.height()` too, at each place where they can meet.
+Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
 **Size counts the same inside as `holds`**. Each crossing of the outline changes inside to outside or back again. Drawing a loop twice leaves only its border, which counts for `holds` and adds nothing to the size.
 

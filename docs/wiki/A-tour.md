@@ -14,17 +14,18 @@ This is “The nearest one of any kind that it does not carry”, the first exam
 mkdir -p target
 cat > target/five.json <<'MAP'
 {
+  "crs": "OGC:CRS84",
   "units": {},
   "post": [
-    {"id":"P", "at":[[0,0]]},
-    {"id":"Q", "at":[[0,-80848]]}
+    {"id":"P", "geometry":[0, 0]},
+    {"id":"Q", "geometry":[-80848, 0]}
   ],
   "slide": [
-    {"id":"S", "at":[[0,0],[0,35933]], "posts":["P"]},
-    {"id":"T", "at":[[-12661,-8983],[-12661,8983]], "posts":["Q"]}
+    {"id":"S", "geometry":[[0, 0], [35933, 0]], "posts":["P"]},
+    {"id":"T", "geometry":[[-8983, -12661], [8983, -12661]], "posts":["Q"]}
   ],
   "net": [
-    {"id":"N", "at":[[9044,-8983],[9044,8983]], "posts":["Q"]}
+    {"id":"N", "geometry":[[-8983, 9044], [8983, 9044]], "posts":["Q"]}
   ]
 }
 MAP

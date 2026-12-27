@@ -20,6 +20,8 @@ So first resolve the schema into its [[layout|Schema]]. A **digest** is a short 
 
 There are two more checks. `format` identifies how to read the data. Unknown fields in a rule declaration are refused, so an added field can be rejected safely by an older reader. Changing the meaning of an existing field needs a format change. `words_of_core` identifies the meaning of the engine operations. A new import still needs a host that offers it.
 
+Only layout 2, rule format 2 and core revision 2 are supported. Rebuild after changing a geometry type, required flag, survey unit, vertical datum or validation severity.
+
 ## Recover a refused build
 
 Read the refusal in [rule.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rule.rs). Start with the schema and helper files the program actually opened. Rebuild the measurements first, regenerate the layout with those editions present, then rebuild the calling rules and check their examples. In the park, `make measures` builds the measurements. The [[tour|A tour]] command does that step too. Never repair just the number in the JSON.

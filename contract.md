@@ -8,8 +8,8 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 
 ```json
 {
-  "format": 1,
-  "words_of_core": 1,
+  "format": 2,
+  "words_of_core": 2,
   "schema": "81c1a52f5a0be8ad",
   "words": { "words.py": "9d2f0a7b1c3e4f50" }, "measures": { "sag": "5b1e0c9d7a3f2468" },
   "properties": [["swing", "seats"]], "kinds": ["swing"], "texts": ["wood"], "labels": ["near"], "files": ["rules/swing_room.py"],
@@ -23,7 +23,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
   },
   "examples": [{
     "name": "Too close",
-    "things": [{ "kind": "swing", "id": "A", "at": [[0, 0], [2, 0]], "values": { "seats": 2 } }],
+    "things": [{ "kind": "swing", "id": "A", "values": { "geometry": [[0, 0], [2, 0]], "seats": 2 } }],
     "expect": [{ "on": "A", "value": { "count": 1, "unit": "m", "of": "Length" }, "at": [0, 0], "shown": {} }]
   }]
 }
@@ -37,22 +37,25 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 - **`exceptions`**: another limit or severity for some values of the `limits_by` of the schema, or `"off": true`. The innermost place that is named holds. For a link each end is held against its own limit, and of two that are broken the one with the higher severity is told. One by a property that nothing of what is judged has is refused.
 - **`severity`** is `info`, `warning` (also if it is left out) or `error`. **`range`** is what others may set the limit to, in its unit; without it they may not. **`trial`** and **`when`** are said to the host, in the facts. The engine does nothing with them: a host puts what a rule on trial says apart, and a page runs each rule at its time. [How they get here](#the-file-beside-a-rule-and-a-profile).
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
-- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and `heights` in it is a list of lengths, one for each position. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
+- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
 ### Package and engine versions
 
-A package release such as `0.1.0` identifies a build. The WebAssembly custom section `rule` declares the required
-engine contract. Both Python and JavaScript 0.1.0 read exactly `format = 1` and `words_of_core = 1`. Keep these
-numbers when changing packaging. Bump the former for a change in meaning of the data and the latter for a removed
-or changed engine word. Adding a word leaves earlier modules usable. A module using it also requires that import.
-Unknown fields and missing imports are errors.
+Layout, rule and measurement sections use format 2 and core revision 2.
+The host refuses an older section before decoding its body. Rebuild the rule
+and keep its layout and measurements together. The author versions of the
+schema and rule are independent.
 
-A newer or older package can run the module if the contract, imports, schema, words and measurement editions
-match. There is no comparison of package version strings. On a mismatch the engine refuses the rule. For example,
-a module requiring core words 2 on engine 1 asks the reader to upgrade loxodrome or rebuild. For words 1 on engine
-2 it asks for a rebuild or the matching older package. The host reports a refused module under `stopped`, so other
-rules can still run. Keep the layout and modules together. For reproducible results pin the packages that built
-and loaded them. A rule's own `version` tracks its verdicts and profile overrides. A schema's `version` is separate.
+The compilers write `reads` from the final core imports, including helpers and
+branches. Hosts compare the sorted names to the module. No declaration grants
+a read. On every import, check `read_status` before returning to guest code.
+One interrupts this call and discards its staged answer. Two stops the rule.
+A zero permits the result, including the missing-sample marker for an optional
+height. A new call, map selection or edit retires all tickets. `geometry_of`
+binds a ticket to the owner, property and declared type. `geometry_vertex`
+issues original vertices, `vertex_height` reads observations and
+`geometry_height` interpolates only on that same owner. The
+[park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
@@ -131,7 +134,7 @@ reads bypass the cache. `judge_remember(rule, 0)` releases it.
 FNV-1a of 64 bits, as 16 digits `0` to `f`. It finds mistakes, and not somebody who wants to deceive.
 
 - **Of a file with words**, `words.` with any ending beside the schema, and **of a module with measurements**: of its bytes.
-- **Of a schema**: of its layout, written as JSON in one way. It leaves out `format`, `digest`, `words`, `measures` and `version`, in each kind `class` and `about`, in each property `about`, and everywhere a name whose value is `null`, `false` or empty. Names stand in the order of their bytes, and there are no spaces. A whole number has no point, and another one is the shortest that reads as the same `f64`; all are below 2^53. In a text only `"`, `\` and what comes before the space are escaped, as short as JSON can. An object in a list or with a name stays, as `{}`, if all in it is left out. So a rule needs no new build for another text or version, nor for a later form of the layout that it does not use.
+- **Of a schema**: of its layout, written as JSON in one way. It includes `format` and `crs`. It leaves out `digest`, `words`, `measures` and `version`, in each kind `class` and `about`, in each property `about`, and everywhere a name whose value is `null`, `false` or empty. Names stand in the order of their bytes, and there are no spaces. A whole number has no point, and another one is the shortest that reads as the same `f64`; all are below 2^53. In a text only `"`, `\` and what comes before the space are escaped, as short as JSON can. An object in a list or with a name stays, as `{}`, if all in it is left out. So a rule needs no new build for another text or version, nor for a later form of the layout that it does not use.
 
 The engine works it out for each schema that it opens, and refuses one with another `digest`. [`digest/`](digest/src/lib.rs) has an example with its text.
 
@@ -237,7 +240,7 @@ It says about itself, in the custom section `measures`:
 
 ```json
 {
-  "format": 1, "words_of_core": 1, "schema": "81c1a52f5a0be8ad",
+  "format": 2, "words_of_core": 2, "schema": "81c1a52f5a0be8ad",
   "properties": [], "kinds": [], "texts": [], "files": ["measures/ropes.rs"],
   "quantities": { "Length": { "um": 1, "mm": 1000 } },
   "measures": { "sag": { "takes": ["Rope"], "gives": "Length", "may_be_none": false } }
@@ -255,12 +258,13 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
 5. The rule measures. For 0: `judge_shows` for each place to show, then `judge_measured`, which gives 1 for a finding and 0 if it passes. **If nobody knows the age group, or whatever else the limit goes by, the engine looks at all limits that could hold there**: a value that breaks each is a finding, one that breaks none passes, and one between has no verdict, which gives 2. If the rule may be off there, no value breaks all of them, so there is no verdict in place of a finding. A certain finding has the highest severity of any limit the value could break at either end. The limit shown must be one that is certainly broken. For 1 call `judge_emitted(rule)`. It gives 0 for an empty call, otherwise one plus the number of comparisons without a verdict. Test each value with the same limits as for 0. For 2: `judge_gap`, with the number of the property that `properties` of the facts has at the place that the module gave.
-6. `judge_said` returns findings with severities, gaps and counts for absent columns. Read `problems` once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
+6. `judge_said` returns findings with severities, gaps and counts for absent columns. Merge the validation findings once per map. A rejected first id gets a gap at `judge_begin`. A link read, including a count or an exception lookup, and a nearby search can also leave the judgement without a verdict, even when a module finishes with no measurement.
 7. What a rule on trial says goes into a report of its own, `tried`, with findings, gaps and what stopped. It is there to be seen, and never makes a command fail.
 
-A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
-Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
-Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+The engine adds each broken promise once to `findings` with a `schema.` rule,
+`key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
+A rejected row includes its one-based source `row`. A gap caused by the finding
+names its key in `cause`. A usable plan can still be measured after a bad survey.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,

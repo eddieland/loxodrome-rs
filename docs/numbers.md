@@ -114,8 +114,8 @@ def chute_run(chute: Chute) -> Measured:
     """Both ends of a ride must be low enough."""
     if chute.length().rounded("mm") < setting("min_run_mm", Length):
         return Measured.nothing()
-    also("max_end_mm", chute.end().height())
-    return Measured(chute.start().height())
+    also("max_end_mm", chute.geometry.height_at(chute.end()))
+    return Measured(chute.geometry.height_at(chute.start()))
 
 
 def ride(start: int, end: int, rail: bool = False) -> Drawn:
@@ -150,7 +150,7 @@ missing values and commands.
 | --- | --- | --- |
 | Declare | `.numbers(&[input::<Length>("min_run_mm"), AtMost::<Length>("max_end_mm").number()])` | `numbers: [input("min_run_mm", Length), atMost("max_end_mm", Length)]` |
 | Read | `RULE.setting::<Length>("min_run_mm")` | `setting("min_run_mm", Length)` |
-| Measure | `RULE.also("max_end_mm", chute.end().height()?);` | `also("max_end_mm", chute.end().height());` |
+| Measure | `RULE.also("max_end_mm", chute.geometry().height_at(chute.end())?);` | `also("max_end_mm", chute.geometry.heightAt(chute.end()));` |
 | Expect | `.fails("C", mm(301.0), (0.0, 0.0)).breaking("max_end_mm")` | `fails("C", mm(301), [0, 0], {}, "max_end_mm")` |
 
 See the complete [Python](../tests/park/rules/chute_run.py),

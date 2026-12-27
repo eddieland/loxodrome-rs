@@ -14,11 +14,16 @@ In a new folder, create these files and run the examples from that folder. Use `
 
 ```toml
 name = "table_park"
-version = 1
+version = 2
+crs = "OGC:CRS84"
 
 [kind.Post]
-is = "point"
 about = "A post that stands in the ground."
+
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "The foot of the post."
 
 [kind.Post.age_group]
 choice = ["all", "toddlers"]
@@ -26,8 +31,14 @@ may_be_none = true
 about = "Who the post is made for."
 
 [kind.Chute]
-is = "line"
 about = "A way down, drawn from the top."
+
+[kind.Chute.geometry]
+holds = "line_maybe_z"
+required = true
+unit = "mm"
+datum = "park-bench-1"
+about = "The surface of the slide."
 ```
 
 `rules/post_clear.py`
@@ -49,7 +60,7 @@ def post_clear(post: Post) -> Measured:
 EXAMPLES = [
     Example(
         "Two nearby posts",
-        [draw(Post, "P", at=[(0, 0)]), draw(Post, "Q", at=[(0.1, 0)])],
+        [draw(Post, "P", geometry=[0, 0]), draw(Post, "Q", geometry=[0.1, 0])],
         fails("P", mm(0), at=(0, 0)),
         fails("Q", mm(0), at=(0.1, 0)),
     )
@@ -68,7 +79,7 @@ why = "Leave room to run past a post."
 
 ```python
 from kinds import Chute
-from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, mm, rule
+from loxodrome.rules import AtMost, Example, Measured, draw, fails, mm, rule
 
 
 @rule("chute.steep", version=1, limit=AtMost("max_fall_mm_for_each_m"))
@@ -78,7 +89,7 @@ def chute_steep(chute: Chute) -> Measured:
     worst = -1
     at, to = places[0], places[0]
     for start, end in zip(places, places[1:]):
-        fall = abs(end.height() - start.height())
+        fall = abs(chute.geometry.height_at(end) - chute.geometry.height_at(start))
         slope = round(fall.part_of(max(start.distance_to(end), mm(1))) * 1000)
         if slope > worst:
             worst, at, to = slope, start, end
@@ -88,7 +99,7 @@ def chute_steep(chute: Chute) -> Measured:
 EXAMPLES = [
     Example(
         "A fall of 2 m over 2 m",
-        [draw(Chute, "C", [(0, 0), (2, 0)], heights=[meters(2), meters(0)])],
+        [draw(Chute, "C", geometry=[[0, 0, 2000], [2, 0, 0]])],
         fails("C", 1000, at=(0, 0), to=(2, 0)),
     )
 ]
@@ -127,7 +138,7 @@ from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge
 
 park = Use(Path("."))
-points = Table(posts, crs=4326, nulls={"age_group": "none"})
+points = Table(posts, crs="OGC:CRS84", nulls={"age_group": "none"})
 with closing(open_map(park.schema, post=points)) as on:
     with closing(Judge(on.schema, park.rule("post.clear"))) as judge:
         report = to_arrow(judge.all(), geometry=True)
@@ -149,7 +160,7 @@ Here the owner calls the geometry column `path` and gives heights in metres. Use
 from shapely import LineString
 
 chutes = {"id": [30], "path": [LineString([(120, 4, 2), (120.00001, 4, 0)])]}
-lines = Table(chutes, geometry="path", crs=4326, z="m")
+lines = Table(chutes, geometry="path", crs="OGC:CRS84", z="m")
 with closing(open_map(park.schema, chute=lines)) as on:
     with closing(Judge(on.schema, park.rule("chute.steep"))) as judge:
         report = to_arrow(judge.all(), geometry=True)
@@ -180,16 +191,16 @@ A present column of nulls needs a policy even if every cell is null. Every null 
 
 * **Ids** are unique across the map. Use printable ASCII without spaces, 1 to 64 characters. Whole numbers become decimal text under the same length limit, also in links. Thus integer `2` and text `"2"` collide and `"02"` stays distinct. Floats and booleans cannot be ids. An absent or wrong-kind link target fails this strict import. For a report on the remaining rows, use the JSON row reader. It names the rejected source in `problems` and gives affected judgements a gap.
 * **Units** come from a name such as `depth_mm`, Arrow field metadata `{"unit": "mm"}` on `depth`, or `units={"depth": "mm"}`. Declarations must agree. The schema's display unit is no default for input. Old property names work. Two names for one property fail. Whole counts in the smallest unit avoid binary rounding surprises.
-* **Positions** are x longitude then y latitude in WGS84 degrees, including for EPSG:4326. Supply `crs=4326` or `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
+* **Positions** are x longitude then y latitude in WGS84 degrees. Supply `crs="OGC:CRS84"` for unlabelled data. Transform projected coordinates first. Setting a label does no transformation. Coordinates round to increments of 0.000000001 degrees and heights to signed 32-bit millimetres, half away from zero. Longitude +180 becomes −180 and at a pole longitude becomes zero.
 * **Shapes** are one point, one line in drawing order, or one polygon with a single closed ring. The engine closes the area itself, so the repeated closing position comes off once. Each position must lie within 20 km of the first. Empty, multipart and holed geometries fail. The reader rejects an M dimension when it can see it. Shapely 2.1 or newer with GEOS 3.12 or newer exposes M. Earlier versions can already have turned `POINT M` into `POINT Z` before import. Declare `z="m"` or `z="mm"` to require finite heights at **every** vertex, including ring closure. This catches a dropped dimension when you expect XYZ. A plausible axis swap, an incorrect declaration, or a line drawn backwards can still look valid. Check a known position and the intended start before judging.
 
 ## Arrow and map programs
 
-Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguous nulls can go straight into `open_map(park.schema, post=posts)`. Large strings, dictionary values, list and large-list links and different chunk boundaries are supported. For GeoPandas or Polars use their Arrow export, for example `Table(frame.to_arrow(index=False))` for a GeoDataFrame or `Table(frame.to_arrow(), crs=4326)` for a Polars frame holding WKB. Neither frame library is required.
+Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguous nulls can go straight into `open_map(park.schema, post=posts)`. Large strings, dictionary values, list and large-list links and different chunk boundaries are supported. For GeoPandas or Polars use their Arrow export, for example `Table(frame.to_arrow(index=False))` for a GeoDataFrame or `Table(frame.to_arrow(), crs="OGC:CRS84")` for a Polars frame holding WKB. Neither frame library is required.
 
-The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and native point, linestring and polygon fields with separated or interleaved double coordinates. It reads registered extensions and ordinary Arrow fields carrying extension metadata. Plain binary or large binary is WKB. Both byte orders, ISO XYZ and the common extended Z flag work. Embedded SRIDs and non-planar edge declarations are rejected. For [GeoParquet 1.x](https://geoparquet.org/releases/v1.1.0/), use `pyarrow.parquet.read_table(path)` and keep the schema metadata. An omitted CRS there means CRS84. Explicit null means unknown and needs the owner's declaration. A projected declaration cannot be overridden.
+The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and native point, linestring and polygon fields with separated or interleaved double coordinates. It reads registered extensions and ordinary Arrow fields carrying extension metadata. Plain binary or large binary is WKB. Both byte orders, ISO XYZ and the common extended Z flag work. Embedded SRIDs and non-planar edge declarations are rejected. For [GeoParquet 1.x](https://geoparquet.org/releases/v1.1.0/), use `pyarrow.parquet.read_table(path)` and keep the schema metadata. Declare CRS84 explicitly in the metadata or on `Table`. A null or missing CRS alone cannot identify the axes. A projected declaration cannot be overridden.
 
-`to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason` and `about`. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` only a finding gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
+`to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason`, `about` and `cause`. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` only a finding gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
 
 ```python
 import pyarrow.parquet as pq

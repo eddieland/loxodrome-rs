@@ -1,5 +1,7 @@
 # Schema
 
+For the map header, named geometry, survey heights and profiles start with [a park slide](../geometry.md). Every map and edit declares `OGC:CRS84`, longitude before latitude.
+
 What does `post.carries` mean, and why can a rule read it when the JSON never mentions it? In [the park](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml), `Frame.posts` names the posts. `Post.carries` declares the reverse link. The schema gives the rule both directions. Only the forward one goes in the data.
 
 ## How do I add a word?
