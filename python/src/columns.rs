@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use loxodrome_engine::map::{Batch, Cells, Map, TableId, Text};
+use loxodrome_engine::map::{ABSENT, Batch, Cells, Map, TableId, Text};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -14,7 +14,7 @@ struct Positions {
   starts: PyBuffer<u32>,
   lat: PyBuffer<i64>,
   lon: PyBuffer<i64>,
-  heights: Option<PyBuffer<i32>>,
+  heights: Option<PyBuffer<f64>>,
 }
 
 type TextColumn = (usize, Vec<Option<String>>, HashSet<usize>);
@@ -63,7 +63,18 @@ impl Columns {
       batch.lat_ndeg = p.lat.to_vec(py)?;
       batch.lon_ndeg = p.lon.to_vec(py)?;
       if let Some(z) = &p.heights {
-        batch.survey.heights = z.to_vec(py)?.into_iter().map(|mm| i64::from(mm) * 1000).collect();
+        // Keep all signed 32-bit millimeters available for measurements.
+        batch.survey.heights = z
+          .to_vec(py)?
+          .into_iter()
+          .map(|mm| {
+            if mm.is_nan() {
+              ABSENT
+            } else {
+              (mm.round() * 1000.0) as i64
+            }
+          })
+          .collect();
       }
     } else {
       batch.starts = vec![0; n + 1];

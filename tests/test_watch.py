@@ -113,6 +113,25 @@ def test_once_and_recovery(tmp_path: Path) -> None:
     assert ("finding", "new", "post.clear/P") in changes(run())
 
 
+def test_watch_notices_a_table_even_without_jobs(tmp_path: Path) -> None:
+    park(tmp_path)
+    command: list[str | Path] = [LOX, "watch", RULE, PARK, "--map", MAP, "--once"]
+
+    def run(**tables: Any) -> Record:
+        (tmp_path / MAP).write_text(json.dumps({"crs": "OGC:CRS84", **tables}))
+        return dict(json.loads(subprocess.check_output([*command, "--json"], cwd=tmp_path)))
+
+    empty = run(post=[])
+    assert "missing_tables" not in empty["judge"]
+    absent = run()
+    assert comparable(absent["judge"]) == comparable(full(tmp_path))
+    assert absent["judge"]["missing_tables"] == {"post": ["post.clear"]}
+    assert changes(absent) == [("missing_table", "new", "post")]
+    assert "post.clear" in watch._text(absent, absent["diff"])
+    assert not changes(run())
+    assert changes(run(post=[])) == [("missing_table", "gone", "post")]
+
+
 def test_escaped_repeated_keys_and_gaps(tmp_path: Path) -> None:
     source = PARK / "rules/post_near.py"
     park(tmp_path, source)

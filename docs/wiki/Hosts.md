@@ -67,7 +67,7 @@ A call on a profile can walk both banks. The native host and profiler give it th
 | 3 | Map refused. Read the fatal problem in the JSON report on stdout, even with `--text`. |
 | 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
 | 4 | At least one regular finding. |
-| 0 | No regular findings. Check `problems`, `gaps` and `not_in_data` before claiming a pass. |
+| 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and `missing_tables` before claiming a pass. |
 
 Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.

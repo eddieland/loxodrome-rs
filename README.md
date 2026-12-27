@@ -340,7 +340,7 @@ target/debug/lox-judge page/schema.json example/data/playground.json page/swing_
 | 3 | Map refused. Read the fatal problem in the JSON report on stdout, even with `--text`. |
 | 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
 | 4 | At least one regular finding. |
-| 0 | No regular findings. Check `problems`, `gaps` and `not_in_data` before claiming a pass. |
+| 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](docs/results.md) before claiming a pass. |
 
 Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.

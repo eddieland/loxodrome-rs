@@ -3,6 +3,7 @@
 import json
 import math
 import sys
+from contextlib import closing
 from copy import copy
 from pathlib import Path
 from random import Random
@@ -26,6 +27,37 @@ PROFILE = (PARK / "room.toml").read_text()
 
 def report(profile: str = "") -> dict[str, Any]:
     return judge(USE, ROWS, profile)
+
+
+def test_absent_starting_tables_include_each_concrete_kind_and_trial_rules() -> None:
+    use = Use(PARK)
+    use.rules = [use.rule(name) for name in ("chute.steep", "post.near", "chute.grade")]
+    profile = '["chute.grade"]\nversion=1\ntrial=true\nwhy="under review"'
+    data = {"crs": "OGC:CRS84", "net": [], "slide": [{"id": "S", "geometry": [[0, 0], [1000, 0]], "posts": ["P"]}]}
+    said = judge(use, data, profile, record_passes=True)
+    assert said["missing_tables"] == {"chute": ["chute.grade", "chute.steep"]}
+    assert said["passed"] == said["tried"]["passed"] == said["tried"]["gaps"] == []
+    [gap] = said["gaps"]
+    assert (gap["reason"], gap["about"]) == ("missing_table", "post")
+    del data["net"]
+    assert judge(use, data, profile)["missing_tables"]["net"] == ["post.near"]
+    assert "missing_tables" not in judge(use, {"crs": "wrong"})
+
+
+def test_live_table_presence_changes_without_any_subjects() -> None:
+    rule = USE.rule("chute.grade")
+    crs = {"crs": "OGC:CRS84"}
+    with closing(Map.of_rows(USE.schema, crs)) as on, closing(Judge(USE.schema, rule)) as single:
+        live = Live(on, [rule])
+        try:
+            edits: list[dict[str, Any]] = [{}, {"chute": []}, {"chute": None}]
+            for edit, missing in zip(edits, (True, False, True), strict=True):
+                live.change({**crs, **edit})
+                expected = {"chute": ["chute.grade"]} if missing else {}
+                assert live.outcome().missing_tables == single.all().missing_tables == expected
+        finally:
+            for one in live.judges:
+                one.close()
 
 
 def key_map() -> dict[str, Any]:

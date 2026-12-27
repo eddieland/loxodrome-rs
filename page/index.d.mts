@@ -51,6 +51,8 @@ export interface Report extends Results {
   /** One entry per loaded rule id, including trial rules. */
   builds: Record<string, { version: number; module: string; source?: string }>;
   tried: Results;
+  /** Absent starting tables, each with the sorted ids of the rules that start there. */
+  missing_tables?: Record<string, string[]>;
   problems: Array<{ fatal: true; code: string; key: string; at: Place | null; found: unknown; expected: string;
     kind: string | null; id: null; property: string | null; text: string }>;
   notes: { rule: string; text: string }[];

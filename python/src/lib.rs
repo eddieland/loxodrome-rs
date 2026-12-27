@@ -206,6 +206,11 @@ mod rules {
   }
 
   #[pyfunction]
+  fn missing_tables(rules: Vec<(String, Vec<u8>)>) -> std::collections::BTreeMap<String, Vec<String>> {
+    loxodrome_engine::session::missing_tables(rules)
+  }
+
+  #[pyfunction]
   fn subjects(kinds: Vec<u8>) -> PyResult<Vec<Thing>> {
     with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| PyValueError::new_err("no map is open"))
   }

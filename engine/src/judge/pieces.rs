@@ -204,6 +204,8 @@ pub struct Plan {
   pub rules: Vec<Inputs>,
   pub pieces: Vec<Manifest>,
   findings: Vec<Value>,
+  // Only the source can distinguish an absent table from one with no jobs.
+  missing_tables: BTreeMap<String, Vec<String>>,
   tag: String,
 }
 
@@ -213,6 +215,7 @@ impl Plan {
       &self.rules,
       self.pieces.iter().map(|p| &p.tag).collect::<Vec<_>>(),
       &self.findings,
+      &self.missing_tables,
     ))
   }
 }
@@ -475,6 +478,7 @@ pub fn cut_with_owners(
     rules: rules.to_vec(),
     pieces,
     findings,
+    missing_tables: map.missing_tables(rules.iter().map(|r| (r.id.as_str(), r.kinds.as_slice()))),
     tag: String::new(),
   };
   plan.tag = plan.signature();

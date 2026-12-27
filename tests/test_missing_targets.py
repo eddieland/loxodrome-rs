@@ -162,11 +162,16 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
         assert worker.join(plan, replies)["report"] == expected
         return expected
 
+    missing = {table: sorted(name for name in PROBES if name.startswith(table + ".")) for table in ("frame", "post")}
+    assert compare(None, None)["missing_tables"] == missing  # No pieces to deliver.
+    assert "missing_tables" not in compare([], [])
+
     # Missing tables have the same meaning in both directions. A written
     # count needs no destination, and each occurrence keeps its own key.
     absent = compare([F], None)
     reverse = compare(None, [P])
     for report, table in [(absent, "post"), (reverse, "frame")]:
+        assert report["missing_tables"] == {table: missing[table]}
         assert report["gaps"]
         assert all(g["reason"] == "missing_table" and g["about"] == table and "cause" not in g for g in report["gaps"])
     assert [g["key"] for g in absent["gaps"]] == [

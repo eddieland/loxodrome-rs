@@ -187,7 +187,9 @@ def native_axes(a: Any, kind: type[Thing], table: Table) -> tuple[Any, list[Any]
         raise SchemaError(f"{where}: expected GeoArrow XY or XYZ coordinates")
     if any(not pa.types.is_float64(f.type) for f in fields):
         raise SchemaError(f"{where}: coordinates must be doubles")
-    axes = [f.to_numpy(zero_copy_only=False) for f in fields]
+    # NumPy turns a null double into NaN, which is a valid unmeasured Z.
+    # Keep null coordinates invalid in both the strict and recovery readers.
+    axes = [(f.fill_null(np.inf) if f.null_count else f).to_numpy(zero_copy_only=False) for f in fields]
     if len(axes) == 1:
         axes = list(axes[0].reshape(len(a), a.type.list_size).T)
     return starts, axes

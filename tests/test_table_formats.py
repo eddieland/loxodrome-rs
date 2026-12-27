@@ -67,6 +67,17 @@ def test_interleaved_and_big_endian_heights() -> None:
         open_map(schema, chute=Table(_native("linestring", pa.chunked_array([lines, bad])), z="m"))
 
 
+@pytest.mark.parametrize(("x", "y"), [(math.nan, 0), (0, math.nan)])
+def test_nan_in_the_plan_is_still_invalid(x: float, y: float) -> None:
+    line = struct.pack("<BII6d", 1, 0x80000002, 2, 0, 0, 1, x, y, 0)
+    data = Table(pa.table({"id": [0], "geometry": [line]}), crs="OGC:CRS84", z="m")
+    with pytest.raises(SchemaError, match="chute.geometry row 0.*(longitude|latitude)"):
+        open_map(schema, chute=data)
+    with closing(open_map(schema, chute=data, recover=True)) as on:
+        [problem] = on.findings
+        assert problem["rule"] == "schema.geometry"
+
+
 def test_sliced_lines_match_json_after_releasing_source() -> None:
     rows: dict[str, Any] = {
         "crs": "OGC:CRS84",

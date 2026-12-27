@@ -117,9 +117,13 @@ assert.throws(() => page({ a: ["instant", 1] }, { when: { b: "batch" } }), /no r
   const other = openMap(core, schema, JSON.stringify({crs:"OGC:CRS84"}));
   rest();
   assert.deepEqual([core.selected(), measured().length], [other, 1]);
+  assert.equal(rounds.report().missing_tables, undefined);
   core.drop_map(map);
   rounds.opened();
   core.select(other);
+  rounds.changed();
+  rest();
+  assert.deepEqual(rounds.report().missing_tables, { swing: ["swing.room"] });
   rounds.changed();
   core.drop_map(other);
   rest();

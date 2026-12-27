@@ -141,6 +141,7 @@ unsafe extern "C" fn text_call(
     "fatal" => answer(two(&given).map(|[layout, data, error]: [String; 3]| rows::refused(&layout, &data, &error))),
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
     "validation" => answer(crate::session::validation(&given)),
+    "missing_tables" => answer(two(&given).map(crate::session::missing_tables)),
     #[cfg(feature = "pieces")]
     "piece_validation" => answer(
       two(&given).and_then(|(profile, findings): (String, Vec<serde_json::Value>)| {

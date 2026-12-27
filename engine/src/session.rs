@@ -11,7 +11,7 @@ mod along;
 mod geometry;
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub use self::along::*;
 pub use self::geometry::*;
@@ -567,6 +567,16 @@ pub fn validation(profile: &str) -> Result<crate::settings::Validation, String> 
   with(|s| {
     s.map()
       .map_or_else(|| Ok(Default::default()), |m| m.validation(profile))
+  })
+}
+
+/// Check the first kinds of the rules on the selected map, even if
+/// there were no subjects to judge.
+pub fn missing_tables(rules: Vec<(String, Vec<u8>)>) -> BTreeMap<String, Vec<String>> {
+  with(|s| {
+    s.map().map_or_else(BTreeMap::new, |map| {
+      map.missing_tables(rules.iter().map(|(id, kinds)| (id.as_str(), kinds.as_slice())))
+    })
   })
 }
 

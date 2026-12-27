@@ -218,6 +218,9 @@ impl Pieces {
     notes.sort();
     let mut report = main.said();
     report["builds"] = crate::builds(&self.rules);
+    if !merged.missing_tables.is_empty() {
+      report["missing_tables"] = json!(merged.missing_tables);
+    }
     report["problems"] = json!([]);
     report["tried"] = tried.said();
     report["notes"] = notes

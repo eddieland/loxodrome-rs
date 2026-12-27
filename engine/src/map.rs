@@ -8,8 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-pub(crate) use lines::ABSENT;
-pub use lines::{Line, Survey};
+pub use lines::{ABSENT, Line, Survey};
 pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
@@ -362,6 +361,27 @@ impl Map {
     (!self.tables.get(index)?.is_told).then(|| self.schema.table(kind))
   }
 
+  /// Rule ids by absent starting table. A base kind can cover several
+  /// concrete tables, even when some of the others supplied subjects.
+  pub fn missing_tables<'a>(
+    &self,
+    rules: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+  ) -> BTreeMap<String, Vec<String>> {
+    let mut missing = BTreeMap::<String, Vec<String>>::new();
+    for (id, kinds) in rules {
+      for &kind in kinds {
+        if let Some(table) = self.missing_table(kind) {
+          missing.entry(table.to_owned()).or_default().push(id.to_owned());
+        }
+      }
+    }
+    for ids in missing.values_mut() {
+      ids.sort_unstable();
+      ids.dedup();
+    }
+    missing
+  }
+
   /// Give an actual rejection priority over a possible absence elsewhere
   /// in the same list. Each occurrence can have a different cause.
   pub(crate) fn link_failure(
@@ -656,7 +676,10 @@ impl Map {
         let z = &batch.survey.heights;
         if (p.survey() == 0 && !z.is_empty())
           || (p.survey() == 1 && z.len() != positions)
-          || z.iter().any(|n| !(-2_147_483_648_000..=2_147_483_647_000).contains(n))
+          || z.iter().any(|&n| match n {
+            ABSENT => p.survey() != 2,
+            _ => !(-2_147_483_648_000..=2_147_483_647_000).contains(&n),
+          })
         {
           return Err(format!("{name}: height column differs from {}", p.holds));
         }

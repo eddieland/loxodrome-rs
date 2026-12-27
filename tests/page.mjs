@@ -99,6 +99,18 @@ if (withBadUnit.findings[0]?.rule !== "schema.invalid_unit" || await page.locato
   wrong.push(`a bad unit should leave its row visible: ${JSON.stringify(withBadUnit)}`);
 }
 
+await page.unroute("**/map.json");
+for (const data of [{ crs: "OGC:CRS84" }, { crs: "OGC:CRS84", swing: [] }]) {
+  await page.route("**/map.json", (route) => route.fulfill({ json: data }));
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.said);
+  const notices = await page.locator("li").filter({ hasText: "swing table is absent" }).allTextContents();
+  if (data.swing ? notices.length : notices.length !== 1 || !notices[0].includes("swing.room")) {
+    wrong.push(`unexpected notices on ${JSON.stringify(data)}: ${JSON.stringify(notices)}`);
+  }
+  await page.unroute("**/map.json");
+}
+
 await browser.close();
 server.close();
 console.log(wrong.length ? wrong.join("\n") : `${languages.join(", ")}: the page and Python agree: ${second.findings.map(({ key, measured }) => `${key} ${measured} mm`).join(", ")}`);

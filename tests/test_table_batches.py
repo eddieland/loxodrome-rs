@@ -1,6 +1,8 @@
 """The column loader must give the row engine the same map, including unknown cells."""
 
+import math
 import random
+import struct
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -111,6 +113,57 @@ def _report(on: Map) -> list[Any]:
                         assert all(one["kind"] for one in sources)
                 answer.append(vars(out))
         return answer
+
+
+@pytest.mark.parametrize("encoding", ["shapely", "wkb", "separated", "interleaved", "geopandas"])
+def test_unmeasured_vertices_match_rows(encoding: str) -> None:
+    heights: list[list[int | None]] = [[900, None], [None, None], [None, 0, -10], [-(2**31), None, 2**31 - 1]]
+    rows: list[dict[str, Any]] = [
+        {"id": str(i), "geometry": [[j * 20000, 0, z] for j, z in enumerate(line)]} for i, line in enumerate(heights)
+    ]
+    lines = [[(x / 1e9, y / 1e9, math.nan if z is None else z) for x, y, z in row["geometry"]] for row in rows]
+    ids = [row["id"] for row in rows]
+    data: Any
+    if encoding in ("shapely", "geopandas"):
+        s = pytest.importorskip("shapely")
+        data = {"id": ids, "geometry": [s.LineString(line) for line in lines]}
+        if encoding == "geopandas":
+            gp = pytest.importorskip("geopandas")
+            data = gp.GeoDataFrame(data, geometry="geometry", crs="OGC:CRS84")
+    elif encoding == "wkb":
+        pa = pytest.importorskip("pyarrow")
+        shapes = [
+            struct.pack(">BII", 0, 1002, len(line)) + b"".join(struct.pack(">3d", *p) for p in line) for line in lines
+        ]
+        data = pa.table({"id": ids, "geometry": shapes})
+    else:
+        pa = pytest.importorskip("pyarrow")
+        from tests.test_table_formats import _native
+
+        xyz = (
+            pa.struct([(k, pa.float64()) for k in "xyz"])
+            if encoding == "separated"
+            else pa.list_(pa.field("xyz", pa.float64()), 3)
+        )
+        data = _native("linestring", pa.array(lines, type=pa.list_(xyz))).set_column(0, "id", pa.array(ids))
+
+    def snapshot(on: Map) -> list[Any]:
+        for i, line in enumerate(heights):
+            view = core.geometry_of(i, schema.module.Chute.geometry.number, 2)
+            assert core.position_count(i) == len(line)
+            for j, z in enumerate(line):
+                p = core.geometry_vertex(view, j)
+                assert (core.place_lon_ndeg(p), core.place_lat_ndeg(p)) == (j * 20000, 0)
+                assert core.knows_height(view, p) == (z is not None)
+                height = core.vertex_height(p, 2)
+                assert math.isnan(height) if z is None else height == z * 1000
+        return _report(on)
+
+    expected = snapshot(Map.of_rows(schema, {"crs": "OGC:CRS84", "chute": rows}))
+    assert [g["reason"] for g in expected[0]["gaps"]] == ["missing_height"] * len(rows)
+    table = Table(data, crs="OGC:CRS84", z="mm")
+    for recover in (False, True):
+        assert snapshot(open_map(schema, chute=table, recover=recover)) == expected
 
 
 @pytest.mark.parametrize(("lat", "lon"), [(4, 120), (0, 179.99999), (89.9999, -179.99999), (-89.9999, 0)])

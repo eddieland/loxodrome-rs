@@ -9,7 +9,8 @@ use crate::frame::chord_m;
 use crate::judge::result_key;
 use crate::schema::Property;
 
-/// Temporary survey column of a JSON batch.
+/// Temporary survey column in micrometers. Only optional heights may be
+/// [ABSENT].
 #[derive(Default, Debug)]
 pub struct Survey {
   pub heights: Vec<i64>,
@@ -17,7 +18,7 @@ pub struct Survey {
 }
 
 /// Outside the survey domain. Used only in the input buffer.
-pub(crate) const ABSENT: i64 = i64::MIN;
+pub const ABSENT: i64 = i64::MIN;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Failure {

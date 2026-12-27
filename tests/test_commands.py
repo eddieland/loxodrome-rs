@@ -104,11 +104,21 @@ def test_judge_distinguishes_absent_and_empty_tables(tmp_path: Path) -> None:
     _offset(tmp_path)
     data = tmp_path / "rows.json"
     cmd = [str(lox), "judge", "--map", str(data)]
+
+    def report() -> dict[str, object]:
+        return dict(json.loads(subprocess.check_output([*cmd, "--json", "--record-passes"], cwd=tmp_path)))
+
     data.write_text(json.dumps({"crs": "OGC:CRS84"}))
     assert "slide table is absent" in subprocess.check_output(cmd, cwd=tmp_path, text=True)
+    missing = report()
+    assert missing.pop("missing_tables") == {"slide": ["slide.offset"]}
+    assert missing["findings"] == missing["gaps"] == missing["passed"] == []
+    data.write_text(json.dumps({"crs": "OGC:CRS84", "slide": []}))
+    assert report() == missing
     slides = [dict(id=id, geometry=[[0, 0], [1000, 0]], posts=["P"]) for id in ("F", "G")]
     data.write_text(json.dumps(dict(crs="OGC:CRS84", slide=slides)))
     out = subprocess.check_output(cmd, cwd=tmp_path, text=True)
+    assert "missing_tables" not in report()  # Missing only as a link destination.
     assert "without a verdict: 2" in out and out.count("post table is absent") == 1
     assert 'write "post": []' in out
     data.write_text(json.dumps(dict(crs="OGC:CRS84", slide=slides, post=[])))
