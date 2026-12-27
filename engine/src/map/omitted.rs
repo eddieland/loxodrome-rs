@@ -47,8 +47,8 @@ pub(crate) struct Omitted {
   pub bad_targets: Vec<usize>,
   pub finding: Value,
   // A duplicate id does not identify a single table row.
-  #[serde(skip)]
-  source: Option<TableId>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(super) source: Option<TableId>,
   #[serde(skip)]
   pub repair: Option<Box<crate::rows::Repair>>,
 }

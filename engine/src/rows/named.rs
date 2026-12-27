@@ -91,16 +91,19 @@ fn scaled(p: &Property, z: i64) -> Option<i64> {
     "um" => 1,
     _ => return None,
   };
-  z.checked_mul(factor)
-    .filter(|v| (-2_147_483_648_000..=2_147_483_647_000).contains(v))
+  valid_height(z.checked_mul(factor)?)
 }
 
-pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>, bad: &mut Defects) {
+fn valid_height(z: i64) -> Option<i64> {
+  (-2_147_483_648_000..=2_147_483_647_000).contains(&z).then_some(z)
+}
+
+pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>, bad: &mut Defects, base: bool) {
   if let Some(p) = schema.of(batch.kind).find(|p| p.geometry()) {
     let raw = row.values.get(&p.name).unwrap_or(&Value::Null);
     if !raw.is_null() || p.required {
       let first = batch.lat_ndeg.len();
-      if let Err(why) = read_line(raw, p, batch, i) {
+      if let Err(why) = read_line(raw, p, batch, i, base) {
         batch.lon_ndeg.truncate(first);
         batch.lat_ndeg.truncate(first);
         batch.survey.heights.truncate(first);
@@ -114,7 +117,7 @@ pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>
   batch.starts.push(batch.lat_ndeg.len() as u32);
 }
 
-fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize) -> Result<(), String> {
+fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize, base: bool) -> Result<(), String> {
   let vertices: &[Value] = match p.holds.as_str() {
     "point" => std::slice::from_ref(raw),
     "polygon" => raw
@@ -147,7 +150,10 @@ fn read_line(raw: &Value, p: &Property, batch: &mut Batch<'_>, row: usize) -> Re
     batch.lon_ndeg.push(x);
     batch.lat_ndeg.push(y);
     if p.survey() != 0 {
-      let z = point.get(2).and_then(Value::as_i64).and_then(|n| scaled(p, n));
+      let z = point
+        .get(2)
+        .and_then(Value::as_i64)
+        .and_then(|n| if base { valid_height(n) } else { scaled(p, n) });
       if z.is_none() && !(p.survey() == 2 && point.get(2) == Some(&Value::Null)) {
         invalid += 1;
         first.get_or_insert((i, x, y, point.get(2).is_none_or(Value::is_null)));

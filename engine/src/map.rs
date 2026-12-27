@@ -3,6 +3,7 @@
 
 mod lines;
 mod omitted;
+mod snapshot;
 mod window;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -201,7 +202,7 @@ pub enum Text<'a> {
 }
 
 /// Recover a table id without keeping a second copy of its text.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize, serde::Serialize)]
 pub struct TableId {
   pub kind: u8,
   pub prefix_bytes: u8,

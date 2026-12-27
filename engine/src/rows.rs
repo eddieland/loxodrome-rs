@@ -83,12 +83,18 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
       .ok_or_else(|| format!("{name}: write a list of things, each with its `id`"))?;
     let of_kind = units.get(name).map_or(Some(&nothing), Value::as_object);
     let of_kind = of_kind.ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
-    given.tables.push(table(schema, kind, rows, of_kind)?);
+    given.tables.push(table(schema, kind, rows, of_kind, false)?);
   }
   Ok(given)
 }
 
-fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Result<(Batch<'a>, Defects), String> {
+fn table<'a>(
+  schema: &Schema,
+  kind: u8,
+  rows: &'a [Drawn],
+  units: &Row,
+  base: bool,
+) -> Result<(Batch<'a>, Defects), String> {
   let mut batch = Batch {
     kind,
     starts: vec![0],
@@ -107,7 +113,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
         Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id"),
       );
     }
-    named::plan(schema, row, i, &mut batch, &mut bad);
+    named::plan(schema, row, i, &mut batch, &mut bad, base);
     if batch.ids[i].is_empty() && batch.starts[i] != batch.starts[i + 1] {
       bad.repairs.insert(i, Box::new(row.values.clone()));
     }
@@ -170,7 +176,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       }
       texts(one, &values, &mut bad)
     } else {
-      numbers(schema, one, &values, units.get(&one.name), &mut bad)
+      numbers(schema, one, &values, units.get(&one.name), &mut bad, base)
     };
     batch.cells.push((one.number, cells));
   }
@@ -262,6 +268,7 @@ fn numbers(
   values: &[Option<&Value>],
   unit: Option<&Value>,
   bad: &mut Defects,
+  base: bool,
 ) -> Cells<'static> {
   let is_quantity = schema.quantities.contains_key(&one.holds);
   let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit));
@@ -288,10 +295,14 @@ fn numbers(
     };
     match value {
       Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
-      Value::Number(number) if one.holds != "bool" && (!is_quantity || unit.is_some()) => {
+      Value::Number(number) if one.holds != "bool" && (base || !is_quantity || unit.is_some()) => {
         let count = number.as_f64().unwrap_or(f64::NAN);
-        let count = if is_quantity { whole(count * factor) } else { count };
-        if count.abs() < TOO_LARGE && (one.holds != "int" || count.fract() == 0.0) {
+        let count = if is_quantity && !base {
+          whole(count * factor)
+        } else {
+          count
+        };
+        if count.abs() < TOO_LARGE && ((one.holds != "int" && !is_quantity) || count.fract() == 0.0) {
           return count;
         }
       }
@@ -465,4 +476,39 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
     some.dedup();
   }
   Ok((changed, came))
+}
+
+/// Restore live rows in base units. Missing required values and bad surveys
+/// have their original diagnostics alongside them in the snapshot.
+pub(crate) fn restore(map: &mut Map, tables: BTreeMap<String, Vec<Row>>) -> Result<(), String> {
+  let mut ids = HashSet::new();
+  let mut cells = 0;
+  for (name, values) in tables {
+    let kind = map.schema.kind(&name)?;
+    cells += values.len().saturating_mul(map.schema.of(kind).count().max(1));
+    if cells > 32_000_000 || ids.len() + values.len() > 2_000_000 {
+      return Err("Too many rows or cells in the kept map.".into());
+    }
+    let mut rows = Vec::with_capacity(values.len());
+    for mut row in values {
+      let id = row.remove("id").ok_or("Missing id in the kept map.")?;
+      if !ids.insert(id.as_str().ok_or("Invalid id in the kept map.")?.to_owned()) {
+        return Err("Repeated live id in the kept map.".into());
+      }
+      rows.push(Drawn {
+        id,
+        values: row,
+        malformed: None,
+      });
+    }
+    let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true)?;
+    if !bad.rows.is_empty() {
+      return Err("Invalid live row in the kept map.".into());
+    }
+    map.add_rows(&batch, bad);
+    if !map.omitted.is_empty() {
+      return Err("Invalid id or drawing in the kept map.".into());
+    }
+  }
+  Ok(())
 }
