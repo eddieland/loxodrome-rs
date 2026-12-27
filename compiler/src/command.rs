@@ -6,15 +6,16 @@ use std::{env, fs};
 
 use serde_json::Value;
 
-use crate::{Problem, compile, compile_tree, compile_with_lines, imports, path};
+use crate::{Build, Problem, imports, made, made_tree, path};
 
-const HELP: &str = "lox-compile [--lines] RULE.py SAID.json OUT.wasm [TIMES]
-lox-compile [--lines] RULE.tree.json KINDS.py SAID.json OUT.wasm [TIMES]
+const HELP: &str = "lox-compile [--lines | --explain] RULE.py SAID.json OUT.wasm [TIMES]
+lox-compile [--lines | --explain] RULE.tree.json KINDS.py SAID.json OUT.wasm [TIMES]
     The same for a rule in TypeScript, which typescript/build.mjs has read. KINDS.py is what `lox-schema python` prints.
 
 SAID.json is what `lox said` prints about the rule. Run it from the folder where the imports of the rule begin.
 TIMES is how many times the usual steps and memory it may take: `lox-schema times`.
 `--lines` leaves in the module which line of which file its code is from. The code is the same.
+`--explain` also marks where measurements and gaps are formed. Use this build only for explanations.
 ";
 
 /// Run the command with the arguments after its name and return its exit
@@ -30,9 +31,10 @@ pub fn command(given: Vec<String>) -> u8 {
 }
 
 fn run(given: &[&str]) -> Result<(), String> {
-  let (lines, given) = match given {
-    ["--lines", given @ ..] => (true, given),
-    given => (false, given),
+  let (build, given) = match given {
+    ["--lines", given @ ..] => (Build::Lines, given),
+    ["--explain", given @ ..] => (Build::Explain, given),
+    given => (Build::Normal, given),
   };
   let (kinds, given) = match given {
     [tree, kinds, rest @ ..] if tree.ends_with(".tree.json") => (Some(*kinds), [&[*tree], rest].concat()),
@@ -47,7 +49,7 @@ fn run(given: &[&str]) -> Result<(), String> {
   let said: Value = serde_json::from_str(&text(said)?).map_err(|error| format!("{said}: {error}"))?;
   if let Some(kinds) = kinds {
     let tree: Value = serde_json::from_str(&text(rule)?).map_err(|error| format!("{rule}: {error}"))?;
-    let made = compile_tree(&tree, &text(kinds)?, &said, times, lines);
+    let made = made_tree(&tree, &text(kinds)?, &said, times, build);
     let shown = |number: usize| tree["files"][number]["path"].as_str().unwrap_or("kinds.ts").to_owned();
     return write(out, made, shown);
   }
@@ -75,9 +77,8 @@ fn run(given: &[&str]) -> Result<(), String> {
     }
     at += 1;
   }
-  let compile = if lines { compile_with_lines } else { compile };
   let shown = |number: usize| files.get(number).map_or(String::new(), |(name, _)| path(name));
-  write(out, compile(&files, &said, times), shown)
+  write(out, made(&files, &said, times, build), shown)
 }
 
 /// `shown` gives the name of a file by its number.

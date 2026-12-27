@@ -220,7 +220,7 @@ impl Running {
     self.left -= self.steps;
     if let Some(watch) = self.watch {
       let code = answer.as_ref().ok().copied();
-      (watch.end)([first, second], code);
+      (watch.end)([first, second], code, self.memories[0].data(&self.store));
     }
     answer.map_err(|error| {
       // It could have gone on, had those before it not taken so much.

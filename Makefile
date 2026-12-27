@@ -85,6 +85,12 @@ modules:
 judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]
 	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)")
 
+# An installed CLI can read a checkout without syncing or writing bytecode there.
+explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)
+.PHONY: explain
+explain: ## Explain one key: make explain key=KEY use=FOLDER [rule=FILE] [map=FILE] [profile=FILE] [html=FILE] [json=1]
+	@PYTHONDONTWRITEBYTECODE=1 $(explain_cli) explain --make "$(key)" "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(rule),--rule "$(rule)") $(if $(html),--html "$(html)")
+
 showing = target/show/$(use)
 .PHONY: show
 show: modules ## The same in a page, with the map drawn: make show use=FOLDER [map=FILE] [profile=FILE]
@@ -113,7 +119,7 @@ cargo_home = $(abspath $(or $(CARGO_HOME),$(HOME)/.cargo))
 lines_target = target/lines
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
 	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
-	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) -p $(notdir $(use)) \
+	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
 lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
@@ -281,6 +287,7 @@ test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.
 
 .PHONY: test-native
 test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
+	.venv/bin/python -m tests.test_explain
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs

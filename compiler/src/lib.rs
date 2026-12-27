@@ -116,6 +116,13 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<World, Problem> {
   Ok(world)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Build {
+  Normal,
+  Lines,
+  Explain,
+}
+
 /// Compile a rule with its schema.
 ///
 /// `said` is what the rule says about itself where it runs as Python: JSON as
@@ -126,7 +133,7 @@ pub(crate) fn read(files: &[(String, String)]) -> Result<World, Problem> {
 /// Returns the first [`Problem`]: something that the rule reaches and that a
 /// compiled rule has not got, or that is read here otherwise than in Python.
 pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
-  made(files, said, times, false)
+  made(files, said, times, Build::Normal)
 }
 
 /// The same code, and beside it the name, file and line that it is from, for
@@ -135,15 +142,15 @@ pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Ve
 /// # Errors
 /// As [`compile`].
 pub fn compile_with_lines(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
-  made(files, said, times, true)
+  made(files, said, times, Build::Lines)
 }
 
-fn made(files: &[(String, String)], said: &Value, times: u8, lines: bool) -> Result<Vec<u8>, Problem> {
+fn made(files: &[(String, String)], said: &Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {
   let words = files
     .iter()
     .filter(|(name, _)| name == "words" || name.ends_with(".words"));
   let words = words.map(|(_, text)| ("words.py".to_owned(), loxodrome_digest::digest(text).into()));
-  written(&read(files)?, said, Value::Object(words.collect()), times, lines)
+  written(&read(files)?, said, Value::Object(words.collect()), times, build)
 }
 
 /// Compile a rule that another reader has read: `tree` is what
@@ -154,8 +161,18 @@ fn made(files: &[(String, String)], said: &Value, times: u8, lines: bool) -> Res
 /// # Errors
 /// As [`compile`], with the number of a file of the tree.
 pub fn compile_tree(tree: &Value, kinds: &str, said: &Value, times: u8, lines: bool) -> Result<Vec<u8>, Problem> {
+  made_tree(
+    tree,
+    kinds,
+    said,
+    times,
+    if lines { Build::Lines } else { Build::Normal },
+  )
+}
+
+fn made_tree(tree: &Value, kinds: &str, said: &Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {
   let world = read_tree(tree, kinds, said)?;
-  written(&world, said, said["words"].clone(), times, lines).map_err(|Problem { at, text }| Problem {
+  written(&world, said, said["words"].clone(), times, build).map_err(|Problem { at, text }| Problem {
     at,
     text: tree::in_script(&text),
   })
@@ -190,7 +207,7 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
   Ok(world)
 }
 
-fn written(world: &World, said: &Value, words: Value, times: u8, lines: bool) -> Result<Vec<u8>, Problem> {
+fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -> Result<Vec<u8>, Problem> {
   let rule = declare::rule(world)?;
   let differs = ["id", "version", "kind", "link", "limit", "numbers", "reach", "horizon"]
     .into_iter()
@@ -218,7 +235,7 @@ fn written(world: &World, said: &Value, words: Value, times: u8, lines: bool) ->
   section["measures"] = declare::editions(&code.measures, &said["measures"])?;
   section["files"] = json!(world.names);
   section["words"] = words;
-  module::module(world, &code, &section, times, lines).map_err(|error| Problem::new(rule.at, error))
+  module::module(world, &code, &section, times, build).map_err(|error| Problem::new(rule.at, error))
 }
 
 /// Names of the modules that a file imports, none if it cannot be read.

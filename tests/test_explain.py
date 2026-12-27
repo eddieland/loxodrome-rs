@@ -1,0 +1,472 @@
+"""One fresh judgement, including the edges that do not appear in a report."""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+import pytest
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.explain import explain
+from loxodrome.rules.explain.page import page
+from loxodrome.rules.explain.text import lines
+from loxodrome.rules.load import Use
+
+PARK = Path("tests/park")
+RESULTS = PARK / "results.json"
+MORE = PARK / "say-more.json"
+RIDES = PARK / "rides.json"
+CROSSING = "chute.crossings/C@B#0:20000:0"
+
+
+def write(tmp_path: Path, **tables: Any) -> Path:
+    path = tmp_path / "rows.json"
+    path.write_text(json.dumps(dict(crs="OGC:CRS84", **tables)))
+    return path
+
+
+def one(key: str, rows: Path, status: str, profile: Path | None = None) -> dict[str, Any]:
+    result = explain(key, PARK, rows, profile)
+    assert result["status"] == status, result
+    [answer] = result["occurrences"]
+    assert isinstance(answer, dict)
+    assert answer["status"] == status
+    assert ('class="plan"' in page(result)) == any(t["points"] for t in answer["things"])
+    assert key in next(lines(result))
+    return answer
+
+
+def test_exact_profile_and_measured_segment(tmp_path: Path) -> None:
+    answer = one("post.room/P@C", RESULTS, "finding", PARK / "room.toml")
+    assert answer["finding"]["severity"] == "warning"
+    assert answer["readings"][0]["measured"] == 1659
+    assert answer["changes"] == [dict(name="min_room_mm", delta=141, to=1800, unit="mm")]
+    source = answer["ends"][0]["cases"][0]["limits"][0]["source"]
+    assert (source["file"], source["line"], source["layer"]) == ("tests/park/room.toml", 3, "profile")
+    assert answer["code"] == dict(file="tests/park/rules/post_room.py", line=13)
+    assert [t["id"] for t in answer["things"]] == ["P", "C"]
+    [distance] = [r for r in answer["reads"] if r["op"] == "place_distance"]
+    assert distance["at"]["lat_ndeg"] == 15000 and distance["to"]["lat_ndeg"] == 0
+    assert distance["value"] == pytest.approx(1658.614)
+    data = json.loads(RESULTS.read_text())
+    data["slide"][2]["geometry"] = [[-10000, 16280], [10000, 16280]]
+    rows = write(tmp_path, **{k: v for k, v in data.items() if k != "crs"})
+    assert one("post.room/P@C", rows, "pass", PARK / "room.toml")["readings"][0]["measured"] == 1800
+
+
+def test_missing_selector_and_both_ends(tmp_path: Path) -> None:
+    key = "post.near/L/R"
+    answer = one(key, RESULTS, "gap")
+    assert answer["missing"] == dict(kind="slide", row=4, id="L", property="age_group")
+    assert answer["alternatives"] == [
+        dict(value="toddlers", status="finding"),
+        dict(value="all", status="pass"),
+        dict(value=None, status="pass"),
+    ]
+    first, second = answer["ends"]
+    assert [case["result"] for case in first["cases"]] == ["pass", "finding"]
+    assert second["cases"][0]["result"] == "pass"
+    assert answer["readings"][0]["measured"] == 332
+    low = first["cases"][1]["limits"][0]
+    assert (low["value"], low["where"], low["source"]["line"]) == (200, {"age_group": "toddlers"}, 6)
+    data = json.loads(RESULTS.read_text())
+    for value, status in [(None, "pass"), ("toddlers", "finding")]:
+        data["slide"][3]["age_group"] = value
+        path = tmp_path / "rows.json"
+        path.write_text(json.dumps(data))
+        one(key, path, status)
+
+
+def test_crossing_is_local_and_surveys_are_distinct(tmp_path: Path) -> None:
+    missing = one("chute.crossings/C@A#0:10000:0", MORE, "gap")
+    assert missing["missing"]["sample"] == "height" and missing["missing"]["row"] == 2
+    assert missing["missing"]["at"]["lon_ndeg"] == 10000
+    assert "measured" not in missing["readings"][0]
+    found = one(CROSSING, MORE, "finding")
+    assert found["code"]["line"] == 33
+    assert found["changes"][0]["delta"] == 1
+    assert [r["value"] for r in found["reads"] if r["op"] == "geometry_height"] == [2000, 501]
+    assert [t["id"] for t in found["things"]] == ["C", "B"]
+    assert '"A"' not in json.dumps(found)
+    c, _, b, _ = json.loads(MORE.read_text())["chute"]
+    b["geometry"] = [[20000, -10000, 500], [20000, 10000, 500]]
+    one(CROSSING, write(tmp_path, chute=[c, b]), "pass")
+    answer = one("chute.surveys/R%23@S%23%25%2F%40#1:130000:0", MORE, "finding")
+    assert answer["at"]["lon_ndeg"] == 130000
+    assert "110000" not in json.dumps(answer["reads"])
+    repeated = explain("post.near/S%23%25%2F%40/P", PARK, MORE)["occurrences"]
+    assert len(repeated) == 3
+    assert all(a["finding"]["key"] == "post.near/S%23%25%2F%40/P" for a in repeated)
+
+
+def test_band_and_both_exits(tmp_path: Path) -> None:
+    c, _, b, _ = json.loads(MORE.read_text())["chute"]
+    c["staffed"] = True
+    rows = write(tmp_path, chute=[c, b])
+    a = one("chute.band/C@B", rows, "finding")
+    limit = a["ends"][0]["cases"][0]["limits"][0]
+    assert (limit["value"], limit["upper"]["value"]) == (1200, 2800)
+    assert limit["where"] == limit["upper"]["where"] == dict(staffed=True)
+    assert limit["source"]["line"] == limit["upper"]["source"]["line"] == 5
+    assert limit["source"]["why"] is None
+    assert [c["delta"] for c in a["changes"]] == [-299, 1301]
+    for target in (1200, 2800):
+        c["geometry"] = [[0, 0, 501 + target], [40000, 0, 501 + target]]
+        one("chute.band/C@B", write(tmp_path, chute=[c, b]), "pass")
+
+
+def test_direct_and_inherited_switch(tmp_path: Path) -> None:
+    rows = write(
+        tmp_path,
+        units={"net": {"tested_with": "kg"}},
+        corner=[dict(id="old", part_of=None), dict(id="new", part_of="old")],
+        net=[
+            dict(id="n", geometry=[[20000, 0], [20000, 30000]], age_group="toddlers", corner="new", tested_with=19),
+            dict(id="o", geometry=[[0, 0], [0, 30000]], age_group="all", corner="old", tested_with=49),
+        ],
+    )
+    off = one("net.tested/o", rows, "off")
+    assert off["ends"][0]["cases"][0]["switch"]["value"] is True
+    assert "readings" not in off
+    enabled = one("net.tested/n", rows, "finding")
+    case = enabled["ends"][0]["cases"][0]
+    assert case["switch"]["value"] is False
+    assert case["limits"][0]["exception"] == 4
+    assert enabled["changes"][0]["unit"] == "kg"
+    assert any(r["id"] == "new" and r["property"] == "part_of" for r in enabled["reads"])
+
+
+def test_other_readings_bounds_and_strict_limits(tmp_path: Path) -> None:
+    depth = one("post.depth/P", MORE, "finding")
+    assert depth["bound"] == dict(direction="lower", reason="missing_link", about="U")
+    assert depth["changes"] == [] and depth["together"][0]["to"] == 2
+    assert depth["code"]["line"] == 29
+    both = one("chute.run/b", RIDES, "finding")
+    assert not both["changes"] and [c["delta"] for c in both["together"]] == [-1, -1]
+    end = one("chute.run/c", RIDES, "finding")
+    assert end["readings"][1]["code"]["line"] == 17
+    assert end["changes"][0]["name"] == "max_end_mm"
+    staffed = one("chute.run/d", RIDES, "pass")
+    assert "has_rail" not in json.dumps(staffed["reads"])
+    assert [c["delta"] for c in staffed["changes"]] == [201, 150]
+    rows = write(
+        tmp_path,
+        post=[dict(id="Y", geometry=[0, 0])],
+        net=[],
+        slide=[
+            dict(id=name, age_group="toddlers", posts=["Y"], geometry=[[1000, y], [2000, y]])
+            for name, y in (("a", 0), ("b", 1000))
+        ],
+    )
+    load = one("post.load/Y", rows, "finding")
+    assert load["readings"][0]["sense"] == "below" and load["changes"][0]["to"] == 1
+
+
+def test_no_pass_by_default_and_escaped_ids() -> None:
+    assert one("post.pair/P@Q", MORE, "finding")["changes"][0]["delta"] == 109
+    one("post.pair/Q@P", MORE, "no_comparison")
+    h = one("chute.run/h", RIDES, "no_comparison")
+    assert {r["op"] for r in h["reads"]} == {"rule_input", "geometry_length"}
+    assert explain("post.near/L/Q", PARK, RESULTS)["status"] == "not_judged"
+    assert explain("post.near/L/M", PARK, RESULTS)["unknown"] == ["M"]
+    assert explain("absent.rule/P", PARK, RESULTS)["status"] == "unknown_rule"
+    with pytest.raises(SchemaError):
+        explain("post.room/L@%", PARK, RESULTS)
+    a = one("post.room/P%40%2F%25@C%2F%252F%40", PARK / "three.json", "pass")
+    assert a["subjects"] == ["P@/%", "C/%2F@"]
+    assert a["changes"][0]["delta"] == -160
+    assert a["ends"][0]["cases"][0]["limits"][0]["source"]["shared"] == "passage_mm"
+
+
+def test_recovery_and_window(tmp_path: Path) -> None:
+    a = one("chute.grade/upright", RESULTS, "gap")
+    assert a["problem"]["key"] == a["gap"]["cause"] == "schema.geometry/upright@geometry"
+    assert a["things"] == [] and "readings" not in a
+    assert explain(a["gap"]["cause"], PARK, RESULTS)["problem"] == a["problem"]
+    cover = [[-100000, -100000], [100000, -100000], [100000, 100000], [-100000, 100000]]
+    rows = write(tmp_path, covers=dict(shell=cover), post=[dict(id="P", geometry=[99000, 0])])
+    edge = one("post.pair/P", rows, "gap")
+    assert edge["gap"]["reason"] == "outside_coverage"
+    assert edge["missing"]["within_mm"] == 2000 and len(edge["window"]) == 4
+    rows.write_text('{"crs":"wrong"}')
+    assert explain("post.pair/P", PARK, rows)["status"] == "refused"
+
+
+def test_command_and_inert_page(tmp_path: Path) -> None:
+    output = tmp_path / "one.html"
+    name = "<script>alert(1)<%2Fscript>"
+    rows = write(tmp_path, post=[dict(id=name.replace("%2F", "/"), geometry=[99000, 0])], slide=[], net=[])
+    command: list[str | Path] = [".venv/bin/lox", "explain", f"post.load/{name}", PARK, "--map", rows, "--html", output]
+    result = json.loads(subprocess.check_output([*command, "--json"]))
+    assert result["format"] == 1 and result["status"] == "pass"
+    assert subprocess.check_output(command, text=True) == "\n".join(lines(result)) + "\n"
+    html = output.read_text()
+    assert html == page(result)
+    assert "default-src 'none'" in html and "&lt;script&gt;" in html
+    assert not any(token in html for token in ("<script", " src=", " href=", "url(", "http:", "https:"))
+
+
+def test_first_only_flag_replay_and_profiles(tmp_path: Path) -> None:
+    first = one("post.clear/P", RESULTS, "finding")
+    assert [t["id"] for t in first["things"]] == ["P", "A"]
+    rows = write(tmp_path, chute=[dict(id="F", geometry=[[0, 0, 301], [10000, 0, 0]])])
+    before = rows.read_bytes()
+    flag = one("chute.grade/F", rows, "gap")
+    assert flag["alternatives"] == [
+        dict(value=False, status="pass"),
+        dict(value=True, status="gap", reason="cannot_measure"),
+    ]
+    assert rows.read_bytes() == before
+    profile = tmp_path / "busy.toml"
+    profile.write_text('[shared]\nversion=2\nwhy="crowded"\npassage_mm=1900\n')
+    shared = one("post.room/P@C", RESULTS, "finding", profile)
+    limit = shared["ends"][0]["cases"][0]["limits"][0]
+    assert (limit["value"], limit["source"]["shared"], limit["source"]["line"]) == (1900, "passage_mm", 4)
+    profile.write_text(
+        '["chute.run"]\nversion=1\nwhy="winter"\ntrial=true\nexcept=[{where={staffed=false},max_end_mm=270}]'
+    )
+    result = explain("chute.run/c", PARK, RIDES, profile)
+    assert result["trial"]
+    limit = result["occurrences"][0]["ends"][0]["cases"][0]["limits"][1]
+    assert (limit["value"], limit["source"]["line"], limit["where"]) == (270, 5, dict(staffed=False))
+
+
+def test_beam_and_seat_count_keep_different_units() -> None:
+    use = Path("example/playground")
+    result = explain("swing.room/by-the-gate", use, Path("example/data/playground.json"))
+    [answer] = result["occurrences"]
+    [beam] = [r for r in answer["reads"] if r["op"] == "line_length"]
+    assert (beam["at"]["lon_ndeg"], beam["to"]["lon_ndeg"]) == (20000000000, 20000022211)
+    assert beam["code"]["file"].endswith("words.py")
+    assert round(beam["value"] / 3) == answer["readings"][0]["measured"] == 812
+
+
+def test_rule_text_describes_zero_seats_and_an_omitted_age_group(tmp_path: Path) -> None:
+    swings = write(tmp_path, swing=[dict(id="S", geometry=[[0, 0], [20000, 0]], seats=0)])
+    empty = explain("swing.room/S", Path("example/playground"), swings)
+    assert empty["status"] == "no_comparison"
+    assert "zero seats has no comparison" in "\n".join(lines(empty))
+
+    frames = write(
+        tmp_path,
+        post=[dict(id="P", geometry=[0, 0])],
+        net=[],
+        slide=[dict(id="S", geometry=[[0, 0], [20000, 0]], posts=["P"])],
+    )
+    load = explain("post.load/P", PARK, frames)
+    assert load["status"] == "gap"
+    assert "An omitted age group leaves a gap." in "\n".join(lines(load))
+
+
+def test_vertical_profile_reading_is_not_drawn_as_a_plan_distance(tmp_path: Path) -> None:
+    rows = write(
+        tmp_path,
+        post=[dict(id="P", geometry=[0, 0])],
+        net=[],
+        slide=[
+            dict(id="A", geometry=[[0, 0], [20000, 0]], posts=["P"]),
+            dict(id="B", geometry=[[20000, 9000], [0, 9000]], posts=["P"]),
+        ],
+    )
+    result = explain("post.passage/P", PARK, rows)
+    [answer] = result["occurrences"]
+    [reading] = [r for r in answer["reads"] if r["op"] == "reading_length"]
+    assert reading["field"] == "nearest"
+    assert 'class="distance"' in page(result)
+    # The plan endpoints of a height difference do not measure its value.
+    reading["field"] = "above"
+    assert 'class="distance"' not in page(result)
+    assert "height difference" in "\n".join(lines(result))
+
+
+def test_stripped_module_does_not_borrow_a_source_location(tmp_path: Path) -> None:
+    file = PARK / "rules/post_near.py"
+    use = Use(PARK, only=file)
+    said = tmp_path / "rule.json"
+    said.write_text(use.rule("post.near").said(use.schema))
+    module = tmp_path / "stripped.wasm"
+    assert core.command("compile", [str(file), str(said), str(module)]) == 0
+    result = explain("post.near/A/Q", PARK, RESULTS, rule=module)
+    assert result["status"] == "finding"
+    [answer] = result["occurrences"]
+    assert answer["code"] is None
+    assert answer["ends"][0]["cases"][0]["limits"][0]["source"] is None
+    text = "\n".join(lines(result))
+    assert "No source line recorded" in text and "post_near.toml" not in text
+    hint = answer["source_help"]
+    assert hint in text and hint in page(result)
+    assert "--rule" in hint and "make explain" in hint and hint.count(".") == 1
+
+
+def test_plain_plan_and_comparison() -> None:
+    result = explain("post.room/P@C", PARK, RESULTS, PARK / "room.toml")
+    html = page(result)
+    assert "<header" not in html and "track" not in html and html.count("<svg") == 1
+    assert 'class="distance"' in html and 'class="north"' in html and ">N</text>" in html
+    assert "Requires at least 1800 mm. 1659 mm fails." in html
+
+
+def test_reading_targets_do_not_prescribe_a_map_edit(tmp_path: Path) -> None:
+    swing = explain("swing.room/by-the-gate", Path("example/playground"), Path("example/data/playground.json"))
+    rows = write(
+        tmp_path,
+        slide=[dict(id="S", geometry=[[0, 0], [1000, 0]], posts=["P"] * 100)],
+        post=[dict(id="P", geometry=[0, 0])],
+    )
+    count = explain("frame.posts/S", PARK, rows)
+    for result, summary in ((swing, "by-the-gate.seats = 3"), (count, "S.posts (100 entries)")):
+        [answer] = result["occurrences"]
+        assert answer["map_edit"] is None
+        for output in ("\n".join(lines(result)), page(result)):
+            assert "The exact map edit is unknown" in output and summary in output
+    assert count["occurrences"][0]["changes"][0]["delta"] == -98
+    assert "length of by-the-gate" in page(swing)
+    assert "which to change" in page(count)
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_private_build_and_cleanup(tmp_path: Path, locked: bool) -> None:
+    root = tmp_path / "project"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    shutil.copytree(
+        "example/playground", root / "example/playground", ignore=shutil.ignore_patterns("__pycache__", "kinds.*")
+    )
+    shutil.copytree("example/data", root / "example/data")
+    kinds = root / "example/playground/kinds.py"
+    kinds.write_text("out of date")
+    env = dict(os.environ, TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
+    command: list[str | Path] = [
+        Path(".venv/bin/lox").resolve(),
+        "explain",
+        "swing.room/by-the-gate",
+        "example/playground",
+        "--json",
+    ]
+    with readonly(root) if locked else nullcontext():
+        before = tree(root)
+        run = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
+        assert run.returncode == 0, run.stderr
+        assert json.loads(run.stdout)["status"] == "finding" and str(scratch) not in run.stdout
+        assert tree(root) == before and not list(scratch.iterdir())
+        error = subprocess.run(
+            [*command, "--rule", "example/playground/rules/missing.py"],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
+        assert error.returncode == 2 and "missing.py" in error.stderr
+        assert tree(root) == before and not list(scratch.iterdir())
+
+
+def test_both_subcommands_in_help() -> None:
+    help_text = subprocess.check_output([".venv/bin/lox", "--help"], text=True)
+    for command, option in (("schema-change", "OLD NEW"), ("explain", "--html FILE")):
+        assert command in help_text
+        assert option in subprocess.check_output([".venv/bin/lox", command, "--help"], text=True)
+
+
+def tree(root: Path) -> dict[Path, str]:
+    """Include generated files and empty directories, even when ignored by git."""
+    return {
+        p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "directory"
+        for p in root.rglob("*")
+    }
+
+
+@contextmanager
+def readonly(root: Path) -> Iterator[None]:
+    modes = {p: p.stat().st_mode for p in [root, *root.rglob("*")] if not p.is_symlink()}
+    try:
+        for p, mode in modes.items():
+            p.chmod(mode & ~0o222)
+        yield
+    finally:
+        for p, mode in modes.items():
+            p.chmod(mode)
+
+
+def languages() -> None:
+    """The checkout builds two copies of the same rule at once, including the park's measurements."""
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp) / "checkout"
+        root.mkdir()
+        scratch = Path(tmp) / "builds"
+        scratch.mkdir()
+        for path in ("Makefile", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tsconfig.json", "package.json"):
+            shutil.copyfile(path, root / path)
+        for path in (
+            "engine",
+            "schema",
+            "compiler",
+            "digest",
+            "profile",
+            "host",
+            "python",
+            "rust",
+            "loxodrome-rs",
+            "example/playground",
+            "tests/park",
+            "tests/survey",
+            "typescript",
+        ):
+            shutil.copytree(
+                path, root / path, ignore=shutil.ignore_patterns("__pycache__", "*.wasm", "kinds.py", "kinds.ts")
+            )
+        for name in ("node_modules", ".venv"):
+            (root / name).symlink_to(Path(name).resolve(), target_is_directory=True)
+        for name in ("kinds.py", "kinds.ts"):
+            (root / PARK / name).write_text("stale and invalid!")
+        env = dict(os.environ, TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch))
+
+        def check(key: str, status: str) -> None:
+            command = ["make", "-s", "explain", "json=1", f"key={key}", f"map={MORE}", f"rule={source}"]
+            process = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
+            assert process.returncode == 0, process.stderr
+            assert str(scratch) not in process.stdout
+            result = json.loads(process.stdout)
+            assert result["status"] == status, result
+            [answer] = result["occurrences"]
+            if status == "finding":
+                site = answer["code"]
+                assert site["file"].endswith(source.name)
+                assert "abs" in (root / source).read_text().splitlines()[site["line"] - 1].lower()
+                assert answer["changes"][0]["delta"] == 1
+            else:
+                assert answer["missing"]["sample"] == "height"
+                assert answer["missing"]["id"] == "A"
+
+        with readonly(root), ThreadPoolExecutor(max_workers=2) as pool:
+            original = tree(root)
+            for language in ("py", "ts", "rs"):
+                source = PARK / f"rules/chute_crossings.{language}"
+                pair = [
+                    pool.submit(check, CROSSING, "finding"),
+                    pool.submit(check, "chute.crossings/C@A#0:10000:0", "gap"),
+                ]
+                for job in pair:
+                    job.result()
+                assert tree(root) == original
+                assert not list(scratch.iterdir()), list(scratch.iterdir())
+                print(f"Two concurrent {language} explanations left the read-only checkout unchanged", flush=True)
+    stopped = subprocess.run(
+        [".venv/bin/lox", "explain", "post.stops/P", PARK, "--map", MORE, "--make", "--json"],
+        text=True,
+        capture_output=True,
+    )
+    assert stopped.returncode == 1, stopped.stderr
+    result = json.loads(stopped.stdout)
+    assert result["status"] == "stopped" and "occurrences" not in result
+
+
+if __name__ == "__main__":
+    languages()

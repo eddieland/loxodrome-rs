@@ -1,7 +1,7 @@
 /**
  * A post carries few frames for toddlers.
  *
- * Those of which nobody knows for whom they are count too.
+ * Frames marked with no age group also count. An omitted age group leaves a gap.
  */
 import { below, draw, example, fails, noVerdict, rule } from "loxodrome/rules";
 import { Post, Slide } from "../kinds.ts";

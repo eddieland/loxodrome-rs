@@ -599,6 +599,7 @@ impl Body<'_, '_> {
       out.push(Op::W(W::F64Load(offset(VALUE, 3))));
     }
     out.extend([get(address), Op::W(W::I32Load(offset(AT, 2)))]);
+    out.push(Op::Mark(Some(address)));
     Self::word("emit", out);
     self.fail_if(code(Fault::Measured, at), out);
 
@@ -668,6 +669,7 @@ impl Body<'_, '_> {
     for field in [REASON, ABOUT, SUBJECT, PROPERTY] {
       out.extend([Op::W(W::I32Const(0)), Op::W(W::I32Load(offset(field, 2)))]);
     }
+    out.push(Op::Mark(None));
     Self::word("emit_gap", out);
     self.fail_if(code(Fault::Measured, at), out);
     out.push(Op::W(W::Else));
@@ -683,6 +685,7 @@ impl Body<'_, '_> {
       get(partner),
       Op::W(W::I32Const(0)),
     ]);
+    out.push(Op::Mark(None));
     Self::word("emit_gap", out);
     self.fail_if(code(Fault::Measured, at), out);
     out.extend([Op::W(W::End), Op::W(W::I32Const(0)), Op::W(W::GlobalSet(FAILED))]);
@@ -720,7 +723,11 @@ impl Body<'_, '_> {
     for (to, value) in [(IS, is), (AT, -1), (SHOWN, 0), (DIRECTION, 0)] {
       out.extend([
         get(address),
-        Op::W(W::I32Const(value)),
+        if to == IS && is != 0 {
+          Op::Measured(at)
+        } else {
+          Op::W(W::I32Const(value))
+        },
         Op::W(W::I32Store(offset(to, 2))),
       ]);
     }

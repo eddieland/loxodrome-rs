@@ -18,10 +18,19 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     for name, help in (
         ("compile", "Build a rule and schema for another host"),
         ("try", "Check one rule, its examples and what it finds on a map"),
+        ("explain", "Judge one comparison key again and show the evidence"),
         ("judge", "Compile the rules of a folder and judge its map"),
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
+        if name == "explain":
+            parser.epilog = (
+                "Builds in a private temporary directory. Use trusted Python source or a compiled module. "
+                "In a checkout, use make explain for Rust and TypeScript sources."
+            )
+            parser.add_argument("key", metavar="KEY", help="exact comparison key, including escapes and any station")
+            parser.add_argument("--rule", type=Path, help="choose one source or a compiled .wasm rule")
+            parser.add_argument("--html", type=Path, metavar="FILE", help="write a self-contained page")
         if name == "judge":
             parser.add_argument("--record-passes", action="store_true", help="include passing comparison keys in JSON")
             parser.epilog = (
@@ -29,6 +38,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
                 "1 for a rule set aside, 4 for findings and 0 otherwise. Trial rules do not count. "
                 "Check problems and gaps even on 0."
             )
+        if name in ("judge", "explain"):
             parser.add_argument(
                 "use", type=Path, nargs="?", default=Path("."), help="folder with schema.toml and rules/"
             )
@@ -41,7 +51,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.add_argument("-o", "--out", type=Path, help="output .wasm file (schema.json goes beside it)")
         else:
             parser.add_argument("--map", type=Path, help="JSON map (default: first in data/)")
-            parser.add_argument("--json", action="store_true", help="print the full report")
+            detail = "the evidence for this key" if name == "explain" else "the full report"
+            parser.add_argument("--json", action="store_true", help=f"print {detail} as JSON")
         # Only the Makefile opts in to executing source builds in the checkout.
         parser.add_argument("--make", action="store_true", help=argparse.SUPPRESS)
 
@@ -156,7 +167,7 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool) -> int:
+def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False) -> int:
     if not lines:
         # Use this interpreter's tools even when the virtual environment is not activated.
         run = [sys.executable, "-m"]
@@ -188,7 +199,7 @@ def _compile(use: Path, file: Path, base: Path, module: Path, lines: bool) -> in
     one = loaded.rule(str(file))
     said = Path(f"{base}.said.json")
     said.write_text(one.said(loaded.schema) + "\n", encoding="utf-8")
-    flags = ["--lines"] if lines else []
+    flags = ["--explain"] if explain else ["--lines"] if lines else []
     return core.command("compile", [*flags, str(file), str(said), str(module), str(one.times)])
 
 

@@ -19,5 +19,6 @@ pub struct Watch {
   /// Before a judgement of a thing, or of a link with both ends.
   pub begin: fn([i32; 2]),
   /// After it: the same two, and what `judge` gave if it did not stop.
-  pub end: fn([i32; 2], Option<i32>),
+  /// Inspect the guest memory before the next call can overwrite it.
+  pub end: fn([i32; 2], Option<i32>, &[u8]),
 }

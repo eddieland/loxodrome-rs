@@ -55,6 +55,10 @@ def main() -> None:
     # The consumer can use a different mypy configuration for the rest of its project.
     with Path("pyproject.toml").open("a", encoding="utf-8") as project:
         project.write("\n[tool.mypy]\nnamespace_packages = false\n")
+    before = {p: p.read_bytes() for p in Path(".").rglob("*") if p.is_file() and ".venv" not in p.parts}
+    explain = json.loads(lox("explain", "tree.load/B", "--json"))
+    assert explain["status"] == "finding" and explain["occurrences"][0]["changes"][0]["delta"] == -1
+    assert before == {p: p.read_bytes() for p in Path(".").rglob("*") if p.is_file() and ".venv" not in p.parts}
     assert "nothing is wrong" in lox("try", rule)
     change = json.loads(lox("schema-change", ".", "schema.toml", "--json"))
     assert [r["status"] for r in change["rules"]] == ["FITS"] and not change["data"]

@@ -12,6 +12,8 @@ Here for the distance library alone? Go straight to [[Distances]]. It measures o
 | Twenty minutes | Pick **one** language and follow the tour to the report. Compare `key`, `subjects` and `at`. The page includes the output so you can read while the first build runs. |
 | An hour | Make the small change in [[Debug a rule]]. Explain the changed pin. Then try the missing seat count in [[Missing values]]. |
 
+[Check one key with `lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) to see which measurements and limits led to that answer.
+
 ## From a schema to a finding
 
 A **schema** describes things and their properties. A **rule** measures one thing or one link at a time. A **host** runs the rule. The **engine** owns the map, answers the rule's questions and compares the result with the limit. A **finding** records a broken limit. A **gap** means there was no verdict.
