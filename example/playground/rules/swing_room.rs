@@ -1,7 +1,7 @@
 //! Seats of a swing hang far enough apart.
 //!
 //! The rule measures the length of the beam, seen from above, and divides it by the
-//! number of seats. A swing without seats passes.
+//! number of seats. A swing with zero seats has no comparison.
 
 use loxodrome_rules::{AtLeast, Example, Judged, Length, Rule, example, measured, meters, mm, nothing};
 

@@ -9,5 +9,8 @@ publish = false
 [lib]
 name = "loxodrome_rules"
 
+[features]
+explain = []
+
 [dependencies]
 serde_json = "1"

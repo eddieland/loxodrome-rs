@@ -446,6 +446,12 @@ impl Session {
     self.call.unfinished_walk = false;
   }
 
+  /// A passive look for explain. Asking for the length via full_list
+  /// would turn an incomplete prefix into a gap.
+  pub(crate) fn peek_list(&self, list: i32) -> Vec<f64> {
+    self.lists.get(list).cloned().unwrap_or_default()
+  }
+
   fn full_list(&mut self, list: i32) -> Option<&Vec<f64>> {
     if let Some(&(_, thing)) = self.prefixes.iter().find(|&&(n, _)| n == list) {
       self.block("missing_thing", thing);

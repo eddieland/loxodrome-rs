@@ -7,9 +7,21 @@ use crate::map::{Known, NoVerdict, Place, Reason, Thing};
 use crate::quantity::Value;
 use crate::rule::Rule;
 
+#[cfg(all(feature = "explain", target_arch = "wasm32"))]
+#[used]
+#[unsafe(link_section = ".debug_lox")]
+static MARKED: [u8; 1] = *b"1";
+
+#[cfg(feature = "explain")]
+thread_local! {
+  static FILE: std::cell::Cell<&'static str> = const {std::cell::Cell::new("")};
+}
+
 /// What a rule measured. The engine compares it with the limit.
 #[derive(Debug, Clone)]
 pub struct Measured<T> {
+  #[cfg(feature = "explain")]
+  location: &'static std::panic::Location<'static>,
   value: Option<T>,
   bound: Option<(i32, Reason, i32)>,
   place: Option<Place>,
@@ -20,8 +32,11 @@ pub struct Measured<T> {
 pub type Judged<T> = Known<Measured<T>>;
 
 /// So much. A finding points at the first position of what is judged.
+#[cfg_attr(feature = "explain", track_caller)]
 pub const fn measured<T: Value>(value: T) -> Measured<T> {
   Measured {
+    #[cfg(feature = "explain")]
+    location: std::panic::Location::caller(),
     value: Some(value),
     place: None,
     shown: Vec::new(),
@@ -35,11 +50,24 @@ pub const fn measured<T: Value>(value: T) -> Measured<T> {
 /// Never. It stands where a rule ends.
 pub const fn nothing<T>() -> Judged<T> {
   Ok(Measured {
+    #[cfg(feature = "explain")]
+    location: std::panic::Location::caller(),
     value: None,
     place: None,
     shown: Vec::new(),
     bound: None,
   })
+}
+
+#[cfg(feature = "explain")]
+fn mark(at: &std::panic::Location<'_>) {
+  let source = [FILE.get(), "words.rs"]
+    .iter()
+    .position(|own| !own.is_empty() && at.file().ends_with(own));
+  let location = source
+    .filter(|_| at.line() <= 0xffff)
+    .map_or(0, |i| (i as i32) << 16 | at.line() as i32);
+  put(56, location);
 }
 
 impl<T> Measured<T> {
@@ -123,6 +151,8 @@ impl<T: Value> Rule<T> {
     match measure() {
       Ok(one) => self.stage(-1, one),
       Err(gap) => {
+        #[cfg(all(feature = "explain", target_arch = "wasm32"))]
+        mark(gap.location);
         let [reason, about, subject, property] = gap.said;
         assert_eq!(
           crate::core::emit_gap(reason, about, subject, property),
@@ -135,6 +165,8 @@ impl<T: Value> Rule<T> {
 
   #[track_caller]
   fn stage(&self, other: i32, one: Measured<T>) {
+    #[cfg(all(feature = "explain", target_arch = "wasm32"))]
+    mark(one.location);
     one.send_bound();
     let value = one.value.expect("emit needs a measurement");
     let place = one.place.map_or(-1, Place::number);
@@ -247,7 +279,8 @@ const WHY: usize = 52;
 
 fn put<T>(at: usize, value: T) {
   // SAFETY: only a module gets here, whose words are there. The bytes 16 to 56
-  // belong to the contract, and one thread runs at a time.
+  // belong to the contract. A debug build also reserves 56..60.
+  // One thread runs at a time.
   unsafe { std::ptr::with_exposed_provenance_mut::<T>(at).write_volatile(value) }
 }
 
@@ -261,9 +294,13 @@ pub fn run<T: Value, Taken>(
   second: i32,
 ) -> i32 {
   watch(file);
+  #[cfg(feature = "explain")]
+  FILE.set(file);
   let said = match judge.judge(first, second) {
     Ok(said) => said,
     Err(why) => {
+      #[cfg(feature = "explain")]
+      mark(why.location);
       why
         .said
         .iter()
@@ -273,6 +310,8 @@ pub fn run<T: Value, Taken>(
     }
   };
   let Some(value) = said.value else { return 1 };
+  #[cfg(feature = "explain")]
+  mark(said.location);
   said.send_bound();
   if T::NAME.is_empty() {
     put(VALUE, value.base() as i64);

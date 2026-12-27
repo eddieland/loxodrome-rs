@@ -1,6 +1,6 @@
 //! A post carries few frames for toddlers.
 //!
-//! Those of which nobody knows for whom they are count too.
+//! Frames marked with no age group also count. An omitted age group leaves a gap.
 
 use loxodrome_rules::{Below, Drawn, Example, Judged, Rule, Thing, example, measured};
 

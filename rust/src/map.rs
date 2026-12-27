@@ -27,25 +27,40 @@ const A_PROPERTY: i32 = 2;
 const SAID: i32 = 6;
 
 /// Nobody knows. `?` hands it on, and the rule has no verdict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Eq)]
 pub struct NoVerdict {
+  #[cfg(feature = "explain")]
+  pub(crate) location: &'static std::panic::Location<'static>,
   /// As the contract has them, in its order.
   pub(crate) said: [i32; 4],
 }
 
+// Enabling line information must never change a rule's equality tests.
+impl PartialEq for NoVerdict {
+  fn eq(&self, other: &Self) -> bool {
+    self.said == other.said
+  }
+}
+
 impl NoVerdict {
   /// This thing does not allow one.
+  #[cfg_attr(feature = "explain", track_caller)]
   pub fn on(reason: Reason, thing: impl Thing) -> Self {
     Self::about(reason, thing.number())
   }
+  #[cfg_attr(feature = "explain", track_caller)]
   pub(crate) fn about(reason: Reason, thing: i32) -> Self {
     Self {
+      #[cfg(feature = "explain")]
+      location: std::panic::Location::caller(),
       said: [reason as i32, A_THING, thing, 0],
     }
   }
   /// What a measurement said, by its number.
   pub(crate) const fn as_said(number: i32) -> Self {
     Self {
+      #[cfg(feature = "explain")]
+      location: std::panic::Location::caller(),
       said: [SAID, 0, number, 0],
     }
   }
@@ -246,6 +261,8 @@ impl Held for bool {
 
 fn missing(reason: Reason, thing: i32, property: i32) -> NoVerdict {
   NoVerdict {
+    #[cfg(feature = "explain")]
+    location: std::panic::Location::caller(),
     said: [reason as i32, A_PROPERTY, thing, property],
   }
 }

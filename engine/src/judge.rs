@@ -7,6 +7,7 @@
 //! finding or the "no verdict" of it. Nothing here can tell from which language
 //! a rule came.
 
+pub mod explain;
 pub mod pieces;
 mod reuse;
 mod verdict;
@@ -151,6 +152,7 @@ pub(crate) struct Rule {
   not_in_data: BTreeMap<String, u32>,
   /// Everything that was read, if somebody wants to know.
   reads: Option<Vec<Thing>>,
+  trace: Option<Box<explain::Trace>>,
   /// What the host did wrong, or the rule.
   wrong: Option<String>,
   /// For each deciding number, did examples pass at it and fail one unit
@@ -545,6 +547,9 @@ pub fn judge_nothing(rule: i32) -> i32 {
     if r.blocked() {
       with(session::Session::take_emissions);
     } else {
+      if r.focus().is_some() {
+        r.explain_empty();
+      }
       r.save(reuse::Saved::Nothing);
     }
     Ok(())
@@ -827,6 +832,7 @@ impl Rule {
       gap_start: 0,
       not_in_data: BTreeMap::new(),
       reads: None,
+      trace: None,
       wrong: None,
       edges: BTreeMap::new(),
     })
@@ -973,12 +979,11 @@ impl Rule {
         let property = usize::try_from(property)
           .ok()
           .and_then(|number| self.schema.properties.get(number));
-        missing(
-          property.ok_or("the rule misses a property that there is not")?,
-          subject,
-          why,
-          first,
-        )
+        let property = property.ok_or("the rule misses a property that there is not")?;
+        if let Some(trace) = self.focus() {
+          trace.missing(subject, &property.name);
+        }
+        missing(property, subject, why, first)
       }
       _ => return Err("the rule has no verdict on something that there is not".to_owned()),
     };
@@ -1029,6 +1034,9 @@ impl Rule {
     self.shown.clear();
     self.gap_start = self.gaps.len();
     self.now = Some((first, second));
+    if let Some(trace) = &mut self.trace {
+      trace.turn(&with(|s| Self::key(s, &self.section.rule.id, first, second, None)));
+    }
     self.ends.clear();
     let numbers = self.holds().slots();
     self.map_epoch = with(|session| {
@@ -1148,12 +1156,16 @@ impl Rule {
 
   /// What holds for these things, for the measurement that comes.
   fn look_up(&mut self, things: &[i32], judged: i32) {
-    let things = things.iter().filter(|&&thing| thing >= 0);
-    let ends: Vec<_> = things.map(|&thing| self.end(thing, judged)).collect();
-    self.ends = Vec::with_capacity(ends.len());
-    for (end, met) in ends {
+    // Keep the same allocation across jobs. Looking up one end does
+    // not depend on which exceptions were met at the previous one.
+    self.ends.clear();
+    for &thing in things.iter().filter(|&&thing| thing >= 0) {
+      let (end, met) = self.end(thing, judged);
       self.ends.push(end);
       self.meets(met);
+    }
+    if self.trace.is_some() {
+      self.explain_absence(self.is_off());
     }
   }
 
@@ -1194,6 +1206,13 @@ impl Rule {
 
   fn note_cause(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>, cause: Option<String>) {
     if reason == NOT_IN_DATA && emitted.is_none() {
+      if self.focus().is_some() {
+        let (key, subjects) = self.identity(thing, self.now.map_or(NOTHING, |n| n.1), None);
+        self.explain_gap(
+          None,
+          Some(json!({"key":key,"subjects":subjects,"reason":reason,"about":about})),
+        );
+      }
       *self.not_in_data.entry(about).or_default() += 1;
       return;
     }
@@ -1220,6 +1239,9 @@ impl Rule {
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
     if emitted.is_some() || !self.gaps[self.gap_start..].contains(&gap) {
+      if self.trace.is_some() {
+        self.explain_gap(emitted, None);
+      }
       self.gaps.push(gap);
     }
   }
@@ -1277,26 +1299,22 @@ impl Rule {
     self.compare(value, place, None, emitted)
   }
 
-  fn compare(
-    &mut self,
-    value: f64,
-    place: i32,
-    saved: Option<Option<Value>>,
-    emitted: Option<Target<'_>>,
-  ) -> Result<i32, String> {
-    let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
+  #[inline]
+  fn readings<'a>(
+    rule: &'a crate::rule::Declared,
+    unit: &'a Unit,
+    own: &'a Settings,
+    value: Option<f64>,
+  ) -> Result<Vec<verdict::Reading<'a>>, String> {
     let mut readings = Vec::new();
-    let drawn = self.is_drawn();
-    let own = if drawn { &self.own } else { &self.settings };
-    let rule = &self.section.rule;
     let primary = (
       &rule.limit.name,
-      &self.unit,
+      unit,
       rule.limit.stricter,
       rule.limit.break_at,
       own.limit,
       own.end(&own.upper),
-      Some(value),
+      value,
     );
     let others = own
       .slots()
@@ -1314,9 +1332,13 @@ impl Rule {
           with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
-    let checking = (!own.numbers.is_empty() || rule.limit.break_at) && drawn;
+
     for (name, unit, direction, break_at, default, upper, reading) in std::iter::once(primary).chain(others) {
-      let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
+      let value = if value.is_none() {
+        0.
+      } else {
+        reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?
+      };
       let count = crate::rows::whole(value / unit.factor);
       if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
         return Err(format!("it measured {value}, which is no number that one can compare"));
@@ -1331,11 +1353,32 @@ impl Rule {
         count,
       });
     }
+    Ok(readings)
+  }
+
+  fn compare(
+    &mut self,
+    value: f64,
+    place: i32,
+    saved: Option<Option<Value>>,
+    emitted: Option<Target<'_>>,
+  ) -> Result<i32, String> {
+    let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
+    let drawn = self.is_drawn();
+    let own = if drawn { &self.own } else { &self.settings };
+    let rule = &self.section.rule;
+    let readings = Self::readings(rule, &self.unit, own, Some(value))?;
+    let checking = drawn && (!own.numbers.is_empty() || rule.limit.break_at);
     let bound = with(|s| s.call.bound.take());
     if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
     let verdict = self.verdict(&readings, bound.as_ref());
+    let evidence = if self.trace.is_some() {
+      self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
+    } else {
+      None
+    };
     if checking {
       for (slot, reading) in readings.iter().enumerate() {
         let defaults = |h: Held| h.limit == reading.default && h.upper.map(|(v, _)| v) == reading.upper.map(|(_, v)| v);
@@ -1356,6 +1399,15 @@ impl Rule {
             self.edges.entry(name.to_owned()).or_default()[usize::from(fail)] = true;
           }
         }
+      }
+    }
+    if let Some(evidence) = evidence
+      && let Some(trace) = &mut self.trace
+    {
+      if verdict.is_err() {
+        trace.pending = Some(evidence);
+      } else {
+        trace.answers.push(evidence);
       }
     }
     let breach = match verdict {
@@ -1453,6 +1505,11 @@ impl Rule {
       let kind = u8::try_from(session::kind(thing)).unwrap_or(crate::map::NOT_HERE);
       let property = self.schema.of(kind).find(|one| one.name == *name);
       let (known, gap) = self.values(thing, property, judged);
+      if let Some(trace) = self.focus()
+        && let Some(p) = property
+      {
+        trace.selector(thing, name, &known, gap.as_ref(), p.holds == "bool");
+      }
       // What nobody knows can be any place that an exception names. It goes
       // behind the inner ones, which are known.
       let mut can = vec![[&[None], &known[..]].concat()];
@@ -1495,6 +1552,9 @@ impl Rule {
         .flat_map(|before| can.iter().map(move |one| with(before, one)))
         .collect();
     }
+    if let Some(trace) = self.focus() {
+      trace.end(self, thing, &places);
+    }
     let (can, met): (Vec<_>, Vec<_>) = places.iter().map(|places| holds_at(holds, None, places)).unzip();
     let in_all = met.into_iter().reduce(|one, other| {
       let both = |(at, off): (usize, Option<usize>)| Some((at, off.and(*other.get(&at)?)));
@@ -1536,14 +1596,23 @@ impl Rule {
     let (mut up, mut gap) = (Vec::new(), None);
     let (mut here, mut property) = (thing, one);
     loop {
-      match session::link_count(here, property.number as i32) {
+      let count = session::link_count(here, property.number as i32);
+      let parent = if count > 0 {
+        session::link_at(here, property.number as i32, 0)
+      } else {
+        NOTHING
+      };
+      if let Some(trace) = self.focus() {
+        trace.parent(here, &property.name, count, parent);
+      }
+      match count {
         ..0 => {
           gap = Some(missing(property, thing, MISSING_LINK, judged));
           break;
         }
         0 if up.is_empty() && one.optional => return (vec![Some(Answer::None)], None),
         0 => break,
-        _ => here = session::link_at(here, property.number as i32, 0),
+        _ => here = parent,
       }
       if here < 0 || up.contains(&here) {
         break;

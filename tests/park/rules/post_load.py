@@ -12,7 +12,7 @@ from tests.park.kinds import Post, Slide
 def post_load(post: Post) -> Measured:
     """A post carries few frames for toddlers.
 
-    Those of which nobody knows for whom they are count too.
+    Frames marked with no age group also count. An omitted age group leaves a gap.
     """
     count = 0
     for frame in post.carries:

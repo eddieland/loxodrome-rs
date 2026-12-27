@@ -10,7 +10,6 @@ use wasm_encoder::{
   TypeSection, ValType,
 };
 
-use crate::STEPS;
 use crate::check::Code;
 use crate::code::{Body, FAILED, HEAP, Helper, IS, MEASURED_AT, Op, Own, PLACE, SHOWN, START, STEPS_LEFT, VALUE, at};
 use crate::helpers::Step;
@@ -18,6 +17,7 @@ use crate::lines::{self, Function};
 use crate::types::Type;
 use crate::words::{FROM, WORDS};
 use crate::world::World;
+use crate::{Build, STEPS};
 
 /// 16 MB.
 const PAGES: u64 = 256;
@@ -35,7 +35,8 @@ const PAGES: u64 = 256;
 ///
 /// # Errors
 /// Says why the lines cannot be written.
-pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool) -> Result<Vec<u8>, String> {
+pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build: Build) -> Result<Vec<u8>, String> {
+  let marked = build == Build::Explain;
   let ops = || code.functions.iter().flat_map(|function| &function.body.ops);
   let mut words = BTreeSet::new();
   let mut helpers = BTreeSet::new();
@@ -85,7 +86,14 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
       Op::W(W::GlobalGet(one)) => W::GlobalGet(one + globals),
       Op::W(W::GlobalSet(one)) => W::GlobalSet(one + globals),
       Op::W(op) => op.clone(),
-      Op::At(_) | Op::Literal(..) => return None,
+      Op::At(_) | Op::Literal(..) | Op::Mark(_) => return None,
+      Op::Measured(at) => W::I32Const(if !marked {
+        1
+      } else if at.line <= 0xffff && at.file <= 0xff {
+        ((at.file as i32) << 16) | at.line as i32
+      } else {
+        -1
+      }),
       Op::Word(word) => place(words.iter().position(|one| one == word), 0),
       Op::Measure(one) => W::Call((words.len() + one) as u32),
       Op::Help(helper) => place(helpers.iter().position(|one| one == helper), first_helper),
@@ -128,6 +136,16 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
       if let Op::At(at) = op {
         now = Some((at.file as usize, at.line));
       }
+      if marked && let Op::Mark(address) = op {
+        out.instruction(&W::I32Const(0));
+        if let Some(address) = address {
+          out.instruction(&W::LocalGet(*address));
+          out.instruction(&W::I32Load(at(IS, 2)));
+        } else {
+          out.instruction(&W::GlobalGet(FAILED + globals));
+        }
+        out.instruction(&W::I32Store(at(56, 2)));
+      }
       let Some(op) = step(op) else { continue };
       if let Some((file, line)) = now
         && lines.last().is_none_or(|last| (last.1, last.2) != (file, line))
@@ -143,7 +161,7 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
   helpers.iter().for_each(|helper| write(&helper_body(*helper)));
   own.iter().for_each(|one| write(&one.body()));
   code.functions.iter().for_each(|function| write(&function.body));
-  write(&entry(code, STEPS * i64::from(times)));
+  write(&entry(code, STEPS * i64::from(times), marked));
 
   let mut module = Module::new();
   module.section(&types.section()).section(&imports).section(&functions);
@@ -223,7 +241,13 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
   let mut section = NameSection::new();
   section.functions(&names);
   module.section(&section);
-  if lines {
+  if marked {
+    module.section(&CustomSection {
+      name: Cow::Borrowed(".debug_lox"),
+      data: Cow::Borrowed(b"1"),
+    });
+  }
+  if build != Build::Normal {
     let mut known = known.into_iter().skip(first_helper).chain(["judge".to_owned()]);
     let places = code.functions.iter().map(|one| {
       let word = &world.functions[one.number];
@@ -296,7 +320,7 @@ fn helper_body(helper: Helper) -> Body {
 }
 
 /// Starts each call afresh, and puts the answer where the host reads it.
-fn entry(code: &Code, steps: i64) -> Body {
+fn entry(code: &Code, steps: i64, marked: bool) -> Body {
   let mut ops = vec![
     W::I32Const(0),
     W::GlobalSet(FAILED),
@@ -312,10 +336,11 @@ fn entry(code: &Code, steps: i64) -> Body {
   let mut ops: Vec<Op> = ops.into_iter().map(Op::W).collect();
   ops.push(Op::Function(code.functions[0].number));
   let end = |value| [W::I32Const(value), W::Return, W::End];
-  let mut more = vec![
-    W::LocalSet(2),
-    W::GlobalGet(FAILED),
-    W::If(BlockType::Empty),
+  let mut more = vec![W::LocalSet(2), W::GlobalGet(FAILED), W::If(BlockType::Empty)];
+  if marked {
+    more.extend([W::I32Const(0), W::GlobalGet(FAILED), W::I32Store(at(56, 2))]);
+  }
+  more.extend([
     // The host knows why there is no verdict from the memory.
     W::GlobalGet(FAILED),
     W::I32Const(24),
@@ -323,7 +348,7 @@ fn entry(code: &Code, steps: i64) -> Body {
     W::I32Const(crate::check::MISSING),
     W::I32Eq,
     W::If(BlockType::Empty),
-  ];
+  ]);
   more.extend(end(2));
   // Only this compiler knows what a fault number means. Translate it before
   // crossing the module boundary, also for division inside a helper.
@@ -368,6 +393,16 @@ fn entry(code: &Code, steps: i64) -> Body {
       W::LocalGet(2),
       W::I32Load(at(from, 2)),
       W::I32Store(at(to, 2)),
+    ]);
+  }
+  if marked {
+    // Private to an explanation build. The normal host reads only the
+    // public answer at bytes 16..56.
+    more.extend([
+      W::I32Const(0),
+      W::LocalGet(2),
+      W::I32Load(at(IS, 2)),
+      W::I32Store(at(56, 2)),
     ]);
   }
   more.push(W::I32Const(0));

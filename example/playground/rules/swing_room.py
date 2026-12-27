@@ -13,7 +13,7 @@ def swing_room(swing: Swing) -> Measured:
     """Seats of a swing hang far enough apart.
 
     The rule measures the length of the beam, seen from above, and divides it by the
-    number of seats. A swing without seats passes.
+    number of seats. A swing with zero seats has no comparison.
     """
     if swing.seats == 0:
         return Measured.nothing()

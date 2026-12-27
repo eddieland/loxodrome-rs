@@ -55,7 +55,7 @@ impl Pieces {
       Config::new(),
       Watch {
         begin: |_| {},
-        end: |_, _| {},
+        end: |_, _, _| {},
         started: |_, _| Ok(()),
         link: |_, linker| {
           linker.allow_shadowing(true);

@@ -316,6 +316,8 @@ Its memory then has, at these bytes, little-endian:
 
 It can also trap. Then the host refuses the rule too, and says why if the memory has it: at byte 48 an `i32` that is `file << 16 | line`, with the place in `files`, and at 52 the address of a text in UTF-8 that ends with a 0. Both are 0 if nobody knows.
 
+The optional `.debug_lox` custom section containing the ASCII byte `1` identifies a build with answer locations for [`lox explain`](docs/explain.md). For a measurement or gap, including `emit` and `emit_gap`, the low 24 bits of the word at 56 give `file << 16 | line`. Line zero means unknown. This is debugging information only. Ordinary hosts ignore it.
+
 **A host starts the module anew for each map**, also for the same one after an edit, and for each example. The numbers of things and texts are those of one map, so what a module kept would mean something else on the next.
 
 A module must not keep anything from one call to the next on the same map either: a host may judge in any order, and again. **No host here prevents it.** Calls on one map share the started module and its memory, and what one call wrote there the next can read. A host can rule that out if it starts the rule and its measurement modules afresh for each call, also for each occurrence of a link that is judged: one first thing can take several calls. The hosts here judge each example forwards and then backwards, which finds much of it and not all.
