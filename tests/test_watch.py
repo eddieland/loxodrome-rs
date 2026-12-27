@@ -1,0 +1,386 @@
+"""Run with python -m tests.test_watch for 100 live saves per compiler against the judge CLI."""
+
+import json
+import os
+import random
+import select
+import shutil
+import signal
+import subprocess
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+import pytest
+from loxodrome.rules import core, watch
+
+PARK = Path("tests/park")
+RULE = PARK / "rules/post_clear.py"
+SETTINGS = RULE.with_suffix(".toml")
+MAP = PARK / "results.json"
+SCHEMA = PARK / "schema.toml"
+LOX = Path(".venv/bin/lox").absolute()
+Record = dict[str, Any]
+
+
+def park(root: Path, source: Path = RULE) -> None:
+    (root / source.parent).mkdir(parents=True, exist_ok=True)
+    for file in [MAP, SCHEMA, source, source.with_suffix(".toml")]:
+        shutil.copyfile(file, root / file)
+
+
+def limit(mm: int) -> str:
+    return f'severity = "error"\nmin_room_mm = {mm}\nwhy = "Walking space around a post"\n'
+
+
+@contextmanager
+def watching(root: Path, source: Path = RULE) -> Iterator[Callable[[], Record]]:
+    scratch = root / "scratch"
+    scratch.mkdir(exist_ok=True)
+    env = dict(os.environ, TMPDIR=str(scratch))
+    with subprocess.Popen(
+        [LOX, "watch", source, PARK, "--json", "--map", MAP], text=True, cwd=root, env=env, stdout=subprocess.PIPE
+    ) as proc:
+
+        def answer() -> Record:
+            assert proc.stdout and select.select([proc.stdout], [], [], 180)[0], "no answer"
+            line = proc.stdout.readline()
+            assert line, proc.poll()
+            return dict(json.loads(line))
+
+        try:
+            yield answer
+        finally:
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGINT)
+                assert proc.wait(20) == 130
+    assert not list(scratch.iterdir())
+
+
+def full(root: Path, *flags: str) -> Record:
+    result = subprocess.run(
+        [LOX, "judge", PARK, "--map", MAP, "--json", *flags], cwd=root, capture_output=True, text=True
+    )
+    assert result.returncode in (0, 1, 3, 4), result.stderr
+    return dict(json.loads(result.stdout))
+
+
+def changes(result: Record) -> list[tuple[str, str, str]]:
+    return [(item["kind"], item["change"], item["key"]) for item in result["diff"]]
+
+
+def test_once_and_recovery(tmp_path: Path) -> None:
+    park(tmp_path)
+    command: list[str | Path] = [LOX, "watch", RULE.name, PARK, "--map", MAP, "--once"]
+
+    def run(status: int = 0) -> Record:
+        out = subprocess.run([*command, "--json"], cwd=tmp_path, text=True, capture_output=True)
+        assert out.returncode == status, out.stderr or out.stdout
+        return dict(json.loads(out.stdout))
+
+    assert run()["judge"] == full(tmp_path)
+    assert subprocess.check_output(command, cwd=tmp_path, text=True) == "No change.\n"
+    [state] = (tmp_path / "target/watch").glob("*.json")
+    baseline = state.read_bytes()
+    (tmp_path / RULE).write_text("def post_clear(")
+    assert "post_clear.py" in run(2)["build"]["error"]
+    (tmp_path / RULE).write_text(RULE.read_text())
+    (tmp_path / MAP).write_text('{"crs":"wrong"}')
+    assert run(3)["judge"] == full(tmp_path)
+    assert state.read_bytes() == baseline
+    data = json.loads(MAP.read_text())
+    data["slide"][0]["geometry"] = [[-10000, 5000], [10000, 5000]]
+    (tmp_path / MAP).write_text(json.dumps(data))
+    assert changes(run()) == [("finding", "moved", "post.clear/P")]
+    (tmp_path / SETTINGS).write_text(limit(999))
+    failed = run(1)
+    assert failed["judge"] == full(tmp_path)
+    assert changes(failed)[0][0] == "example"
+    (tmp_path / SETTINGS).write_text(limit(1100))
+    assert ("finding", "new", "post.clear/P") in changes(run())
+
+
+def test_escaped_repeated_keys_and_gaps(tmp_path: Path) -> None:
+    source = PARK / "rules/post_near.py"
+    park(tmp_path, source)
+    shutil.copyfile(PARK / "say-more.json", tmp_path / MAP)
+    with watching(tmp_path, source) as answer:
+        a = answer()
+        key = "post.near/S%23%25%2F%40/P"
+        assert changes(a).count(("finding", "new", key)) == 3
+        data = json.loads((tmp_path / MAP).read_text())
+        data["slide"][0]["posts"].pop()
+        (tmp_path / MAP).write_text(json.dumps(data))
+        assert changes(answer()).count(("finding", "gone", key)) == 1
+        (tmp_path / MAP).write_text(MAP.read_text())
+        gap = "post.near/L/R"
+        assert ("gap", "new", gap) in changes(answer())
+        data = json.loads(MAP.read_text())
+        data["slide"][3]["age_group"] = "toddlers"
+        (tmp_path / MAP).write_text(json.dumps(data))
+        turned = changes(answer())
+        assert ("gap", "gone", gap) in turned and ("finding", "new", gap) in turned
+
+
+def test_reuse_and_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    park(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    profile = Path("busy.toml")
+    profile.write_text("")
+    before = core.selected()
+    session = watch._Watch(tmp_path / "work", RULE, MAP, profile)
+    (tmp_path / "work").mkdir()
+    reads = opens = 0
+    read, edit = Path.read_text, core.edit
+
+    def read_text(path: Path, *args: Any, **kwargs: Any) -> str:
+        nonlocal reads
+        reads += int(path == MAP)
+        return read(path, *args, **kwargs)
+
+    def load(data: str) -> tuple[list[int], list[int]]:
+        nonlocal opens
+        opens += 1
+        return edit(data)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(core, "edit", load)
+
+    def check(calls: int) -> None:
+        result = session.evaluate(session.inputs())
+        assert result["judge"] == full(tmp_path, "--profile", str(profile))
+        assert result["calls"] == calls
+
+    try:
+        check(4)
+        profile.write_text('[shared]\nversion=2\nwhy="More room"\npassage_mm=1700\n')
+        check(0)
+        SCHEMA.write_text(SCHEMA.read_text().replace("value = 1500", "value = 1400"))
+        check(4)
+        SETTINGS.write_text(limit(1300))
+        check(0)
+        RULE.write_text(RULE.read_text().replace("mm(300)", "mm(350)"))
+        check(4)
+        assert (reads, opens) == (1, 1)
+        SCHEMA.write_text(SCHEMA.read_text().replace("toddlers", "young"))
+        check(4)
+        assert (reads, opens) == (1, 2)
+        MAP.write_text('{"crs":"OGC:CRS84"}')
+        check(0)
+        assert (reads, opens) == (2, 3)
+    finally:
+        if session.opened is not None:
+            core.drop_map(session.opened)
+        core.select(before)
+
+
+def test_burst_replace_and_branch(tmp_path: Path) -> None:
+    park(tmp_path)
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=Park", "-c", "user.email=park@example.invalid", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q", "-b", "first")
+    for i in range(40):
+        (tmp_path / RULE.parent / f"post_{i}.py").write_text("# Post\n")
+    git("add", ".")
+    git("commit", "-qm", "Posts")
+    git("switch", "-qc", "second")
+    for i in range(40):
+        (tmp_path / RULE.parent / f"post_{i}.py").write_text("# Post near a slide\n")
+    (tmp_path / SETTINGS).write_text(limit(1250))
+    git("commit", "-qam", "Move the posts")
+    with watching(tmp_path) as answer:
+        assert answer()["calls"] == 4
+        for i in range(10):
+            (tmp_path / SETTINGS).write_text(limit(1300 + i))
+            time.sleep(0.005)
+        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1309
+        other = tmp_path / "next"
+        other.write_text(limit(1250))
+        other.replace(tmp_path / SETTINGS)
+        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1250
+        git("switch", "-q", "first")
+        assert answer()["judge"]["findings"][0]["limit"]["value"] == 1500
+        (tmp_path / RULE).write_text("def broken(")
+        assert "error" in answer()["build"]
+        time.sleep(0.2)
+        (tmp_path / RULE).write_text(RULE.read_text())
+        assert not answer()["diff"]
+    assert not (tmp_path / "target").exists()
+    assert not (tmp_path / PARK / "kinds.py").exists()
+    assert not list(tmp_path.rglob("*.pyc"))
+
+
+def test_input_edit_cannot_reuse_readings(tmp_path: Path) -> None:
+    source = PARK / "rules/chute_run.py"
+    park(tmp_path, source)
+    shutil.copyfile(PARK / "rides.json", tmp_path / MAP)
+    with watching(tmp_path, source) as answer:
+        first = answer()
+        assert first["calls"] > 0
+        override = tmp_path / "target/try" / PARK / "chute_run.toml"
+        override.parent.mkdir(parents=True)
+        settings = source.with_suffix(".toml").read_text()
+        override.write_text(settings.replace("value = 300", "value = 310"))
+        next_limit = answer()
+        assert next_limit["calls"] == 0 and next_limit["judge"] == full(tmp_path)
+        override.write_text(settings.replace("value = 1000", "value = 600"))
+        next_input = answer()
+        assert next_input["calls"] == first["calls"] and next_input["judge"] == full(tmp_path)
+        assert any(item["key"] == "chute.run/h" for item in next_input["judge"]["findings"])
+
+
+def test_interrupt_build(tmp_path: Path) -> None:
+    park(tmp_path)
+    (tmp_path / RULE).write_text(
+        'import os, time\nfrom pathlib import Path\nPath("worker").write_text(str(os.getpid()))\ntime.sleep(60)\n'
+    )
+    with watching(tmp_path):
+        for _ in range(200):
+            files = list((tmp_path / "scratch").glob("lox_watch_*/source/worker"))
+            if files and files[0].stat().st_size:
+                pid = int(files[0].read_text())
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("did not start the private build")
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def apply(previous: Record, observed: Record) -> None:
+    """Applying all printed events must recover each exact occurrence."""
+    for trial in (True, False):
+        for kind, name in (("finding", "findings"), ("gap", "gaps"), ("stopped", "stopped")):
+            records = list((previous["tried"] if trial else previous)[name])
+            for event in observed["diff"]:
+                if (event["trial"], event["kind"]) == (trial, kind):
+                    if "before" in event:
+                        records.remove(event["before"])
+                    if "after" in event:
+                        records.append(event["after"])
+            judge = observed["judge"]
+            expected = (judge["tried"] if trial else judge)[name]
+            assert sorted(map(str, records)) == sorted(map(str, expected))
+
+
+def languages() -> None:
+    """Compare the full native report after every edit, including stopped and trial rules."""
+    with TemporaryDirectory() as temp:
+        root, oracle = (Path(temp) / name for name in ("author", "oracle"))
+        for copy in (root, oracle):
+            for filename in (
+                "Makefile",
+                "Cargo.toml",
+                "Cargo.lock",
+                "rust-toolchain.toml",
+                "tsconfig.json",
+                "package.json",
+                "package-lock.json",
+            ):
+                copy.mkdir(exist_ok=True)
+                shutil.copy2(filename, copy / filename)
+            for folder in (
+                "engine",
+                "schema",
+                "compiler",
+                "digest",
+                "profile",
+                "host",
+                "python",
+                "rust",
+                "loxodrome-rs",
+                "example/playground",
+                "tests/park",
+                "tests/survey",
+                "typescript",
+            ):
+                shutil.copytree(
+                    folder,
+                    copy / folder,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.wasm", "kinds.py", "kinds.ts"),
+                )
+            shutil.copytree("node_modules", copy / "node_modules", symlinks=True)
+            (copy / "node_modules/.package-lock.json").touch()
+            shutil.rmtree(copy / PARK / "rules")
+            lib = copy / PARK / "lib.rs"
+            lib.write_text(
+                lib.read_text().split("loxodrome_rules::rules!(")[0] + "loxodrome_rules::rules!(post_clear);\n}\n"
+            )
+        for suffix in ("py", "rs", "ts"):
+            rng = random.Random(517)
+            source = RULE.with_suffix("." + suffix)
+            for copy in (root, oracle):
+                park(copy, source)
+            with watching(root, source) as answer:
+                first = answer()
+                assert first.get("calls") == 4, first
+                previous = first["judge"]
+                reused = 0
+                for i in range(100):
+                    if i in (10, 54):
+                        path = source
+                        text = source.read_text().replace("mm(300", f"mm({rng.randint(250, 380)}")
+                    elif i in (22, 72):
+                        path = SCHEMA
+                        text = SCHEMA.read_text().replace("value = 1500", f"value = {rng.randint(1100, 1599)}")
+                    elif i % 5 == 0:
+                        path = MAP
+                        data = json.loads(MAP.read_text())
+                        for frame in data["slide"][:3]:
+                            y = rng.randint(-17000, 17000)
+                            frame["geometry"] = [[-10000, y], [10000, y]]
+                            if rng.random() < 0.2:
+                                del frame["posts"]
+                        data["post"][0]["id"] = "P%@/#"
+                        text = json.dumps(data)
+                    else:
+                        path = SETTINGS
+                        text = limit(rng.randint(950, 1650))
+                        if i in (21, 71):
+                            text = SETTINGS.read_text()
+                        if rng.random() < 0.15:
+                            text += "trial = true\n"
+                    for copy in (root, oracle):
+                        (copy / path).write_text(text)
+                    observed = answer()
+                    assert "judge" in observed, (suffix, i, observed)
+                    expected = full(oracle, "--make")
+                    assert observed["judge"] == expected, (suffix, i, text, observed, expected)
+                    apply(previous, observed)
+                    previous = expected
+                    reused += int(
+                        observed["calls"] == 0 and not expected["stopped"] and not expected["tried"]["stopped"]
+                    )
+                    if i % 25 == 24:
+                        print(suffix, i + 1, "saves matched", flush=True)
+                assert reused >= 45, reused
+            for copy in (root, oracle):
+                (copy / source).unlink()
+
+        source = PARK / "rules/post_rope.py"
+        for copy in (root, oracle):
+            park(copy, source)
+        with watching(root, source) as answer:
+            assert answer()["judge"] == full(oracle, "--make")
+            for copy in (root, oracle):
+                code = copy / PARK / "measures/lib.rs"
+                code.write_text(
+                    code.read_text().replace("AnyLine::through(places)", "places.reverse(); AnyLine::through(places)")
+                )
+            changed = answer()
+            assert changed["judge"] == full(oracle, "--make")
+            assert changed["judge"]["stopped"]
+
+
+if __name__ == "__main__":
+    languages()
