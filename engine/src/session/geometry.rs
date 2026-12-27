@@ -184,6 +184,7 @@ impl Session {
     all: impl FnOnce(&Map, &Home) -> (Shape, i32),
     kinds: i32,
     within: f64,
+    if_covered: bool,
   ) -> Option<i32> {
     let kinds = self.full_list(kinds)?.clone();
     // A `reach` is whole micrometers, so a third of a meter is not above
@@ -234,7 +235,12 @@ impl Session {
     if let Some(window) = &map.window
       && let Some(kind) = window.outside(requested, from.ecef, &frame, &own, within)
     {
-      self.block_read("outside_coverage", map.schema.table(kind).to_owned());
+      let table = map.schema.table(kind).to_owned();
+      if if_covered {
+        self.unfinished(super::Unfinished::Search, table);
+        return Some(NONE);
+      }
+      self.block_read("outside_coverage", table);
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
       return None;
     }
@@ -303,6 +309,15 @@ impl Session {
 /// The number of a list with things that are so near to a place, in
 /// micrometers, seen from above. `kinds` is a list with numbers of kinds.
 pub fn near_place(place: i32, kinds: i32, within: f64) -> i32 {
+  around_place(place, kinds, within, false)
+}
+
+/// As for [near_place], with −2 and a pending gap outside the survey.
+pub fn near_place_if_covered(place: i32, kinds: i32, within: f64) -> i32 {
+  around_place(place, kinds, within, true)
+}
+
+fn around_place(place: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
   handle(with(|session| {
     let Some(place) = session.place(place) else {
       let reach = session
@@ -321,18 +336,27 @@ pub fn near_place(place: i32, kinds: i32, within: f64) -> i32 {
         super::NOTHING,
       )
     };
-    session.near(&place, own, kinds, within)
+    session.near(&place, own, kinds, within, if_covered)
   }))
 }
 
 /// The same around a thing, without the thing itself.
 pub fn near_thing(thing: i32, kinds: i32, within: f64) -> i32 {
+  around_thing(thing, kinds, within, false)
+}
+
+/// As for [near_thing], with −2 and a pending gap outside the survey.
+pub fn near_thing_if_covered(thing: i32, kinds: i32, within: f64) -> i32 {
+  around_thing(thing, kinds, within, true)
+}
+
+fn around_thing(thing: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
   handle(with(|session| {
     let thing = session.touch(thing)?;
     let map = session.map()?;
     let first = (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0));
     let first = session.known(first.ok_or(geometry::TooShort(thing)))?;
     let own = |map: &Map, home: &Home| (shape(map, &home.plane_from(&first), thing), thing as i32);
-    session.near(&first, own, kinds, within)
+    session.near(&first, own, kinds, within, if_covered)
   }))
 }

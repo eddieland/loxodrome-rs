@@ -242,10 +242,10 @@ class Thing:
         return core.id_of(self._n)
 
     def knows(self, *properties: Any) -> bool:
-        """Check values or the written ids of a forward list, without following its targets."""
+        """Check for supplied values or forward lists, including empty lists, without following their ids."""
         for one in properties:
             if one.several and one.reverse_of is None:
-                if core.written(self._n, one.number) < one.at_least:
+                if core.written(self._n, one.number) < 0:
                     return False
                 continue
             try:

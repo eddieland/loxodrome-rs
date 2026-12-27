@@ -303,7 +303,7 @@ def test_clearance_depends_on_the_named_supports_not_their_contents() -> None:
         assert not any(f["rule"] == "post.clear" for f in live.outcome().findings)
 
 
-def test_only_membership_can_use_ids_without_following_the_links() -> None:
+def test_presence_and_membership_can_use_ids_without_following_the_links() -> None:
     rows = json.loads(Path("tests/park/three.json").read_text())
     park = PARK.schema.module
     supports, carries = park.Frame.posts.number, park.Post.carries.number
@@ -323,6 +323,11 @@ def test_only_membership_can_use_ids_without_following_the_links() -> None:
         core.begin(frame, -1)
         with pytest.raises(ValueError, match="blocked"):
             core.link_at(frame, supports, 0)
+        rows["slide"][1]["posts"] = []
+        on.change({"crs": "OGC:CRS84", "slide": [rows["slide"][1]]})
+        assert park.Slide(second).knows(park.Frame.posts)
+        assert park.Slide(second).written(park.Frame.posts) == 0
+        assert core.links_to(second, supports, post) == -1
         del rows["slide"][1]["posts"]
         on.change({"crs": "OGC:CRS84", "slide": [rows["slide"][1]]})
         assert core.links_to(second, supports, post) == -1

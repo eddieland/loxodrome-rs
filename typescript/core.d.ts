@@ -5,6 +5,7 @@ declare module "core" {
   export function knows_height(ticket: number, place: number): number;
   export function written(thing: number, property: number): number;
   export function precedes(one: number, other: number): number;
+  export function search_bound(): number;
   export function rule_bound(direction: number, reason: number, subject: number): number;
   export function emit(other: number, value: number, place: number): number;
   export function emit_show(label: number, place: number): number;
@@ -46,7 +47,9 @@ declare module "core" {
   export function reading_length(reading: number, after: number): number;
   export function reading_place(reading: number, side: number): number;
   export function near_place(place: number, kinds: number, within: number): number;
+  export function near_place_if_covered(place: number, kinds: number, within: number): number;
   export function near_thing(thing: number, kinds: number, within: number): number;
+  export function near_thing_if_covered(thing: number, kinds: number, within: number): number;
   export function list_new(): number;
   export function list_add(list: number, value: number): number;
   export function list_count(list: number): number;
