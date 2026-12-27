@@ -2,6 +2,8 @@
 
 Can we keep yesterday's module after changing `schema.toml`? Try two edits to the playground. Improve the description of `seats`. Then change a choice in `age_group`. Only the second changes what a rule can observe.
 
+For a proposal to check only what a rule needs, see [What does a compiled rule expect of a schema?](https://github.com/eddieland/loxodrome-rs/blob/main/docs/expectations.md). The experiment leaves the current loader unchanged.
+
 ## Why a version number is too little
 
 A developer could forget to raise it. And two identical layouts can carry different versions. A compiled rule may already have a property number in its code. If that slot now means something else, a plausible measurement is worse than an error.
