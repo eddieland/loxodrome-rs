@@ -23,7 +23,7 @@ from loxodrome.rules.schema import Line, Schema
 
 from example.judge import judge
 from example.playground.kinds import Swing
-from tests.park.kinds import Frame, Post
+from tests.park.kinds import Chute, Frame, Post
 
 USE = Use(Path("example/playground"))
 
@@ -49,6 +49,18 @@ def test_a_gap_example_requires_the_whole_link_key() -> None:
     partial = Example(missing.name, missing.things, no_verdict("S", "missing_thing"))
     [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, partial]))
     assert "no missing_thing on S" in problem and "post.near/S/P" in problem
+
+
+def test_an_example_names_the_unexpected_crossing_gap() -> None:
+    rule = PARK.rule("chute.crossings")
+    one_gap = next(one for one in rule.examples if one.name == "Only the first partner lacks a survey")
+    another = draw(Chute, "X", [(3, -1), (3, 0), (3, 1)], is_wet=False)
+    two_gaps = Example("Two missing surveys", [*one_gap.things, another], *one_gap.expect)
+    [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, two_gaps]))
+    assert problem == (
+        "Two missing surveys: unexpected gap on chute.crossings/C@X#3 (missing_height, X). "
+        "If intended, expect this gap in the example."
+    )
 
 
 def test_a_wrong_example_is_told_once() -> None:

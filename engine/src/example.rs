@@ -358,7 +358,13 @@ impl Example {
     if !findings.is_empty() {
       return Err(format!("a finding that is not expected. It says: {told}"));
     }
-    if !gaps.is_empty() || absent {
+    if let Some(gap) = gaps.first() {
+      let (key, reason, about) = (text(&gap["key"]), text(&gap["reason"]), text(&gap["about"]));
+      return Err(format!(
+        "unexpected gap on {key} ({reason}, {about}). If intended, expect this gap in the example."
+      ));
+    }
+    if absent {
       return Err(format!("no verdict where one is expected. It says: {told}"));
     }
     Ok(())

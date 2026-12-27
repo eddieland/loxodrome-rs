@@ -548,7 +548,13 @@ fn examples_are_judged_like_any_map() {
     let prefix = format!("wide, drawn at {lon} longitude, {lat} latitude and turned by {turn} degrees: ");
     assert!(message.as_ref().unwrap().starts_with(&prefix));
   }
-  assert!(said[4].as_ref().unwrap().contains("a no verdict, missing_value (sort)"));
+  assert_eq!(
+    said[4],
+    Ok(
+      "nobody knows: unexpected gap on thing.wide/a (missing_value, sort). If intended, expect this gap in the example."
+        .to_owned()
+    )
+  );
   for (thing, wrong) in [
     (json!({"kind": "units", "id": "a"}), "units"),
     (
