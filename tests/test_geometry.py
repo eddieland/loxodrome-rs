@@ -131,21 +131,28 @@ def test_catching_a_block_does_not_rescue_a_pass() -> None:
         assert judge.all().findings[0]["measured"] == 1600000
 
 
-def test_a_rule_cannot_return_a_reading_from_before_an_edit() -> None:
+@pytest.mark.parametrize("change", ["edit", "switch"])
+def test_a_rule_cannot_return_a_reading_after_a_map_change(change: str) -> None:
     from copy import copy
 
     from loxodrome.rules import Measured
     from loxodrome.rules.run import Judge
 
-    with closing(Map.of_rows(park.schema, survey(1600))) as on:
+    with closing(Map.of_rows(park.schema, survey(1600))) as on, closing(Map.of_rows(park.schema, survey())) as other:
+        on.use()
 
-        def edit_after_reading(chute: Any) -> Measured:
+        def change_while_reading(chute: Any) -> Measured:
             height = chute.descent.start().height_um()
-            on.change(survey(0))
+            if change == "edit":
+                on.change(survey(0))
+            else:
+                other.use()
+                height = chute.descent.start().height_um()
+                on.use()
             return Measured(height)
 
         rule = copy(park.rule("chute.drop"))
-        rule.judge = edit_after_reading
+        rule.judge = change_while_reading
         with closing(Judge(park.schema, rule)) as judge:
             with pytest.raises(SchemaError, match="changed while the rule was running"):
                 judge.all()

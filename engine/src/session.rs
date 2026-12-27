@@ -69,7 +69,9 @@ pub struct Session {
   pub(crate) numbers: Vec<(Slot, Option<f64>)>,
   pub(crate) number_error: Option<(i32, &'static str)>,
   revision: u64,
-  call: u64,
+  /// Map switches retire active judgements without invalidating cached
+  /// readings.
+  map_epoch: u64,
   open: usize,
   views: views::Views,
   /// What is judged comes first. Everything that a finding names follows.
@@ -149,6 +151,7 @@ pub fn with<T>(call: impl FnOnce(&mut Session) -> T) -> T {
 impl Session {
   /// Keep a map and select it. Gives its number.
   pub fn hold_map(&mut self, map: Map) -> i32 {
+    self.map_epoch += 1;
     self.clear();
     self.maps.push(Some(map));
     self.open = self.maps.len() - 1;
@@ -158,6 +161,7 @@ impl Session {
   /// Free a map.
   pub fn drop_map(&mut self, number: i32) {
     if number == self.selected() {
+      self.map_epoch += 1;
       self.clear();
     }
     if let Some(map) = self.maps.get_mut(number as usize) {
@@ -171,12 +175,13 @@ impl Session {
   pub(crate) fn map_stamp(&self) -> (i32, u64) {
     (self.selected(), self.revision)
   }
-  pub(crate) fn call(&self) -> u64 {
-    self.call
+  pub(crate) fn map_epoch(&self) -> u64 {
+    self.map_epoch
   }
   /// The selected map, to change it. What was measured on it is gone then.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
     self.revision += 1;
+    self.map_epoch += 1;
     self.clear();
     self.maps.get_mut(self.open)?.as_mut()
   }
@@ -223,7 +228,6 @@ impl Session {
   }
 
   pub(crate) fn clear(&mut self) {
-    self.call += 1;
     self.views.clear();
     self.numbers.clear();
     self.number_error = None;
@@ -451,6 +455,9 @@ pub const WORDS: &[&str] = each_word!(names);
 
 pub fn select(map: i32) -> i32 {
   with(|session| {
+    if session.selected() != map {
+      session.map_epoch += 1;
+    }
     session.clear();
     session.open = map as usize;
     session.clear();

@@ -56,9 +56,9 @@ A zero permits the result, including the missing-sample marker for an optional
 height. A new call, map selection or edit retires all tickets. `geometry_of`
 binds a ticket to the owner, property and declared type. `geometry_vertex`
 issues original vertices, `vertex_height` reads observations and
-`geometry_height` interpolates only on that same owner. A judgement that
-changes its map or resets its views during a call cannot report a result. The
-[park guide](docs/geometry.md) gives row and schema syntax.
+`geometry_height` interpolates only on that same owner. A judgement cannot
+report a result after an edit or a switch to another map while the rule was
+running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
