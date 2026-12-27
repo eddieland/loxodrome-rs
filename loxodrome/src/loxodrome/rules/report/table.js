@@ -16,7 +16,7 @@ function renderList(rows,groups) {
   $("#fold").onclick = () => {
     if (allClosed) folded.clear();
     else for (const f of rows) folded.add(f.rule);
-    refresh();
+    refresh(false);
     $("#fold").focus();
   };
   const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
@@ -50,7 +50,7 @@ function renderList(rows,groups) {
     direction = sortKey === b.dataset.sort ? -direction : b.dataset.sort==="off"?-1:1;
     sortKey = b.dataset.sort;
     selected = shown.filter(f=>f.rule===selected?.rule).sort(compare)[0];
-    refresh();
+    refresh(false);
     $(`[data-sort="${sortKey}"]`).focus({preventScroll:true});
   };
 }

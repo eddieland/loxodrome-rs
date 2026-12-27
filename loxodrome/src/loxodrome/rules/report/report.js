@@ -64,7 +64,7 @@ function records(source,type) {
     const text = declared(f)?.text.trim() || "";
     const [label,...more] = text.split("\n");
     const diff = f.limit && !f.limit.upper ? f.measured - f.limit.value : null;
-    return {...f, type, kind, label:label || words(f.rule?.replace(/^schema\./,"")) || "Module",
+    return {...f, type, kind, label:label || (f.row ? words(f.rule.slice(7)) : f.rule || f.file || "Module"),
       action:more.join(" ").trim(), rule:f.rule||"", diff, off:diff==null?null:Math.abs(diff), subjects:f.subjects||[]};
   });
 }

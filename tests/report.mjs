@@ -14,7 +14,7 @@ try {
   const map = join(folder, "map.json"), out = join(folder, "report.html");
   const id = '</template></script><svg/onload=alert(1)>&"#/@%';
   const swing = [id, "__proto__", "third"].map((id, i) => ({
-    id, geometry: [[179999999000, i * 10000], [-179999999000, i * 10000]], seats: 2, age_group: "all",
+    id, geometry: [[179999999000, i<2?0:10000], [-179999999000, i<2?0:10000]], seats: 2, age_group: "all",
   }));
   writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", swing }));
   const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--out", out]);
@@ -44,6 +44,13 @@ try {
   assert.equal(await report.locator("#drawing .subject").count(), 1);
   await report.locator("#switch").click();
   assert.equal(await current.locator("td").nth(1).innerText(), subject);
+  await report.locator("#switch").click();
+  await report.locator("#fit").click();
+  await report.locator(".marker:has(text)").click();
+  await report.locator("#switch").click();
+  assert.equal(await report.locator("[data-pos]").count(), 2);
+  await report.locator("#where").click();
+  assert.equal(await report.locator("[data-pos]").count(), 3);
   await report.locator("#query").fill("onload");
   assert.equal(await current.locator("td").nth(1).innerText(), id);
   await report.locator("#switch").click();

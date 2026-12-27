@@ -46,8 +46,11 @@ function mount(content) {
     $("#results").inert = false;
     $("aside").classList.remove("expanded");
     if (selected) folded.delete(selected.rule);
-    if (onMap) resize(false);
-    refresh();
+    if (onMap) {
+      resize(false);
+      if (!scope) view=home;
+    }
+    refresh(false);
   };
   function theme(on) {
     document.documentElement.dataset.theme = on?"dark":"light";
@@ -124,13 +127,13 @@ function openSet(name, target) {
 function filtered() {
   const term = $("#query").value.trim().toLowerCase();
   const rule = $("#rule").value, severity = $("#severity").value;
-  return sets[section].filter(f=>(!rule || f.rule === rule)
+  return sets[section].filter(f=>(!scope || scope.has(f)) && (!rule || f.rule === rule)
     && (!severity || f.severity === severity)
     && (!term || [f.key,f.rule,ids(f),f.kind,title(f),f.detail,cause(f)].join(" ").toLowerCase().includes(term)));
 }
 function refresh(reset=true) {
-  const rows = filtered();
   if (reset) scope = null;
+  const rows = filtered();
   const groups = grouped(rows);
   shown = onMap ? mapRows(rows,reset) :
     [...groups.values()].filter(g=>!folded.has(g[0].rule)).flatMap(g=>g.sort(compare));
@@ -139,7 +142,7 @@ function refresh(reset=true) {
   paging();
   put($("#notice"),notice());
   bindNotice();
-  $("#where").hidden=!onMap || !scope;
+  $("#where").hidden=!scope;
   if (onMap) renderMapList();
   else renderList(rows,groups);
   if (!sets[section].length) put($("#list"),html`<p class="empty">${section==="Trial"?"No trial findings, gaps or stops.":"No "+section.toLowerCase()+"."}</p>`);

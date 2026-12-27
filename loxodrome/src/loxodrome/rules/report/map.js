@@ -3,8 +3,7 @@ let width, height, view, home, clusters, scope;
 
 function mapRows(rows,reset) {
   if (reset) view = home;
-  if (scope) return rows.filter(f=>scope.has(f));
-  if (!home) return rows;
+  if (scope || !home) return rows;
   const overview = group(project(home,width,height),rows);
   return overview.flatMap(c=>c.items).concat(rows.filter(f=>!f.plan));
 }
@@ -136,7 +135,7 @@ function inspect(i) {
   const {items} = clusters[i];
   if (items.length>1) {
     scope = new Set(items);
-    selected = items[0];
+    if (!scope.has(selected)) selected = items[0];
     focusOn(items);
     refresh(false);
   } else choose(items[0],true);
