@@ -145,7 +145,7 @@ function refresh(reset=true) {
   $("#where").hidden=!scope;
   if (onMap) renderMapList();
   else renderList(rows,groups);
-  if (!sets[section].length) put($("#list"),html`<p class="empty">${section==="Trial"?"No trial findings, gaps or stops.":"No "+section.toLowerCase()+"."}</p>`);
+  if (!sets[section].length) put($("#list"),html`<p class="empty">${sizes[section]?"No rows in this sample.":section==="Trial"?"No trial findings, gaps or stops.":"No "+section.toLowerCase()+"."}</p>`);
   else if (!rows.length) put($("#list"),html`<p class="empty">No matches. <button id="clear">Clear filters</button></p>`);
   if ($("#clear")) $("#clear").onclick = () => openSet(section);
   if (reset) $("#list").scrollTop = 0;
@@ -203,10 +203,10 @@ function notice() {
   const note = coverage ? html`<button class="jump" id="missing">Missing tables or columns (${coverage})</button>` : "";
   switch(section) {
     case "Findings": return html`<span>${breakdown()}</span>
-      ${schemaRows.length ? html`<button class="jump" id="bad">${schemaRows.length} schema · ${plural(rejected.length,"rejected row")}</button>`:""}${note}`;
+      ${schemaRows.length ? html`<button class="jump" id="bad">${schemaRows.length} schema · ${plural(rejected.length,"rejected row")}${embedded && omitted?" shown":""}</button>`:""}${note}`;
     case "Gaps": return html`No verdict.${note}`;
     case "Stopped": return "No results kept for a stopped rule.";
-    case "Trial": return html`Excluded · ${plural(size(run.tried.counts.findings),"finding")} · ${plural(size(run.tried.counts.gaps),"gap")} · ${run.tried.stopped.length} stopped
+    case "Trial": return html`Excluded · ${plural(size(run.tried.counts.findings),"finding")} · ${plural(size(run.tried.counts.gaps),"gap")} · ${size(run.tried.counts.stopped)} stopped
       ${run.tried.passed?html`<button class="jump" id="trialPass">${plural(size(run.tried.counts.passed),"trial pass")}</button>`:""}${note}`;
     case "Passes": return "Only comparison keys were recorded.";
   }

@@ -45,7 +45,7 @@ def write(
     return 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
 
 
-def page(data: Record, *, embedded: bool = False) -> bytes:
+def page(data: Record, *, embedded: bool = False, pack: bool = False) -> bytes:
     """Keep all input in one inert text node. Both hashes cover only packaged sources."""
     style = palette() + _join("report.css", "list.css", "table.css", "map.css")
     script = _join("report.js", "plan.js", "list.js", "table.js", "map.js")
@@ -54,7 +54,7 @@ def page(data: Record, *, embedded: bool = False) -> bytes:
         script += "\n" + _join("sheet.js")
     script = '"use strict";\n(async () => {\n' + script + "\n})();\n"
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False, sort_keys=True)
-    packed = len(payload) > 3_000_000
+    packed = pack or len(payload) > 3_000_000
     if packed:
         payload = _base64(zlib.compress(payload.encode()))
     policy = (

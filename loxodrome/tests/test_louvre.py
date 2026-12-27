@@ -1,0 +1,71 @@
+"""Share inspections of invented parks."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from loxodrome.rules.report import page, read_snapshot
+from loxodrome.rules.report.data import Record, sample, snapshot
+from loxodrome.rules.report.limited import fit
+
+LIMIT = 2_000_000
+
+
+def park(n: int) -> Record:
+    def finding(i: int) -> Record:
+        rule = "swing.room" if i < n - 1 else "swing.height"
+        side = f"S{i}"
+        return dict(
+            rule=rule,
+            severity="error",
+            key=f"{rule}/{side}",
+            subjects=[side],
+            at=dict(lon_ndeg=31 * i, lat_ndeg=i * 97),
+            measured=i,
+        )
+
+    blank: Record = dict(stopped=[], gaps=[], not_in_data={}, findings=[])
+    run = dict(blank, findings=[finding(i) for i in range(n)], tried=blank, builds={}, notes=[])
+    schema = dict(name="playground", kinds=[], digest="1234", version=1)
+    return dict(snapshot(run, schema, {}, {}), name="Willow Park", profile="", time="")
+
+
+def test_limit_counts_the_whole_page_in_characters() -> None:
+    data = park(1)
+    data["time"] = "é" * (LIMIT - len(page(data, embedded=True).decode()))
+    content, _ = fit(data, LIMIT)
+    assert len(content) == LIMIT < len(content.encode())
+    data["time"] += "é"
+    smaller, kept = fit(data, LIMIT)
+    assert len(smaller) <= LIMIT and kept == data
+    assert 'data-packed="1"' in smaller
+
+
+def test_large_park_keeps_counts_and_rare_rules(tmp_path: Path) -> None:
+    data = park(100_000)
+    assert len(page(data, embedded=True).decode()) > LIMIT
+    content, kept = fit(data, LIMIT)
+    assert len(content) <= LIMIT
+    shared = tmp_path / "shared.html"
+    shared.write_text(content, encoding="utf-8")
+    run = read_snapshot(shared)["run"]
+    assert run == kept["run"]
+    assert run["counts"]["findings"] == {"swing.room": {"error": 99_999}, "swing.height": {"error": 1}}
+    assert 0 < run["omitted"] == 100_000 - len(run["findings"])
+    assert run["findings"][-1]["subjects"] == ["S99999"]
+    assert run["findings"][0]["subjects"] == ["S0"]
+    assert len(data["run"]["findings"]) == 100_000 and not data["run"]["omitted"]
+
+
+def test_sample_retains_prior_omissions_and_only_the_drawings_it_needs() -> None:
+    data = park(6)
+    run = data["run"]
+    run["omitted"] = 30
+    run["counts"]["findings"]["swing.room"]["warning"] = 30
+    data["things"] = {f"S{i}": dict(kind="swing", row=i + 1, points=[[i, i]]) for i in range(6)}
+    data["context"] = [dict(points=[[8, 8]])]
+    reduced = sample(data, 3)
+    assert list(reduced["things"]) == ["S0", "S1", "S5"]
+    assert not reduced["context"] and reduced["omittedDrawings"] == 4
+    assert reduced["run"]["omitted"] == 33
+    assert reduced["run"]["counts"] == run["counts"]

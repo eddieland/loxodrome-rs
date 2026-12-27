@@ -51,7 +51,7 @@ const rejected = schemaRows.filter(f=>f.rejected);
 const missing = Object.entries(run.missing_tables || {});
 const omitted = run.omitted+run.tried.omitted;
 const fatal = run.problems[0];
-const incomplete = run.stopped.length || missing.length || run.gaps.length || total(run.not_in_data);
+const incomplete = size(run.counts.stopped) || missing.length || size(run.counts.gaps) || total(run.not_in_data);
 const findings = size(run.counts.findings);
 const byRule = (rule,part,kind) => total(get(part.counts[kind],rule));
 const pass = key => {
@@ -83,8 +83,8 @@ const sets = {
   Trial:order([...records(run.tried.findings,"Trial"), ...records(run.tried.gaps,"Trial gap"),
     ...records(run.tried.stopped,"Trial stop")])
 };
-const sizes = {Findings:findings,Gaps:size(run.counts.gaps),Stopped:run.stopped.length,
-  Trial:size(run.tried.counts.findings)+size(run.tried.counts.gaps)+run.tried.stopped.length};
+const sizes = {Findings:findings,Gaps:size(run.counts.gaps),Stopped:size(run.counts.stopped),
+  Trial:size(run.tried.counts.findings)+size(run.tried.counts.gaps)+size(run.tried.counts.stopped)};
 if (run.passed) {
   sets.Passes = order(records(run.passed.map(pass),"Pass"));
   sizes.Passes = size(run.counts.passed);
@@ -139,7 +139,16 @@ function heading() {
     ${time?html`<time>${time}</time>`:""}<strong>${fatal?"Map refused":(incomplete?"Incomplete":"Checked")+" · "+plural(findings,"finding")}</strong></header>`;
 }
 function omissions() {
-  return omitted || omittedDrawings ? html`<p class="sample">${omitted?"Sample · "+omitted.toLocaleString("en-US")+" results omitted · ":""}${omittedDrawings?omittedDrawings.toLocaleString("en-US")+" drawings omitted · ":""}Totals cover the full run.</p>` : "";
+  if (!omitted && !omittedDrawings) return "";
+  const missing = [];
+  if (embedded) {
+    for (const [key,label] of [["findings","finding"],["gaps","gap"],["stopped","stop"],["passed","pass"]]) {
+      const n = [run,run.tried].reduce((sum,p)=>sum+size(p.counts[key])-(p[key]?.length||0),0);
+      if (n) missing.push(plural(n,label));
+    }
+  } else if (omitted) missing.push(omitted.toLocaleString("en-US")+" results");
+  if (omittedDrawings) missing.push(plural(omittedDrawings,"drawing"));
+  return html`<p class="sample">Sample · ${missing.join(", ")} omitted · Totals cover the full run.</p>`;
 }
 function coverage() {
   return html`${missing.map(([table,list])=>html`<p>Missing table <code>${table}</code> · ${list.join(", ")}</p>`)}
@@ -154,7 +163,8 @@ function details() {
     ${embedded?html`<p>For a printed sheet, open the original inspection file.</p>`:""}
     ${coverage()}
     ${run.passed?"":html`<p>Passes were not recorded.</p>`}
-    ${omitted?html`<p>All errors, schema findings and stops are included. Other results share ${bound} places per list across rules, with at least one per rule. Search covers included rows.</p>`:""}
+    ${embedded && omitted?html`<p>The shared page can omit errors, schema findings and stops. Search covers included rows. Check the original inspection file for more.</p>`:
+      omitted?html`<p>All errors, schema findings and stops are included. Other results share ${bound} places per list across rules, with at least one per rule. Search covers included rows.</p>`:""}
     ${[run,run.tried].map(part=>html`<h3>${part===run?"Active":"On trial"} · full counts</h3>
       ${Object.entries(part.counts).map(([kind,groups])=>html`<p>${cap(kind)} · ${size(groups)}</p>
         ${Object.entries(groups).map(([id,counts])=>html`<div><code>${id||"Module"}</code> · ${Object.entries(counts).map(([k,n])=>kind==="findings"?plural(n,k):n).join(" · ")}</div>`)}`)}`)}
