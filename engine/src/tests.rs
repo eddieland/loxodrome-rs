@@ -22,10 +22,10 @@ pub(crate) fn signed(mut schema: Value) -> Value {
 pub(crate) fn schema() -> Value {
   let property = |number: usize, name: &str, holds: &str| {
     json!({"number": number, "name": name, "type": holds, "unit": null, "optional": true, "choices": null, "link": "",
-      "at_least": 0, "reverse_of": null, "old_names": [], "about": "x"})
+      "at_least": 0, "reverse_of": null, "about": "x"})
   };
   let kind = |number: Option<u8>, name: &str, drawing: &str, properties: Value| {
-    json!({"name": name, "class": name, "number": number, "about": "x", "is": if drawing=="none"{vec![]}else{vec![format!("has_{drawing}")]}, "old_names": {},
+    json!({"name": name, "class": name, "number": number, "about": "x", "is": if drawing=="none"{vec![]}else{vec![format!("has_{drawing}")]},
       "properties": properties})
   };
   let drawing = |number, name, holds| {
@@ -49,7 +49,6 @@ pub(crate) fn schema() -> Value {
   liked_by["reverse_of"] = json!("likes");
   let mut width = property(4, "width", "Length");
   width["unit"] = json!("mm");
-  width["old_names"] = json!(["breadth"]);
   let mut count = property(5, "count", "int");
   count["optional"] = json!(false);
   let mut all = json!([property(0, "size", "float"), sort, likes, liked_by, width, count]);
@@ -59,14 +58,12 @@ pub(crate) fn schema() -> Value {
       one["optional"] = json!(false);
     }
   }
-  let mut both = kind(None, "both", "none", json!([property(6, "use", "str")]));
-  both["old_names"] = json!({"one": "One"});
+  let both = kind(None, "both", "none", json!([property(6, "use", "str")]));
   let mut left = kind(Some(3), "left", "point", json!([]));
   left["is"] = json!(["both", "has_point"]);
   let mut right = kind(Some(4), "right", "point", json!([]));
   right["is"] = json!(["both", "has_point"]);
-  let mut thing = kind(Some(2), "thing", "none", all);
-  thing["old_names"] = json!({"item": "Item"});
+  let thing = kind(Some(2), "thing", "none", all);
   signed(
     json!({"format": 2, "crs":"OGC:CRS84", "name": "s", "version": 1, "words": {}, "limits_by": [],
     "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
@@ -253,21 +250,27 @@ fn rows_round_the_binary_product_at_a_half_step() {
 }
 
 #[test]
-fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
+fn a_quantity_comes_in_any_of_its_units() {
   let mut map = open();
   let given =
-    json!({"crs":"OGC:CRS84","units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
+    json!({"crs":"OGC:CRS84","units": {"thing": {"width": "in"}}, "thing": [{"id": "a", "width": 0.5}, {"id": "b"}]});
   edit(&mut map, &given.to_string()).unwrap();
   assert!(near(map.number(0, 4), 12_700.0) && map.number(1, 4).is_nan());
+  let broken =
+    json!({"crs":"OGC:CRS84","units":{"thing":{"width":"ell"}},"thing":[{"id":"a","width":1,"count":2},{"id":"b"}]});
+  edit(&mut map, &broken.to_string()).unwrap();
+  assert_eq!(map.validation("").unwrap().findings.len(), 1);
+  assert_eq!(map.validation("").unwrap().findings[0]["found"], "ell");
+  assert_eq!(
+    map.validation("").unwrap().findings[0]["expected"],
+    "a unit of Length (um, mm, in)"
+  );
+  assert!(map.number(0, 4).is_nan());
+  assert!(near(map.number(0, 5), 2.0));
   for (units, says) in [
-    (json!({"thing": {"width": "ell"}}), "can be in: um, mm, in"),
-    (
-      json!({"thing": {"width": "mm", "count": "mm"}}),
-      "thing.count has no unit",
-    ),
     (
       json!({"thing": {"width": "mm", "breadth": "in"}}),
-      "under two of its names",
+      "no property \"breadth\"",
     ),
     (json!({"thing": {"with": "mm"}}), "no property \"with\""),
   ] {
@@ -278,20 +281,14 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
 }
 
 #[test]
-fn conflicting_link_names_cannot_leave_a_certain_reverse_count() {
-  let mut layout = schema();
-  layout["kinds"][2]["properties"][2]["old_names"] = json!(["liked"]);
-  let mut map = Schema::read(&signed(layout).to_string()).and_then(Map::new).unwrap();
-  things(&mut map, &json!([{"id":"a", "liked":["b"]}, {"id":"b","likes":[]}])).unwrap();
-  let a = map.ids.find("a").unwrap();
-  let b = map.ids.find("b").unwrap();
-  assert_eq!(map.links(b, 3), Some([a].as_slice()));
-  things(&mut map, &json!([{"id":"a", "likes":[], "liked":["b"]}])).unwrap();
+fn only_current_names_identify_tables_and_properties() {
+  let mut map = open();
+  assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","item":[]}"#).is_err());
+  things(&mut map, &json!([{"id":"a","breadth":1}])).unwrap();
   assert_eq!(
     map.validation("").unwrap().findings[0]["rule"],
-    "schema.repeated_property"
+    "schema.unknown_property"
   );
-  assert_eq!(map.blocked_link(b, 3), Some(("unknown_incoming", "a".into())));
 }
 
 #[test]
@@ -516,23 +513,11 @@ fn the_diagnostic_text_identifies_the_row_on_its_own() {
 }
 
 #[test]
-fn neither_copy_wins_even_under_an_old_name() {
+fn neither_copy_wins() {
   let mut map = open();
-  for rows in [
-    json!({"crs":"OGC:CRS84","thing":[{"id":"a"},{"id":"a"}]}),
-    json!({"crs":"OGC:CRS84","thing":[{"id":"a"}],"item":[{"id":"a"}]}),
-  ] {
-    edit(&mut map, &rows.to_string()).unwrap();
-    assert_eq!(map.things(2).count(), 0);
-    assert_eq!(map.validation("").unwrap().findings.len(), 2);
-  }
-  things(&mut map, &json!([{"id":"a","width":1,"breadth":1}])).unwrap();
-  assert!(
-    map.validation("").unwrap().findings[0]["expected"]
-      .as_str()
-      .unwrap()
-      .contains("just one")
-  );
+  things(&mut map, &json!([{"id":"a"},{"id":"a"}])).unwrap();
+  assert_eq!(map.things(2).count(), 0);
+  assert_eq!(map.validation("").unwrap().findings.len(), 2);
 }
 
 #[test]
@@ -542,7 +527,7 @@ fn a_bad_header_changes_nothing() {
   for (rows, says) in [
     (json!({"crs":"OGC:CRS84","thing":{"id":"a"}}), "write a list"),
     (json!({"crs":"OGC:CRS84","tree":[]}), "no kind"),
-    (json!({"crs":"OGC:CRS84","one":[{"id":"a"}]}), "several kinds"),
+    (json!({"crs":"OGC:CRS84","one":[{"id":"a"}]}), "no kind"),
     (json!({"crs":"OGC:CRS84","removed":[1]}), "an id is a text"),
     (json!([]), "these are no rows"),
   ] {

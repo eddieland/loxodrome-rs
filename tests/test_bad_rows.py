@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Live, Map
@@ -118,3 +119,62 @@ def test_a_cross_kind_collision_has_one_job_with_all_link_occurrences() -> None:
             "post.near/A%40%2F%25/Q",
         ]
         assert all(g["reason"] == "schema" and g["cause"] in {f["key"] for f in on.findings} for g in gaps)
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_only_the_read_prefix_of_a_search_is_needed(tied: bool) -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    closest, next_one = rows["slide"][:2]
+    if tied:
+        next_one["geometry"] = closest["geometry"]
+    rules = [PARK.rule(name) for name in ("post.clear", "post.room")]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        live = Live(on, rules)
+        before = live.outcome()
+        [certain] = [f for f in before.findings if f["rule"] == "post.clear"]
+        assert certain["subjects"] == ["P@/%", closest["id"]]
+        live.change({"crs": "OGC:CRS84", "slide": [{**next_one, "age_group": "unknown"}]})
+        assert [f for f in live.outcome().findings if not f["rule"].startswith("schema.")] == [certain]
+        assert [(g["rule"], g["about"]) for g in live.outcome().gaps] == [("post.room", next_one["id"])]
+        live.change({"crs": "OGC:CRS84", "slide": [next_one, {**closest, "age_group": "unknown"}]})
+        assert all(f["rule"].startswith("schema.") for f in live.outcome().findings)
+        assert {g["rule"] for g in live.outcome().gaps} == {"post.clear", "post.room"}
+
+
+def test_an_unknown_unit_costs_only_the_column() -> None:
+    data = json.loads(Path("tests/park/single.json").read_text())
+    net = {**data["slide"].pop(), "tested_with": 1, "corner": None}
+    data.update(net=[net], units={"net": {"tested_with": "stones"}})
+    with closing(Map.of_rows(PARK.schema, data)) as on:
+        live = Live(on, [PARK.rule(name) for name in ("net.tested", "post.near")])
+        [problem] = on.findings
+        assert (problem["rule"], problem["key"], problem["found"]) == (
+            "schema.invalid_unit",
+            "schema.invalid_unit/S@tested_with",
+            "stones",
+        )
+        assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P", problem["key"]]
+        assert [g["cause"] for g in live.outcome().gaps] == [problem["key"]]
+        override = '["schema.invalid_unit"]\nseverity = "warning"\nwhy = "Scales being replaced"'
+        [check] = json.loads(core.validation(override))["findings"]
+        assert check["key"] == problem["key"] and check["severity"] == "warning"
+        live.change({"crs": "OGC:CRS84", "units": {"net": {"tested_with": "kg"}}, "net": [net]})
+        assert not on.findings and not live.outcome().gaps
+        assert len(live.outcome().findings) == 2
+
+
+def test_an_edit_restores_the_id_of_an_anonymous_row() -> None:
+    rows = json.loads(Path("tests/park/single.json").read_text())
+    rows["net"] = []
+    slide = rows["slide"][0].copy()
+    del rows["slide"][0]["id"]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        live = Live(on, [PARK.rule("post.near"), PARK.rule("post.load")])
+        assert not on.findings[0]["subjects"]
+        live.change({"crs": "OGC:CRS84", "slide": [], "post": rows["post"]})
+        assert on.findings and live.outcome().gaps
+        live.change({"crs": "OGC:CRS84", "slide": [{**slide, "id": "T", "geometry": [[0, 100], [20000, 100]]}]})
+        assert on.findings and live.outcome().gaps
+        live.change({"crs": "OGC:CRS84", "slide": [slide], "removed": ["T"]})
+        assert not on.findings and not live.outcome().gaps
+        assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]

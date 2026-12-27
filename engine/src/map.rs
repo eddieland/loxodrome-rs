@@ -403,7 +403,7 @@ impl Map {
   /// the map is as it was.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
     self.fits(batch)?;
-    let mut bad = Defects::new();
+    let mut bad = Defects::default();
     for (p, cells) in &batch.cells {
       if let Cells::Texts(values) = cells
         && let Some(allowed) = &self.schema.properties[*p].choices
@@ -412,7 +412,7 @@ impl Map {
           if let Text::Is(value) = text
             && !allowed.iter().any(|s| s == value)
           {
-            bad.entry(i).or_insert_with(|| {
+            bad.rows.entry(i).or_insert_with(|| {
               Defect::new(
                 "invalid_choice",
                 &self.schema.properties[*p].name,
@@ -465,6 +465,7 @@ impl Map {
       };
       let located = geometry.is_ok();
       let defect = defects
+        .rows
         .remove(&row)
         .or_else(|| {
           geometry.err().map(|why| {
@@ -517,6 +518,19 @@ impl Map {
       self.ecef.extend_from_slice(&projected[range.clone()]);
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
+    }
+    for (row, property, defect) in defects.units {
+      if placed[row].is_some() {
+        let cell = Omitted::from_batch(batch, row, true, defect, &kind);
+        let mut finding = cell.finding;
+        finding["severity"] = "error".into();
+        self
+          .lines
+          .failures
+          .entry(changed[row])
+          .or_default()
+          .push(lines::Failure { property, finding });
+      }
     }
     self.tables[usize::from(batch.kind)].is_told = true;
     for (property, cells) in &batch.cells {

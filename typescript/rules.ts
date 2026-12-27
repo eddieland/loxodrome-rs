@@ -413,7 +413,26 @@ export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: 
   const number = passed(to);
   core.why();
   const found = to instanceof Place ? core.near_place(number, kinds, passed(within)) : core.near_thing(number, kinds, passed(within));
-  if (found >= 0) return _all(_kind(kind), false)(found);
+  if (found >= 0) {
+    const make = _kind(kind);
+    function* neighbours() {
+      for (let at = 0; ; at++) {
+        const item = core.list_at(found, at);
+        if (Number.isNaN(item)) return;
+        yield make(item);
+      }
+    }
+    // Iteration can stop at the nearest. Array operations ask for the full list.
+    let all: T[] | undefined;
+    return new Proxy<T[]>([], {
+      get(_, key) {
+        if (key === Symbol.iterator) return neighbours;
+        all ??= _all(make, false)(found);
+        const member = Reflect.get(all, key, all);
+        return typeof member === "function" ? member.bind(all) : member;
+      },
+    });
+  }
   const why = core.why();
   if (why < 0) return fault(`near looks ${within.count("mm")} mm far, and the rule does not say \`reach\` so far, or \`to\` is from another judgement or on a line that a measurement made`);
   throw new _Unknown("as_said", why);

@@ -216,17 +216,16 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
 def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, str | None]:
     matches: list[tuple[Property, str | None]] = []
     for prop in schema.of(kind):
-        for alias in (prop.name, *prop.old_names):
-            if key == alias:
-                if prop.reverse_of:
-                    raise SchemaError(f"{kind.table}.{key}: reverse links follow from {prop.reverse_of}")
-                matches.append((prop, None))
-            elif (
-                issubclass(prop.type, Quantity)
-                and key.startswith(alias + "_")
-                and key[len(alias) + 1 :] in prop.type.units
-            ):
-                matches.append((prop, key[len(alias) + 1 :]))
+        if key == prop.name:
+            if prop.reverse_of:
+                raise SchemaError(f"{kind.table}.{key}: reverse links follow from {prop.reverse_of}")
+            matches.append((prop, None))
+        elif (
+            issubclass(prop.type, Quantity)
+            and key.startswith(prop.name + "_")
+            and key[len(prop.name) + 1 :] in prop.type.units
+        ):
+            matches.append((prop, key[len(prop.name) + 1 :]))
     if len(matches) != 1:
         raise SchemaError(f"{kind.table}.{key}: unknown or ambiguous property or unit")
     return matches[0]

@@ -112,7 +112,13 @@ def test_what_comes_near_after_an_edit_is_seen() -> None:
     """The post never read it before, so what it read does not say that it has to be judged again."""
     live = Live(
         Map.of_rows(
-            PARK.schema, {"crs": "OGC:CRS84", "slide": [], "net": [], "post": [{"id": "P", "geometry": [0, 0]}]}
+            PARK.schema,
+            {
+                "crs": "OGC:CRS84",
+                "slide": [],
+                "net": [],
+                "post": [{"id": "P", "geometry": [0, 0]}, {"id": "Q", "geometry": [200000, 0]}],
+            },
         ),
         [PARK.rule("post.clear")],
     )
@@ -124,7 +130,7 @@ def test_what_comes_near_after_an_edit_is_seen() -> None:
     def net(meters: float) -> dict[str, Any]:
         # On the equator, 10⁻⁹ degrees is 0.111 mm.
         east = round(meters / 0.00011132)
-        return {"crs": "OGC:CRS84", "net": [{"id": "N", "geometry": [[east, -9000], [east, 9000]], "posts": []}]}
+        return {"crs": "OGC:CRS84", "net": [{"id": "N", "geometry": [[east, -9000], [east, 9000]], "posts": ["Q"]}]}
 
     assert after({"crs": "OGC:CRS84"}) == []
     assert after(net(1)) == [(["P", "N"], 1000)]
@@ -297,7 +303,10 @@ def test_a_rule_that_stops_is_set_aside_and_the_others_go_on() -> None:
         return sound.judge(swing)
 
     use = copy(USE)
-    use.rules = [_with(sound, judge=stops), sound]
+    broken = _with(sound, judge=stops)
+    broken.rule = copy(sound.rule)
+    broken.rule.id = "swing.stops"
+    use.rules = [broken, sound]
     said = judge(use, json.loads(Path("example/data/playground.json").read_text()))
     assert [one["key"] for one in said["findings"]] == ["swing.room/by-the-gate"]
     [stopped] = said["stopped"]

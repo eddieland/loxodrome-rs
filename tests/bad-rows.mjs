@@ -33,13 +33,14 @@ const cases = [
   [p => p.post[0] = 7, ["post.null.row","slide.S.posts"]],
   [p => p.pit[0].depth = "large-integer", ["pit.B.depth"]],
   [p => Object.assign(p.pit[0], { zzz: 0, aaa: { z: 1, a: 2 } }), ["pit.B.aaa"]],
+  [p => p.units.pit.depth = "steps", ["pit.B.depth"]],
   [null, null],
 ];
 const codes = [
   [], ["invalid_choice"], ["wrong_link_kind"], ["missing_target"], ["geometry"],
   ["invalid_boolean"], ["invalid_number"], ["unknown_property"], ["unknown_kind"],
   ["missing_unit"], ["duplicate_id", "duplicate_id"], ["height"],
-  ["invalid_row", "missing_target"], ["invalid_number"], ["unknown_property"], ["invalid_json"]
+  ["invalid_row", "missing_target"], ["invalid_number"], ["unknown_property"], ["invalid_unit"], ["invalid_json"]
 ];
 const samples = cases.map(([change]) => {
   const data = structuredClone(park);
@@ -114,7 +115,11 @@ const aside = run(layout, file, path, path);
 assert.equal(aside.status, 1);
 assert.equal(aside.stderr, "");
 assert.equal(JSON.parse(aside.stdout).findings.length, 2);
-assert.equal(JSON.parse(aside.stdout).stopped.length, 1);
+const repeated = JSON.parse(aside.stdout);
+assert.deepEqual(repeated.stopped, [{rule:"post.near",why:"another rule is called post.near too. Give one of them another id"}]);
+assert.deepEqual(await judge(read(layout), samples[0], [rule, rule]), repeated);
+const [twice] = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows", "--repeat"], {input:JSON.stringify([samples[0]])}));
+assert.deepEqual(twice, repeated);
 assert.equal(run().status, 2);
 assert.equal(run("--help").status, 0);
 writeFileSync(file, JSON.stringify({crs:"OGC:CRS84"}));

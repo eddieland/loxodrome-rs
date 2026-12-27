@@ -116,3 +116,26 @@ comparison uses the rebuilt `dd62901` extension.
 All nine intervals contain zero. This worker cannot resolve small differences.
 The timings cover sound input only. A malformed row can require a second
 decode, and a piece carries the evidence for missing rows.
+
+## After the missing-table review
+
+Compare `1288373` to `da476d5` in Node with the same seed and sizes. Both
+WebAssembly engines use the small profile with LTO off, optimisation level
+1 and 16 code generation units. Use each engine's layout because removing
+name aliases changed the schema digest. Take main-thread CPU time around
+`openMap` with the 6 warmup and 30 alternating measured pairs above.
+
+| Rows | Reviewed ms | Revised ms | Paired change ms [interval] |
+| ---: | ---: | ---: | ---: |
+| 96 | 3.858 | 3.838 | 0.000 [-0.201, +0.150] |
+| 768 | 8.316 | 8.004 | +0.005 [-0.889, +0.474] |
+| 6144 | 86.314 | 75.323 | -4.268 [-16.524, +0.508] |
+
+All three intervals include zero. A run during the native build also gave
+intervals spanning zero. The worker is noisy, especially on the largest map.
+
+Compare the seven rules above compiled from TypeScript against each layout.
+Use the revised rule sources on both engines to isolate the engine change.
+`JSON.stringify` of each report matched byte for byte, including the counts
+above. This recheck covers WebAssembly in Node. The earlier release timings
+for Python and native are separate measurements.

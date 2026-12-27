@@ -89,13 +89,15 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     starts: vec![0],
     ..Batch::default()
   };
-  let mut bad = Defects::new();
+  let mut bad = Defects::default();
   for (i, row) in rows.iter().enumerate() {
     batch.ids.push(row.id.as_str().unwrap_or_default());
     if !row.id.is_string() && row.malformed.as_ref().is_none_or(|raw| raw.is_object()) {
-      bad.insert(i, Defect::new("invalid_id", "id", row.id.clone(), "a text id"));
+      bad
+        .rows
+        .insert(i, Defect::new("invalid_id", "id", row.id.clone(), "a text id"));
     } else if let Some(raw) = &row.malformed {
-      bad.insert(
+      bad.rows.insert(
         i,
         Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id"),
       );
@@ -106,7 +108,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
         Err(_) => {
           let turned = schema
             .of(kind)
-            .find(|p| p.is_called(key))
+            .find(|p| p.name == *key)
             .and_then(|p| p.reverse_of.as_ref());
           if let Some(from) = turned {
             (
@@ -125,59 +127,42 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
             )
           }
         }
-        Ok(one) if row.values.keys().filter(|key| one.is_called(key)).count() > 1 => {
-          ("repeated_property", format!("{} under just one of its names", one.name))
-        }
         _ => return None,
       };
       Some((key, code, expected))
     });
     if let Some((key, code, expected)) = invalid.min_by_key(|(key, _, _)| *key) {
       bad
+        .rows
         .entry(i)
         .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), expected));
     }
   }
   for key in units.keys() {
-    let one = property(schema, kind, key)?;
-    if units.keys().filter(|key| one.is_called(key)).count() > 1 {
-      return Err(format!("{} has a unit under two of its names", one.column()));
-    }
+    property(schema, kind, key)?;
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<Option<&Value>> = rows
-      .iter()
-      .map(|row| {
-        if !one.link.is_empty()
-          && !one.old_names.is_empty()
-          && row.values.keys().filter(|key| one.is_called(key)).count() > 1
-        {
-          // Neither spelling establishes the outgoing list of a rejected row.
-          return None;
-        }
-        named(&row.values, one)
-      })
-      .collect();
+    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     if one.geometry() {
-      if named(units, one).is_some() {
+      if units.contains_key(&one.name) {
         return Err(format!("{} takes its height unit from the schema", one.column()));
       }
       continue;
     }
     let cells = if one.required {
-      if named(units, one).is_some() {
+      if units.contains_key(&one.name) {
         return Err(format!("{} has no unit", one.column()));
       }
       named::required(&mut batch, one, &values)
     } else if !one.link.is_empty() {
       links(one, &values, &mut bad)
     } else if one.holds == "str" {
-      if let Some(unit) = named(units, one) {
+      if let Some(unit) = units.get(&one.name) {
         return Err(format!("{} has no unit, and the data says {unit}", one.column()));
       }
       texts(one, &values, &mut bad)
     } else {
-      numbers(schema, one, &values, named(units, one), &mut bad)?
+      numbers(schema, one, &values, units.get(&one.name), &mut bad)
     };
     batch.cells.push((one.number, cells));
   }
@@ -187,7 +172,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
 /// The property that data has under this name.
 fn property<'a>(schema: &'a Schema, kind: u8, key: &str) -> Result<&'a Property, String> {
   let name = schema.table(kind);
-  let Some(one) = schema.of(kind).find(|one| one.is_called(key)) else {
+  let Some(one) = schema.of(kind).find(|one| one.name == key) else {
     let known = schema.of(kind).filter(|one| one.reverse_of.is_none());
     let known: Vec<&str> = known.map(|one| one.name.as_str()).collect();
     return Err(format!("{name} has no property {key:?}. It has: {}", known.join(", ")));
@@ -199,12 +184,6 @@ fn property<'a>(schema: &'a Schema, kind: u8, key: &str) -> Result<&'a Property,
     )),
     None => Ok(one),
   }
-}
-
-/// What stands under the name of a property, or under an old one.
-fn named<'a>(row: &'a Row, one: &Property) -> Option<&'a Value> {
-  let mut old = one.old_names.iter();
-  row.get(&one.name).or_else(|| old.find_map(|name| row.get(name)))
 }
 
 fn links<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) -> Cells<'a> {
@@ -224,6 +203,7 @@ fn links<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) ->
         let what = if one.link == "one" { "an id" } else { "a list of ids" };
         let Some(some) = some else {
           bad
+            .rows
             .entry(i)
             .or_insert_with(|| Defect::new("invalid_link", &one.name, (*value).clone(), what));
           ranges.push(None);
@@ -246,7 +226,7 @@ fn texts<'a>(one: &Property, values: &[Option<&'a Value>], bad: &mut Defects) ->
     Some(Value::Null) => Text::Unknown,
     Some(Value::String(text)) if one.choices.as_ref().is_none_or(|allowed| allowed.contains(text)) => Text::Is(text),
     Some(value) => {
-      bad.entry(i).or_insert_with(|| {
+      bad.rows.entry(i).or_insert_with(|| {
         let expected = one
           .choices
           .as_ref()
@@ -274,14 +254,31 @@ fn numbers(
   values: &[Option<&Value>],
   unit: Option<&Value>,
   bad: &mut Defects,
-) -> Result<Cells<'static>, String> {
+) -> Cells<'static> {
   let is_quantity = schema.quantities.contains_key(&one.holds);
-  let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit))?;
+  let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit));
   let number = |(i, value): (usize, &Option<&Value>)| {
     let Some(value) = *value else { return UNKNOWN };
+    if value.is_null() {
+      return if one.optional { EMPTY } else { UNKNOWN };
+    }
+    let factor = match &factor {
+      Ok(factor) => *factor,
+      Err(expected) => {
+        bad.units.push((
+          i,
+          one.number,
+          Defect::new(
+            "invalid_unit",
+            &one.name,
+            unit.cloned().unwrap_or_default(),
+            expected.clone(),
+          ),
+        ));
+        return UNKNOWN;
+      }
+    };
     match value {
-      Value::Null if one.optional => return EMPTY,
-      Value::Null => return UNKNOWN,
       Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
       Value::Number(number) if one.holds != "bool" && (!is_quantity || unit.is_some()) => {
         let count = number.as_f64().unwrap_or(f64::NAN);
@@ -292,7 +289,7 @@ fn numbers(
       }
       _ => {}
     }
-    bad.entry(i).or_insert_with(|| {
+    bad.rows.entry(i).or_insert_with(|| {
       let expected = match one.holds.as_str() {
         "bool" => "true or false".into(),
         "int" => "a whole number with magnitude below 2^53".into(),
@@ -309,12 +306,11 @@ fn numbers(
     });
     UNKNOWN
   };
-  Ok(Cells::Numbers(values.iter().enumerate().map(number).collect()))
+  Cells::Numbers(values.iter().enumerate().map(number).collect())
 }
 
 /// How many of the smallest unit one declared unit represents.
 fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> {
-  let column = one.column();
   let known = |units: &std::collections::HashMap<String, f64>| {
     let mut known: Vec<(&String, &f64)> = units.iter().collect();
     known.sort_by(|a, b| a.1.total_cmp(b.1).then(a.0.cmp(b.0)));
@@ -325,10 +321,10 @@ fn factor(schema: &Schema, one: &Property, unit: &Value) -> Result<f64, String> 
       .join(", ")
   };
   match schema.quantities.get(&one.holds) {
-    None => Err(format!("{column} has no unit, and the data says {unit}")),
+    None => Err("no unit for this property".into()),
     Some(units) => {
       let factor = unit.as_str().and_then(|unit| units.get(unit).copied());
-      factor.ok_or_else(|| format!("{column} comes in {unit}. A {} can be in: {}", one.holds, known(units)))
+      factor.ok_or_else(|| format!("a unit of {} ({})", one.holds, known(units)))
     }
   }
 }
@@ -381,7 +377,9 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     for (batch, bad) in &mut tables {
       for (i, &id) in batch.ids.iter().enumerate() {
         if repeated.contains(id) && !id.is_empty() {
-          bad.insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
+          bad
+            .rows
+            .insert(i, Defect::new("duplicate_id", "id", id, "a unique id across all kinds"));
         }
       }
     }
@@ -392,7 +390,30 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   let was_incomplete = !map.omitted.is_empty();
   map.restore_sources();
   edited.extend(&removed);
-  map.omitted.retain(|o| !edited.contains(o.id.as_str()));
+  // An anonymous row has no id to replace. Its key uses the table and
+  // source ordinal. A patch to another table or an empty list leaves it alone.
+  map.omitted.retain(|o| {
+    if let Some(row) = o.anonymous_row {
+      return !tables.iter().any(|(batch, _)| {
+        if batch.kind != o.kind || row >= batch.ids.len() {
+          return false;
+        }
+        // Another anonymous occurrence has the same key. A named row
+        // can restore an object's id, but cannot identify a scalar such
+        // as 7 or an object with a different known outline.
+        if batch.ids[row].is_empty() {
+          return true;
+        }
+        let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
+        o.finding["rule"] == "schema.invalid_id"
+          && (o.plan.is_empty()
+            || range
+              .map(|i| [batch.lon_ndeg[i], batch.lat_ndeg[i]])
+              .eq(o.plan.iter().copied()))
+      });
+    }
+    !edited.contains(o.id.as_str())
+  });
   let mut changed = map.remove(&removed);
   let mut came = Vec::new();
   for (batch, bad) in tables {

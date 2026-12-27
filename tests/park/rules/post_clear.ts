@@ -16,7 +16,7 @@ export default rule({
     // The post itself is there too.
     if (near(Post, place, mm(300)).length > 1) return { value: mm(0), at: place };
     for (const frame of near(Frame, post, meters(2))) {
-      if (post.carries.some((own) => own.equals(frame))) continue;
+      if (frame.posts.some((support) => support.equals(post))) continue;
       frame.nameInFinding();
       return { value: frame.distanceTo(place), at: frame.nearest(place) };
     }

@@ -185,6 +185,9 @@ pub(crate) fn check_names(primary: &str, numbers: &[Number]) -> Result<(), Strin
   let reserved = [
     "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
+  if reserved.contains(&primary) {
+    return Err(format!("Rename the primary limit `{primary}` because it is reserved"));
+  }
   let mut used = std::collections::BTreeSet::from([primary]);
   for number in numbers {
     let name = number.name.as_str();

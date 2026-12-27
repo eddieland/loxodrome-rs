@@ -17,6 +17,7 @@ POST = draw(Post, "P", [(0, 0)])
 LEFT = draw(Slide, "A", [(0, 0), (4, 0)], posts=["P"])
 
 EXAMPLES = [
+    Example("No frames", [POST]),
     Example("At the limit", [POST, LEFT, draw(Slide, "B", [(4, 1), (0, 1)], posts=["P"])]),
     Example(
         "A millimeter too little at the start",

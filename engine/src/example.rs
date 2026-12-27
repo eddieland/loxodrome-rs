@@ -197,7 +197,7 @@ impl Example {
       row.insert("id".to_owned(), json!(one.id));
       for (name, value) in &one.values {
         let of = |error: String| format!("{}.{name}: {error}", one.kind);
-        if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.is_called(name)) {
+        if let Some(p) = schema.of(kind).find(|p| p.geometry() && p.name == *name) {
           let vertex = |v: &Value| -> Result<Value, String> {
             let mut point = v
               .as_array()
@@ -234,7 +234,7 @@ impl Example {
           row.insert(name.clone(), grid);
           continue;
         }
-        let there = schema.of(kind).find(|one| one.is_called(name));
+        let there = schema.of(kind).find(|one| one.name == *name);
         let Some((base, quantity)) = quantity(schema, value).map_err(of)? else {
           let there = there.filter(|there| !value.is_null() && schema.quantities.contains_key(&there.holds));
           if let Some(there) = there {

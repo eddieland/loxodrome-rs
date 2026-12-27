@@ -54,7 +54,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
 - `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
-- `was = ["tallness"]`: an older name, which goes on.
+- Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
@@ -86,12 +86,12 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
   Include `"crs":"OGC:CRS84"` on every map and edit.
 - If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
-- **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
+- **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
 - A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. Both copies of a repeated id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
-- An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An empty list takes nothing away: it says that there are no others, so leave out a kind of which you know nothing new.
+- An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An anonymous row is replaced by its position in that table. An empty list takes nothing away. it says that there are no others, so leave out a kind of which you know nothing new.
 
 `lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
 

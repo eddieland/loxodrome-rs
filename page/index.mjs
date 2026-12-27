@@ -33,7 +33,7 @@ export async function judge(layout, rows, modules, { profile = "", engine } = {}
     try {
       const rule = new Rule(core, layout, bytes, measures, { profile });
       const { id, trial } = rule.facts;
-      const wrong = rules.some(({ facts }) => facts.id === id) ? [`another rule is called ${id} too`] : rule.check();
+      const wrong = rules.some(({ facts }) => facts.id === id) ? [`another rule is called ${id} too. Give one of them another id`] : rule.check();
       if (wrong.length) refused.push({ rule: id, trial, message: wrong.join("\n") });
       else rules.push(rule);
     } catch (error) {

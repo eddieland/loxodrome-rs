@@ -15,7 +15,7 @@ import sys
 import threading
 import types
 import typing
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar, cast
@@ -121,7 +121,33 @@ class EngineWord(Measurement):
 _Near = TypeVar("_Near", bound=Thing)
 
 
-def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> list[_Near]:
+class _Neighbours(Sequence[_Near]):
+    def __init__(self, found: int, kinds: list[type[Thing]]) -> None:
+        self.found = found
+        self.kinds = kinds
+
+    def __len__(self) -> int:
+        return core.list_count(self.found)
+
+    @typing.overload
+    def __getitem__(self, at: int) -> _Near: ...
+
+    @typing.overload
+    def __getitem__(self, at: slice) -> list[_Near]: ...
+
+    def __getitem__(self, at: int | slice) -> _Near | list[_Near]:
+        if isinstance(at, slice):
+            return [self[i] for i in range(*at.indices(len(self)))]
+        if at < 0:
+            at += len(self)
+        raw = core.list_at(self.found, at)
+        if math.isnan(raw):
+            raise IndexError(at)
+        one = int(raw)
+        return cast(_Near, self.kinds[core.kind(one)](one))
+
+
+def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
     """Everything of a kind that is so near to a place or a thing, seen from above, the nearest first.
 
     Between two that are as near, the lower id decides. A thing does not find itself, but a place finds the thing that
@@ -144,10 +170,7 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> list[_Near]
         find = core.near_place if isinstance(to, Place) else core.near_thing
         found = find(to._n, numbers, within._base)
         if found >= 0:
-            return [
-                cast(_Near, kinds[core.kind(one)](one))
-                for one in (int(core.list_at(found, at)) for at in range(core.list_count(found)))
-            ]
+            return _Neighbours(found, kinds)
         if (said := core.why()) >= 0:
             raise Unknown("near", said)
         far = f"near looks {within!r} far, and the rule does not say `reach=` so far"

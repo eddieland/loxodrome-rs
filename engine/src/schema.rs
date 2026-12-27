@@ -62,8 +62,6 @@ pub struct Kind {
   pub shape: Shape,
   /// Kinds that it is a sort of, the nearest first.
   pub is: Vec<String>,
-  /// In the data, and in code.
-  pub old_names: HashMap<String, String>,
   /// Those that it declares itself.
   properties: Vec<Property>,
 }
@@ -90,7 +88,6 @@ pub struct Property {
   pub link: String,
   pub at_least: u32,
   pub reverse_of: Option<String>,
-  pub old_names: Vec<String>,
   /// Numbers of the kinds that it links to.
   #[serde(skip)]
   pub to: Vec<u8>,
@@ -116,10 +113,6 @@ impl Property {
   /// Kind and name, as in the data.
   pub fn column(&self) -> String {
     format!("{}.{}", self.of, self.name)
-  }
-
-  pub fn is_called(&self, name: &str) -> bool {
-    self.name == name || self.old_names.iter().any(|old| old == name)
   }
 }
 
@@ -220,7 +213,6 @@ impl Schema {
     }
     if self.kinds.iter().any(|k| {
       k.name == "crs"
-        || k.old_names.contains_key("crs")
         || k
           .number
           .is_some_and(|n| self.of(n).filter(|p| p.geometry()).count() > 1)
@@ -256,17 +248,14 @@ impl Schema {
     self.properties.iter().filter(has)
   }
 
-  /// The place of an exception, with the names that properties have now.
+  /// The place of an exception.
   ///
   /// # Errors
   /// Says what `limits_by` has not got, or which values there are.
   pub fn place(&self, said: &BTreeMap<String, Value>) -> Result<BTreeMap<String, String>, String> {
     let mut place = BTreeMap::new();
     for (name, value) in said {
-      let now = self.properties.iter().find(|one| one.name == *name);
-      let now = now.or_else(|| self.properties.iter().find(|one| one.is_called(name)));
-      let now = now.map_or(name, |one| &one.name);
-      if !self.limits_by.contains(now) {
+      if !self.limits_by.contains(name) {
         return Err(format!(
           "an exception by {name}, and limits_by of the schema has not got it"
         ));
@@ -274,14 +263,14 @@ impl Schema {
       let flag = self
         .properties
         .iter()
-        .any(|one| one.name == *now && one.holds == "bool");
+        .any(|one| one.name == *name && one.holds == "bool");
       let value = match (flag, value) {
         (true, Value::Bool(b)) => b.to_string(),
         (false, Value::String(text)) => text.clone(),
         (true, _) => return Err(format!("{name} needs true or false, without quotes")),
         (false, _) => return Err(format!("{name} needs a text")),
       };
-      let choices = self.properties.iter().filter(|one| one.name == *now);
+      let choices = self.properties.iter().filter(|one| one.name == *name);
       let choices: Option<Vec<&Vec<String>>> = choices.map(|one| one.choices.as_ref()).collect();
       if let Some(choices) = choices.filter(|choices| !choices.iter().any(|some| some.contains(&value))) {
         let known: Vec<&str> = choices.into_iter().flatten().map(String::as_str).collect();
@@ -290,45 +279,28 @@ impl Schema {
           known.join(", ")
         ));
       }
-      if place.insert(now.clone(), value).is_some() {
-        return Err(format!("two values for {now} in one place"));
-      }
+      place.insert(name.clone(), value);
     }
     Ok(place)
   }
 
-  /// The kind with this name in the data, also an old one.
+  /// The table with this name in the data.
   ///
   /// # Errors
-  /// Says which there are, or that the name stands for several now.
+  /// Lists the concrete kinds of the schema.
   pub fn kind(&self, name: &str) -> Result<u8, String> {
-    if let Some(number) = self
+    self
       .tables()
       .find(|kind| kind.name == name)
       .and_then(|kind| kind.number)
-    {
-      return Ok(number);
-    }
-    let called = |kind: &&Kind| kind.name == name || kind.old_names.contains_key(name);
-    let names = |all: &[&str]| all.join(", ");
-    let Some(kind) = self.kinds.iter().find(called) else {
-      let known: Vec<&str> = self.tables().map(|kind| kind.name.as_str()).collect();
-      return Err(format!(
-        "the schema {} has no kind {name:?}. It has: {}",
-        self.name,
-        names(&known)
-      ));
-    };
-    match self.below(&kind.name)?[..] {
-      [one] => Ok(one),
-      ref several => {
-        let known: Vec<&str> = several.iter().map(|&one| self.table(one)).collect();
-        Err(format!(
-          "{name:?} is several kinds now. Say for each one which it is: {}",
-          names(&known)
-        ))
-      }
-    }
+      .ok_or_else(|| {
+        let known: Vec<_> = self.tables().map(|kind| kind.name.as_str()).collect();
+        format!(
+          "the schema {} has no kind {name:?}. It has: {}",
+          self.name,
+          known.join(", ")
+        )
+      })
   }
 
   /// Name of a kind by its number.

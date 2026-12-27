@@ -47,8 +47,8 @@ function seenFrom(home) {
 }
 
 function draw({ kinds }, rows, said) {
-  const kindOf = new Map(kinds.flatMap((kind) => [kind.name, ...Object.keys(kind.old_names)].map((name) => [name, kind])));
-  const skipped = new Set(said.findings.filter(f=>f.row).flatMap(f=>f.subjects));
+  const kindOf = new Map(kinds.map(kind => [kind.name, kind]));
+  const skipped = new Set(said.findings.filter(f=>f.row && f.rule !== "schema.invalid_unit").flatMap(f=>f.subjects));
   const placed = [];
   for (const [name, table] of Object.entries(rows)) {
     const kind = kindOf.get(name);

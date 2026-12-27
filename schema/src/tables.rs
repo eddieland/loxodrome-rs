@@ -9,8 +9,8 @@ use toml::de::{DeTable, DeValue};
 use crate::layout::{BUILT_IN, Held, Kind, Layout, Measure, PLAIN, Property, Units, built_in, list, table};
 
 const TOP: [&str; 7] = ["crs", "name", "version", "limits_by", "quantity", "kind", "measure"];
-const OF_KIND: [&str; 3] = ["is", "about", "was"];
-const OF_PROPERTY: [&str; 14] = [
+const OF_KIND: [&str; 2] = ["is", "about"];
+const OF_PROPERTY: [&str; 13] = [
   "datum",
   "required",
   "severity",
@@ -23,7 +23,6 @@ const OF_PROPERTY: [&str; 14] = [
   "reverse",
   "at_least",
   "may_be_none",
-  "was",
   "about",
 ];
 
@@ -144,11 +143,6 @@ impl File<'_> {
       kind.is = [base].into_iter().chain(&of.is).cloned().collect();
       kind.properties.clone_from(&of.properties);
     }
-    kind.old_names = self
-      .texts(said, "was")?
-      .into_iter()
-      .map(|old| (table(&old), old))
-      .collect();
     for (key, value) in said.iter() {
       let property = key.get_ref().as_ref();
       let DeValue::Table(one) = value.get_ref() else {
@@ -199,7 +193,6 @@ impl File<'_> {
       severity: self.text(said, "severity")?,
       height_severity: self.text(said, "height_severity")?,
       optional: self.yes(said, "may_be_none")?,
-      old_names: self.texts(said, "was")?,
       at_least: self.whole(said, "at_least")?.unwrap_or(0),
       about: self
         .text(said, "about")?

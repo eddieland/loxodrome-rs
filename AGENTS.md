@@ -15,13 +15,15 @@ uv run lox profile rules/tree_load.py --against clean
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
 Use [the park survey guide](docs/geometry.md) for named geometry. Give every map and edit `"crs":"OGC:CRS84"` with longitude first. A schema finding appears once. Follow a gap’s `cause` to its key.
-Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
+Give an explicit empty table for a kind known to have no members. Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
 
 `compile` puts `schema.json` beside the module. `--profile FILE` sets overrides for `judge`. Pass `--map FILE` to choose
 a map. The wheel compiles Python rules. Use the checkout for Rust and TypeScript sources, building custom measurements
 and `make show`. Only run source commands on code that you trust. They import your rule and can reformat it.
 
 *To change the engine, a library or a tool of this repository, read [`CONTRIBUTING.md`](CONTRIBUTING.md) instead.*
+
+Use the current schema, modules and report fields together. The project does not maintain backward compatibility.
 
 All that you need to write one rule, for a person or an agent. Read `schema.toml` of your folder, this page and the one example that is nearest to your rule. You need no source of the engine.
 

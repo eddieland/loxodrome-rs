@@ -72,7 +72,6 @@ class Property:
         #: What it means, from the text below it.
         self.about = ""
         #: Names that it had before.
-        self.old_names: list[str] = []
         self.required = False
         self.datum: str | None = None
         self.height_unit: str | None = None
@@ -193,19 +192,6 @@ class Property:
     _make: Callable[[float], Any]
 
 
-class _Renamed:
-    """An old name of a property."""
-
-    def __init__(self, now: Property | _Renamed) -> None:
-        self.now: Property = now.now if isinstance(now, _Renamed) else now
-
-    def __set_name__(self, owner: type[Thing], name: str) -> None:
-        self.now.old_names.append(name)
-
-    def __get__(self, thing: Thing | None, owner: type[Thing]) -> Any:
-        return self.now if thing is None else self.now._read(thing)
-
-
 def value(*, unit: str | None = None) -> Any:
     """A property with a value. `unit` is the one that people see. Data may come in any unit of its kind."""
     return Property(unit=unit)
@@ -225,11 +211,6 @@ def reverse(of: Any) -> Any:
     If that property belongs to a class further down, write `reverse(lambda: Slide.ladders)`.
     """
     return Property(reverse_of=of)
-
-
-def renamed(now: _T) -> _T:
-    """An old name. Rules, words and data may still use it."""
-    return typing.cast(_T, _Renamed(typing.cast(Property, now)))
 
 
 #: Number of what is judged. A message names its property, and otherwise the
@@ -415,7 +396,6 @@ class Schema:
                 raise SchemaError(
                     f"{one!r} turns {one.reverse_of!r} around, which does not lead to a {one.owner.__name__}"
                 )
-        self.limits_by = tuple(self.present_name(name) for name in self.limits_by)
         for name in self.limits_by:
             some = [one for one in self.properties if one.name == name]
             if not some:
@@ -425,12 +405,6 @@ class Schema:
             ):
                 raise SchemaError(f"limits_by: {name} must be a flag, text or single link on every kind that has it")
         return self
-
-    def present_name(self, name: str) -> str:
-        """The name that a property has now, for an old one."""
-        if any(name == one.name for one in self.properties):
-            return name
-        return next((one.name for one in self.properties if name in one.old_names), name)
 
     def below(self, kind: type[Thing]) -> list[int]:
         """Numbers of the tables that a kind covers: its own, or those of its subclasses."""
@@ -444,9 +418,9 @@ class Schema:
         return [one for one in self.properties if issubclass(kind, one.owner)]
 
     def property(self, kind: type[Thing], name: str) -> Property:
-        """A property by its name in the data, also an old one."""
+        """A property by its name in the data."""
         for one in self.of(kind):
-            if name == one.name or name in one.old_names:
+            if name == one.name:
                 return one
         known = ", ".join(one.name for one in self.of(kind) if not one.reverse_of)
         raise SchemaError(f"{kind.table} has no property {name!r}. It has: {known}")

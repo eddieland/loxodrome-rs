@@ -49,7 +49,6 @@ about = "A net to climb."
 [kind.Net.tested_with]
 holds = "Weight"
 unit = "kg"
-was = ["tested"]
 about = "The weight that hung from it."
 
 [kind.Slide]

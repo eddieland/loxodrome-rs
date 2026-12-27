@@ -26,7 +26,11 @@ impl Defect {
   }
 }
 
-pub(crate) type Defects = BTreeMap<usize, Defect>;
+#[derive(Default)]
+pub(crate) struct Defects {
+  pub rows: BTreeMap<usize, Defect>,
+  pub units: Vec<(usize, usize, Defect)>,
+}
 
 /// Keep source names and integers so a worker can use its own numbering.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -42,6 +46,8 @@ pub(crate) struct Omitted {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
   pub finding: Value,
+  #[serde(skip)]
+  pub anonymous_row: Option<usize>,
 }
 
 impl Omitted {
@@ -72,6 +78,7 @@ impl Omitted {
       missing_tables: Vec::new(),
       bad_targets: Vec::new(),
       finding: Value::Null,
+      anonymous_row: None,
     };
     omitted.describe(kind, row, defect);
     omitted
@@ -113,11 +120,12 @@ impl Omitted {
       .first()
       .map(|[lon, lat]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
     found.sort_all_objects();
-    let text = format!(
-      "{} row {}{label} was left out. It has {found} for {property}. Expected {expected}.",
-      kind.name,
-      row + 1
-    );
+    let where_ = format!("{} row {}{label}", kind.name, row + 1);
+    let text = if code == "invalid_unit" {
+      format!("{where_} has unit {found} for {property}. Expected {expected}. The value was left out.")
+    } else {
+      format!("{where_} was left out. It has {found} for {property}. Expected {expected}.")
+    };
     crate::rows::preserve_diagnostic_integers(&mut found);
     let subjects: Vec<_> = id.into_iter().collect();
     self.finding = json!({
@@ -127,6 +135,7 @@ impl Omitted {
       "limit":{"name":"required","value":1,"where":{}},
     });
     if anonymous {
+      self.anonymous_row = Some(row);
       // A legal id cannot contain a space.
       self.id = format!("{} row {}", kind.name, row + 1);
     }
@@ -238,6 +247,7 @@ impl Map {
                 missing_tables: Vec::new(),
                 bad_targets: Vec::new(),
                 finding: Value::Null,
+                anonymous_row: None,
               };
               let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
               let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});

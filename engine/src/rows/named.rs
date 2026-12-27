@@ -4,7 +4,7 @@ use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
-use super::{Batch, Cells, Defect, Defects, Drawn, Given, Input, Property, Row, Schema, TOO_LARGE, UNKNOWN, named};
+use super::{Batch, Cells, Defect, Defects, Drawn, Given, Input, Property, Row, Schema, TOO_LARGE, UNKNOWN};
 use crate::map::ABSENT;
 
 const CRS: &str = "OGC:CRS84";
@@ -88,7 +88,7 @@ fn scaled(p: &Property, z: i64) -> Option<i64> {
 
 pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>, bad: &mut Defects) {
   if let Some(p) = schema.of(batch.kind).find(|p| p.geometry()) {
-    let raw = named(&row.values, p).unwrap_or(&Value::Null);
+    let raw = row.values.get(&p.name).unwrap_or(&Value::Null);
     if !raw.is_null() || p.required {
       let first = batch.lat_ndeg.len();
       if let Err(why) = read_line(raw, p, batch, i) {
@@ -96,6 +96,7 @@ pub(super) fn plan(schema: &Schema, row: &Drawn, i: usize, batch: &mut Batch<'_>
         batch.lat_ndeg.truncate(first);
         batch.survey.heights.truncate(first);
         bad
+          .rows
           .entry(i)
           .or_insert_with(|| Defect::new("geometry", &p.name, raw.clone(), why));
       }
@@ -200,7 +201,7 @@ impl<'de> Visitor<'de> for Tables<'_> {
         ..Batch::default()
       };
       map.next_value_seed(Rows(p, &mut batch))?;
-      tables.insert(name, (batch, Defects::new()));
+      tables.insert(name, (batch, Defects::default()));
     }
     if !frame {
       return Err(A::Error::custom("crs"));
@@ -252,7 +253,7 @@ impl<'de> Visitor<'de> for RowSeed<'_, 'de> {
     while let Some(name) = map.next_key::<&str>()? {
       if name == "id" && id.is_none() {
         id = Some(map.next_value::<&str>()?);
-      } else if self.0.is_called(name) && !plan {
+      } else if self.0.name == name && !plan {
         map.next_value_seed(Vertices(self.0, self.1))?;
         plan = true;
       } else {

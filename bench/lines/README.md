@@ -46,7 +46,7 @@ The reader keeps diagnostics off the path for sound rows.
 * The file and module boundary is layout 2, rule and measurement format 2,
   core revision 2. Removed the format 1 reader, kind shape declarations,
   latitude-first rows, special `at` and parallel `heights_mm` columns,
-  untyped height reads, prior word sets and the page fallback. Rebuild the
+  untyped height reads, `was` aliases, prior word sets and the page fallback. Rebuild the
   modules together. There is no converter. A finding's `at` still marks its
   location. It has no special meaning in a map row.
 * Each map and edit names `OGC:CRS84`. Positions and piece boundaries give
@@ -67,7 +67,11 @@ The reader keeps diagnostics off the path for sound rows.
   The extra finding beyond 128 rule results names `lost`'s missing link
   target. The gap records the withheld judgement. The reviewed judge also
   distinguishes an absent population from a known empty one. The small
-  park maps now give `"net":[]` where there are no nets.
+  park maps now give `"net":[]` where there are no nets. `post.load`
+  and `post.passage` each check six examples again, including no frames.
+  `post.clear` can stop at the first certain neighbour. It checks that
+  frame's own posts. A more distant rejected frame can still block
+  `post.room` when the rule continues the search.
 * In [the writing trial](../../tests/survey), the author chose `descent`
   and a 1,250 mm limit. Oak drops 1,350 mm and meadow drops 1,230 mm.
   `make test-geometry` checks both maps, each language and the profile.

@@ -241,7 +241,7 @@ impl<T: Thing> Around for T {
 /// # Panics
 /// If the rule does not say with `reach` that it looks so far, or if this is no
 /// kind of the schema.
-pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<Vec<T>> {
+pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
   assert!(!T::KINDS.is_empty(), "`near` finds a kind of the schema");
   let kinds = list(T::KINDS.iter().map(|&kind| i64::from(kind)));
   core::why();
@@ -254,8 +254,30 @@ pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<Vec<T>> {
     );
     return Err(NoVerdict::as_said(why));
   }
-  Ok(Vec::back(found))
+  Ok(Neighbours(found, 0, std::marker::PhantomData::<T>))
 }
+
+// Asking for the size needs more evidence than taking the nearest item.
+struct Neighbours<T>(i32, i32, std::marker::PhantomData<T>);
+
+impl<T: Thing> Iterator for Neighbours<T> {
+  type Item = T;
+  fn next(&mut self) -> Option<T> {
+    let raw = core::list_at(self.0, self.1);
+    if raw.is_nan() {
+      return None;
+    }
+    self.1 += 1;
+    Some(T::back(raw as i32))
+  }
+
+  fn size_hint(&self) -> (usize, Option<usize>) {
+    let left = (core::list_count(self.0) - self.1).max(0) as usize;
+    (left, Some(left))
+  }
+}
+
+impl<T: Thing> ExactSizeIterator for Neighbours<T> {}
 
 /// What a module of measurements gets, as its function takes it.
 pub fn taken<T: Passed>(raw: T::Raw) -> T {

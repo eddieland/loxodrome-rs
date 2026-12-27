@@ -18,6 +18,8 @@ So first resolve the schema into its [[layout|Schema]]. A **digest** is a short 
 | A measurement module | Each exported measurement gets the edition of the module bytes. Rebuild callers against the new edition. An unrelated measurement declaration alone leaves the schema digest alone. |
 | A limit for a run | Use a permitted profile override. Its `version` refers to the rule. A mismatch can produce a note. Examples keep the settings from the build. |
 
+The project supports one current contract. Regenerate maps and rebuild modules after a breaking change. Update consumers to use the current report fields.
+
 There are two more checks. `format` identifies how to read the data. Unknown fields in a rule declaration are refused, so an added field can be rejected safely by an older reader. Changing the meaning of an existing field needs a format change. `words_of_core` identifies the meaning of the engine operations. A new import still needs a host that offers it.
 
 Only layout 2, rule format 2 and core revision 2 are supported. Rebuild after changing a geometry type, required flag, survey unit, vertical datum or validation severity.

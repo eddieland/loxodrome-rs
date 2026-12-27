@@ -46,6 +46,8 @@ The host refuses an older section before decoding its body. Rebuild the rule
 and keep its layout and measurements together. The author versions of the
 schema and rule are independent.
 
+Use current schema names in rows and profiles. The alternative selector `any` is reserved, including as a primary limit name.
+
 The compilers write `reads` from the final core imports, including helpers and
 branches. Hosts compare the sorted names to the module. No declaration grants
 a read. On every import, check `read_status` before returning to guest code.
@@ -207,7 +209,7 @@ A module can import `natural_log(value: f64) -> f64` to calculate the natural lo
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
 
-A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.
+A word takes numbers and gives one: of a thing, a place, a kind or a text, a count, or a length in micrometers. What nobody knows is no number (NaN), or -1. That there is none is infinity from `number_of`, -2 from `text_of`, and 0 links. A list lies in the engine, which does not know what is in it: `list_new` gives its number, `list_add` puts one more at its end, and `list_count` and `list_at` read it. Places, lists and reasons are gone when the next judgement begins, and their numbers do not come again soon. For a direct loop over neighbours, read `list_at` from zero until NaN. Counting, materialising, or stepping beyond the known prefix of an incomplete search prevents a verdict. The prefix ends at the first possible missing neighbour in distance and id order. The text above each word in [`engine/src/session.rs`](engine/src/session.rs) says it.
 
 For a quantity in a map row, the engine multiplies the number and unit factor as `f64` and rounds that product to the nearest whole base unit, with exact halves away from zero. A half in decimal can fall just to one side in binary. To preserve decimal rounding, supply a whole count in the base unit.
 
@@ -286,7 +288,7 @@ In a page, what takes or gives a text is `call(name, text, number)`, and `open_m
 
 ## Profiles along lines
 
-These additional imports from `core` leave earlier words and the module format unchanged. A module using them needs a host with these imports. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
+A module using them needs a host with these imports. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
 
 | Word | Answer |
 | --- | --- |

@@ -37,6 +37,7 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
         refused: dict[str, Any] = json.loads(core.fatal(why, use.schema.layout, text))
         return refused
     counts, tried = Lists(), Lists()
+    accepted: set[str] = set()
     checks = json.loads(core.validation(profile))
     counts.out.findings.extend(checks["findings"])
     notes = core.strangers(profile, [rule.rule.id for rule in use.rules] + checks["ids"])
@@ -49,8 +50,11 @@ def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, 
             judge = Judge(use.schema, rule, profile)
             lists = tried if judge.trial else counts
             try:
+                if rule.rule.id in accepted:
+                    raise SchemaError(f"another rule is called {rule.rule.id} too. Give one of them another id")
                 if wrong := check(use.schema, rule):
                     raise SchemaError("\n".join(wrong))
+                accepted.add(rule.rule.id)
                 on.use()
                 with within(SECONDS, rule):
                     lists.out.add(judge.all())
