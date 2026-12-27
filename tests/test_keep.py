@@ -72,7 +72,7 @@ def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
 def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Path) -> None:
     pa = pytest.importorskip("pyarrow")
     shape = pytest.importorskip("shapely")
-    from loxodrome.ext.tables import Table, open_map
+    from loxodrome.ext.tables import Table, kept_to_arrow, open_map
 
     park = Use(PARK)
     point = shape.Point(120.1234567894, 4.0)
@@ -111,6 +111,9 @@ def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Pa
         assert any(f["sources"][0]["id"] == "05" for f in saved["findings"])
     assert replay(file) == saved
     data = json.loads(open_run(file).snapshot or "")
+    exported = kept_to_arrow(file)
+    assert exported["chute"]["@source"].to_pylist() == [{"prefix": "C:", "id": str(10**25), "integer": True}]
+    assert exported["slide"]["@source"].to_pylist() == [{"prefix": "S:", "id": "05", "integer": False}]
     assert data["covers"] == covers
     assert data["rows"]["post"] == [{"id": "P:7", "geometry": [120123456789, 4000000000], "age_group": None}]
     assert data["rows"]["slide"][0]["posts"] == ["P:7", "P:7", "P:8"]
@@ -244,3 +247,33 @@ def test_cut_and_rejected_rows_do_not_renumber_the_survey(tmp_path: Path) -> Non
     assert problem["problem"]["row"] == 1
     invoke("report", "--report", file, cwd=tmp_path, code=4)
     assert '"edge":{"kind":"post","points":[[199999,0]],"row":2' in (tmp_path / "report.html").read_text()
+
+
+def test_arrow_export_keeps_null_meanings_and_whole_vertices(tmp_path: Path) -> None:
+    pa = pytest.importorskip("pyarrow")
+    from loxodrome.ext.tables import kept_to_arrow
+
+    park = Use(PARK, only=PARK / "rules/post_pair.py")
+    rows = {
+        "crs": CRS,
+        "post": [
+            {"id": "none", "geometry": [0, 0], "age_group": None},
+            {"id": "unknown", "geometry": [0, 1]},
+            {"id": "bad", "geometry": []},
+        ],
+        "net": [],
+        "chute": [{"id": "C", "geometry": [[120000000001, 0, 0], [120000000002, 0, None]]}],
+    }
+    file = tmp_path / "columns.lox"
+    with closing(Map.of_rows(park.schema, rows)) as on:
+        on.keep(file, [])
+    tables = kept_to_arrow(file)
+    assert set(tables) == {"post", "net", "chute"}
+    assert tables["net"].num_rows == 0
+    posts = tables["post"]
+    assert posts["age_group"].to_pylist() == [None, None]
+    assert ["age_group" in known for known in posts["@known"].to_pylist()] == [True, False]
+    assert json.loads(posts.schema.metadata[b"loxodrome"])["omitted"][0]["finding"]["row"] == 3
+    vertices = tables["chute"]["geometry"]
+    assert vertices.type.value_type.value_type == pa.int64()
+    assert vertices.to_pylist() == [[[120000000001, 0, 0], [120000000002, 0, None]]]

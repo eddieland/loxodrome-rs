@@ -34,6 +34,68 @@ def as_table(data: Any) -> Any:
     return pa.table(data)
 
 
+def map_tables(layout: str, snapshot: str) -> dict[str, Any]:
+    """Export engine cells. Arrow null alone cannot express both absent and explicitly empty."""
+    kinds = json.loads(layout)["kinds"]
+    saved = json.loads(snapshot)
+    sources = saved["sources"] or {}
+    tables = {}
+    source_type = pa.struct([("prefix", pa.string()), ("id", pa.string()), ("integer", pa.bool_())])
+    for kind in kinds:
+        name = kind["name"]
+        if name not in saved["rows"]:
+            continue
+        rows = saved["rows"][name]
+        fields = [
+            p
+            for k in kinds
+            if k["name"] in (name, *kind["is"])
+            for p in k["properties"]
+            if not p["reverse_of"] and [kind["number"], p["number"]] not in saved["absent"]
+        ]
+        ids = [row["id"] for row in rows]
+        columns = {"id": pa.array(ids, pa.string())}
+        for p in fields:
+            key = p["name"]
+            columns[key] = pa.array([row.get(key) for row in rows], type=_saved_type(p))
+        columns["@known"] = pa.array([[key for key in row if key != "id"] for row in rows], pa.list_(pa.string()))
+        columns["@row"] = pa.array([saved["ordinals"].get(key, i) for i, key in enumerate(ids, 1)], pa.int64())
+        original: list[tuple[str, str, bool] | None] = []
+        for key in ids:
+            source = sources.get(key)
+            if source is None:
+                original.append(None)
+            else:
+                cut = source["prefix_bytes"]
+                original.append((key[:cut], key[cut:], source["integer"]))
+        columns["@source"] = pa.array(original, type=source_type)
+        omitted = [o for o in saved["omitted"] if o["kind"] == kind["number"]]
+        evidence = {
+            "covers": saved["covers"],
+            "omitted": omitted,
+            "failures": {key: saved["failures"][key] for key in ids if key in saved["failures"]},
+        }
+        tables[name] = pa.table(columns, metadata={"loxodrome": json.dumps(evidence, separators=(",", ":"))})
+    return tables
+
+
+def _saved_type(p: dict[str, Any]) -> Any:
+    if p["link"]:
+        return pa.list_(pa.string()) if p["link"] == "several" else pa.string()
+    xy = pa.list_(pa.int64(), 2)
+    xyz = pa.list_(pa.int64(), 3)
+    return {
+        "point": xy,
+        "line": pa.list_(xy),
+        "line_z": pa.list_(xyz),
+        "line_maybe_z": pa.list_(xyz),
+        "polygon": pa.struct([("shell", pa.list_(xy))]),
+        "bool": pa.bool_(),
+        "float": pa.float64(),
+        "str": pa.string(),
+    }.get(p["type"], pa.int64())
+
+
 def _text(t: Any) -> bool:
     return bool(
         pa.types.is_string(t) or pa.types.is_large_string(t) or getattr(pa.types, "is_string_view", lambda t: False)(t)

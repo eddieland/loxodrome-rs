@@ -7,6 +7,7 @@ import re
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field
 from numbers import Integral
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
@@ -19,7 +20,7 @@ from loxodrome.rules.schema import Property
 if TYPE_CHECKING:
     from ._positions import Positions
 
-__all__ = ["Table", "open_map", "to_arrow"]
+__all__ = ["Table", "open_map", "to_arrow", "kept_to_arrow"]
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,28 @@ def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
     from ._arrow import report
 
     return report(outcome, geometry)
+
+
+def kept_to_arrow(path: Path | str) -> dict[str, Any]:
+    """One Arrow table per supplied kind in a kept map. No modules are run.
+
+    Geometry is integer nanodegrees with optional integer micrometres.
+    @known lists the supplied cells, @row and @source identify the original
+    occurrence. Read the loxodrome schema metadata for coverage and rejections.
+    A refused map raises SchemaError.
+    """
+    from loxodrome.rules.keep import open_run
+
+    from ._arrow import map_tables
+
+    run = open_run(Path(path))
+    snapshot = run.snapshot
+    if snapshot is None:
+        raise SchemaError("A refused map has no loaded tables.")
+    try:
+        return map_tables(run.schema, snapshot)
+    except (ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError) as wrong:
+        raise SchemaError(f"Cannot export the kept map. {wrong}") from None
 
 
 @dataclass
