@@ -3,6 +3,7 @@
 use super::{End, Gap, Held, Rule, Severity};
 use crate::session::Bound;
 
+#[derive(Clone)]
 pub(super) struct Reading<'a> {
   pub name: &'a str,
   pub unit: &'a str,
@@ -52,6 +53,14 @@ enum Failure {
 }
 
 impl Reading<'_> {
+  pub(super) fn result(&self, held: Held, bound: Option<&Bound>) -> &'static str {
+    match self.failure(held, bound) {
+      Failure::Never => "pass",
+      Failure::Certain => "finding",
+      Failure::Possible => "gap",
+    }
+  }
+
   // The endpoints of a band pass. A half-line can meet its interior
   // even when both the observed value and the far end pass.
   fn failure(&self, held: Held, bound: Option<&Bound>) -> Failure {

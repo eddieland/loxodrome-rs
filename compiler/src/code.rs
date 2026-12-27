@@ -29,6 +29,11 @@ pub enum Op {
   Text(usize),
   /// No instruction: the next ones belong to this line. See `lines.rs`.
   At(Span),
+  /// A nonzero marker on this measurement. For explain it identifies
+  /// the constructor, even when the rule returns a stored measurement.
+  Measured(Span),
+  /// Before emit, copy the constructor (or failure) site for an explanation.
+  Mark(Option<u32>),
   /// The next constant is an author's number. The quantity constructor
   /// fills in its units when folding the conversion into the constant.
   /// The last flag marks a file-level constant, also usable in declarations.

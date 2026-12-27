@@ -34,6 +34,10 @@ def main() -> int:
     fuzz.arguments(commands)
     given = parser.parse_args()
     try:
+        if given.command == "explain":
+            from loxodrome.rules import explain
+
+            return explain.run(given)
         if given.command == "fuzz":
             return fuzz.run(given)
         if given.command in ("try", "judge", "profile", "compile"):

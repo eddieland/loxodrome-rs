@@ -229,7 +229,7 @@ fn begin(judged: Judged) {
   });
 }
 
-fn end(judged: Judged, code: Option<i32>) {
+fn end(judged: Judged, code: Option<i32>, _: &[u8]) {
   look(|look| {
     match look.mode {
       Mode::Nothing => return,

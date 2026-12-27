@@ -1,0 +1,89 @@
+# Why did this rule say that?
+
+Copy one key from a finding, gap or recorded pass. Use the **same map, rules and profile**.
+With the wheel or in a checkout, the arguments after the key work as for `lox judge`.
+
+```sh
+lox explain 'post.room/P@C' tests/park --map tests/park/results.json --profile tests/park/room.toml
+lox explain 'post.near/L/R' tests/park --map tests/park/results.json --json --html gap.html
+make explain key='chute.crossings/C@B#0:20000:0' rule=tests/park/rules/chute_crossings.rs map=tests/park/say-more.json
+```
+
+In the first example, find P and the nearest point on slide C. Check the marked line
+against the scale. The rule rounds 1658.614 mm to 1659 mm. The busy-day profile asks for
+1800 mm, so the rounded separation needs another 141 mm. Moving a vertex can also move
+the nearest point, change the neighbours or remove the comparison. Survey and judge again.
+
+In the second example, nobody recorded L's age group. At 332 mm, the 200 mm toddler
+limit fails and the 500 mm default passes. Check slide row 4. Enter only what you know.
+An omitted value is unknown. Explicit `null` means none where the schema allows it.
+
+## Running it
+
+- The folder defaults to `.`. Without `--map`, the same data file is chosen as by `judge`.
+  Source commands import trusted code. Use `--rule rules/name.py` to select a particular file.
+  In a checkout use `make explain` for Rust or TypeScript, with `rule=…rs` or `rule=…ts`.
+  With `use=FOLDER` the first language per stem wins as for `make judge`. Add `profile=FILE`,
+  `json=1` or `html=FILE`. The wheel can also take `--rule FILE.wasm` from any language.
+  Ship its matching schema, measurement modules and settings beside the module as for the native judge.
+  A stripped module may lack source lines. Keep the modules from `target/explain` to retain the answer lines.
+- Keep the complete `@partner` and `#station`. Inside ids use `%25`, `%2F`, `%40`, `%23`
+  for `%`, `/`, `@`, `#`. An unrelated occurrence of a crossing is a different key.
+- The selected rule runs through its examples and the map. A later stop discards earlier answers.
+  Only the selected call is watched. The engine records executed reads, including branch tests.
+  It separates partner callbacks, restricts searches to the relevant results and drops redundant
+  selector alternatives. This records dependencies observed on that path. It cannot prove which
+  individual edits to arbitrary rule code or geometry would keep the path unchanged.
+- Text goes to stdout. `--html FILE` adds a self-contained page with a local plan and rulers.
+  The north arrow and scale apply to the plan. Each ruler has its own scale shared by its
+  reading and limits. Green marks passing ranges. A default pin is just the first position.
+  Exit 0 includes explained findings and absences, 1 a stopped rule, 2 bad setup, 3 a refused map.
+
+## JSON, format 1
+
+`--json` replaces the text. Fields without evidence can be absent or null.
+A location has `file` and one-based `line`. A point has `lon_ndeg`, `lat_ndeg`, optionally
+`id` and `xy_um` (east, north in micrometres from `origin`). See [reports](../contract.md#reports)
+for the ordinary `finding`, `gap` and schema `problem` objects embedded unchanged where available.
+
+- The envelope has `format`, `key`, `map`, `profile`, `status` and, for a loaded rule,
+  `rule` (id), `text`, `version`, `link` and `trial`. `occurrences` preserves repeated links in order.
+  Top-level status follows the first occurrence. Check each occurrence's own `status`.
+- A verdict is `pass` or `finding`. `gap` means no verdict. `schema` identifies a schema finding.
+  `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,
+  `unknown_id` lists missing row ids in `unknown`, `not_judged` means no matching job,
+  `no_comparison` means no such comparison on that call and `off` means disabled by settings.
+- Each occurrence gives `subjects`, `origin`, accepted `things` (`kind`, one-based `row`, `id`,
+  `shape`, `points`), optional survey `window`, pin `at`, whether `explicit`, other `shown` points
+  by label and `code` where the answer was formed. A rejected shape never substitutes for a reading.
+- `readings` gives each limit `name`, `unit` (empty for a whole number), rounded `measured` when
+  known, optional `code` and `sense`. Passing comparisons are `at_most` ≤, `below` <, `at_least` ≥,
+  `above` >, or `band` ≤ the low edge **or** ≥ the high edge. The first reading may have a
+  `bound` with `direction` (lower or upper), `reason` and `about` on the occurrence.
+- `ends` lists each judged `id` and possible `cases`. `when` maps selectors to values, outermost
+  first, with [] for the default. Each case has applicable `limits` in reading order, or `off`.
+  `switch` is the winning off setting, including false for enabled. `result` is local to a case
+  or limit. Both active ends must pass. An unknown selector can leave several possible results.
+- Each limit or switch has `name`, `value`, optional `upper` (another limit), `exception`
+  (one-based after expanding `any`), `where` (matching values) and `source` (location,
+  `layer` of schema, rule or profile, optional `shared` name and `why`).
+- `reads` gives `op`, optional `id`, `other`, `property`, `index`, `known`, `value` or selector
+  `values`, `unit`, `code` and setting `source`. Places use `at`, `to`, `point`. Searches use
+  `tables`, `within_mm` and `selected` for a subset. Profiles can give `field`, `right`, `how`,
+  `offset_mm` and `after` (distance along). Turns give `before` and `after` in degrees.
+- `changes` are independent reversals tested with the same comparison, nearest first per reading.
+  Each gives `name`, signed `delta`, `to`, `unit`. `together` requires complete readings and all
+  listed changes. With a bound its delta is relative to the bound. The true change is unknown.
+- A gap's `missing` can locate a `table`, `kind`, `row`, `id`, `property`, height `sample`, `at` or
+  `within_mm`. `problem` explains a rejected row. For one missing flag or up to four choices,
+  `alternatives` gives the `value`, resulting `status` and possible `reason` or `why` after
+  judging a copy with that field supplied. The original map stays untouched.
+
+## Cost of an ordinary run
+
+Only `explain` installs the observer. I timed 100,000 passing pits from `bench.passes` without
+pass recording, alternating release builds of `54b61a0` and this change on one CPU. Each of six
+batches dropped four warmups and kept 21 pairs. The test build ran alongside, so times varied.
+Median CPU milliseconds ± median absolute deviation went from 242 ± 16 to 241 ± 16 in Python
+on an open map, and from 266 ± 28 to 269 ± 28 in the native judge with the same compiled rule
+and JSON each time. These measurements cannot resolve a small slowdown.

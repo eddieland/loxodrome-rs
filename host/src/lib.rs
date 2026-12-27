@@ -535,6 +535,16 @@ impl Rule {
     self.all_recording(false)
   }
 
+  /// Observe one comparison on this open rule. Returns its engine handle
+  /// for the watch. A stopped rule must discard all observations.
+  ///
+  /// # Errors
+  /// The settings sources are unreadable.
+  pub fn observe(&self, key: &str, files: &Value) -> Result<i32, String> {
+    judge::explain::start(self.number, key, files)?;
+    Ok(self.number)
+  }
+
   /// As [Self::all], optionally returning the keys of passing comparisons.
   ///
   /// # Errors

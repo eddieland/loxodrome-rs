@@ -55,6 +55,21 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// The declaration carried by a compiled module.
+  #[pyfunction]
+  fn rule_section(module: &[u8]) -> PyResult<String> {
+    loxodrome_host::says(module).map_err(PyValueError::new_err)
+  }
+
+  /// Evidence for one key, including values that are live only during the call.
+  #[pyfunction]
+  fn explain(layout: &str, rows: &str, key: &str, modules: Vec<Vec<u8>>, files: &str, times: u32) -> PyResult<String> {
+    let files = serde_json::from_str(files).map_err(|e| PyValueError::new_err(format!("{e}")))?;
+    loxodrome_profile::explain::run(layout, rows, key, &modules, &files, times)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
   fn command(name: &str, args: Vec<String>) -> PyResult<u8> {
