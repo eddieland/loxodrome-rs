@@ -18,6 +18,8 @@ A **schema** describes things and their properties. A **rule** measures one thin
 
 A pass can leave both lists empty. The module is the compiled form of the rule. The Python host can also call a Python rule directly. [[Three hosts]] explains how the answers stay comparable. When a word such as *profile* seems to mean two things, try the [[Glossary]].
 
+[Data in, verdicts out](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md) follows a park through two nights. Python can recover bad table rows and record passing measurements. A missing finding alone cannot prove a fix.
+
 ## What holds everywhere
 
 - Keep map kinds in the schema. The engine knows points, lines, areas, links and columns. A special case for a swing would break that boundary.

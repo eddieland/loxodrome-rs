@@ -266,8 +266,8 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 
 The engine adds each broken promise once to `findings` with a `schema.` rule,
 `key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
-A rejected row includes its one-based source `row`. A gap caused by the finding
-names its key in `cause`. A usable plan can still be measured after a bad survey.
+Both rejected rows and unreadable cells on live rows carry the one-based
+source `row`. A gap caused by the finding names its key in `cause`. A usable plan can still be measured after a bad survey.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
@@ -278,6 +278,8 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 ### Reports
 
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F` and `@` as `%40`. Split before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
+
+Python's optional `Outcome.passed` records the keys of direct measurements for which `judge_measured` returned 0 on this call. It leaves out empty returns, emissions and replays. The [nightly park](docs/in-and-out.md) saves them separately for active and trial rules. The wire report remains unchanged for passes.
 
 In an example name the whole link or emission after the rule prefix. See [the result key format](docs/results.md).
 

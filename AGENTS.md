@@ -14,6 +14,7 @@ uv run lox profile rules/tree_load.py --against clean
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
 4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Require a recorded pass before calling a disappearance a fix.
 Use [the park survey guide](docs/geometry.md) for named geometry. Give every map and edit `"crs":"OGC:CRS84"` with longitude first. A schema finding appears once. Follow a gap’s `cause` to its key.
 Give an explicit empty table for a kind known to have no members. Read `gaps` even on 0. A refused map prints JSON with a fatal problem and no verdicts.
 

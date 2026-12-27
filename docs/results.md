@@ -8,6 +8,32 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
+## When a finding disappears
+
+**An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)
+gets the same report for a pit with 300 mm of sand, a pit that was removed,
+and a mat for which the rule returned nothing. A list of counts per rule
+would still let one pit take the place of another. Even coverage by first id
+cannot say which link or emitted target passed. The [piece
+report](../contract.md#checked-pieces) has job statuses, at that coarser level.
+
+The smallest addition for a cross-host report would be an optional
+`passed` list beside `findings` and `gaps`, including in `tried`. Use the
+exact comparison keys, including both ends or the emitted target, with
+repeats. Publish them only when the rule finishes. A skipped call, an empty
+search and a measurement cancelled by a later gap supply no such key.
+Counts of passing comparisons then follow from the list. To check coverage
+of an expected population you still need its inventory and which jobs ran.
+
+Python can already save part of this evidence. On a fresh judge use
+`judge.all(record_passes=True).passed`. It records direct returns that
+`judge_measured` compared and passed, including links. The engine gives
+the host no per-target success signal for emissions. A replay can also
+skip the Python call. The [nightly example](in-and-out.md) keeps ambiguous
+disappearances in `gone`. It marks only a unique prior finding with a
+matching active pass under unchanged terms as `fixed`. Schema findings
+have no corresponding rule pass.
+
 ## One call, several measurements
 
 Call `emit(other, measurement)` once per other thing and finish with the ordinary empty return. Each measurement gets its own value, place, shown places and names. Its key adds the target after `@`, as in `post.room/P@A`. A repeated target or mixing emissions with a single return stops the rule. A gap raised by the rule cancels the pending measurements for that call. Uncertainty in a comparison affects only that measurement. Ordinary keys stay the same unless an id contains a reserved character.
@@ -59,5 +85,5 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
 field is null. Rejected rows stay out of the live columns.
 An invalid survey, unknown declared unit or missing required whole number is recorded against
-that column on a live row. A dependent gap has reason `schema` and names
+that column on a live row. Read the one-based source `row` on these findings too. A dependent gap has reason `schema` and names
 the finding by `cause`. Only map refusals appear under `problems`.
