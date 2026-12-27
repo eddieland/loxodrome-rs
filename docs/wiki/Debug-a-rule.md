@@ -2,6 +2,8 @@
 
 Keep the failing input and write down the answer you expect by hand. Start with the smallest map that still surprises you. Check whether the rule **ran**, what it **measured**, and which **limit** applied, in that order.
 
+Use [`lox fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) to find a small failing map or compare two versions of a rule.
+
 ## Move a pin without moving a point
 
 Start with the map and compiled rule from [[A tour]]. Change just one link in a copy. N now hangs from P. S and N are both exempt, so T should be the first frame left. Use the same module to isolate the change.

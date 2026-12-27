@@ -145,6 +145,7 @@ No Rust, Node, make or source checkout is needed.
 
 ```bash
 uv run lox try rules/tree_load.py
+uv run lox fuzz rules/tree_load.py
 uv run lox judge . --json
 uv run lox compile rules/tree_load.py
 uv run lox profile rules/tree_load.py --map data/rows.json
@@ -152,6 +153,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 
 - `try` checks the types, formats and lints the source, compiles it, tests the examples and tries the map. Fix
   `wrong` and consider `look`. Write examples by hand first. A finding needs `fails`, a pass needs no third argument.
+- [`fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) draws small maps from your schema and prints a reduced example when a check fails.
 - `judge` runs every rule. A passes, B has 4 apples and C has no verdict (`missing_value`). See `tried.findings`
   and `tried.gaps` while `trial = true`. Remove that line when ready to count the findings.
   A finding is a result. A stopped rule appears under `stopped` and makes the command fail unless on trial.

@@ -1,0 +1,173 @@
+"""Mutate private park copies. Time lox itself, including startup, loading and shrinking, after source builds."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from loxodrome.rules import build
+
+PARK = Path("tests/park")
+# Each substitution is applied exactly once, to a fresh copy.
+FAULTS = [
+    ("limit", "chute_run.py", '< setting("min_run_mm"', '<= setting("min_run_mm"'),
+    ("reach", "post_room.py", "reach=meters(2.1)", "reach=meters(1)"),
+    ("first neighbour", "post_room.py", ".show(post=post.place()))", ".show(post=post.place()))\n            break"),
+    (
+        "unknown as none",
+        "chute_run.py",
+        '    also("max_end_mm",',
+        '    if chute.geometry.start().height_um() is None:\n        return Measured.nothing()\n    also("max_end_mm",',
+    ),
+    (
+        "row order",
+        "chute_steep.rs",
+        "  let places:",
+        "  // Mistake a zero row handle for a missing thing.\n"
+        "  if loxodrome_rules::Thing::number(chute) == 0 { return loxodrome_rules::nothing(); }\n  let places:",
+    ),
+    (
+        "unit",
+        "post_near.py",
+        "Measured(near.distance_to(post.place()))",
+        'Measured(mm(near.distance_to(post.place()).count("m")))',
+    ),
+    ("exception", "net_tested.toml", '  { where = { age_group = "toddlers" }, min_weight_kg = 50 },\n', ""),
+    (
+        "state",
+        "post_load.rs",
+        "  Ok(measured(count))",
+        "  use std::sync::atomic::{AtomicI64, Ordering};\n"
+        "  static TOTAL: AtomicI64 = AtomicI64::new(0);\n"
+        "  Ok(measured(TOTAL.fetch_add(count, Ordering::Relaxed) + count))",
+    ),
+    ("line end", "chute_run.py", "height_at(chute.end())", "height_at(chute.start())"),
+    (
+        "pair twice",
+        "post_load.py",
+        "            count += 1",
+        "            count += 1\n            if frame.links_to(Frame.posts, post):\n                count += 1",
+    ),
+]
+
+
+def rust(root: Path, name: str, output: Path) -> None:
+    """Build a private one-rule crate with the normal schema stamp."""
+    for path in ("build.rs", "say.rs"):
+        shutil.copy(PARK / path, root / path)
+    (root / "lib.rs").write_text(
+        (PARK / "lib.rs").read_text().split("pub mod rules")[0]
+        + f"pub mod rules {{ loxodrome_rules::rules!({name}); }}"
+    )
+    manifest = (PARK / "Cargo.toml").read_text().replace("../../", Path.cwd().as_posix() + "/")
+    profiles = Path("Cargo.toml").read_text().split("[profile.release]")[1]
+    (root / "Cargo.toml").write_text(manifest + "\n[workspace]\n[profile.release]" + profiles)
+    shutil.copy("Cargo.lock", root / "Cargo.lock")
+    target = Path("target/fuzz-controls").resolve()
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target), RULE=name)
+    said = root / "said.json"
+    said.write_bytes(
+        subprocess.check_output(["cargo", "run", "--offline", "-q", "--bin", "park-says", name], cwd=root, env=env)
+    )
+    subprocess.run(
+        ["cargo", "build", "-q", "--offline", "--lib", "--profile", "rule", "--target", "wasm32-unknown-unknown"],
+        cwd=root,
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        [
+            "cargo",
+            "run",
+            "-q",
+            "--locked",
+            "-p",
+            "loxodrome-schema",
+            "--",
+            "finish",
+            root / "schema.toml",
+            said,
+            root / "rules" / f"{name}.toml",
+            target / "wasm32-unknown-unknown/rule/park.wasm",
+            output,
+        ],
+        check=True,
+    )
+
+
+def plant(folder: Path, i: int) -> tuple[Path, Path]:
+    """Return two built modules. A compilation error aborts the experiment."""
+    _, filename, before, after = FAULTS[i]
+    source = PARK / "rules" / filename
+    name = source.stem
+    root = folder / f"change{i}"
+    (root / "rules").mkdir(parents=True)
+    shutil.copy(PARK / "schema.toml", root)
+    for file in [source.with_suffix(".toml"), source if source.suffix == ".rs" else source.with_suffix(".py")]:
+        text = file.read_text()
+        if file == source:
+            assert text.count(before) == 1, before
+            text = text.replace(before, after)
+            if "frame.links_to" in after:
+                text = text.replace("import Post, Slide", "import Frame, Post, Slide")
+        text = text.replace("tests.park.kinds", ".".join(root.parts) + ".kinds")
+        (root / "rules" / file.name).write_text(text)
+    bad = root / "rules" / f"{name}.wasm"
+    good = root / "rules/clean.wasm"
+    if source.suffix == ".rs":
+        rust(root, name, bad)
+        shutil.copy(source, root / "rules" / source.name)
+        rust(root, name, good)
+    else:
+        assert not build._compile(root, bad.with_suffix(".py"), root / name, bad, True)
+        assert not build._compile(PARK, source.with_suffix(".py"), root / "clean", good, True)
+    return bad, good
+
+
+def main() -> None:
+    """Count a kill only when a clean control passes and the mutant has a witness."""
+    Path("target").mkdir(exist_ok=True)
+    with TemporaryDirectory(dir="target", prefix="fuzz_") as temp:
+        folder = Path(temp).resolve().relative_to(Path.cwd())
+        pairs = [plant(folder, i) for i in range(len(FAULTS))]
+        for against in [True, False]:
+            found = 0
+            elapsed = 0.0
+            for (label, file, _, _), (bad, good) in zip(FAULTS, pairs):
+
+                def run(module: Path, reference: Path | None) -> str:
+                    args = [
+                        sys.executable,
+                        "-m",
+                        "loxodrome.rules.command",
+                        "fuzz",
+                        str(module),
+                        "--json",
+                        "--seed",
+                        "1",
+                    ]
+                    if reference:
+                        args.extend(["--against", str(reference)])
+                    result = subprocess.run(args, text=True, capture_output=True)
+                    assert result.returncode in (0, 1), result.stdout + result.stderr
+                    answer = json.loads(result.stdout)["rules"][0]
+                    return str(answer.get("failure", {}).get("check", ""))
+
+                assert not run(good, good if against else None), file
+                start = perf_counter()
+                failed = run(bad, good if against else None)
+                seconds = perf_counter() - start
+                found += bool(failed)
+                elapsed += seconds
+                print(f"{label:18s} {failed or 'miss':10s} {seconds:.3f} s", flush=True)
+            print(f"{'with' if against else 'without'} --against    {found}/10   {elapsed:.3f} s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

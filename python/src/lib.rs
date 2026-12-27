@@ -258,6 +258,75 @@ mod rules {
   #[pyclass(unsendable)]
   struct Pieces(loxodrome_host::pieces::Pieces);
 
+  /// Native rule and generator. Keep both guest instances on their opening
+  /// thread.
+  #[pyclass(unsendable)]
+  struct Fuzzer(loxodrome_host::fuzz::Fuzzer);
+
+  #[pymethods]
+  impl Fuzzer {
+    #[new]
+    fn new(
+      layout: &str,
+      rules: Vec<Vec<u8>>,
+      measures: Vec<Vec<u8>>,
+      times: std::collections::BTreeMap<String, u32>,
+    ) -> PyResult<Self> {
+      loxodrome_host::fuzz::Fuzzer::new(layout, &rules, &measures, &times)
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
+    fn sections(&self) -> String {
+      self.0.sections().to_string()
+    }
+
+    fn map(&self, seed: u64, index: u32, faulty: bool) -> String {
+      self.0.map(seed, index, faulty).to_string()
+    }
+
+    fn run(&mut self, data: &str, mode: &str, edit: &str, cuts: [Vec<i64>; 2]) -> PyResult<String> {
+      self
+        .0
+        .run(data, mode, edit, &cuts)
+        .map(|v| v.to_string())
+        .map_err(PyValueError::new_err)
+    }
+  }
+
+  #[pyfunction]
+  fn fuzz_xy(lon: i64, lat: i64, origin: i64) -> (f64, f64) {
+    use loxodrome_engine::frame::{LocalFrame, ecef};
+    use loxodrome_engine::grid::GridPosition;
+    let frame = LocalFrame::at(GridPosition {
+      lon_ndeg: origin,
+      lat_ndeg: 0,
+    });
+    let [x, y] = frame.project(ecef(lat, lon));
+    (x as f64 / 1e6, y as f64 / 1e6)
+  }
+
+  #[pyclass(unsendable)]
+  struct Branches(loxodrome_profile::branches::Branches);
+
+  #[pymethods]
+  impl Branches {
+    #[new]
+    fn new(layout: &str, module: &[u8], measures: Vec<Vec<u8>>, file: &str, times: u32) -> PyResult<Self> {
+      loxodrome_profile::branches::Branches::new(layout, module, &measures, file, times)
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
+    fn observe(&mut self, data: &str) {
+      self.0.observe(data);
+    }
+
+    fn report(&self) -> String {
+      self.0.report().to_string()
+    }
+  }
+
   fn invalid(e: serde_json::Error) -> PyErr {
     PyValueError::new_err(e.to_string())
   }

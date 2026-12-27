@@ -328,6 +328,20 @@ pub fn rule_notes(number: i32) -> Result<Vec<String>, String> {
   notes_for(number, None)
 }
 
+/// Indices of the effective exceptions met on the selected map, including off.
+///
+/// # Errors
+/// The rule is not open.
+pub fn met_exceptions(number: i32) -> Result<Vec<usize>, String> {
+  on(number, |rule| {
+    Ok(if rule.met.map == with(|s| s.map_stamp()) {
+      rule.met.all.keys().copied().collect()
+    } else {
+      Vec::new()
+    })
+  })
+}
+
 fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, String> {
   on(number, |rule| {
     let mut notes = rule.settings.notes.clone();

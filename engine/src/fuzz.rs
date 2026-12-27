@@ -1,0 +1,565 @@
+//! Small maps made from the same layout, declarations and compiled reads
+//! used by a checked worker. No source language or example is involved.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use crate::measure::drawn_at;
+use crate::pieces::Inputs;
+use crate::rule::Unit;
+use crate::schema::{Property, Schema};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+  Reach,
+  Primary,
+  Input,
+  Additional,
+}
+
+/// A boundary in its author's units, with the selectors that put it there.
+#[derive(PartialEq)]
+struct Edge {
+  role: Role,
+  count: f64,
+  factor: f64,
+  quantity: String,
+  name: String,
+  place: Value,
+}
+
+/// One stream shared by both versions of a rule.
+pub struct Generator {
+  schema: Schema,
+  kinds: BTreeSet<u8>,
+  judged: BTreeSet<u8>,
+  edges: Vec<Edge>,
+  texts: BTreeSet<String>,
+  selectors: BTreeSet<String>,
+}
+
+fn list(value: &Value) -> impl Iterator<Item = &Value> {
+  value.as_array().into_iter().flatten()
+}
+
+impl Generator {
+  /// Include either version's dependencies so that even a forgotten read
+  /// or exception can be exercised.
+  ///
+  /// # Errors
+  /// Returns a schema error for an unknown kind or a missing declaration.
+  pub fn new(schema: Schema, modules: &[(&Value, &Inputs)]) -> Result<Self, String> {
+    let mut result = Self {
+      schema,
+      kinds: BTreeSet::new(),
+      judged: BTreeSet::new(),
+      edges: Vec::new(),
+      texts: BTreeSet::new(),
+      selectors: BTreeSet::new(),
+    };
+    let mut links = BTreeSet::new();
+    for &(section, spec) in modules {
+      result.judged.extend(&spec.kinds);
+      result.kinds.extend(&spec.kinds);
+      links.extend(spec.each);
+      links.extend(&spec.links);
+      result.selectors.extend(spec.limits_by.iter().cloned());
+      result
+        .texts
+        .extend(list(&section["texts"]).filter_map(Value::as_str).map(String::from));
+      for kind in list(&section["kinds"]).filter_map(Value::as_str) {
+        result.kinds.extend(result.schema.below(kind)?);
+      }
+      // Literal kind masks (Rust) and searches inside measurements can
+      // name any spatial kind, even one with no property reads.
+      if let Some(reach) = spec.reach_um {
+        if list(&section["kinds"]).next().is_none() || section["measures"].as_object().is_some_and(|m| !m.is_empty()) {
+          for k in result.schema.tables().filter_map(|k| k.number) {
+            if result.schema.of(k).any(Property::geometry) {
+              result.kinds.insert(k);
+            }
+          }
+        }
+        result.add(Role::Reach, "reach_mm", "Length", reach as f64 / 1000.0, &Value::Null);
+      }
+      result.boundaries(&section["rule"]);
+    }
+    if result.edges.is_empty() || result.judged.is_empty() {
+      return Err("a generator needs a rule and its limit".into());
+    }
+    // Follow only reachable paths. A reverse read needs actual forward rows.
+    loop {
+      let before = result.kinds.clone();
+      for k in &before {
+        for p in result.schema.of(*k) {
+          if links.contains(&p.number) || result.selectors.contains(&p.name) {
+            result.kinds.extend(&p.to);
+          }
+        }
+      }
+      if before == result.kinds {
+        break;
+      }
+    }
+    Ok(result)
+  }
+
+  fn add(&mut self, role: Role, name: &str, of: &str, count: f64, place: &Value) {
+    let factor = Unit::named(&self.schema, name, of).map_or(1.0, |unit| unit.factor);
+    let edge = Edge {
+      role,
+      count,
+      factor,
+      quantity: of.to_owned(),
+      name: name.to_owned(),
+      place: place.clone(),
+    };
+    if !self.edges.contains(&edge) {
+      self.edges.push(edge);
+    }
+  }
+
+  fn boundaries(&mut self, rule: &Value) {
+    let limit = &rule["limit"];
+    let base = &limit["value"];
+    let defaults = json!({});
+    let role = |n: &Value| {
+      if n == limit {
+        Role::Primary
+      } else if n["stricter"] == 0 {
+        Role::Input
+      } else {
+        Role::Additional
+      }
+    };
+    for exception in std::iter::once(&defaults).chain(list(&rule["exceptions"])) {
+      let place = &exception["where"];
+      let value = if exception["limit"].is_null() {
+        base
+      } else {
+        &exception["limit"]
+      };
+      let count = value["count"].as_f64().or_else(|| value.as_f64()).unwrap_or_default();
+      self.add(
+        Role::Primary,
+        limit["name"].as_str().unwrap_or_default(),
+        base["of"].as_str().unwrap_or_default(),
+        count,
+        place,
+      );
+      for n in list(&rule["numbers"]) {
+        let name = n["name"].as_str().unwrap_or_default();
+        let count = exception["numbers"][name]
+          .as_f64()
+          .or_else(|| n["value"].as_f64())
+          .unwrap_or_default();
+        self.add(role(n), name, n["of"].as_str().unwrap_or_default(), count, place);
+      }
+    }
+    for n in std::iter::once(limit).chain(list(&rule["numbers"])) {
+      let (range, of) = if n == limit {
+        (&rule["range"], &base["of"])
+      } else {
+        (&n["range"], &n["of"])
+      };
+      for count in list(range).filter_map(Value::as_f64) {
+        self.add(
+          role(n),
+          n["name"].as_str().unwrap_or_default(),
+          of.as_str().unwrap_or_default(),
+          count,
+          &Value::Null,
+        );
+      }
+    }
+  }
+
+  /// Each index has its own random stream. Replaying or shrinking any
+  /// earlier case cannot change it. All tables, including empty ones, are
+  /// known.
+  pub fn map(&self, seed: u64, index: u32, faulty: bool) -> Value {
+    let i = index as usize;
+    let mut rng = Random(seed.wrapping_add(u64::from(index).wrapping_mul(0xd134_2543_de82_ef95)));
+    let edge = &self.edges[(i / 3) % self.edges.len()];
+    let mut names = BTreeMap::<u8, Vec<String>>::new();
+    let mut taken = BTreeSet::new();
+    // A place named by a setting is a literal id, not a random label.
+    for &k in &self.kinds {
+      for p in self.schema.of(k).filter(|p| p.link == "one") {
+        if let Some(id) = edge.place[&p.name].as_str()
+          && let Some(&to) = p.to.iter().find(|t| self.kinds.contains(t))
+          && taken.insert(id.to_owned())
+        {
+          names.entry(to).or_default().push(id.to_owned());
+        }
+      }
+    }
+    for &k in &self.kinds {
+      let ids = names.entry(k).or_default();
+      // The second row walks through every choice independently of
+      // selectors on the first. Include explicit none and absent too.
+      let sweep = self
+        .schema
+        .of(k)
+        .any(|p| p.choices.as_ref().is_some_and(|c| i < c.len() + 2));
+      let n = if i == 0 {
+        3
+      } else if i % 13 == 10 && !sweep && !self.judged.contains(&k) {
+        0
+      } else {
+        (1 + rng.pick(3)).max(if sweep { 2 } else { 1 })
+      };
+      for j in ids.len()..n {
+        let mut id = format!("t{k}_{j}");
+        while !taken.insert(id.clone()) {
+          id.push('_');
+        }
+        ids.push(id);
+      }
+    }
+    let mut data = json!({"crs":self.schema.crs,"units":{}});
+    for table in self.schema.tables() {
+      data[&table.name] = json!([]);
+    }
+    let mut lines = 0;
+    for (&kind, ids) in &names {
+      let table = self.schema.table(kind);
+      let mut rows = Vec::new();
+      for (j, id) in ids.iter().enumerate() {
+        let mut row = json!({"id":id});
+        let case = Case {
+          i,
+          j,
+          kind,
+          edge,
+          names: &names,
+          generator: self,
+        };
+        for p in self.schema.of(kind).filter(|p| p.reverse_of.is_none()) {
+          if j == 1
+            && let Some(choices) = &p.choices
+            && i < choices.len() + 2
+          {
+            if i < choices.len() {
+              row[&p.name] = json!(choices[(i + 1) % choices.len()]);
+            } else if p.optional && i == choices.len() {
+              row[&p.name] = Value::Null;
+            }
+            continue;
+          }
+          if !p.required && !case.guided() && (i + j + p.number) % 17 == 16 && edge.place[&p.name].is_null() {
+            continue;
+          }
+          if p.geometry() {
+            row[&p.name] = case.drawing(p, lines, &mut rng);
+            lines += usize::from(p.holds.starts_with("line"));
+          } else if let Some(value) = case.cell(p, &mut rng) {
+            if self.schema.quantities.contains_key(&p.holds) {
+              data["units"][table][&p.name] = json!(p.unit);
+            }
+            row[&p.name] = value;
+          }
+        }
+        rows.push(row);
+      }
+      data[table] = Value::Array(rows);
+    }
+    if faulty {
+      // Keep row identities and the document readable. Damage a subject,
+      // so a bad value, missing survey or broken link can affect a call.
+      let kind = *self
+        .judged
+        .iter()
+        .nth(rng.pick(self.judged.len()))
+        .expect("judged kind");
+      let row = &mut data[self.schema.table(kind)][0];
+      let fields: Vec<_> = self.schema.of(kind).filter(|p| p.reverse_of.is_none()).collect();
+      if fields.is_empty() {
+        row["undeclared"] = json!(false);
+      } else {
+        let p = fields[i % fields.len()];
+        if p.required {
+          row.as_object_mut().expect("generated row").remove(&p.name);
+        } else if !p.link.is_empty() && !taken.contains("missing") {
+          row[&p.name] = json!("missing");
+        } else {
+          row[&p.name] = json!({"invalid":true});
+        }
+      }
+    }
+    data
+  }
+}
+
+// SplitMix64. The high word and fixed width arithmetic also give the same
+// stream on 32-bit machines. Never sample from hash table iteration order.
+struct Random(u64);
+
+impl Random {
+  fn pick(&mut self, length: usize) -> usize {
+    self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = self.0;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((z ^ (z >> 31)) >> 32) as usize % length
+  }
+}
+
+struct Case<'a> {
+  i: usize,
+  j: usize,
+  kind: u8,
+  edge: &'a Edge,
+  names: &'a BTreeMap<u8, Vec<String>>,
+  generator: &'a Generator,
+}
+
+impl Case<'_> {
+  // Reserve one row at, below and above every setting, then mix the
+  // other values and shapes independently of the boundary schedule.
+  fn guided(&self) -> bool {
+    self.j == 0 && self.i < self.generator.edges.len() * 3
+  }
+
+  fn count(&self) -> f64 {
+    self.edge.count + [0.0, -1.0, 1.0][(self.i + self.j) % 3]
+  }
+
+  fn cell(&self, p: &Property, rng: &mut Random) -> Option<Value> {
+    let (i, j) = (self.i, self.j);
+    let selector = &self.edge.place[&p.name];
+    if j == 0
+      && !selector.is_null()
+      && (p.link == "one"
+        && p
+          .to
+          .iter()
+          .filter_map(|k| self.names.get(k))
+          .flatten()
+          .any(|id| selector == id)
+        || p.holds == "bool" && selector.is_boolean()
+        || p.holds == "str"
+          && selector
+            .as_str()
+            .is_some_and(|s| p.choices.as_ref().is_none_or(|c| c.iter().any(|v| v == s))))
+    {
+      return Some(selector.clone());
+    }
+    if self.guided() && self.generator.selectors.contains(&p.name) {
+      if p.optional {
+        return Some(Value::Null);
+      }
+      if p.holds == "bool" {
+        let named = self
+          .generator
+          .edges
+          .iter()
+          .find_map(|edge| edge.place[&p.name].as_bool());
+        return Some(json!(!named.unwrap_or(true)));
+      }
+    }
+    if p.optional && !self.guided() && (i + j) % 7 == 5 {
+      return Some(Value::Null);
+    }
+    if !p.link.is_empty() {
+      let ids: Vec<_> = p.to.iter().filter_map(|k| self.names.get(k)).flatten().collect();
+      if ids.is_empty() {
+        return (p.link == "several" && j > 0).then(|| json!([]));
+      }
+      let first = ids[if self.guided() || i.is_multiple_of(4) {
+        0
+      } else {
+        rng.pick(ids.len())
+      }];
+      if p.link == "one" {
+        return Some(
+          if p.optional && (!self.guided() && i.is_multiple_of(3) || p.to.contains(&self.kind) && j == 0) {
+            Value::Null
+          } else {
+            json!(first)
+          },
+        );
+      }
+      if self.guided() {
+        let length = if self.edge.quantity.is_empty() && (0.0..=12.0).contains(&self.count()) {
+          self.count() as usize
+        } else {
+          1
+        };
+        return Some(json!(
+          ids
+            .iter()
+            .cycle()
+            .take(length.max((p.at_least as usize).min(12)))
+            .collect::<Vec<_>>()
+        ));
+      }
+      return Some(match (i + j) % 8 {
+        1 => json!([]),
+        2 => json!([first, first]),
+        3 => json!(ids),
+        _ => json!([first]),
+      });
+    }
+    let v = match p.holds.as_str() {
+      "bool" => json!(rng.pick(2) == 1),
+      "str" => {
+        if let Some(choices) = p.choices.as_ref().filter(|v| !v.is_empty()) {
+          json!(choices[(i + j) % choices.len()])
+        } else {
+          let texts = &self.generator.texts;
+          json!(
+            texts
+              .iter()
+              .nth((i + j) % (texts.len() + 1))
+              .map_or("other", String::as_str)
+          )
+        }
+      }
+      _ => {
+        let number = if self.edge.quantity == p.holds && (self.guided() || (i + j) % 4 != 3) {
+          let unit = p.unit.as_deref().unwrap_or_default();
+          self.count() * self.edge.factor / self.generator.schema.quantities[&p.holds][unit]
+        } else if self.edge.quantity.is_empty() && j == 0 {
+          self.count()
+        } else {
+          [0.0, 1.0, -1.0, 100.0, 500.0, rng.pick(3000) as f64][(i + j) % 6]
+        };
+        let factor = p
+          .unit
+          .as_ref()
+          .and_then(|u| self.generator.schema.quantities.get(&p.holds)?.get(u))
+          .copied()
+          .unwrap_or(1.0);
+        let number = (number * factor).clamp(-9e15, 9e15) / factor;
+        if p.holds == "int" {
+          json!(number.clamp(-9e15, 9e15) as i64)
+        } else {
+          json!(number)
+        }
+      }
+    };
+    Some(v)
+  }
+
+  fn drawing(&self, p: &Property, line: usize, rng: &mut Random) -> Value {
+    let (i, j) = (self.i, self.j);
+    let mode = if self.guided() {
+      0
+    } else if j > 0 && i > 0 && rng.pick(2) == 0 {
+      rng.pick(10)
+    } else {
+      (i + j) % 10
+    };
+    let count = self.count();
+    let meters = match self.edge.quantity.as_str() {
+      "Length" => count * self.edge.factor / 1e6,
+      _ if self.edge.name.ends_with("_um") => count / 1e6,
+      _ => count / 1000.0,
+    };
+    let d = meters.abs().clamp(0.001, 19_999.999);
+    let mut span = if self.edge.name.ends_with("_for_each_m") {
+      1.0
+    } else {
+      d
+    };
+    // A short plan can hide the other end behind a length guard.
+    // Probe additional limits there with every length input cleared.
+    let end_edge = self.guided() && self.edge.role == Role::Additional;
+    if p.datum.is_some() && end_edge {
+      for e in &self.generator.edges {
+        if e.role == Role::Input && e.quantity == "Length" {
+          span = span.max(((e.count + 1.0) * e.factor / 1e6).min(19_999.999));
+        }
+      }
+    }
+    let y = if line == 0 || d > 10_000.0 { 0.0 } else { d };
+    let xy = match p.holds.as_str() {
+      "point" => vec![match mode {
+        3 => [0.0, 0.0],
+        4 => [span, 0.0],
+        5 => [span / 2.0, 0.0],
+        6 => [span / 2.0, -d],
+        7 => [rng.pick(10000) as f64 / 1000.0, 0.0],
+        _ => [
+          0.0,
+          match j {
+            0 => d,
+            1 => 0.0,
+            _ => d * 0.5,
+          },
+        ],
+      }],
+      "polygon" => {
+        let width = if self.edge.name.ends_with("_dm2") {
+          (count.abs() / 100.0).clamp(0.001, 5000.0)
+        } else {
+          span
+        };
+        let x = match mode {
+          3 => span,
+          4 => 0.0,
+          5 => -width,
+          _ => span - width / 2.0,
+        };
+        vec![[x, -0.5], [x + width, -0.5], [x + width, 0.5], [x, 0.5]]
+      }
+      _ if self.guided() && self.edge.name.ends_with("_deg") => {
+        let (east, north) = crate::frame::sin_cos_deg(count);
+        vec![[0.0, 0.0], [east * 2.0, north * 2.0]]
+      }
+      _ => match mode {
+        3 => vec![[0.0, 0.0], [span, 0.0]],
+        4 => vec![[span, 0.0], [span, 1.0]],
+        5 if line > 0 => vec![[span / 2.0, -1.0], [span / 2.0, 1.0]],
+        6 => vec![[0.0, 0.0], [span, 1.0], [0.0, 1.0], [span, 0.0]],
+        7 => vec![[0.0, y], [span, y], [span - 1.0, y + 0.1]],
+        8 => vec![[0.0, y], [0.0, y], [span, y]],
+        9 => vec![[0.0, 0.0], [span, rng.pick(5000) as f64 / 1000.0], [span / 2.0, -1.0]],
+        _ => vec![[0.0, y], [span, y]],
+      },
+    };
+    let lon = if i % 8 == 6 { 179.999_999_999 } else { 0.0 };
+    let mut path = Vec::new();
+    for (at, pair) in xy.into_iter().enumerate() {
+      // Far corners can fall outside the example plane at the largest reach.
+      let pos = drawn_at(0.0, lon, 0.0, pair)
+        .or_else(|| drawn_at(0.0, lon, 0.0, pair.map(|v| v / 3.0)))
+        .expect("bounded drawing")
+        .position;
+      let mut point = vec![json!(pos.lon_ndeg), json!(pos.lat_ndeg)];
+      if p.datum.is_some() {
+        let factor = self.generator.schema.quantities["Length"][p.unit.as_deref().unwrap_or_default()];
+        let z = if self.guided() && self.edge.role == Role::Input && at == 1 {
+          // Distinguish an inclusive input guard from an exclusive one.
+          self
+            .generator
+            .edges
+            .iter()
+            .filter(|e| e.role == Role::Additional && e.quantity == "Length")
+            .map(|e| (e.count + 1.0) * e.factor / 1e6)
+            .fold(0.0, f64::max)
+        } else if at == if end_edge { 1 } else { j % 2 } {
+          meters
+        } else if mode == 9 {
+          2.5
+        } else {
+          0.0
+        };
+        let h = (z.clamp(-2e6, 2e6) * 1e6 / factor).round() as i64;
+        point.push(if p.holds == "line_maybe_z" && (mode == 8 || (mode == 7 && at == 0)) {
+          Value::Null
+        } else {
+          json!(h)
+        });
+      }
+      path.push(Value::Array(point));
+    }
+    match p.holds.as_str() {
+      "point" => path.remove(0),
+      "polygon" => json!({"shell":path}),
+      _ => Value::Array(path),
+    }
+  }
+}

@@ -7,6 +7,7 @@ have these equivalents without a checkout.
 
 ```bash
 uv run lox try rules/tree_load.py
+uv run lox fuzz rules/tree_load.py
 uv run lox judge . --map data/rows.json --json
 uv run lox compile rules/tree_load.py --out out/tree_load.wasm
 uv run lox profile rules/tree_load.py --against clean
@@ -54,6 +55,8 @@ make show use=example/playground
 ```
 
 Both take `map=FILE` and `profile=FILE`, and any folder that has `schema.toml` and `rules/`. They build each rule as `make try` does, so they set the format of rules in Python too, and stop at a rule that cannot be built.
+
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Keep the seed with a failing example.
 
 ## If it is slow
 

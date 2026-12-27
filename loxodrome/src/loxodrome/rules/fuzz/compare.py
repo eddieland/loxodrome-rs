@@ -1,0 +1,171 @@
+"""Compare multisets of answers. A repeated link can repeat even a key."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from copy import deepcopy
+from typing import Any
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.fuzz.maps import Record
+
+
+def program(args: list[str], data: str, timeout: float, default_unit: str = "") -> Record:
+    """One JSON document each way. A failed command is never an empty answer."""
+    try:
+        result = subprocess.run(args, input=data + "\n", text=True, capture_output=True, timeout=timeout, check=True)
+        report = json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        raise SchemaError(f"{args[0]} timed out") from None
+    except subprocess.CalledProcessError as error:
+        raise SchemaError(f"{args[0]} exited {error.returncode} {error.stderr.strip()}") from None
+    except json.JSONDecodeError as error:
+        raise SchemaError(f"{args[0]} did not return JSON ({error})") from None
+    if isinstance(report, list):
+        report = {"findings": report}
+    if not isinstance(report, dict) or not isinstance(report.get("findings"), list):
+        raise SchemaError("expected a JSON array of findings or an object with findings")
+    if report.get("problems") or report.get("stopped") or report.get("error"):
+        raise SchemaError(f"{args[0]} refused the map or stopped")
+    findings = []
+    for item in report["findings"]:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("key"), str)
+            or not item["key"]
+            or not _number(item.get("measured"))
+            or not isinstance(item.get("unit", ""), str)
+        ):
+            raise SchemaError("each finding needs a key and a finite measured number, optionally a unit")
+        entry = {"key": item["key"], "measured": item["measured"], "unit": item.get("unit", default_unit)}
+        if item.get("at") is not None:
+            point = item["at"]
+            if not isinstance(point, dict) or not all(
+                type(point.get(n)) is int and abs(point[n]) <= bound
+                for n, bound in (("lon_ndeg", 180_000_000_000), ("lat_ndeg", 90_000_000_000))
+            ):
+                raise SchemaError("a finding's at needs integer lon_ndeg and lat_ndeg")
+            entry["at"] = point
+        findings.append(entry)
+    return {"findings": findings}
+
+
+def _number(value: Any) -> bool:
+    return type(value) in (int, float) and abs(value) <= sys.float_info.max and math.isfinite(value)
+
+
+def differences(
+    actual: Record, expected: Record, lengths: dict[str, float], tolerance_mm: float, external: bool
+) -> list[Record]:
+    """Compare exact keys, units and multiplicity, converting only lengths."""
+
+    def readings(report: Record) -> dict[str, list[tuple[str, float]]]:
+        found: dict[str, list[tuple[str, float]]] = defaultdict(list)
+        for item in report["findings"]:
+            value, unit = item["measured"], item.get("unit", "")
+            if unit in lengths:
+                value, unit = value * lengths[unit] / 1000, "mm"
+            found[item["key"]].append((unit, value))
+        if not external:
+            for gap in report["gaps"]:
+                found[gap["key"]].append((f"gap {gap['reason']}", 0))
+            for column, count in report["not_in_data"].items():
+                found[f"absent {column}"].append(("count", count))
+        return found
+
+    left, right = readings(actual), readings(expected)
+    wrong = []
+    for key in sorted(left.keys() | right.keys()):
+        a, b = sorted(left[key]), sorted(right[key])
+        if len(a) != len(b) or any(
+            u != v or abs(x - y) > (tolerance_mm if u == "mm" else 0) for (u, x), (v, y) in zip(a, b)
+        ):
+            wrong.append({"key": key, "actual": [list(x) for x in a], "expected": [list(x) for x in b]})
+    return wrong
+
+
+def answers(report: Record, undo: dict[str, str] | None = None) -> Record:
+    """Undo an id permutation, without changing text fields or link multiplicity."""
+    result: Record = {"not_in_data": report["not_in_data"]}
+    for group in ("findings", "gaps"):
+        items = deepcopy(report[group])
+        for item in items:
+            if undo is not None:
+                item["key"] = re.sub(r"(?<=[/@])[^/@]+", lambda m: undo.get(m[0], m[0]), item["key"])
+                item["subjects"] = [undo.get(s, s) for s in item["subjects"]]
+                # If two rows are missing, the engine can legitimately name
+                # the lexically first one. Keep the reason and judgement.
+                item.pop("about", None)
+                if group == "gaps":
+                    # Only the names visited before an early stop are available.
+                    item["subjects"] = []
+            # Names supplied for a reader are a set. The key fixes the roles.
+            item["subjects"].sort()
+        result[group] = sorted(items, key=lambda x: json.dumps(x, sort_keys=True))
+    return result
+
+
+def change(before: Record, after: Record, undo: dict[str, str] | None) -> Record | None:
+    """Identify the same disagreement during reduction, even as the numbers get smaller."""
+    a, b = answers(before, {} if undo else None), answers(after, undo)
+    if a == b:
+        return None
+    if wrong := differences(a, b, {}, 0, False):
+        first = wrong[0]
+        # Preserve pass vs gap, finding vs gap, a changed number or a duplicate.
+        sides = [[entry[0] for entry in first[k]] for k in ("actual", "expected")]
+        return {"key": first["key"], "part": "measurement" if sides[0] == sides[1] else "verdict", "units": sides}
+    for left, right in zip(a["findings"], b["findings"]):
+        if left["at"] != right["at"] or left["shown"] != right["shown"]:
+            # Don't shrink a visible move below the Example runner's 2 mm
+            # tolerance. All generated drawings lie on the equator or beside it.
+            points = [item["at"] for item in (left, right) if item["at"]]
+            xy = [core.fuzz_xy(p["lon_ndeg"], p["lat_ndeg"], 0) for p in points]
+            visible = len(xy) == 2 and math.dist(*xy) > 0.002
+            return {"key": left["key"], "part": "position", "visible": visible}
+    return {"part": "details"}
+
+
+def flips(before: Record, after: Record) -> list[str]:
+    """A gap on a judgement covers all its emissions, also all of a missing link's ends."""
+
+    def found(report: Record) -> Counter[str]:
+        return Counter(x["key"] for x in report["findings"])
+
+    def unknown(key: str, report: Record) -> bool:
+        if report["not_in_data"]:
+            # The aggregate has no per-subject information.
+            return True
+        return any(key == g["key"] or key.startswith((g["key"] + "@", g["key"] + "/")) for g in report["gaps"])
+
+    a, b = found(before), found(after)
+    return sorted(
+        k
+        for k in a.keys() | b.keys()
+        if (a[k] > b[k] and not unknown(k, after)) or (b[k] > a[k] and not unknown(k, before))
+    )
+
+
+def allowed(value: Any) -> list[Record]:
+    """Accept only concrete differences. A bare key cannot excuse a new measurement."""
+    if not isinstance(value, list):
+        raise SchemaError("--differences expects a JSON list")
+    for entry in value:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != {"key", "actual", "expected"}
+            or not isinstance(entry["key"], str)
+            or not all(isinstance(entry[k], list) for k in ("actual", "expected"))
+            or not all(
+                isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and _number(v[1])
+                for v in entry["actual"] + entry["expected"]
+            )
+        ):
+            raise SchemaError("copy key, actual and expected from a reported difference")
+    return value
