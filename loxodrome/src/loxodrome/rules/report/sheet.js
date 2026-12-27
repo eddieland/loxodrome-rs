@@ -12,7 +12,7 @@ function fault(f,mixed) {
   return html`<div class="fault" data-fault="${f.number}">
     <b class="num">${f.number}</b>
     <div class="place"><strong>${ids(f)}</strong> ${f.kind}
-      ${mixed?level(f):""}<code>${position}</code></div>
+      ${mixed?level(f):""}${several.has(f.rule)?html`<code>${f.limit.name}</code>`:""}<code>${position}</code></div>
     ${plan(f,true)}
     <span>${reading(f)}</span><span>${limit(f)}</span><strong>${delta(f)}</strong>${box}</div>`;
 }

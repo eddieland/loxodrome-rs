@@ -33,7 +33,7 @@ function mapDetail(f,focus) {
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
       <div class="sub">${hint}</div>
     </div>
-    <div>${f.limit?html`<b class="num">${summary(f)}</b>${f.unit?"":html` <code>${f.limit.name}</code>`}` : f.type==="Pass"?"":html`<b>${summary(f)}</b>`}
+    <div>${f.limit?html`<b class="num">${summary(f)}</b>${showName(f)?html` <code>${f.limit.name}</code>`:""}` : f.type==="Pass"?"":html`<b>${summary(f)}</b>`}
       ${next(f)?html`<p>${next(f)}</p>`:""}</div>`);
   draw();
 }

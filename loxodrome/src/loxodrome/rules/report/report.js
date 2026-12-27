@@ -91,6 +91,9 @@ if (run.passed) {
 const trialPasses = (run.tried.passed||[]).map(pass);
 const level = f => f.type==="Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
 const title = f => f.label;
+// A rule may check several readings with the same unit and report only one.
+const several = new Set(Object.keys(rules).filter(id=>Object.values(rules[id].sense).filter(Boolean).length>1));
+const showName = f=>several.has(f.rule) || !f.unit;
 const limitNames = group => [...new Set(group.flatMap(f=>[f.limit?.name,f.limit?.upper?.name].filter(Boolean)))].join(", ");
 const cause = f => [words(f.reason),f.about].filter(Boolean).join(" · ");
 const field = f=>(f.property || f.reason==="missing_value" || f.reason==="missing_link")
@@ -98,10 +101,11 @@ const field = f=>(f.property || f.reason==="missing_value" || f.reason==="missin
 const next = f=> f.reason || f.row ? field(f) : f.type==="Pass" ? "" : f.action;
 
 let exact = false;
-function amount(f,n=f.measured) {
+function amount(f,n=f.measured,difference=false) {
   if (!exact && f.unit==="mm" && f.off>=10 && [f.measured,f.limit.value].every(x=>Math.abs(x)<1e12)) {
     const rounded = v=>Math.round(v/10);
-    const cm = n===f.off ? Math.abs(rounded(f.measured)-rounded(f.limit.value)) : rounded(n);
+    // A reading can equal its own shortfall. Only round a difference by subtraction.
+    const cm = difference ? Math.abs(rounded(f.measured)-rounded(f.limit.value)) : rounded(n);
     return (cm/100).toFixed(2)+" m";
   }
   return [n,f.unit].filter(x=>x!=="" && x!=null).join(" ");
@@ -120,7 +124,7 @@ function delta(f) {
   if (f.limit.certain===false) return "Possible breach";
   if (f.limit.upper) return "Inside band";
   if (f.diff===0) return f.bound?"At or beyond limit":"Equality fails";
-  return (f.bound?"≥ ":"")+amount(f,f.off)+(f.diff<0?" short":" over");
+  return (f.bound?"≥ ":"")+amount(f,f.off,true)+(f.diff<0?" short":" over");
 }
 function summary(f) {
   if (f.limit) return `${reading(f)} · ${limit(f)} · ${delta(f)}`;

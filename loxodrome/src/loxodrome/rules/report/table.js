@@ -36,7 +36,7 @@ function renderList(rows,groups) {
       const pos = begin+first+j;
       return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${level(item)} ${item.number}, ${item.rule}, ${full(item)}, ${summary(item)}">
         <td class="${item.severity}">${item.number}</td><td>${ids(item)||"—"}${mixed?html` <small class="${item.severity}">${level(item)}</small>`:""}</td><td>${item.kind||"—"}</td>
-        ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}</td><td>${delta(item)}</td>` :
+        ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}${several.has(rule)?html`<br><small>${item.limit.name}</small>`:""}</td><td>${delta(item)}</td>` :
           html`<td colspan="3">${item.row ? "Row "+item.row+(item.rejected?" rejected":" · "+item.property) : item.why?"Stopped":cause(item)||"Passed"}</td>`}
       </tr>`;
     });
@@ -80,7 +80,7 @@ function detail(f,focus,open) {
     <div id="inspection">
       ${controls(f)}
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
-      ${f.limit ? html`<p class="comparison">${reading(f)} <span>${f.unit?"Limit":f.limit.name}</span> ${limit(f)}
+      ${f.limit ? html`<p class="comparison">${reading(f)} <span>${showName(f)?f.limit.name:"Limit"}</span> ${limit(f)}
         <strong>${delta(f)}</strong></p>` : html`<p>${summary(f)}</p>`}
       ${plan(f)}
       ${next(f)?html`<p class="action">${next(f)}</p>`:""}

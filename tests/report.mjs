@@ -12,12 +12,14 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const folder = mkdtempSync(join(tmpdir(), "lox-report-"));
 try {
   const map = join(folder, "map.json"), out = join(folder, "report.html");
+  const profile = join(folder, "profile.toml");
+  writeFileSync(profile, '["swing.room"]\nversion = 1\nmin_room_mm = 1010\nwhy = "Check the half-centimetre tie"\n');
   const id = '</template></script><svg/onload=alert(1)>&"#/@%';
   const swing = [id, "__proto__", "third"].map((id, i) => ({
-    id, geometry: [[179999999000, i<2?0:10000], [-179999999000, i<2?0:10000]], seats: 2, age_group: "all",
+    id, geometry: [[179999995463, i < 2 ? 0 : 30000], [-179999995464, i < 2 ? 0 : 30000]], seats: 2, age_group: "all",
   }));
   writeFileSync(map, JSON.stringify({ crs: "OGC:CRS84", swing }));
-  const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--out", out]);
+  const result = spawnSync(".venv/bin/lox", ["report", "example/playground", "--map", map, "--profile", profile, "--out", out]);
   assert.equal(result.status, 4, result.stderr.toString());
   const file = readFileSync(out, "utf8");
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -32,6 +34,10 @@ try {
   const report = page.frameLocator("iframe");
   const current = report.locator("#list [aria-current]");
   assert.equal(await report.locator("[data-set=Findings] code").innerText(), "3");
+  // 505 mm is also the difference. Round the reading first so the displayed numbers add up.
+  assert.deepEqual((await current.locator("td").allInnerTexts()).slice(3), ["0.51 m", "≥ 1.01 m", "0.50 m short"]);
+  await report.locator("#units").click();
+  assert.equal(await current.locator("td").nth(3).innerText(), "505 mm");
   await report.locator("#rule").selectOption("swing.room");
   await report.locator("[data-sort=off]").click();
   await page.keyboard.press("ArrowDown");
