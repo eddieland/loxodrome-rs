@@ -46,6 +46,13 @@ jobs:
       - name: Lint and test
         run: make library
 
+      - name: Check reports without the Louvre extra
+        working-directory: loxodrome
+        run: |
+          uv sync --locked
+          uv run --no-sync python -c 'import importlib.util; assert importlib.util.find_spec("mcp") is None'
+          uv run --no-sync pytest -q tests/test_report.py tests/test_louvre.py
+
   rules:
     name: Rules / native, Python, WebAssembly
     runs-on: ubuntu-latest

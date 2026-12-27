@@ -4,6 +4,7 @@ th,td {padding:0 14px;border-bottom:1px solid var(--line)}
 thead th {position:sticky;top:0;background:var(--paper);color:var(--sub);font-weight:550;z-index:2}
 thead button {border:0;width:100%;padding:0;text-align:inherit}
 thead th:first-child {width:7%}
+[data-embedded] thead th:first-child {width:13%}
 thead th:nth-child(2) {width:19%}
 thead th:nth-child(3) {width:18%}
 thead th:nth-child(4):not([colspan]),thead th:nth-child(5) {width:17%}

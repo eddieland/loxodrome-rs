@@ -2,11 +2,15 @@ const compact = matchMedia("(max-width:970px)");
 compact.onchange=()=>!fatal && refresh(false);
 narrow.onchange=()=>!fatal && refresh(false);
 let sortKey = "number", direction = 1;
-const columns = {number:"#", subjects:"Subjects", kind:"Kind", measured:"Measured", limit:"Limit", off:"Difference"};
+const columns = {...(embedded?{severity:"Level"}:{number:"#"}), subjects:"Subjects", kind:"Kind", measured:"Measured", limit:"Limit", off:"Difference"};
 const sortValue = f => sortKey==="limit"?f.limit?.value : sortKey==="subjects"?ids(f):f[sortKey];
 function compare(a,b) {
   const x=sortValue(a), y=sortValue(b);
   return direction * (x < y ? -1 : x > y ? 1 : 0);
+}
+function schemaResult(f) {
+  if (embedded) return f.rejected ? "Rejected" : f.property;
+  return "Row "+f.row+(f.rejected?" rejected":" · "+f.property);
 }
 function renderList(rows,groups) {
   const allClosed = rows.length && !shown.length;
@@ -34,10 +38,10 @@ function renderList(rows,groups) {
     const i=index++, first=Math.max(0,start-begin);
     const data = collapsed ? [] : members.slice(first,start+batch-begin).map((item,j)=>{
       const pos = begin+first+j;
-      return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${level(item)} ${item.number}, ${item.rule}, ${full(item)}, ${summary(item)}">
-        <td class="${item.severity}">${item.number}</td><td>${ids(item)||"—"}${mixed?html` <small class="${item.severity}">${level(item)}</small>`:""}</td><td>${item.kind||"—"}</td>
+      return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${resultLabel(item)}, ${item.rule}, ${full(item)}, ${summary(item)}">
+        <td class="${item.severity}">${embedded?level(item):item.number}</td><td>${ids(item)||"—"}${mixed && !embedded?html` <small class="${item.severity}">${level(item)}</small>`:""}</td><td>${item.kind||"—"}</td>
         ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}${several.has(rule)?html`<br><small>${item.limit.name}</small>`:""}</td><td>${delta(item)}</td>` :
-          html`<td colspan="3">${item.row ? "Row "+item.row+(item.rejected?" rejected":" · "+item.property) : item.why?"Stopped":cause(item)||"Passed"}</td>`}
+          html`<td colspan="3">${item.row ? schemaResult(item) : item.why?"Stopped":cause(item)||"Passed"}</td>`}
       </tr>`;
     });
     return html`<tbody><tr class="group"><th colspan="${compact.matches?5:6}"><button data-group="${rule}" data-index="${i}" aria-expanded="${!collapsed}">
@@ -99,7 +103,7 @@ function detail(f,focus,open) {
         <dd>${t.kind} row ${t.row}</dd>`)}
       </dl>${f.kind?html`<p>${get(about,f.kind)}</p>`:""}</details>
       ${links.length?html`<h3>Related findings${omitted?" in sample":""}${links.length>30?" · 30 of "+links.length:""}</h3>${links.slice(0,30).map(g=>html`<button class="related" data-link="${g.number}">
-        <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
+        <code>${embedded?level(g):g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
     </div>`);
   $("#results").inert = expanded;
   bindSteps();

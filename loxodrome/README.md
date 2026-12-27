@@ -161,6 +161,7 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 - [`lox watch RULE`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/watch.md) shows changes to examples, findings and gaps on save.
 - [`lox explain KEY`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) checks one key again in a temporary directory, leaving the source tree unchanged. Use `--html FILE` for an offline drawing.
 - [`lox report --map FILE`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/report-file.md) writes a single offline HTML file. Open it to filter findings, switch to a map or print an inspection sheet.
+- [`lox report --to louvre`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/louvre.md) also publishes a copy for comments. Install `loxodrome[louvre]` and try `--dry-run` first.
 - [`lox replay run.lox`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/keep.md) repeats a judgement saved with `lox judge --map FILE --keep run.lox` or `on.keep("run.lox", judges)`. The file includes the whole map and compiled rules.
 - `judge` runs every rule. A passes, B has 4 apples and C has no verdict (`missing_value`). See `tried.findings`
   and `tried.gaps` while `trial = true`. Remove that line when ready to count the findings.

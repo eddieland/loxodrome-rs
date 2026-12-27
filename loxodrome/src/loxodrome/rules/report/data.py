@@ -24,12 +24,7 @@ def snapshot(
     """Collect portable evidence without copying private attributes or rule code."""
     main = _select(run)
     trial = _select(run["tried"])
-    wanted: set[str] = set()
-    for part in (main, trial):
-        for f in part["findings"] + part["gaps"]:
-            wanted.update(f["subjects"])
-        for key in part.get("passed", []):
-            wanted.update(_parts(key)[1])
+    wanted = _subjects(main, trial)
     rejected = {(f["kind"], f["row"]) for f in main["findings"] if f.get("rejected")}
     things, context, omitted = _drawings(schema, rows, wanted, rejected, ordinals)
     # In particular a fatal problem can repeat the entire rejected input in "found".
@@ -47,7 +42,41 @@ def snapshot(
     }
 
 
-def _select(run: Record) -> Record:
+def sample(data: Record, places: int, *, drawings: bool = True) -> Record:
+    """Shorten the lists of an existing snapshot, preserving its full counts."""
+    run = data["run"]
+    main = _select(run, places)
+    trial = _select(run["tried"], places)
+    wanted = _subjects(main, trial)
+    things = {}
+    omitted = data["omittedDrawings"] + len(data["context"])
+    for key, thing in data["things"].items():
+        if key in wanted:
+            things[key] = thing if drawings else {"kind": thing["kind"], "row": thing["row"]}
+        if "points" in thing and (not drawings or key not in wanted):
+            omitted += 1
+    return dict(data, run={**run, **main, "tried": trial}, things=things, context=[], omittedDrawings=omitted)
+
+
+def _subjects(main: Record, trial: Record) -> set[str]:
+    wanted: set[str] = set()
+    for part in (main, trial):
+        for f in part["findings"] + part["gaps"]:
+            wanted.update(f["subjects"])
+        for key in part.get("passed", []):
+            wanted.update(_parts(key)[1])
+    return wanted
+
+
+def _share(groups: dict[str, list[int]], budget: int) -> Iterator[int]:
+    # Round-robin stops at short groups. Retain original order and repeats.
+    for n, group in enumerate(sorted(groups.values(), key=len)):
+        take = min(len(group), budget // (len(groups) - n))
+        yield from group[:take]
+        budget -= take
+
+
+def _select(run: Record, places: int | None = None) -> Record:
     part: Record = {"counts": {}, "omitted": 0, "not_in_data": run["not_in_data"]}
     for name in ("findings", "gaps", "stopped", "passed"):
         if name not in run:
@@ -55,26 +84,33 @@ def _select(run: Record) -> Record:
         source = run[name]
         groups: dict[str, list[int]] = defaultdict(list)
         counts: dict[str, Counter[str]] = defaultdict(Counter)
-        keep = set()
+        priority: dict[str, list[int]] = defaultdict(list)
         for i, item in enumerate(source):
             if name == "passed":
                 rule, level = unquote(item.split("/", 1)[0]), "passed"
             else:
                 rule, level = item.get("rule") or "", item.get("severity", name)
-            counts[rule][level] += 1
+            if places is None:
+                counts[rule][level] += 1
             if name == "stopped" or level == "error" or (name == "findings" and item.get("row")):
-                keep.add(i)
+                priority[rule].append(i)
             else:
                 groups[rule].append(i)
-        # Round-robin stops at short groups. Retain original order and repeats.
-        budget = max(KEEP, len(groups))
-        for n, group in enumerate(sorted(groups.values(), key=len)):
-            take = min(len(group), budget // (len(groups) - n))
-            keep.update(group[:take])
-            budget -= take
+        if places is None:
+            keep = [i for group in priority.values() for i in group]
+            keep.extend(_share(groups, max(KEEP, len(groups))))
+        else:
+            # Reserve a place per rule while possible. Share the rest among
+            # errors and schema findings before other levels.
+            reserve = len(groups) if places >= len(groups) + len(priority) else 0
+            keep = list(_share(priority, places - reserve))
+            keep.extend(_share(groups, places - len(keep)))
         selected = []
         for i in sorted(keep):
             item = source[i]
+            if places is not None:
+                selected.append(item)
+                continue
             if name == "findings" and item.get("row"):
                 item = dict(item, limit=None, rejected=item["rule"] not in _LIVE)
             elif name == "stopped" and item.get("file"):
@@ -87,6 +123,9 @@ def _select(run: Record) -> Record:
         part[name] = selected
         part["counts"][name] = counts
         part["omitted"] += len(source) - len(selected)
+    if places is not None:
+        part["counts"] = run["counts"]
+        part["omitted"] += run["omitted"]
     return part
 
 

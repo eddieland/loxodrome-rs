@@ -177,7 +177,7 @@ library: measures ## Check and test the Python package and loxodrome-rs: distanc
 	cargo clippy -q --locked --all-targets --all-features --manifest-path loxodrome-rs/Cargo.toml -- -D warnings
 	cargo test -q --locked --manifest-path loxodrome-rs/Cargo.toml
 	cd loxodrome && uv sync -q --locked --all-extras --reinstall-package loxodrome && uv run codespell src tests README.md && uv run ruff check src tests \
-	  && uv run ruff format --check src tests && uv run mypy && uv run pytest -q
+	  && uv run ruff format --check src tests && uv run mypy && uv run --all-extras pytest -q
 	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py tests/test_keep.py
 
 .PHONY: test-try

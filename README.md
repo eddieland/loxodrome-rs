@@ -1,5 +1,12 @@
 # loxodrome
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" width="320" alt="A linocut salmon leaping over waves shaped like contour lines, above the word loxodrome">
+  </picture>
+</p>
+
 Distances on the Earth, and rules on a map of your own.
 
 **Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
@@ -12,6 +19,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 [Watch one rule on save](docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
 [Send one inspection file with `lox report`](docs/report-file.md) to filter the list, locate findings on a map and print a check sheet offline.
+[Publish versions to Louvre](docs/louvre.md) so readers can comment on a finding.
 [Keep and replay a judgement](docs/keep.md) with `lox judge --map map.json --keep run.lox` or `on.keep("run.lox", judges)`. Only the file and the installed package need to travel.
 
 [Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. Both `lox try` and `lox fuzz` show how many branch sides they reached. The search clock starts after the build. To compare with a program that takes time to start, [keep it running across maps](docs/fuzz.md#compare-with-a-command).
