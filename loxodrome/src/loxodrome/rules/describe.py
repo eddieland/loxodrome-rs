@@ -13,6 +13,7 @@ def markdown(schema: Schema) -> str:
     """A page for people who use the schema."""
     lines = [f"# The schema {schema.name}, version {schema.version}", ""]
     lines += ["Written by `lox describe`. Do not change it here.", ""]
+    lines += ['Maps and edits require `"crs":"OGC:CRS84"`. Give longitude then latitude in nanodegrees.', ""]
     for kind in schema.kinds:
         lines += [f"## `{kind.table}`", "", f"{_line(kind.__doc__ or '')} In the data it is a {kind.shape}.", ""]
         if kind.shape == "none":
@@ -21,7 +22,8 @@ def markdown(schema: Schema) -> str:
         if properties:
             lines += ["| Property | Type | Unit | If it is empty | Meaning |", "|---|---|---|---|---|"]
             lines += [
-                f"| `{one.name}` | {_words(one)} | {one.unit or ''} | {_empty(one)} | {_line(one.about)} |"
+                f"| `{one.name}` | {_words(one)} | {one.unit or one.height_unit or ''} | "
+                f"{_empty(one)} | {_line(one.about)} |"
                 for one in properties
             ]
             lines.append("")
@@ -33,6 +35,15 @@ def markdown(schema: Schema) -> str:
 
 
 def _words(one: Property) -> str:
+    if issubclass(one.type, Geometry):
+        label = {
+            "GeoPoint": "point",
+            "GeoPolygon": "polygon",
+            "GeoLine": "line",
+            "GeoLineZ": "line_z",
+            "GeoLineMaybeZ": "line_maybe_z",
+        }[one.type.__name__]
+        return f"`{label}` above {_line(one.datum)}" if one.datum else f"`{label}`"
     if one.links or one.reverse_of:
         return f"links to `{one.type.table}`" if one.several else f"a link to `{one.type.table}`"  # type: ignore[attr-defined]
     if one.choices:
@@ -43,6 +54,8 @@ def _words(one: Property) -> str:
 
 
 def _empty(one: Property) -> str:
+    if one.required:
+        return "schema finding"
     if one.reverse_of:
         return "follows from the links; not in the data"
     if one.optional:

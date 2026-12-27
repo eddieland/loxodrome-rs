@@ -159,6 +159,7 @@ about = "The way to the sand."
     types = typescript(schema)
     assert "sill_um: number;" in types and "route?: Position[]" in types
     gate = schema.module.Gate
+    assert not hasattr(gate, "length")
     with closing(Map.of_rows(schema, {"crs": crs, "gate": [{"id": "west", "route": [[0, 0], [5, 6]]}]})) as on:
         [missing] = on.findings
         assert missing["key"] == "schema.required/west@sill_um"

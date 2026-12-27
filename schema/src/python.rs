@@ -32,7 +32,7 @@ pub fn print(layout: &Layout) -> String {
   for (table, kind) in &layout.kinds {
     let base = kind.is.first().map_or_else(
       || {
-        let base = match kind.shape.as_str() {
+        let base = match kind.spatial_base() {
           "none" => "Thing",
           "point" => "Point",
           "line" => "Line",

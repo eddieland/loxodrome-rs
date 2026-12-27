@@ -105,15 +105,8 @@ fn held_one(what: &str) -> String {
 
 fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
   let class = &kind.class;
-  let conflicts = kind.properties.keys().any(|name| {
-    matches!(
-      name.as_str(),
-      "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
-    )
-  });
   let base = kind.is.first().map_or_else(
-    || match kind.shape.as_str() {
-      _ if conflicts => "lox.Thing".to_owned(),
+    || match kind.spatial_base() {
       "none" => "lox.Thing".to_owned(),
       shape => format!("lox.{}", camel(shape)),
     },

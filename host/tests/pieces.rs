@@ -123,7 +123,7 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       fragment["track"].as_array_mut().unwrap().pop();
       let bare = report(&schema, &fragment.to_string(), &mut whole[..1], "").unwrap();
       assert_eq!(bare["problems"], json!([]));
-      assert_eq!(bare["findings"][0]["id"], "t8");
+      assert_eq!(bare["findings"][0]["subjects"][0], "t8");
       assert_eq!(bare["gaps"].as_array().unwrap().len(), 9);
       assert_eq!(bare["gaps"][0]["about"], "t8");
       assert_eq!(bare["gaps"][8]["about"], "t9");

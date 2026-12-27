@@ -100,6 +100,24 @@ pub struct Kind {
   pub properties: IndexMap<String, Property>,
 }
 
+impl Kind {
+  /// Only expose owner-level plan methods when the kind guarantees a drawing
+  /// and those names are free. Property access is always available.
+  pub(crate) fn spatial_base(&self) -> &str {
+    if self.properties.iter().any(|(name, p)| {
+      (p.geometry().is_some() && !p.required)
+        || matches!(
+          name.as_str(),
+          "place" | "length" | "start" | "end" | "places" | "nearest" | "distance_to" | "holds" | "square_meters"
+        )
+    }) {
+      "none"
+    } else {
+      &self.shape
+    }
+  }
+}
+
 /// What is known about a thing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Property {
