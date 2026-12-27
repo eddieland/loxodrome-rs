@@ -49,7 +49,7 @@ function seenFrom(home) {
 
 function draw({ kinds }, rows, said) {
   const kindOf = new Map(kinds.map(kind => [kind.name, kind]));
-  const skipped = new Set(said.problems.map(p => p.id));
+  const skipped = new Set(said.problems.filter(p => p.code !== "invalid_unit").map(p => p.id));
   const all = Object.entries(rows).flatMap(([name, rows]) => (kindOf.has(name) && Array.isArray(rows) ? rows.filter(row => typeof row?.id === "string" && !skipped.has(row.id)).map((row) => [kindOf.get(name), row]) : []));
   const isOnEarth = ([lat, lon]) => Math.abs(lat) <= 90e9 && Math.abs(lon) <= 180e9;
   const placed = all.filter(([{ shape }, { at }]) => shape !== "none" && at?.length && at.every(isOnEarth));
@@ -79,7 +79,7 @@ function draw({ kinds }, rows, said) {
     lines.push([text, at ? [at.lat_ndeg, at.lon_ndeg] : undefined]);
   }
   for (const { rule, text } of said.notes) lines.push([`note: ${rule}: ${text}`]);
-  counts.textContent = `${sums.join(" ")} Left out: ${said.problems.length}.`;
+  counts.textContent = `${sums.join(" ")} Map problems: ${said.problems.length}.`;
 
   if (placed.length) {
     const shown = seenFrom(placed[0][1].at[0]);
