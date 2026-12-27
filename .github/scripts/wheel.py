@@ -56,6 +56,8 @@ def main() -> None:
     with Path("pyproject.toml").open("a", encoding="utf-8") as project:
         project.write("\n[tool.mypy]\nnamespace_packages = false\n")
     assert "nothing is wrong" in lox("try", rule)
+    change = json.loads(lox("schema-change", ".", "schema.toml", "--json"))
+    assert [r["status"] for r in change["rules"]] == ["FITS"] and not change["data"]
     assert not json.loads(lox("try", rule, "--json")).get("wrong")
     said = json.loads(lox("judge", ".", "--json"))
     assert not said["stopped"] and not said["findings"] and not said["tried"]["stopped"], said
