@@ -53,7 +53,7 @@ def main() -> int:
             return run(given.old, given.new, given.json)
         if given.command == "fuzz":
             return fuzz.run(given)
-        if given.command in ("try", "judge", "profile", "compile"):
+        if given.command in ("try", "judge", "report", "profile", "compile"):
             return build.run(given)
         return int(globals()[f"_{given.command}"](given))
     except BrokenPipeError:  # Who reads the output has seen enough, such as `head`.

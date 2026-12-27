@@ -1,0 +1,122 @@
+const compact = matchMedia("(max-width:970px)");
+compact.onchange=()=>refresh(false);
+narrow.onchange=()=>refresh(false);
+let sortKey = "number", direction = 1;
+const columns = {number:"#", subjects:"Subjects", kind:"Kind", measured:"Measured", limit:"Limit", off:"Difference"};
+const sortValue = f => sortKey==="limit"?f.limit?.value : sortKey==="subjects"?ids(f):f[sortKey];
+function compare(a,b) {
+  const x=sortValue(a), y=sortValue(b);
+  return direction * (x < y ? -1 : x > y ? 1 : 0);
+}
+function renderList(rows) {
+  const allClosed = rows.length && !shown.length;
+  put($("#total"),html`${rows.length===sets[section].length ? "" : rows.length+" matches "}
+    <button class="jump" id="fold" aria-label="${allClosed?"Expand":"Collapse"} all rules">${allClosed?"Expand":"Collapse"} all</button>`);
+  $("#fold").hidden = !rows.length;
+  $("#fold").onclick = () => {
+    if (allClosed) folded.clear();
+    else for (const f of rows) folded.add(f.rule);
+    refresh();
+    $("#fold").focus();
+  };
+  put($("#notice"),notice());
+  bindNotice();
+  const heads = Object.entries(columns).slice(0,section==="Findings"||section==="Trial"?6:3);
+  const head = heads.map(([key,label])=>{
+    const active = key===sortKey;
+    return html`<th aria-sort="${active?(direction>0?"ascending":"descending"):"none"}"><button data-sort="${key}"
+      title="Sort within each rule by ${label}">${label}${active?(direction>0?" ↑":" ↓"):""}</button></th>`;
+  });
+  const groups = [...grouped(rows)];
+  shown = [];
+  const bodies = groups.map(([rule,members],i)=>{
+    const f = members[0], collapsed = folded.has(rule);
+    const data = collapsed ? [] : members.sort(compare).map(item=>{
+      const pos = shown.push(item)-1;
+      return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${level(item)} ${item.number}, ${item.rule}, ${full(item)}, ${summary(item)}">
+        <td class="${item.severity}">${item.number}</td><td>${ids(item)||"—"}</td><td>${item.kind||"—"}</td>
+        ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}</td><td>${delta(item)}</td>` :
+          html`<td colspan="3">${item.row ? "Row "+item.row+(item.rejected?" rejected":" · "+item.property) : item.why?"Stopped":cause(item)||"Passed"}</td>`}
+      </tr>`;
+    });
+    return html`<tbody><tr class="group"><th colspan="${compact.matches?5:6}"><button data-group="${rule}" data-index="${i}" aria-expanded="${!collapsed}">
+      <span class="caret">${collapsed?"▸":"▾"}</span> ${title(f)} <code>${rule}</code>
+      <span class="num">${included(members.length,ruleSize(rule))}</span>
+      <span class="status ${f.severity}">${members.every(g=>level(g)===level(f))?level(f):"Mixed"}</span></button></th></tr>${data}</tbody>`;
+  });
+  put($("#list"),html`<table aria-label="${section} by rule"><thead><tr>${head}${heads.length===3?html`<th colspan="3">Result</th>`:""}</tr></thead>${bodies}</table>`);
+  for (const b of document.querySelectorAll("[data-sort]")) b.onclick = () => {
+    direction = sortKey === b.dataset.sort ? -direction : b.dataset.sort==="off"?-1:1;
+    sortKey = b.dataset.sort;
+    selected = shown.filter(f=>f.rule===shown[0]?.rule).sort(compare)[0];
+    refresh();
+    $(`[data-sort="${sortKey}"]`).focus({preventScroll:true});
+  };
+}
+function locationRows(f) {
+  if (!f.plan) return "";
+  const {places,ends} = f.plan;
+  const offsetsHelp = local && places.length>1;
+  return html`<h3>Longitude, latitude</h3><dl>${places.map(([name,pt],i)=>
+    html`<dt>${name}</dt><dd>${degrees(pt)}${offsetsHelp?html`<br>${offsets(ends[i])}`:""}</dd>`)}
+    ${offsetsHelp?html`<dt>Origin</dt><dd>${degrees(origin)}</dd>`:""}</dl>`;
+}
+function detail(f,focus,open) {
+  const panel = $("aside");
+  panel.scrollTop = 0;
+  if (!f) {
+    panel.classList.remove("expanded");
+    $("section").inert = false;
+    put(panel,html`<p class="empty">${folded.size?"Open a rule to inspect its results.":"No result selected."}</p>`);
+    return;
+  }
+  const links = sets.Findings.filter(g=>g!==f && (g.key===f.cause || f.subjects.some(id=>g.subjects.includes(id))));
+  links.sort((a,b)=>Number(b.key===f.cause)-Number(a.key===f.cause));
+  const expanded = narrow.matches && (open || panel.classList.contains("expanded"));
+  panel.classList.toggle("expanded",expanded);
+  put(panel,html`<button id="expand" aria-expanded="${expanded}">${expanded?"Back to list":html`<b>${ids(f)||f.rule}</b> ${f.limit ? delta(f) : level(f)} <span>Inspect ↑</span>`}</button>
+    <div id="inspection">
+      ${controls(f)}
+      <h2>${f.subjects.length ? full(f) : title(f)}</h2>
+      ${f.limit ? html`<p class="comparison">${reading(f)} <span>Limit</span> ${limit(f)}
+        <strong>${delta(f)}</strong></p>` : html`<p>${summary(f)}</p>`}
+      ${plan(f)}
+      ${next(f)?html`<p class="action">${next(f)}</p>`:""}
+      ${locationRows(f)}
+      <details><summary>Rule and source</summary><dl>
+      ${f.key?html`<dt>Key</dt><dd>${f.key}</dd>`:""}
+      ${f.limit?html`<dt>Limit</dt><dd>${[f.limit.name,f.limit.upper?.name].filter(Boolean).join(", ")}</dd>
+        ${f.limit.alternatives.length?html`<dt>Also possible</dt><dd>${f.limit.alternatives.join(", ")}</dd>`:""}
+        ${Object.entries(f.limit.where).map(([k,v])=>html`<dt>${k}</dt><dd>${JSON.stringify(v)}</dd>`)}`:""}
+      ${f.row?html`<dt>${f.kind} row ${f.row}</dt><dd>${f.property}</dd>
+        <dt>Found</dt><dd>${JSON.stringify(f.found)}</dd><dt>Expected</dt><dd>${f.expected}</dd>`:""}
+      ${f.cause?html`<dt>Cause</dt><dd>${f.cause}</dd>`:""}
+      ${f.reason?html`<dt>Reason</dt><dd>${f.reason}</dd>`:""}
+      ${f.subjects.map(id=>byId.get(id)).filter(Boolean).map(t=>html`<dt>${t.id}</dt>
+        <dd>${t.kind} row ${t.row}</dd>`)}
+      </dl>${f.kind?html`<p>${get(about,f.kind)}</p>`:""}</details>
+      ${links.length?html`<h3>Related findings${omitted?" in sample":""}</h3>${links.slice(0,30).map(g=>html`<button class="related" data-link="${g.number}">
+        <code>${g.number}</code> ${g.label} <code>${ids(g)}</code></button>`)}`:""}
+    </div>`);
+  $("section").inert = expanded;
+  bindSteps();
+  $("#expand").onclick = () => toggle(!expanded);
+  for (const link of document.querySelectorAll("[data-link]")) link.onclick = () => openSet("Findings",sets.Findings[link.dataset.link-1]);
+  if (expanded && (open||focus)) $("#expand").focus();
+}
+function toggle(on) {
+  $("aside").classList.toggle("expanded",on);
+  detail(selected,false,on);
+  (on ? $("#expand") : $("#list [aria-current]"))?.focus();
+}
+document.addEventListener("keydown",e=>{
+  if (e.key==="Escape" && $("aside").classList.contains("expanded")) toggle(false);
+  if (e.target.matches("[data-pos]") && ["Enter"," "].includes(e.key)) {
+    e.preventDefault();
+    if (narrow.matches) toggle(true);
+    else $("#inspection button:enabled")?.focus();
+  }
+});
+mount(html`<section>${filters}<div id="list"></div>
+  <footer><div id="notice"></div><span>↑ ↓ Select &nbsp; / Find</span></footer></section>
+  <aside aria-label="Selected result" aria-live="polite"></aside>`);
