@@ -96,6 +96,11 @@ pub(crate) fn describe_limit(limit: &Value, threshold: &str) -> String {
   } else {
     (name.to_owned(), threshold.to_owned())
   };
+  let threshold = if limit["break_at"] == true {
+    format!("{threshold} (equality fails)")
+  } else {
+    threshold
+  };
   let others = limit["alternatives"].as_array().expect("a list of limits");
   let names: Vec<_> = others.iter().filter_map(Value::as_str).collect();
   if limit["certain"] == true {

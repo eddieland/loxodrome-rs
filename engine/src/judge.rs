@@ -1155,6 +1155,7 @@ impl Rule {
       &rule.limit.name,
       &self.unit,
       rule.limit.stricter,
+      rule.limit.break_at,
       own.limit,
       own.end(&own.upper),
       Some(value),
@@ -1169,13 +1170,14 @@ impl Rule {
           &n.name,
           &n.unit,
           n.stricter,
+          n.break_at,
           n.value.unwrap_or_default() as f64,
           own.end(&n.upper),
           with(|s| s.call.numbers.get(at).and_then(|n| n.1)),
         )
       });
-    let checking = !own.numbers.is_empty() && self.is_drawn();
-    for (name, unit, direction, default, upper, reading) in std::iter::once(primary).chain(others) {
+    let checking = (!own.numbers.is_empty() || rule.limit.break_at) && self.is_drawn();
+    for (name, unit, direction, break_at, default, upper, reading) in std::iter::once(primary).chain(others) {
       let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
       let count = crate::rows::whole(value / unit.factor);
       if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
@@ -1185,6 +1187,7 @@ impl Rule {
         name,
         unit: &unit.name,
         direction,
+        break_at,
         upper: upper.map(|n| (n.name.as_str(), n.value.unwrap_or_default() as f64)),
         default,
         count,
@@ -1206,7 +1209,8 @@ impl Rule {
         );
         let second = reading.upper.map(|(name, limit)| (name, limit - reading.count));
         for (name, distance) in std::iter::once(first).chain(second) {
-          if (pass && distance == 0.) || (fail && distance == 1.) {
+          let first_failure = if reading.break_at { 0. } else { 1. };
+          if (pass && distance == first_failure - 1.) || (fail && distance == first_failure) {
             self.edges.entry(name.to_owned()).or_default()[usize::from(fail)] = true;
           }
         }
@@ -1228,6 +1232,9 @@ impl Rule {
       "name":name, "certain":breach.certain, "alternatives":breach.alternatives,
       "value":held.limit as i64, "where":source(held.by),
     });
+    if reading.break_at {
+      limit["break_at"] = json!(true);
+    }
     if let Some((value, by)) = held.upper {
       limit["upper"] = json!({"name":reading.upper.map(|(n,_)|n),"value":value as i64,"where":source(by)});
     }

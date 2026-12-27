@@ -1809,3 +1809,29 @@ fn an_additional_band_has_one_slot_and_cannot_be_emptied() {
     }
   }
 }
+
+#[test]
+fn the_same_threshold_can_pass_or_fail_at_equality() {
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  for direction in [-1, 1] {
+    for break_at in [false, true] {
+      let mut said = section();
+      said["rule"]["limit"]["stricter"] = json!(direction);
+      said["rule"]["limit"]["break_at"] = json!(break_at);
+      said["rule"]["exceptions"] = json!([]);
+      let rule = open(&said).unwrap();
+      for delta in [-1, 0, 1] {
+        assert_eq!(judge_at(rule, 1, 0), -1);
+        let failure = delta * direction > 0 || break_at && delta == 0;
+        assert_eq!(
+          judge_measured(rule, f64::from(100 + delta) * 1000., place_on(0, 0)),
+          i32::from(failure)
+        );
+        let report = judge_said(rule).unwrap();
+        if failure {
+          assert_eq!(report["findings"][0]["limit"]["break_at"] == true, break_at);
+        }
+      }
+    }
+  }
+}

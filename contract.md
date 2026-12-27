@@ -105,6 +105,10 @@ permitted range. Exceptions may change any limits by name. In the section
 additional overrides are a `numbers` object of names to whole values.
 Inputs hold throughout the rule.
 
+On a single limit, `break_at: true` makes equality fail. It is false
+by default. A finding includes `limit.break_at` when true. Examples then
+show a failure at the default and a pass one unit on the allowed side.
+
 A primary or additional limit with `stricter = 1` may name an `upper` end.
 The filled section lists these in `rule.ends` in declaration order as
 additional numbers with `stricter = -1`, the same quantity and unit and
@@ -134,7 +138,7 @@ in declaration order. Report the named reading, unit and loosest threshold
 it broke at that end. Use the highest severity of any possible failure at
 either end. See [the worked example](docs/numbers.md#when-the-flag-is-missing).
 
-An expected failure may name its `limit`. For rules with additional numbers, examples
+An expected failure may name its `limit`. For ordinary limits on rules with additional numbers, examples
 must demonstrate a pass at each default limit and a finding for that limit
 one unit beyond.
 

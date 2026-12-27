@@ -67,6 +67,8 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
       "Band"
     } else {
       match n["stricter"].as_i64() {
+        Some(1) if n["break_at"] == true => "Below",
+        Some(-1) if n["break_at"] == true => "Above",
         Some(1) => "AtMost",
         Some(-1) => "AtLeast",
         _ => "Input",

@@ -37,6 +37,7 @@ class Limit:
     #: 1 if a smaller limit is stricter, -1 if a larger one is.
     stricter = 1
     upper: str | None = None
+    break_at = False
 
     def __init__(self, name: str, of: type[Quantity] | None = None) -> None:
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
@@ -56,6 +57,18 @@ class AtLeast(Limit):
     """The smallest allowed value."""
 
     stricter = -1
+
+
+class Below(AtMost):
+    """The measurement must be below this value. Equality fails."""
+
+    break_at = True
+
+
+class Above(AtLeast):
+    """The measurement must be above this value. Equality fails."""
+
+    break_at = True
 
 
 class Band(Limit):
@@ -394,8 +407,9 @@ def no_verdict(on: str, reason: str) -> Expected:
 
 def section(schema: Schema, rule: Rule, examples: list[Example], measures: Iterable[str] = ()) -> str:
     """What a rule says about itself, without the file beside it."""
+
     def declaration(n: Limit) -> dict[str, Any]:
-        return dict(name=n.name, upper=n.upper, stricter=n.stricter, of=n.of and n.of.__name__)
+        return dict(name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__)
 
     said: dict[str, Any] = {
         "format": 3,
@@ -462,7 +476,9 @@ def _plain(value: Any) -> Any:
 __all__ = [
     "AtLeast",
     "AtMost",
+    "Above",
     "Band",
+    "Below",
     "Input",
     "also",
     "setting",

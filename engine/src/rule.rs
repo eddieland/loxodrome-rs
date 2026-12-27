@@ -138,6 +138,8 @@ pub(crate) struct Limit {
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub stricter: i8,
   pub upper: Option<String>,
+  #[serde(default)]
+  pub break_at: bool,
   why: String,
 }
 
@@ -149,6 +151,8 @@ pub(crate) struct Number {
   pub of: Option<String>,
   pub stricter: i8,
   pub upper: Option<String>,
+  #[serde(default)]
+  pub break_at: bool,
   pub value: Option<i64>,
   pub why: Option<String>,
   pub range: Option<[i64; 2]>,
@@ -160,6 +164,9 @@ impl Number {
   pub fn check(&mut self, schema: &Schema) -> Result<(), String> {
     let name = &self.name;
     self.unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
+    if self.break_at && (self.stricter == 0 || self.upper.is_some()) {
+      return Err(format!("Use break_at on a single limit, not {name}"));
+    }
     if !(-1..=1).contains(&self.stricter) {
       return Err(format!("{name}: stricter must be -1, 0 or 1"));
     }
@@ -413,6 +420,9 @@ impl Declared {
       number.check(schema)?;
     }
     let unit = rule.unit(schema)?;
+    if rule.limit.break_at && rule.limit.upper.is_some() {
+      return Err("Use break_at on a single limit".into());
+    }
     let mut ends = rule.ends.iter();
     for (name, upper, direction, unit) in
       std::iter::once((&rule.limit.name, &rule.limit.upper, rule.limit.stricter, &unit))
@@ -424,6 +434,7 @@ impl Declared {
           .ok_or_else(|| format!("Give the band {name} an upper end {upper}"))?;
         if direction != 1
           || end.stricter != -1
+          || end.break_at
           || end.upper.is_some()
           || end.name != *upper
           || unit.name != end.unit.name

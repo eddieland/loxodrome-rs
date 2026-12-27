@@ -4,6 +4,15 @@ Read [the three reviews](limits.md) first. The settings for a rule live beside
 its source. All three languages share one TOML file. A **profile** is a
 separate file that chooses local values without changing the examples.
 
+## When equality fails
+
+Write the condition that passes. `AtMost` permits equality and `Below`
+requires less. `AtLeast` permits equality and `Above` requires more.
+The [post load](../tests/park/rules/post_load.py) rule uses
+`Below("crowded_at")` with `crowded_at = 2`. One passes and two fail.
+Give both examples. Rust uses the same names and TypeScript uses
+`below` and `above`. These also work in `numbers`.
+
 ## Fail between two values
 
 At a crossing, up to 1 m counts as one level and 3 m leaves room to pass.

@@ -187,8 +187,8 @@ pub fn rule(world: &World) -> Done<Rule> {
     return Err(wants("limit"));
   };
   let stricter = match read.known(function) {
-    "AtMost" | "Band" => 1,
-    "AtLeast" => -1,
+    "AtMost" | "Band" | "Below" => 1,
+    "AtLeast" | "Above" => -1,
     _ => return Err(wants("limit")),
   };
   let name = read.text(argument(limit, "name", 0).ok_or_else(|| wants("limit"))?)?;
@@ -230,6 +230,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     "limit": {
       "name": name,
       "stricter": stricter,
+      "break_at":matches!(read.known(function), "Above" | "Below"),
     },
   });
   if band {
@@ -244,7 +245,7 @@ pub fn rule(world: &World) -> Done<Rule> {
     let Kind::List(list) = &read.named(extra).kind else {
       return Err(Problem::new(
         extra.at,
-        "write numbers as a list of Input, Band, AtLeast or AtMost",
+        "write numbers as a list of Input, Band, Above, Below, AtLeast or AtMost",
       ));
     };
     for one in list {
@@ -253,8 +254,8 @@ pub fn rule(world: &World) -> Done<Rule> {
         return Err(wants("numbers"));
       };
       let stricter = match read.known(function) {
-        "AtMost" | "Band" => 1,
-        "AtLeast" => -1,
+        "AtMost" | "Band" | "Below" => 1,
+        "AtLeast" | "Above" => -1,
         "Input" => 0,
         _ => return Err(wants("numbers")),
       };
@@ -276,6 +277,7 @@ pub fn rule(world: &World) -> Done<Rule> {
         },
       };
       let mut declared = json!({"name":name,"stricter":stricter,"of":quantity.map(|q|&world.quantities[q].name)});
+      declared["break_at"] = json!(matches!(read.known(function), "Above" | "Below"));
       if band {
         declared["upper"] = json!(read.text(argument(one, "upper", 1).ok_or_else(|| wants("numbers"))?)?);
       }

@@ -100,6 +100,7 @@ It says which lines take the time, which things on the map are the slow ones, wh
 | Which one is more | `a > b`, `a == b` | `a > b`, `a.equals(b)` | `a > b`, `a == b` |
 | As a plain number | `a.count("mm")` | `a.count("mm")` | `a.count("mm")` |
 | The limit, in the unit of its name | `AtMost("max_gap_mm", Length)`, `AtLeast(…)` | `atMost("max_gap_mm", Length)`, `atLeast(…)` | `Rule<Length>` and `AtMost("max_gap_mm")`, `AtLeast(…)` |
+| Equality also fails | `Below("crowded_at")`, `Above(…)` | `below("crowded_at")`, `above(…)` | `Below("crowded_at")`, `Above(…)` |
 | Not for this rule | `return Measured.nothing()` | `return null` | `return nothing()` |
 | The answer | `Measured(value).at(place)` | `{ value, at: place }` | `Ok(measured(value).at(place))` |
 | One answer for each other thing | `emit(other, Measured(value).at(place))` | `emit(other, { value, at: place })` | `RULE.emit(other, measured(value).at(place))` |

@@ -139,7 +139,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   {
     return Err(format!("{name} = {beyond} lies outside of its own range"));
   }
-  rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"], "why": why });
+  rule["limit"] = json!({ "name": name, "value": plain(limit), "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,

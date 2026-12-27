@@ -456,6 +456,7 @@ export interface Limit<T extends Value> {
   readonly of?: Of<T>;
   readonly stricter: 1 | -1;
   readonly upper?: string;
+  readonly break_at?: boolean;
 }
 type Of<T> = new (count: number) => T;
 
@@ -471,6 +472,20 @@ export function atLeast(name: string): Limit<number>;
 export function atLeast<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
 export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
   return { name, stricter: -1, ...(of && { of }) };
+}
+
+/** The measurement must be below this value. Equality fails. */
+export function below(name: string): Limit<number>;
+export function below<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
+export function below(name: string, of?: Of<Value>): Limit<Value> {
+  return { name, stricter: 1, break_at: true, ...(of && { of }) };
+}
+
+/** The measurement must be above this value. Equality fails. */
+export function above(name: string): Limit<number>;
+export function above<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
+export function above(name: string, of?: Of<Value>): Limit<Value> {
+  return { name, stricter: -1, break_at: true, ...(of && { of }) };
 }
 
 /** Fail strictly between the named ends, both in the same unit. */

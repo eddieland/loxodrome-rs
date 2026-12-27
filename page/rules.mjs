@@ -24,7 +24,8 @@ function answer(text) {
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
 /** Tie the displayed threshold to its limit and explain a variable breach. */
-export function describeLimit({ name, upper, certain, alternatives }, threshold) {
+export function describeLimit({ name, upper, break_at, certain, alternatives }, threshold) {
+  if (break_at) threshold += " (equality fails)";
   if (upper) {
     name += `, ${upper.name}`;
     threshold = `between ${threshold} and ${threshold.replace(/^-?\d+/, String(upper.value))}`;

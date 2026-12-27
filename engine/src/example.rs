@@ -142,7 +142,7 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
     let mut differs = example.differs(rule, home, &said).err();
     let declared = &rule.section.rule;
     if differs.is_none()
-      && (!declared.numbers.is_empty() || !declared.ends.is_empty())
+      && (!declared.numbers.is_empty() || !declared.ends.is_empty() || declared.limit.break_at)
       && number + 1 == rule.section.examples.len() * HOMES.len()
     {
       let names = declared
@@ -150,14 +150,15 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
         .iter()
         .chain(&declared.ends)
         .filter(|n| n.stricter != 0)
-        .map(|n| &n.name);
-      for name in std::iter::once(&declared.limit.name).chain(names) {
+        .map(|n| (&n.name, n.break_at));
+      for (name, break_at) in std::iter::once((&declared.limit.name, declared.limit.break_at)).chain(names) {
         let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
         if !at || !beyond {
-          let what = if at {
-            "a finding one unit beyond"
-          } else {
-            "a pass exactly at"
+          let what = match (break_at, at) {
+            (true, true) => "a finding exactly at",
+            (true, false) => "a pass one unit inside",
+            (false, true) => "a finding one unit beyond",
+            (false, false) => "a pass exactly at",
           };
           differs = Some(format!("add an example with {what} {name}"));
           break;
