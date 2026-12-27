@@ -3,7 +3,8 @@
 // node tests/random_rules/run.mjs --shrink seed name
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { compare, onParks } from "./compare.mjs";
 import { folder } from "./build.mjs";
 import { generate, simpler } from "./generate.mjs";
@@ -20,6 +21,12 @@ if (first === "--shrink") {
     process.exitCode = 1;
   }
 } else {
+  if (first === undefined) {
+    for (const file of readdirSync(import.meta.dirname).filter(name => name.endsWith(".case.json")).sort()) {
+      console.log(`Replaying ${file}`);
+      child(["--replay", join(import.meta.dirname, file)]);
+    }
+  }
   const seed = Number(first ?? 0), total = Number(next ?? (first ? 1 : 48));
   assert.ok(Number.isInteger(seed) && seed >= 0 && Number.isInteger(total) && total > 0 && seed + total <= 2 ** 32);
   // Release the checker and Node's import cache between batches.
@@ -27,10 +34,14 @@ if (first === "--shrink") {
     await batch(seed, total);
   } else {
     for (let i = 0; i < total; i += 48) {
-      const child = spawnSync(process.execPath, [import.meta.filename, seed + i, Math.min(total - i, 48)], { stdio: "inherit" });
-      if (child.status !== 0) process.exit(child.status ?? 1);
+      child([seed + i, Math.min(total - i, 48)]);
     }
   }
+}
+
+function child(args) {
+  const result = spawnSync(process.execPath, [import.meta.filename, ...args], { stdio: "inherit" });
+  if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
 async function batch(seed, total) {
@@ -110,7 +121,9 @@ async function shrink(rule, name) {
     rule = smaller;
     save();
   }
-  console.log(`node tests/random_rules/run.mjs --replay ${path}`);
+  const regression = join(import.meta.dirname, `${name}.case.json`);
+  writeFileSync(regression, readFileSync(path), { flag: "wx" });
+  console.log(`node tests/random_rules/run.mjs --replay ${regression}`);
 }
 
 function* smallerParks(rule) {

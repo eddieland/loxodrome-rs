@@ -26,10 +26,10 @@ The runner prints the seed, language, comparison and diff, and saves the descrip
 
 ```sh
 node tests/random_rules/run.mjs --shrink 12 changed_helper
-node tests/random_rules/run.mjs --replay target/random_rules/park/changed_helper.json
+node tests/random_rules/run.mjs --replay tests/random_rules/changed_helper.case.json
 ```
 
-The reducer deletes rows, optional fields, statements and expression nodes and simplifies constants. It keeps changes that reproduce the failure at the same comparison and field. It stops at a local minimum. Replay allows a reduced park to omit the other branch witnesses. Keep the smallest case as a named regression alongside the fix. The generated files under `target/` are disposable.
+The reducer deletes rows, optional fields, statements and expression nodes and simplifies constants. It keeps changes that reproduce the failure at the same comparison and field. It stops at a local minimum and writes a new `*.case.json` beside the runner. The default run replays each named regression before the fixed seeds. Replay allows a reduced park to omit the other branch witnesses. Only replay files you trust, since the test executes code from them. The generated files under `target/` are disposable.
 
 ## What is outside the generator
 
