@@ -16,6 +16,7 @@ pub struct Line {
   pub positions: Vec<GridPosition>,
   pub ecef: Vec<Ecef>,
   heights_um: Vec<Option<i64>>,
+  broken_surveys: Vec<Option<Thing>>,
   /// For each position the thing that it lay on.
   things: Vec<Thing>,
 }
@@ -54,6 +55,27 @@ impl Made {
 }
 
 impl Map {
+  pub(crate) fn broken_survey(&self, thing: Thing) -> Option<Thing> {
+    if let Some(line) = self.made.get(thing) {
+      return line.broken_surveys.iter().copied().flatten().next();
+    }
+    self.failure(thing, self.geometry_property(thing)?)?;
+    Some(thing)
+  }
+
+  fn broken_sample(&self, place: &Place) -> Option<Thing> {
+    let Some(line) = self.made.get(place.thing) else {
+      return self.broken_survey(place.thing);
+    };
+    line.broken_surveys[place.index].or_else(|| {
+      if place.part > 0.0 {
+        line.broken_surveys[(place.index + 1) % line.positions.len()]
+      } else {
+        None
+      }
+    })
+  }
+
   /// A line without positions.
   pub fn make_line(&mut self) -> Thing {
     self.made.add()
@@ -68,6 +90,7 @@ impl Map {
   /// larger, and what measures relies on it.
   pub fn lengthen(&mut self, line: Thing, place: &Place) -> Option<Known<usize>> {
     let height = place.height_um(self);
+    let broken = self.broken_sample(place);
     let thing = self.owner(place).unwrap_or(place.thing);
     let at = line.checked_sub(FIRST + self.made.before)?;
     let line = self.made.lines.get_mut(at as usize)?;
@@ -79,6 +102,7 @@ impl Map {
       return Some(Err(TooShort(thing)));
     }
     line.heights_um.push(height.map(|um| um.round() as i64));
+    line.broken_surveys.push(broken);
     line.positions.push(place.position);
     line.ecef.push(place.ecef);
     line.things.push(thing);

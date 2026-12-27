@@ -137,6 +137,7 @@ pub(crate) struct Rule {
   link: Option<Link>,
   /// What is judged now.
   now: Option<(i32, i32)>,
+  call: u64,
   /// What holds for each of these.
   ends: Vec<End>,
   shown: Object<String, Value>,
@@ -175,7 +176,14 @@ pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, Strin
 fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
   on(number, |rule| {
     rule.collect_number_error();
-    let said = call(rule);
+    let (changed, invalid) = with(|s| (rule.now.is_some() && rule.call != s.call(), s.read_status() == 2));
+    let said = if changed {
+      Err("the map or judgement changed while the rule was running".into())
+    } else if invalid {
+      Err("invalid or expired geometry view".into())
+    } else {
+      call(rule)
+    };
     if let Err(wrong) = &said {
       rule.wrong.get_or_insert_with(|| wrong.clone());
     }
@@ -527,7 +535,7 @@ pub fn judge_reuse(previous: i32, next: i32) -> i32 {
 
 /// Record a completed call with no applicable measurement.
 pub fn judge_nothing(rule: i32) -> i32 {
-  on(rule, |r| {
+  answered(rule, |r| {
     if !r.blocked() {
       r.save(reuse::Saved::Nothing);
     }
@@ -765,6 +773,7 @@ impl Rule {
       source: source.to_owned(),
       cache: None,
       now: None,
+      call: 0,
       ends: Vec::new(),
       shown: Object::new(),
       findings: Vec::new(),
@@ -867,7 +876,7 @@ impl Rule {
     self.ends.clear();
     session::begin(first, second);
     let numbers = &self.holds().numbers;
-    with(|session| {
+    self.call = with(|session| {
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
       session.numbers.extend(numbers.iter().map(|n| {
@@ -882,6 +891,7 @@ impl Rule {
           (Slot::Quantity, None)
         }
       }));
+      session.call()
     });
   }
 

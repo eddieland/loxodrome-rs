@@ -131,6 +131,62 @@ def test_catching_a_block_does_not_rescue_a_pass() -> None:
         assert judge.all().findings[0]["measured"] == 1600000
 
 
+def test_a_rule_cannot_return_a_reading_from_before_an_edit() -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured
+    from loxodrome.rules.run import Judge
+
+    with closing(Map.of_rows(park.schema, survey(1600))) as on:
+
+        def edit_after_reading(chute: Any) -> Measured:
+            height = chute.descent.start().height_um()
+            on.change(survey(0))
+            return Measured(height)
+
+        rule = copy(park.rule("chute.drop"))
+        rule.judge = edit_after_reading
+        with closing(Judge(park.schema, rule)) as judge:
+            with pytest.raises(SchemaError, match="changed while the rule was running"):
+                judge.all()
+
+
+def test_an_explicit_gap_cannot_hide_an_invalid_view() -> None:
+    from copy import copy
+
+    from loxodrome.rules import Measured, NoVerdict
+    from loxodrome.rules.run import Judge
+
+    def caught(chute: Any) -> Measured:
+        try:
+            core.vertex_height(-1, 1)
+        except ValueError:
+            raise NoVerdict("cannot_measure", chute) from None
+        return Measured(0)
+
+    rule = copy(park.rule("chute.drop"))
+    rule.judge = caught
+    with closing(Map.of_rows(park.schema, survey())), closing(Judge(park.schema, rule)) as judge:
+        with pytest.raises(SchemaError, match="invalid or expired geometry view"):
+            judge.all()
+
+
+def test_building_a_plan_only_checks_the_survey_when_height_is_read() -> None:
+    with closing(Map.of_rows(park.schema, survey(None))):
+        core.begin(0, -1)
+        line = core.geometry_of(0, 0, 1)
+        made = core.line_new()
+        assert core.line_add(made, core.geometry_vertex(line, 0)) == 1
+        assert core.line_add(made, core.geometry_vertex(line, -1)) == 2
+        assert core.line_length(made) > 0
+        assert core.read_status() == 0
+        side = core.list_new()
+        core.list_add(side, made)
+        with pytest.raises(ValueError, match="blocked"):
+            core.along_open(2, side, -1)
+        assert core.read_status() == 1
+
+
 def test_a_missing_number_withholds_only_that_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from loxodrome.rules.describe import typescript
     from loxodrome.rules.load import schema_at

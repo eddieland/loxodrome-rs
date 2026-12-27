@@ -34,6 +34,14 @@ impl Views {
 }
 
 impl Session {
+  pub(crate) fn read_status(&self) -> i32 {
+    if self.views.invalid {
+      2
+    } else {
+      i32::from(self.blocked.is_some())
+    }
+  }
+
   fn issue(&mut self, thing: i32, property: i32, survey: i32) -> Option<i32> {
     let owner = self.touch(thing)?;
     let column = usize::try_from(property).ok()?;
@@ -75,8 +83,8 @@ impl Session {
   }
 
   pub(super) fn check_survey(&mut self, t: Thing) -> Option<()> {
-    if let Some(p) = self.map()?.geometry_property(t) {
-      self.check_promise(t, p)?;
+    if let Some(source) = self.map()?.broken_survey(t) {
+      self.check_promise(source, self.map()?.geometry_property(source)?)?;
     }
     Some(())
   }
@@ -108,13 +116,7 @@ fn checked<T>(failed: T, f: impl FnOnce(&mut Session) -> Option<T>) -> T {
 /// Host-only status after an import. One unwinds this judgement, two stops the
 /// rule.
 pub fn read_status() -> i32 {
-  with(|s| {
-    if s.views.invalid {
-      2
-    } else {
-      i32::from(s.blocked.is_some())
-    }
-  })
+  with(|s| s.read_status())
 }
 
 pub fn geometry_of(thing: i32, property: i32, survey: i32) -> i32 {

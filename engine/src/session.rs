@@ -69,6 +69,7 @@ pub struct Session {
   pub(crate) numbers: Vec<(Slot, Option<f64>)>,
   pub(crate) number_error: Option<(i32, &'static str)>,
   revision: u64,
+  call: u64,
   open: usize,
   views: views::Views,
   /// What is judged comes first. Everything that a finding names follows.
@@ -170,6 +171,9 @@ impl Session {
   pub(crate) fn map_stamp(&self) -> (i32, u64) {
     (self.selected(), self.revision)
   }
+  pub(crate) fn call(&self) -> u64 {
+    self.call
+  }
   /// The selected map, to change it. What was measured on it is gone then.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
     self.revision += 1;
@@ -219,6 +223,7 @@ impl Session {
   }
 
   pub(crate) fn clear(&mut self) {
+    self.call += 1;
     self.views.clear();
     self.numbers.clear();
     self.number_error = None;
@@ -808,7 +813,6 @@ pub fn line_add(line: i32, place: i32) -> i32 {
   handle(with(|session| {
     let place = session.place(place)?;
     let line = Thing::try_from(line).ok()?;
-    session.check_survey(place.thing)?;
     let count = session.open_map()?.lengthen(line, &place)?;
     session.known(count).map(|count| count as i32)
   }))
