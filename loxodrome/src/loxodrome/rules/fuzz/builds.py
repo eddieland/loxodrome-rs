@@ -30,24 +30,25 @@ class Builds:
         self.out.mkdir(exist_ok=True)
         self.prepared: set[Path] = set()
 
-    def stage(self, use: Path) -> None:
+    def stage(self, use: Path, source_folder: Path | None = None) -> None:
         """Copy inputs once and generate kinds out of the source tree."""
         if use in self.prepared:
             return
         self.prepared.add(use)
         folder = self.root / use
         folder.mkdir(parents=True, exist_ok=True)
-        for parent in use.parents:
+        original = source_folder or use
+        for parent in use.parents if original == use else ():
             init = parent / "__init__.py"
             if init.is_file():
                 shutil.copyfile(init, self.root / init)
-        for source in use.iterdir():
+        for source in original.iterdir():
             if source.is_file() and source.suffix in (".py", ".ts", ".toml", ".rs") and source.stem != "kinds":
                 shutil.copyfile(source, folder / source.name)
         for sub in ("rules", "measures"):
-            for source in (use / sub).rglob("*"):
+            for source in (original / sub).rglob("*"):
                 if source.suffix in (".py", ".ts", ".rs", ".toml", ".wasm") and source.is_file():
-                    dest = self.root / source
+                    dest = folder / source.relative_to(original)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)
         if (folder / "measures/Cargo.toml").is_file() and not any((folder / "measures").glob("*.wasm")):
@@ -85,14 +86,18 @@ class Builds:
             args, cwd=self.origin, env=dict(os.environ, CARGO_TARGET_DIR=str(cargo)), stdout=sys.stderr, check=True
         )
 
-    def module(self, file: Path) -> bytes:
+    def module(self, file: Path, *, use: Path | None = None) -> bytes:
         """Read a module or build it with line information."""
         if file.suffix == ".wasm":
             return file.read_bytes()
-        file = build._relative(file)
         if file.parent.name != "rules" or not file.is_file() or file.suffix not in (".rs", ".py", ".ts"):
             raise SchemaError(f"give a rule under rules/ beside schema.toml, got {file}")
-        self.stage(file.parent.parent)
+        if use is None:
+            file = build._relative(file)
+            self.stage(file.parent.parent)
+        else:
+            self.stage(use, file.parent.parent)
+            file = use / "rules" / file.name
         base = self.out / file.name
         module = Path(f"{base}.wasm")
         if file.suffix == ".rs":

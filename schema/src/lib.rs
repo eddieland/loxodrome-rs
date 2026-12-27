@@ -69,6 +69,12 @@ pub fn open(file: &str) -> Result<Layout, String> {
 /// # Errors
 /// As [`open`], and if there is no such form.
 pub fn print(what: &str, file: &str) -> Result<String, String> {
+  // A proposal needs no generated files, helpers or measurement modules.
+  if what == "source" {
+    let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+    let (layout, lines) = source(file, &text)?;
+    return Ok(serde_json::json!({"layout": layout.whole(), "lines": lines}).to_string());
+  }
   let layout = open(file)?;
   match what {
     "layout" => Ok(layout.json()),
@@ -86,6 +92,10 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
 /// # Errors
 /// Says the file, the line, and what to write instead.
 pub fn read(file: &str, text: &str) -> Result<Layout, String> {
+  source(file, text).map(|(layout, _)| layout)
+}
+
+fn source(file: &str, text: &str) -> Result<(Layout, tables::Lines), String> {
   let (mut layout, lines) = tables::read(file, text)?;
   layout.settle();
   layout.check().map_err(|(name, error)| {
@@ -97,5 +107,5 @@ pub fn read(file: &str, text: &str) -> Result<Layout, String> {
   if !layout.shared.is_empty() {
     loxodrome_engine::schema::Schema::read(&layout.json()).map_err(|e| format!("{file}: {e}"))?;
   }
-  Ok(layout)
+  Ok((layout, lines))
 }
