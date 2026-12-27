@@ -127,7 +127,10 @@ fn stamp(value: &impl Serialize) -> String {
 
 /// Sorted longitude and latitude boundaries in units of 10⁻⁹ degrees.
 pub type Cuts = [Vec<i64>; 2];
-type Owner = [usize; 2];
+/// Zero-based longitude and latitude cell indices.
+pub type Owner = [usize; 2];
+/// Optional assignments by first id, shared by every rule on that id.
+pub type Owners = BTreeMap<String, Owner>;
 type Inventory = BTreeMap<String, String>;
 
 /// Why evidence ran out, and which rows to ask for.
@@ -315,6 +318,22 @@ impl Source<'_> {
 /// # Errors
 /// Refuses invalid rows, cuts, duplicate rule ids or a different schema.
 pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usize) -> Result<Cut, String> {
+  cut_with_owners(layout, data, rules, cuts, budget, &Owners::new())
+}
+
+/// As [cut], assigning selected first ids to host-chosen cells.
+/// Assignment affects scheduling alone, including for things with no drawing.
+///
+/// # Errors
+/// As [cut]. Also refuses out-of-range owners and ids with no job.
+pub fn cut_with_owners(
+  layout: &str,
+  data: &str,
+  rules: &[Inputs],
+  cuts: &Cuts,
+  budget: usize,
+  owners: &Owners,
+) -> Result<Cut, String> {
   let mut map = Map::new(Schema::read(layout)?)?;
   rows::edit(&mut map, data)?;
   let mut unique = BTreeSet::new();
@@ -326,13 +345,19 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   if cuts.iter().any(|axis| axis.windows(2).any(|p| p[0] >= p[1])) {
     return Err("cuts must increase".into());
   }
+  for (id, &[x, y]) in owners {
+    if x > cuts[0].len() || y > cuts[1].len() {
+      return Err(format!("owner [{x}, {y}] for {id} is outside the cuts"));
+    }
+  }
+  let mut unused: BTreeSet<_> = owners.keys().map(String::as_str).collect();
   let mut header: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
   if header.get("removed").is_some() {
     return Err("cut a snapshot after applying edits".into());
   }
   let mut raw = vec![String::new(); map.ids.count()];
   for (kind, table) in header.as_object_mut().ok_or("expected a map")? {
-    if kind == "units" || kind == "crs" {
+    if matches!(kind.as_str(), "units" | "crs" | "covers") {
       continue;
     }
     for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {
@@ -347,7 +372,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   }
   let source = Source { map: &map, budget };
   let setup = stamp(&rules);
-  let run = stamp(&(&setup, digest(data), cuts, budget));
+  let run = stamp(&(&setup, digest(data), cuts, budget, owners));
   let columns: Vec<_> = map.schema.properties.iter().map(|p| map.has_column(p.number)).collect();
   let texts: Vec<_> = rules
     .iter()
@@ -363,7 +388,11 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   let mut seen = HashSet::new();
   for (index, rule) in rules.iter().enumerate() {
     for first in map.subjects(&rule.kinds) {
-      let owner = if map.ecef(first).is_empty() {
+      let id = map.id(first);
+      let owner = if let Some(&cell) = owners.get(id) {
+        unused.remove(id);
+        cell
+      } else if map.ecef(first).is_empty() {
         [0, 0]
       } else {
         let p = map.position(first, 0);
@@ -388,7 +417,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       let mut job = Job {
         ordinal,
         rule: index,
-        first: map.id(first).into(),
+        first: id.into(),
         ends: rule
           .each
           .and_then(|p| map.links(first, p))
@@ -423,6 +452,9 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       tile.jobs.push(job);
       ordinal += 1;
     }
+  }
+  if let Some(id) = unused.first() {
+    return Err(format!("owner given for {id}, which is not a first id"));
   }
   let mut pieces = Vec::new();
   let mut rows = Vec::new();

@@ -58,14 +58,14 @@ from pathlib import Path
 from tempfile import mkdtemp
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
-from example.nightly.source import pits, seed
+from example.nightly.source import seed, west
 
 folder = Path(mkdtemp())
 source = folder / "park.sqlite"
 seed(source)
 park = Use(Path("example/nightly"), only=Path("example/nightly/rules/pit_depth.py"))
 with closing(sqlite3.connect(source)) as db:
-    rows = {"crs": "OGC:CRS84", "units": {"pit": {"depth": "mm"}}, "pit": pits(db, "west")}
+    rows = west(db)  # covers.shell gives the surveyed west boundary in longitude, latitude nanodegrees.
 with closing(Map.of_rows(park.schema, rows)) as on:
     with closing(Judge(on.schema, park.rule("pit.depth"))) as rule:
         out = rule.all(record_passes=True)

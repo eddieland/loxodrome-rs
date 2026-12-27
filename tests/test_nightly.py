@@ -20,7 +20,7 @@ from example.judge import judge
 from example.nightly.gate import ready
 from example.nightly.run import PARK, compare, night, versions
 from example.nightly.sheet import sheet
-from example.nightly.source import Row, answers, chutes, pits, seed
+from example.nightly.source import Row, answers, chutes, pits, seed, west
 
 NOW = 1780354800
 FIRST = "2026-06-01T15:00:00Z"
@@ -61,10 +61,14 @@ def test_passing_pairs_use_the_finding_key_and_keep_repeats() -> None:
 def test_one_loader_per_kind(tmp_path: Path) -> None:
     seed(tmp_path / "park.db")
     with closing(sqlite3.connect(tmp_path / "park.db")) as db:
-        a, b = pits(db, "west")
+        survey = west(db)
+        a, b = survey["pit"]
         assert a == {"id": "PA", "geometry": [5123000000, 52340000000], "depth": 250}
         assert b["depth"] == 300
         mat, unknown, *_ = pits(db, "east")
+        xs, ys = zip(*survey["covers"]["shell"])
+        assert min(xs) < a["geometry"][0] < b["geometry"][0] < max(xs) < mat["geometry"][0]
+        assert min(ys) < a["geometry"][1] < max(ys)
         assert mat["depth"] is None and "depth" not in unknown
         [chute] = chutes(db)
         assert chute == {

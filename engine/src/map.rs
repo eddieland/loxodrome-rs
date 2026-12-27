@@ -3,6 +3,7 @@
 
 mod lines;
 mod omitted;
+mod window;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -11,6 +12,7 @@ pub(crate) use lines::ABSENT;
 pub use lines::{Line, Survey};
 pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
+pub(crate) use window::Window;
 
 use crate::frame::{Ecef, chord_m, ecef};
 use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
@@ -114,8 +116,8 @@ enum Column {
 #[derive(Debug, Default)]
 struct Table {
   things: Vec<Thing>,
-  /// Rows of this kind came, or a list of them with nothing in it: then what is
-  /// not here is not there either, and nobody has to wonder.
+  /// The host supplied this table, possibly empty. A window can
+  /// further limit where that answer is complete.
   is_told: bool,
   columns: Vec<Option<Column>>,
 }
@@ -207,6 +209,13 @@ pub struct TableId {
   pub integer: bool,
 }
 
+/// A forward id without a row. Only a complete survey can establish a fault.
+#[derive(Debug)]
+enum MissingTarget {
+  Outside(u8),
+  Fault(serde_json::Value),
+}
+
 /// Everything on one map.
 #[derive(Debug, Default)]
 pub struct Map {
@@ -220,6 +229,7 @@ pub struct Map {
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
   pub(crate) incomplete: Coverage,
+  pub(crate) window: Option<Window>,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
@@ -239,8 +249,9 @@ pub struct Map {
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
   pub(crate) omitted: Vec<Omitted>,
-  /// One finding per forward property with absent targets. Rebuilt on connect.
-  missing_targets: BTreeMap<(Thing, usize), serde_json::Value>,
+  /// One diagnosis per forward property with absent targets. Rebuilt on
+  /// connect.
+  missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
@@ -349,28 +360,49 @@ impl Map {
     (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
   }
 
-  pub(crate) fn link_cause(&self, source: Thing, property: usize, target: Thing) -> Option<String> {
+  /// Give an actual rejection priority over a possible absence elsewhere
+  /// in the same list. Each occurrence can have a different cause.
+  pub(crate) fn link_failure(
+    &self,
+    source: Thing,
+    property: usize,
+    target: Thing,
+  ) -> (&'static str, String, Option<String>) {
     let problem = match self.omission(target) {
-      Some(row) => &row.finding,
-      None => self.missing_targets.get(&(source, property))?,
+      Some(row) => Some(&row.finding),
+      None => match self.missing_targets.get(&(source, property)) {
+        Some(MissingTarget::Outside(k)) => return ("outside_coverage", self.schema.table(*k).into(), None),
+        Some(MissingTarget::Fault(finding)) => Some(finding),
+        None => None,
+      },
     };
-    problem["key"].as_str().map(str::to_owned)
+    let cause = problem.and_then(|p| p["key"].as_str()).map(str::to_owned);
+    ("missing_thing", self.id(target).into(), cause)
   }
 
-  // Resolving links reads the whole set. A reverse list can also be incomplete
-  // at a perfectly sound post.
-  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
+  // Membership needs evidence about incoming links even if it can
+  // ignore the state of individual targets.
+  pub(crate) fn blocked_incoming(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
     if let Some(why) = self.incomplete.get(&p) {
       return Some(match why {
         Incomplete::Table(name) => ("missing_table", name.clone()),
         Incomplete::Incoming(id) => ("unknown_incoming", id.clone()),
       });
     }
+    let kind = self.window.as_ref()?.incoming(self, t, p)?;
+    Some(("outside_coverage", self.schema.table(kind).to_owned()))
+  }
+
+  // Resolving the list needs every target, unlike counting written entries.
+  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
+    if let Some(gap) = self.blocked_incoming(t, p) {
+      return Some(gap);
+    }
     if self.omitted.is_empty() && !self.missing_targets.contains_key(&(t, p)) {
       return None;
     }
     let missing = self
-      .links(t, p)?
+      .recorded_links(t, p)?
       .iter()
       .find(|&&target| self.kind(target) == NOT_HERE)?;
     Some(("missing_thing", self.id(*missing).into()))
@@ -398,6 +430,14 @@ impl Map {
 
   /// Things that a property links to. `None` if the data does not say.
   pub fn links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
+    if self.blocked_incoming(thing, property).is_some() {
+      return None;
+    }
+    self.recorded_links(thing, property)
+  }
+
+  // Internal storage, also used after checking the evidence for a read.
+  pub(crate) fn recorded_links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
     match self.column(thing, property) {
       Some((Column::Links(links), row)) => links.of(row),
       _ => None,
@@ -800,14 +840,20 @@ impl Map {
         }
       }
     }
-    pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
-    pairs.dedup();
     if let Some(id) = unknown {
       self.incomplete.insert(property, Incomplete::Incoming(id.into()));
     } else if let Some(name) = missing {
       self.incomplete.insert(property, Incomplete::Table(name.clone()));
     }
     let known = !self.incomplete.contains_key(&property);
+    // A known pair cannot make the rest of the list known. Keep the
+    // evidence in incomplete, including for workers that see no such row.
+    if known {
+      pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
+      pairs.dedup();
+    } else {
+      pairs.clear();
+    }
     let rows = self.tables[usize::from(kind)].things.len();
     let mut links = Links {
       first: vec![0; rows],
@@ -816,11 +862,8 @@ impl Map {
     };
     for (index, &(target, _)) in pairs.iter().enumerate() {
       let row = self.rows[target as usize] as usize;
-      // Without the column of anything on the map, only rows that were left out
-      // link here.
-      if links.count[row] == 0 || links.count[row] == LINKS_UNKNOWN {
+      if links.count[row] == 0 {
         links.first[row] = index as u32;
-        links.count[row] = 0;
       }
       links.count[row] += 1;
     }
@@ -833,7 +876,7 @@ impl Map {
     };
     let differs = |&thing: &Thing| {
       let row = self.rows[thing as usize] as usize;
-      row >= old.first.len() || old.of(row) != self.links(thing, property)
+      row >= old.first.len() || old.of(row) != self.recorded_links(thing, property)
     };
     self.things(kind).filter(differs).collect()
   }
@@ -892,7 +935,16 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
-fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
+fn check_shape(shape: Shape, coordinates: (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
+  check_shape_with_limit(shape, coordinates, ecef, MAX_EXTENT_M)
+}
+
+fn check_shape_with_limit(
+  shape: Shape,
+  (lat, lon): (&[i64], &[i64]),
+  ecef: &[Ecef],
+  limit_m: f64,
+) -> Result<(), String> {
   let (fits, needs) = match shape {
     Shape::None => (lat.is_empty(), "no position"),
     Shape::Point => (lat.len() == 1, "one position"),
@@ -913,8 +965,8 @@ fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Res
       return Err("longitude 0 at a pole".into());
     }
   }
-  if ecef.iter().any(|&point| chord_m(ecef[0], point) > MAX_EXTENT_M) {
-    return Err(format!("every position within {MAX_EXTENT_M} m of the first"));
+  if ecef.iter().any(|&point| chord_m(ecef[0], point) > limit_m) {
+    return Err(format!("every position within {limit_m} m of the first"));
   }
   Ok(())
 }

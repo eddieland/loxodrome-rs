@@ -59,8 +59,8 @@ export class Pieces {
     return ask(this.core, "piece_" + operation, JSON.stringify(args), rule?.number);
   }
 
-  cut(rows, cuts, maxRows = 4096) {
-    return this.call("cut", [this.layout, rows, this.#inputs, cuts, maxRows]);
+  cut(rows, cuts, maxRows = 4096, owners = {}) {
+    return this.call("cut", [this.layout, rows, this.#inputs, cuts, maxRows, owners]);
   }
 
   work(piece, rows) {

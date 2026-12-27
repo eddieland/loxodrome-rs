@@ -465,9 +465,8 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(1), "rebuild for format"),
-    ("/format", json!(2), "rebuild for format"),
-    ("/format", json!(4), "rebuild for format"),
+    ("/format", json!(crate::rule::FORMAT - 1), "rebuild for format"),
+    ("/format", json!(crate::rule::FORMAT + 1), "rebuild for format"),
     ("/format", json!(0), "rebuild"),
     ("/words_of_core", json!(9), "rebuild for revision"),
     ("/words_of_core", json!(0), "rebuild"),
@@ -1290,10 +1289,10 @@ const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=
 fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
   let mut old = section();
   old["rule"].as_object_mut().unwrap().remove("numbers");
-  old["format"] = json!(1);
+  old["format"] = json!(2);
   assert_eq!(
     laid(&old, FILE, "").unwrap_err(),
-    "Rule format 1 is unsupported, rebuild for format 3."
+    "Rule format 2 is unsupported, rebuild for format 3."
   );
   old["format"] = json!(3);
   assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
@@ -1867,6 +1866,55 @@ fn a_started_measurement_must_finish_even_on_an_empty_return() {
       "{error}"
     );
   }
+}
+
+#[test]
+fn only_an_explicit_bound_can_settle_a_walk_outside_the_survey() {
+  use crate::judge::{judge_nothing, judge_passes};
+  use crate::session::{link_count, place_at, read_status, rule_bound};
+
+  let mut section = section();
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  judge_passes(rule, 1);
+  map(&json!({
+    "covers":{"shell":[[0,0],[10000,0],[0,10000]]},
+    "thing":[{"id":"first","likes":["away"]}]
+  }));
+  for (direction, width, expected) in [(0, 101, 2), (1, 99, 2), (1, 100, 0), (-1, 100, 2), (-1, 99, 1)] {
+    assert_eq!(judge_at(rule, 0, 0), -1);
+    assert_eq!(link_count(0, 2), -1);
+    assert_eq!(read_status(), 0);
+    if direction != 0 {
+      assert_eq!(rule_bound(direction, 1, 0), 0);
+    }
+    let at = place_at(0., 0., 0., 0., 0.);
+    assert_eq!(judge_measured(rule, f64::from(width) * 1000., at), expected);
+    let said = judge_said(rule).unwrap();
+    let key = "thing.wide/first";
+    assert_eq!(said["passed"], if expected == 0 { json!([key]) } else { json!([]) });
+    if expected == 2 {
+      assert_eq!(said["gaps"][0]["reason"], "outside_coverage");
+      assert_eq!(said["gaps"][0]["about"], "thing");
+    } else {
+      assert_eq!(said["gaps"], json!([]));
+    }
+    if expected == 1 {
+      assert_eq!(said["findings"][0]["bound"], "upper");
+    }
+  }
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  assert_eq!(link_count(0, 2), -1);
+  judge_nothing(rule);
+  assert_eq!(judge_said(rule).unwrap()["gaps"][0]["reason"], "outside_coverage");
+
+  // A gap about a survey must not hide an undeclared stopping point.
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  assert_eq!(link_count(0, 2), -1);
+  assert_eq!(rule_bound(1, 10, 0), 0);
+  let at = place_at(0., 0., 0., 0., 0.);
+  assert_eq!(judge_measured(rule, 99_000., at), -1);
+  assert!(judge_said(rule).unwrap_err().contains("declare the horizon"));
 }
 
 #[test]

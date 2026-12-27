@@ -564,7 +564,7 @@ impl Layout {
     let class = &kind.class;
     class_name(class)?;
     let name = table(class);
-    if TAKEN.contains(&name.as_str()) || ["crs", "removed", "units", "format"].contains(&name.as_str()) {
+    if TAKEN.contains(&name.as_str()) || ["crs", "covers", "removed", "units", "format"].contains(&name.as_str()) {
       return Err(format!(
         "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
       ));

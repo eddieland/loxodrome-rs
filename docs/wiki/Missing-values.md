@@ -44,7 +44,7 @@ A search that could include S gets a gap pointing to S’s finding, even if the 
 
 Two toddler slides can overload their shared post. Delete the list of posts from one slide and the known list on the other slide still proves **one** load. It cannot prove the total. The whole run and [[Judging in pieces]] both give `unknown_incoming` and name the slide with the missing list. The piece carries that evidence even if the slide lies outside it.
 
-For `each=Frame.posts`, a slide that names P needs the post table. Without that table its pair gets `missing_table` about `post`. A missing slide table supplies no slide ids. The engine creates no pairs for those unknown slides. It still judges the known pairs on nets.
+For `each=Frame.posts` the known pairs stand even if P is missing. A windowed `post` table gives `outside_coverage` about `post` on that pair. With global scope the gap points to `schema.missing_target` on the slide's `posts` field. The slide is still available and `written` counts every entry. A missing slide table supplies no slide ids. The engine creates no pairs for those unknown slides. It still judges the known pairs on nets.
 
 Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.py](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_example.py) and `only_an_available_choice_can_select_the_default` in [judge_tests.rs](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge_tests.rs). To investigate the actual report, follow [[Debug a rule]].
 
@@ -53,6 +53,12 @@ Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.
 To check a height without claiming it is known, ask `knows_height` (`knowsHeight` in TypeScript) at a place on that survey. A missing observation makes it false. To give a gap for one partner without losing another finding, make the read inside the `emit` callback. A read that fails while selecting partners still ends the call. See the [park crossings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. The rule checks the supports of each frame it visits. `post.room` needs both frames, so it gets a gap and its partial findings are discarded. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.
+
+## When the map ends
+
+A host can put a closed outline in `covers.shell`, longitude first in integer nanodegrees. Include every shape that meets that outline or its interior. Override the outline per table with `covers.kinds`. Keep each corner within 600 km of the first. [[Engine]] explains the path between distant corners. If any part of a search reaches outside the relevant window or the engine cannot prove clearance, the gap says `outside_coverage` and names the table. Even the nearest neighbour could be missing. A search inside a partner's emission leaves other answers intact. A forward walk can still give a proven bound when one branch leaves the window. Follow the place, line or area used for the search, including the far end of a link.
+
+A source outside the window could link to any post. To judge interior posts, supply a proven bound such as `"incoming_m":{"frame.posts":3}` in `covers`, or supply both source tables in full and declare them `"world"`. A missing field still counts as unknown. See the [two posts at the survey edge](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md).
 
 ## Checking one id
 

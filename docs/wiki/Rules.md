@@ -97,6 +97,7 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 | `missing_value` or `missing_height` | An unknown property or a missing height needed for this reading |
 | `missing_link` | An unknown list or too few links |
 | `missing_table` | A search or link needs a table that the map omits. See `about` for its name. |
+| `outside_coverage` | A search or link can extend beyond a table's declared window. See `about` for the table. |
 | `unknown_incoming` | A reverse list may be incomplete. See `about` for a source id. |
 | `missing_thing` | A missing dependency without a schema finding |
 | `owner_not_selected` | The earlier end of a symmetric pair lies outside a Python selection |

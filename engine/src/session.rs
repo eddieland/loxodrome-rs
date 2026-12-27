@@ -126,6 +126,9 @@ pub(crate) struct Judgement {
   /// Preserve the first missing dependency even if a module ignores the
   /// sentinel or finishes with no measurements.
   pub(crate) blocked: Option<(&'static str, String)>,
+  // A walk can continue down another branch after a forward link leaves
+  // the survey. Only an explicit bound can settle this unanswered read.
+  unfinished_walk: bool,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
   near_error: Option<String>,
@@ -154,6 +157,9 @@ pub(crate) enum Slot {
 #[derive(Clone)]
 pub(crate) struct Bound {
   pub direction: i32,
+  /// Validate the author's stopping point even if the gap names an earlier
+  /// uncovered link.
+  pub at_horizon: bool,
   pub gap: (String, String),
 }
 
@@ -362,6 +368,7 @@ impl Session {
     self.call.home = None;
     self.call.reach = None;
     self.call.blocked = None;
+    self.call.unfinished_walk = false;
     self.call.wrong_look = None;
     self.call.near_error = None;
     self.retire();
@@ -389,13 +396,18 @@ impl Session {
         .map()
         .and_then(|m| m.omission(thing)?.finding["key"].as_str().map(str::to_owned));
     }
+    let id = self.map().expect("selected map").id(thing).to_owned();
+    self.block_read(reason, id);
+    self.touch(thing as i32);
+  }
+
+  fn block_read(&mut self, reason: &'static str, about: String) {
     if self.call.scope.is_none() {
       self.call.emitted.clear();
       self.call.named.truncate(self.call.judged);
     }
-    let id = self.map().expect("selected map").id(thing).to_owned();
-    self.call.blocked.get_or_insert((reason, id));
-    self.touch(thing as i32);
+    self.call.blocked.get_or_insert((reason, about));
+    self.call.unfinished_walk = false;
   }
 
   fn full_list(&mut self, list: i32) -> Option<&Vec<f64>> {
@@ -406,27 +418,36 @@ impl Session {
     self.lists.get(list)
   }
 
-  fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
+  fn read_links(&mut self, thing: i32, property: i32, ids_only: bool) -> Option<&[Thing]> {
     let thing = self.touch(thing)?;
-    if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
-      if reason != "missing_table"
-        && let Some(t) = self.map()?.ids.find(&target)
-        && (reason == "missing_thing" || self.map()?.omission(t).is_some())
-      {
-        if reason == "missing_thing" && self.call.blocked.is_none() {
-          self.call.cause = self.map()?.link_cause(thing, property as usize, t);
+    let map = self.map()?;
+    let gap = if ids_only {
+      map.blocked_incoming(thing, property as usize)
+    } else {
+      map.blocked_link(thing, property as usize)
+    };
+    if let Some((reason, target)) = gap {
+      if reason == "missing_thing" {
+        let t = map.ids.find(&target)?;
+        let (why, about, cause) = map.link_failure(thing, property as usize, t);
+        let can_bound = self.call.blocked.is_none() || self.call.unfinished_walk;
+        if self.call.blocked.is_none() {
+          self.call.cause = cause;
         }
+        self.block_read(why, about);
+        self.call.unfinished_walk = can_bound && why == "outside_coverage";
+        self.touch(t as i32);
+      } else if reason == "unknown_incoming"
+        && let Some(t) = map.ids.find(&target)
+        && map.omission(t).is_some()
+      {
         self.block(reason, t);
       } else {
-        if self.call.scope.is_none() {
-          self.call.emitted.clear();
-          self.call.named.truncate(self.call.judged);
-        }
-        self.call.blocked.get_or_insert((reason, target));
+        self.block_read(reason, target);
       }
       return None;
     }
-    self.map()?.links(thing, property as usize)
+    self.map()?.recorded_links(thing, property as usize)
   }
 
   fn touch(&mut self, thing: i32) -> Option<Thing> {
@@ -653,6 +674,11 @@ pub fn name(thing: i32) -> i32 {
 /// explicit gap can close it. A station belongs to the first judged thing.
 pub fn emit_begin(other: i32, along: i32) -> i32 {
   with(|s| {
+    if s.call.unfinished_walk && s.call.scope.is_none() {
+      // An earlier read belongs to the entire call, never this callback.
+      s.call.unfinished_walk = false;
+      return -1;
+    }
     if s.call.scope.is_some() || s.call.blocked.is_some() || !s.valid_target(other) {
       return s.bad_answer("invalid or nested emission");
     }
@@ -720,6 +746,7 @@ impl Session {
     let target = match self.call.scope.take() {
       Some(target) if other == -1 => {
         if let Some((reason, about)) = self.call.blocked.take() {
+          self.call.unfinished_walk = false;
           cause = self.call.cause.take();
           gap = Some(Failure::Said(reason.into(), about));
         }
@@ -884,9 +911,16 @@ pub fn rule_bound(direction: i32, reason: i32, subject: i32) -> i32 {
       return s.bad_answer("give one direction for a bound");
     }
     s.touch(subject);
+    let gap = if std::mem::take(&mut s.call.unfinished_walk) {
+      let (reason, table) = s.call.blocked.take().expect("unfinished link");
+      (reason.into(), table)
+    } else {
+      (why.into(), id)
+    };
     s.call.bound = Some(Bound {
       direction,
-      gap: (why.into(), id),
+      at_horizon: why == "horizon",
+      gap,
     });
     0
   })
@@ -980,13 +1014,15 @@ pub fn precedes(one: i32, other: i32) -> i32 {
 
 /// How many links, -1 if the data does not say.
 pub fn link_count(thing: i32, property: i32) -> i32 {
-  handle(with(|session| Some(session.read_links(thing, property)?.len() as i32)))
+  handle(with(|session| {
+    Some(session.read_links(thing, property, false)?.len() as i32)
+  }))
 }
 
 /// The thing at a link. It may not be on the map: see [`kind`].
 pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
   handle(with(|session| {
-    let links = session.read_links(thing, property)?;
+    let links = session.read_links(thing, property, false)?;
     let target = *links.get(at as usize)? as i32;
     session.touch(target)?;
     Some(target)
@@ -997,21 +1033,17 @@ pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
 /// links. As with link_count, an unknown list gives -1.
 pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
   handle(with(|session| {
-    let from = session.touch(thing)?;
     let to = session.touch(other)?;
     let p = usize::try_from(property).ok()?;
     let map = session.map()?;
-    if map.incomplete.contains_key(&p) {
-      // A reverse list must account for sources outside this piece too.
-      session.read_links(thing, property)?;
-      return None;
-    }
     let one = map.schema.properties.get(p)?;
     if !one.to.contains(&map.kind(to)) {
       return None;
     }
-    let links = map.links(from, p)?;
-    if links.len() < one.at_least as usize || (links.is_empty() && one.link == "one" && !one.optional) {
+    let minimum = one.at_least as usize;
+    let required = one.link == "one" && !one.optional;
+    let links = session.read_links(thing, property, true)?;
+    if links.len() < minimum || (links.is_empty() && required) {
       return None;
     }
     Some(i32::from(links.contains(&to)))

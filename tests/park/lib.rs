@@ -21,6 +21,7 @@ pub mod rules {
     net_tested,
     pit_sides,
     pit_size,
+    post_apron,
     post_clear,
     post_depth,
     post_doubles,

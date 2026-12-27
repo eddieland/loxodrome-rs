@@ -143,8 +143,8 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
     use = installation(tmp_path / "installation")
     worker = Pieces(use.schema.layout, compile_rules(use), record_passes=True)
 
-    def compare(frames: list[Row], posts: list[Row]) -> Row:
-        rows = dict(crs="OGC:CRS84", frame=frames, post=posts)
+    def compare(frames: list[Row], posts: list[Row], **header: Any) -> Row:
+        rows = dict(crs="OGC:CRS84", frame=frames, post=posts, **header)
         expected = judge(use, rows, record_passes=True)
         assert not expected["stopped"]
         cut = worker.cut(json.dumps(rows), [[0], []])
@@ -177,6 +177,20 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
         "post.primary/P",
         "post.primary/free",
     ]
+    # The same absent id in a window can be beyond the survey. That
+    # changes every read of Q, but neither membership nor a written count.
+    shell = [[-5000, -5000], [5000, -5000], [5000, 5000], [-5000, 5000]]
+    covers = dict(shell=shell, kinds={"frame": "world"})
+    cut = compare([F], [P, FREE], covers=covers)
+    assert cut["passed"] == before["passed"]
+    assert cut["findings"] == [f for f in before["findings"] if f["rule"] == "frame.mixed"]
+    assert [g["key"] for g in cut["gaps"]] == [g["key"] for g in before["gaps"]]
+    assert all(g["reason"] == "outside_coverage" and g["about"] == "post" and "cause" not in g for g in cut["gaps"])
+    assert compare([F], [P, FREE], covers=dict(shell=shell, kinds={"frame": "world", "post": "world"})) == before
+    # An actual rejected target still has its own evidence inside a window.
+    rejected = compare([F], [P, FREE, dict(Q, geometry=[0, 91000000000])], covers=covers)
+    assert rejected["passed"] == before["passed"]
+    assert all(g["cause"] == "schema.geometry/Q@geometry" for g in rejected["gaps"])
     # Inspect the actual keys, causes and row diagnostics in the drawn map too.
     for rule in use.rules:
         with closing(Judge(use.schema, rule)) as check:
@@ -191,6 +205,7 @@ def test_the_same_links_drawn_loaded_and_repaired(tmp_path: Path, monkeypatch: p
 
     after = compare([F], [P, FREE, Q])
     assert not after["gaps"]
+    assert compare([F], [P, FREE, Q], covers=covers) == after
     assert [f["key"] for f in after["findings"]] == [
         "frame.braces/F",
         "frame.each/F/Q",

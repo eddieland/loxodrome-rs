@@ -32,7 +32,9 @@ the surveyor left a sample unmeasured. A string there breaks the height
 promise. Giving the chute an id preserves that distinction. A scalar or a row
 without a usable outline needs a fresh snapshot.
 
-A wrong-kind target rejects the source. A target with no row gives one
+A wrong-kind target rejects the source. If a destination could be outside
+[a survey window](coverage.md), following its id gives `outside_coverage`
+without a schema finding. With global scope a target with no row gives one
 `schema.missing_target` finding per affected source property. Following that
 link gives a gap with this finding as its `cause`. If a target of a permitted
 kind was itself rejected, its own finding explains the gap. In both cases

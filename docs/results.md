@@ -10,6 +10,8 @@ The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, incl
 
 The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
 
+For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
+
 ## When a finding disappears
 
 **An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)
@@ -26,6 +28,7 @@ comparisons. An absent list means the evidence was never requested.
 | Where | How to opt in |
 | --- | --- |
 | Python | `judge.all(record_passes=True).passed` or `example.judge.judge(..., record_passes=True)` |
+| Python edits | `Live(on, rules, record_passes=True).outcome().passed` gives the current keys after each `change`. |
 | Command | `lox judge . --json --record-passes` or `lox-judge --record-passes …` |
 | Rust | `report_recording(schema, rows, rules, profile, true)`, `report_open_recording(rules, profile, true)` or `rule.all_recording(true)` |
 | Page | `judge(layout, rows, modules, { recordPasses: true })` or `rule.all({ recordPasses: true })` |
@@ -90,6 +93,8 @@ Editing a third thing or reversing the order of a search cannot renumber these c
 
 [Post depth](../tests/park/rules/post_depth.py) can follow one branch for three levels. Even if another branch is unknown, the longest is at least three. With a maximum of two, the finding gives `"measured": 3, "bound": "lower"`. With a maximum of three the same evidence gives a gap, naming the unfinished branch in `about`. At an explicitly declared stopping distance or depth the reason can be `horizon`. An upper bound works the other way. With a minimum of 1500 mm, an upper bound of 1499 fails and a lower bound of 1500 passes.
 
+If a branch leads to a missing id in a windowed table, an inconclusive bound gives `outside_coverage` with the table in `about`. The [window tests](../tests/test_windows.py) move from a certain finding through a gap to a pass when the last corner arrives.
+
 Read `bound` with `measured`. A missing field means the reported reading is exact. The same limit, severity and selector rules apply over all possible completions. See [declaring the horizon](numbers.md#bounds-and-horizons).
 
 ## Counting and choosing one end
@@ -98,9 +103,12 @@ Read `bound` with `measured`. A missing field means the reported reading is exac
 
 When frame `S` names `["P", "Q", "P"]` and `Q` has no row, the sheet gives
 three entries. A rule can also read other columns on `S`. Following the list
-as a whole gives a gap about `Q` with `cause` set to `schema.missing_target/S@posts`.
+as a whole on a complete map gives a gap about `Q` with `cause` set to `schema.missing_target/S@posts`.
+With a window on `post` the same read gives `outside_coverage` about `post`.
+It has no `cause` and there is no schema finding.
 The [per-link rule](../tests/park/rules/post_near.py) judges `S/P` twice
-and gives a gap only on `S/Q`. A reverse list at `P` contains `S` once. Adding
+and gives a gap only on `S/Q`. With complete source tables, the reverse
+list at `P` contains `S` once. Adding
 `Q` by an edit clears the schema finding. A wrong-kind target still rejects
 the source. See [the same rows drawn and loaded](../tests/test_missing_targets.py).
 
@@ -112,6 +120,11 @@ with `reason` set to `owner_not_selected` and `about` set to `P`. No pass is
 recorded. Live edits and pieces cover a whole map. A neighbour across a cut
 can be read, and its own job supplies its verdict. A lost owner job leaves
 a delivery gap.
+
+If the survey cuts off the search from `Q`, the gap is on `post.pair/Q`
+with `outside_coverage` about `post`. The search cannot identify a missing
+partner. If `P` is supplied and its search leaves the survey, that search
+also gets its own gap. Neither case contributes a passing pair key.
 
 ## When measurement fails
 
@@ -163,7 +176,7 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 | Property name | `unknown_property`, `reverse_property` |
 | Value | `invalid_choice`, `invalid_text`, `invalid_boolean`, `invalid_number`, `missing_unit`, `invalid_unit` |
 | Link | `invalid_link`, `wrong_link_kind`, `missing_target` |
-| Whole map | `crs`, `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `unknown_kind`, `invalid_table` |
+| Whole map | `crs`, `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `invalid_coverage`, `unknown_kind`, `invalid_table` |
 
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
 field is null. Rejected rows stay out of the live columns.

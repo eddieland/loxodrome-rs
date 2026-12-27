@@ -22,7 +22,7 @@ The project supports one current contract. Regenerate maps and rebuild modules a
 
 The engine reads format 3 for schema layouts, rules and measurements, with core revision 3. It refuses unknown fields in a rule declaration. `words_of_core` identifies the meaning of the engine operations. The host must offer every import the module uses.
 
-Rebuild after changing a geometry type, required flag, survey unit, vertical datum or validation severity.
+Rebuild the layout, rules, measurements and hosts together for survey windows and scoped emissions. Cut fresh plans. Rebuild after changing a geometry type, required flag, survey unit, vertical datum or validation severity.
 
 ## Recover a refused build
 

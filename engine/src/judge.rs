@@ -42,7 +42,6 @@ pub const REASONS: [&str; 11] = [
 const MISSING_VALUE: &str = REASONS[0];
 const MISSING_LINK: &str = REASONS[1];
 pub(crate) const MISSING_THING_CODE: i32 = 2;
-const MISSING_THING: &str = REASONS[MISSING_THING_CODE as usize];
 const NOT_IN_DATA: &str = REASONS[5];
 
 /// What the number that comes with a gap stands for.
@@ -1092,10 +1091,14 @@ impl Rule {
       let fits = u8::try_from(there).is_ok_and(|kind| self.link.as_ref().is_some_and(|link| link.to.contains(&kind)));
       if !fits {
         self.turn(thing, other);
-        let cause = with(|s| s.map()?.link_cause(thing as Thing, number as usize, other as Thing));
+        let (reason, about, cause) = with(|s| {
+          s.map()
+            .expect("selected map")
+            .link_failure(thing as Thing, number as usize, other as Thing)
+        });
         self.look_up(&[thing], thing);
         if !self.blocked() && !self.is_off() {
-          self.note_cause(thing, (MISSING_THING.to_owned(), id(other)), None, cause);
+          self.note_cause(thing, (reason.into(), about), None, cause);
         }
         return NEXT;
       }
@@ -1294,7 +1297,7 @@ impl Rule {
       });
     }
     let bound = with(|s| s.call.bound.take());
-    if bound.as_ref().is_some_and(|b| b.gap.0 == "horizon") && rule.horizon.is_none() {
+    if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
     let verdict = self.verdict(&readings, bound.as_ref());

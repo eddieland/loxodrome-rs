@@ -26,7 +26,7 @@ pub(super) fn decode(text: &str) -> Result<Input, String> {
   }
   let mut input = Input::default();
   for (key, v) in all {
-    if matches!(key.as_str(), "units" | "removed") {
+    if matches!(key.as_str(), "units" | "removed" | "covers") {
       input.header.insert(key, v);
       continue;
     }

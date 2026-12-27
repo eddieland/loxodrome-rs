@@ -34,7 +34,7 @@ impl Session {
     if self.call.invalid {
       2
     } else {
-      i32::from(self.call.scope.is_none() && self.call.blocked.is_some())
+      i32::from(self.call.scope.is_none() && self.call.blocked.is_some() && !self.call.unfinished_walk)
     }
   }
 

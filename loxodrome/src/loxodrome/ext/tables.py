@@ -7,13 +7,13 @@ import re
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field
 from numbers import Integral
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.measurement import edited
 from loxodrome.rules.quantities import whole
-from loxodrome.rules.run import Map, Outcome
+from loxodrome.rules.run import Covers, Map, Outcome
 from loxodrome.rules.schema import Property
 
 if TYPE_CHECKING:
@@ -42,14 +42,24 @@ class Table:
     units: Mapping[str, str] = field(default_factory=dict)
 
 
+@overload
+def open_map(schema: Schema, *, recover: bool | Table = False, **tables: Table) -> Map: ...
+
+
+@overload
+def open_map(schema: Schema, *, covers: Covers | None = None, **tables: Any) -> Map: ...
+
+
 def open_map(schema: Schema, **tables: Any) -> Map:
     """Open a checked map. Give each table under its name in the schema.
 
+    Give covers in map coordinates (longitude, latitude in nanodegrees).
     By default any bad row raises SchemaError. With recover=True, use
     the JSON reader, keeping schema findings on Map.findings with one-based
     source rows. Unreadable table declarations still raise SchemaError.
     Close the map after use, for instance with contextlib.closing.
     """
+    covers = tables.pop("covers", None)
     kinds = {k.table: k for k in schema.kinds}
     batches = []
     # A table named recover remains a table. A flag cannot be table data.
@@ -63,11 +73,13 @@ def open_map(schema: Schema, **tables: Any) -> Map:
         batches.append(_read(schema, kinds[name], table, seen, rows))
     prefixed = any(batch.table.prefix for batch in batches)
     if prefixed:
-        _connect(schema, batches, seen, rows)
+        _connect(schema, batches, seen, rows, covers)
     previous = core.selected()
     on = Map(schema)
     try:
         if rows is not None:
+            if covers is not None:
+                rows["covers"] = covers
             on.change(rows)
             if prefixed:
                 core.table_sources(batches)
@@ -77,6 +89,8 @@ def open_map(schema: Schema, **tables: Any) -> Map:
             core.load_tables(batches)
         except ValueError as e:
             raise SchemaError(str(e)) from None
+        if covers is not None:
+            on.change({"crs": "OGC:CRS84", "covers": covers})
         if problems := on.findings:
             problem = problems[0]
             target = next(iter(problem["subjects"]), None)
@@ -124,7 +138,11 @@ class _Batch:
 
 
 def _connect(
-    schema: Schema, batches: list[_Batch], seen: dict[str, type[Thing]], recovered: dict[str, Any] | None
+    schema: Schema,
+    batches: list[_Batch],
+    seen: dict[str, type[Thing]],
+    recovered: dict[str, Any] | None,
+    covers: Covers | None,
 ) -> None:
     """Resolve source ids only after every concrete target table is known."""
     for batch in batches:
@@ -141,7 +159,7 @@ def _connect(
                         for other in targets
                         if seen.get(other.table.prefix + value) is other.kind
                     ]
-                    if not matches and recovered is not None:
+                    if not matches and (recovered is not None or covers is not None):
                         # A missing id can still have an unambiguous namespace.
                         prefixes = {other.table.prefix for other in targets}
                         if len(prefixes) <= 1:

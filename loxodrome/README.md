@@ -196,13 +196,15 @@ A longest walk can already exceed a limit even when one branch is unknown.
 Return `Measured(longest).lower_bound("missing_link", branch)` to let the engine decide.
 Use `upper_bound` when the rest can only lower the value. Declare `horizon=4` if you stop at four levels.
 Use `frame.written(Frame.posts)` to count every entry, even if a post is absent. The frame stays
-available. Following the list gives a gap with the source property's schema finding as its cause.
+available. Following the list on a complete map gives a gap with the source property's schema finding as its cause.
+If the missing post could be outside the survey, the gap gives `outside_coverage` about `post` instead.
 For a symmetric pair, guard `emit` with `if post.precedes(other)`. The earlier end owns the pair.
 Selecting only the later end with `Judge.some` or `Judge.again` gives an `owner_not_selected` gap.
 See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 ### Change the example
 
+- For a [survey window](https://github.com/eddieland/loxodrome-rs/blob/main/docs/coverage.md), give a `covers` header with a shell in longitude and latitude nanodegrees. See `loxodrome.rules.run.Covers` for table overrides and incoming link bounds. A search or reverse read beyond that extent gives `outside_coverage`.
 - The map key is the lower-case name of the kind. Each id is unique. Give `geometry` a position in
   **longitude, latitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
   Leave out a property whose value you do not know. An undeclared name rejects its row. `null` means a known absence for properties with `may_be_none = true`.

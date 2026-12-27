@@ -35,13 +35,15 @@ const cases = [
   [p => p.pit[0].depth = "large-integer", ["pit.B.depth"]],
   [p => Object.assign(p.pit[0], { zzz: 0, aaa: { z: 1, a: 2 } }), ["pit.B.aaa"]],
   [p => p.units.pit.depth = "steps", ["pit.B.depth"]],
+  [p => p.covers = {shell: [[0,0],[1,1],[0,1],[1,0]]}, null],
   [null, null],
 ];
 const codes = [
   [], ["invalid_choice"], ["wrong_link_kind"], ["missing_target"], ["geometry"],
   ["invalid_boolean"], ["invalid_number"], ["unknown_property"], ["unknown_kind"],
   ["missing_unit"], ["duplicate_id", "duplicate_id"], ["height"],
-  ["invalid_row", "missing_target"], ["invalid_number"], ["unknown_property"], ["invalid_unit"], ["invalid_json"]
+  ["invalid_row", "missing_target"], ["invalid_number"], ["unknown_property"], ["invalid_unit"],
+  ["invalid_coverage"], ["invalid_json"]
 ];
 const samples = cases.map(([change]) => {
   const data = structuredClone(park);

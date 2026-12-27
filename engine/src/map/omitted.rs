@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Batch, Cells, Holds, Kind, Map, NOT_HERE, Thing};
+use super::{Batch, Cells, Holds, Kind, Map, MissingTarget, NOT_HERE, Thing};
 
 #[derive(Debug)]
 pub(crate) struct Defect {
@@ -265,10 +265,13 @@ impl Map {
             };
             if there == NOT_HERE {
               missing.entry((thing, property.number)).or_insert_with(|| {
+                if let Some(kind) = self.window.as_ref().and_then(|w| w.destination(to)) {
+                  return MissingTarget::Outside(kind);
+                }
                 let mut finding = diagnostic("missing_target").finding;
                 let level = self.schema.properties[property.number].severity;
                 finding["severity"] = level.map_or("error", |v| v.name()).into();
-                finding
+                MissingTarget::Fault(finding)
               });
               continue;
             }

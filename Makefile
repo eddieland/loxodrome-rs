@@ -264,7 +264,7 @@ test-wasm: test-say-more test-try test-typescript page measures ## Judge the sma
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
 
-say_more = chute_crossings chute_surveys post_depth frame_posts post_pair
+say_more = chute_crossings chute_surveys post_depth frame_posts post_pair post_apron
 .PHONY: test-say-more
 test-say-more: types measures
 	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true
@@ -289,6 +289,7 @@ test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-r
 	node tests/bad-rows.mjs
 	node tests/bad-row-pairs.mjs
 	node tests/coverage-pairs.mjs
+	node tests/windows.mjs
 	cargo test -q --locked -p loxodrome-host --test pieces replay_ -- --ignored
 
 .PHONY: test-page

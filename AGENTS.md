@@ -62,6 +62,7 @@ Profile a representative map. The report shows the busiest lines, slowest things
 | Heights, and a place in an area | [`chute_ends`](tests/park/rules/chute_ends.py) |
 | Places along a line, or where two lines or borders cross | [`chute_enters`](tests/park/rules/chute_enters.py) |
 | A separate finding for each nearby thing, also with a profile | [`post_room`](tests/park/rules/post_room.py) |
+| A search for each partner, including at a survey edge | [`post_apron`](tests/park/rules/post_apron.py) |
 | A gap on just one crossing partner | [`chute_crossings`](tests/park/rules/chute_crossings.py) |
 | Each crossing of a pair, with or without heights | [`chute_surveys`](tests/park/rules/chute_surveys.py) |
 | A walk along links that can cycle or stop early | [`post_depth`](tests/park/rules/post_depth.py) |
@@ -112,6 +113,8 @@ Use `links_to` to check membership and `written` to count forward entries, inclu
 
 `near(Kind, to, within)` returns neighbours nearest first. Rust uses `near::<Kind>(to, within)?`. A place can find its own thing. Declare `reach=meters(2)`, `reach: meters(2)` or `.reach(meters(2))`. Reach starts at the judged thing, so a search from a linked thing has less left. Going beyond that allowance gives `beyond_reach`. Exercise the farthest search in an example.
 
+**A [window](contract.md#map-coverage) can run out of map.** Survey corners can reach 600 km from the first corner. Drawings and rule reach keep their 20 km limits. Check `outside_coverage` and the table in `about`. The whole search must fit, even around a linked thing. If the search for partners runs outside, the gap belongs to the searching end. Put a second search inside `emit` to keep its gap on one partner. Tell the host about any proven maximum link distance for `covers.incoming_m`. A rule's `reach` limits spatial searches only.
+
 For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. In a Python selection (`some` or `again`), judging only the later end gives an `owner_not_selected` gap on the usual pair key. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 
 A line ending between drawn points can miss a second line by 0.1 mm on the grid. Use `crossings` for exact contact. If a millimetre counts as joined, search a little farther and test `end.distance_to(line.nearest(end)) <= mm(1)`. Draw a T with the end midway along the other line and another stopping 2 mm short. For two whole lines use [the whole walk](#room-all-along-a-strip).
@@ -144,14 +147,15 @@ A gap means no verdict. Follow `cause` to the schema finding if given.
 | --- | --- |
 | A value the row omits | `missing_value` |
 | An unknown link or too few links | `missing_link` |
-| A named target whose row is absent | `schema`, with cause `schema.missing_target` on the source property |
+| A named target missing from a complete survey | `schema`, with cause `schema.missing_target` on the source property |
+| An absent target that could be outside a window | `outside_coverage` about a possible destination table |
 | An earlier partner outside the selection | `owner_not_selected` |
 | A height the survey lacks | `missing_height` |
 | A property absent from the live columns | `not_in_data`, counted by property outside an emission |
 
 For your own reason use `cannot_measure` as above and expect `no_verdict("P", "cannot_measure")`, `noVerdict("P", "cannot_measure")` or `.no_verdict("P", "cannot_measure")`.
 
-For a [walk with an unfinished branch](tests/park/rules/post_depth.rs), return `Measured(n).lower_bound("missing_link", frame)`, `{ value: n, lowerBound: ["missing_link", frame] }` or `measured(n).lower_bound(Reason::MissingLink, frame)`. Use `upper_bound` or `upperBound` for an upper bound. If completing the branch could change the verdict, the engine gives a gap about that frame.
+For a [walk with an unfinished branch](tests/park/rules/post_depth.rs), return `Measured(n).lower_bound("missing_link", frame)`, `{ value: n, lowerBound: ["missing_link", frame] }` or `measured(n).lower_bound(Reason::MissingLink, frame)`. Use `upper_bound` or `upperBound` for an upper bound. If completing the branch could change the verdict, the engine gives a gap about that frame. If the walk left the survey through a forward link, the gap names the uncovered table instead.
 
 Declare `horizon=4`, `horizon: 4` or `.horizon(4)` when stopping after four steps. Give `horizon` as the reason. For a search distance, cover the largest allowed limit and declare that search radius as the horizon. [Bounds and horizons](docs/numbers.md#bounds-and-horizons) covers both ends of a band and shared numbers.
 
@@ -200,7 +204,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 - **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
 - **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
-- **Give an example all that the rule reads**, also in the linked things. A link turned around (`reverse` in the schema) is known only if the example has a thing of the other kind.
+- **Give an example all that the rule reads**, also in the linked things. Examples supply every table, even empty ones. A link turned around (`reverse` in the schema) needs the forward field on every possible source. An explicit `[]` is known. An omitted field gives `unknown_incoming` and names the source.
 - **A ratio, a percentage or an area is a whole number** in a unit that is small enough, and the name says so: `max_fall_mm_for_each_m`, `min_size_dm2`. **Round to the nearest one, never down or up**: a position lies on 0.1 mm, so exactly 10 square meters are measured as 9.99999, and `floor` makes that too little. Give examples sizes that are whole in this unit.
 - **A property that the schema lacks** goes into `schema.toml`, with `about` and its unit. Say it: until the map has it, the rule has no verdict on anything. Do not guess it from something else.
 - **A check that you translate from somewhere else can be wrong.** Write what it was meant to do, which its text says. Give an example for each place where it does something else, and list the things on the map on which both differ.

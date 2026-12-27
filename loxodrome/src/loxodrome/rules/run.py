@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import math
 import traceback
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
-from typing import Any
+from typing import Any, Literal, TypedDict
+
+from typing_extensions import NotRequired
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import NoVerdict, SchemaError, _divided_by_zero, told
@@ -18,6 +20,19 @@ from loxodrome.rules.rule import Measured, _emitted_type, _numbers
 from loxodrome.rules.schema import Schema, Thing, _judged
 
 Said = dict[str, Any]
+
+
+class Outline(TypedDict):
+    """A closed shell in longitude, latitude nanodegrees."""
+
+    shell: Sequence[tuple[int, int] | list[int]]
+
+
+class Covers(Outline):
+    """A map's completeness claim, with overrides and bounds on incoming links in meters."""
+
+    kinds: NotRequired[dict[str, Outline | Literal["world"]]]
+    incoming_m: NotRequired[dict[str, float]]
 
 
 #: A map as rows. What a row does not name, nobody knows.
@@ -318,8 +333,10 @@ class Judge:
 class Live:
     """A map that is edited. It keeps what each judgement read, so an edit asks only those again."""
 
-    def __init__(self, on: Map, rules: list[Loaded]) -> None:
+    def __init__(self, on: Map, rules: list[Loaded], *, record_passes: bool = False) -> None:
+        """With record_passes, keep the current comparison keys across edits."""
         self.on = on
+        self._record_passes = record_passes
         self.judges = [Judge(on.schema, rule) for rule in rules]
         self.said: dict[tuple[int, int], Outcome] = {}
         self.reads: dict[tuple[int, int], list[int]] = {}
@@ -355,6 +372,8 @@ class Live:
     def outcome(self) -> Outcome:
         """Everything that holds now."""
         out = Outcome()
+        if self._record_passes:
+            out.passed = []
         out.findings.extend(self.on.findings)
         for said in self.said.values():
             out.add(said)
@@ -376,6 +395,8 @@ class Live:
             return
         # The other jobs of this whole-map sweep may already be up to date.
         core.judge_reads(judge.number, 1)
+        if self._record_passes:
+            core.judge_passes(judge.number, 1)
         judge._batch([thing])
         out, reads = judge.said()
         self.said[key], self.reads[key] = out, reads

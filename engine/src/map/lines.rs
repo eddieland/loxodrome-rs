@@ -165,7 +165,14 @@ impl Map {
   /// # Errors
   /// Refuses invalid settings, including an exception without a reason.
   pub fn validation(&self, profile: &str) -> Result<crate::settings::Validation, String> {
-    let mut findings: Vec<_> = self.missing_targets.values().cloned().collect();
+    let mut findings: Vec<_> = self
+      .missing_targets
+      .values()
+      .filter_map(|why| match why {
+        super::MissingTarget::Fault(finding) => Some(finding.clone()),
+        super::MissingTarget::Outside(_) => None,
+      })
+      .collect();
     for (&t, failures) in &self.lines.failures {
       let mut kind = self.kind(t);
       if kind == super::NOT_HERE

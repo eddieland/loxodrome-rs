@@ -254,3 +254,48 @@ def test_prefixed_crossings_keep_their_place_and_both_source_ids(recover: bool) 
         assert finding.pop("sources") == [{"kind": "chute", "id": "C"}, {"kind": "chute", "id": "B"}]
     assert actual.findings == expected.findings
     assert [g["key"] for g in actual.gaps] == [g["key"] for g in expected.gaps]
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_a_table_map_can_give_a_window_in_nanodegrees(recover: bool) -> None:
+    empty = Table({"id": [], "geometry": []}, crs="OGC:CRS84")
+    shell = [(-100000, -100000), (100000, -100000), (100000, 100000), (-100000, 100000)]
+    posts = Table({"id": ["P", "I"], "geometry": [s.Point(0.000099, 0), s.Point(0, 0)]}, crs="OGC:CRS84")
+    tables = {"post": posts, "net": empty, "slide": empty}
+    if recover:
+        # An unrelated bad row should survive as a finding in the same snapshot.
+        tables["pit"] = table(s.Point(0, 0))
+    with closing(
+        open_map(schema, recover=recover, covers={"shell": shell, "incoming_m": {"frame.posts": 3}}, **tables)
+    ) as on:
+        assert bool(on.findings) == recover
+        with closing(Judge(schema, park.rule("post.load"))) as rule:
+            out = rule.all(record_passes=True)
+        assert out.passed == ["post.load/I"]
+        assert [(gap["key"], gap["reason"]) for gap in out.gaps] == [("post.load/P", "outside_coverage")]
+        [gap] = judge(on, "post.clear").gaps
+        assert (gap["reason"], gap["about"]) == ("outside_coverage", "post")
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_a_prefixed_target_may_lie_beyond_its_table_window(recover: bool) -> None:
+    posts = Table({"id": [1], "geometry": [s.Point(0, 0)]}, prefix="P/", crs="OGC:CRS84")
+    slides = Table(
+        {"id": [1], "geometry": [s.LineString([(0, 0), (0.00001, 0)])], "posts": [[1, 2]]},
+        prefix="S@",
+        crs="OGC:CRS84",
+    )
+    shell = [(-5000, -5000), (5000, -5000), (5000, 5000), (-5000, 5000)]
+    with (
+        closing(open_map(schema, post=posts, slide=slides, recover=recover, covers={"shell": shell})) as on,
+        closing(Judge(schema, park.rule("post.near"))) as near,
+    ):
+        assert not on.findings
+        out = near.all(record_passes=True)
+        assert out.passed == ["post.near/S%401/P%2F1"]
+        [gap] = out.gaps
+        assert (gap["key"], gap["reason"], gap["about"]) == ("post.near/S%401/P%2F2", "outside_coverage", "post")
+        assert gap["sources"] == [{"kind": "slide", "id": 1}, None]
+        on.change({"crs": "OGC:CRS84", "covers": None})
+        [issue] = on.findings
+        assert issue["key"] == near.all().gaps[0]["cause"] == "schema.missing_target/S%401@posts"

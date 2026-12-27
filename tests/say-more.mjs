@@ -8,22 +8,55 @@ import { Rule, ask, openMap, report } from "../page/rules.mjs";
 import { readKey } from "./keys.ts";
 
 const names = ["chute_crossings", "chute_surveys", "post_depth", "frame_posts", "post_pair"];
-const cuts = [[15000, 120000, 2005000], [0]];
+const cuts = [[0, 15000, 100000, 120000, 2005000], [0]];
+const windows = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_windows"]));
 const snapshots = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_say_more"]));
 
 export function sayMore(plain, core, schema, cases) {
-  function pieces(modules, data, profile, expected) {
+  function pieces(modules, data, profile, expected, owners = {}) {
     const worker = new Pieces(core, schema, modules.map(file => readFileSync(file)), { profile, recordPasses: "passed" in expected });
-    const { plan, rows } = worker.cut(data, cuts);
+    const { plan, rows } = worker.cut(data, cuts, 4096, owners);
+    for (const p of plan.pieces) {
+      for (const job of p.jobs) {
+        if (owners[job.first]) assert.deepEqual(p.owner, owners[job.first]);
+        if (plan.rules[job.rule].id === "frame.posts") assert.deepEqual(job.need, [job.first]);
+      }
+    }
     const replies = plan.pieces.map((p, i) => worker.work(p, rows[i])).reverse();
     const joined = worker.join(plan, replies);
     assert.equal(JSON.stringify(joined.report), JSON.stringify(expected));
-    cases.push({ modules, data, profile, cuts, plan, rows, replies, report: expected });
+    cases.push({ modules, data, profile, cuts, owners, plan, rows, replies, report: expected });
     worker.close();
     return { ...joined, rows };
   }
 
   for (const lang of ["py", "ts", "rs"]) {
+    // Reuse each map and judge across edits. Recut the corresponding
+    // fresh snapshot for every worker, including on header-only edits.
+    for (const {names, steps} of windows) {
+      const files = names.map(id => `target/${id.replace(".", "_")}.${lang}.wasm`);
+      const checks = files.map(path => new Rule(plain, schema, readFileSync(path)));
+      for (const check of checks) {
+        assert.deepEqual(check.check(), []);
+        check.remember();
+      }
+      const map = openMap(plain, schema, JSON.stringify(steps[0].data));
+      for (const [i, {edit, data, expected}] of steps.entries()) {
+        if (i) ask(plain, "edit", JSON.stringify(edit));
+        const current = () => report(plain, checks, "", [], {recordPasses:true});
+        const whole = current();
+        assert.deepEqual(whole, expected, `${lang} ${names} edit ${i}`);
+        assert.deepEqual(current(), whole, "replay after edit");
+        // Give the two ends different workers, even when their positions
+        // share a cell. Scheduling must not change the owner of the pair.
+        const owners = names.includes("post.pair")
+          ? Object.fromEntries(data.post.map(p => [p.id, p.id === "A" ? [0, 0] : [1, 1]]))
+          : {};
+        pieces(files, JSON.stringify(data), "", whole, owners);
+      }
+      for (const check of checks) check.close();
+      plain.drop_map(map);
+    }
     const modules = names.map(name => `target/${name}.${lang}.wasm`);
     // Trying a rule on a map also runs it with diagnostic limits. These
     // must respect the same horizon, even when the primary is a minimum.

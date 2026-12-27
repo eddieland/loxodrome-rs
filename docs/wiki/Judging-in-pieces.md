@@ -12,7 +12,7 @@ The source rejects every claimant to a repeated id and lists each occurrence in 
 
 ## Give the job one owner
 
-A job is one rule and one first id. All occurrences of its judged link belong together. The **first drawn position** picks the owner, even for a long line. A position on a cut goes north or east. A row without positions goes to piece (0, 0). Another piece can read that row without owning the job.
+A job is one rule and one first id. All occurrences of its judged link belong together. The **first drawn position** picks the owner, even for a long line. A position on a cut goes north or east. A row without positions goes to piece (0, 0). The host can override either default for selected first ids with `owners`. For a gate drawn by two linked posts, give its id the cell of one post. This moves every job on the gate. Its inputs, searches and report order stay the same. Another piece can read that row without owning the job.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
   J --> A[Jobs and report]
 ```
 
-Start with a complete snapshot and the **compiled** rules, even in Python. [[Hosts]] gives the three APIs. Workers and source must agree on layout, modules, settings and budgets. These are trusted participants. No receipt can show that the source knew about every row.
+Start with one snapshot and the **compiled** rules, even in Python. A survey window belongs to the **source**. Every worker receives that same `covers` header. A worker boundary is just a delivery choice. See [[Missing values]] for the difference between a window, an empty table and an absent one. [[Hosts]] gives the three APIs. Workers and source must agree on layout, modules, settings and budgets. These are trusted participants. No receipt can show that the source knew about every row.
 
 1. **Cut.** [The planner](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/pieces.rs) asks the spatial index for candidates around the whole shape within the declared reach plus 1 mm. The search can return extras. That margin affects delivery only. P still asks for 2 m. Keep all of S, even the far end.
 2. **Follow the links.** A nearby thing can lead outside the margin. Follow the links the rule or a measurement could use until there are no new ids. Include parents needed for exceptions. For a list with no position, search around reachable shapes. Check the forward lists that establish reverse links. This can require rows even on a branch the rule never takes.
@@ -34,7 +34,7 @@ Start with a complete snapshot and the **compiled** rules, even in Python. [[Hos
 
 `written` counts entries on the source alone. Taking the length after following the links requires the destination rows. A job lists ids already absent at the source in `absent`. Only a read that needs one gives a gap. A row in `need` that fails to arrive gives a delivery gap.
 
-With `precedes` the earlier end owns a symmetric pair. Workers belong to a whole sweep, so processing a single job creates no selection gap. The earlier end has its own job.
+With `precedes` the earlier end owns a symmetric pair. Workers belong to a whole sweep, so processing a single job creates no selection gap. If the earlier end was supplied, its job owns the pair even when the host moves it to another worker. An uncovered search gives a gap on the searching end before it can identify partners.
 
 With complete evidence, well-behaved rules and successful execution in both modes, expect the same report bytes in that host. Read `jobs` too. A job can be `passed`, `findings` or `no_verdict`. A gap on one occurrence wins over a finding on another in the job status. `said` keeps that finding. A stopped rule loses its partial findings and passes across workers in the report.
 
@@ -46,6 +46,7 @@ For comparison keys, enable `record_passes=True` in Python, `recordPasses: true`
 | A row or answer was lost | `missing_rows` lists absent inputs. `missing_reply` signals a missing answer with inputs accounted for. |
 | A first row was rejected | Check `schema` or `missing_thing` and match the id to `report.findings`. |
 | Expansion could not finish | `input_budget` names the id that exceeded the budget. |
+| A search or link could leave the survey | `outside_coverage` names the table. Extend the survey or, for reverse reads, provide a justified link bound. Moving the job cannot add evidence. |
 | The map lacks evidence | `missing_table` names the absent list. For `unknown_incoming`, the manifest identifies a source whose destinations are unknown even outside this piece. The worker checks when the rule reads the reverse list. |
 
 ## Five jobs that change the answer

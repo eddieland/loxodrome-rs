@@ -36,7 +36,7 @@ def main() -> None:
                 raise AssertionError(f"{before} did not turn {test} red\n{result.stdout}")
             print(f"red without {before}  ({test})", flush=True)
 
-        remove(SOURCE, "x <= p.lat_ndeg", "x < p.lat_ndeg", SEARCH)
+        remove(SOURCE, "y <= p.lat_ndeg", "y < p.lat_ndeg", SEARCH)
         remove(SOURCE, "x <= p.lon_ndeg", "x < p.lon_ndeg", SEARCH)
         remove(
             SOURCE,
@@ -62,7 +62,7 @@ def main() -> None:
         remove(SOURCE, "while next < rows.len()", "while next < ends", LINKS)
         remove(SOURCE, "if seen.insert(t)", "if seen.insert(t) || true", LINKS)
         remove(SOURCE, "if rows.len() >= self.budget", "if false", LINKS)
-        remove(SOURCE, "if !evidence.unknown.is_empty()", "if false", LINKS)
+        remove(SOURCE, "incomplete: map.incomplete.clone(),", "incomplete: Default::default(),", LINKS)
         remove(
             SOURCE,
             "omitted: map.omitted.clone(),",

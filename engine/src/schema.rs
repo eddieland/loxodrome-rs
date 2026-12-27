@@ -231,12 +231,12 @@ impl Schema {
       }
     }
     if self.kinds.iter().any(|k| {
-      k.name == "crs"
+      matches!(k.name.as_str(), "crs" | "covers")
         || k
           .number
           .is_some_and(|n| self.of(n).filter(|p| p.geometry()).count() > 1)
     }) {
-      return Err("use at most one named line per kind and leave crs for the map".into());
+      return Err("use at most one named line per kind and leave crs and covers for the map".into());
     }
     Ok(())
   }

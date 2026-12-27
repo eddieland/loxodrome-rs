@@ -223,7 +223,7 @@ fn on_known<T: Default>(call: impl FnOnce(&Map) -> T) -> T {
 
 #[cfg(feature = "pieces")]
 fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
-  use crate::pieces::{self, Cuts, Inputs, Job, Manifest, Module, Plan, Receipt};
+  use crate::pieces::{self, Cuts, Inputs, Job, Manifest, Module, Owners, Plan, Receipt};
   match name {
     "piece_check" => {
       pieces::checking();
@@ -235,8 +235,8 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
       },
     )),
     "piece_cut" => answer(two(given).and_then(
-      |(layout, data, rules, cuts, max): (String, String, Vec<Inputs>, Cuts, usize)| {
-        pieces::cut(&layout, &data, &rules, &cuts, max)
+      |(layout, data, rules, cuts, max, owners): (String, String, Vec<Inputs>, Cuts, usize, Owners)| {
+        pieces::cut_with_owners(&layout, &data, &rules, &cuts, max, &owners)
       },
     )),
     "piece_prepare" => answer(two(given).and_then(
