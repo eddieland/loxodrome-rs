@@ -35,7 +35,7 @@ use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_
 pub fn command(mut given: Vec<String>) -> u8 {
   const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
-    Trial rules do not affect status. Check problems and gaps even on 0.";
+    Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
   if given == ["--help"] || given == ["-h"] {
     println!("{USAGE}");
     return 0;
@@ -57,13 +57,13 @@ pub fn command(mut given: Vec<String>) -> u8 {
     return 2;
   };
   match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile, record_passes)) {
-    Ok((said, absent)) => {
+    Ok(said) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
         return 3;
       }
       if as_text {
-        print!("{}", lines(&said, absent));
+        print!("{}", lines(&said));
       } else {
         println!("{said:#}");
       }
@@ -131,7 +131,11 @@ pub(crate) fn bound(finding: &Value) -> &'static str {
   }
 }
 
-fn lines(report: &Value, mut absent: BTreeSet<String>) -> String {
+fn lines(report: &Value) -> String {
+  let mut absent = BTreeSet::new();
+  if let Some(tables) = report["missing_tables"].as_object() {
+    absent.extend(tables.keys().cloned());
+  }
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
   let (mut out, mut sums) = (String::new(), String::new());
@@ -214,7 +218,7 @@ fn run(
   (budgets, grants): &(Budgets, u32),
   profile: &str,
   record_passes: bool,
-) -> Result<(Value, BTreeSet<String>), String> {
+) -> Result<Value, String> {
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
   let schema = text(schema)?;
   let mut map = Schema::read(&schema).and_then(Map::new)?;
@@ -278,20 +282,11 @@ fn run(
   }
   let data = match text(map_file) {
     Ok(text) => text,
-    Err(error) => return Ok((crate::refused(rows::fatal(&error), record_passes), BTreeSet::new())),
+    Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
   };
   if let Err(error) = rows::edit(&mut map, &data) {
-    return Ok((
-      crate::refused(rows::refused(&schema, &data, &error), record_passes),
-      BTreeSet::new(),
-    ));
+    return Ok(crate::refused(rows::refused(&schema, &data, &error), record_passes));
   }
-  // A missing first table produces no jobs, hence no gaps to count.
-  let absent = all
-    .iter()
-    .flat_map(Rule::first_kinds)
-    .filter_map(|kind| map.missing_table(kind).map(str::to_owned))
-    .collect();
   let map = with(|session| session.hold_map(map));
   let said = report_open_recording(&mut all, profile, record_passes);
   drop_map(map);
@@ -319,7 +314,7 @@ fn run(
       );
     }
   }
-  Ok((said, absent))
+  Ok(said)
 }
 
 /// A rule that says what its examples expect.
@@ -348,7 +343,7 @@ mod tests {
     report["findings"].as_array_mut().unwrap().push(one.clone());
     one["at"] = json!({"lon_ndeg":1,"lat_ndeg":2});
     report["tried"] = json!({"findings":[one]});
-    let printed = lines(&report, Default::default());
+    let printed = lines(&report);
     assert!(printed.contains("P: longitude -12.345678901°, latitude 34.000000000°"));
     assert!(printed.contains("P: place unknown"));
     assert!(printed.contains("on trial: post.room: P: longitude 0.000000001°, latitude 0.000000002°"));
@@ -357,8 +352,9 @@ mod tests {
   #[test]
   fn missing_tables_are_named_once_beside_the_counts() {
     let gap = json!({"rule":"frame.posts","subjects":["S"],"reason":"missing_table","about":"post"});
-    let report = json!({"gaps":[gap,gap],"tried":{"gaps":[gap]}});
-    let printed = lines(&report, ["slide".into()].into());
+    let report = json!({"gaps":[gap,gap],"tried":{"gaps":[gap]},
+      "missing_tables":{"post":["post.load"],"slide":["frame.posts"]}});
+    let printed = lines(&report);
     assert!(printed.contains("without a verdict: 2"));
     assert_eq!(printed.matches("post table is absent").count(), 1);
     assert!(printed.contains("write \"post\": [] if it is empty"));

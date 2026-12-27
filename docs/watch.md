@@ -16,6 +16,7 @@ comparison. Ctrl-C removes the private build.
 
 `--once --json` compares with the last successful run for this rule, map and profile
 in `target/watch/`. Read `build`, `examples` (empty lists pass), `judge` and `diff`.
+A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
 Watch polls file metadata every 40 ms (200 ms for helpers and measures) and

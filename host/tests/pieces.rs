@@ -107,6 +107,30 @@ fn a_count_hidden_behind_a_wrong_declaration_is_refused_on_examples() {
 }
 
 #[test]
+fn missing_starting_tables_survive_a_plan_without_jobs() {
+  let schema = layout().json();
+  let modules = [compiled(false, false), compiled(true, false)];
+  let bytes = modules.each_ref().map(Vec::as_slice);
+  let host = Host::new().unwrap();
+  let mut rules = bytes.map(|b| Rule::new(&host, &schema, b, &[]).unwrap());
+  let worker = Pieces::new(&schema, &bytes, "", &Default::default(), &Default::default()).unwrap();
+  let missing = json!({"crs":"OGC:CRS84"}).to_string();
+  let empty = json!({"crs":"OGC:CRS84","track":[]}).to_string();
+  let mut said = report(&schema, &missing, &mut rules, "").unwrap();
+  let cut = worker.cut(&missing, &Default::default(), 10).unwrap();
+  let joined = worker.join(&cut.plan, vec![]).unwrap();
+  assert!(joined.jobs.is_empty());
+  assert_eq!(joined.report, said);
+  let notice = said.as_object_mut().unwrap().remove("missing_tables");
+  assert_eq!(notice, Some(json!({"track":["track.incoming","track.walk"]})));
+  assert_eq!(said, report(&schema, &empty, &mut rules, "").unwrap());
+
+  let mut changed = json!(cut.plan);
+  changed["missing_tables"] = json!({});
+  assert!(worker.join(&serde_json::from_value(changed).unwrap(), vec![]).is_err());
+}
+
+#[test]
 fn walk_and_reverse_agree_or_name_the_missing_row() {
   let schema = layout().json();
   let modules = [compiled(false, false), compiled(true, false)];

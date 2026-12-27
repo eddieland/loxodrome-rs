@@ -77,12 +77,12 @@ export function openMap(core, schema, rows) {
 
 /** What a rule says of the open map, or why it stopped, for `together`. */
 export function heard(core, rule, options) {
-  const { id, trial } = rule.facts;
+  const { id, trial, kinds } = rule.facts;
   try {
     const said = rule.all(options);
-    return { id, trial, said, notes: ask(core, "rule_notes", "", rule.number) };
+    return { id, trial, kinds, said, notes: ask(core, "rule_notes", "", rule.number) };
   } catch ({ message }) {
-    return { id, trial, why: message };
+    return { id, trial, kinds, why: message };
   }
 }
 
@@ -113,6 +113,10 @@ export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule
 export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile), recordPasses = false) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
   const out = { problems: [], ...lists(), tried: lists() };
+  // A checked join has the source's inventory, regardless of the selected map.
+  const missing = checks.missing_tables ?? ask(core, "missing_tables",
+    JSON.stringify(all.filter(one => one.kinds).map(({ id, kinds }) => [id, kinds])));
+  if (Object.keys(missing).length) out.missing_tables = missing;
   if (recordPasses) {
     out.passed = [];
     out.tried.passed = [];

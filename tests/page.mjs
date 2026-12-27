@@ -61,7 +61,7 @@ if (second.findings.length !== first.findings.length + 1) wrong.push("the drag c
 // A rule that stops has no verdict on anything, and nothing may look as if it passed.
 await page.route("**/rules.mjs", async (route) => {
   const text = readFileSync("page/rules.mjs", "utf8");
-  await route.fulfill({ contentType: "text/javascript", body: text.replace("const said = rule.all();", 'throw new Error("it stopped");') });
+  await route.fulfill({ contentType: "text/javascript", body: text + '\nRule.prototype.all = () => { throw new Error("it stopped"); };' });
 });
 await page.reload();
 await page.waitForSelector("circle", { timeout: 10_000 }).catch(() => {});
@@ -94,6 +94,18 @@ await page.waitForFunction(() => document.body.dataset.said);
 const withBadUnit = JSON.parse(await page.evaluate(() => document.body.dataset.said));
 if (withBadUnit.findings[0]?.rule !== "schema.invalid_unit" || await page.locator("svg path").count() !== 1) {
   wrong.push(`a bad unit should leave its row visible: ${JSON.stringify(withBadUnit)}`);
+}
+
+await page.unroute("**/map.json");
+for (const data of [{ crs: "OGC:CRS84" }, { crs: "OGC:CRS84", swing: [] }]) {
+  await page.route("**/map.json", (route) => route.fulfill({ json: data }));
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.said);
+  const notices = await page.locator("li").filter({ hasText: "swing table is absent" }).allTextContents();
+  if (data.swing ? notices.length : notices.length !== 1 || !notices[0].includes("swing.room")) {
+    wrong.push(`unexpected notices on ${JSON.stringify(data)}: ${JSON.stringify(notices)}`);
+  }
+  await page.unroute("**/map.json");
 }
 
 await browser.close();

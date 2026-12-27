@@ -68,9 +68,11 @@ for (const ending of CALLING) {
   const [drops, total] = ["chute_drops", "slide_total"].map((name) => `target/${name}.${ending}.wasm`);
   const said = JSON.parse(judge("target/park.json", CHUTES, drops, total, MEASURES));
   if (!isRight(said)) wrong.push(`${ending}: ${JSON.stringify(said)}`);
+  if (!same(said.missing_tables, { slide: ["slide.total"] })) wrong.push(JSON.stringify(said));
   // Counting changes nothing, and gives the same count for each language.
+  const uncounted = JSON.parse(judge("target/park.json", CHUTES, MEASURES, drops));
   const counted = tell("--cost", "target/park.json", CHUTES, MEASURES, drops);
-  if (!same(JSON.parse(counted.stdout), said)) wrong.push(counted.stdout);
+  if (!same(JSON.parse(counted.stdout), uncounted)) wrong.push(counted.stdout);
   const costs = [...counted.stderr.matchAll(/asks (\w+): (\d+) calls, (\d+ words, \d+ steps)/g)].map(([, ...one]) => one);
   asked.push(costs);
   if (!same(costs.map(([name, calls]) => [name, calls]), [["drops", "3"], ["sand", "3"], ["steepest", "5"]])) wrong.push(counted.stderr);

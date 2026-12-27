@@ -52,6 +52,8 @@ class Outcome:
         #: Rule and property that the data does not have, with the number of
         #: things that got no verdict for it.
         self.not_in_data: dict[tuple[str, str], int] = {}
+        #: Absent starting tables and the rules that would judge their rows.
+        self.missing_tables: dict[str, list[str]] = {}
 
     def add(self, other: Outcome) -> None:
         """Add what was said about other things."""
@@ -63,6 +65,8 @@ class Outcome:
         self.gaps += other.gaps
         for key, count in other.not_in_data.items():
             self.not_in_data[key] = self.not_in_data.get(key, 0) + count
+        for table, rules in other.missing_tables.items():
+            self.missing_tables[table] = sorted(set(self.missing_tables.get(table, ())).union(rules))
 
     def sorted(self) -> Outcome:
         """The same in the order of ids."""
@@ -208,7 +212,9 @@ class Judge:
             core.judge_passes(self.number, 1)
         try:
             self._batch(core.subjects(self.judges))
-            return self.said()[0]
+            out = self.said()[0]
+            out.missing_tables = core.missing_tables([(self.rule.rule.id, self.judges)])
+            return out
         finally:
             if record_passes:
                 core.judge_passes(self.number, 0)
@@ -381,6 +387,7 @@ class Live:
         if self._record_passes:
             out.passed = []
         out.findings.extend(self.on.findings)
+        out.missing_tables = core.missing_tables([(judge.rule.rule.id, judge.judges) for judge in self.judges])
         for said in self.said.values():
             out.add(said)
         return out.sorted()

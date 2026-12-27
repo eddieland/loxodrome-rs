@@ -42,7 +42,7 @@ From `tests/park` import the generated types from `tests.park.kinds` in Python a
 
 Give each map and edit `"crs":"OGC:CRS84"` with longitude first. Keep `"units": {"swing": {"height": "m"}}` in the map for plain quantities. Give `[]` for a known empty table. See the [park survey guide](docs/geometry.md) for named geometry. In examples draw one position per corner. The engine closes an area. A finding points at the first position by default. In `fails` use `mm(299)` for a length and a plain number for a count.
 
-Exit codes for `lox judge` and `lox-judge` in priority order are 2 for setup or usage errors, 3 for a refused map, 1 for a rule set aside, 4 for findings and 0 otherwise. A refused map gives a fatal problem and no verdicts. Trial rules leave the status unchanged. `make judge` treats 4 as success. Read `gaps` even on 0.
+Exit codes for `lox judge` and `lox-judge` in priority order are 2 for setup or usage errors, 3 for a refused map, 1 for a rule set aside, 4 for findings and 0 otherwise. A refused map gives a fatal problem and no verdicts. Trial rules leave the status unchanged. `make judge` treats 4 as success. Read `gaps` and [`missing_tables`](docs/results.md) even on 0.
 
 ## If it is slow
 

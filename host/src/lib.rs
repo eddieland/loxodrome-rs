@@ -969,6 +969,10 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
     .into_iter()
     .map(|(rule, text)| json!({ "rule": rule, "text": text }));
   let mut out = counts.said();
+  let missing = session::missing_tables(rules.iter().map(|r| (r.id().to_owned(), r.first_kinds())).collect());
+  if !missing.is_empty() {
+    out["missing_tables"] = json!(missing);
+  }
   out["problems"] = json!([]);
   out["tried"] = tried.said();
   out["notes"] = notes.collect();

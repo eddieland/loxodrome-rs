@@ -10,7 +10,11 @@ The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, incl
 
 The text from `lox judge` gives each finding’s `at` in degrees, longitude first. A schema finding without coordinates says `place unknown`.
 
-For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
+For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A read that needs an absent table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
+
+If the chute table is absent, rules starting there have no chute to judge and give no gap.
+Even on exit 0, check `report.get("missing_tables", {}).get("chute", [])` for their ids, including trial rules.
+An explicit `"chute": []` gives no notice. Older reports lack this field, so check the original map for coverage.
 
 ## When a finding disappears
 

@@ -40,7 +40,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.epilog = (
                 "Exit codes in priority order are 2 for usage or setup, 3 for a refused map (JSON), "
                 "1 for a rule set aside, 4 for findings and 0 otherwise. Trial rules do not count. "
-                "Check problems and gaps even on 0."
+                "Check problems, gaps, not_in_data and missing_tables even on 0."
             )
         if name in ("judge", "explain", "watch"):
             parser.add_argument(

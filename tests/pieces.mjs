@@ -202,6 +202,8 @@ for(const lang of ["py","rs","ts"]){
   delete window.net;
   const absentNet = check(worker,rules,JSON.stringify(window),borders);
   assert.ok(absentNet.report.gaps.some(g => g.reason === "missing_table" && g.about === "net"));
+  assert.deepEqual(absentNet.report.missing_tables.net, ["net.tested", "post.near"]);
+  assert.equal(absentNet.report.missing_tables.slide, undefined);
   cases.push({...absentNet,modules});
   const lone = {crs:"OGC:CRS84",post:[point("P",0)],net:[],
     slide:[part("S1",["P"],0),part("S2",undefined,90000)]};
@@ -210,6 +212,9 @@ for(const lang of ["py","rs","ts"]){
   cases.push({...partial,modules});
   const empty=check(worker,rules,JSON.stringify({crs:"OGC:CRS84"}),[[],[]]);
   assert.deepEqual(empty.replies,[]);
+  assert.deepEqual(empty.report.missing_tables.chute, ["chute.drops", "chute.ends", "chute.grade", "chute.run"]);
+  assert.ok(empty.report.missing_tables.post.includes("post.passage")); // On trial.
+  cases.push({...empty, modules});
   for(const rule of rules)rule.close();
   own.close();
   worker.close();

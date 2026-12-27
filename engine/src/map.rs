@@ -361,6 +361,27 @@ impl Map {
     (!self.tables.get(index)?.is_told).then(|| self.schema.table(kind))
   }
 
+  /// Rule ids by absent starting table. A base kind can cover several
+  /// concrete tables, even when some of the others supplied subjects.
+  pub fn missing_tables<'a>(
+    &self,
+    rules: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+  ) -> BTreeMap<String, Vec<String>> {
+    let mut missing = BTreeMap::<String, Vec<String>>::new();
+    for (id, kinds) in rules {
+      for &kind in kinds {
+        if let Some(table) = self.missing_table(kind) {
+          missing.entry(table.to_owned()).or_default().push(id.to_owned());
+        }
+      }
+    }
+    for ids in missing.values_mut() {
+      ids.sort_unstable();
+      ids.dedup();
+    }
+    missing
+  }
+
   /// Give an actual rejection priority over a possible absence elsewhere
   /// in the same list. Each occurrence can have a different cause.
   pub(crate) fn link_failure(

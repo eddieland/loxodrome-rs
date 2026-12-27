@@ -47,7 +47,7 @@ def judge(
             refused["tried"]["passed"] = []
         return refused
     counts, tried = Lists(record_passes), Lists(record_passes)
-    accepted: set[str] = set()
+    accepted: dict[str, list[int]] = {}
     checks = json.loads(core.validation(profile))
     counts.out.findings.extend(checks["findings"])
     notes = core.strangers(profile, [rule.rule.id for rule in use.rules] + checks["ids"])
@@ -64,7 +64,7 @@ def judge(
                     raise SchemaError(f"another rule is called {rule.rule.id} too. Give one of them another id")
                 if wrong := check(use.schema, rule):
                     raise SchemaError("\n".join(wrong))
-                accepted.add(rule.rule.id)
+                accepted[rule.rule.id] = judge.judges
                 on.use()
                 with within(SECONDS, rule):
                     lists.out.add(judge.all(record_passes=record_passes))
@@ -81,6 +81,9 @@ def judge(
         "tried": tried.said(),
         "notes": [{"rule": id, "text": text} for id, text in sorted(notes)],
     }
+    on.use()
+    if missing := core.missing_tables(list(accepted.items())):
+        said["missing_tables"] = missing
     on.close()
     return said
 

@@ -247,6 +247,8 @@ def _groups(result: Record) -> dict[tuple[str, str, bool], list[Any]]:
         for name, errors in result["examples"].items():
             groups["example", name, False].append(errors)
         judge = result["judge"]
+        for table, rules in judge.get("missing_tables", {}).items():
+            groups["missing_table", table, False].append(rules)
         for trial, part in enumerate((judge, judge["tried"])):
             for kind in ("finding", "gap", "note", "stopped"):
                 for item in part.get("stopped" if kind == "stopped" else kind + "s", []):
@@ -315,6 +317,9 @@ def _text(result: Record, changes: list[Record]) -> str:
             detail = f"{item['reason']} {item.get('about') or ''}"
         elif kind == "not_in_data":
             detail = f"{item} times"
+        elif kind == "missing_table":
+            label = f"{entry['change']} missing table {key}"
+            detail = ", ".join(item)
         elif kind == "stopped":
             detail = "running again" if entry["change"] == "gone" else item["why"].splitlines()[0]
         else:

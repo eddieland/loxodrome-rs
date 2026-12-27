@@ -343,6 +343,7 @@ pub struct Merged {
   pub jobs: Vec<Answer>,
   pub heard: Vec<Heard>,
   pub findings: Vec<Value>,
+  pub missing_tables: BTreeMap<String, Vec<String>>,
 }
 
 /// Check replies against the original plan. Retain the original order of
@@ -468,5 +469,6 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
     jobs,
     heard,
     findings: plan.findings.clone(),
+    missing_tables: plan.missing_tables.clone(),
   })
 }
