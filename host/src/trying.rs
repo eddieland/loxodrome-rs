@@ -692,6 +692,7 @@ impl Tried<'_> {
     let mut section = self.section.clone();
     let rule = &mut section["rule"];
     rule["limit"]["name"] = json!(self.smallest());
+    rule["limit"]["shared"] = Value::Null;
     // This probe forces a failure on every reading. A real upper end
     // would hide the readings that pass above the band.
     if let Some(upper) = rule["limit"]["upper"].take().as_str() {

@@ -121,6 +121,16 @@ one unit inside each. Name the band by its lower end. A finding adds
 assignment as `limit.value`. For several failing pairs prefer the largest
 lower end, then the first pair in selector order.
 
+The layout's `shared` object maps names to whole `value`, required `why`,
+optional quantity `of` and optional `range`. It contributes to the schema
+digest. A limit or band end may name one shared number in place of its
+local settings. The filled entry records the name in `shared` and the
+resolved default, reason and range. Require the same quantity and unit.
+Inputs and shared definitions take literals only. A profile's reserved
+`[shared]` table requires the schema version and a reason. Validate all
+its names and whole values, apply them before rule-specific choices,
+then check the resulting bands. No reading depends on a shared value.
+
 Slots count from zero in declaration order in `numbers`, excluding the
 primary limit. `rule_input(i32) -> f64` reads an input in base units.
 `rule_also(i32, f64) -> i32` gives an additional reading in base units,

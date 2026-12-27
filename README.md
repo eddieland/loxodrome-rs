@@ -172,7 +172,7 @@ the broken limit in a single finding. When a rule emits several measurements,
 a reviewer can [compare every target again](docs/numbers.md#three-readings-from-one-post)
 after a limit edit without repeating the search.
 
-[Three reviews](docs/limits.md) ·
+[Share a number across rules](docs/numbers.md#share-a-number) · [Three reviews](docs/limits.md) ·
 [Write and test the rule in Python, Rust or TypeScript](docs/numbers.md).
 
 ### Limits for others, and rules on trial

@@ -30,6 +30,35 @@ With an unknown selector, try each possible pair together. A finding
 gives the lower end in `limit` and the matching upper end in `limit.upper`,
 each with the exception that set it.
 
+## Share a number
+
+Review walking space once in the folder's `schema.toml`.
+
+```toml
+[shared]
+passage_mm = { of = "Length", value = 1500, range = [500, 2000], why = "Walking space around a post" }
+```
+
+Both [post.room](../tests/park/rules/post_room.toml) and
+[post.clear](../tests/park/rules/post_clear.toml) write
+`min_room_mm = "passage_mm"`. Use a quoted name in place of the whole
+entry under `[numbers]` for another limit or a band's upper end.
+Keep `why` and `range` with the shared value. Omit `of` for counts.
+Names must match the quantity and unit. Use no expressions or chains.
+Rebuild after changing the schema.
+
+A profile changes both rules together. Use the **schema version** here.
+
+```toml
+[shared]
+version = 2
+passage_mm = 1800
+why = "More visitors at weekends"
+```
+
+A choice under a rule's own id overrides the shared default for that rule.
+Exceptions still apply. Examples keep the original values.
+
 ## Change a number
 
 Here is the entire file `rules/chute_run.toml` in the invented park.

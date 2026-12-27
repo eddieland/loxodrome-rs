@@ -57,6 +57,8 @@ With a missing selector, the engine considers all possible limits. [[Missing val
 
 A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. Judge a forward link. A computed reverse link cannot be the link the rule judges.
 
+For a number reviewed once for the folder, see [shared settings](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#share-a-number).
+
 Use `Below` or `Above` when equality itself is a fault.
 
 For one measurement that fails strictly between two settings, use [a band](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#fail-between-two-values). The finding gives both ends.

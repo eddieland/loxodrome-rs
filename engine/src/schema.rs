@@ -32,6 +32,9 @@ pub struct Schema {
   #[serde(default)]
   pub measures: HashMap<String, Measure>,
   pub limits_by: Vec<String>,
+  /// Named defaults reviewed once for the folder.
+  #[serde(default)]
+  pub shared: BTreeMap<String, crate::settings::Shared>,
   pub quantities: HashMap<String, HashMap<String, f64>>,
   pub kinds: Vec<Kind>,
   /// Of all kinds, by number.
@@ -176,6 +179,9 @@ impl Schema {
     }
     schema.properties = properties;
     schema.check_lines()?;
+    for (name, number) in &schema.shared {
+      number.check(&schema, name, number.value, false)?;
+    }
     for (n, &index) in schema.tables.iter().enumerate() {
       let shape = match schema.of(n as u8).find(|p| p.geometry()).map(|p| p.holds.as_str()) {
         Some("point") => Shape::Point,

@@ -8,7 +8,16 @@ use toml::de::{DeTable, DeValue};
 
 use crate::layout::{BUILT_IN, Held, Kind, Layout, Measure, PLAIN, Property, Units, built_in, list, table};
 
-const TOP: [&str; 7] = ["crs", "name", "version", "limits_by", "quantity", "kind", "measure"];
+const TOP: [&str; 8] = [
+  "shared",
+  "crs",
+  "name",
+  "version",
+  "limits_by",
+  "quantity",
+  "kind",
+  "measure",
+];
 const OF_KIND: [&str; 2] = ["is", "about"];
 const OF_PROPERTY: [&str; 13] = [
   "datum",
@@ -71,6 +80,10 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
   let mut lines = Lines::new();
   if let Some((key, _)) = top.get_key_value("limits_by") {
     lines.insert("limits_by".to_owned(), file.line(key.span().start));
+  }
+  for (name, start, said) in file.tables(top, "shared")? {
+    let shared = loxodrome_engine::settings::shared(&name, said).map_err(|e| file.at(start, &e))?;
+    layout.shared.insert(name, shared);
   }
   for (quantity, start, said) in file.tables(top, "quantity")? {
     lines.insert(quantity.clone(), file.line(start));

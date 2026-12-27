@@ -5,6 +5,10 @@ name = "park"
 version = 2
 limits_by = ["corner", "age_group", "staffed", "has_rail", "is_wet"]
 
+[shared]
+passage_mm = { of = "Length", value = 1500, range = [500, 2000], why = "Walking space around a post" }
+headroom_mm = { of = "Length", value = 3000, range = [1500, 4000], why = "Space to pass underneath" }
+
 [quantity.Weight]
 units = { g = 1, kg = 1000 }
 

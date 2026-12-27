@@ -138,6 +138,7 @@ pub(crate) struct Limit {
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub stricter: i8,
   pub upper: Option<String>,
+  pub shared: Option<String>,
   #[serde(default)]
   pub break_at: bool,
   why: String,
@@ -151,6 +152,7 @@ pub(crate) struct Number {
   pub of: Option<String>,
   pub stricter: i8,
   pub upper: Option<String>,
+  pub shared: Option<String>,
   #[serde(default)]
   pub break_at: bool,
   pub value: Option<i64>,
@@ -178,17 +180,26 @@ impl Number {
   }
 
   pub fn check_value(&self, value: i64, profile: bool) -> Result<(), String> {
-    let name = &self.name;
-    if (value as f64 * self.unit.factor).abs() >= crate::rows::TOO_LARGE {
-      return Err(format!("{name} is too large in its smallest unit"));
+    check_value(&self.name, &self.unit, self.range, value, profile)
+  }
+}
+
+pub(crate) fn check_value(
+  name: &str,
+  unit: &Unit,
+  range: Option<[i64; 2]>,
+  value: i64,
+  profile: bool,
+) -> Result<(), String> {
+  if (value as f64 * unit.factor).abs() >= crate::rows::TOO_LARGE {
+    return Err(format!("{name} is too large in its smallest unit"));
+  }
+  match range {
+    None if profile => Err(format!("nobody else may set {name}: its file has no range")),
+    Some([low, high]) if low >= high || !(low..=high).contains(&value) => {
+      Err(format!("{name} = {value}, and it can be {low} to {high}"))
     }
-    match self.range {
-      None if profile => Err(format!("nobody else may set {name}: its file has no range")),
-      Some([low, high]) if low >= high || !(low..=high).contains(&value) => {
-        Err(format!("{name} = {value}, and it can be {low} to {high}"))
-      }
-      _ => Ok(()),
-    }
+    _ => Ok(()),
   }
 }
 
@@ -364,6 +375,9 @@ impl Section {
     }
     let mut section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
+    if id == "shared" {
+      return Err("Choose another rule id because [shared] holds folder settings".into());
+    }
     if id.starts_with("schema.") {
       return Err("Rule names beginning with schema. belong to the engine.".into());
     }

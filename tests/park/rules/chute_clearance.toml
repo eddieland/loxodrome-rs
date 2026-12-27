@@ -5,4 +5,4 @@ why = "Up to a metre counts as one level"
 except = [{ where = { staffed = true }, level_mm = 1200, room_mm = 2800 }]
 
 [numbers]
-room_mm = { value = 3000, range = [1500, 4000], why = "Space to pass underneath" }
+room_mm = "headroom_mm"
