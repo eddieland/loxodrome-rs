@@ -125,13 +125,65 @@ def test_escaped_repeated_keys_and_gaps(tmp_path: Path) -> None:
         assert ("gap", "gone", gap) in turned and ("finding", "new", gap) in turned
 
 
-def test_reuse_and_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    park(tmp_path)
+@pytest.mark.parametrize("origin", ["post", "post.place()"])
+def test_reuse_and_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str) -> None:
     monkeypatch.chdir(tmp_path)
+    source = PARK / "rules/post_gap.py"
+    source.parent.mkdir(parents=True)
+    settings = source.with_suffix(".toml")
+    settings.write_text('severity = "error"\nmin_room_mm = "passage_mm"\n')
+
+    def schema(shared_mm: int) -> str:
+        return f"""
+name = "park"
+version = 2
+crs = "OGC:CRS84"
+[shared]
+passage_mm = {{ of = "Length", value = {shared_mm}, range = [500, 2000], why = "Walking space" }}
+[kind.Post]
+about = "A post."
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "Centre of the post."
+"""
+
+    def write_rule(diameter_mm: int) -> None:
+        source.write_text(f'''from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, meters, mm, near, rule
+
+from tests.park.kinds import Post
+
+
+@rule("post.gap", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(3), horizon=meters(3))
+def post_gap(post: Post) -> Measured:
+    """Leave walking space between posts."""
+    for other in near(Post, post, meters(3)):
+        return Measured({origin}.distance_to(other) - mm({diameter_mm}))
+    return Measured.nothing()
+
+
+EXAMPLES = [
+    Example("Alone", [draw(Post, "P", [(0, 0)])]),
+    Example(
+        "Close posts",
+        [draw(Post, "P", [(0, 0)]), draw(Post, "Q", [(0, 0.5)])],
+        fails("P", mm({500 - diameter_mm}), at=(0, 0)),
+        fails("Q", mm({500 - diameter_mm}), at=(0, 0.5)),
+    ),
+]
+''')
+
+    def move_post(lat_ndeg: int) -> None:
+        posts = [dict(id="P", geometry=[0, 0]), dict(id="Q", geometry=[0, lat_ndeg])]
+        MAP.write_text(json.dumps(dict(crs="OGC:CRS84", post=posts)))
+
+    SCHEMA.write_text(schema(1500))
+    write_rule(10)
+    move_post(12000)  # Centres about 1327 mm apart.
     profile = Path("busy.toml")
     profile.write_text("")
     before = core.selected()
-    session = watch._Watch(tmp_path / "work", RULE, MAP, profile)
+    session = watch._Watch(tmp_path / "work", source, MAP, profile)
     (tmp_path / "work").mkdir()
     reads = opens = 0
     read, edit = Path.read_text, core.edit
@@ -149,27 +201,29 @@ def test_reuse_and_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(Path, "read_text", read_text)
     monkeypatch.setattr(core, "edit", load)
 
-    def check(calls: int) -> None:
+    def check(calls: int, findings: int) -> None:
         result = session.evaluate(session.inputs())
         assert result["judge"] == full(tmp_path, "--profile", str(profile))
+        assert not result["judge"]["stopped"]
+        assert len(result["judge"]["findings"]) == findings
         assert result["calls"] == calls
 
     try:
-        check(4)
-        profile.write_text('[shared]\nversion=2\nwhy="More room"\npassage_mm=1700\n')
-        check(0)
-        SCHEMA.write_text(SCHEMA.read_text().replace("value = 1500", "value = 1400"))
-        check(4)
-        SETTINGS.write_text(limit(1300))
-        check(0)
-        RULE.write_text(RULE.read_text().replace("mm(300)", "mm(350)"))
-        check(4)
+        check(calls=2, findings=2)
+        profile.write_text('[shared]\nversion=2\nwhy="Narrow path"\npassage_mm=1000\n')
+        check(calls=0, findings=0)
+        SCHEMA.write_text(schema(1400))
+        check(calls=2, findings=0)
+        settings.write_text(limit(1300))
+        check(calls=0, findings=0)
+        write_rule(100)
+        check(calls=2, findings=2)
         assert (reads, opens) == (1, 1)
-        SCHEMA.write_text(SCHEMA.read_text().replace("toddlers", "young"))
-        check(4)
+        SCHEMA.write_text(schema(1400) + '[kind.Post.painted]\nholds = "bool"\nabout = "Painted post."\n')
+        check(calls=2, findings=2)
         assert (reads, opens) == (1, 2)
-        MAP.write_text('{"crs":"OGC:CRS84"}')
-        check(0)
+        move_post(15000)  # Now about 1659 mm apart.
+        check(calls=2, findings=0)
         assert (reads, opens) == (2, 3)
     finally:
         if session.opened is not None:
@@ -329,7 +383,11 @@ def languages() -> None:
                 for i in range(100):
                     if i in (10, 54):
                         path = source
-                        text = source.read_text().replace("mm(300", f"mm({rng.randint(250, 380)}")
+                        # Exercise both distance words without moving a search boundary past an example.
+                        text = source.read_text()
+                        if i == 10:
+                            text = text.replace("post.distance", "place.distance")
+                        assert text != (root / path).read_text()
                     elif i in (22, 72):
                         path = SCHEMA
                         text = SCHEMA.read_text().replace("value = 1500", f"value = {rng.randint(1100, 1599)}")
@@ -356,6 +414,8 @@ def languages() -> None:
                     assert "judge" in observed, (suffix, i, observed)
                     expected = full(oracle, "--make")
                     assert observed["judge"] == expected, (suffix, i, text, observed, expected)
+                    if path == source:
+                        assert observed["calls"] == 4, (suffix, i, observed)
                     apply(previous, observed)
                     previous = expected
                     reused += int(
