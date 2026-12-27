@@ -1162,18 +1162,19 @@ fn local_failures_are_gaps_with_distinct_reasons() {
 #[test]
 fn a_gap_can_name_a_thing_with_an_empty_id() {
   let rule = open(&section()).unwrap();
-  map(&json!({"thing":[{"id":"","likes":[]}]}));
-  judge_at(rule, 0, 0);
+  // A link can name the empty id even though a row with that id is anonymous.
+  map(&json!({"thing":[{"id":"a","likes":[""]}]}));
+  judge_at(rule, 1, 0);
   judge_gap_said(rule, "arithmetic", "").unwrap();
   let interpreted = judge_said(rule).unwrap();
 
-  judge_at(rule, 0, 0);
-  assert_eq!(judge_gap(rule, 8, 1, 0, 0), 0);
+  judge_at(rule, 1, 0);
+  assert_eq!(judge_gap(rule, 8, 1, 1, 0), 0);
   assert_eq!(judge_said(rule).unwrap(), interpreted);
   assert_eq!(interpreted["gaps"][0]["subjects"], json!([""]));
 
-  judge_at(rule, 0, 0);
-  assert_eq!(judge_gap(rule, 8, 1, 1, 0), -1);
+  judge_at(rule, 1, 0);
+  assert_eq!(judge_gap(rule, 8, 1, 2, 0), -1);
   assert!(judge_said(rule).unwrap_err().contains("something that there is not"));
 }
 

@@ -255,3 +255,28 @@ def test_stream_of_anonymous_edits_matches_all_occurrences_together() -> None:
                 judge.close()
     for judge in independent:
         judge.close()
+
+
+def test_replaying_a_rejected_or_removed_id_cannot_claim_a_second_occurrence() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    slide = rows.pop("slide")[0]
+    del slide["id"]
+    slide["age_group"] = "typo"
+    with closing(Map.of_rows(PARK.schema, {**rows, "slide": [slide, slide]})) as on:
+        for _ in range(2):
+            on.change({"slide": [{**slide, "id": "S"}]})
+            assert len(on.problems) == 2
+        on.change({"removed": ["S"]})
+        on.change({"slide": [{**slide, "id": "S"}]})
+        on.change({"slide": [{**slide, "id": "S", "age_group": None}]})
+        assert len(on.problems) == 1 and on.problems[0]["id"] is None
+
+
+def test_an_id_only_named_in_a_link_can_still_repair_an_object() -> None:
+    rows = json.loads(Path("tests/park/single.json").read_text())
+    post = rows["post"][0].copy()
+    del rows["post"][0]["id"]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        assert len(on.problems) == 2
+        on.change({"post": [post]})
+        assert not on.problems

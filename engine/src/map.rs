@@ -30,6 +30,9 @@ pub const EMPTY: f64 = f64::INFINITY;
 pub const TEXT_UNKNOWN: u32 = u32::MAX;
 /// A text that the data says is empty.
 pub const TEXT_EMPTY: u32 = u32::MAX - 1;
+/// An id mentioned only in links. Even a rejected or removed row has
+/// already used its id and cannot identify a second anonymous occurrence.
+const NO_ROW: u32 = u32::MAX;
 /// Number of links that the data does not have.
 const LINKS_UNKNOWN: u32 = u32::MAX;
 /// Whole numbers from here on are not kept exactly.
@@ -394,12 +397,19 @@ impl Map {
     }
   }
 
+  pub(crate) fn new_row_id(&self, id: &str) -> bool {
+    self
+      .ids
+      .find(id)
+      .is_none_or(|thing| self.rows[thing as usize] == NO_ROW)
+  }
+
   fn thing(&mut self, id: &str) -> Thing {
     let thing = self.ids.number(id);
     let all = thing as usize + 1;
     if self.kinds.len() < all {
       self.kinds.resize(all, NOT_HERE);
-      self.rows.resize(all, 0);
+      self.rows.resize(all, NO_ROW);
       self.first.resize(all, 0);
       self.count.resize(all, 0);
       self.has_heights.resize(all, false);
@@ -474,6 +484,7 @@ impl Map {
           omission.repair = defects.repairs.remove(&row);
         }
         let thing = self.thing(&omission.id);
+        self.rows[thing as usize] = row as u32;
         self.omitted.push(omission);
         self.take_away(thing);
         placed.push(None);

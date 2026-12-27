@@ -527,10 +527,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
             && row.malformed.is_none()
             && crate::map::check_id(id).is_ok()
             && !repeated.contains(id)
-            && map
-              .ids
-              .find(id)
-              .is_none_or(|thing| map.kind(thing) == crate::map::NOT_HERE)
+            && map.new_row_id(id)
             && claimed.insert(id)
         })
       });

@@ -262,7 +262,10 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 
 A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
 Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
-Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+Without a readable id, `id` is null. Each anonymous occurrence has a separate subject.
+In an incremental edit its key and subject also identify the edit. An incoming row with
+a new valid id can replace one occurrence of the same kind with a matching trusted
+outline, heights and remaining fields. Otherwise keep the evidence until a new snapshot. A gap names the affected judgement and why it has no verdict.
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
