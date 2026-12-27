@@ -1,0 +1,11 @@
+name = "park"
+version = 1
+crs = "OGC:CRS84"
+[kind.Rail]
+about = "A rail."
+[kind.Rail.geometry]
+holds = "line_z"
+unit = "mm"
+datum = "park-bench-1"
+required = true
+about = "From post to post."

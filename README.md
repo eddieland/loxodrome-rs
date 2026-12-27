@@ -29,6 +29,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 ## What there is on a map
 
 Start with [a surveyed slide in the park](docs/geometry.md) for a complete schema, map and rule.
+See [what layout 2 changes](bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
 
 [`schema.toml`](example/playground/schema.toml) has a table for each kind of thing and for each property:
 
