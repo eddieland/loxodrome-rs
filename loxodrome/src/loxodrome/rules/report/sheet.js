@@ -30,7 +30,7 @@ function blocks() {
       const severity = new Set(group.map(g=>g.severity));
       add(html`<h3>${prefix}${title(f)}</h3> <code>${id} v${version(f)}</code>
         <b>${included(group.length,n)} · ${severity.size===1?level(f):"Mixed"}</b>
-        <p>${[...new Set(group.flatMap(g=>[g.limit.name,g.limit.upper?.name].filter(Boolean)))].join(", ")}${next(f)?" · "+next(f):""}</p>`,
+        <p>${limitNames(group)}${next(f)?" · "+next(f):""}</p>`,
         group.map(g=>fault(g,severity.size>1)));
     }
     const issues = items.filter(f=>f.row);
@@ -41,7 +41,7 @@ function blocks() {
     add(prefix+"Gaps · no verdict",gaps.map(f=>html`<div class="gap"><code>${f.key}</code>
       <b>${cause(f)}</b><span>${f.cause||next(f)}</span></div>`));
     const stops = trial ? items.filter(f=>f.why) : sets.Stopped;
-    add(prefix+"Stopped · no results kept",stops.map(f=>html`<div class="issue"><code>${f.rule}</code> ${f.why}</div>`));
+    add(prefix+"Stopped · no results kept",stops.map(f=>html`<div class="issue"><code>${f.rule || f.file || "Module"}</code> ${f.why}</div>`));
   }
   if (missing.length || total(run.not_in_data) || total(run.tried.not_in_data) || run.notes.length)
     add("Coverage and notes",[html`<div class="issue">${coverage()}</div>`]);
@@ -51,19 +51,30 @@ function blocks() {
     for (let i=0;i<items.length;i+=3) rows.push(html`<div class="keys">${items.slice(i,i+3).map(f=>html`<code>${f.key}</code>`)}</div>`);
     add((part===run?"Passes":"Trial passes")+" · "+included(items.length,size(part.counts.passed)),rows);
   }
+  if (omitted || printOmissions()) {
+    for (const part of [run,run.tried]) {
+      const counts = Object.entries(part.counts).flatMap(([type,rules])=>Object.entries(rules).map(([rule,kinds])=>
+        html`<div class="build"><code>${rule || "Module"}</code> · ${type} · ${Object.entries(kinds).map(([k,n])=>
+          type==="findings"?plural(n,k):n).join(" · ")}</div>`));
+      add(part===run?"Full counts":"Full trial counts",counts);
+    }
+  }
   add("Builds · "+(run.passed?"comparison keys recorded":"passes not recorded"),[
     html`<div class="build">Map <code>${run.map_digest}</code> · Schema ${schema.name} v${schema.version} <code>${schema.digest}</code></div>`,
     ...Object.entries(run.builds).map(([id,b])=>html`<div class="build"><code>${id} v${b.version}</code> · module ${b.module}${b.source?" · source "+b.source:""}</div>`)
   ]);
   return result;
 }
+function printOmissions() {
+  return [sets.Findings,sets.Trial].reduce((n,items)=>n+
+    Math.max(0,items.filter(f=>f.limit).length-bound)+Math.max(0,items.filter(f=>f.row).length-bound),0);
+}
 function paginate() {
   $("dialog[open]")?.close();
-  const extra = [sets.Findings,sets.Trial].reduce((n,items)=>n+
-    Math.max(0,items.filter(f=>f.limit).length-bound)+Math.max(0,items.filter(f=>f.row).length-bound),0);
+  const extra = printOmissions();
   const top = html`${heading()}<div class="block"><b class="num folio">00 / 00</b><h2>Inspection sheet</h2>
     <p>${[breakdown(),rejected.length?plural(rejected.length,"rejected row"):"",run.passed?plural(size(run.counts.passed),"pass"):""].filter(Boolean).join(" · ")}</p>
-    <p>${plural(sizes.Gaps,"gap")} (no verdict) · ${sizes.Stopped} stopped · ${plural(sizes.Trial,"trial result")} excluded</p>
+    <p>${plural(sizes.Gaps,"gap")} (no verdict) · ${sizes.Stopped} stopped · ${plural(sizes.Trial+size(run.tried.counts.passed),"trial result")} excluded</p>
     ${omissions()}${extra?html`<p><b>${extra} further results omitted in print.</b></p>`:""}
     </div>`;
   const foot = html`<footer><span>Checked by</span><span>Date</span><code>${name}</code></footer>`;

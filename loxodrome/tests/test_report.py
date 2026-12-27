@@ -204,3 +204,44 @@ def test_full_counts_and_even_sample(n: int) -> None:
         assert b'data-packed="1"' in raw
         kept = read(raw)["run"]
         assert len(kept["findings"]) == n and kept["omitted"] == 0
+
+
+def test_draw_only_the_evidence_and_anonymous_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    def kind(name: str, field: str, shape: str) -> dict[str, Any]:
+        prop = dict(name=field, type=shape, link=False, about="A surveyed shape.")
+        return {"name": name, "is": [], "about": name, "properties": [prop]}
+
+    kinds = [
+        kind("station", "anchor", "point"),
+        kind("cable", "route", "line_maybe_z"),
+        {"name": "lead", "is": ["cable"], "about": "A lead.", "properties": []},
+        kind("zone", "boundary", "polygon"),
+    ]
+    schema = dict(name="sound", version=3, digest="1234", kinds=kinds)
+    a, b, c = [179999999000, 89999900000], [-179999999000, 89999900000], [-179999999000, 89999910000]
+    rows = {
+        "station": [
+            {"id": "A", "anchor": a, "owner": "private"},
+            {"id": "neighbour", "anchor": b},
+            {"id": "distant", "anchor": [0, 0]},
+        ],
+        "lead": [{"id": "L", "route": [[*a, 25], [*b, None]]}],
+        "zone": [{"id": "Z", "boundary": {"shell": [a, b, c]}}],
+    }
+    blank: dict[str, Any] = dict(stopped=[], gaps=[], not_in_data={}, findings=[])
+    live = dict(rule="schema.required", kind="station", row=1, severity="error", subjects=["A"])
+    gap = dict(rule="signal", subjects=["A"], cause="schema.required/A@channels")
+    trial = dict(blank, findings=[dict(rule="length", severity="info", subjects=["L"], shown={"end": b})])
+    run = dict(blank, findings=[live], gaps=[gap], tried=trial, passed=["survey/Z"])
+    data = snapshot(run, schema, rows, {})
+    assert not data["run"]["findings"][0]["rejected"]
+    assert data["things"]["A"]["points"] == [a]
+    assert data["things"]["L"]["points"] == [a, b]
+    assert data["things"]["Z"]["points"] == [a, b, c]
+    assert data["context"] == [{"shape": "point", "points": [b]}]
+    assert "private" not in json.dumps(data)
+    monkeypatch.setattr("loxodrome.rules.report.data.VERTICES", 3)
+    limited = snapshot(run, schema, rows, {})
+    assert limited["omittedDrawings"] == 1
+    assert limited["things"]["Z"] == {"kind": "zone", "row": 1}
+    assert limited["run"] == data["run"]

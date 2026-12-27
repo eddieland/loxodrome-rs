@@ -27,6 +27,21 @@ for (const t of land) {
   t.coords=t.points;
   t.points=t.coords.map(xy);
 }
+// Spend work on the selected evidence and the visible pins. Thin only the
+// unlabelled backdrop at crowded scales, independently of the result counts.
+function backdrop(view,w,h,subjects,inset=0) {
+  const dx=(w/2-inset)/view.k, dy=(h/2-inset)/view.k;
+  const left=view.x-dx, right=view.x+dx, bottom=view.y-dy, top=view.y+dy;
+  const visible = [];
+  for (const t of land) {
+    const [x,y]=t.points[0];
+    if ((x<left && t.points.every(p=>p[0]<left)) || (x>right && t.points.every(p=>p[0]>right)) ||
+        (y<bottom && t.points.every(p=>p[1]<bottom)) || (y>top && t.points.every(p=>p[1]>top))) continue;
+    if (!subjects.includes(t)) visible.push(t);
+  }
+  const stride = Math.ceil(visible.length/2500);
+  return stride>1 ? visible.filter((_,i)=>i%stride===0) : visible;
+}
 function fit(points,w,h,padding) {
   let x=Infinity,y=Infinity,u=-Infinity,v=-Infinity;
   for (const [a,b] of points) {
@@ -149,10 +164,7 @@ function plan(f,small=false) {
   const {things} = f.plan;
   const [w,h,pad] = small ? [170,88,13] : [420,286,46];
   const view = fit(extent(f.plan),w,h,pad), to = project(view,w,h);
-  const around = small || !local ? [] : land.filter(t=>!things.includes(t) && t.points.some(p=>{
-    const [x,y]=to(p);
-    return x>=12 && y>=18 && x<=w-12 && y<=h-28;
-  }));
+  const around = small || !local ? [] : backdrop(view,w,h,things,14);
   return html`<svg viewBox="0 0 ${w} ${h}" class="plan" role="img" aria-label="Plan of ${full(f)}. ${summary(f)}">
     ${small ? "" : grid(view,w,h)}
     ${surroundings(around,to,"context")}

@@ -34,7 +34,7 @@ function mapDetail(f,focus) {
       <h2>${f.subjects.length ? full(f) : title(f)}</h2>
       <div class="sub">${hint}</div>
     </div>
-    <div>${f.limit?html`<b class="num">${summary(f)}</b>` : f.type==="Pass"?"":html`<b>${summary(f)}</b>`}
+    <div>${f.limit?html`<b class="num">${summary(f)}</b>${f.unit?"":html` <code>${f.limit.name}</code>`}` : f.type==="Pass"?"":html`<b>${summary(f)}</b>`}
       ${next(f)?html`<p>${next(f)}</p>`:""}</div>`);
   draw();
 }
@@ -93,10 +93,6 @@ function marker({x,y,items},i) {
 function draw() {
   if (!view || !onMap) return;
   const svg = $("#drawing"), to = project(view,width,height);
-  const visible = t => {
-    const ps = t.points.map(to);
-    return ![0,1].some(i=>ps.every(p=>p[i]<-10) || ps.every(p=>p[i]>[width,height][i]+10));
-  };
   const things = selected?.plan?.things || [];
   const close = view.focused || view.k > home.k*2.7;
   svg.classList.toggle("overview",!close);
@@ -115,7 +111,7 @@ function draw() {
     return marker(c,i);
   });
   put(svg,html`${grid(view,width,height)}
-    ${surroundings(land.filter(t=>!things.includes(t)&&visible(t)),to,"survey")}
+    ${surroundings(backdrop(view,width,height,things,-10),to,"survey")}
     ${things.map(t=>shape(t,to,"subject"))}
     ${symbols}
     ${chosen && close ? [measure(selected,to),labels(selected,to,width,height,obstacles)] : ""}
@@ -124,11 +120,17 @@ function draw() {
 function zoom(factor,x=width/2,y=height/2) {
   const k=Math.min(900,Math.max(home.k,view.k*factor)), a=1/view.k-1/k;
   view = k===home.k ? home : {x:view.x+(x-width/2)*a, y:view.y-(y-height/2)*a,k};
-  draw();
+  scheduleDraw();
+}
+let pending = false;
+function scheduleDraw() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(()=>{pending=false;draw();});
 }
 function pan(dx,dy) {
   view = {...view,x:view.x-dx/view.k,y:view.y+dy/view.k};
-  draw();
+  scheduleDraw();
 }
 function inspect(i) {
   const {items} = clusters[i];
@@ -155,17 +157,19 @@ mount(html`<section id="plot" aria-label="Plan">
 </section><aside aria-label="Selected result" aria-live="polite"></aside>`);
 if (fatal) return;
 const svg = $("#drawing");
-function resize() {
+function resize(paint=true) {
   if (!onMap) return;
   width=svg.clientWidth;
   height=svg.clientHeight;
   if (!width || !height) return;
   const overview = !home || view===home;
-  home=fit(bounds,width,height,Math.min(width<650?28:48,height*.12));
+  home=fit(bounds,width,height,Math.min(50,width*.15,height*.23));
   if (overview) view=home;
-  draw();
+  if (paint) draw();
 }
-new ResizeObserver(resize).observe(svg);
+new ResizeObserver(()=>{
+  if (width!==svg.clientWidth || height!==svg.clientHeight) resize();
+}).observe(svg);
 $("#plus").onclick=()=>zoom(1.6);
 $("#minus").onclick=()=>zoom(1/1.6);
 $("#focus").onclick=()=>{focusOn([selected]);draw();};

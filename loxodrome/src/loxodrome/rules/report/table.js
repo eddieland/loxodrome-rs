@@ -41,7 +41,7 @@ function renderList(rows,groups) {
       </tr>`;
     });
     return html`<tbody><tr class="group"><th colspan="${compact.matches?5:6}"><button data-group="${rule}" data-index="${i}" aria-expanded="${!collapsed}">
-      <span class="caret">${collapsed?"▸":"▾"}</span> ${title(f)} <code>${rule}</code>
+      <span class="caret">${collapsed?"▸":"▾"}</span> ${title(f)} <code>${rule && f.label!==rule ? rule : ""}${f.limit && !f.unit ? " · "+limitNames(members) : ""}</code>
       <span class="num">${included(members.length,ruleSize(rule))}</span>
       <span class="status ${f.severity}">${mixed?"Mixed":level(f)}</span></button></th></tr>${data}</tbody>`;
   });
@@ -58,9 +58,10 @@ function locationRows(f) {
   if (!f.plan) return "";
   const {places,ends} = f.plan;
   const offsetsHelp = local && places.length>1;
+  const pinAtOrigin = offsetsHelp && ends[0].every(x=>x===0);
   return html`<h3>Longitude, latitude</h3><dl>${places.map(([name,pt],i)=>
-    html`<dt>${name}</dt><dd>${degrees(pt)}${offsetsHelp?html`<br>${offsets(ends[i])}`:""}</dd>`)}
-    ${offsetsHelp?html`<dt>Origin</dt><dd>${degrees(origin)}</dd>`:""}</dl>`;
+    html`<dt>${i===0 && pinAtOrigin ? name+" (origin)" : name}</dt><dd>${degrees(pt)}${offsetsHelp && !(i===0 && pinAtOrigin)?html`<br>${offsets(ends[i])}`:""}</dd>`)}
+    ${offsetsHelp && !pinAtOrigin?html`<dt>Origin</dt><dd>${degrees(origin)}</dd>`:""}</dl>`;
 }
 function detail(f,focus,open) {
   const panel = $("aside");
@@ -88,12 +89,13 @@ function detail(f,focus,open) {
       ${f.key?html`<dt>Key</dt><dd>${f.key}</dd>`:""}
       ${f.limit?html`<dt>Limit</dt><dd>${[f.limit.name,f.limit.upper?.name].filter(Boolean).join(", ")}</dd>
         ${f.limit.alternatives.length?html`<dt>Also possible</dt><dd>${f.limit.alternatives.join(", ")}</dd>`:""}
-        ${Object.entries(f.limit.where).map(([k,v])=>html`<dt>${k}</dt><dd>${JSON.stringify(v)}</dd>`)}`:""}
+        ${[f.limit,f.limit.upper].filter(Boolean).map(l=>Object.entries(l.where).map(([k,v])=>
+          html`<dt>${f.limit.upper?l.name+" · ":""}${k}</dt><dd>${JSON.stringify(v)}</dd>`))}`:""}
       ${f.row?html`<dt>${f.kind} row ${f.row}</dt><dd>${f.property}</dd>
         <dt>Found</dt><dd>${JSON.stringify(f.found)}</dd><dt>Expected</dt><dd>${f.expected}</dd>`:""}
       ${f.cause?html`<dt>Cause</dt><dd>${f.cause}</dd>`:""}
-      ${f.reason?html`<dt>Reason</dt><dd>${f.reason}</dd>`:""}
-      ${f.subjects.map(id=>byId.get(id)).filter(Boolean).map(t=>html`<dt>${t.id}</dt>
+      ${f.missing?.length?html`<dt>Missing IDs</dt><dd>${f.missing.join(", ")}</dd>`:""}
+      ${f.row?"":f.subjects.map(id=>byId.get(id)).filter(Boolean).map(t=>html`<dt>${t.id}</dt>
         <dd>${t.kind} row ${t.row}</dd>`)}
       </dl>${f.kind?html`<p>${get(about,f.kind)}</p>`:""}</details>
       ${links.length?html`<h3>Related findings${omitted?" in sample":""}${links.length>30?" · 30 of "+links.length:""}</h3>${links.slice(0,30).map(g=>html`<button class="related" data-link="${g.number}">

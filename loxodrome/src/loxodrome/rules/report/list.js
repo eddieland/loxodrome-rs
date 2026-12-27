@@ -21,7 +21,9 @@ function paging() {
 function mount(content) {
   const nav = Object.keys(sets).map(name=>html`<button data-set="${name}">${name} <code>${sizes[name]}</code></button>`);
   if (fatal) {
-    put(document.body,html`${heading()}<main class="refusal"><h2>Map refused</h2><p>${fatal.text}</p><code>${fatal.key}</code><p>No verdicts.</p></main>`);
+    put(document.body,html`${heading()}<main class="refusal"><h2>No verdicts</h2><p>${fatal.text}</p><code>${fatal.key}</code></main>`);
+    $("h1").prepend(mark.cloneNode(true));
+    document.documentElement.dataset.theme = dark.matches?"dark":"light";
     return;
   }
   put(document.body,html`${heading()}${omissions()}
@@ -44,7 +46,7 @@ function mount(content) {
     $("#results").inert = false;
     $("aside").classList.remove("expanded");
     if (selected) folded.delete(selected.rule);
-    if (onMap) resize();
+    if (onMap) resize(false);
     refresh();
   };
   function theme(on) {
@@ -99,7 +101,7 @@ function mount(content) {
   openSet(section);
 }
 const filters = html`<div class="tools">
-  <input type="search" id="query" placeholder="Find ID, rule or kind" aria-label="Find ID, rule or kind" aria-keyshortcuts="/">
+  <input type="search" id="query" placeholder="Find ID or rule" aria-label="Find ID, rule or kind" aria-keyshortcuts="/">
   <select id="rule" aria-label="Rule"></select>
   <select id="severity" aria-label="Severity"></select>
   <output id="total"></output></div>`;
@@ -173,7 +175,7 @@ function controls(f) {
   const i=shown.indexOf(f);
   return html`<div class="line">
     <b class="${f.severity}">${level(f)} ${f.number}</b>
-    <code>${f.rule}${version(f) ? " v"+version(f) : ""}</code>
+    <code>${f.rule || f.file}${version(f) ? " v"+version(f) : ""}</code>
     <div class="steps">
       <button id="prev" aria-label="Previous result" ${i===0?"disabled":""}>↑</button>
       <button id="next" aria-label="Next result" ${i===shown.length-1?"disabled":""}>↓</button>

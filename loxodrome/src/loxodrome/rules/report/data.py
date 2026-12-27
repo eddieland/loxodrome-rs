@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -12,7 +13,7 @@ from loxodrome.rules.explain import _parts
 
 Record = dict[str, Any]
 KEEP = 1500
-VERTICES = 50_000
+VERTICES = 300_000
 _DRAWINGS = {"point", "line", "line_z", "line_maybe_z", "polygon"}
 _LIVE = {"schema.height", "schema.required", "schema.invalid_unit", "schema.missing_target"}
 
@@ -29,8 +30,10 @@ def snapshot(run: Record, schema: Record, rows: Record, rules: Record) -> Record
             wanted.update(_parts(key)[1])
     rejected = {(f["kind"], f["row"]) for f in main["findings"] if f.get("rejected")}
     things, context, omitted = _drawings(schema, rows, wanted, rejected)
+    # In particular a fatal problem can repeat the entire rejected input in "found".
+    problems = [{k: p[k] for k in ("key", "fatal", "text")} for p in run.get("problems", [])]
     return {
-        "run": {**run, **main, "tried": trial},
+        "run": {**run, **main, "tried": trial, "problems": problems},
         "schema": {k: schema[k] for k in ("name", "version", "digest")},
         "about": {k["name"]: k["about"] for k in schema["kinds"]},
         "fields": {k["name"]: {p["name"]: p["about"] for p in _fields(schema, k)} for k in schema["kinds"]},
@@ -73,7 +76,11 @@ def _select(run: Record) -> Record:
             if name == "findings" and item.get("row"):
                 item = dict(item, limit=None, rejected=item["rule"] not in _LIVE)
             elif name == "stopped" and item.get("file"):
-                item = {"rule": item.get("rule"), "why": item["why"].removeprefix(item["file"] + ": ")}
+                item = {
+                    "rule": item.get("rule"),
+                    "file": Path(item["file"]).name,
+                    "why": item["why"].removeprefix(item["file"] + ": "),
+                }
             selected.append(item)
         part[name] = selected
         part["counts"][name] = counts

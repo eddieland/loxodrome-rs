@@ -38,7 +38,6 @@
 .map #list small,.map #list .sub {font-size:12px}
 .map #list .sub {margin-left:5px}
 #drawing text,#drawing .scale {pointer-events:none}
-#drawing .place {font:600 13px system-ui;fill:var(--sub)}
 #drawing.overview .survey:not(.point) .vertex {display:none}
 #drawing.overview .survey.point .vertex {r:3px}
 #drawing.overview .survey {stroke:var(--edge);stroke-width:1.6}
@@ -74,7 +73,8 @@
   #detail .line {font-size:12px}
   #detail p {margin-top:2px}
   #detail>div:last-child {max-width:none}
-  .map #results .tools {display:flex;flex-wrap:nowrap;padding:5px 8px}
+  .map #results .tools {display:flex;flex-wrap:wrap;padding:5px 8px;row-gap:3px}
+  .map #results #total {flex-basis:100%;font-size:11px}
   .map #results .tools input {width:0}
   .map #list button {grid-template-columns:max-content minmax(0,1fr) minmax(0,auto);font-size:12px;padding:5px 10px;gap:8px}
   .map #notice {font-size:11px;padding:1px 7px}
