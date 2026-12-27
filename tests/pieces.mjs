@@ -64,6 +64,25 @@ for(const lang of ["py","rs","ts"]){
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
   assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
   cases.push({...incomplete,modules});
+  // Membership uses the ids on A. Following the very same link needs Q.
+  const supports = JSON.parse(damaged);
+  const cuts = [[], [50000]];
+  const clearance = result => result.report.findings.filter(f => f.rule === "post.clear" && f.subjects[0] === "P@/%");
+  const original = clearance(check(worker, rules, damaged, cuts));
+  assert.deepEqual(original.map(f => f.measured), [498]);
+  supports.post[1].age_group = "invalid";
+  const rejected = check(worker, rules, JSON.stringify(supports), cuts);
+  assert.deepEqual(clearance(rejected), original);
+  assert.ok(rejected.report.gaps.some(g => g.rule === "post.near" && g.about === "Q"));
+  cases.push({...rejected, modules});
+  supports.slide[0].posts.push("P@/%");
+  assert.deepEqual(clearance(check(worker, rules, JSON.stringify(supports), cuts)).map(f => f.subjects[1]), ["B%40/@"]);
+  for (const posts of [[], undefined]) {
+    supports.slide[0].posts = posts;
+    const unknown = check(worker, rules, JSON.stringify(supports), cuts);
+    assert.deepEqual(clearance(unknown), []);
+    assert.ok(unknown.report.gaps.some(g => g.rule === "post.clear" && g.subjects[0] === "P@/%"));
+  }
   const farther = JSON.parse(damaged);
   farther.slide[1].age_group = "misspelled";
   const prefix = check(worker, rules, JSON.stringify(farther), [[0], [0]]).report;

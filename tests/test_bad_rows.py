@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Live, Map, Outcome
@@ -255,6 +256,41 @@ def test_stream_of_anonymous_edits_matches_all_occurrences_together() -> None:
                 judge.close()
     for judge in independent:
         judge.close()
+
+
+def test_clearance_depends_on_the_named_supports_not_their_contents() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        live = Live(on, [PARK.rule("post.clear"), PARK.rule("post.room"), PARK.rule("post.near")])
+        first = [f for f in live.outcome().findings if f["rule"] == "post.clear"]
+        assert [f["measured"] for f in first] == [498]
+        live.change({"post": [{**rows["post"][1], "age_group": "invalid"}]})
+        assert [f for f in live.outcome().findings if f["rule"] == "post.clear"] == first
+        assert any(g["rule"] == "post.near" and g["about"] == "Q" for g in live.outcome().gaps)
+        live.change({"post": [{**rows["post"][1], "at": [[91000000000, 0]]}]})
+        assert not any(f["rule"] == "post.clear" for f in live.outcome().findings)
+
+
+def test_only_membership_can_use_ids_without_following_the_links() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    park = PARK.schema.module
+    supports, carries = park.Frame.posts.number, park.Post.carries.number
+    rows["slide"][0]["posts"].append("P@/%")
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        frame, second, _ = core.things(PARK.schema.kinds.index(park.Slide))
+        post, other = core.things(PARK.schema.kinds.index(park.Post))
+        assert core.links_to(post, carries, frame) == 1
+        assert core.links_to(post, carries, second) == 0
+        assert core.links_to(other, carries, second) == 1
+        on.change({"post": [{**rows["post"][1], "age_group": "invalid"}]})
+        assert core.links_to(frame, supports, post) == 1
+        assert core.links_to(second, supports, post) == 0
+        assert core.link_count(frame, supports) == -1
+        assert core.link_at(frame, supports, 0) == -1
+        del rows["slide"][1]["posts"]
+        on.change({"slide": [rows["slide"][1]]})
+        assert core.links_to(second, supports, post) == -1
+        assert core.links_to(post, carries, second) == -1
 
 
 def test_replaying_a_rejected_or_removed_id_cannot_claim_a_second_occurrence() -> None:

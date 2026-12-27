@@ -84,3 +84,11 @@ frame wins when a later one is rejected, including ties resolved by id.
 On 2,000 pairs, 90,994 jobs survived. Before damage 34,831 of these jobs had
 findings and 3,920 had no verdict. None became a pass. All 250 checks of an
 unaffected nearest answer kept it. All 4,000 whole reports matched the joined reports.
+
+For incremental changes, run `PARK_EDITS=1000 uv run pytest -q tests/test_bad_rows.py -k anonymous`.
+The 1,000 invented parks take 12 edits each. Add unnamed slides and nets, sometimes
+several at once, or restore one id. After every edit compare the live findings,
+the jobs without a verdict and the number of distinct complaints with a fresh
+snapshot of all outstanding occurrences. All 12,000 comparisons matched. The [short run](../tests/test_bad_rows.py)
+uses 16 parks. [The piece tests](../tests/pieces.mjs) check that the 498 mm
+clearance finding survives a rejection of the distant support in all three languages.

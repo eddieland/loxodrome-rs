@@ -18,7 +18,7 @@ pub fn judge(post: Post) -> Judged<Length> {
     return Ok(measured(mm(0.0)).at(place));
   }
   for frame in near::<Frame>(post, meters(2.0))? {
-    if !frame.posts()?.contains(&post) {
+    if !frame.links_to(Frame::POSTS, post)? {
       frame.name_in_finding();
       return Ok(measured(frame.distance_to(place)?).at(frame.nearest(place)?));
     }

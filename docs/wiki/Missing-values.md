@@ -52,6 +52,10 @@ Check `test_a_list_with_nothing_in_it_says_that_there_is_none` in [test_example.
 
 The engine orders neighbours by distance and then id. A direct loop over `near` can finish before a rejected neighbour. If slide A is 0.5 m away and damaged slide B is 1 m away, `post.clear` can finish at A. The rule checks the supports of each frame it visits. `post.room` needs both frames, so it gets a gap and its partial findings are discarded. Counting the neighbours also needs the whole list. Without a usable outline, B could be first.
 
+## Checking one id
+
+Slide A stands 498 mm from P and names only Q as its support. Q is far away. A bad age on Q leaves `post.near` without a verdict on A/Q. For `post.clear`, `frame.links_to(Frame.posts, post)` can still establish that P does not support A. The 498 mm finding stands. If Q has no trusted position, it might be within 300 mm of P. Then the opening search for nearby posts gets a gap. An absent or too short list of supports also gives no verdict.
+
 ## Unknown unit
 
 If net N declares `stones` for `tested_with`, its problem records the supplied unit and the accepted units. A read of that value gets `invalid_unit`. The same net can still take part in `post.near`. An edit can restore the value by supplying N with a recognised unit.
