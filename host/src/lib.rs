@@ -36,8 +36,9 @@ const STEPS: u64 = 5_000_000_000;
 pub const STEPS_EACH: u64 = 100_000_000;
 
 /// How a module says that a limit of its own is used up, if it is from the
-/// compiler of rules in Python and TypeScript: `Fault` in its `check.rs`.
-/// Another compiler can mean something else by these numbers.
+/// compiler of rules in Python and TypeScript (see
+/// `loxodrome_digest::module::Fault`). Another compiler can mean something else
+/// by these numbers.
 const OWN_FAULTS: std::ops::RangeInclusive<u32> = 3..=4;
 
 // What `judge` of a module gives, and where its memory then has the answer.
@@ -622,11 +623,15 @@ impl Rule {
     done
   }
 
-  fn each(&mut self, backwards: bool) -> Result<(), String> {
-    let kinds: Vec<_> = whole_numbers(&self.part.facts["kinds"])
+  fn first_kinds(&self) -> Vec<u8> {
+    whole_numbers(&self.part.facts["kinds"])
       .into_iter()
       .map(|k| k as u8)
-      .collect();
+      .collect()
+  }
+
+  fn each(&mut self, backwards: bool) -> Result<(), String> {
+    let kinds = self.first_kinds();
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
       Some(map.subjects(&kinds))
@@ -731,7 +736,12 @@ impl Rule {
       _ => {
         let fault = code.unsigned_abs();
         let (why, line) = (fault >> 24, (fault & 0xff_ffff) as i32);
-        let mut said = self.stopped(&self.part, first, &format!("reason {why}"), line);
+        let mut said = self.stopped(
+          &self.part,
+          first,
+          &loxodrome_digest::module::fault(why, source(&self.part, line)),
+          line,
+        );
         if OWN_FAULTS.contains(&why) && [".py, line ", ".ts, line "].iter().any(|one| said.contains(one)) {
           said = format!("{said}. {}", self.running.how_to_ask(self.id()));
         }
@@ -742,8 +752,8 @@ impl Rule {
 
   fn stopped(&self, part: &Part, thing: i32, why: &str, line: i32) -> String {
     let id = with(|session| session.map().map(|map| map.ids.name(thing as u32).to_owned())).unwrap_or_default();
-    let search = loxodrome_engine::session::near_error();
-    let why = search.as_deref().unwrap_or(why);
+    let detail = loxodrome_engine::session::rule_error(source(part, line));
+    let why = detail.as_deref().unwrap_or(why);
     format!("{}: it stopped at {id}: {}{why}", self.id(), place(part, line))
   }
 }
@@ -944,10 +954,16 @@ fn names(facts: &Value) -> impl Iterator<Item = &String> {
     .flat_map(serde_json::Map::keys)
 }
 
+fn source(part: &Part, line: i32) -> &str {
+  part.facts["files"][(line >> 16) as usize]
+    .as_str()
+    .unwrap_or("the rule")
+}
+
 /// File and line, as a module says them in one number.
 fn place(part: &Part, line: i32) -> String {
-  let (file, line) = ((line >> 16) as usize, line & 0xffff);
-  let file = part.facts["files"][file].as_str().unwrap_or("the rule");
+  let file = source(part, line);
+  let line = line & 0xffff;
   if line == 0 {
     String::new()
   } else {

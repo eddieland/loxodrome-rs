@@ -9,7 +9,7 @@ use crate::map::ABSENT;
 
 const CRS: &str = "OGC:CRS84";
 
-pub(super) fn decode(text: &str) -> Result<Input, String> {
+pub(super) fn decode(text: &str, map: &super::Map) -> Result<Input, String> {
   let mut all: Row = serde_json::from_str(text).map_err(|e| format!("these are no rows: {e}"))?;
   match all.remove("crs") {
     Some(Value::String(s)) if s == CRS => (),
@@ -29,6 +29,15 @@ pub(super) fn decode(text: &str) -> Result<Input, String> {
     if matches!(key.as_str(), "units" | "removed" | "covers") {
       input.header.insert(key, v);
       continue;
+    }
+    // Only an edit can withdraw a table. Keep rejecting null tables in
+    // snapshots.
+    if v.is_null() {
+      let kind = map.schema.kind(&key)?;
+      if map.edit > 0 || map.missing_table(kind).is_none() {
+        input.withdrawn.push(kind);
+        continue;
+      }
     }
     let table = if let Value::Array(rows) = v {
       Some(

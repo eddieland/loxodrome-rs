@@ -110,11 +110,10 @@ console.log("120 pairs of sound and damaged parks, whole and in pieces");
       const affected = jobs.filter(j => j.rule === rule);
       assert.ok(affected.length);
       for (const j of affected) {
-        const about = name === "post" ? "P" : name;
-        assert.equal(j.reason, name === "post" ? "schema" : "missing_table");
-        assert.deepEqual(j.missing, [about]);
-        assert.ok(report.gaps.some(g => g.subjects[0] === j.first && g.about === about));
-        if (name === "post") assert.equal(j.said.gaps[0].cause, `schema.missing_target/${j.first}@posts`);
+        assert.equal(j.reason, "missing_table");
+        assert.deepEqual(j.missing, [name]);
+        assert.ok(report.gaps.some(g => g.subjects[0] === j.first && g.about === name && !g.cause));
+        assert.ok(!report.findings.some(f => f.rule === "schema.missing_target"));
       }
     }
   }

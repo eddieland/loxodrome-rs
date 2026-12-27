@@ -776,16 +776,16 @@ fn the_text_for_people() {
   let body = format!("(i32.const {})", -((2 << 24) + 3));
   let said = run("reason", about(&sound()), &body, &pits(&[Some(100)]), false);
   let text = String::from_utf8(said.stdout).expect("it is a text");
-  assert!(text.contains("rules/some.py, line 3: it divides by zero"), "{text}");
+  assert!(text.contains("rules/some.py, line 3: division by zero"), "{text}");
   assert!(!text.contains("budgets.toml"), "{text}");
   assert!(!said.status.success());
   // And if its own steps or memory are used up, which is no trap.
-  for (reason, why) in [(3, "takes too many steps. It used "), (4, "too much memory. It used ")] {
+  for (reason, why) in [(3, "the rule ran out of steps"), (4, "the rule ran out of memory")] {
     let body = format!("(i32.const {})", -((reason << 24) + 3));
     let said = run("budget", about(&sound()), &body, &pits(&[Some(100)]), false);
     let text = String::from_utf8(said.stdout).expect("it is a text");
     assert!(
-      text.contains(why) && text.contains("[\"pit.deep\"] with times = 10"),
+      text.contains(why) && text.contains("It used ") && text.contains("[\"pit.deep\"] with times = 10"),
       "{text}"
     );
   }

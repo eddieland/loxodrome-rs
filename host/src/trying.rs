@@ -33,23 +33,6 @@ const COARSE: f64 = 0.05;
 const SLOW: u64 = 20_000_000;
 /// What the host says of a rule that did not get to an answer.
 const STOPPED: &str = "it stopped at ";
-/// Why a rule in Python or TypeScript stopped, by the numbers that its module
-/// gives.
-const REASONS: [&str; 13] = [
-  "there is no such place in the list",
-  "it divides by zero",
-  "a loop does not end, or takes too many steps",
-  "it takes too much memory",
-  "a list is empty that needs something in it, as for `min` and `max`",
-  "the square root of a number below zero",
-  "a whole number is too large",
-  "two lists do not have the same length",
-  "something is missing",
-  "a list has more or fewer entries than the names for them",
-  "it is no number",
-  "a measurement gave something that means nothing",
-  "near could not search from this place. Get a place on the map in this call",
-];
 /// A value this near to the one that was meant is off by where it was drawn.
 const ALMOST: f64 = 0.01;
 /// A limit that no measured value reaches, in the smallest unit.
@@ -96,19 +79,7 @@ impl Told {
   }
 
   fn wrong(&mut self, text: impl Into<String>) {
-    let mut text = text.into();
-    // The compiler of rules in Python and TypeScript gives numbers: `Fault` in
-    // its `check.rs`.
-    let is_compiled = [".py, line ", ".ts, line "].iter().any(|one| text.contains(one));
-    if let Some((before, after)) = text.rsplit_once(": reason ").filter(|_| is_compiled) {
-      let digits = after.len() - after.trim_start_matches(|one: char| one.is_ascii_digit()).len();
-      let (number, more) = after.split_at(digits);
-      let why = number
-        .parse::<usize>()
-        .ok()
-        .and_then(|at| REASONS.get(at.wrapping_sub(1)));
-      text = why.map_or(text.clone(), |why| format!("{before}: {why}{more}"));
-    }
+    let text = text.into();
     if self.0["wrong"]
       .as_array()
       .is_none_or(|all| !all.iter().any(|one| *one == text))

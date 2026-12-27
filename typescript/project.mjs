@@ -62,6 +62,9 @@ export function problems({ program, checker }, files) {
   ]) {
     const name = typeof one.file === "string" ? one.file : (one.file?.fileName ?? one.fileName);
     let text = flat(one);
+    if (/Property 'nearest' does not exist on type 'GeoLine|type 'Ground'.*type 'Place'/.test(text)) {
+      text += " Call nearest on the line itself and place() on the point itself, as in slide.nearest(post.place()).";
+    }
     // Keep the check inside the loop, where a later assignment can undo it.
     if ([18047, 18048, 18049].includes(one.code)) {
       const subject = text.match(/^'([^']+)'/)?.[1] ?? "value";

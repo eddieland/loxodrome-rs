@@ -253,9 +253,10 @@ Without `covers`, supplied tables have their usual global scope. For a window th
 * After checking the rule's reach and table presence, test every requested kind at the **actual search**. Use the same local plane and footprint as the distance test. A place needs the closed disk of the requested radius. A thing needs that radius around its entire footprint, including segments, the closing edge and the interior of an area. This applies after following links too. One point inside and sufficient clearance from every edge prove containment, even at a dent. A zero-radius point on the boundary is covered. A line or area touching it at zero radius conservatively gets a gap.
 * Membership and outline validation use central projection onto a plane perpendicular to the first corner's surface normal, 6,378,137 m from the geocenter. The projected arcs are straight. Snap to the micrometer grid along east and north. For clearance, project nearby arcs into the actual search plane. Bound the deviation from each chord and bisect ambiguous arcs until that bound is at most 1 mm. Reserve two additional micrometers for rounding. Unresolved contact gives `outside_coverage`. With less than half a micrometer of bow use the snapped segment directly, including tangency for a positive radius.
 * A search outside that guarantee has no usable prefix. Even if some candidates are known, it gives **no verdict** with `reason: "outside_coverage"` and `about` the first uncovered table. Inside an `emit_begin` callback only that emission gets the gap. Outside a callback the gap discards all pending emissions from that judgement. The words return −1 as for a missing table. A rule that skips the search pays no such cost. The search may be smaller than its declared `reach`.
-* For an absent forward target, check the possible destination tables. If any has a window, the target could be outside it. Give `outside_coverage` about the first such table on a dependent read, with no schema finding or `cause`. The id stays in the written list and in `each` keys. The source's position and `incoming_m` do not locate an absent destination. If **all** possible targets have global scope, apply the [ordinary missing target check](#what-a-host-does). A supplied target outside the outline is still available. A rejected row still has its own diagnostic.
+* For an absent forward target, first check that **every** possible destination table was supplied. If any is absent, following the id gives `missing_table` about the first absent table, without a finding or `cause`. This takes precedence over any outline or `"world"` claim. If all are supplied and any has a window, the target could be outside it. Give `outside_coverage` about the first such table on a dependent read, with no schema finding or `cause`. The id stays in the written list and in `each` keys. The source's position and `incoming_m` do not locate an absent destination. If all possible destination tables are supplied and global, apply the [ordinary missing target check](#what-a-host-does). A supplied target outside the outline is still available. A rejected row still has its own diagnostic.
 * Reverse counts, indexed reads and membership need every possible source table. A supplied row with an unknown forward link gives `unknown_incoming` about its source id even if another row definitely links in. Known empty lists add no links. Reading membership on an omitted forward field gives `missing_link`. A missing source table gives `missing_table`. These checks survive cuts.
 * Even far inside a window an unseen source might link in from any distance. By default a reverse read with a windowed source gives `outside_coverage` about that table. To recover interior reads, the host can guarantee a maximum distance in meters from 0 through 20000 for a **declaring forward column** with a reverse, such as `frame.posts`. This promise in `incoming_m` applies to every possible source, including inherited kinds and unseen rows. For each link the source must intersect the target footprint expanded by that distance in the target's plane. Supply any unlocatable sources in full. The engine requires that entire expansion inside every windowed source table's outline. An undrawn target needs globally complete sources. Rule search reach, observed link lengths and piece ownership establish no such bound.
+* In an edit, omitting a table preserves it. An array supplies the table and replaces rows by id. An empty array supplies it without changing any rows. Removing the last row with `removed` leaves a supplied empty table. To withdraw the table and its rows, use `"post": null` in an edit. A snapshot must omit an unknown table. Recheck dependent reads after either change, including in pieces.
 * On an edit, omission preserves the claim, an object replaces it in full and `"covers": null` restores global scope. Reconsider every job on a change. A malformed claim, unknown table or invalid bound refuses the entire edit. On opening a map the refusal code is `invalid_coverage`. The claim is a reserved header and travels in every checked manifest.
 
 The trade-off is lost verdicts near the edge and, without a justified link bound, throughout the window for affected reverse reads. The engine indexes each shell once when it reads the claim. Small interior searches on detailed outlines can finish in one grid lookup. Other checks visit horizontal bands and project only candidate edges. A long footprint near a winding border can still need work proportional to the product of footprint and nearby edge counts, plus arc refinement. With no window there is no outline work. See [bounds, cost and paired park measurements](docs/coverage.md).
@@ -298,7 +299,7 @@ The digest of the schema fixes the numbers of its properties and of its kinds, s
 - **0: it measured something.** The host asks the engine whether that is a finding.
 - **1: end of call.** Compare any measurements staged with `emit`. Without any, there is nothing to measure.
 - **2: no verdict.**
-- **Below 0: it stopped**, and the host refuses the rule. Without the sign, the number is `reason << 24 | file << 16 | line`. The reason is a number from 1 to 127 of whoever made the module, and a host only shows it.
+- **Below 0: it stopped**, and the host refuses the rule. Without the sign, the number is `reason << 24 | file << 16 | line`. The module producer assigns reasons 1 through 127. For Python and TypeScript, show the [compiler's explanation](digest/src/module.rs) at that file and line. A more specific engine error takes precedence, including the partner id and how to give each crossing a distinct place for a repeated emission. Preserve unfamiliar module codes.
 
 Its memory then has, at these bytes, little-endian:
 
@@ -406,7 +407,7 @@ Each anonymous occurrence has its own key. Later submissions include the
 edit number because row numbers start again. A new valid id accounts for one
 occurrence of the same kind with an exact match on all other fields, including
 the named drawing and every height. Without a usable drawing the evidence
-remains until the next snapshot.
+remains until the next snapshot or withdrawal of that table.
 
 A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
 
@@ -422,7 +423,8 @@ included, without checking minimum length or resolving ids. An empty list
 gives zero, an absent list gives −1. Only the source is a dependency. This
 import alone adds no link expansion to piece inputs.
 
-When every possible destination has global scope, report `schema.missing_target`
+When every possible destination table is supplied (even as `[]`) and global,
+report `schema.missing_target`
 once per forward property naming an absent id. Include the source id,
 row and property. Keep the source, its drawing and
 every written entry. A read requiring an absent target gives a `schema` gap
@@ -431,7 +433,7 @@ a permitted kind, use that target's own finding. With `each`, judge the other
 occurrences independently. A known id cannot introduce uncertainty about
 incoming links to another id. A wrong-kind target still rejects the source.
 
-Drawn examples supply every table with global scope. For a windowed
+Drawn examples supply every table with global scope. For an absent or windowed
 destination see [map coverage](#map-coverage). A piece job includes absent
 ids encountered in link expansion in `absent`. They need no row. The worker checks reads against
 these ids as well as `need` and the manifest's rejected rows. A missing delivery

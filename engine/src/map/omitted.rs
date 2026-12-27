@@ -265,6 +265,10 @@ impl Map {
             };
             if there == NOT_HERE {
               missing.entry((thing, property.number)).or_insert_with(|| {
+                // A coverage claim cannot supply an absent destination table.
+                if let Some(&kind) = to.iter().find(|&&k| self.missing_table(k).is_some()) {
+                  return MissingTarget::Table(kind);
+                }
                 if let Some(kind) = self.window.as_ref().and_then(|w| w.destination(to)) {
                   return MissingTarget::Outside(kind);
                 }

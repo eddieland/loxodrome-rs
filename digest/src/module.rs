@@ -3,6 +3,69 @@
 
 use serde_json::Value;
 
+/// What stops a call besides a missing thing on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Fault {
+  Index = 1,
+  Zero = 2,
+  Steps = 3,
+  Memory = 4,
+  Empty = 5,
+  Root = 6,
+  Whole = 7,
+  Unequal = 8,
+  /// Something is missing, and the memory says what.
+  Missing = 9,
+  Count = 10,
+  NoNumber = 11,
+  /// A measurement gave something that means nothing.
+  Measured = 12,
+  /// It looks farther than its `reach`.
+  Reach = 13,
+}
+
+/// Explain the high byte of a stopped call from the Python and TypeScript
+/// compiler.
+pub fn fault(number: u32, file: &str) -> String {
+  use Fault::*;
+  // Another compiler can use the same numbers with different meanings.
+  if !file.ends_with(".py") && !file.ends_with(".ts") {
+    return format!("the rule module stopped with code {number}");
+  }
+  let reasons = [
+    (Index, "index out of bounds. Check the length before indexing"),
+    (Zero, "division by zero. Check the divisor"),
+    (
+      Steps,
+      "the rule ran out of steps. Check the size of its loops and searches",
+    ),
+    (Memory, "the rule ran out of memory. Keep smaller lists"),
+    (Empty, "the list is empty. Check its length before taking a value"),
+    (Root, "square root of a negative number. Check the argument"),
+    (Whole, "whole number out of range. Check the size of the calculation"),
+    (
+      Unequal,
+      "the lists have different lengths. Check their lengths before pairing them",
+    ),
+    (
+      Missing,
+      "a required reading is missing. Check which data the rule reads",
+    ),
+    (Count, "wrong number of values to unpack. Check the length of the list"),
+    (NoNumber, "the calculation gave no finite number. Check its inputs"),
+    (
+      Measured,
+      "invalid measurement. Check the value and type returned by the measurement",
+    ),
+    (Reach, "the search exceeds reach. Increase reach or shorten the search"),
+  ];
+  reasons.iter().find(|(kind, _)| *kind as u32 == number).map_or_else(
+    || format!("unknown stop code {number} from the rule module"),
+    |(_, text)| (*text).into(),
+  )
+}
+
 /// Before the first section: the magic word and the version.
 const HEAD: &[u8] = b"\0asm\x01\0\0\0";
 /// Numbers of sections.

@@ -324,6 +324,12 @@ def square_root(value: float, thing: Thing) -> float:
 _emitted_type: ContextVar[type[Quantity] | type[int]] = ContextVar("emitted_type")
 
 
+def _check_emission(status: int) -> None:
+    if status < 0:
+        # The judge adds the file and line of the caller.
+        raise ValueError(core.rule_error() or "invalid measurement in emit")
+
+
 def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Ground | None = None) -> None:
     """Give a separate measurement for this other thing. Finish with Measured.nothing().
 
@@ -336,22 +342,21 @@ def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Groun
         raise SchemaError("emit belongs inside a judgement")
     target = other._n
     if callable(measured):
-        if core.emit_begin(target, -1 if along is None else _place(along)._n) < 0:
-            raise SchemaError("invalid or nested emission")
+        _check_emission(core.emit_begin(target, -1 if along is None else _place(along)._n))
         target = -1
         try:
             measured = measured()
         except Unknown as gap:
-            core.emit_gap(gap.AS_SAID, 0, gap.said, -1)
+            _check_emission(core.emit_gap(gap.AS_SAID, 0, gap.said, -1))
             return
         except NoVerdict as gap:
             about = gap.about.id if isinstance(gap.about, Thing) else str(gap.about)
-            core.emit_gap_said(gap.reason, about)
+            _check_emission(core.emit_gap_said(gap.reason, about))
             return
         except ZeroDivisionError as error:
             if not _divided_by_zero(error):
                 raise
-            core.emit_gap_said("arithmetic", other.id)
+            _check_emission(core.emit_gap_said("arithmetic", other.id))
             return
     elif along is not None:
         raise SchemaError("for a station use emit(other, lambda: Measured(value), place)")
@@ -362,8 +367,7 @@ def emit(other: Thing, measured: Measured | Callable[[], Measured], along: Groun
         raise SchemaError(f"emit needs a measurement of type {expected.__name__}")
     base = value._base if isinstance(value, Quantity) else value
     measured._send_bound()
-    if core.emit(target, base, -1 if measured.place is None else measured.place._n) < 0:
-        raise SchemaError("invalid or repeated measurement in emit")
+    _check_emission(core.emit(target, base, -1 if measured.place is None else measured.place._n))
     for name, place in measured.shown.items():
         if core.emit_show_said(name, place._n) < 0:
             raise SchemaError(f"emit shows no place at {name}")

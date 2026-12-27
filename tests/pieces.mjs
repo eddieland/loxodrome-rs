@@ -225,7 +225,7 @@ for(const lang of ["py","rs","ts"]){
     assert.ok(changed.length<=raw.length);
     body.fill(32,offset,offset+raw.length);
     changed.copy(body,offset);
-    assert.throws(()=>new Pieces(core,schema,[body]),/reach|reason 13/);
+    assert.throws(()=>new Pieces(core,schema,[body]),/reach/);
   }
 }
 

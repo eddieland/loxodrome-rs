@@ -150,6 +150,7 @@ def _connect(
             prop = schema.properties[number]
             assert issubclass(prop.type, Thing)
             targets = [other for other in batches if issubclass(other.kind, prop.type)]
+            incomplete = len(targets) < len(schema.below(prop.type))
             for i, row in enumerate(rows):
                 if not row:
                     continue
@@ -159,7 +160,7 @@ def _connect(
                         for other in targets
                         if seen.get(other.table.prefix + value) is other.kind
                     ]
-                    if not matches and (recovered is not None or covers is not None):
+                    if not matches and (incomplete or recovered is not None or covers is not None):
                         # A missing id can still have an unambiguous namespace.
                         prefixes = {other.table.prefix for other in targets}
                         if len(prefixes) <= 1:

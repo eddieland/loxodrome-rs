@@ -117,6 +117,7 @@ class Map:
     def change(self, rows: Rows) -> tuple[set[int], set[int]]:
         """Replace, add or take away things: `{"slide": [row, …], "removed": [id, …]}`.
 
+        On an edit, `{"crs":"OGC:CRS84","post":null}` withdraws the post table.
         Gives all things that changed, and those that rows came for. If the
         edit does not fit, the map stays as it was.
         """

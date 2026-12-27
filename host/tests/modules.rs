@@ -116,7 +116,10 @@ fn it_says_where_it_stopped_and_why() {
     "post.some: it stopped at A: rules/some.wat, line 7: no swing",
   );
   let body = "(i32.const -83886089)";
-  refused(check(&judge(body)), "it stopped at A: rules/some.wat, line 9: reason 5");
+  refused(
+    check(&judge(body)),
+    "it stopped at A: rules/some.wat, line 9: the rule module stopped with code 5",
+  );
 }
 
 #[test]
