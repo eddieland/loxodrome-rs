@@ -165,7 +165,7 @@ def run(args: argparse.Namespace) -> int:
         if args.keep:
             from loxodrome.rules.keep import from_files
 
-            return from_files(args, layout, rows, modules + measures, budgets, sources)
+            return from_files(args, layout, rows, modules + measures, budgets, sources, files)
         if args.record_passes:
             flags.append("--record-passes")
         elif not args.json:

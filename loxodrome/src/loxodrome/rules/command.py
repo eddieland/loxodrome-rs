@@ -46,7 +46,8 @@ def main() -> int:
 
             return keep.command(given.file)
         if given.command in ("report", "explain") and (
-            given.use.suffix == ".lox" or (given.report and given.report.suffix == ".lox")
+            (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
+            or (given.report and given.report.suffix == ".lox")
         ):
             from loxodrome.rules.keep import inspect
 

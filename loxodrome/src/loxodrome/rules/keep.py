@@ -27,6 +27,8 @@ def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: b
     profile = rules[0]._profile if rules else ""
     folder = on.schema.folder
     budget = folder / "budgets.toml"
+    measures = sorted(folder.glob("measures/*.wasm"))
+    _separate(Path(path), folder, [judge.rule.file for judge in rules], [budget, *measures])
     modules: list[_Build] = []
     try:
         times = core.budgets(str(budget))
@@ -45,7 +47,7 @@ def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: b
                 if core.command("compile", [str(rule.file), str(said), str(module), str(rule.times)]):
                     raise SchemaError(f"Could not compile {rule.file} for replay.")
                 modules.append((rule.file.with_suffix(".wasm").name, module.read_bytes(), rule.source, judge._override))
-        for measure in sorted(folder.glob("measures/*.wasm")):
+        for measure in measures:
             modules.append((measure.name, measure.read_bytes(), None, ""))
         on.use()
         run = core.Kept.capture(on.schema.layout, profile, _text(budget), record_passes, modules, None)
@@ -114,12 +116,16 @@ def open_run(path: Path) -> core.Kept:
 
 
 def from_files(
-    args: argparse.Namespace, layout: Path, rows: Path, modules: list[Path], budgets: Path, sources: dict[str, str]
+    args: argparse.Namespace,
+    layout: Path,
+    rows: Path,
+    modules: list[Path],
+    budgets: Path,
+    sources: dict[str, str],
+    rules: list[Path],
 ) -> int:
     """Judge and save the very same bytes, including any settings beside compiled rules."""
-    inputs = [layout, rows, budgets, args.profile, *modules, *(p.with_suffix(".toml") for p in modules)]
-    if any(args.keep.resolve() == p.resolve() for p in inputs if p):
-        raise SchemaError("Choose a separate output file for the kept run.")
+    _separate(args.keep, budgets.parent, rules + modules, [layout, rows, budgets, args.profile])
     try:
         builds = [
             (str(path), path.read_bytes(), sources.get(str(path)), _text(path.with_suffix(".toml"))) for path in modules
@@ -133,6 +139,13 @@ def from_files(
         return status
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
+
+
+def _separate(path: Path, folder: Path, rules: list[Path], inputs: list[Path | None]) -> None:
+    target = path.resolve()
+    files = [folder / "schema.toml", *rules, *(p.with_suffix(".toml") for p in rules), *inputs]
+    if any(target == p.resolve() for p in files if p):
+        raise SchemaError("Choose a separate output file for the kept run.")
 
 
 def _write(path: Path, run: core.Kept) -> None:

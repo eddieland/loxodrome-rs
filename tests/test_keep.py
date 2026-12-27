@@ -35,12 +35,31 @@ def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
     args = ["judge", str(PLAY), "--map", str(ROWS), "--record-passes"]
     original = invoke(*args, code=4)
     assert invoke(*args, "--keep", file, code=4) == original
-    second = tmp_path / "second.lox"
+    second = tmp_path / "second"
     assert invoke(*args, "--keep", second, code=4) == original
     assert second.read_bytes() == file.read_bytes()
+    invoke("report", second.name, cwd=tmp_path, code=4)
     assert replay(file) == json.loads(original)
     line = invoke("replay", file.name, cwd=tmp_path)
     assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
+
+
+def test_keep_cannot_overwrite_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "guarded"
+    folder.mkdir()
+    schema = folder / "schema.toml"
+    original = (PLAY / "schema.toml").read_bytes()
+    schema.write_bytes(original)
+    with monkeypatch.context() as local:
+        local.chdir(tmp_path)
+        with closing(Map.of_rows(Use(folder).schema, {"crs": CRS})) as on:
+            with pytest.raises(SchemaError, match="separate"):
+                on.keep(schema, [])
+    assert schema.read_bytes() == original
+    rows = tmp_path / "data.json"
+    rows.write_bytes(ROWS.read_bytes())
+    assert "separate" in invoke("judge", PLAY, "--map", rows, "--keep", rows, code=2)
+    assert rows.read_bytes() == ROWS.read_bytes()
 
 
 @pytest.mark.parametrize("raw", ["{", '{"crs":"OGC:CRS84","covers":{"shell":[]}}'])
