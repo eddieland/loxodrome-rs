@@ -181,7 +181,12 @@ def silent(wanted: set[str], selected: Record) -> list[str]:
 
 
 def flips(before: Record, after: Record) -> list[str]:
-    """A gap on a judgement covers all its emissions, also all of a missing link's ends."""
+    """All contradictions for a rule that never asks what is known."""
+    return sorted(key for group in omissions(before, after) for key in group)
+
+
+def omissions(before: Record, after: Record) -> tuple[list[str], list[str], list[str]]:
+    """Separate findings replaced by passes, lost silently and newly raised."""
 
     def found(report: Record) -> Counter[str]:
         return Counter(x["key"] for x in report["findings"])
@@ -195,11 +200,17 @@ def flips(before: Record, after: Record) -> list[str]:
         )
 
     a, b = found(before), found(after)
-    return sorted(
-        k
-        for k in a.keys() | b.keys()
-        if (a[k] > b[k] and not unknown(k, after)) or (b[k] > a[k] and not unknown(k, before))
-    )
+    # Repeated links can share a key. A pass that was already there
+    # cannot explain a finding disappearing on another occurrence.
+    new_passes: Counter[str] = Counter(after.get("passed", [])) - Counter(before.get("passed", []))
+    passed, unseen = [], []
+    for key in sorted(a - b):
+        if new_passes[key]:
+            passed.append(key)
+        elif not unknown(key, after):
+            unseen.append(key)
+    raised = [key for key in sorted(b - a) if not unknown(key, before)]
+    return passed, unseen, raised
 
 
 def allowed(value: Any) -> list[Record]:

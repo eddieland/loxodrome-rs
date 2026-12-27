@@ -193,10 +193,12 @@ def _print(report: Record) -> None:
         if item["check"] == "ids":
             print(f"  advice   ids case {item['index']}   renaming changed only pins or displayed names")
         else:
-            print(
-                f"  advice   omit case {item['index']}   this rule tests what is known. "
-                f"Leaving out {item['omitted']} changed the answer"
+            message = (
+                "a fault goes unseen when the value is missing"
+                if item["direction"] == "unseen"
+                else "this rule tests what is known and raises a finding when the value is missing"
             )
+            print(f"  advice   omit case {item['index']}   left out {item['omitted']}   {message}")
             for side in ("before", "after"):
                 print(
                     "   ", side, json.dumps({k: item[side][k] for k in ("findings", "passed", "gaps", "not_in_data")})

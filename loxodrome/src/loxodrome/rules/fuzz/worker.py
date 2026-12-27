@@ -52,9 +52,9 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
             # window and its retained ids reproduce the second judgement.
             final = failure["map"]
         if failure["check"] == "omit" and failure.get("keys"):
-            # After omission, the original finding may no longer be
-            # knowable. Prefer the reference on that very map.
-            if len(modules) == 2:
+            # An explicit pass that hides a finding needs a gap, even if
+            # both versions made the same mistake.
+            if len(modules) == 2 and not search.branches.asks_known():
                 expected = json.loads(search.engine.run(json.dumps(final), "against", "", [[], []]))
             else:
                 expected = _gaps(search, failure)
@@ -76,9 +76,9 @@ def _gaps(search: Search, failure: Record) -> Record:
         for name in row.keys() - changed[table][i].keys():
             if search.layout.fields[table][name]["link"]:
                 reason = "missing_link"
-    keys = sorted({key.partition("@")[0] for key in failure["keys"]})
+    keys = failure["keys"]
     return {
-        "findings": [f for f in after["findings"] if f["key"].partition("@")[0] not in keys],
+        "findings": [f for f in after["findings"] if f["key"] not in keys],
         "gaps": [*after["gaps"], *({"key": key, "reason": reason} for key in keys)],
     }
 

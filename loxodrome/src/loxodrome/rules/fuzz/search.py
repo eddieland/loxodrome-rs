@@ -173,33 +173,8 @@ class Search:
                     return {"check": check, "actual": after, "expected": before, "keys": keys, "changed": changed}
                 continue
             elif check == "omit":
-                for changed, name in self.layout.omit(data, self.index):
-                    after = self._judge(changed)
-                    if not only:
-                        self.counts[check] += 1
-                    keys = [] if after.get("stopped") else compare.flips(before, after)
-                    if keys and self.branches.asks_known():
-                        if not only and check not in self.advice:
-                            self.advice[check] = {
-                                "check": check,
-                                "index": self.index,
-                                "omitted": name,
-                                "keys": keys,
-                                "before": before,
-                                "after": after,
-                                "map": data,
-                                "changed": changed,
-                            }
-                        continue
-                    if keys or after.get("stopped"):
-                        return {
-                            "check": check,
-                            "actual": after,
-                            "expected": before,
-                            "keys": keys,
-                            "omitted": name,
-                            "changed": changed,
-                        }
+                if problem := self._omit(data, before, record=not only):
+                    return problem
                 continue
             else:
                 after = self._judge(data, check)
@@ -237,6 +212,44 @@ class Search:
                 return problem
             elif check == "pieces" and after["pieces"] > 1 and not only:
                 self.counts["split"] += 1
+        return None
+
+    def _omit(self, data: Record, before: Record, *, record: bool) -> Record | None:
+        for changed, name in self.layout.omit(data, self.index):
+            after = self._judge(changed)
+            if record:
+                self.counts["omit"] += 1
+            if after.get("stopped"):
+                keys: list[str] = []
+            elif self.branches.asks_known():
+                keys, unseen, raised = compare.omissions(before, after)
+                # Keep one illustration of each direction. An earlier note
+                # never excuses a pass on this map or any later one.
+                if record:
+                    for direction, affected in (("unseen", unseen), ("raised", raised)):
+                        if affected and direction not in self.advice:
+                            self.advice[direction] = {
+                                "check": "omit",
+                                "direction": direction,
+                                "index": self.index,
+                                "omitted": name,
+                                "keys": affected,
+                                "before": before,
+                                "after": after,
+                                "map": data,
+                                "changed": changed,
+                            }
+            else:
+                keys = compare.flips(before, after)
+            if keys or after.get("stopped"):
+                return {
+                    "check": "omit",
+                    "actual": after,
+                    "expected": before,
+                    "keys": keys,
+                    "omitted": name,
+                    "changed": changed,
+                }
         return None
 
     def distinguish(self, alternate: core.Fuzzer, first: int, drawings: int) -> Record | None:

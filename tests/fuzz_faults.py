@@ -23,8 +23,9 @@ FAULTS = [
     (
         "unknown as none",
         "chute_run.py",
-        '    also("max_end_mm",',
-        '    if chute.geometry.start().height_um() is None:\n        return Measured.nothing()\n    also("max_end_mm",',
+        "    return Measured(chute.geometry.height_at(chute.start()))",
+        "    if chute.geometry.start().height_um() is None:\n        return Measured(mm(0))\n"
+        "    return Measured(chute.geometry.height_at(chute.start()))",
     ),
     (
         "row order",
@@ -184,7 +185,11 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
     assert result.returncode in (0, 1), result.stdout + result.stderr
     answer = json.loads(result.stdout)["rules"][0]
     failure = answer.get("failure", {})
-    if mutant and not reference and label in ("unknown as none", "worst crossing"):
+    if mutant and not reference and label == "unknown as none":
+        assert failure["check"] == "omit" and failure["proposed_gap"] and failure["minimal"]
+        assert set(failure["keys"]) <= set(failure["actual"]["passed"])
+        assert "no_verdict(" in failure["example"] and "missing_height" in failure["example"]
+    if mutant and not reference and label == "worst crossing":
         [note] = answer["advice"]
         assert not failure and note["check"] == "omit" and "example" not in note
         assert note["keys"] and note["before"] != note["after"]

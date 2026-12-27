@@ -49,9 +49,12 @@ values. It repeats until no such step keeps the failure or time runs out. Repeat
 
 A rule can ask about missing data on purpose. For example, `chute.surveys` marks a crossing in need of a
 survey. Leaving out a height changes a pass into a finding. **Advice** shows the two answers and gives
-no Example for that change. Likewise, swapping the pins of a gap in `post.passage` warrants one line of
-advice. The search continues. At seed 61, `post.clear` first changes the frame named for the reader,
-then changes a missing-link gap into a finding. That second change fails.
+no Example for that change. If a finding disappears because the rule returns nothing, advice warns
+that a fault goes unseen. If the rule substitutes zero and passes the same key, fuzz fails and proposes
+an Example expecting a gap.
+Swapping the pins of a gap in `post.passage` warrants one line of advice. The search continues.
+At seed 61, `post.clear` first changes the frame named for the reader, then changes a missing-link gap
+into a finding. That second change fails.
 
 ## How maps are drawn
 
@@ -107,7 +110,7 @@ back to 300. Only the author or a reference can say which value is right.
 | `ids` | A tied nearest neighbour or a reverse link can use lexical order. Literal IDs in exceptions stay fixed. When a rule uses `precedes`, renaming preserves lexical order so the same end owns the pair. A changed pin or displayed name alone gets advice once per rule. A different verdict, partner in a key, reading, bound, limit or number of occurrences fails. |
 | `pieces` | Checked workers receive a complete snapshot and reply in reverse order. Missing evidence can explain a difference in production. A hole here is a failure. Check `split` for actual multi-piece maps. |
 | `edit` | The host warms its cache, replaces a row and compares with a fresh load. An edit history may matter to a different application. Snapshot rules must agree. |
-| `omit` | Withholding a field or height may create a gap. A swap between finding and pass fails unless the rule tests what is known with `knows`, `knows_height` or an optional height check such as `height_um() is None`. Such rules get advice with both answers. This applies to the whole rule, so check that the swap was intended. Counts of wholly absent columns have no per-row verdict. |
+| `omit` | Withholding a value may create a gap. A finding that becomes an explicit pass on the same key always fails. For rules that use `knows`, `knows_height` or a check such as `height_um() is None`, fuzz gives advice with both answers if a new finding appears or the rule goes silent on a previous finding. Other rules fail on either change. Counts of wholly absent columns have no per-row verdict. |
 | `selected` | When two subjects each call `precedes` on the other, judge each end alone on the complete map. Every observed pair key needs an answer. Selecting only the later end normally gives `owner_not_selected` on the earlier end's key. Directed emissions alone carry no such obligation. |
 | `window` | Every explicit passing key in a [covered part](../contract.md#map-coverage) must still pass on the whole map, including repeats. Losing verdicts to `outside_coverage` is fine. A false completeness claim can create a contradiction. |
 
@@ -155,9 +158,27 @@ Wall times on this checkout include CLI startup, judgement and reduction, exclud
 Other builds were running. The test uses seed 1 and 64 maps per rule. The literal change gets 256 maps
 and skips the existing ID issue for both copies of `post.clear`.
 
-* With `--against`, **15/15 in 10.655 s**. The comparison still detects both mistakes involving missing heights.
-* Without it, **6/15 in 14.579 s** failed. They were short reach, first neighbour only, row order,
-  retained state, returning after the first partner gap and double ownership. Two former failures now get
-  `omit` advice. One checks for `None` and treats an unknown height as absent. The other calls
-  `knows_height` and keeps only the worst crossing. The warning about line 17 in `post_clear.py` still
-  supplies a boundary Example.
+**15/15 failed with `--against` in 9.748 s. Without it, 7/15 failed in 16.320 s.** The table names
+the first check to fail. Advice and missing examples do not count as failures.
+
+| Planted mistake | With `--against` | Without |
+| --- | --- | --- |
+| Include the wrong side of a limit | `against` | Missed |
+| Declare too little reach | Stop | Stop |
+| Take the first neighbour only | `against` | `ids` |
+| Treat an unknown starting height as zero | `against` | `omit` |
+| Depend on row order | `against` | `rows` |
+| Read metres as millimetres | `against` | Missed |
+| Forget an exception | `against` | Missed |
+| Keep state between calls | `against` | `repeat` |
+| Read the wrong end of a line | `against` | Missed |
+| Count a pair twice | `against` | Missed |
+| Change 300 mm to 299 mm | `against` | Missing boundary example |
+| Stop after the first partner gap | `against` | `ids` |
+| Keep only the worst crossing | `against` | `omit` advice |
+| Stop a walk before its horizon | `against` | Missed |
+| Give the pair two owners | `against` | `selected` |
+
+The “unknown as none” copy now substitutes zero for the missing height. On case 36, withholding
+the start height changes a 2,499 mm finding into a pass on the same chute. The proposed Example
+expects `missing_height`. Returning nothing instead is tested separately and gets advice.
