@@ -31,7 +31,8 @@ pub enum Op {
   At(Span),
   /// The next constant is an author's number. The quantity constructor
   /// fills in its units when folding the conversion into the constant.
-  Literal(Span, f64, Option<Box<(String, String, f64)>>),
+  /// The last flag marks a file-level constant, also usable in declarations.
+  Literal(Span, f64, Option<Box<(String, String, f64)>>, bool),
 }
 
 impl From<W<'static>> for Op {

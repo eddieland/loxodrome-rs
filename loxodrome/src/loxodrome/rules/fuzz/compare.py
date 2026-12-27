@@ -11,7 +11,6 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Any
 
-from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
 
@@ -132,14 +131,18 @@ def change(before: Record, after: Record, undo: dict[str, str] | None) -> Record
         # Preserve pass vs gap, finding vs gap, a changed number or a duplicate.
         sides = [[entry[0] for entry in first[k]] for k in ("actual", "expected")]
         return {"key": first["key"], "part": "measurement" if sides[0] == sides[1] else "verdict", "units": sides}
-    for left, right in zip(a["findings"], b["findings"]):
-        if left["at"] != right["at"] or left["shown"] != right["shown"]:
-            # Don't shrink a visible move below the Example runner's 2 mm
-            # tolerance. All generated drawings lie on the equator or beside it.
-            points = [item["at"] for item in (left, right) if item["at"]]
-            xy = [core.fuzz_xy(p["lon_ndeg"], p["lat_ndeg"], 0) for p in points]
-            visible = len(xy) == 2 and math.dist(*xy) > 0.002
-            return {"key": left["key"], "part": "position", "visible": visible}
+    if undo:
+        # A tie can move pins or change the things named for a reader.
+        # The key fixes the partners. Preserve the limit, its selectors,
+        # severity and all other parts of the verdict, including repeats.
+        def decisions(report: Record) -> Counter[str]:
+            return Counter(
+                json.dumps({k: v for k, v in f.items() if k not in ("at", "shown", "subjects")}, sort_keys=True)
+                for f in report["findings"]
+            )
+
+        if decisions(a) == decisions(b) and a["gaps"] == b["gaps"]:
+            return {"part": "presentation"}
     return {"part": "details"}
 
 

@@ -177,6 +177,15 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
   names.push("kinds.ts".to_owned());
   let mut world = World::read(&trees, true)?;
   world.names = names;
+  for (file, one) in tree["files"].as_array().into_iter().flatten().enumerate() {
+    for entry in one["inlined"].as_array().into_iter().flatten() {
+      let (line, column, count, source, row, col): (u32, u32, f64, String, u32, u32) =
+        serde_json::from_value(entry.clone()).map_err(|e| broken(e.to_string()))?;
+      world
+        .inlined
+        .insert((file as u32, line, column, count.to_bits()), (source, row, col));
+    }
+  }
   world.rules = vec![tree::JUDGE.to_owned()];
   Ok(world)
 }

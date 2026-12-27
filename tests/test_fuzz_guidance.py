@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,6 @@ def test_single_millimetre(tmp_path: Path) -> None:
     shutil.copy(PARK / "rules/post_clear.toml", tmp_path / "rules")
     path = Path("rules/post_clear.py")
     source = (PARK / path).read_text().replace("tests.park.kinds", "kinds")
-    module = tmp_path / "target/fuzz/post_clear.py.wasm"
 
     def run(text: str, *args: str, status: int = 0) -> dict[str, Any]:
         (tmp_path / path).write_text(text)
@@ -41,7 +41,16 @@ def test_single_millimetre(tmp_path: Path) -> None:
     original = run(source)["literals"]["numbers"][0]
     below = next(s for s in original["suggestions"] if 299 in s["alternatives"])
     assert "0.2995" in below["example"] and below["example"].count("fails(") == 2
-    shutil.copy(module, tmp_path / "clean.wasm")
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; from loxodrome.rules.fuzz.builds import _module; "
+            "Path('clean.wasm').write_bytes(_module(Path('rules/post_clear.py')))",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
     mutant = source.replace("mm(300)", "mm(299)")
     failure = run(mutant, "--against", "clean.wasm", status=1)["failure"]
     assert failure["check"] == "against" and failure["minimal"]

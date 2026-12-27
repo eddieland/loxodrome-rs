@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from pathlib import Path
 from time import monotonic
@@ -31,6 +32,7 @@ class Search:
         sections = json.loads(self.engine.sections())
         self.layout = Layout(json.loads(layout), sections)
         self.literals = sections[0].get("literals")
+        self.advice: dict[str, Record] = {}
         self.rule = sections[0]["rule"]
         self.id = self.rule["id"]
         limit = self.rule["limit"]["value"]
@@ -43,7 +45,7 @@ class Search:
         )
         self.options = options
         self.command = options.get("command")
-        self.deadline = options["deadline"]
+        self.deadline = math.inf
         self.index = 0
         self.checks = (["against"] if self.command or len(modules) > 1 else []) + [
             c for c in CHECKS if c not in options["skip"] and f"{self.id}={c}" not in options["skip"]
@@ -97,6 +99,7 @@ class Search:
         result["skipped"] = self.skipped
         result["untried"] = [c for c in self.checks if not self.counts[c]]
         result["faulty"] = self.options["faulty"]
+        result["advice"] = list(self.advice.values())
         return result
 
     def _judge(self, data: Record, mode: str = "whole", edit: Record | str | None = None) -> Record:
@@ -175,6 +178,19 @@ class Search:
                     if not only:
                         self.counts[check] += 1
                     keys = [] if after.get("stopped") else compare.flips(before, after)
+                    if keys and self.branches.asks_known():
+                        if not only and check not in self.advice:
+                            self.advice[check] = {
+                                "check": check,
+                                "index": self.index,
+                                "omitted": name,
+                                "keys": keys,
+                                "before": before,
+                                "after": after,
+                                "map": data,
+                                "changed": changed,
+                            }
+                        continue
                     if keys or after.get("stopped"):
                         return {
                             "check": check,
@@ -207,11 +223,16 @@ class Search:
                 return {"check": check, "actual": after, "expected": before}
             elif change := compare.change(before, after, undo):
                 problem = {"check": check, "actual": after, "expected": before, "change": change, **detail}
-                if not only and check == "ids" and change["part"] in ("details", "position"):
-                    # Equal-distance ties can move a pin or a name. Keep the
-                    # witness, but give the stream a chance to change a verdict.
-                    if self.witness is None or (change.get("visible") and not self.witness[2]["change"].get("visible")):
-                        self.witness = (self.index, data, problem)
+                if check == "ids" and change["part"] == "presentation":
+                    if not only and check not in self.advice:
+                        self.advice[check] = {
+                            "check": check,
+                            "index": self.index,
+                            "before": before,
+                            "after": after,
+                            "map": data,
+                            **detail,
+                        }
                     continue
                 return problem
             elif check == "pieces" and after["pieces"] > 1 and not only:

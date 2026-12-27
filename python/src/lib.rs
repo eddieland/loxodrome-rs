@@ -73,6 +73,13 @@ mod rules {
     loxodrome_schema::print(what, file).map_err(PyValueError::new_err)
   }
 
+  /// Apply the same declaration and measurement checks as lox-schema fill.
+  #[pyfunction]
+  fn fill_for_compiler(schema: &str, said: &str, settings: &str) -> PyResult<String> {
+    let layout = loxodrome_schema::open(schema).map_err(PyValueError::new_err)?;
+    loxodrome_schema::fill_for_compiler(&layout, said, settings).map_err(PyValueError::new_err)
+  }
+
   /// What single rules may take more than others: by their id, how many times
   /// as much and why. None if there is no such file.
   #[pyfunction]
@@ -371,6 +378,10 @@ mod rules {
       loxodrome_profile::branches::Branches::new(layout, module, &measures, file, times)
         .map(Self)
         .map_err(PyValueError::new_err)
+    }
+
+    fn asks_known(&self) -> bool {
+      self.0.asks_known
     }
 
     fn observe(&mut self, data: &str) {

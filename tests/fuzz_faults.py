@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from loxodrome.rules import build
+from loxodrome.rules.fuzz.builds import _module
 
 PARK = Path("tests/park")
 # Each substitution is applied exactly once, to a fresh copy.
@@ -100,7 +101,7 @@ def rust(root: Path, name: str, output: Path) -> None:
     profiles = Path("Cargo.toml").read_text().split("[profile.release]")[1]
     (root / "Cargo.toml").write_text(manifest + "\n[workspace]\n[profile.release]" + profiles)
     shutil.copy("Cargo.lock", root / "Cargo.lock")
-    target = Path("target/fuzz-controls").resolve()
+    target = (root.parent / "cargo").resolve()
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), RULE=name)
     said = root / "said.json"
     said.write_bytes(
@@ -128,6 +129,7 @@ def rust(root: Path, name: str, output: Path) -> None:
             target / "wasm32-unknown-unknown/rule/park.wasm",
             output,
         ],
+        env=env,
         check=True,
     )
 
@@ -157,7 +159,7 @@ def plant(folder: Path, i: int) -> tuple[Path, Path]:
         rust(root, name, good)
     else:
         assert not build._compile(root, bad.with_suffix(".py"), root / name, bad, True)
-        assert not build._compile(PARK, source.with_suffix(".py"), root / "clean", good, True)
+        good.write_bytes(_module(source.with_suffix(".py")))
     return bad, good
 
 
@@ -182,6 +184,11 @@ def run(module: Path, reference: Path | None, label: str, mutant: bool) -> str:
     assert result.returncode in (0, 1), result.stdout + result.stderr
     answer = json.loads(result.stdout)["rules"][0]
     failure = answer.get("failure", {})
+    if mutant and not reference and label in ("unknown as none", "worst crossing"):
+        [note] = answer["advice"]
+        assert not failure and note["check"] == "omit" and "example" not in note
+        assert note["keys"] and note["before"] != note["after"]
+        return "advice"
     if label == "literal" and mutant:
         if reference:
             assert failure["check"] == "against" and len(failure["differences"]) == 2
@@ -221,19 +228,21 @@ def main() -> None:
         for against in [True, False]:
             found = 0
             warned = 0
+            advised = 0
             elapsed = 0.0
             for (label, file, _, _), (bad, good) in zip(FAULTS, pairs):
                 assert not run(good, good if against else None, label, False), file
                 start = perf_counter()
                 failed = run(bad, good if against else None, label, True)
                 seconds = perf_counter() - start
-                found += bool(failed and failed != "untouched")
+                found += bool(failed and failed not in ("untouched", "advice"))
                 warned += failed == "untouched"
+                advised += failed == "advice"
                 elapsed += seconds
                 print(f"{label:18s} {failed or 'miss':10s} {seconds:.3f} s", flush=True)
             print(
                 f"{'with' if against else 'without'} --against    {found}/{len(FAULTS)}   {elapsed:.3f} s"
-                f"   {warned} example gaps",
+                f"   {advised} omit advisories   {warned} example gaps",
                 flush=True,
             )
 

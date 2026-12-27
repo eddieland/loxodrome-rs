@@ -141,16 +141,38 @@ EXAMPLES = []
             text=True,
             capture_output=True,
             cwd=tmp_path,
+            env=dict(os.environ, TMPDIR=str(tmp_path)),
         )
         assert result.returncode == status, result.stdout + result.stderr
         return dict(json.loads(result.stdout)["rules"][0])
 
+    kinds = tmp_path / "kinds.py"
+    kinds.write_text("a hand edit")
+    # Importing the private copy takes longer than the entire search budget.
+    (folder / "__init__.py").write_text("import time\ntime.sleep(0.6)\n")
+    assert run(".", "--seconds", "0.4", cases=1)["cases"] == 1
+    (folder / "__init__.py").write_text("")
     clean = run(".")
+    assert kinds.read_text() == "a hand edit"
+    assert not (tmp_path / "target").exists()
+    assert not (folder / "__pycache__").exists()
+    source.write_text("this is a syntax error")
+    assert run(".", status=2)["error"]
+    source.write_text(base)
     assert clean["cases"] == clean["checks"]["pieces"] == clean["checks"]["edit"] == 6
     assert clean["branches"]["missing"]
     assert any("fruit.py:" in s for s in clean["branches"]["missing"])
     original = tmp_path / "original.wasm"
-    original.write_bytes((tmp_path / "target/fuzz/fruit.py.wasm").read_bytes())
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; from loxodrome.rules.fuzz.builds import _module; "
+            "Path('original.wasm').write_bytes(_module(Path('rules/fruit.py')))",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
     # An author can start fuzzing with only a passing example.
     source.write_text(
         base.replace("EXAMPLES = []", 'EXAMPLES = [Example("Few", [draw(Tree, "T", [(0, 0)], apples=3)])]')
@@ -189,6 +211,9 @@ print(json.dumps([{"key": "fruit/" + r["id"], "measured": r["apples"]} for r in 
     assert "JSON" in run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py", status=2)["error"]
     if os.name == "posix":
         _interrupt_reference(tmp_path, command)
+    assert kinds.read_text() == "a hand edit"
+    assert not (tmp_path / "target").exists()
+    assert not list(tmp_path.glob("lox_fuzz_*"))
 
 
 def _interrupt_reference(folder: Path, command: Path) -> None:
@@ -206,6 +231,7 @@ with open("running", "w") as lock:
     with subprocess.Popen(
         [LOX, "fuzz", "rules/fruit.py", "--against", f"cmd:{sys.executable} find.py"],
         cwd=folder,
+        env=dict(os.environ, TMPDIR=str(folder)),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -240,7 +266,11 @@ with open("running", "w") as lock:
 def test_absolute_rule_path_is_not_in_module(tmp_path: Path) -> None:
     source = PARK / "rules/pit_size.py"
     relative = _module(source)
-    said = Path("target/fuzz/tests/park/pit_size.py.said.json")
+    from loxodrome.rules.load import Use
+
+    use = Use(PARK, source)
+    said = tmp_path / "rule.said.json"
+    said.write_text(use.rule(str(source)).said(use.schema))
     out = tmp_path / "rule.wasm"
     assert core.command("compile", ["--lines", str(source.resolve()), str(said), str(out)]) == 0
     assert out.read_bytes() == relative

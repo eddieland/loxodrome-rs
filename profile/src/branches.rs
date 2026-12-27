@@ -17,6 +17,8 @@ pub struct Branches {
   layout: String,
   sites: Vec<(String, i32)>,
   incomplete: usize,
+  /// The rule can deliberately answer a question about missing data.
+  pub asks_known: bool,
 }
 
 impl Branches {
@@ -26,7 +28,7 @@ impl Branches {
   /// Reports incompatible modules and unreadable instrumentation.
   pub fn new(layout: &str, module: &[u8], measures: &[Vec<u8>], file: &str, times: u32) -> Result<Self, String> {
     let lines = Lines::new(module, vec![file.into()])?;
-    let (copy, sites) = instrument(module, &lines).map_err(|e| e.to_string())?;
+    let (copy, sites, asks_known) = instrument(module, &lines).map_err(|e| e.to_string())?;
     let host = Host::new()?;
     let measures = measures
       .iter()
@@ -39,6 +41,7 @@ impl Branches {
       layout: layout.to_owned(),
       sites: sites.into_iter().map(|s| (s, 0)).collect(),
       incomplete: 0,
+      asks_known,
     })
   }
 
@@ -79,16 +82,31 @@ impl Branches {
 
 // Add globals at the end. No existing index changes, including those used
 // by indirect calls, data and the module's own mutable state.
-fn instrument(bytes: &[u8], lines: &Lines) -> wasmparser::Result<(Vec<u8>, Vec<String>)> {
+fn instrument(bytes: &[u8], lines: &Lines) -> wasmparser::Result<(Vec<u8>, Vec<String>, bool)> {
   let mut code = CodeSection::new();
   let mut sites = Vec::new();
   let mut temp = 0;
+  let mut functions = 0;
+  let mut vertex_height = None;
+  let mut asks_known = false;
   let parse = || Parser::new(0).parse_all(bytes);
   for part in parse() {
     match part? {
+      Payload::CustomSection(section) if section.name() == "lox.asks_known" => asks_known = true,
       Payload::ImportSection(imports) => {
         for import in imports.into_imports() {
-          temp += u32::from(matches!(import?.ty, TypeRef::Global(_)));
+          let import = import?;
+          temp += u32::from(matches!(import.ty, TypeRef::Global(_)));
+          if matches!(import.ty, TypeRef::Func(_)) {
+            if import.module == "core" {
+              match import.name {
+                "knows_height" => asks_known = true,
+                "vertex_height" => vertex_height = Some(functions),
+                _ => {}
+              }
+            }
+            functions += 1;
+          }
         }
       }
       Payload::GlobalSection(globals) => temp += globals.count(),
@@ -96,8 +114,15 @@ fn instrument(bytes: &[u8], lines: &Lines) -> wasmparser::Result<(Vec<u8>, Vec<S
         let mut start = body.range().start as usize;
         let mut made = Vec::new();
         let mut reader = body.get_operators_reader()?;
+        let mut optional = false;
         while !reader.eof() {
           let (op, offset) = reader.read_with_offset()?;
+          // Rust has no compiler marker. Its Option-returning height
+          // accessor passes 2, a required survey passes 1.
+          if optional && matches!(op, Operator::Call { function_index } if Some(function_index) == vertex_height) {
+            asks_known = true;
+          }
+          optional = matches!(op, Operator::I32Const { value: 2 });
           if !matches!(op, Operator::If { .. } | Operator::BrIf { .. }) {
             continue;
           }
@@ -135,7 +160,7 @@ fn instrument(bytes: &[u8], lines: &Lines) -> wasmparser::Result<(Vec<u8>, Vec<S
     }
   }
   if sites.is_empty() {
-    return Ok((bytes.to_vec(), sites));
+    return Ok((bytes.to_vec(), sites, asks_known));
   }
   let mut out = Module::new();
   let add = sites.len() as u32;
@@ -175,7 +200,7 @@ fn instrument(bytes: &[u8], lines: &Lines) -> wasmparser::Result<(Vec<u8>, Vec<S
     }
     out.section(&RawSection { id, data: &raw });
   }
-  Ok((out.finish(), sites))
+  Ok((out.finish(), sites, asks_known))
 }
 
 fn globals(count: u32, previous: &[u8], add: u32) -> Vec<u8> {
@@ -201,9 +226,23 @@ mod tests {
   use super::{Lines, instrument};
 
   #[test]
+  fn only_optional_heights_can_be_queried_for_absence() {
+    for survey in [1, 2] {
+      let bytes = wat::parse_str(format!(
+        r#"(module
+            (import "core" "vertex_height" (func $height (param i32 i32) (result f64)))
+            (func (param i32) local.get 0 i32.const {survey} call $height drop))"#,
+      ))
+      .unwrap();
+      let (_, _, asks_known) = instrument(&bytes, &Lines::new(&bytes, vec![]).unwrap()).unwrap();
+      assert_eq!(asks_known, survey == 2);
+    }
+  }
+
+  #[test]
   fn a_rule_can_have_no_globals_of_its_own() {
     let bytes = wat::parse_str(r#"(module (func (export "ask") (param i32) local.get 0 if nop end))"#).unwrap();
-    let (copy, sites) = instrument(&bytes, &Lines::new(&bytes, vec![]).unwrap()).unwrap();
+    let (copy, sites, _) = instrument(&bytes, &Lines::new(&bytes, vec![]).unwrap()).unwrap();
     assert_eq!(sites.len(), 1);
     Module::validate(&Engine::default(), &copy).unwrap();
   }
@@ -223,7 +262,7 @@ mod tests {
     )
     .unwrap();
     let lines = Lines::new(&bytes, vec![]).unwrap();
-    let (copy, sites) = instrument(&bytes, &lines).unwrap();
+    let (copy, sites, _) = instrument(&bytes, &lines).unwrap();
     assert_eq!(sites.len(), 2);
     let engine = Engine::default();
     let module = Module::new(&engine, copy).unwrap();

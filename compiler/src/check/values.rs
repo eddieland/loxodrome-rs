@@ -155,12 +155,12 @@ impl Body<'_, '_> {
     self.shared.left -= 1;
     Ok(match &value.kind {
       Kind::Int(number) => {
-        out.push(Op::Literal(at, *number as f64, None));
+        out.push(Op::Literal(at, *number as f64, None, self.constants > 0));
         out.push(Op::W(W::I64Const(*number)));
         Type::Int
       }
       Kind::Float(number) => {
-        out.push(Op::Literal(at, *number, None));
+        out.push(Op::Literal(at, *number, None, self.constants > 0));
         out.push(float(*number));
         Type::Float
       }

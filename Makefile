@@ -110,11 +110,12 @@ profile: ## Where a rule spends its time: make profile rule=FILE [map=FILE] [aga
 
 # In a folder of its own, because other flags mean that everything is built anew. The folders of this computer stay out.
 cargo_home = $(abspath $(or $(CARGO_HOME),$(HOME)/.cargo))
+lines_target = target/lines
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
 	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
-	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir target/lines -p $(notdir $(use)) \
+	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) -p $(notdir $(use)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
-	  target/lines/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
+	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
 lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 
 .PHONY: test-profile

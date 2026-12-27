@@ -12,7 +12,37 @@ from loxodrome.rules.fuzz.example import Drawing
 from loxodrome.rules.fuzz.maps import Record
 
 if TYPE_CHECKING:
+    from loxodrome.rules.fuzz.builds import Builds
     from loxodrome.rules.fuzz.search import Search
+
+Variants = dict[tuple[str, int, int, float], bytes | None]
+
+
+def _changes(number: Record) -> tuple[float, float]:
+    count = float(number["count"])
+    step = 0.01 if number["of"] == "share" and 0 < abs(count) < 1 else 1
+    return count + step, count - step
+
+
+def _key(number: Record, other: float) -> tuple[str, int, int, float]:
+    return number["file"], number["line"], number["column"], other
+
+
+def rebuild(search: Search, builds: Builds, file: Path) -> Variants:
+    """Build file-level edits before starting the map budget.
+
+    The same constant may feed the judge and the declaration. Patching
+    instructions alone would leave the original reach or horizon in force.
+    """
+    variants: Variants = {}
+    if "against" not in search.checks and not search.options["faulty"]:
+        for site in search.literals or []:
+            if site.get("constant") and site["first"] < search.options["cases"]:
+                for other in _changes(site):
+                    key = _key(site, other)
+                    if key not in variants:
+                        variants[key] = builds.variant(file, site, other)
+    return variants
 
 
 def _base(number: Record, value: float) -> float:
@@ -31,6 +61,7 @@ def coverage(
     times: dict[str, int],
     file: Path,
     cases: int,
+    variants: Variants,
 ) -> Record:
     """Check both directions separately. A surviving change is advice, never a verdict."""
     if search.literals is None:
@@ -51,6 +82,9 @@ def coverage(
     if "against" in search.checks or search.options["faulty"]:
         report["skipped"] = "example probes run on valid maps without --against"
         return report
+    if any("constant" not in n for n in numbers):
+        report["skipped"] = "rebuild this module to distinguish file constants from local numbers"
+        return report
     try:
         if not search.engine.examples_pass():
             report["skipped"] = "the original examples already disagree"
@@ -61,17 +95,23 @@ def coverage(
     for number in numbers:
         if not number["drawings"]:
             continue
+        if number["constant"] and not any(variants.get(_key(number, other)) for other in _changes(number)):
+            continue
         count = number["count"]
-        step = 0.01 if number["of"] == "share" and 0 < abs(count) < 1 else 1
         accepted: list[float] = []
         number["accepted"] = accepted
-        for delta in (step, -step):
+        for other in _changes(number):
             if monotonic() >= search.deadline:
                 report["incomplete"] = "time exhausted checking numbers"
                 return report
-            other = count + delta
             try:
-                copy = core.shifted(module, number["sites"], _base(number, count), _base(number, other))
+                if number.get("constant"):
+                    rebuilt = variants.get(_key(number, other))
+                    if rebuilt is None:
+                        continue
+                    copy = rebuilt
+                else:
+                    copy = core.shifted(module, number["sites"], _base(number, count), _base(number, other))
                 alternate = core.Fuzzer(layout, [copy], measures, times)
             except (ValueError, OverflowError) as error:
                 number.setdefault("untried", []).append(str(error))

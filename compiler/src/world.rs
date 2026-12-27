@@ -89,11 +89,16 @@ pub struct Property {
   pub reverse_of: Option<usize>,
 }
 
+/// Map the location and value of a use to the literal's definition.
+type InlinedNumbers = HashMap<(u32, u32, u32, u64), (String, u32, u32)>;
+
 /// Everything that the files of a rule say.
 #[derive(Debug, Default)]
 pub struct World {
   is_script: bool,
   pub names: Vec<String>,
+  /// A TypeScript constant is expanded at the use before checking.
+  pub inlined: InlinedNumbers,
   scopes: Vec<HashMap<String, Item>>,
   pub functions: Vec<Word>,
   pub constants: Vec<(usize, Constant)>,
@@ -928,4 +933,7 @@ pub struct Used {
   /// Functions of other files than the rule.
   pub words: Vec<usize>,
   pub constants: Vec<usize>,
+  /// A rule can branch on missing evidence, even when the emitted word
+  /// is the same property read as for a mandatory measurement.
+  pub asks_known: bool,
 }

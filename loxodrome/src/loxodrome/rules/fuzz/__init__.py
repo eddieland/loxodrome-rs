@@ -12,6 +12,7 @@ import subprocess
 import sys
 from contextlib import suppress
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 
 from loxodrome.rules import build
@@ -31,7 +32,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     parser.add_argument("--tolerance-mm", type=float, default=0.0, help="absolute length tolerance in comparisons")
     parser.add_argument("--seed", type=int, default=1, help="unsigned 64-bit seed (default 1)")
     parser.add_argument("--cases", type=int, default=64, help="maps per rule (default 64)")
-    parser.add_argument("--seconds", type=float, default=19.0, help="total wall time including builds (default 19)")
+    parser.add_argument(
+        "--seconds", type=float, default=19.0, help="time for maps across all rules, excluding builds (default 19)"
+    )
     parser.add_argument("--faulty", action="store_true", help="damage a row on each map")
     parser.add_argument("--skip", action="append", default=[], metavar="[RULE=]CHECK", help=", ".join(CHECKS))
     parser.add_argument(
@@ -40,8 +43,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 
 def run(args: argparse.Namespace) -> int:
-    """Bound the whole command, including a stalled build, rule or reference."""
-    deadline = monotonic() + args.seconds
+    """Share the search budget across rules. Compilation is outside the clock."""
     if not 0 <= args.seed < 2**64 or not 1 <= args.cases <= 2**32:
         raise SchemaError("use an unsigned 64-bit --seed and a positive --cases up to 2^32")
     if not math.isfinite(args.seconds) or args.seconds <= 0:
@@ -95,7 +97,6 @@ def run(args: argparse.Namespace) -> int:
             raise SchemaError(f"{args.differences} {error}") from None
     options = {
         "seed": args.seed,
-        "deadline": deadline - 0.15,
         "cases": args.cases,
         "skip": args.skip,
         "faulty": args.faulty,
@@ -106,11 +107,21 @@ def run(args: argparse.Namespace) -> int:
         "allowed": intended,
     }
     reports = []
-    for file in files:
-        report = _worker(file, options, deadline) | {"file": str(file)}
-        if not args.json:
-            _print(report)
-        reports.append(report)
+    remaining = args.seconds
+    # The parent owns all files, including a shared private Cargo target.
+    # Killing an unresponsive worker cannot bypass cleanup.
+    with TemporaryDirectory(prefix="lox_fuzz_") as work:
+        for i, file in enumerate(files):
+            share = remaining / (len(files) - i)
+            print(f"Building {file} (search budget starts after the build)", file=sys.stderr, flush=True)
+            report, spent = _worker(file, options | {"work": work, "seconds": share})
+            remaining -= min(share, spent)
+            report.update(file=str(file), seconds=share)
+            if len(files) > 1:
+                report["folder_share"] = True
+            if not args.json:
+                _print(report)
+            reports.append(report)
     if args.json:
         print(json.dumps({"seed": args.seed, "rules": reports}, ensure_ascii=False))
     if any("error" in r or "incomplete" in r for r in reports):
@@ -118,40 +129,57 @@ def run(args: argparse.Namespace) -> int:
     return int(any("failure" in r for r in reports))
 
 
-def _worker(file: Path, options: Record, deadline: float) -> Record:
-    if monotonic() >= deadline:
-        return {"incomplete": "no time left to start this rule"}
+def _worker(file: Path, options: Record) -> tuple[Record, float]:
+    """Wait for a ready rule, then bound even a single long guest call."""
+    work = options["work"]
+    # npm and Node can cache a compilation in the system temp directory.
+    # Keep those files under the same lifetime as the module.
+    env = dict(os.environ, TMPDIR=work, TEMP=work, TMP=work, NODE_COMPILE_CACHE=str(Path(work) / "node-cache"))
     with subprocess.Popen(
-        [sys.executable, "-m", "loxodrome.rules.fuzz.worker", str(file)],
+        [sys.executable, "-B", "-m", "loxodrome.rules.fuzz.worker", str(file)],
+        env=env,
         text=True,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=os.name == "posix",
     ) as process:
+        start = None
         try:
-            text, _ = process.communicate(json.dumps(options), timeout=max(0.01, deadline - monotonic()))
-        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            assert process.stdin and process.stdout
+            process.stdin.write(json.dumps(options) + "\n")
+            process.stdin.flush()
+            ready = json.loads(process.stdout.readline())
+            if "ready" not in ready:
+                return dict(ready), 0.0
+            start = monotonic()
+            text, _ = process.communicate("start\n", timeout=options["seconds"])
+            elapsed = monotonic() - start
+            if process.returncode:
+                return {"error": f"worker exited {process.returncode}"}, elapsed
+            return dict(json.loads(text)), elapsed
+        except subprocess.TimeoutExpired:
+            return {
+                "rule": ready["ready"],
+                "incomplete": "time expired judging a map, use --seconds for a longer run",
+            }, options["seconds"]
+        except (BrokenPipeError, json.JSONDecodeError):
+            return {"error": "worker exited or wrote unexpected output"}, monotonic() - start if start else 0.0
+        finally:
+            # cmd: descendants inherit the worker group. A reference can
+            # time out and leave children even when the worker exits normally.
             if os.name == "posix":
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
             else:
                 process.kill()
-            if isinstance(error, KeyboardInterrupt):
-                raise
-            return {"incomplete": "time expired while building or judging, use --seconds for a longer run"}
-        if process.returncode:
-            return {"error": f"worker exited {process.returncode}"}
-        try:
-            return dict(json.loads(text))
-        except json.JSONDecodeError:
-            return {"error": "the rule build wrote unexpected output"}
 
 
 def _print(report: Record) -> None:
-    if "error" in report or "rule" not in report:
-        print(report["file"], report.get("error", report.get("incomplete")), file=sys.stderr)
+    share = f"   folder share {report['seconds']:.3f} s" if report.get("folder_share") else ""
+    if "error" in report or "cases" not in report:
+        print(report["file"], report.get("error", report.get("incomplete")), share, file=sys.stderr)
         return
-    print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps")
+    print(f"{report['rule']}   seed {report['seed']}   {report['cases']} maps{share}")
     print("  " + ", ".join(f"{n} {key}" for key, n in report["checks"].items()))
     if report["faulty"]:
         print("  each map includes a schema finding")
@@ -161,6 +189,18 @@ def _print(report: Record) -> None:
         print("  skipped", ", ".join(report["skipped"]))
     if report["intended"]:
         print("  intended differences", report["intended"])
+    for item in report["advice"]:
+        if item["check"] == "ids":
+            print(f"  advice   ids case {item['index']}   renaming changed only pins or displayed names")
+        else:
+            print(
+                f"  advice   omit case {item['index']}   this rule tests what is known. "
+                f"Leaving out {item['omitted']} changed the answer"
+            )
+            for side in ("before", "after"):
+                print(
+                    "   ", side, json.dumps({k: item[side][k] for k in ("findings", "passed", "gaps", "not_in_data")})
+                )
     if failure := report.get("failure"):
         print(f"  case {failure['index']}   {failure['check']} failed")
         if change := failure.get("change"):

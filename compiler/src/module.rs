@@ -107,15 +107,21 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
     let mut lines: Vec<(u64, usize, u32)> = Vec::new();
     let mut now = None;
     for (i, op) in body.ops.iter().enumerate() {
-      if let Op::Literal(at, count, units) = op {
+      if let Op::Literal(at, count, units, constant) = op {
         let (of, unit, factor) = match units.as_deref() {
           Some((of, unit, factor)) => (of.as_str(), unit.as_str(), *factor),
           None if matches!(body.ops.get(i + 1), Some(Op::W(W::I64Const(_)))) => ("count", "", 1.0),
           None => ("share", "", 1.0),
         };
+        let source = world.inlined.get(&(at.file, at.line, at.column, count.to_bits()));
+        let constant = *constant || source.is_some();
+        let (file, line, column) = source.map_or(
+          (&world.names[at.file as usize], at.line, at.column),
+          |(name, row, col)| (name, *row, *col),
+        );
         literals.push(serde_json::json!({
-          "file":world.names[at.file as usize], "line":at.line, "column":at.column,
-          "of":of, "unit":unit, "factor":factor, "count":count,
+          "file":file, "line":line, "column":column,
+          "of":of, "unit":unit, "factor":factor, "count":count, "constant":constant,
           "site":[written.len(), out.byte_len()]
         }));
       }
@@ -186,6 +192,12 @@ pub fn module(world: &World, code: &Code, needs: &Value, times: u8, lines: bool)
     name: Cow::Borrowed("lox.literals"),
     data: Cow::Owned(Value::Array(literals).to_string().into_bytes()),
   });
+  if code.used.asks_known {
+    module.section(&CustomSection {
+      name: Cow::Borrowed("lox.asks_known"),
+      data: Cow::Borrowed(&[]),
+    });
+  }
   let mut names = NameMap::new();
   let known = words.iter().map(|&word| WORDS[word].name.to_owned());
   let known = known.chain(code.measures.iter().map(|one| one.name.clone()));

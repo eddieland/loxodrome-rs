@@ -34,7 +34,7 @@ make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=FILE
 ```
 
-[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
 
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 
