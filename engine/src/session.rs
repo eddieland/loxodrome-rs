@@ -522,6 +522,7 @@ macro_rules! each_step {
       judge_emitted(rule: i32) -> i32;
       judge_measured(rule: i32, value: f64, place: i32) -> i32;
       judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32;
+      judge_passes(rule: i32, yes: i32) -> i32;
       judge_remember(rule: i32, yes: i32) -> i32;
       judge_reuse(previous: i32, next: i32) -> i32;
       judge_nothing(rule: i32) -> i32;

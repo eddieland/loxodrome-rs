@@ -32,7 +32,9 @@ Start with a complete snapshot and the **compiled** rules, even in Python. [[Hos
 
 ## Read both answers
 
-With complete evidence, well-behaved rules and successful execution in both modes, expect the same report bytes in that host. Read `jobs` too. A job can be `passed`, `findings` or `no_verdict`. A gap on one occurrence wins over a finding on another in the job status. `said` keeps that finding. A stopped rule loses its partial findings across workers in the report.
+With complete evidence, well-behaved rules and successful execution in both modes, expect the same report bytes in that host. Read `jobs` too. A job can be `passed`, `findings` or `no_verdict`. A gap on one occurrence wins over a finding on another in the job status. `said` keeps that finding. A stopped rule loses its partial findings and passes across workers in the report.
+
+For comparison keys, enable `record_passes=True` in Python, `recordPasses: true` in JavaScript or `pieces.record_passes(true)` in Rust on every participant. Read `report.passed` and `report.tried.passed` after joining. A successful job can have zero keys for an empty search or several for links and emitted targets.
 
 | What happened | What to inspect |
 | --- | --- |

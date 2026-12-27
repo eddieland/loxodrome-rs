@@ -266,10 +266,13 @@ mod rules {
   impl Pieces {
     #[new]
     fn new(schema: &str, modules: Vec<Vec<u8>>, profile: &str, settings: &str) -> PyResult<Self> {
-      let (files, times) = serde_json::from_str(settings).map_err(invalid)?;
+      let (files, times, record_passes) = serde_json::from_str(settings).map_err(invalid)?;
       let bytes: Vec<_> = modules.iter().map(Vec::as_slice).collect();
       loxodrome_host::pieces::Pieces::new(schema, &bytes, profile, &files, &times)
-        .map(Self)
+        .map(|mut pieces| {
+          pieces.record_passes(record_passes);
+          Self(pieces)
+        })
         .map_err(PyValueError::new_err)
     }
 

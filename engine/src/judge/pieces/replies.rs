@@ -198,6 +198,7 @@ pub fn checking() {
 pub fn begin(number: i32, rule: &Inputs) -> Result<(), String> {
   check_links(rule)?;
   judge::judge_reads(number, 1);
+  judge::judge_passes(number, i32::from(rule.record_passes));
   on(number, |r| {
     r.met.all.clear();
     Ok(())
@@ -274,7 +275,8 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
   } else {
     job.answer(Status::Passed)
   };
-  if answer.status != Status::Passed {
+  // A successful job can have zero, one or many passing comparisons.
+  if answer.status != Status::Passed || (rule.record_passes && !said["passed"][0].is_null()) {
     answer.said = Some(said);
   }
   answer.met = met;
@@ -304,8 +306,8 @@ impl Heard {
       *before = before.and(off);
     }
     if let Some(said) = &answer.said {
-      for key in ["findings", "gaps"] {
-        if let Some(rows) = self.said[key].as_array_mut() {
+      for key in ["findings", "gaps", "passed"] {
+        if let Some(rows) = self.said.get_mut(key).and_then(Value::as_array_mut) {
           rows.extend(said[key].as_array().into_iter().flatten().cloned());
         }
       }
@@ -416,7 +418,11 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
     .map(|r| Heard {
       id: r.id.clone(),
       trial: r.trial,
-      said: json!({"findings":[],"gaps":[],"not_in_data":{}}),
+      said: if r.record_passes {
+        json!({"findings":[],"gaps":[],"passed":[],"not_in_data":{}})
+      } else {
+        json!({"findings":[],"gaps":[],"not_in_data":{}})
+      },
       ..Heard::default()
     })
     .collect();
@@ -437,6 +443,18 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
     one.notes = judge::notes_for(number, Some(&one.met))?;
     if one.why.is_some() {
       one.said = Value::Null;
+    }
+  }
+  // A worker can only know about stops on its own piece. Do not leave
+  // provisional passes in the joined jobs of a rule that stopped elsewhere.
+  if heard.iter().any(|one| one.why.is_some()) {
+    for job in &mut jobs {
+      if heard[job.rule].why.is_some()
+        && let Some(said) = &mut job.said
+        && let Some(keys) = said.get_mut("passed").and_then(Value::as_array_mut)
+      {
+        keys.clear();
+      }
     }
   }
   Ok(Merged {

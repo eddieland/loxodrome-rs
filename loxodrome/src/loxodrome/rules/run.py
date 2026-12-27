@@ -43,6 +43,8 @@ class Outcome:
     """What rules said about some things."""
 
     def __init__(self) -> None:
+        #: Sorted comparison keys, with repeats. None unless recording passes.
+        self.passed: list[str] | None = None
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
         self.gaps: list[Said] = []
@@ -52,6 +54,10 @@ class Outcome:
 
     def add(self, other: Outcome) -> None:
         """Add what was said about other things."""
+        if other.passed is not None:
+            if self.passed is None:
+                self.passed = []
+            self.passed.extend(other.passed)
         self.findings += other.findings
         self.gaps += other.gaps
         for key, count in other.not_in_data.items():
@@ -59,6 +65,8 @@ class Outcome:
 
     def sorted(self) -> Outcome:
         """The same in the order of ids."""
+        if self.passed is not None:
+            self.passed.sort()
         self.findings.sort(key=lambda one: str(one["key"]))
         self.gaps.sort(key=lambda one: (one["rule"], one["key"], one["reason"], one["about"]))
         return self
@@ -179,14 +187,20 @@ class Judge:
         """What somebody should know who laid a profile on it. Ask after the whole map is judged."""
         return core.rule_notes(self.number)
 
-    def all(self) -> Outcome:
+    def all(self, *, record_passes: bool = False) -> Outcome:
         """Judge the whole map. Ask `check` about the rule before you believe it."""
         try:
             core.rule_texts(self.number)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
-        self.some(core.subjects(self.judges))
-        return self.said()[0]
+        if record_passes:
+            core.judge_passes(self.number, 1)
+        try:
+            self.some(core.subjects(self.judges))
+            return self.said()[0]
+        finally:
+            if record_passes:
+                core.judge_passes(self.number, 0)
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
         """Judge one thing, and say what it read."""
@@ -229,6 +243,7 @@ class Judge:
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
         out = Outcome()
+        out.passed = said.get("passed")
         out.findings, out.gaps = said["findings"], said["gaps"]
         out.not_in_data = {(self.rule.rule.id, column): count for column, count in said["not_in_data"].items()}
         return out, said.get("reads", [])
