@@ -29,6 +29,7 @@ import sys
 import types
 import typing
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, TypeVar, Union
 
@@ -107,7 +108,7 @@ class Property:
         """Nobody knows it: for this thing, or at all."""
         if not core.has_column(self.number) and self.reverse_of is None:
             return NoVerdict("not_in_data", self.column)
-        return NoVerdict(reason, self.name if _judged[0] == thing._n else thing.id)
+        return NoVerdict(reason, self.name if _judged.get() == thing._n else thing.id)
 
     def _number(self, thing: Thing) -> Any:
         count = core.number_of(thing._n, self.number)
@@ -215,7 +216,7 @@ def reverse(of: Any) -> Any:
 
 #: Number of what is judged. A message names its property, and otherwise the
 #: thing that lacks something.
-_judged = [-1]
+_judged: ContextVar[int] = ContextVar("judged", default=-1)
 
 
 class Thing:
@@ -453,8 +454,3 @@ def schema_of(module: types.ModuleType) -> Schema:
     if not isinstance(schema, Schema):
         raise SchemaError(f'{module.__name__} has no `SCHEMA = Schema("…", version=1)`')
     return schema if schema.kinds else schema.complete(module)
-
-
-def judged(number: int) -> None:
-    """Say what is judged now, for messages."""
-    _judged[0] = number

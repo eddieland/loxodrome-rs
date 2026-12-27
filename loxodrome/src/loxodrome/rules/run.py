@@ -16,7 +16,7 @@ from loxodrome.rules.load import Loaded
 from loxodrome.rules.measurement import Asked, Unknown, edited, raise_fault
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.rule import Measured, _emitted_type, _numbers
-from loxodrome.rules.schema import Schema, Thing, judged
+from loxodrome.rules.schema import Schema, Thing, _judged
 
 Said = dict[str, Any]
 
@@ -201,9 +201,11 @@ class Judge:
             with self.asked.here():
                 token = _emitted_type.set(self.rule.rule.limit.of or int)
                 numbers = _numbers.set(self.rule.rule.numbers)
+                subject = _judged.set(-1)
                 try:
                     self._some(things)
                 finally:
+                    _judged.reset(subject)
                     _numbers.reset(numbers)
                     _emitted_type.reset(token)
         finally:
@@ -212,7 +214,7 @@ class Judge:
     def _some(self, things: Iterable[int]) -> None:
         rule, kinds = self.number, self.kinds
         for number in things:
-            judged(number)
+            _judged.set(number)
             for at in range(core.judge_begin(rule, number)):
                 other = core.judge_at(rule, number, at)
                 if other < -1:
