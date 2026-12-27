@@ -91,9 +91,7 @@ def run(args: argparse.Namespace) -> int:
     if multi:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        files = _rules(use, modules=export)
-        if not files:
-            raise SchemaError(f"{use / 'rules'} has no rules")
+        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
     else:
         rule = _relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
@@ -185,14 +183,15 @@ def _relative(path: Path) -> Path:
         ) from None
 
 
-def _rules(use: Path, *, modules: bool = False) -> list[Path]:
+def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allow_empty: bool = False) -> list[Path]:
+    """Choose one file per stem in the caller's order of preference."""
     folder = use / "rules"
     by_name: dict[str, Path] = {}
-    for suffix in (".py",) + ((".wasm",) if modules else ()) + (".rs", ".ts"):
+    for suffix in suffixes:
         for file in folder.glob(f"*{suffix}"):
             if file.name != "__init__.py" and file.is_file():
                 by_name.setdefault(file.stem, file)
-    if not by_name and not modules:
+    if not by_name and not allow_empty:
         raise SchemaError(f"{folder} has no rules. Add a Python file and its .toml")
     return [by_name[name] for name in sorted(by_name)]
 

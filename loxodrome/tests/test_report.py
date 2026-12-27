@@ -101,6 +101,8 @@ def test_saved_survey(tmp_path: Path) -> None:
     args = ["--map", "map.json", "--record-passes"]
     saved = command(tmp_path, 4, "judge", "--json", *args).stdout
     (tmp_path / "run.json").write_text(saved)
+    # Like judge, prefer the Python source even if a stale module sits beside it.
+    (tmp_path / "rules/signal.wasm").write_bytes(b"old build")
     command(tmp_path, 4, "report", *args)
     original = report.read_bytes()
     command(tmp_path, 4, "report", "--report", "run.json")
