@@ -105,6 +105,8 @@ Profile a representative map. A small one can finish too quickly for line timing
 | Show another place | `.show(next=place)` | `{ value, at, show: { next: place } }`, and `shows: ["next"]` in the rule | `.show("next", place)`, and `.shows(&["next"])` on the rule |
 | In an example | `fails("N", 501, at=(0, 0), next=(8, 0))` | `fails("N", 501, [0, 0], { next: [8, 0] })` | `.fails("N", 501, (0.0, 0.0)).showing("next", (8.0, 0.0))` |
 
+`place.distance_to(area)` is zero inside the area and on its edge. Use `border_distance(area, place)` to measure how far away the outline is from either side. Two drawings have distance zero when they touch, overlap or lie one inside the other. A drawing has distance zero to itself. A search around a drawing skips the drawing itself.
+
 Import these functions from `kinds` as needed. They include `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`. In TypeScript they are `placeAlong` and so on, and in Rust a `?` comes after each. [`engine.toml`](schema/src/engine.toml) says what each gives.
 
 **A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
@@ -121,7 +123,7 @@ For posts and frames, try this map with a `covers` header in nanodegrees. `{"crs
 
 For a symmetric search guard `emit` with `if post.precedes(other)` only when both ends would give the same verdict. On [pieces](contract.md#checked-pieces), the earlier end's job owns the answer. The planner follows the links used by the compiled rule and its measurements. The native host checks aggregate fuel on each piece.
 
-For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Keep `line.nearest(end)` for a pin on the 0.1 mm grid. Draw a T with the end midway along the other line and another stopping 2 mm short. For two whole drawings `a.distance_to(b)` gives zero on contact or overlap, including containment. Use `crossings` to locate contacts and `border_distance` for clearance inside an area.
+For a known neighbour, `end.distance_to(line) <= mm(1)` uses the same plane and inclusive limit as `near`. Direct distances to known drawings need no declared reach or search coverage, including in pieces. Keep `line.nearest(end)` for a pin on the 0.1 mm grid and use `crossings` to locate contacts. Draw a T with the end midway along the other line and another stopping 2 mm short.
 
 Lengths, distances, `nearest` and `place_along` use the plan. A line needs two distinct plan positions. A measured vertex on `line_z` has a whole height in micrometers, `run.start().height_um()`. On `line_maybe_z` check for None. Zero is a measurement.
 
