@@ -34,6 +34,9 @@ mod rules {
   #[pymodule_export]
   const WORDS_OF_CORE: u32 = loxodrome_engine::rule::WORDS;
 
+  #[pymodule_export]
+  const MAX_EXTENT_M: f64 = loxodrome_engine::grid::MAX_EXTENT_M;
+
   /// The macro of the module does not see what another macro makes.
   #[pymodule_init]
   fn words(module: &Bound<'_, PyModule>) -> PyResult<()> {

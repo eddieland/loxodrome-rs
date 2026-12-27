@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 WORDS_OF_CORE: int
+MAX_EXTENT_M: float
 
 def validation(profile: str) -> str: ...
 def command(name: str, args: list[str]) -> int: ...
