@@ -1,5 +1,12 @@
 # loxodrome
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" width="320" alt="A linocut salmon leaping over waves shaped like contour lines, above the word loxodrome">
+  </picture>
+</p>
+
 Distances on the Earth, and rules on a map of your own.
 
 **Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
