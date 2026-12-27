@@ -56,6 +56,14 @@ struct Drawn {
   malformed: Option<Box<Value>>,
 }
 
+/// Keep the rest of an anonymous object only while it awaits an id.
+/// The trusted outline and kind are already stored with the omission.
+#[derive(Debug, Clone)]
+pub(crate) struct Repair {
+  values: Row,
+  heights_mm: Option<Vec<i32>>,
+}
+
 #[derive(Default)]
 struct Input {
   header: Row,
@@ -165,6 +173,15 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
   let mut bad = Defects::default();
   for (i, row) in rows.iter().enumerate() {
     batch.ids.push(row.id.as_str().unwrap_or_default());
+    if batch.ids[i].is_empty() && row.malformed.is_none() && !row.at.is_empty() {
+      bad.repairs.insert(
+        i,
+        Box::new(Repair {
+          values: row.values.clone(),
+          heights_mm: row.heights_mm.clone(),
+        }),
+      );
+    }
     if !row.id.is_string() && row.malformed.as_ref().is_none_or(|raw| raw.is_object()) {
       bad
         .rows
@@ -494,29 +511,33 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
   let was_incomplete = !map.omitted.is_empty();
   map.restore_sources();
   edited.extend(&removed);
-  // An anonymous row has no id to replace. Its key uses the table and
-  // source ordinal. A patch to another table or an empty list leaves it alone.
-  map.omitted.retain(|o| {
-    if let Some(row) = o.anonymous_row {
-      return !tables.iter().any(|(batch, _)| {
-        if batch.kind != o.kind || row >= batch.ids.len() {
-          return false;
-        }
-        // Another anonymous occurrence has the same key. A named row
-        // can restore an object's id when its outline identifies the slot.
-        if batch.ids[row].is_empty() {
-          return true;
-        }
-        let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
-        o.problem["code"] == "invalid_id"
-          && !o.at.is_empty()
-          && range
-            .map(|i| [batch.lat_ndeg[i], batch.lon_ndeg[i]])
-            .eq(o.at.iter().copied())
+  // Edits are upserts by id. A row number has meaning only inside
+  // its submission. A new id can account for one matching occurrence.
+  let mut claimed = HashSet::new();
+  let mut omitted = std::mem::take(&mut map.omitted);
+  omitted.retain(|o| {
+    if let Some(repair) = &o.repair {
+      let name = map.schema.table(o.kind);
+      return !all.tables.get(name).and_then(Option::as_ref).is_some_and(|rows| {
+        rows.iter().any(|row| {
+          let Some(id) = row.id.as_str() else { return false };
+          row.at == o.at
+            && row.values == repair.values
+            && row.heights_mm == repair.heights_mm
+            && row.malformed.is_none()
+            && crate::map::check_id(id).is_ok()
+            && !repeated.contains(id)
+            && map
+              .ids
+              .find(id)
+              .is_none_or(|thing| map.kind(thing) == crate::map::NOT_HERE)
+            && claimed.insert(id)
+        })
       });
     }
-    !edited.contains(o.id.as_str())
+    o.problem["id"].is_null() || !edited.contains(o.id.as_str())
   });
+  map.omitted = omitted;
   map
     .bad_units
     .retain(|(thing, _), _| !edited.contains(map.ids.name(*thing)));
@@ -526,6 +547,7 @@ fn apply(map: &mut Map, text: &str, partial: bool) -> Result<Changed, String> {
     came.extend(map.add_rows(&batch, bad));
   }
   changed.extend(&came);
+  map.edit += 1;
   changed.extend(map.connect_rows(partial));
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.

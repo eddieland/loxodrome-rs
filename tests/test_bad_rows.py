@@ -1,6 +1,8 @@
 """A broken row is never evidence of an empty list."""
 
 import json
+import os
+import random
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -8,7 +10,7 @@ from typing import Any
 import pytest
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use
-from loxodrome.rules.run import Judge, Live, Map
+from loxodrome.rules.run import Judge, Live, Map, Outcome
 
 PARK = Use(Path("tests/park"))
 
@@ -173,3 +175,83 @@ def test_an_edit_restores_the_id_of_an_anonymous_row() -> None:
         live.change({"slide": [slide], "removed": ["T"]})
         assert not on.problems and not live.outcome().gaps
         assert [f["key"] for f in live.outcome().findings] == ["post.near/S/P"]
+
+
+def test_anonymous_edits_cannot_replace_each_other() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    close, far = rows.pop("slide")[:2]
+    del close["id"], far["id"]
+    far["at"] = [[60000, -10000], [60000, 10000]]
+    with closing(Map.of_rows(PARK.schema, {**rows, "slide": []})) as on:
+        live = Live(on, [PARK.rule("post.clear"), PARK.rule("post.near")])
+        live.change({"slide": [close]})
+        first = live.outcome()
+        live.change({"slide": [far]})
+        assert first.gaps and all(gap in live.outcome().gaps for gap in first.gaps)
+        assert len({p["key"] for p in on.problems}) == 2
+        live.change({"slide": [{**close, "id": "S"}]})
+        assert len(on.problems) == 1
+        assert live.outcome().findings[0]["measured"] == 498
+
+
+def test_one_named_row_can_only_repair_one_identical_anonymous_object() -> None:
+    rows = json.loads(Path("tests/park/three.json").read_text())
+    slide = rows.pop("slide")[0]
+    del slide["id"]
+    with closing(Map.of_rows(PARK.schema, rows)) as on:
+        for _ in range(2):
+            on.change({"slide": [slide]})
+        on.change({"slide": [{**slide, "id": "other", "posts": ["P@/%"]}]})
+        assert len(on.problems) == 2
+        for _ in range(2):
+            on.change({"slide": [{**slide, "id": "S"}]})
+            assert len(on.problems) == 1
+        on.change({"slide": [{**slide, "id": "T"}]})
+        assert not on.problems
+
+
+def test_stream_of_anonymous_edits_matches_all_occurrences_together() -> None:
+    rules = [PARK.rule(name) for name in ("post.clear", "post.room", "post.load")]
+    posts = [{"id": name, "at": [[0, x]]} for name, x in zip("PQR", (0, 80000, 160000))]
+    independent = [Judge(PARK.schema, rule) for rule in rules]
+    for seed in range(int(os.environ.get("PARK_EDITS", "16"))):
+        rng = random.Random(seed)
+        rows: dict[str, list[Any]] = {"post": posts, "net": [], "slide": []}
+        pending: list[tuple[str, int]] = []
+        with closing(Map.of_rows(PARK.schema, rows)) as on:
+            live = Live(on, rules)
+            for step in range(12):
+                batch: list[Any] = []
+                if step > 1 and pending and rng.randrange(4) == 0:
+                    table, index = pending.pop(rng.randrange(len(pending)))
+                    named = {**rows[table][index], "id": f"frame{step}"}
+                    rows[table][index] = named
+                    batch.append(named)
+                else:
+                    table = rng.choice(("net", "slide"))
+                    for _ in range(rng.randint(1, 3)):
+                        x = rng.choice((0, 80000, 160000, 500000))
+                        y = rng.randrange(100, 15000)
+                        row = {"at": [[y, x - 5000], [y, x + 5000]], "posts": [rng.choice("PQR")]}
+                        if seed % 8 == 0 and step == 6:
+                            batch.append(7)
+                        else:
+                            pending.append((table, len(rows[table]) + len(batch)))
+                            batch.append(rng.choice([row, {**row, "id": None}, {**row, "id": ""}]))
+                    rows[table].extend(batch)
+                live.change({table: batch})
+                # A fresh snapshot numbers anonymous rows differently. Compare
+                # the full findings and the jobs left without a verdict.
+                expected = Outcome()
+                with closing(Map.of_rows(PARK.schema, rows)) as fresh:
+                    for judge in independent:
+                        expected.add(judge.all())
+                    count = len(fresh.problems)
+                actual = live.outcome()
+                assert actual.findings == expected.sorted().findings, (seed, step)
+                assert [g["key"] for g in actual.gaps] == [g["key"] for g in expected.gaps], (seed, step)
+                assert len({p["key"] for p in on.problems}) == len(on.problems) == count
+            for judge in live.judges:
+                judge.close()
+    for judge in independent:
+        judge.close()

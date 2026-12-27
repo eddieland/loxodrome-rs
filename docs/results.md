@@ -52,6 +52,8 @@ The engine uses the result key
 builder above, with `schema.` followed by the code, the judged id and the property as
 target. The key survives reordering of ordinary rows. When the id is missing or
 ambiguous, append the kind and one-based row number to the available judged parts.
+For an anonymous row in a later edit, another part identifies the edit, as in
+`schema.invalid_id/slide/1/edit 2@id`. The reported row is local to the edit.
 For example the two occurrences of post P in the [park comparison](bad-rows.md)
 have keys `schema.duplicate_id/P/post/1@id` and `schema.duplicate_id/P/post/3@id`.
 A fatal problem has no judged id. An unknown table has its kind as target.

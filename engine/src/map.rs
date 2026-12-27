@@ -224,6 +224,8 @@ pub struct Map {
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
   pub(crate) omitted: Vec<Omitted>,
+  /// Distinguish anonymous occurrences from different submissions.
+  pub(crate) edit: usize,
   /// A rejected unit leaves the rest of the row, including its links, usable.
   pub(crate) bad_units: BTreeMap<(Thing, usize), serde_json::Value>,
   /// Where everything lies, once somebody asks.
@@ -467,7 +469,10 @@ impl Map {
         })
         .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
       if let Some(defect) = defect {
-        let omission = Omitted::from_batch(batch, row, located, defect, &kind);
+        let mut omission = Omitted::from_batch(batch, row, located, defect, &kind, self.edit);
+        if located {
+          omission.repair = defects.repairs.remove(&row);
+        }
         let thing = self.thing(&omission.id);
         self.omitted.push(omission);
         self.take_away(thing);
@@ -504,7 +509,7 @@ impl Map {
     }
     for (row, property, defect) in defects.units {
       if placed[row].is_some() {
-        let cell = Omitted::from_batch(batch, row, true, defect, &kind);
+        let cell = Omitted::from_batch(batch, row, true, defect, &kind, self.edit);
         self.bad_units.insert((changed[row], property), cell.problem);
       }
     }
@@ -806,7 +811,7 @@ fn project(lat: &[i64], lon: &[i64]) -> Vec<Ecef> {
   })
 }
 
-fn check_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_id(id: &str) -> Result<(), String> {
   let fits = !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_graphic());
   if fits {
     Ok(())

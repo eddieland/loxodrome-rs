@@ -56,4 +56,6 @@ The engine orders neighbours by distance and then id. A direct loop over `near` 
 
 If net N declares `stones` for `tested_with`, its problem records the supplied unit and the accepted units. A read of that value gets `invalid_unit`. The same net can still take part in `post.near`. An edit can restore the value by supplying N with a recognised unit.
 
-An anonymous object has no id to match during an edit. Restore its id at the same row number in the same table with the same usable outline. A scalar such as `7` or an object without a usable outline requires a corrected snapshot. The engine retires an identified anonymous problem and checks the replacement. Sending an empty table leaves existing rows alone.
+## Anonymous edits
+
+Row numbers restart on every edit. Two unnamed slides in row 1 of successive edits might be different slides. The engine keeps both outlines, both sets of links and two distinct problem keys. A new valid id can account for one occurrence with the same kind, usable outline, heights and other fields. Sending the same named object twice still accounts for only one occurrence. A scalar such as `7` or an object without a usable outline stays uncertain until you open a fresh map. An empty edit leaves existing rows alone.
