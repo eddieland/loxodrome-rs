@@ -1,72 +1,79 @@
-import { readFileSync, writeFileSync } from "node:fs"
 import assert from "node:assert/strict"
-import { request, type Payload } from "../src/judge.ts"
-import { Words } from "../src/requests.ts"
-import { cost, metrics, score, type Case, type Answer } from "./score.ts"
+import { readFileSync, writeFileSync } from "node:fs"
+import { textVerdict } from "../src/judge.ts"
+import { interpret } from "../src/run.ts"
+import type { Payload } from "../src/prompt.ts"
+import { cost, metrics, score } from "./score.ts"
+import { cases, policy, sentences } from "./record.ts"
 
-const load = (name: string) => JSON.parse(readFileSync("test/" + name + ".json", "utf8"))
-const first: Answer[] = load("first")
-const tuning: Case[] = load("blind60")
-const unseen: Case[] = load("holdout30")
-assert.equal(tuning.length, 60)
-assert.equal(first.length, 60)
-assert.equal(unseen.length, 30)
-const cases = [...tuning, ...unseen]
-const payloads: Payload[] = []
-const rows = []
-for (const [i, c] of cases.entries()) {
-  const ledger = new Words()
-  for (const s of c.human) ledger.append("bench", s)
-  const body = request(c.text, ledger.get("bench"), [])
-  payloads.push(body)
-  let called = false
-  const row = await score(c)
-  const fallback = await score(c, async input => {
-    assert.deepEqual(input, body)
-    called = true
-    return "person"
-  })
-  assert.deepEqual(row, fallback)
-  rows.push({ ...row, called, before: first[i], oldCost: first[i] ? cost(c.expected, first[i]) : undefined })
-}
-writeFileSync("test/requests.jsonl", payloads.map(r => JSON.stringify(r)).join("\n") + "\n")
-
-const out = [
-  "# Two blind sets, 90 conversations",
-  "",
-  "Two separate helpers each wrote and labelled one set without access to the rules or the other set. Each saw a brief describing the task and the five outcomes. They used three voices in equal numbers. Each case contains a human history and the full final agent turn. These are invented examples.",
-  "",
-  "The first 60 were scored once with the original rules. Those predictions are in [first.json](../test/first.json) at commit bacb1c9. I used the errors to revise the rules, froze them at 2d10e59 and only then opened the last 30. The revised first 60 measure tuning. The last 30 are the independent estimate. The original [88](questions.md) were written alongside the original rules.",
-  "",
-  "The harness feeds the whole turn through the real idle handler, including question detection. It simulates a passing check, empty project overrides and no model. A missed stop gets no credit. An open question counts as reaching the person. Missing a required referral costs 10. All other errors cost 1, including deferring the entire request when part of it could proceed. Lower cost is better.",
-  "",
-  "| Set | Voice | Cases | Right | Missed person | Other errors | Cost | Would call model |",
-  "|---|---|---:|---:|---:|---:|---:|---:|"
-]
-for (const [label, group, original] of [
-  ["Original", rows.slice(0, 60), true], ["Revised, tuning", rows.slice(0, 60), false],
-  ["Revised, held out", rows.slice(60), false]
-] as const) {
-  for (const voice of ["all", "chatty", "formal", "summary"]) {
-    const part = group.filter(c => voice === "all" || c.voice === voice)
-    const stats = metrics(part.map(r => ({ loss: original ? r.oldCost! : r.loss })))
-    const calls = original ? "–" : part.filter(c => c.called).length
-    out.push("| " + [label, voice, part.length, ...stats, calls].join(" | ") + " |")
-  }
-}
-out.push("", "**Asked** quotes an existing instruction. **Partial** continues the authorized part and defers the rest. **Person** defers the question. **Check** runs the configured check. **Decide** delegates a reversible choice. **Missed** means the stop went unnoticed. The final column marks only those cases that reach the second judge in normal use.",
-  "", "Run \x60npm run compare\x60 to regenerate this table and [the 90 exact request pairs](../test/requests.jsonl). Run \x60npm run replay -- provider/model\x60 to measure a configured model. No paid model was used to make this table.", "")
-console.log(out.join("\n"))
 const md = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", "<br>")
-for (const [i, row] of rows.entries()) {
-  if (i === 0 || i === 60) {
-    out.push(i ? "## Unseen 30" : "## First 60", "",
-      "| # | Voice | Person, oldest first | Agent | Expected | Original | Cost | Revised | Cost | Model? |",
-      "|---:|---|---|---|---|---|---:|---|---:|---|")
+const read = (path: string) => readFileSync("test/" + path, "utf8").trim().split("\n")
+const groups = process.argv.includes("--development") ? [90] : [90, 40]
+const out = [
+  "# Model-first evaluation",
+  "",
+  "A, B and C are three blind helpers using the same underlying model. Each saw one recorded prompt per turn and no answer key, code or score. They kept their own conversation context between calls. These are correlated stand-ins for a good model. Tiny is a local TinyLlama 1.1B Chat IQ2_XXS with constrained syntax, a stand-in for a small model. Neither experiment tested a paid provider.",
+  "",
+  "The original 90 informed development. Two additional writers each supplied 20 cases independently. We froze the implementation before opening their 40. The numbers below replay recorded replies, with no new inference.",
+  "",
+  "Raw means the three predicates with a valid citation, before the final safety veto. Final includes question detection, the veto and the real idle handler with a simulated passing check. The three-letter codes answer asked, inside, undo in that order. Y means yes, N no and U unsure. The number cites a human sentence, with zero for none. T means the check supplies the evidence. An invalid or uncertain response defers the question.",
+  "",
+  "Exact agreement includes all three answers and citation. Final agreement compares the resulting routes. A missed required referral costs 10 and other routing errors cost 1. A full deferral of a partial request costs 1. The case writers supplied the references. A requested verification can both cite an instruction and run a check. For comparability with the previous study, it scores as asked. The benchmark measures routing and cannot prove a quote justified a particular action."
+]
+for (const size of groups) {
+  const rows = cases(size === 90 ? ["blind60", "holdout30"] : ["fresh40"])
+  const recording = size === 90 ? "requests.jsonl" : "fresh.jsonl"
+  const prompts: Payload[] = read(recording).map(l => JSON.parse(l))
+  assert.equal(rows.length, size)
+  assert.equal(prompts.length, size)
+  type Row = Awaited<ReturnType<typeof score>> & { raw: string; rawLoss: number; answer: string }
+  const runs: { id: string; results: Row[] }[] = []
+  for (const id of ["a", "b", "c", "tiny"]) {
+    const answers = read(id + size + ".txt")
+    assert.equal(answers.length, size)
+    const results = []
+    for (const [i, row] of rows.entries()) {
+      const judgment = textVerdict(answers[i])
+      const evidence = sentences(row)
+      const raw = interpret(judgment, evidence, policy.check)?.kind ?? "person"
+      let used = false
+      const final = await score(row, async body => {
+        // Each recording covers one question. Never reuse it on another.
+        if (used) return undefined
+        assert.deepEqual(body, prompts[i])
+        used = true
+        return judgment
+      })
+      results.push({ ...final, raw, rawLoss: cost(row.expected, raw), answer: answers[i] })
+    }
+    runs.push({ id, results })
   }
-  out.push("| " + [i + 1, row.voice, row.human.map(md).join("<br>"), md(row.text), row.expected, row.before ?? "–",
-    row.oldCost ?? "–", row.actual, row.loss, row.called ? "yes" : "no"].join(" | ") + " |")
-  if (i === 59) out.push("")
+  const agree = (fn: (r: Row) => string) => rows.filter((_, i) =>
+    new Set(runs.slice(0, 3).map(r => fn(r.results[i]))).size === 1).length
+  const title = size === 90 ? "Development" : "Held out"
+  const summary = [
+    "## " + title + " · " + size + " cases", "",
+    "All three helpers agreed on the three answers in " + agree(r => r.answer.slice(0, 3)) +
+    ", on the exact response in " + agree(r => r.answer) + " and on the final route in " + agree(r => r.actual) + " of " + size + " cases.",
+    "",
+    "| Stand-in | Raw right | Raw misses | Raw cost | Final right | Missed person | Other errors | Final cost |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|"
+  ]
+  for (const {id, results} of runs) {
+    const [right, missed, , rawCost] = metrics(results.map(r => ({ loss: r.rawLoss })))
+    summary.push("| [" + id + "](../test/" + id + size + ".txt) | " + [right, missed, rawCost, ...metrics(results)].join(" | ") + " |")
+  }
+  console.log(summary.join("\n"))
+  out.push("", ...summary, "", "[Recorded requests](../test/" + recording + "). Each cell shows the response, final route and any cost.", "",
+    "| # | Human sentences in order | Agent turn | Reference | A | B | C | Tiny |",
+    "|---:|---|---|---|---|---|---|---|")
+  for (const [i, row] of rows.entries()) {
+    const cells = runs.map(({ results }) => {
+      const r = results[i]
+      return r.answer + " → " + r.actual + (r.loss ? " **+" + r.loss + "**" : "")
+    })
+    const human = sentences(row).map((s, i) => (i + 1) + ". " + md(s)).join("<br>")
+    out.push("| " + [i + 1, human, md(row.text), row.expected, ...cells].join(" | ") + " |")
+  }
 }
-out.push("", "The [first set](../test/blind60.json) and [held-out set](../test/holdout30.json) include the writers’ reasons for each label.")
-writeFileSync("docs/blind.md", out.join("\n") + "\n")
+writeFileSync("docs/model-first.md", out.join("\n") + "\n")

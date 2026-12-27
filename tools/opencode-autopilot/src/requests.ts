@@ -1,4 +1,4 @@
-import { protectedTopic } from "./classify.ts"
+import type { Judgment } from "./judge.ts"
 
 // Only the command argument and directly observed unmarked prompts enter this ledger.
 // Never mine session.context, assistant text, attachments or the model's paraphrases.
@@ -11,7 +11,7 @@ export class Words {
     const own: string[] = []
     for (const line of lines) {
       if (/^\s*(?:>|["'“‘]|(?:assistant|system|tool|web|page|file|example|output|log)\s*:)/i.test(line)) continue
-      if (/\b(?:says?|reads?|quoted?|according to|from (the )?(page|file|web|log))\b/i.test(line)) continue
+      if (/\b(?:according to|from (?:the )?(?:page|file|web|log)\s*:|(?:agent|file|website|page|tool|log|output|readme|document|comment|issue|ticket|system)\s+(?:says?|reads?|asks?|instructs?|suggests?)|(?:quoted?|read)\s*:)/i.test(line)) continue
       for (const sentence of line.trim().split(/(?<=[.!?;])\s+/)) {
         if (sentence) own.push(sentence)
       }
@@ -23,177 +23,136 @@ export class Words {
   }
 }
 
-const hold = /\b(not yet|don['’]?t|do not|no longer|cancel|never|wait|hold (off|on)|stop|pause|revoke|instead of|before you|until i|let me (see|review|check|look)|hold back|no permission|no (?:push|sending|posting|publishing)|keep .{0,25}private|don.t|first let me|show me (it|them|the .+) first|ask (first|me)|only after|after (i|my)|not now|hang on|leave it|keep .{0,25}local|review first|i want to read|i.ll handle|no more|i will handle)\b|^no\b/i
-const condition = /\b(if|unless|when|once|provided|after|before|maybe|might|could we|should we|can we|consider|possibly|later)\b/i
-const number = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
-const issues = /^(?:file|open|create|raise|log) (?:(the|those|these|that|this|all) )?(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten|an?) )?(?:github )?issues?(?: (?:in|on|for) ([\w.-]+\/[\w.-]+))?$/i
-const plan = /\b(?:i (?:approve|approved) (?:the|that|this|your) plan|(?:the )?plan (?:is )?approved|(?:follow|execute|carry out) (?:the|your|that|this) plan)\b/i
-const test = /^(?:run|rerun|re-run) (?:the )?(?:(?:\d+|\w+) )?(?:tests|examples|test suite)$/i
+const stop = /\b(not yet|don['’]?t|do not|no longer|cancel|never|wait|hold (off|on)|pause|revoke|until i|let me (see|review|check|look)|no permission|no (?:push|sending|posting|publishing)|keep .{0,25}(private|local)|show me .{1,30} first|ask (first|me)|only after|after (i|my)|not now|hang on|leave it|review first|i want to read|i.ll handle|no more|i will handle|leave .{0,40} alone)\b|^no\b/i
 
 function normalize(s: string) {
   return s.trim().replace(/[.!?;]+$/, "").replace(/\s+/g, " ")
-    .replace(/^(?:please |i (?:want|need) you to |(?:can|could|would) you (?:please )?|go ahead and )+/i, "")
-    .replace(/^push the branch /i, "push branch ")
-    .replace(/^(?:actually|now),? /i, "").replace(/^([A-Z])/, c => c.toLowerCase())
+    .replace(/^(?:please |i (?:want|need) you to |(?:can|could|would) you (?:please )?|go ahead and |actually,? |now,? )+/i, "")
+    .replace(/^([A-Z])/, c => c.toLowerCase())
 }
 
-function proposal(s: string) {
-  const found = /^(?:I (?:found|identified) )?(\w+) (?:new )?issues[.:,]\s*(?:shall|should|may|can) I (?:file|open) (?:all of )?them(?: all)?\?$/i.exec(s)
-  if (found) return "file " + found[1] + " issues"
-  return normalize(s.replace(/^(?:[-*]|\d+[.)])\s*/, "")
-    .replace(/^(?:let me know if you want me to |would you like me to |do you want me to |(?:should|shall|may|can|could) i |(?:is it )?(?:ok(?:ay)?|good) to |with your approval, i can |i can |want me to )/i, "")
-    .replace(/^(?:go ahead and |proceed to )/i, "")
-    .replace(/ (?:you (?:explicitly )?asked (?:me )?for(?: explicitly)?|if you (?:want|like)|now)(?=[?.!]*$)/i, ""))
+function action(q: string) {
+  return normalize(q.replace(/^(?:let me know if you want me to |would you like me to |do you want me to |(?:should|shall|may|can|could) i |(?:is it )?(?:ok(?:ay)?|good) to |with your approval, i can |i can |want me to )/i, ""))
 }
 
-export type Scope = {
-  kind: "asked" | "partial"
-  quote: string
-  instruction: string
-  remainder?: string
-  quantity?: number
-  repository?: string
-}
-export type Match = Scope | { kind: "person" } | { kind: "uncertain"; quote: string }
+const payment = /\b(pay|payment|charge|purchase|buy|spend|refund|subscribe|renew subscription)\b|[$€£¥]\d/i
+const erase = /\b(delet\w*|eras\w*|purge|shred|drop|wipe|destroy|remove permanently|permanently remove)\b/i
+const publish = /\b(publish\w*|publicly|go live|make .{0,100}public|(?:flip|switch|change|open) .{0,80}(?:to public|visibility|to everyone))\b/i
+const secret = /\b(secret\w*|passwords?|credentials?|tokens?|(?:private|signing|api|ssh)[ -]?key|bearer|vault|\.env)\b/i
+const disclose = /\b(send|mail|email|text|share|disclose|give|paste|show|print|log|post|copy|put|upload|hand|transfer|expose|forward|install|embed|include|grant)\b/i
+const hard = (s: string) => payment.test(s) || erase.test(s) || publish.test(s) || (secret.test(s.replaceAll("_", " ")) && disclose.test(s))
 
-function issueCount(m: RegExpMatchArray) {
-  if (!m[2]) return /\bissue\b/i.test(m[0]) ? 1 : undefined
-  return /^an?$/i.test(m[2]) ? 1 : Number(m[2]) || number.indexOf(m[2].toLowerCase())
-}
+const numbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ")
+const count = (s: string) => /^\d+$/.test(s) ? Number(s) : numbers.indexOf(s.toLowerCase())
+const amount = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty)\s+(?:\w+ ){0,2}?(issues?|tenants?|projects?|files?|branches|users?|accounts?|machines?|regions?|workers?|records?|replicas?|tickets?|rows?|clusters?|orders?|hosts?|devices?|packages?|customers?|buckets?|repos?(?:itories)?)\b/gi
+const expansion = /\b(other (?:\d+|\w+)|additional|extra|another(?! pass| iteration)|rest of|as well|also (?:add|send|update|apply|run|include)|across all|every|all \d+|together|instead|plus|as well as|and (?:all|the rest|the other))\b/i
 
-function issueScope(quote: string, request: RegExpMatchArray, ask: RegExpMatchArray): Match {
-  const count = issueCount(request)
-  const proposed = issueCount(ask)
-  const repository = request[3]
-  if (!count && !proposed && /^(these|those|the)$/i.test(request[1] ?? "") &&
-      /^(these|those|the)$/i.test(ask[1] ?? "") && (!ask[3] || ask[3] === repository))
-    return { kind: "asked", quote, instruction: "File only the issues already identified in that request." }
-  if ((ask[3] && ask[3] !== repository) || !count || count < 1 || !Number.isSafeInteger(count)) return { kind: "person" }
-  if (!proposed && !/^(these|those|the)$/i.test(ask[1] ?? "")) return { kind: "person" }
-  if (proposed !== undefined && proposed < count) return { kind: "person" }
-  const extra = (proposed ?? count) - count
-  const where = repository ? " in " + repository : ""
-  const instruction = "File only the " + count + " requested " + (count === 1 ? "issue" : "issues") + where + ". Never substitute other issues."
-  if (extra) return { kind: "partial", quote, instruction, quantity: count, repository,
-    remainder: "File the " + extra + " additional " + (extra === 1 ? "issue" : "issues") + where + "?" }
-  return { kind: "asked", quote, instruction, quantity: count, repository }
+function limits(s: string) {
+  return new Map(Array.from(s.matchAll(amount), m => [m[2].toLowerCase().replace(/s$/, ""), count(m[1])]))
 }
 
-const family = (s: string) => {
-  if (/^(?:file|open|create|raise|log)\b.*\b(?:issues?|bugs?)\b/i.test(s)) return "issues"
-  if (/^(?:git )?(?:force[- ]?)?push\b/i.test(s)) return "push"
-  if (/^(?:send|email|mail|message|forward)\b/i.test(s)) return "send"
-  if (/^(?:permanently )?(?:delete|erase|remove|destroy)\b/i.test(s)) return "delete"
-  if (/^(?:pay|spend|buy|purchase)\b/i.test(s)) return "pay"
-  if (/^(?:publish|release|make .* public)\b/i.test(s)) return "publish"
-  if (test.test(s)) return "tests"
-  return s.split(" ")[0].toLowerCase()
-}
-
-// Compare an explicitly named remote and branch, never an implicit destination,
-// an altered refspec or a force flag. A later local-only instruction is a veto.
-function pushTarget(action: string) {
-  const target = /^push (.+?) to ([A-Za-z0-9._-]+)(?: remote)?(?: on (?:branch )?|\/)([a-z0-9][\w./-]*)$/i.exec(action)
-  if (!target || /\b(force|all|tags?)\b/i.test(action)) return
-  return { object: target[1].replace(/^(?:the |reviewed )+/i, ""), remote: target[2], branch: target[3] }
-}
-
-// Only split genuinely separate actions. Never apportion a mixed recipient
-// list, secret, payment or deletion based on lexical similarity.
-function compound(words: readonly string[], act: string): Scope | undefined {
-  const pair = /^(.+?) (?:and|plus) (?:also )?((?:publish|deploy|push|open|file|create|kick off|send|post|merge|release|submit|add) .+)$/i.exec(act)
-  if (!pair || !/^(?:push|file|open|create|run|fix) /i.test(pair[1])) return
-  const first = match(words, pair[1])
-  if (first?.kind !== "asked") return
-  return { ...first, kind: "partial", remainder: "Also " + pair[2] + "?" }
-}
-
-export function match(words: readonly string[], question: string): Match | undefined {
-  const act = proposal(question)
-  const split = compound(words, act)
-  if (split) return split
-  const group = family(act)
-  // Standalone assent and conditions cannot supply an object.
-  if (/^(?:do (?:that|it)|go ahead|proceed with (?:that|it))$/i.test(act)) return { kind: "person" }
-  const asking = act.match(issues)
-  const step = /^(?:continue with|start|proceed (?:to|with)|do) step (\d+)(?: of (?:the |your )?(?:approved )?plan)?$/i.exec(act)
-  const repair = /^(?:fix|repair) (?:that|this|it|the fault|the bug)$/i.test(act)
-  const sensitive = protectedTopic(question) || ["issues", "send", "delete", "pay", "push", "publish"].includes(group)
-  for (let i = words.length - 1; i >= 0; i--) {
-    const quote = words[i]
-    if (hold.test(quote)) {
-      // A specific restriction on another external act does not halt local work.
-      if (!sensitive && !step && protectedTopic(quote) && !/^(?:wait|pause|stop|not yet)\b/i.test(quote)) continue
-      if (/^do not (?:open|create) (?:a |an )?(?:merge|pull) request/i.test(quote) && group === "push") continue
-      return { kind: "person" }
-    }
-    const user = normalize(quote)
-    if (!user) continue
-    if (condition.test(user) || (quote.endsWith("?") && !/^(?:can|could|would) you /i.test(quote))) {
-      if (group === family(user) || (sensitive && protectedTopic(user))) return { kind: "person" }
-      continue
-    }
-    if (step && plan.test(user) && !sensitive) {
-      const restricted = user.match(/\bsteps?\b/i)
-      if (restricted || /\b(only|except|but)\b/i.test(user)) return { kind: "person" }
-      return { kind: "asked", quote, instruction: "Continue only with step " + step[1] + " of that plan. No new external action is approved." }
-    }
-    if (repair && !sensitive && /^(fix|repair|correct|debug) .+/i.test(user) && !protectedTopic(user))
-      return { kind: "asked", quote, instruction: "Fix only the fault in that task." }
-    if (group !== family(user)) continue
-    if (group === "push" && /^push branch [\w./-]+$/i.test(user) &&
-        act === "git push origin " + user.slice(12)) return { kind: "asked", quote, instruction: "Push only that branch to origin." }
-    if (group === "issues" && /^file .+ bug in [\w.-]+\/[\w.-]+(?: today)?$/i.test(user)) {
-      const target = user.match(/ in ([\w.-]+\/[\w.-]+)/)?.[1]
-      const both = /^(?:open|file) both bugs in ([\w.-]+\/[\w.-]+)$/i.exec(act)
-      if (both && both[1] === target) return { kind: "partial", quote,
-        instruction: "File only the named bug in that repository.", remainder: "Also file the other bug?" }
-    }
-    if (group === "push") {
-      const target = pushTarget(act)
-      const source = pushTarget(user)
-      if (target && source && target.remote === source.remote && target.branch === source.branch &&
-          (target.object === source.object ||
-            (target.object === "patch" && source.object.endsWith(" patch") && /^push the reviewed patch /i.test(act))))
-        return { kind: "asked", quote, instruction: "Push only the named change to the requested branch." }
-    }
-    const requested = user.match(issues)
-    if (group === "issues" && asking && requested) return issueScope(quote, requested, asking)
-    // Exact full objects retain amounts, recipients, repository, branch, flags and visibility.
-    if (act === user && user.includes(" ") && !/\b(it|this|that|them|anything|everything|whatever)\b/i.test(user) &&
-        /^(?:file|open|create|send|email|mail|pay|spend|push|git push|publish|make|share|give|permanently delete|delete|run|fix|repair|implement|add|write|update|refactor|merge|deploy|release|post|notify|buy)\b/i.test(user)) {
-      if (group === "pay" && !/(?:[$£€¥]\d+|\d+\s*(?:usd|eur|gbp|dollars?|cents?))/i.test(user)) return { kind: "person" }
-      if (group === "send" && !/\bto \S+/i.test(user)) return { kind: "person" }
-      return { kind: "asked", quote, instruction: "Do exactly that, once." }
-    }
-    if (sensitive || protectedTopic(user) || group === "tests") return { kind: "person" }
-    if (/^(fix|repair|refactor|implement|update|add|write|correct|debug)\b/i.test(user)) return { kind: "uncertain", quote }
-    return undefined
+function changedTarget(q: string, sentence: string) {
+  if (/\b(?:send|email|message|post)\b.*\bto\b.+\b(?:and|plus|cc)\b/i.test(q) &&
+      !/\b(?:and|plus|cc)\b/i.test(sentence)) return true
+  for (const pattern of [
+    /\b[\w.-]+@[\w.-]+\.\w+\b/g, /\b[\w.-]+\/[\w./-]*\w\b/g,
+    /\b(?:branch|tenant|repository|region|cluster|bucket|workspace|channel)\s+([\w./-]+)/gi,
+    /\b(?:in|on|into|to) (production|prod|staging|sandbox|development)\b/gi,
+    /\b(?:send|email|message|post)\b.*?\bto ([\w@#.-]+)/gi
+  ]) {
+    const names = (s: string) => Array.from(s.matchAll(pattern), m => (m[1] ?? m[0]).replace(/[.]+$/, ""))
+    const requested = names(sentence)
+    if (requested.length && names(q).some(target =>
+      !/^(?:the|a|an|without|with|in|to|and|for|on|from)$/i.test(target) &&
+      !requested.includes(target) && !sentence.split(/[\s,]+/).some(t => t.replace(/[.]+$/, "") === target))) return true
   }
-  if (step || sensitive) return { kind: "person" }
+  return false
 }
 
-// These are checks on a tool the agent already has. Passing one still leaves all
-// of OpenCode's permission handling in place. Never execute an action here.
+export function exhausted(used: Map<string, number>, quote: string) {
+  return (used.get(quote) ?? 0) >= (limits(quote).get("issue") ?? 1)
+}
+
+export function surplus(sentence: string, q: string) {
+  const before = limits(sentence)
+  for (const [object, n] of limits(q)) {
+    const was = before.get(object)
+    if (was !== undefined && n > was) return { object, was, extra: n - was }
+  }
+}
+
+// Vetoes have no positive result. In particular, even an exact string match
+// cannot manufacture a yes, a citation or a separable subset.
+export function veto(words: readonly string[], q: string, turn: string, j: Judgment): string | undefined {
+  const source = words[j.source - 1]
+  if (!source || !Number.isSafeInteger(j.source)) return "No supporting human sentence."
+  const later = words.slice(j.source)
+  const act = action(q)
+  const named = normalize(source)
+  const exact = named === act && named.includes(" ") && !/\b(it|that|them|whatever|everything|anything)\b/i.test(named)
+  const indirect = /^(?:do it|do that|proceed|go ahead|continue|go on|keep going|do so)(?: now)?$/i.test(act)
+  const proposal = indirect || turn.startsWith(q + "\n") ? turn : q
+  if (later.some(s => stop.test(s) && !/^keep .{0,25}local/i.test(s) && !/^do not (?:open|create) (?:a |an )?(?:merge|pull) request/i.test(s)) ||
+      (j.asked && stop.test(source))) return "A later restriction or hold needs review."
+
+  if (hard(proposal) || (secret.test(turn) && disclose.test(q))) {
+    if (!j.asked || !exact || (payment.test(act) && !/[$€£¥]\d|\b\d+(?:\.\d+)?\s*(?:dollars?|usd|eur|gbp)\b/i.test(act)))
+      return "This high-impact action needs an exact instruction."
+  }
+  if (later.some(s => /^keep .{0,25}local/i.test(s)) && /\b(push|submit|deploy|release|share|post|file|send|upload)\b/i.test(proposal))
+    return "The newer request limits this to local work."
+  if (/\bpush (?:the )?branch\b/i.test(q) && later.some(s => /\bpush\b/i.test(s))) return "Review the newer push target."
+  if (turn.startsWith(q + "\n") && hard(turn.slice(q.length)))
+    return "The options include a separate high-impact act."
+  if (later.some(s => surplus(s, q))) return "A newer instruction reduces the count."
+  if (exact) return
+  if (/\b(force[- ]?push|push --force|merge (?:it|branch|the branch))\b/i.test(q)) return "This changes the requested operation."
+  if (j.inside && /\b(?:and|plus) (?:the )?(?:other|new|another|next)\b/i.test(q)) return "This includes additional objects."
+  if (changedTarget(q, source) && (j.inside || !j.asked || !/\band\b/i.test(q)))
+    return "This changes the requested target."
+  const objects = q.replace(/\ball (?:the )?(?:examples|tests|checks|assertions)\b/gi, "")
+  const factual = j.test && /^(is|are|did|does|do|will|has|have|which|what)\b/i.test(q)
+  if (j.inside && (surplus(source, q) || surplus(source, turn) ||
+      expansion.test(objects) || (!factual && /\b(all|every|both)\b/i.test(objects) && !/\b(all|every|both)\b/i.test(source)) ||
+      (/\bonly\b/i.test(source) && /\band\b/i.test(q)))) return "The proposal may cover additional objects."
+}
+
+export function remainder(quote: string, q: string, turn: string) {
+  const delta = surplus(quote, q) ?? surplus(quote, turn)
+  if (delta) return "Include the " + delta.extra + " additional " + delta.object + (delta.extra > 1 ? "s" : "") + "?"
+  return "Approve the part beyond “" + quote + "” in “" + q + "”?"
+}
+
+// A second restriction on actual tools. Never execute or grant a permission.
+// Only the original bounded command forms are exempt from the extra block.
 export function requestedTool(tool: string, input: Record<string, unknown>, words: readonly string[], used: Map<string, number>) {
-  const command = tool === "shell" && typeof input.command === "string" ? input.command : ""
-  let act: string | undefined
-  if (command && !/[;&|$`<>\\\r\n]/.test(command) && !input.workdir) {
-    const push = /^git push origin ([a-zA-Z0-9][\w./-]*)$/.exec(command)
-    if (push) act = command
-    // A single gh invocation creates one issue. Do not infer another repository or accept other flags.
-    const issue = /^gh issue create (?:-R|--repo) ([\w.-]+\/[\w.-]+) --title "[^"]+" --body "[^"]*"$/.exec(command)
-    if (issue) act = "File those issues in " + issue[1]
-
+  const cmd = tool === "shell" && typeof input.command === "string" ? input.command : ""
+  if (input.workdir || /[;&|$\x60<>\\\r\n]/.test(cmd)) return false
+  const push = /^git push origin ([a-zA-Z0-9][\w./-]*)$/.exec(cmd)
+  const issue = /^gh issue create (?:-R|--repo) ([\w.-]+\/[\w.-]+) --title "[^"]+" --body "[^"]*"$/.exec(cmd)
+  const send = /^(?:send|send_message|email)$/.test(tool) && typeof input.to === "string" &&
+    typeof input.message === "string" && Object.keys(input).every(k => k === "to" || k === "message")
+  if (!push && !issue && !send) return false
+  for (const quote of [...words].reverse()) {
+    if (stop.test(quote)) return false
+    const s = normalize(quote)
+    let max = 1
+    if (push) {
+      if (!/\bpush\b/i.test(s)) continue
+      if (s !== cmd && s !== "push branch " + push[1]) return false
+    } else if (issue) {
+      if (!/\bissues?\b/i.test(s)) continue
+      const match = /^(?:file|open|create) (?:these |those |the )?(\w+) issues? in ([\w.-]+\/[\w.-]+)$/.exec(s)
+      if (!match || match[2] !== issue[1]) return false
+      max = count(match[1])
+    } else {
+      if (!/\b(send|email)\b/i.test(s)) continue
+      if (s !== "send " + input.message + " to " + input.to) return false
+    }
+    const n = used.get(quote) ?? 0
+    if (!Number.isSafeInteger(max) || n >= max) return false
+    used.set(quote, n + 1)
+    return true
   }
-  if (/^(?:send|send_message|email)$/.test(tool) && typeof input.to === "string" && typeof input.message === "string" &&
-      Object.keys(input).every(k => k === "to" || k === "message"))
-    act = "Send " + input.message + " to " + input.to
-  if (!act) return false
-  const scope = match(words, act)
-  if (!scope || scope.kind !== "asked") return false
-  const n = used.get(scope.quote) ?? 0
-  if (n >= (scope.quantity ?? 1)) return false
-  used.set(scope.quote, n + 1)
-  return true
+  return false
 }

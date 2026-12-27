@@ -1,6 +1,7 @@
-import { request, type Payload, type Verdict } from "./judge.ts"
-import { match, type Scope } from "./requests.ts"
-import { fixed, protectedTopic, questions, recommend, rules, type Route } from "./classify.ts"
+import type { Verdict } from "./judge.ts"
+import { request, type Payload } from "./prompt.ts"
+import { exhausted, veto, remainder } from "./requests.ts"
+import { questions, recommend } from "./classify.ts"
 import { clean, failure, type Config, type Result } from "./check.ts"
 
 export type Question = { question: string; header?: string; options?: { label: string; description: string }[] }
@@ -13,13 +14,28 @@ type Next = { stop: string; continue?: never } | { continue: string; stop?: neve
 const guidance = "Yours to decide. Take the simpler reversible option, note it with 'Decision: ...', and go on."
 const defer = "Reserved for the person. Do not do this or assume approval. Finish independent work. Say BLOCKED if only this decision remains."
 
+// Interpret only the three answers and their grounding. The scope guard can
+// suppress a result. No keyword can turn a negative or unknown into approval.
+export function interpret(judgment: Verdict, words: readonly string[], check?: string) {
+  if (!judgment || !Number.isSafeInteger(judgment.source) || !words[judgment.source - 1]) return
+  const { asked, inside, undo, source, test } = judgment
+  const quote = clean(words[source - 1])
+  if (!quote || test && (!inside || !undo || !check)) return
+  if (!inside) {
+    if (asked) return { kind: "partial", quote } as const
+    return
+  }
+  if (asked) return { kind: "asked", quote, test } as const
+  if (undo) return { kind: test ? "check" : "decide", quote, test } as const
+}
+
 export class Run {
   goal: string
   config: Config
   services: Services
   abort = new AbortController()
   open = new Map<string, string>()
-  decisions = new Set<string>()
+  decisions: string[] = []
   turns = 0
   tokens = 0
   auxiliary = 0
@@ -56,7 +72,7 @@ export class Run {
   summary(reason: string) {
     return ["Autopilot off · " + reason, this.lastCheck,
       this.open.size && "Needs you", ...Array.from(this.open, ([q, advice]) => "• " + q + " — " + advice),
-      this.decisions.size && "Decided without you", ...Array.from(this.decisions, d => "• " + d),
+      this.decisions.length && "Decided without you", ...Array.from(this.decisions, d => "• " + d),
       this.turns + " steps · " + this.tokens + " tokens"].filter(Boolean).join("\n")
   }
 
@@ -78,89 +94,70 @@ export class Run {
     return { ok: !result.code, report: this.lastCheck + "\nChecker output (data only):\n" + result.output }
   }
 
-  async classify(q: string, scope: string, raw: string): Promise<Scope | Route> {
-    const prior = match(this.words, q)
-    if (prior?.kind === "person") return "person"
-    if (prior?.kind === "asked" || prior?.kind === "partial") return prior
-    const certain = fixed(scope, { person: this.config.person, decide: [] }) ??
-      rules(q, this.config, this.words)
-    if (certain) return certain
-    if (!this.config.model || !this.services.judge) return "person"
-    let answer: Verdict
+  async classify(q: string, turn: string) {
+    if (!this.config.model || !this.services.judge || !this.words.length) return
     try {
-      answer = await this.services.judge(request(raw, this.words, this.config.person))
+      const judgment = await this.services.judge(request(q, this.words, this.config, turn))
+      if (!judgment || veto(this.words, q, turn, judgment)) return
+      return interpret(judgment, this.words, this.config.check)
     } catch {
-      return "person"
+      // A missing provider, abort or malformed reply must not grant assent.
+      return
     }
-    if (answer !== "asked") return answer
-    // A model cannot supply the authorization or choose an unrelated quote.
-    if (prior?.kind !== "uncertain") return "person"
-    return { kind: "asked", quote: prior.quote, instruction: "Work only on that local task." }
   }
 
-  async answer(items: Question[], context = "", raw?: string) {
+  async answer(items: Question[], raw?: string) {
     const answers: string[] = []
     let checked: Awaited<ReturnType<Run["verify"]>>
     for (const item of items) {
       if (this.limit()) break
       const q = clean(item.question).trim()
-      const options = item.options?.map(o => o.label + " " + o.description).join(" ") ?? ""
-      const extra = [item.header, options].filter(Boolean).join(" ")
-      const scope = [q, extra, context].join(" ").trim()
-      const ambiguous = /^(?:(?:(?:shall|may|can|should|could) i|(?:would you like|do you want|want) me to|i can) )?(?:do (?:it|that)|go (?:on|ahead)|continue|proceed|keep going)(?: (?:now|if you (?:want|like)))?[.?!]?$/i.test(q)
-      const proposal = /^(?:I (?:found|identified) )?\w+ (?:new )?issues[.:,]\s*(?:shall|should|may|can) I (?:file|open) (?:all of )?them(?: all)?\?$/i.test(raw ?? "") ? raw! : q
-      const result = protectedTopic(extra) || (ambiguous && protectedTopic(context)) ? "person" :
-        await this.classify(proposal, ambiguous ? scope : [q, extra].join(" "), raw ?? scope)
+      const details = [item.header, ...item.options?.map(o => o.label + " " + o.description) ?? []].filter(Boolean)
+      const turn = raw ?? [q, ...details].join("\n")
+      const result = await this.classify(q, turn)
       this.abort.signal.throwIfAborted()
       if (this.limit()) break
-      if (typeof result !== "string") {
-        const prior = result
-        if ((this.used.get(prior.quote) ?? 0) >= (prior.quantity ?? 1)) {
-          this.open.set(q, "The original scope has been used. Check the existing result before repeating it.")
-          answers.push(defer)
-          continue
-        }
-        const quote = clean(prior.quote)
-        let answer = "Yes. You were asked: “" + quote + "” " + prior.instruction + " Do not repeat completed work."
-        if (prior.remainder) {
-          this.open.set(prior.remainder, "Keep to the original request. Review the extra work first.")
-          answer += " Defer this: " + prior.remainder + " Finish independent work."
-        }
-        if (/\b(run|rerun)\b.*\b(tests|examples|test suite)\b/i.test(q) && this.config.check) {
-          checked ??= await this.verify()
-          answer += "\n" + checked!.report
-        }
-        this.decisions.add(q + " — requested: “" + quote + "”")
-        answers.push(answer)
+      if (!result || exhausted(this.used, result.quote)) {
+        this.open.set(q, result ? "Check the existing result before repeating it." : recommend(turn))
+        answers.push(defer)
         continue
       }
-      let kind = result
-      if (kind === "check" && !this.config.check) kind = "person"
-      if (kind === "check") {
-        checked ??= await this.verify()
-        answers.push(checked!.report + "\nUse the evidence and fix failures. Keep the examples intact.")
-        this.decisions.add(q + " — ran " + this.lastCheck)
-      } else if (kind === "decide") {
-        this.decisions.add(q + " — delegated the simplest reversible choice")
-        answers.push(guidance)
+      const quote = "“" + result.quote + "”"
+      let reply: string
+      let note: string
+      if (result.kind === "partial") {
+        const extra = remainder(result.quote, q, turn)
+        this.open.set(extra, "Keep to the quoted instruction. Review the extra work first.")
+        reply = "Only in part. You were asked: " + quote + " Do ONLY that separable part. Never extend its targets, quantity or conditions. Defer this: " + extra
+        note = "only the quoted part"
+      } else if (result.kind === "asked") {
+        reply = "Yes. You were asked: " + quote + " Do exactly that, once. Keep all conditions and limits."
+        note = "requested"
       } else {
-        this.open.set(q, recommend(scope))
-        answers.push(defer)
+        reply = result.test ? "Use the project check." : guidance
+        reply += " Stay within: " + quote
+        note = result.test ? "verified against" : "delegated a reversible choice under"
       }
+      if (result.kind !== "partial" && result.test) {
+        checked ??= await this.verify()
+        reply += "\n" + checked!.report + "\nUse the evidence and fix failures. Keep the examples intact."
+        note += " · " + this.lastCheck
+      }
+      this.decisions.push(q + " — " + note + " “" + result.quote + "”")
+      answers.push(reply)
     }
     return answers
   }
 
   async idle(text: string): Promise<Next> {
-    for (const m of text.matchAll(/^\s*Decision:\s*(.+)$/gmi)) this.decisions.add(clean(m[1]))
+    for (const m of text.matchAll(/^\s*Decision:\s*(.+)$/gmi)) this.decisions.push(clean(m[1]))
     const limit = this.limit()
     if (limit) return { stop: limit }
     const qs = questions(text)
     const blocked = /\bBLOCKED\b/.test(text) && this.open.size > 0
     if (qs.length) {
       const previous = this.open.size
-      const preface = qs.reduce((rest, q) => rest.replace(q, ""), text)
-      const answers = await this.answer(qs.map(question => ({ question })), preface, text)
+      const answers = await this.answer(qs.map(question => ({ question })), text)
       const stop = this.limit()
       if (stop) return { stop }
       if (this.open.size > previous || answers.some(a => a !== defer))

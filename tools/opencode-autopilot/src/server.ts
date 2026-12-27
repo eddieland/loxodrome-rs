@@ -121,7 +121,7 @@ export default {
             const session = await ctx.session.get({ sessionID: id }, { signal })
             const selected = session.model ?? (await ctx.session.context({ sessionID: id }, { signal }))
               .findLast(m => m.type === "assistant")?.model
-            if (!selected || settings.model === false) return "person"
+            if (!selected || settings.model === false) return
             return judge(ctx, selected, settings.model === "session" ? undefined : settings.model,
               body, signal, n => { run.auxiliary += n; run.tokens += n })
           })

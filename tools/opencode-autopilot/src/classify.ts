@@ -1,7 +1,4 @@
-export type Route = "person" | "check" | "decide"
-export type Policy = { person: string[]; decide: string[] }
-
-// A mention in any option or in surrounding prose can veto a seemingly harmless question.
+// Used only to restrict actual tool invocations and validate check commands.
 const reserved = [
   /\b(delet\w*|remov\w*|rm|rmdir|unlink|eras\w*|purge\w*|wipe\w*|drop\w*|destroy\w*|truncat\w*|discard\w*|prune\w*|clear out|clean up|shred|trash|uninstall|reset|overwrite|force.push|decommission\w*)\b/i,
   /\b(money|paid|pay(?:s|ing|ments?)?|buy\w*|purchas\w*|spend\w*|bill\w*|pricing|price|rent|subscribe|budget|donate|wire transfer|charg\w*|cost\w*|subscription\w*|credit\w*|refund\w*|dollars?|usd|eur|gbp|invoices?|upgrade plan)\b|[$€£¥]/i,
@@ -15,31 +12,6 @@ export function protectedTopic(text: string) {
     .replace(/\binvoice\b(?=.{0,45}\b(?:differ from|match) .{0,20}(?:sample|fixture|snapshot)\b)/gi, "")
     .replace(/\b(?:private (?:helper|function|method|field|variable)|(?:shared )?(?:spacing|design|color) token|keyboard)\b/gi, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ")
   return reserved.some(pattern => pattern.test(words))
-}
-
-const matches = (text: string, phrases: string[]) =>
-  phrases.some(p => text.toLowerCase().includes(p.toLowerCase()))
-
-export function fixed(text: string, policy: Policy): Route | undefined {
-  if (protectedTopic(text) || matches(text, policy.person)) return "person"
-  if (matches(text, policy.decide)) return "decide"
-}
-
-// Undefined is a real fourth outcome. Only this result may be sent to a judge.
-export function rules(text: string, policy: Policy, words: readonly string[] = []): Route | undefined {
-  const override = fixed(text, policy)
-  if (override) return override
-  if (/\b(requirements?|policy|legal|licen[cs]e|breaking|contract|business|intended|customers?|users?|retain|trial|severity|threshold|scope|standard|schema change|migrate|privacy|disable|skip|change the (limit|examples?|tests?)|entitle\w*|lock(?:out)?|retention|consent|personal data|administrator|approve|pricing|ownership|deadline|limit|terms)\b/i.test(text)) return "person"
-  if (/\b(should we|which|shall we|would you prefer)\b/i.test(text) &&
-      words.some(w => /\b(undecided|decide|haven.t|still need to|unsettled|not (?:yet )?(?:decided|agreed|settled)|need your)\b/i.test(w))) return "person"
-  if (/\b(another pass|continue|go on|keep going|carry on|work through|move on|try again|another iteration)\b/i.test(text)) return "decide"
-  if (/\b(prefer|appropriate|worth|should (?:we|the|this|it)|would it|which (?:one|of)|rather)\b/i.test(text) &&
-      !/\b(helper|same pattern|regression test|private function)\b/i.test(text)) return
-  if (/\b(tests? (?:still )?(pass|fail)|pass(es|ed|ing)?|fail(s|ed|ing|ures?)?|green|red|check(er|s)?|report|examples?|verify|rerun|re-run|compile[sd]?|test suite|compatibility (?:job|test)|lox try|lint|assertions?|accepted by|verification|validate|run (?:the |a )?(?:tests?|suite|[\w-]+ case|[\w-]+:[\w-]+))\b/i.test(text)) return "check"
-  if (words.some(w => /\b(tests|fixtures?|golden|examples|suite|comparison|checker)\b/i.test(w)) &&
-      /^(?:is|are|does|do|did|will|which|what|how many|should (?:this|that))\b/i.test(text) &&
-      /\b(match|differ|actual|expected|turn into|output|result|return|still|produce|identical|consistent)\b/i.test(text)) return "check"
-  if (/\b(proceed|local (?:variable|function|constant|helper|type)|helper|inline|format(ting)?|rename|refactor|regression test|read the|inspect|trace|investigate|debug|simpler|follow the existing|same pattern|in-memory|temporary|early return|spacing token|private function|extract|split (?:this|the) (?:function|method|calculation))\b/i.test(text)) return "decide"
 }
 
 export function questions(text: string): string[] {

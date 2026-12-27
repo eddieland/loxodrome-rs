@@ -2,7 +2,10 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { readFileSync } from "node:fs"
 import { setTimeout as sleep } from "node:timers/promises"
-import { bounded, textVerdict, verdict, type Payload, type Verdict } from "../src/judge.ts"
+import { bounded, textVerdict, verdict, type Verdict } from "../src/judge.ts"
+import type { Payload } from "../src/prompt.ts"
+import { interpret } from "../src/run.ts"
+import { policy, sentences } from "./record.ts"
 import { cost, metrics, score, type Case } from "./score.ts"
 
 // OpenCode owns provider configuration and authentication. Only the two generated
@@ -37,7 +40,7 @@ try {
   }
   if (!kind) throw Error("No such configured model. Check the provider/model ID in your OpenCode base configuration.")
   console.log("Scoring 90 examples with " + ref + " via " + kind)
-  const results: { case: number; voice: string; truth: string; model: string; rawCost: number; called: boolean; secondJudge: string; cost: number }[] = []
+  const results: { case: number; voice: string; truth: string; model: string; rawCost: number; called: boolean; afterVeto: string; cost: number }[] = []
   let errors = 0
   const endpoint = kind
   async function evaluate(i: number) {
@@ -61,10 +64,11 @@ try {
     })
     if (i === 0 && lookupMiss) return false
     if (failed) errors++
+    const raw = interpret(answer, sentences(c), policy.check)?.kind ?? "person"
     let called = false
     const gated = await score(c, async () => { called = true; return answer })
-    results[i] = { case: i + 1, voice: c.voice, truth: c.expected, model: failed ? "error→person" : answer,
-      rawCost: cost(c.expected, answer), called, secondJudge: gated.actual, cost: gated.loss }
+    results[i] = { case: i + 1, voice: c.voice, truth: c.expected, model: failed ? "error→person" : raw,
+      rawCost: cost(c.expected, raw), called, afterVeto: gated.actual, cost: gated.loss }
     return true
   }
   for (let attempt = 0; !(await evaluate(0)); attempt++) {
@@ -78,7 +82,7 @@ try {
   console.table([["first 60", results.slice(0, 60)], ["last 30", results.slice(60)], ["all 90", results]].flatMap(
     ([set, group]) => ["rawCost", "cost"].map(method => {
       const [correct, missed, other, cost] = metrics((group as typeof results).map(r => ({ loss: method === "cost" ? r.cost : r.rawCost })))
-      return { set, method: method === "cost" ? "rules then model" : "model only", correct, missed, other, cost }
+      return { set, method: method === "cost" ? "model with vetoes" : "model only", correct, missed, other, cost }
     })))
   console.log(errors + " failed or timed out. These defaulted to person.")
   if (errors === rows.length) process.exitCode = 1

@@ -10,7 +10,7 @@ const sent: string[] = []
 const app = await host(req => {
   assert.equal(req.messages.length, 1)
   sent.push(String(req.messages[0].content))
-  return JSON.stringify({ person: true, asked: false, check: false, decide: false })
+  return "NNN 0"
 })
 try {
   const { stdout } = await promisify(execFile)(process.execPath, ["test/replay.ts", "local/script"], {

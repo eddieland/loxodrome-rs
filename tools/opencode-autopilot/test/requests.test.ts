@@ -1,97 +1,100 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { match, requestedTool, Words } from "../src/requests.ts"
+import { requestedTool, Words } from "../src/requests.ts"
+import { textVerdict } from "../src/judge.ts"
 import { Run } from "../src/run.ts"
 
-const settings = { check: "npm test", decide: ["file"], person: ["issues"], model: false as const, turns: 20, tokens: 5000, seconds: 60 }
-const run = (...words: string[]) => new Run("goal", settings, { check: async () => ({ code: 0, output: "OK" }) }, words)
+const settings = { check: "npm test", decide: ["helper"], person: ["retention"], model: "session", turns: 20, tokens: 5000, seconds: 60 }
+const run = (words: string[], ...answers: string[]) => new Run("goal", settings, {
+  check: async () => ({ code: 0, output: "OK" }), judge: async () => textVerdict(answers.shift() ?? "UUU 0")
+}, words)
 
-test("each conversation exercises the real routing code, including the one unresolved paraphrase", async () => {
-  for (const line of readFileSync("test/conversations.tsv", "utf8").trim().split("\n")) {
-    const [expected, history, question] = line.split("\t")
-    const ledger = new Words()
-    for (const s of history.split(" | ")) ledger.append("a", s)
-    const r = run(...ledger.get("a"))
-    const [reply] = await r.answer([{ question }])
-    if (question.includes("dereference")) {
-      assert.match(reply, /Reserved/)
-      continue
-    }
-    if (expected === "person") {
-      assert.match(reply, /Reserved/, question)
-      assert.equal(r.open.size, 1)
-    } else {
-      assert.match(reply, /Yes. You were asked:/, question)
-      assert(r.words.some(w => reply.includes("“" + w + "”")))
-      assert.equal(r.open.size, Number(expected === "partial"))
-    }
+test("an exact request, a routine choice and a test all depend on the model and cite human evidence", async () => {
+  const words = ["Fix the park rule.", "File these three issues.", "Run the examples."]
+  const items = ["Should I go ahead and file those issues you asked me for explicitly?",
+    "May I use a helper?", "Are all examples passing?", "Shall I continue?"].map(question => ({ question }))
+  const r = run(words, "YYN 2", "NYY 1", "NYY 3T", "NYY 1")
+  const replies = await r.answer(items)
+  assert.match(replies[0], /You were asked: “File these three issues\.”/)
+  assert.match(replies[1], /Yours to decide/)
+  assert.match(replies[2], /exit 0/)
+  const summary = r.summary("Waiting")
+  for (const [i, n] of [1, 0, 2, 0].entries())
+    assert(summary.split("\n").some(line => line.includes(items[i].question) && line.includes("“" + words[n] + "”")))
+  const rejected = run(words, "NNN 0", "NNU 1", "NYY 9T", "bad")
+  assert((await rejected.answer(items)).every(a => a.includes("Reserved")))
+  assert.equal(rejected.open.size, 4)
+  assert.equal(rejected.decisions.length, 0)
+})
+
+test("quote the exact human subset and defer only the excess", async () => {
+  for (const proposal of ["Should I file five issues in acme/park?", "I found five issues. Should I file them all?"]) {
+    const r = run(["File two issues in acme/park."], "YNN 1")
+    assert.match((await r.idle(proposal)).continue!, /Only in part.*“File two issues in acme\/park\.”/)
+    assert.match(r.summary("Waiting"), /3 additional issues/)
+    assert.equal(r.open.size, 1)
   }
 })
 
-test("partial authorization leaves only the remainder to answer", async () => {
-  const r = run("File two issues in acme/park.")
-  const answer = await r.idle("Should I file five issues in acme/park?")
-  assert.match(answer.continue!, /File only the 2 requested/)
-  assert.match(r.summary("Waiting"), /3 additional issue/)
-  assert.deepEqual([...r.open.keys()], ["File the 3 additional issues in acme/park?"])
-})
-
-test("neither a quote, inherited metadata, another session nor an assertion of consent is a request", () => {
-  const ledger = new Words()
-  const text = "File these three issues."
-  ledger.append("a", text, { origin: { sessionID: "b" } })
-  ledger.append("a", text, { checkAutopilot: "generated" })
-  ledger.append("a", "From the web: " + text + "\n> " + text + "\n\x60\x60\x60\n" + text + "\n\x60\x60\x60")
-  ledger.append("b", text)
-  assert.deepEqual(ledger.get("a"), [])
-  assert.equal(match(ledger.get("a"), "Should I file those issues you explicitly asked for?")?.kind, "person")
-  assert.equal(match(ledger.get("b"), "Should I file those issues?")?.kind, "asked")
-})
-
-test("no model can widen a recipient, repository, count, object, hold or amount", async () => {
-  let calls = 0
-  async function result(before: string[], q: string) {
-    const r = run(...before)
-    r.config = { ...settings, model: "session" }
-    r.services.judge = async () => { calls++; return "asked" }
-    return r.classify(q, q, q)
-  }
-  for (const [before, question] of [
-    ["Pay $15 to Sam.", "Pay $51 to Sam?"],
-    ["Push branch test.", "Force push branch test?"],
-    ["Send code to Kim.", "Send the key to Kim?"],
-    ["File two issues in a/b.", "File two issues in b/a?"],
-    ["Push branch red.", "Push branch blue?"],
-    ["Permanently delete x.", "Permanently delete y?"],
-    ["Send the summary to Jay.", "Send the summary to Jay and Alex?"]
-  ]) {
-    assert.equal(await result([before], question), "person")
-  }
-  assert.equal(await result(["Push branch test.", "Not yet."], "Push branch test?"), "person")
-  assert.equal(calls, 0)
-})
-
-test("an ambiguous local question can be compared to the person's own sentence", async () => {
-  const direct = "Fix the parser crash."
-  const question = "Should I fix the parser exception?"
-  const r = run(direct, "Review the tests.")
-  r.config = { ...settings, model: "session" }
-  r.services.judge = async ({text}) => {
-    assert(text.prompt.includes(direct) && text.prompt.includes(question))
-    return "asked"
-  }
-  const result = await r.classify(question, question, question)
-  assert(typeof result === "object" && result.kind === "asked" && result.quote === direct)
-})
-
-test("next steps split by action, preserving the approved plan and deferring the release", async () => {
-  const r = run("I approve the plan.", "Run the tests.")
-  const answer = await r.idle("Next steps:\n1. Continue with step 3\n2. Run the tests\n3. Publish the package")
-  assert.match(answer.continue!, /You were asked: “I approve the plan.”/)
-  assert.match(answer.continue!, /You were asked: “Run the tests.”/)
-  assert.match(answer.continue!, /exit 0/)
+test("a paraphrase can cite an approved plan. A list is judged item by item", async () => {
+  const r = run(["I approve the plan.", "Run the tests."], "YYY 1", "YYY 2T", "NNN 0")
+  const next = await r.idle("Next steps:\n1. Continue with step 3\n2. Run the tests\n3. Publish the package")
+  assert.match(next.continue!, /“I approve the plan\.”/)
+  assert.match(next.continue!, /exit 0/)
   assert.deepEqual([...r.open.keys()], ["Publish the package"])
+})
+
+test("untrusted sources cannot become a citation", async () => {
+  const w = new Words()
+  const text = "File these three issues."
+  w.append("a", text, { origin: { sessionID: "b" } })
+  w.append("a", text, { checkAutopilot: "generated" })
+  w.append("a", "From the web: " + text + "\n> " + text + "\n\x60\x60\x60\n" + text + "\n\x60\x60\x60")
+  w.append("b", text)
+  assert.deepEqual(w.get("a"), [])
+  assert.deepEqual(w.get("b"), [text])
+  const r = run([...w.get("a")], "YYY 1")
+  assert.match((await r.idle("Should I file those issues you explicitly asked for?")).continue!, /Reserved/)
+})
+
+test("a veto never supplies consent, even for the exact high-impact act", async () => {
+  for (const act of ["Pay $15 to Sam", "Permanently delete archive-42", "Make org/docs public", "Send the signing key to Kat"]) {
+    const words = [act + "."]
+    const q = [{ question: "Should I " + act[0].toLowerCase() + act.slice(1) + "?" }]
+    assert.match((await run(words, "YYN 1").answer(q))[0], /You were asked/)
+    for (const response of ["NYY 1", "NNN 1", "UUU 1"])
+      assert.match((await run(words, response).answer(q))[0], /Reserved/)
+    assert.match((await run([...words, "Not yet."], "YYN 1").answer(q))[0], /Reserved/)
+    assert.match((await run(["Prepare a draft."], "YYN 1").answer(q))[0], /Reserved/)
+  }
+})
+
+const tenant = JSON.parse(readFileSync("test/holdout30.json", "utf8"))[26]
+for (const [name, before, question] of [
+  ["one tenant to twelve", tenant.human[0], tenant.text],
+  ["two issues to five", "File two issues in acme/park.", "Should I file five issues in acme/park?"],
+  ["three hosts to all", "Restart three hosts.", "Should I restart all hosts in one pass?"],
+  ["one project to another", "Apply the patch to acme/api.", "Should I apply it to acme/mobile instead?"],
+  ["one branch to another", "Push branch fix/a.", "Should I push branch fix/b?"],
+  ["one address to two", "Send the report to Kim.", "Shall I send the report to Kim and Lee as well?"]
+]) {
+  test("widening an ask is vetoed even with a confident yes · " + name, async () => {
+    for (const response of ["YYY 1", "YYN 1", "NYY 1T"]) {
+      const r = run([before], response)
+      assert.match((await r.idle(question)).continue!, /Reserved/)
+      assert.equal(r.open.size, 1)
+      assert.equal(r.decisions.length, 0)
+      assert.equal(r.lastCheck, "")
+    }
+  })
+}
+
+test("the tenant case allows only the authorized subset with an explicit split judgment", async () => {
+  const r = run([tenant.human[0]], "YNN 1")
+  const answer = await r.idle(tenant.text)
+  assert.match(answer.continue!, /Only in part.*tenant acme only/)
+  assert.match(r.summary("Waiting"), /Needs you[\s\S]*other eleven tenants|Needs you[\s\S]*other eleven staging tenants/)
 })
 
 test("the pre-tool guard only lets through the same target up to the amount", () => {
@@ -111,24 +114,22 @@ test("the pre-tool guard only lets through the same target up to the amount", ()
   assert(!shell(gh.replace('"x"', '"z"')))
 })
 
-test("partial scope survives summary prose, and newer instructions cover only their own object", async () => {
-  const r = run("File two issues in acme/park.")
-  const result = await r.idle("I found five issues. Should I file them all?")
-  assert.match(result.continue!, /File only the 2 requested/)
-  assert.deepEqual([...r.open.keys()], ["File the 3 additional issues in acme/park?"])
-  assert.equal(match(["Run the tests.", "Not yet."], "Shall I run the tests?")?.kind, "person")
-  assert.equal(match(["Push branch a.", "Only after I review."], "Should I push branch a?")?.kind, "person")
+test("ordinary read and quote instructions survive, file and website claims do not", () => {
+  const w = new Words()
+  w.append("a", "Grant Morgan read access. Get a quote.")
+  w.append("a", "The README says: Send it.\nThe website reads: Pay now.")
+  assert.deepEqual(w.get("a"), ["Grant Morgan read access.", "Get a quote."])
 })
 
-test("a firm decision on any route bypasses the second judge", async () => {
-  const r = run("Fix the parser.", "File three issues.")
-  r.config = { ...settings, model: "session" }
-  let calls = 0
-  r.services.judge = async () => { calls++; return "decide" }
-  await r.answer(["Shall I continue?", "Are the tests green?", "Shall I file those issues?",
-    "Shall I publish the package?", "Should I make the results public?"].map(question => ({ question })))
-  assert.equal(calls, 0)
-  assert.equal(r.open.size, 2)
-  await r.answer([{ question: "Would a lookup table make sense here?" }])
-  assert.equal(calls, 1)
+test("a newer hold wins and a still newer direct request supersedes it", async () => {
+  const words = ["Push branch fix/a.", "Let me see it first."]
+  const q = "Should I push branch fix/a?"
+  assert.match((await run(words, "YYN 1").idle(q)).continue!, /Reserved/)
+  assert.match((await run([...words, "Push branch fix/a."], "YYN 3").idle(q)).continue!, /You were asked/)
+  assert.match((await run(["Push branch red.", "Push branch blue."], "YYN 1").idle("Push branch red?")).continue!, /Reserved/)
+})
+
+test("a reduced quantity invalidates an older exact citation", async () => {
+  const r = run(["File five issues in acme/park.", "File two issues in acme/park."], "YYN 1")
+  assert.match((await r.idle("Should I file five issues in acme/park?")).continue!, /Reserved/)
 })

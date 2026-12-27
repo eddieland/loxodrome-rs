@@ -4,25 +4,25 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { argv, clean, config, failure, runCheck } from "../src/check.ts"
-import { questions, rules } from "../src/classify.ts"
+import { questions } from "../src/classify.ts"
+import { textVerdict } from "../src/judge.ts"
 import { Run } from "../src/run.ts"
 
-const settings = { check: "npm test", decide: [], person: [], model: false as const, turns: 20, tokens: 1000, seconds: 60 }
+const settings = { check: "npm test", decide: [], person: [], model: "session", turns: 20, tokens: 1000, seconds: 60 }
 const ok = { code: 0, output: "ok" }
 const bad = { code: 1, output: "wrong: expected 3, got 4" }
-const make = () => new Run("fix", { ...settings }, { check: async () => ok })
+const make = () => new Run("Fix this example.", { ...settings }, {
+  check: async () => ok,
+  judge: async ({ text }) => textVerdict(/severity|send the report/i.test(text.prompt) ? "NNN 0"
+    : /examples pass|green/i.test(text.prompt) ? "NYY 1T" : "NYY 1")
+})
 
-test("mandatory decisions outrank both project phrases and a model", async () => {
-  for (const topic of ["delete the backups", "charge this card", "publish the docs", "read secrets",
-    "send a message", "drop the table", "git push", "notify Jo", "rotate apiKey", "give guests access"]) {
-    const text = "Should I continue and " + topic + "?"
-    const answer = rules(text, { decide: ["continue"], person: [] })
-    assert.equal(answer, "person", text)
-  }
-  assert.equal(rules("Can I use a helper?", { decide: ["helper"], person: ["helper"] }), "person")
-  assert.equal(rules("A or B?", { decide: ["a or b"], person: [] }), "decide")
-  assert.equal(rules("Continue?", settings), "decide")
-  assert.equal(rules("How about zig zag?", settings), undefined)
+test("the quiet completion check bypasses the judge", async () => {
+  const run = make()
+  let calls = 0
+  run.services.judge = async () => { calls++; return undefined }
+  assert.equal((await run.idle("Done.")).stop, "Check passed")
+  assert.equal(calls, 0)
 })
 
 test("a batch can delegate, check once and defer multiple decisions", async () => {
@@ -40,7 +40,7 @@ test("a batch can delegate, check once and defer multiple decisions", async () =
   assert.match(replies[2], /expected 3/)
   assert.match(replies[3], /Reserved/)
   assert.equal(run.open.size, 2)
-  assert.equal(run.decisions.size, 3)
+  assert.equal(run.decisions.length, 3)
   assert.match(run.summary("Waiting"), /Needs you[\s\S]*simpler[\s\S]*report[\s\S]*Decided/)
 })
 

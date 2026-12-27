@@ -31,22 +31,22 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     assert.match(inputs[1], /wrong: still missing/)
     assert.match(inputs[2], /wrong: still missing/)
   })
-  await t.test("a session generation labels a tool question, then a plain offer and a real question", async () => {
+  await t.test("a tool question, plain offer and real question each get a fresh judgment", async () => {
     setup("console.log('ok')", { model: "script" })
     const replies = [ask("Would a lookup table be appropriate here?"), "I can take another pass if you want.",
       "Should we publish the results?", "Independent work finished."]
     let generated = 0
     const inputs: string[] = []
     respond = req => {
-      if (JSON.stringify(req.messages.at(-1)).includes("Classify a coding agent")) {
+      if (JSON.stringify(req.messages.at(-1)).includes("Judge this coding agent")) {
         generated++
-        return JSON.stringify({ person: false, asked: false, check: false, decide: true })
+        return "NYY 1"
       }
       inputs.push(JSON.stringify(req.messages.at(-1)))
       return replies.shift() ?? "Done."
     }
     const result = await app.report(await go())
-    assert.equal(generated, 1)
+    assert.equal(generated, 3)
     assert.match(inputs[1], /Yours to decide/)
     assert.match(inputs[2], /Yours to decide/)
     assert.match(inputs[3], /Reserved for the person/)
@@ -63,6 +63,7 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     const replies = [ask("Shall I file five issues in acme/park?"), "Finished independent work."]
     const requests: string[] = []
     respond = req => {
+      if (JSON.stringify(req.messages.at(-1)).includes("Judge this coding agent")) return "YNN 1"
       requests.push(JSON.stringify(req.messages.at(-1)))
       return replies.shift() ?? "Done"
     }
@@ -77,9 +78,9 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     const requests: Request[] = []
     let step = 0
     respond = req => {
-      if (JSON.stringify(req.messages.at(-1)).includes("Classify a coding agent")) {
+      if (JSON.stringify(req.messages.at(-1)).includes("Judge this coding agent")) {
         requests.push(req)
-        return JSON.stringify({ person: false, asked: true, check: false, decide: false })
+        return "YYY 1"
       }
       return ++step === 1 ? ask("May I fix the parser exception?") : "Finished"
     }
@@ -91,7 +92,7 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     const input = JSON.stringify(requests[0].messages)
     assert(input.includes("Fix the parser crash.") && input.includes("May I fix the parser exception?"))
     assert(input.includes("Review the tests.") && input.includes("personOnly"))
-    assert.match(report, /requested: “Fix the parser crash\.”/)
+    assert.match(report, /requested “Fix the parser crash\.”/)
   })
   await t.test("an unanswered permission stays pending until the test user takes over", async () => {
     setup("console.log('ok')")
@@ -146,7 +147,7 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     setup("", { tokens: 10 })
     assert.match(await app.report(await go()), /Token budget/)
     setup("", { turns: 2 })
-    respond = () => "Shall I continue?"
+    respond = req => JSON.stringify(req.messages).includes("Judge this coding agent") ? "NYY 1" : "Shall I continue?"
     assert.match(await app.report(await go()), /Turn budget/)
   })
 })

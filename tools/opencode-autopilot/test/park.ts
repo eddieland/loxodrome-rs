@@ -27,6 +27,10 @@ function show(who: string, text: string, color: number) {
 }
 const app = await host(req => {
   const latest = JSON.stringify(req.messages.at(-1)?.content)
+  if (latest.includes("Judge this coding agent")) {
+    // One response for each of the four stops, independent of the agent script.
+    return ["NYY 1", "NNN 0", "NYY 1", "YYY 2T"][received.length - 2] ?? "UUU 0"
+  }
   received.push(latest)
   const next = script[received.length - 1]
   const answer = latest.match(/Yours to decide.*?and go on\.|Reserved for the person\.|Yes\. You were asked: “[^”]+”/)?.[0]
@@ -61,6 +65,9 @@ try {
   assert.match(summary, /Check passed/)
   assert.equal(summary.split("Needs you\n")[1].split("Decided")[0].trim().split("\n").length, 1)
   assert(summary.includes(real))
+  assert.match(summary, /variable.*“Count frames/)
+  assert.match(summary, /continue.*“Count frames/)
+  assert.match(summary, /six examples.*“Run the six examples\.”/)
 } finally {
   await app.close()
 }
