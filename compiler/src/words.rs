@@ -36,6 +36,7 @@ pub const WORDS: &[Word] = &[
   word("rule_also", &[I,F], I),
   word("number_of", &[I, I], F),
   word("text_of", &[I, I], I),
+  word("links_to", &[I, I, I], I),
   word("link_count", &[I, I], I),
   word("link_at", &[I, I, I], I),
   word("position_count", &[I], I),

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::judge::{globals, on};
-use crate::map::{Holds, Map, NOT_HERE, Thing};
+use crate::map::{Coverage, Map, NOT_HERE, Omitted, Thing};
 use crate::rows;
 use crate::schema::Schema;
 
@@ -40,7 +40,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
     .unwrap_or_default();
   Ok(Module {
     edition: digest(bytes),
-    links: has("link_count") || has("link_at"),
+    links: has("link_count") || has("link_at") || has("links_to"),
     search: has("near_thing") || has("near_place"),
     texts,
   })
@@ -155,6 +155,10 @@ pub struct Manifest {
   pub jobs: Vec<Job>,
   pub expected: Inventory,
   header: String,
+  // Only the source knows which missing rows could have been here.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  omitted: Vec<Omitted>,
+  incomplete: Coverage,
   columns: Vec<bool>,
   texts: Vec<String>,
   rules: String,
@@ -169,6 +173,8 @@ impl Manifest {
       &self.jobs,
       &self.expected,
       &self.header,
+      &self.omitted,
+      &self.incomplete,
       &self.columns,
       &self.texts,
       &self.rules,
@@ -208,50 +214,8 @@ pub struct Cut {
   pub rows: Vec<Vec<String>>,
 }
 
-#[derive(Default)]
-struct Incoming {
-  unknown: Vec<String>,
-  // With a partially supplied family of tables a known empty reverse
-  // list can become unknown if the last row with the column disappears.
-  witness: Option<Thing>,
-}
-
-fn incoming(map: &Map, header: &Value) -> Result<BTreeMap<usize, Incoming>, String> {
-  let mut result = BTreeMap::new();
-  for kind in map.schema.columns()? {
-    for property in kind.properties {
-      let Holds::Reverse(of) = property.holds else { continue };
-      result.entry(property.number).or_insert_with(|| {
-        let mut evidence = Incoming::default();
-        let mut complete = true;
-        for table in map.schema.tables() {
-          let k = table.number.unwrap_or_default();
-          if !map.schema.of(k).any(|p| p.number == of) {
-            continue;
-          }
-          complete &= header.get(&table.name).is_some();
-          evidence.unknown.extend(map.silent(k, of).map(|t| map.id(t).to_owned()));
-          for t in map.things(k) {
-            evidence.witness.get_or_insert(t);
-            if map.links(t, of).is_none() {
-              evidence.unknown.push(map.id(t).to_owned());
-            }
-          }
-        }
-        evidence.unknown.sort_unstable();
-        if complete {
-          evidence.witness = None;
-        }
-        evidence
-      });
-    }
-  }
-  Ok(result)
-}
-
 struct Source<'a> {
   map: &'a Map,
-  incoming: BTreeMap<usize, Incoming>,
   budget: usize,
 }
 
@@ -288,6 +252,18 @@ impl Source<'_> {
       next += 1;
       let kind = map.kind(here);
       if kind == NOT_HERE {
+        if let Some(o) = map.omission(here) {
+          if here == first {
+            let (reason, missing) = o.reason();
+            return Err(Hole {
+              reason: reason.into(),
+              missing,
+            });
+          }
+          // Its evidence travels in the manifest. The worker checks
+          // whether the judgement actually reads it.
+          continue;
+        }
         missing.push(map.id(here).to_owned());
         continue;
       }
@@ -309,25 +285,6 @@ impl Source<'_> {
           continue;
         }
         let targets = map.links(here, p.number).unwrap_or_default();
-        if let Some(evidence) = self.incoming.get(&p.number) {
-          if evidence.unknown.len() > self.budget {
-            return Err(Hole {
-              reason: "input_budget".into(),
-              missing: vec![evidence.unknown[0].clone()],
-            });
-          }
-          if !evidence.unknown.is_empty() {
-            return Err(Hole {
-              reason: "unknown_incoming".into(),
-              missing: evidence.unknown.clone(),
-            });
-          }
-          if targets.is_empty()
-            && let Some(t) = evidence.witness
-          {
-            take(t, rows)?;
-          }
-        }
         for &t in targets {
           take(t, rows)?;
         }
@@ -371,18 +328,16 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
       continue;
     }
     for row in std::mem::take(table.as_array_mut().ok_or("expected rows")?) {
-      let t = map
-        .ids
-        .find(row["id"].as_str().ok_or("expected an id")?)
-        .ok_or("unknown id")?;
+      let Some(t) = row["id"].as_str().and_then(|id| map.ids.find(id)) else {
+        continue;
+      };
+      if map.kind(t) == NOT_HERE {
+        continue;
+      }
       raw[t as usize] = json!([kind, row]).to_string();
     }
   }
-  let source = Source {
-    map: &map,
-    incoming: incoming(&map, &header)?,
-    budget,
-  };
+  let source = Source { map: &map, budget };
   let setup = stamp(&rules);
   let run = stamp(&(&setup, digest(data), cuts, budget));
   let columns: Vec<_> = map.schema.properties.iter().map(|p| map.has_column(p.number)).collect();
@@ -399,7 +354,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
   let mut needed = Vec::new();
   let mut seen = HashSet::new();
   for (index, rule) in rules.iter().enumerate() {
-    for first in rule.kinds.iter().flat_map(|&k| map.things(k)) {
+    for first in map.subjects(&rule.kinds) {
       let owner = if map.ecef(first).is_empty() {
         [0, 0]
       } else {
@@ -415,6 +370,8 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         jobs: Vec::new(),
         expected: Inventory::new(),
         header: header.to_string(),
+        omitted: map.omitted.clone(),
+        incomplete: map.incomplete.clone(),
         columns: columns.clone(),
         texts: texts.clone(),
         rules: setup.clone(),
@@ -434,10 +391,16 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
         need: Vec::new(),
         blocked: None,
       };
+      if map.kind(first) == NOT_HERE {
+        job.ends = map.omitted_ends(first, rule.each);
+      }
       match source.needed(rule, first, &mut needed, &mut seen) {
         Err(hole) => job.blocked = Some(hole),
         Ok(()) => {
           for &t in &needed {
+            if map.kind(t) == NOT_HERE {
+              continue;
+            }
             let id = map.id(t).to_owned();
             tile
               .expected
@@ -465,11 +428,7 @@ pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usiz
     );
     pieces.push(tile);
   }
-  let problems = map
-    .problems()
-    .into_iter()
-    .map(|(id, text)| json!({"id":id,"text":text}))
-    .collect();
+  let problems = map.problems().into_iter().cloned().collect();
   let mut plan = Plan {
     rules: rules.to_vec(),
     pieces,

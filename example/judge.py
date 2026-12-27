@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -21,16 +22,23 @@ from loxodrome.rules.run import Judge, Map, Outcome
 SECONDS = 60
 
 
-def judge(use: Use, rows: dict[str, Any], profile: str = "") -> dict[str, Any]:
+def judge(use: Use, rows: dict[str, Any] | str, profile: str = "") -> dict[str, Any]:
     """Findings, what could not be judged, and what is wrong with the rows themselves.
 
     A rule that stops is set aside, and the others go on: `stopped` says which ones and why. What rules on trial say
     stands in `tried`. `profile` is the text of a file that lies on top of those beside the rules, and `notes` says what
     is odd about it.
     """
-    on = Map.of_rows(use.schema, rows)
+    try:
+        on = Map.of_rows(use.schema, rows)
+    except SchemaError as error:
+        text = rows if isinstance(rows, str) else json.dumps(rows)
+        why = str(error).removeprefix("the data does not fit: ")
+        refused: dict[str, Any] = json.loads(core.fatal(why, use.schema.layout, text))
+        return refused
     counts, tried = Lists(), Lists()
     notes = core.strangers(profile, [rule.rule.id for rule in use.rules])
+    accepted: set[str] = set()
     for rule in use.rules:
         # The rule before may have been stopped while an example was the open map.
         on.use()
@@ -39,8 +47,11 @@ def judge(use: Use, rows: dict[str, Any], profile: str = "") -> dict[str, Any]:
             judge = Judge(use.schema, rule, profile)
             lists = tried if judge.trial else counts
             try:
+                if rule.rule.id in accepted:
+                    raise SchemaError(f"another rule is called {rule.rule.id} too. Give one of them another id")
                 if wrong := check(use.schema, rule):
                     raise SchemaError("\n".join(wrong))
+                accepted.add(rule.rule.id)
                 on.use()
                 with within(SECONDS, rule):
                     lists.out.add(judge.all())
@@ -81,10 +92,29 @@ class Lists:
 
 
 if __name__ == "__main__":
-    file, *profile = [Path(name).read_text(encoding="utf-8") for name in sys.argv[1:]]
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Exit codes in priority order are 2 for setup, 3 for a refused map, 1 for a rule set aside, "
+        "4 for findings and 0 otherwise. Trial rules do not count.",
+    )
+    parser.add_argument("map", type=Path)
+    parser.add_argument("profile", type=Path, nargs="?")
+    args = parser.parse_args()
     try:
-        report = judge(Use(Path("example/playground")), json.loads(file), *profile)
-    except ValueError as why:
-        sys.exit(str(why))
+        profile = args.profile.read_text(encoding="utf-8") if args.profile else ""
+        use = Use(Path("example/playground"))
+        core.strangers(profile, [])
+    except (OSError, ValueError, SchemaError) as why:
+        parser.error(str(why))
+    try:
+        file = args.map.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as why:
+        report = json.loads(core.fatal(str(why)))
+    else:
+        report = judge(use, file, profile)
     print(json.dumps(report, indent=1))
-    sys.exit(1 if report["stopped"] else 0)
+    if any(p.get("fatal") for p in report["problems"]):
+        sys.exit(3)
+    if report["stopped"]:
+        sys.exit(1)
+    sys.exit(4 if report["findings"] else 0)

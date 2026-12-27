@@ -181,6 +181,7 @@ def test_an_upright_has_no_stretch_or_single_slope() -> None:
 def test_moving_the_other_bank_changes_the_finding() -> None:
     rows = {
         "post": [{"id": "P", "at": [[0, 0]]}],
+        "net": [],
         "slide": [
             {"id": "A", "at": [[0, 0], [0, 40000]], "posts": ["P"]},
             {"id": "B", "at": [[20000, 0], [20000, 40000]], "posts": ["P"]},

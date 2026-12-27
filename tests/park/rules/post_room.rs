@@ -1,6 +1,6 @@
 //! Leave room between a post and every frame it does not carry.
 
-use loxodrome_rules::{AtLeast, Example, Judged, Length, Line, Point, Rule, example, measured, meters, mm, near, nothing};
+use loxodrome_rules::{AtLeast, Example, Judged, Length, Line, Point, Rule, Thing, example, measured, meters, mm, near, nothing};
 
 use crate::kinds::{Frame, Post, Slide};
 
@@ -10,7 +10,7 @@ pub const RULE: Rule<Length> = Rule::new("post.room", 1, AtLeast("min_room_mm"))
 
 pub fn judge(post: Post) -> Judged<Length> {
   for frame in near::<Frame>(post, meters(2.1))? {
-    if !frame.posts()?.contains(&post) {
+    if !frame.links_to(Frame::POSTS, post)? {
       let foot = frame.nearest(post.place())?;
       RULE.emit(frame, measured(foot.distance_to(post.place())).at(foot).show("post", post.place()));
     }

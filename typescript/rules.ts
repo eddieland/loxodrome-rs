@@ -137,6 +137,12 @@ export class Thing {
   nameInFinding(): void {
     core.name(this._number);
   }
+  /** Whether a link names this thing, without reading the other targets. */
+  linksTo<B extends Thing>(link: Link<Thing, B>, other: B): boolean {
+    const answer = core.links_to(this._number, link.number, other._number);
+    if (answer < 0) throw new _Unknown("missing_link", this._number, link.number);
+    return answer !== 0;
+  }
   /** Whether the data has all of these, such as `slide.knows("height")`. None is known. */
   knows(...properties: (keyof this)[]): boolean {
     try {
@@ -217,6 +223,7 @@ export interface Kind<T extends Thing = Thing> {
 
 /** A property that leads from one kind to another. */
 export interface Link<A extends Thing, B extends Thing> {
+  readonly number: number;
   readonly name: string;
   readonly from: Kind<A>;
   to(): Kind<B>;
@@ -364,7 +371,26 @@ export function near<T extends Thing>(kind: Kind<T>, to: Place | Thing, within: 
   const number = passed(to);
   core.why();
   const found = to instanceof Place ? core.near_place(number, kinds, passed(within)) : core.near_thing(number, kinds, passed(within));
-  if (found >= 0) return _all(_kind(kind), false)(found);
+  if (found >= 0) {
+    const make = _kind(kind);
+    function* neighbours() {
+      for (let at = 0; ; at++) {
+        const item = core.list_at(found, at);
+        if (Number.isNaN(item)) return;
+        yield make(item);
+      }
+    }
+    // Iteration can stop at the nearest. Array operations ask for the full list.
+    let all: T[] | undefined;
+    return new Proxy<T[]>([], {
+      get(_, key) {
+        if (key === Symbol.iterator) return neighbours;
+        all ??= _all(make, false)(found);
+        const member = Reflect.get(all, key, all);
+        return typeof member === "function" ? member.bind(all) : member;
+      },
+    });
+  }
   const why = core.why();
   if (why < 0) return fault(`near looks ${within.count("mm")} mm far, and the rule does not say \`reach\` so far, or \`to\` is from another judgement or on a line that a measurement made`);
   throw new _Unknown("as_said", why);

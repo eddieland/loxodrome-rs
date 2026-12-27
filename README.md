@@ -45,6 +45,7 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
 - `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
+- Use current names in maps and profiles. When names change, update the data and rebuild the layout and modules together.
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
@@ -74,12 +75,12 @@ All hosts take JSON rows of each kind, with the names and the units that you hav
   From a plan in meters, `position(lat_deg, lon_deg, meters(3), meters(4))` of `loxodrome.rules` gives them, for 3 m east and 4 m north of a place.
 - If a decimal half step matters, round it before writing the map and give a whole number in the smallest unit. The engine scales in binary floating point. It reads `500.5 um` as 501 µm but `0.5005 mm` as 500 µm.
 - `null` says that there is none, if the schema allows it. What a row leaves out, nobody knows.
-- **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them.
+- **`"swing": []` says that there is no swing.** Without it nobody knows, and a rule that asks which swings lead to something has no verdict. If several kinds have that link, say it for each of them. Missing tables also leave gaps in searches. A missing outgoing list can make a reverse count uncertain anywhere on the map.
 - An id is there once on the whole map, not once for each kind. It has 1 to 64 letters, digits or signs, and no spaces.
-- A link is an id, or a list of ids. `make try` and `lox-judge` say if one leads to nothing on the map: to the thing that was meant, it looks as if nobody linked to it.
+- A link is an id or a list of ids. An absent or wrong-kind target rejects the source row. A rejected target leaves a gap when the rule needs it. To check just one id in a known list, use `frame.links_to(Frame.posts, post)`. Both copies of a repeated id are rejected.
 - An area closes from its last position to its first. Its size and what it holds follow the even-odd rule. Each crossing of the outline changes inside to outside or back again, in either direction. The border belongs to the area.
 - **Nothing reaches farther than 20 km from its first position.** Something longer comes in pieces, each with a link to the whole and with how far along it begins.
-- An edit is the same: its rows come in place of those with the same ids, and `"removed": ["A"]` takes things away. An empty list takes nothing away: it says that there are no others, so leave out a kind of which you know nothing new.
+- An edit replaces rows by id. `"removed": ["A"]` takes A away. An empty list marks the table as supplied and keeps its rows. Each anonymous occurrence stays separate until a new id matches its usable drawing and other fields, or you open a fresh map. See [anonymous edits](docs/wiki/Missing-values.md#anonymous-edits).
 
 `lox-schema layout` prints the schema as JSON, for programs. The engine opens a map with that text and takes rows as above, so whoever has the engine needs no Python: see [`page/core.mjs`](page/core.mjs).
 
@@ -282,6 +283,24 @@ A program of your own judges with [`host/`](host/src/lib.rs), or runs its comman
 ```bash
 target/debug/lox-judge page/schema.json example/data/playground.json page/swing_room.py.wasm
 ```
+
+**Exit codes for `lox-judge` and `lox judge`**, first match wins.
+
+| Code | What happened |
+| --- | --- |
+| 2 | Usage or setup error. Read stderr. |
+| 3 | Map refused. Read the fatal problem in the JSON report on stdout, even with `--text`. |
+| 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
+| 4 | At least one regular finding. |
+| 0 | No regular findings. Check `problems`, `gaps` and `not_in_data` before claiming a pass. |
+
+Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
+The `make judge` recipe treats 4 as a successful build.
+
+A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
+Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
+Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty. See the [park comparison](docs/bad-rows.md).
 
 With `--cost` it also says how often each rule called each measurement, and what that took.
 

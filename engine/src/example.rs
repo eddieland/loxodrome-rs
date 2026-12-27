@@ -12,7 +12,7 @@ use serde_json::{Map as Object, Value, json};
 use crate::judge::on;
 use crate::map::Map;
 use crate::measure::{Home, drawn_at};
-use crate::rows::{edit, whole};
+use crate::rows::{partial as edit, whole};
 use crate::rule::quantity;
 use crate::schema::Schema;
 use crate::session::with;
@@ -109,7 +109,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
     let wrong: Vec<String> = map
       .problems()
       .iter()
-      .map(|(id, text)| format!("{id}: {text}"))
+      .filter_map(|p| p["text"].as_str().map(str::to_owned))
       .collect();
     if !wrong.is_empty() {
       return Err(example.about(
@@ -185,7 +185,11 @@ impl Example {
 
   /// The example as rows, each quantity in its smallest unit.
   fn draw(&self, schema: &Schema, [lat, lon, turned]: [f64; 3]) -> Result<Value, String> {
+    // An example draws the entire population, including zero of a kind.
     let mut all = json!({ "units": {} });
+    for table in schema.tables() {
+      all[&table.name] = json!([]);
+    }
     for one in &self.things {
       let kind = schema.kind(&one.kind)?;
       let mut row = Object::new();

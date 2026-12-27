@@ -37,7 +37,7 @@ def key_map() -> dict[str, list[Any]]:
         if name not in ids:
             ids.append(name)
     rng.shuffle(ids)
-    rows: dict[str, list[Any]] = {"post": [], "slide": []}
+    rows: dict[str, list[Any]] = {"post": [], "slide": [], "net": []}
     for i in range(0, len(ids), 3):
         x = i * 100000
         post, slide, support = ids[i : i + 3]
@@ -68,6 +68,7 @@ def test_single_finding_names_both_subjects() -> None:
     [finding] = said["findings"]
     assert (finding["key"], finding["subjects"]) == ("post.near/S/P", ["S", "P"])
     assert finding["limit"]["certain"] and not finding["limit"]["alternatives"]
+    assert not (said["gaps"] or said["problems"] or said["stopped"])
 
 
 def test_both_ends_survive_the_same_uncertainty() -> None:
@@ -77,6 +78,7 @@ def test_both_ends_survive_the_same_uncertainty() -> None:
         ("post.near/L/R", ["L", "R"], "missing_value"),
         ("post.near/L/T", ["L", "T"], "missing_value"),
     ]
+    assert all("subject" not in g for g in gaps)
 
 
 def test_one_call_can_give_two_findings_and_replace_them_on_edit() -> None:
@@ -161,7 +163,11 @@ def test_a_partial_answer_never_survives(problem: str) -> None:
 
     rule = copy(USE.rule("post.room"))
     rule.judge = partial
-    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1], "slide": ROWS["slide"][:2]})
+    # Keep one judged post. Both frames must still be readable by the search
+    # so the test reaches the failure after the second emission.
+    slides = [{**row, "posts": ["P"]} for row in ROWS["slide"][:2]]
+    on = Map.of_rows(USE.schema, {"post": ROWS["post"][:1], "slide": slides, "net": []})
+    assert not on.problems
     one = Judge(USE.schema, rule)
     if problem in {"domain", "log", "divide", "declined"}:
         out = one.all()

@@ -53,6 +53,42 @@ for(const lang of ["py","rs","ts"]){
   // findings from one call, in addition to the random maps.
   const answers=check(worker,rules,readFileSync("tests/park/results.json","utf8"),[[0],[100000]]);
   cases.push({...answers,modules});
+  // A rejected slide crosses the host boundary as signed evidence. Its
+  // reverse links and footprint must reach workers for both posts.
+  const damaged = readFileSync("tests/park/three.json", "utf8");
+  const rows = JSON.parse(damaged);
+  rows.slide[0].age_group = "misspelled";
+  const incomplete = check(worker, rules, JSON.stringify(rows), [[], [50000]]);
+  assert.equal(incomplete.report.problems[0].id, "A@/%");
+  assert.equal(incomplete.report.problems[0].key, "schema.invalid_choice/A%40%2F%25@age_group");
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.load" && g.subjects[0] === "Q" && g.about === "A@/%"));
+  assert.ok(incomplete.report.gaps.some(g => g.rule === "post.room" && g.subjects[0] === "P@/%" && g.about === "A@/%"));
+  cases.push({...incomplete,modules});
+  // Membership uses the ids on A. Following the very same link needs Q.
+  const supports = JSON.parse(damaged);
+  const cuts = [[], [50000]];
+  const clearance = result => result.report.findings.filter(f => f.rule === "post.clear" && f.subjects[0] === "P@/%");
+  const original = clearance(check(worker, rules, damaged, cuts));
+  assert.deepEqual(original.map(f => f.measured), [498]);
+  supports.post[1].age_group = "invalid";
+  const rejected = check(worker, rules, JSON.stringify(supports), cuts);
+  assert.deepEqual(clearance(rejected), original);
+  assert.ok(rejected.report.gaps.some(g => g.rule === "post.near" && g.about === "Q"));
+  cases.push({...rejected, modules});
+  supports.slide[0].posts.push("P@/%");
+  assert.deepEqual(clearance(check(worker, rules, JSON.stringify(supports), cuts)).map(f => f.subjects[1]), ["B%40/@"]);
+  for (const posts of [[], undefined]) {
+    supports.slide[0].posts = posts;
+    const unknown = check(worker, rules, JSON.stringify(supports), cuts);
+    assert.deepEqual(clearance(unknown), []);
+    assert.ok(unknown.report.gaps.some(g => g.rule === "post.clear" && g.subjects[0] === "P@/%"));
+  }
+  const farther = JSON.parse(damaged);
+  farther.slide[1].age_group = "misspelled";
+  const prefix = check(worker, rules, JSON.stringify(farther), [[0], [0]]).report;
+  assert.deepEqual(prefix.findings.find(f => f.rule === "post.clear").subjects, ["P@/%", "A@/%"]);
+  assert.ok(prefix.gaps.some(g => g.rule === "post.room" && g.about === "B%40/@"));
+  assert.ok(!prefix.findings.some(f => f.rule === "post.room"));
   for(let i=0;i<36;i++){
     const {rows,edit}=draw(pick(1<<30), 2+pick(10));
     const [y,x]=rows.post[0].at[0];

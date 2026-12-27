@@ -74,22 +74,30 @@ fn one_way_cycle_unknown_incoming_and_budget() {
   assert_eq!(hole.missing, ["c"]);
   assert!(small.pieces[1].jobs[0].blocked.is_none());
   let back = make(vec![3], 10);
-  let hole = back.pieces[0].jobs[0].blocked.as_ref().unwrap();
-  assert_eq!(hole.reason, "unknown_incoming");
-  assert_eq!(hole.missing, ["d"]);
+  // The worker consults this only if the judgement actually reads the list.
+  assert_eq!(
+    back.pieces[0].incomplete[&3],
+    crate::map::Incomplete::Incoming("d".into())
+  );
+  assert!(back.pieces[0].jobs[0].blocked.is_none());
 }
 
 #[test]
 fn a_list_with_an_unknown_member_never_shrinks() {
   let layout = schema();
-  let data = json!({"thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":[]}]});
+  let data = json!({"thing":[{"id":"a","likes":["b","lost"]},{"id":"b","likes":["c","c"]},{"id":"c","likes":[]}]});
   let mut rule = spec(&layout, vec![], None);
   rule.kinds = vec![2];
   rule.each = Some(2);
   let plan = cut(&layout.to_string(), &data.to_string(), &[rule], &[vec![], vec![]], 10)
     .unwrap()
     .plan;
-  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["lost"]);
+  let job = plan.pieces[0].jobs.iter().find(|j| j.first == "a").unwrap();
+  assert_eq!(job.blocked.as_ref().unwrap().missing, ["lost"]);
+  assert_eq!(job.ends, ["b", "lost"]);
+  let sound = plan.pieces[0].jobs.iter().find(|j| j.first == "b").unwrap();
+  assert_eq!(sound.ends, ["c", "c"]);
+  assert_eq!(sound.need, ["b", "c"]);
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {
@@ -226,7 +234,7 @@ fn a_reverse_count_needs_evidence_from_missing_and_refused_lines() {
     .unwrap()
     .plan;
   assert_eq!(plan.problems.len(), 1);
-  assert_eq!(plan.pieces[0].jobs[0].blocked.as_ref().unwrap().missing, ["bad"]);
+  assert_eq!(plan.pieces[0].omitted[0].id, "bad");
 }
 
 #[test]

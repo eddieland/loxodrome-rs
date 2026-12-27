@@ -201,9 +201,10 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       (_, true) => format!("Option<{said}<{holds}>>"),
     };
     let upper = name.to_uppercase();
+    let (number, _) = layout.number(name, one);
     let _ = write!(
       out,
-      "\n  /// {}\n  pub const {upper}: printed::Property<{drawn}> = printed::Property::new({name:?});\n",
+      "\n  /// {}\n  pub const {upper}: printed::Property<{drawn}> = printed::Property::new({name:?}, {number});\n",
       one.about
     );
     if !free {

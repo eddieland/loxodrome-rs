@@ -75,14 +75,22 @@ class Map:
     def problems(self) -> list[Said]:
         """What is wrong with single things of the data."""
         self.use()
-        return [{"id": id, "text": text} for id, text in core.problems()]
+        entries: list[Said] = json.loads(core.row_problems())
+        return entries
 
     @classmethod
-    def of_rows(cls, schema: Schema, rows: Rows) -> Map:
-        """A map from rows."""
+    def of_rows(cls, schema: Schema, rows: Rows | str) -> Map:
+        """A map from rows or their original JSON, including parse errors from the shared reader."""
         made = cls(schema)
         try:
-            made.change(rows)
+            if isinstance(rows, str):
+                edited()
+                core.edit(rows)
+            else:
+                made.change(rows)
+        except ValueError as wrong:
+            made.close()
+            raise SchemaError(f"the data does not fit: {wrong}") from None
         except SchemaError:
             made.close()
             raise
@@ -177,8 +185,7 @@ class Judge:
             core.rule_texts(self.number)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
-        for kind in self.judges:
-            self.some(core.things(kind))
+        self.some(core.subjects(self.judges))
         return self.said()[0]
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
@@ -294,9 +301,8 @@ class Live:
         self.left: dict[tuple[int, int], Outcome] = {}
         on.use()
         for index, judge in enumerate(self.judges):
-            for kind in judge.judges:
-                for number in core.things(kind):
-                    self._judge(index, number)
+            for number in core.subjects(judge.judges):
+                self._judge(index, number)
 
     def change(self, rows: Rows) -> dict[tuple[int, int], Outcome]:
         """Apply an edit. Gives the judgements that were made again, by number of the rule and of the thing.
@@ -310,7 +316,7 @@ class Live:
             # Something can have come to where a judgement looked, and it did not read that.
             near = {one for thing in changed for one in core.judge_near(judge.number, thing)}
             again |= {one for thing in near for one in self.readers.get(thing, ()) if one[0] == index}
-            again |= {(index, thing) for thing in came if core.kind(thing) in judge.judges}
+            again |= {(index, thing) for thing in came if self._applies(judge, thing)}
         before = {one: self.said.get(one, Outcome()) for one in sorted(again)} | self.left
         self.left = before
         for index, thing in before:
@@ -325,13 +331,19 @@ class Live:
             out.add(said)
         return out.sorted()
 
+    def _applies(self, judge: Judge, thing: int) -> bool:
+        kind = core.kind(thing)
+        if kind >= 0:
+            return kind in judge.judges
+        return thing in core.subjects(judge.judges)
+
     def _judge(self, index: int, thing: int) -> None:
         key = (index, thing)
         for read in self.reads.pop(key, ()):
             self.readers[read].discard(key)
         self.said.pop(key, None)
         judge = self.judges[index]
-        if core.kind(thing) not in judge.judges:
+        if not self._applies(judge, thing):
             return
         out, reads = judge.again(thing)
         self.said[key], self.reads[key] = out, reads

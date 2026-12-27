@@ -156,7 +156,7 @@ def test_omitted_and_empty_tables_control_reverse_links() -> None:
     post = table(s.Point(1, 2))
     with closing(open_map(schema, post=post)) as on:
         [gap] = judge(on, "post.load").gaps
-        assert gap["reason"] == "missing_link"
+        assert gap["reason"] == "missing_table"
     empty = Table({"id": [], "geometry": []}, crs=4326)
     with closing(open_map(schema, post=post, net=empty, slide=empty)) as on:
         assert judge(on, "post.load").gaps == []

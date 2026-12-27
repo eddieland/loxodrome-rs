@@ -46,9 +46,11 @@ def run() -> None:
             replies = [worker.work(m, rows) for m, rows in zip(cut["plan"]["pieces"], cut["rows"])]
             result = worker.join(cut["plan"], reversed(replies))
             data.write_text(case["data"])
-            whole = json.loads(
-                subprocess.check_output([root / "debug/lox-judge", "--profile", profile, layout, data, *paths])
+            cmd = subprocess.run(
+                [root / "debug/lox-judge", "--profile", profile, layout, data, *paths], capture_output=True
             )
+            whole = json.loads(cmd.stdout)
+            assert cmd.returncode == (4 if whole["findings"] else 0)
             assert json.dumps(result["report"]) == json.dumps(whole)
             assert result["report"] == case["report"]
             assert all(a["status"] in {"passed", "findings", "no_verdict"} for a in result["jobs"])

@@ -32,6 +32,7 @@ imports! {
     text_of(thing: i32, property: i32) -> i32;
     link_count(thing: i32, property: i32) -> i32;
     link_at(thing: i32, property: i32, at: i32) -> i32;
+    links_to(thing: i32, property: i32, other: i32) -> i32;
     position_count(thing: i32) -> i32;
     place_on(thing: i32, position: i32) -> i32;
     place_height(place: i32) -> f64;

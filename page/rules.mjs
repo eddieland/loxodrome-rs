@@ -71,7 +71,7 @@ export function openMap(core, schema, rows) {
 
 /** What is wrong with rows of the open map. No rule says it: a row that cannot be read is on no map. */
 export function problems(core) {
-  return ask(core, "problems").map(([id, text]) => ({ id, text }));
+  return ask(core, "problems");
 }
 
 /** What a rule says of the open map, or why it stopped, for `together`. */
@@ -273,7 +273,7 @@ export class Rule {
 
   each(backwards) {
     const { core, number } = this;
-    const things = this.facts.kinds.flatMap((kind) => ask(core, "things", "", kind));
+    const things = ask(core, "subjects", JSON.stringify(this.facts.kinds));
     for (const thing of backwards ? things.reverse() : things) {
       const count = core.judge_begin(number, thing);
       for (let at = 0; at < count; at += 1) {

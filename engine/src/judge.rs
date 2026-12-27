@@ -40,7 +40,8 @@ pub const REASONS: [&str; 10] = [
 ];
 const MISSING_VALUE: &str = REASONS[0];
 const MISSING_LINK: &str = REASONS[1];
-const MISSING_THING: &str = REASONS[2];
+pub(crate) const MISSING_THING_CODE: i32 = 2;
+const MISSING_THING: &str = REASONS[MISSING_THING_CODE as usize];
 const NOT_IN_DATA: &str = REASONS[5];
 
 /// What the number that comes with a gap stands for.
@@ -395,6 +396,9 @@ pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
     if with(|s| !s.emitted.is_empty()) {
       return Err("after emit, finish with an empty return".into());
     }
+    if rule.blocked() {
+      return Ok(2);
+    }
     rule.measured(value, place, None)
   })
   .unwrap_or(-1)
@@ -410,6 +414,9 @@ pub fn judge_emitted(rule: i32) -> i32 {
   answered(rule, |rule| {
     if with(|s| s.numbers.iter().any(|(slot, v)| *slot != Slot::Input && v.is_some())) {
       return Err("give additional readings before each emit".into());
+    }
+    if rule.blocked() {
+      return Ok(2);
     }
     let mut result = 1;
     for one in pending {
@@ -468,6 +475,9 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
       _ => return Err("the rule has no verdict on something that there is not".to_owned()),
     };
     with(session::Session::take_emissions);
+    if rule.blocked() {
+      return Ok(());
+    }
     rule.save_gap(&gap);
     rule.note(first, gap, None);
     Ok(())
@@ -489,6 +499,9 @@ pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String
     let (first, _) = rule.now.ok_or("a gap without a judgement")?;
     with(session::Session::take_emissions);
     let gap = (reason.to_owned(), about.to_owned());
+    if rule.blocked() {
+      return Ok(());
+    }
     rule.save_gap(&gap);
     rule.note(first, gap, None);
     Ok(())
@@ -514,7 +527,9 @@ pub fn judge_reuse(previous: i32, next: i32) -> i32 {
 /// Record a completed call with no applicable measurement.
 pub fn judge_nothing(rule: i32) -> i32 {
   on(rule, |r| {
-    r.save(reuse::Saved::Nothing);
+    if !r.blocked() {
+      r.save(reuse::Saved::Nothing);
+    }
     Ok(())
   })
   .map_or(-1, |()| 0)
@@ -634,6 +649,22 @@ pub fn judge_near(number: i32, thing: i32) -> Result<Vec<i32>, String> {
     });
     Ok(near.unwrap_or_default().into_iter().map(|one| one as i32).collect())
   })
+}
+
+/// A source gap retains every known occurrence even without a live owner.
+fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: &[String]) -> Vec<Value> {
+  let record = |subjects: &[&str]| {
+    json!({
+      "rule":rule,"key":result_key(rule, subjects.iter().copied(), []),
+      "subjects":subjects,"reason":reason,
+      "about":missing.join(", "),"missing":missing
+    })
+  };
+  if ends.is_empty() {
+    vec![record(&[first])]
+  } else {
+    ends.iter().map(|end| record(&[first, end])).collect()
+  }
 }
 
 pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
@@ -861,16 +892,45 @@ impl Rule {
     }
   }
 
+  fn blocked(&mut self) -> bool {
+    let Some((reason, about)) = with(|s| s.blocked.clone()) else {
+      return false;
+    };
+    let Some((first, _)) = self.now else { return false };
+    let gap = (reason.to_owned(), about);
+    // This may be an exception lookup. Another profile may never read it.
+    self.note(first, gap, None);
+    true
+  }
+
   fn begin(&mut self, thing: i32) -> i32 {
     if let Err(wrong) = self.fits() {
       self.wrong.get_or_insert_with(|| wrong.to_owned());
       return -1;
     }
+    let rejected = with(|s| {
+      let map = s.map()?;
+      if map.kind(thing as Thing) != crate::map::NOT_HERE {
+        return None;
+      }
+      let o = map.omission(thing as Thing)?;
+      let ends = map.omitted_ends(thing as Thing, self.link.as_ref().map(|l| l.number));
+      Some((o.id.clone(), ends, o.reason()))
+    });
+    if let Some((first, ends, (reason, missing))) = rejected {
+      self.turn(thing, NOTHING);
+      self
+        .gaps
+        .extend(source_gaps(&self.section.rule.id, &first, &ends, reason, &missing));
+      return 0;
+    }
     let Some((number, at_least)) = self.link.as_ref().map(|link| (link.number, link.at_least)) else {
       return 1;
     };
     self.turn(thing, NOTHING);
-    let count = session::link_count(thing, number as i32);
+    // Each occurrence is its own judgement. A missing end must not
+    // invalidate a different pair, unlike a rule counting the whole list.
+    let count = with(|s| Some(s.map()?.links(thing as Thing, number)?.len() as i32)).unwrap_or(NOTHING);
     if count >= at_least {
       return count;
     }
@@ -885,7 +945,13 @@ impl Rule {
     if let Some(link) = &self.link {
       let number = link.number as i32;
       self.turn(thing, NOTHING);
-      other = session::link_at(thing, number, at);
+      other = with(|s| {
+        s.map()?
+          .links(thing as Thing, number as usize)?
+          .get(at as usize)
+          .copied()
+      })
+      .map_or(NOTHING, |t| t as i32);
       let there = session::kind(other);
       let fits = u8::try_from(there).is_ok_and(|kind| self.link.as_ref().is_some_and(|link| link.to.contains(&kind)));
       if !fits {
@@ -896,7 +962,7 @@ impl Rule {
     }
     self.turn(thing, other);
     self.look_up(&[thing, other], thing);
-    if self.is_off() || (self.cache.is_some() && self.replay()) {
+    if self.blocked() || self.is_off() || (self.cache.is_some() && self.replay()) {
       NEXT
     } else {
       other
@@ -940,7 +1006,7 @@ impl Rule {
   /// Note that there is no verdict, if the rule holds there at all.
   fn unless_off(&mut self, thing: i32, gap: Gap) {
     self.look_up(&[thing], thing);
-    if !self.is_off() {
+    if !self.blocked() && !self.is_off() {
       self.note(thing, gap, None);
     }
   }

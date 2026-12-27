@@ -1,5 +1,5 @@
 /** Where a post carries two frames, leave room between them all the way along. */
-import { Length, atLeast, draw, example, fails, nearestGap, mm, noVerdict, rule } from "loxodrome/rules";
+import { Length, atLeast, draw, example, fails, nearestGap, mm, rule } from "loxodrome/rules";
 import { Post, Slide } from "../kinds.ts";
 
 const post = draw(Post, "P", [[0, 0]]);
@@ -21,6 +21,7 @@ export default rule({
   },
 
   examples: [
+    example("No frames", [post]),
     example("At the limit", [post, left, right(1, 1)]),
     example("A millimeter too little at the start", [post, left, right(0.999, 2)],
       fails("P", mm(999), [0, 0], { beside: [0, 0.999] })),
@@ -32,6 +33,5 @@ export default rule({
       draw(Slide, "B", [[0, 2], [2, 2], [2, 8], [4, 8], [4, 2], [9, 0.5], [12, 2]], { posts: ["P"] }),
     ], fails("P", mm(500), [9, 0], { beside: [9, 0.5] })),
     example("One frame", [post, left]),
-    example("Nobody knows what it carries", [post], noVerdict("P", "missing_link")),
   ],
 });

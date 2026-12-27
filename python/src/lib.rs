@@ -119,10 +119,25 @@ mod rules {
     on_map(|map| rows::edit(map, rows))
   }
 
-  /// What is wrong with single things: id, and a text.
   #[pyfunction]
-  fn problems() -> Vec<(String, String)> {
-    with(|session| session.map().map(|map| map.problems().into_iter().cloned().collect())).unwrap_or_default()
+  #[pyo3(signature = (message, layout=None, data=None))]
+  fn fatal(message: &str, layout: Option<&str>, data: Option<&str>) -> String {
+    match (layout, data) {
+      (Some(layout), Some(data)) => rows::refused(layout, data, message),
+      _ => rows::fatal(message),
+    }
+    .to_string()
+  }
+
+  /// What is wrong with individual rows of the open map.
+  #[pyfunction]
+  fn row_problems() -> String {
+    serde_json::Value::Array(loxodrome_host::problems()).to_string()
+  }
+
+  #[pyfunction]
+  fn subjects(kinds: Vec<u8>) -> PyResult<Vec<Thing>> {
+    with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| PyValueError::new_err("no map is open"))
   }
 
   #[pyfunction]

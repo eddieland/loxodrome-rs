@@ -103,7 +103,7 @@ cargo run -q --locked -p loxodrome-host --bin lox-judge -- \
   target/try/tests/park/schema.json target/five.json target/try/tests/park/post_clear.wasm
 ```
 
-Here is the only entry in `findings`.
+The command returns **4** for this finding. See [[Hosts]] for all the exit codes. Here is the only entry in `findings`.
 
 ```json
 {

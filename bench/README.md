@@ -1,5 +1,7 @@
 # Opening a map and finding the nearest place
 
+See [the cost of row recovery](bad-rows.md) for paired opening times and report bytes.
+
 See [the results comparison](results.md) for the JSON benchmark in all three hosts, author trials and merge notes.
 
 Run `make bench` at the root. [Profiling](../docs/wiki/Profiling.md) describes the maps, the clocks and the answer checks. Use the generated map for a line profile of a rule in any of the three languages.

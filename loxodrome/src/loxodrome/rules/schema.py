@@ -239,6 +239,13 @@ class Thing:
                 return False
         return True
 
+    def links_to(self, link: Any, other: Thing, /) -> bool:
+        """Whether the link names this thing, without reading any other target."""
+        answer = core.links_to(self._n, link.number, other._n)
+        if answer < 0:
+            raise link.missing(self, "missing_link")
+        return bool(answer)
+
     def name_in_finding(self) -> None:
         """Let a finding name this too. What is judged is always named."""
         core.name(self._n)

@@ -22,7 +22,7 @@ export default rule({
   },
 
   examples: [
-    example("Without any frame, nobody knows", [post], noVerdict("P", "missing_link")),
+    example("No frames", [post]),
     example("It carries nothing", [post, slide("S", { ageGroup: null, posts: ["Q"] })]),
     example("One of each", [post, slide("S", { ageGroup: "toddlers" }), slide("T", { ageGroup: "all" })]),
     example(

@@ -159,6 +159,15 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 
 ### Read and write results
 
+The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
+4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+Read the report on stdout with `--json`. A refused map always prints JSON.
+
+A rejected row has one entry in `problems` with `code`, `key`, `kind`, `id`, one-based `row`, `property`, `found`, `expected`, `at` and `text`.
+Use the fixed `code` for scripts. The first usable place is in `at`, or null if the drawing cannot be trusted.
+Without a readable id, `id` is null. A gap names the affected judgement and why it has no verdict.
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty.
+
 Each finding and gap gives `rule`, `key` and a list of `subjects`, including both known ends of a link.
 Keep repeated link occurrences. In a finding, `limit.certain` says whether that limit always fails.
 `limit.alternatives` lists the other limits that could break.
@@ -175,7 +184,7 @@ See the [park examples](https://github.com/eddieland/loxodrome-rs/blob/main/docs
 
 - The map key is the lower-case name of the kind. Each id is unique. Give `at` a list of positions in
   **latitude, longitude**, in units of 10⁻⁹ degrees. In `draw`, use **east, north** in meters.
-  Omit an unknown property. `null` means a known absence for properties with `may_be_none = true`.
+  Leave out a property whose value you do not know. An undeclared name rejects its row. `null` means a known absence for properties with `may_be_none = true`.
 - Use `is = "line"` for a path with two or more positions. To test its length, import `Length` and `mm`
   from `loxodrome.rules`, use `AtMost("max_length_mm", Length)`, `return Measured(path.length())` and
   `fails("B", mm(1001), at=(0, 0))` for a 1.001 m example. In TOML write `max_length_mm = 1000`, a whole

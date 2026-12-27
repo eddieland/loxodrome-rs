@@ -55,6 +55,15 @@ impl Pieces {
             pieces::observe_link(p);
             Ok(session::link_at(t, p, i))
           })?;
+          linker.func_wrap(
+            "core",
+            "links_to",
+            |mut c: Caller<'_, State>, t: i32, p: i32, other: i32| {
+              asked(&mut c)?;
+              pieces::observe_link(p);
+              Ok(session::links_to(t, p, other))
+            },
+          )?;
           Ok(())
         },
       },

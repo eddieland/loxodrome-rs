@@ -364,6 +364,18 @@ fn the_nearest_things_come_first() {
 }
 
 #[test]
+fn an_unrelated_edit_cannot_clear_an_anonymous_nearby_candidate() {
+  let mut map = open();
+  draw(&mut map, "right", "0", &[[0.0, 0.0]]);
+  edit(&mut map, r#"{"left":[{"at":[[91000000000,0]]}]}"#).unwrap();
+  edit(&mut map, r#"{"left":[{"id":"unrelated","at":[[0,0]]}]}"#).unwrap();
+  judge(map);
+  may_look(2.0);
+  assert_eq!(near_thing(0, kinds(&[3]), M), -1);
+  assert_eq!(reason().map(|(why, _)| why), Some(crate::judge::MISSING_THING_CODE));
+}
+
+#[test]
 fn a_place_finds_what_it_is_on_also_between_two_positions() {
   drawn(&[
     ("line", &[[-3.0, -3.0], [3.0, 3.1]]),

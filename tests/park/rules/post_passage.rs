@@ -18,6 +18,7 @@ pub fn examples() -> Vec<Example> {
   let left = || Slide::draw("A", &[(0., 0.), (4., 0.)]).with(Frame::POSTS, "P");
   let right = |start, end| Slide::draw("B", &[(4., end), (0., start)]).with(Frame::POSTS, "P");
   vec![
+    example("No frames", [post()]),
     example("At the limit", [post(), left(), right(1., 1.)]),
     example("A millimeter too little at the start", [post(), left(), right(0.999, 2.)])
       .fails("P", mm(999.), (0., 0.))
@@ -31,6 +32,5 @@ pub fn examples() -> Vec<Example> {
       Slide::draw("B", &[(0., 2.), (2., 2.), (2., 8.), (4., 8.), (4., 2.), (9., 0.5), (12., 2.)]).with(Frame::POSTS, "P"),
     ]).fails("P", mm(500.), (9., 0.)).showing("beside", (9., 0.5)),
     example("One frame", [post(), left()]),
-    example("Nobody knows what it carries", [post()]).no_verdict("P", "missing_link"),
   ]
 }

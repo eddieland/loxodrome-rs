@@ -163,7 +163,7 @@ impl Session {
     kinds: i32,
     within: f64,
   ) -> Option<i32> {
-    let kinds = self.lists.get(kinds)?.clone();
+    let kinds = self.full_list(kinds)?.clone();
     // A `reach` is whole micrometers, so a third of a meter is not above
     // itself.
     let left = self.reach.map(|reach| reach + 0.5 - within);
@@ -190,7 +190,38 @@ impl Session {
       self.not_known(BEYOND_REACH, from.thing);
       return None;
     }
+    if let Some(name) = kinds.iter().find_map(|&k| map.missing_table(k as u8)) {
+      self.blocked.get_or_insert(("missing_table", name.to_owned()));
+      self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
+      return None;
+    }
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
+    // A usable outline can rule out a distant omission. An unlocated
+    // member of a requested kind can change even an empty answer.
+    let uncertain = map
+      .omitted
+      .iter()
+      .filter(|o| kinds.contains(&o.kind.into()))
+      .filter_map(|o| {
+        let distance = if o.at.is_empty() {
+          // Even the first item could be wrong, including a tie at zero.
+          f64::NEG_INFINITY
+        } else {
+          let other: Vec<_> = o.at.iter().map(|&[lat, lon]| crate::frame::ecef(lat, lon)).collect();
+          if !crate::nearby::candidate(&positions, &other, within / 1e6) {
+            return None;
+          }
+          apart_um(&own, &(frame.project_all(&other), map.area_kind(o.kind)), within)?
+        };
+        Some((distance, map.ids.find(&o.id)?))
+      });
+    let order = |one: &(f64, Thing), other: &(f64, Thing)| {
+      one
+        .0
+        .total_cmp(&other.0)
+        .then_with(|| map.id(one.1).cmp(map.id(other.1)))
+    };
+    let first_missing = uncertain.min_by(order);
     let is_wanted = |thing: Thing| kinds.contains(&map.kind(thing).into());
     // Between two positions a place lies on the grid of the map, which can be
     // beside the thing that it is on.
@@ -205,13 +236,24 @@ impl Session {
         found.push((apart, thing));
       }
     }
-    found.sort_by(|one, other| {
-      let id = |thing: Thing| map.ids.name(thing);
-      one.0.total_cmp(&other.0).then_with(|| id(one.1).cmp(id(other.1)))
-    });
+    found.sort_by(order);
+    // A caller may stop at any earlier neighbour. Reading the size or
+    // stepping off this prefix asks about an item we cannot supply.
+    if let Some(missing) = first_missing {
+      found.truncate(found.partition_point(|item| order(item, &missing).is_lt()));
+      if found.is_empty() {
+        self.block("missing_thing", missing.1);
+        self.not_known(crate::judge::MISSING_THING_CODE, missing.1);
+        return None;
+      }
+    }
     self.touched.extend(found.iter().map(|one| one.1));
     let numbers = found.into_iter().map(|one| one.1.into()).collect();
-    Some(self.lists.put(numbers))
+    let list = self.lists.put(numbers);
+    if let Some((_, thing)) = first_missing {
+      self.prefixes.push((list, thing));
+    }
+    Some(list)
   }
 }
 

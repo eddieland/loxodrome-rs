@@ -28,6 +28,8 @@ flowchart TD
 
 [tests/wasm.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/wasm.mjs) runs the page code in Node. [tests/native.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/native.mjs) checks the native command. Both compare reports with Python. Run `make test-native` from the repository root. It includes those checks. [tests/page.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/page.mjs) also drags a swing in Chromium.
 
+[The broken park cases](https://github.com/eddieland/loxodrome-rs/blob/main/tests/bad-rows.mjs) pass the original JSON text to all three hosts, including Python's `example.judge`. This lets the same reader report a parse failure. Compare `problems` and the main and trial verdicts. [[Hosts]] lists the command statuses.
+
 ## Where agreement ends
 
 A shared engine costs three builds and adapters for the same calls. It cannot make source languages round alike. Python rounds 2.5 to 2, JavaScript to 3. Check the [language differences](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#where-the-languages-differ) when translating a rule.

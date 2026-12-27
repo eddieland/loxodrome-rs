@@ -82,8 +82,17 @@ fn judged_granting(name: &str, posts: usize, rules: &[Vec<u8>], budgets: Option<
     command.arg(write(&format!("{at}.wasm"), rule));
   }
   let said = command.output().expect("it runs");
-  let report = serde_json::from_slice(&said.stdout).expect("it prints a report");
-  (report, said.status.success())
+  let report: Value = serde_json::from_slice(&said.stdout).expect("it prints a report");
+  let stopped = report["stopped"] != json!([]);
+  let code = if stopped {
+    1
+  } else if report["findings"] != json!([]) {
+    4
+  } else {
+    0
+  };
+  assert_eq!(said.status.code(), Some(code));
+  (report, !stopped)
 }
 
 #[test]
@@ -102,6 +111,32 @@ fn a_report_for_people() {
   let sums = "findings: 2, without a verdict: 0, rules that stopped: 1\n";
   assert_eq!(rest, format!("{}{}{sums}", one("P0"), one("P1")));
   assert!(!said.status.success(), "somebody has to see it");
+}
+
+#[test]
+fn a_setup_error_takes_precedence_over_a_refused_map() {
+  let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("command-setup");
+  fs::create_dir_all(&folder).unwrap();
+  let write = |name: &str, text: &str| {
+    let path = folder.join(name);
+    fs::write(&path, text).unwrap();
+    path
+  };
+  let layout = loxodrome_schema::open(SCHEMA).unwrap().json();
+  let good_schema = write("schema.json", &layout);
+  let bad_schema = write("bad-schema.json", "{");
+  let bad_map = write("bad-map.json", "{");
+  let bad_profile = write("bad-profile.toml", "[");
+  for (schema, profile) in [(&bad_schema, None), (&good_schema, Some(&bad_profile))] {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lox-judge"));
+    if let Some(profile) = profile {
+      command.arg("--profile").arg(profile);
+    }
+    let said = command.args([schema, &bad_map]).output().unwrap();
+    assert_eq!(said.status.code(), Some(2), "{}", String::from_utf8_lossy(&said.stdout));
+    assert!(said.stdout.is_empty());
+    assert!(!said.stderr.is_empty());
+  }
 }
 
 /// The sound rule found all posts, and this is why the other one did not.

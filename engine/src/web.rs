@@ -117,10 +117,21 @@ unsafe extern "C" fn text_call(
       let map = Schema::read(&given).and_then(Map::new);
       answer(map.map(|map| with(|session| session.hold_map(map))))
     }
+    "fatal" => answer(two(&given).map(|[layout, data, error]: [String; 3]| rows::refused(&layout, &data, &error))),
     "edit" => answer(on_map(|map| rows::edit(map, &given))),
     "problems" => answer(Ok(on_known(|map| {
-      map.problems().into_iter().cloned().collect::<Vec<_>>()
+      let issues = map.problems().into_iter().cloned();
+      #[cfg(feature = "pieces")]
+      let issues = issues.map(|mut issue| {
+        issue.sort_all_objects();
+        issue
+      });
+      issues.collect::<Vec<_>>()
     }))),
+    // Enumerating subjects must not advance the revision used by replay.
+    "subjects" => answer(two(&given).and_then(|kinds: Vec<u8>| {
+      with(|session| Some(session.map()?.subjects(&kinds))).ok_or_else(|| "no map is open".to_owned())
+    })),
     "things" => answer(
       with(|session| Some(session.map()?.things(number as u8).collect::<Vec<_>>()))
         .ok_or_else(|| "no map is open".to_owned()),
@@ -224,6 +235,9 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
         // Workers keep insertion order for a native merger. A page
         // orders JSON keys as in the ordinary page engine.
         let mut result = pieces::merge(&numbers, &rules, &plan, replies)?;
+        for problem in &mut result.problems {
+          problem.sort_all_objects();
+        }
         for one in &mut result.heard {
           one.said.sort_all_objects();
         }

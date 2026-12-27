@@ -20,16 +20,25 @@
 use std::fs;
 use std::path::Path;
 
-use loxodrome_engine::session::drop_map;
+use loxodrome_engine::map::Map;
+use loxodrome_engine::rows;
+use loxodrome_engine::schema::Schema;
+use loxodrome_engine::session::{drop_map, with};
+use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
-use crate::{
-  Budgets, Host, Measures, Rule, budgets_given, grants_given, lost_links, open_map, profile_given, report_open,
-};
+use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, report_open};
 
 /// Run the command with the arguments after its name and return its exit
 /// status.
 pub fn command(mut given: Vec<String>) -> u8 {
+  const USAGE: &str = "usage: lox-judge [--text] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+    Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
+    Trial rules do not affect status. Check problems and gaps even on 0.";
+  if given == ["--help"] || given == ["-h"] {
+    println!("{USAGE}");
+    return 0;
+  }
   let before = given.len();
   given.retain(|one| one != "--cost");
   let cost = given.len() < before;
@@ -40,13 +49,15 @@ pub fn command(mut given: Vec<String>) -> u8 {
   let files = budgets_given(&mut given)
     .and_then(|budgets| Ok(((budgets, grants_given(&mut given)?), profile_given(&mut given)?)));
   let [schema, rows, modules @ ..] = given.as_slice() else {
-    eprintln!(
-      "usage: lox-judge [--text] [--cost] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…"
-    );
+    eprintln!("{USAGE}");
     return 2;
   };
   match files.and_then(|(asked, profile)| run(schema, rows, modules, cost, &asked, &profile)) {
     Ok(said) => {
+      if said["problems"][0]["fatal"] == true {
+        println!("{said:#}");
+        return 3;
+      }
       if as_text {
         print!("{}", lines(&said));
       } else {
@@ -56,7 +67,7 @@ pub fn command(mut given: Vec<String>) -> u8 {
         eprintln!("lox-judge: it reads budgets.toml only if you name it: --budgets FILE");
       }
       let stopped = said["stopped"].as_array().into_iter().flatten();
-      let said = |one: &Value| {
+      let describe = |one: &Value| {
         let [rule, why] = ["rule", "why"].map(|name| one[name].as_str().unwrap_or_default().to_owned());
         // Most reasons name the rule.
         if rule.is_empty() || why.contains(&rule) {
@@ -65,9 +76,9 @@ pub fn command(mut given: Vec<String>) -> u8 {
           format!("{rule}: {why}")
         }
       };
-      let all: Vec<_> = stopped.map(said).collect();
+      let all: Vec<_> = stopped.map(describe).collect();
       if all.is_empty() {
-        return 0;
+        return if said["findings"][0].is_null() { 0 } else { 4 };
       }
       if as_text {
         return 1;
@@ -77,7 +88,7 @@ pub fn command(mut given: Vec<String>) -> u8 {
     }
     Err(error) => {
       eprintln!("{error}");
-      1
+      2
     }
   }
 }
@@ -110,7 +121,7 @@ fn lines(report: &Value) -> String {
     out += &format!("note: {}: {}\n", text(&one["rule"]), text(&one["text"]));
   }
   for one in list(&report["problems"]) {
-    out += &format!("left out: {}: {}\n", text(&one["id"]), text(&one["text"]));
+    out += &format!("{}\n", text(&one["text"]));
   }
   for (said, on_trial) in [(report, ""), (&report["tried"], ", on trial")] {
     let (findings, gaps, stopped) = (list(&said["findings"]), list(&said["gaps"]), list(&said["stopped"]));
@@ -167,14 +178,16 @@ fn lines(report: &Value) -> String {
 
 fn run(
   schema: &str,
-  rows: &str,
+  map_file: &str,
   modules: &[String],
   cost: bool,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
 ) -> Result<Value, String> {
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
-  let (schema, rows) = (text(schema)?, text(rows)?);
+  let schema = text(schema)?;
+  let mut map = Schema::read(&schema).and_then(Map::new)?;
+  strangers(profile, &[])?;
   let host = Host::new()?;
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
   for name in modules {
@@ -211,7 +224,15 @@ fn run(
       )),
       _ => Ok(rule),
     };
-    match read.and_then(granted).and_then(|rule| sound(rule, &all)) {
+    let read = read.and_then(granted);
+    if let Ok(rule) = &read
+      && all.iter().any(|other| other.id() == rule.id())
+    {
+      let list = if on_trial { &mut tried } else { &mut aside };
+      list.push(json!({"rule":rule.id(),"why":format!("another rule is called {} too. Give one of them another id", rule.id())}));
+      continue;
+    }
+    match read.and_then(sound) {
       Ok(mut rule) => {
         if cost {
           rule.count();
@@ -224,10 +245,14 @@ fn run(
       }
     }
   }
-  let map = open_map(&schema, &rows)?;
-  if let Some(text) = lost_links() {
-    eprintln!("lox-judge: {text}");
+  let data = match text(map_file) {
+    Ok(text) => text,
+    Err(error) => return Ok(rows::fatal(&error)),
+  };
+  if let Err(error) = rows::edit(&mut map, &data) {
+    return Ok(rows::refused(&schema, &data, &error));
   }
+  let map = with(|session| session.hold_map(map));
   let said = report_open(&mut all, profile);
   drop_map(map);
   let mut said = said?;
@@ -257,14 +282,8 @@ fn run(
   Ok(said)
 }
 
-/// A rule that says what its examples expect, and has a name of its own.
-fn sound(mut rule: Rule, others: &[Rule]) -> Result<Rule, String> {
-  if others.iter().any(|one| one.id() == rule.id()) {
-    return Err(format!(
-      "another rule is called {} too. Give one of them another id",
-      rule.id()
-    ));
-  }
+/// A rule that says what its examples expect.
+fn sound(mut rule: Rule) -> Result<Rule, String> {
   let wrong = rule.check()?;
   if wrong.is_empty() {
     Ok(rule)

@@ -22,6 +22,7 @@ def test_arrow_findings_and_gaps_share_key_and_subjects() -> None:
                 out.add(judge.all())
     table = to_arrow(out, geometry=True)
     rows = table.to_pylist()
+    assert "subject" not in table.column_names
     assert table.column("key").null_count == table.column("subjects").null_count == 0
     assert len([row for row in rows if row["rule"] == "post.room"]) == 2
     assert len([row for row in rows if row["status"] == "gap"]) == 4

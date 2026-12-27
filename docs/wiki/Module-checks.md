@@ -18,6 +18,8 @@ So first resolve the schema into its [[layout|Schema]]. A **digest** is a short 
 | A measurement module | Each exported measurement gets the edition of the module bytes. Rebuild callers against the new edition. An unrelated measurement declaration alone leaves the schema digest alone. |
 | A limit for a run | Use a permitted profile override. Its `version` refers to the rule. A mismatch stops that rule. Examples keep the settings from the build. |
 
+The project supports one current contract. Regenerate maps and rebuild modules after a breaking change. Update consumers to use the current report fields.
+
 The engine reads layout, rule and measurement format 2. It refuses unknown fields in a rule declaration. `words_of_core` identifies the meaning of the engine operations. The host must offer every import the module uses.
 
 ## Recover a refused build

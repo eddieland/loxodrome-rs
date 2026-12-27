@@ -1,10 +1,12 @@
 //! What a map holds: things of numbered kinds, their positions, columns and
 //! links.
 
+mod omitted;
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 
 use crate::frame::{Ecef, chord_m, ecef};
@@ -28,6 +30,9 @@ pub const EMPTY: f64 = f64::INFINITY;
 pub const TEXT_UNKNOWN: u32 = u32::MAX;
 /// A text that the data says is empty.
 pub const TEXT_EMPTY: u32 = u32::MAX - 1;
+/// An id mentioned only in links. Even a rejected or removed row has
+/// already used its id and cannot identify a second anonymous occurrence.
+const NO_ROW: u32 = u32::MAX;
 /// Number of links that the data does not have.
 const LINKS_UNKNOWN: u32 = u32::MAX;
 /// Whole numbers from here on are not kept exactly.
@@ -147,6 +152,16 @@ impl Names {
   }
 }
 
+/// Evidence about all possible sources of a reverse link. The first
+/// unknown source suffices, even when the worker never sees its row.
+#[derive(Clone, Debug, serde::Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) enum Incomplete {
+  Table(String),
+  Incoming(String),
+}
+
+pub(crate) type Coverage = BTreeMap<usize, Incomplete>;
+
 /// Rows of one kind, column by column.
 #[derive(Debug, Default)]
 pub struct Batch<'a> {
@@ -193,10 +208,14 @@ pub struct Map {
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
+  pub(crate) incomplete: Coverage,
   layout: Vec<Kind>,
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
   rows: Vec<u32>,
+  /// Only when a skipped row or an edit made the source and storage rows
+  /// differ.
+  source_rows: HashMap<Thing, usize>,
   /// For each thing where its positions are, and how many.
   first: Vec<u32>,
   count: Vec<u32>,
@@ -206,16 +225,12 @@ pub struct Map {
   height_mm: Vec<i32>,
   ecef: Vec<Ecef>,
   tables: Vec<Table>,
-  /// Links of rows that were left out: for each such thing with which property,
-  /// and where to. What they lead to has a link from something that nobody
-  /// knows, which is not the same as none.
-  left_out: HashMap<Thing, Vec<(usize, Thing)>>,
-  /// The kind of each row that was left out.
-  refused: HashMap<Thing, u8>,
-  /// What is wrong with single rows: id, and a text.
-  pub(crate) problems: Vec<(String, String)>,
-  /// The same for links between them.
-  pub(crate) link_problems: Vec<(String, String)>,
+  /// Enough information to withhold a verdict wherever a row is missing.
+  pub(crate) omitted: Vec<Omitted>,
+  /// Distinguish anonymous occurrences from different submissions.
+  pub(crate) edit: usize,
+  /// A rejected unit leaves the rest of the row, including its links, usable.
+  pub(crate) bad_units: BTreeMap<(Thing, usize), serde_json::Value>,
   /// Where everything lies, once somebody asks.
   tree: OnceCell<Tree>,
   /// The last long line searched for a nearest place.
@@ -239,9 +254,14 @@ impl Map {
     })
   }
 
-  /// What is wrong with single things: id, and a text.
-  pub fn problems(&self) -> Vec<&(String, String)> {
-    self.problems.iter().chain(&self.link_problems).collect()
+  /// One diagnostic per rejected row, in source order within each check.
+  pub fn problems(&self) -> Vec<&serde_json::Value> {
+    self
+      .omitted
+      .iter()
+      .map(|o| &o.problem)
+      .chain(self.bad_units.values())
+      .collect()
   }
 
   /// Where everything lies. The first call after a change makes it.
@@ -317,33 +337,6 @@ impl Map {
     Some((column, self.rows[thing as usize] as usize))
   }
 
-  /// How many links lead to things that are not on the map, and the first of
-  /// them: the property, whose it is, and where it leads. On a part of a map
-  /// that is as it should be; on a whole one an id is mistyped, and the thing
-  /// at the other end does not know of it.
-  pub fn lost_links(&self) -> (usize, Option<(String, &str, &str)>) {
-    let (mut count, mut first) = (0, None);
-    for (number, kind) in (0..).zip(&self.layout) {
-      for property in kind
-        .properties
-        .iter()
-        .filter(|one| matches!(one.holds, Holds::Links(_)))
-      {
-        for thing in self.things(number) {
-          let to = self.links(thing, property.number).unwrap_or_default();
-          for &to in to.iter().filter(|&&to| self.kind(to) == NOT_HERE) {
-            count += 1;
-            first.get_or_insert_with(|| {
-              let column = format!("{}.{}", kind.name, property.name);
-              (column, self.ids.name(thing), self.ids.name(to))
-            });
-          }
-        }
-      }
-    }
-    (count, first)
-  }
-
   /// Whether something on the map has this column at all.
   pub fn has_column(&self, property: usize) -> bool {
     let mut tables = (0..).zip(&self.tables);
@@ -352,26 +345,32 @@ impl Map {
     })
   }
 
-  /// Whether each kind with this property came, even if nothing is left of it.
-  /// Then nothing links with it, which is not the same as that nobody knows. Of
-  /// a row that was left out and does not say where it leads, nobody does.
-  fn is_told_of(&self, property: usize, layout: &[Kind]) -> bool {
-    let has = |kind: &Kind| kind.properties.iter().any(|one| one.number == property);
-    let mut tables = layout.iter().zip(&self.tables);
-    let is_silent = |(thing, &kind): (&Thing, &u8)| {
-      let said = self.left_out.get(thing).into_iter().flatten();
-      has(&layout[usize::from(kind)]) && !said.into_iter().any(|one| one.0 == property)
-    };
-    tables.all(|(kind, table)| table.is_told || !has(kind)) && !self.refused.iter().any(is_silent)
+  pub(crate) fn missing_table(&self, kind: u8) -> Option<&str> {
+    let index = usize::from(kind);
+    (!self.tables.get(index)?.is_told).then(|| self.layout[index].name.as_str())
   }
 
-  // A piece cannot prove an empty reverse list by silently dropping
-  // refused rows that could have linked here.
-  pub(crate) fn silent(&self, kind: u8, property: usize) -> impl Iterator<Item = Thing> + '_ {
-    self.refused.iter().filter_map(move |(&t, &k)| {
-      let said = self.left_out.get(&t).into_iter().flatten();
-      (k == kind && !said.into_iter().any(|one| one.0 == property)).then_some(t)
-    })
+  // Counting links reads the whole set, even if the rule never follows
+  // one. A reverse list can also be incomplete at a perfectly sound post.
+  pub(crate) fn blocked_link(&self, t: Thing, p: usize) -> Option<(&'static str, String)> {
+    if let Some(why) = self.incomplete.get(&p) {
+      return Some(match why {
+        Incomplete::Table(name) => ("missing_table", name.clone()),
+        Incomplete::Incoming(id) => ("unknown_incoming", id.clone()),
+      });
+    }
+    if self.omitted.is_empty() {
+      return None;
+    }
+    let missing = self
+      .links(t, p)?
+      .iter()
+      .find(|&&target| self.kind(target) == NOT_HERE)?;
+    Some(("missing_thing", self.id(*missing).into()))
+  }
+
+  pub(crate) fn area_kind(&self, kind: u8) -> bool {
+    self.layout.get(kind as usize).is_some_and(|k| k.shape == Shape::Area)
   }
 
   /// A number, [`UNKNOWN`] or [`EMPTY`].
@@ -398,12 +397,19 @@ impl Map {
     }
   }
 
+  pub(crate) fn new_row_id(&self, id: &str) -> bool {
+    self
+      .ids
+      .find(id)
+      .is_none_or(|thing| self.rows[thing as usize] == NO_ROW)
+  }
+
   fn thing(&mut self, id: &str) -> Thing {
     let thing = self.ids.number(id);
     let all = thing as usize + 1;
     if self.kinds.len() < all {
       self.kinds.resize(all, NOT_HERE);
-      self.rows.resize(all, 0);
+      self.rows.resize(all, NO_ROW);
       self.first.resize(all, 0);
       self.count.resize(all, 0);
       self.has_heights.resize(all, false);
@@ -423,6 +429,33 @@ impl Map {
   /// the map is as it was.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
     self.fits(batch)?;
+    let mut bad = Defects::default();
+    for (p, cells) in &batch.cells {
+      if let Cells::Texts(values) = cells
+        && let Some(allowed) = &self.schema.properties[*p].choices
+      {
+        for (i, text) in values.iter().enumerate() {
+          if let Text::Is(value) = text
+            && !allowed.iter().any(|s| s == value)
+          {
+            bad.rows.entry(i).or_insert_with(|| {
+              Defect::new(
+                "invalid_choice",
+                &self.schema.properties[*p].name,
+                *value,
+                format!("one of {}", allowed.join(", ")),
+              )
+            });
+          }
+        }
+      }
+    }
+    Ok(self.add_rows(batch, bad))
+  }
+
+  // JSON batches have aligned, typed columns by construction. Their ids
+  // have already been checked across all tables of the edit.
+  pub(crate) fn add_rows(&mut self, batch: &Batch<'_>, mut defects: Defects) -> Vec<Thing> {
     self.tree.take();
     self.projected.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
@@ -433,25 +466,43 @@ impl Map {
     for (row, id) in batch.ids.iter().enumerate() {
       let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
       let shape = (&batch.lat_ndeg[range.clone()], &batch.lon_ndeg[range.clone()]);
-      let problem = check_shape(kind.shape, shape, &projected[range.clone()]).and_then(|()| check_id(id));
-      let thing = self.thing(id);
-      self.left_out.remove(&thing);
-      self.refused.remove(&thing);
-      if let Err(problem) = problem {
-        self.refused.insert(thing, batch.kind);
-        self.problems.push(((*id).to_owned(), problem));
-        placed.push(None);
-        if self.take_away(thing) {
-          changed.push(thing);
+      let geometry = check_shape(kind.shape, shape, &projected[range.clone()]);
+      let located = geometry.is_ok();
+      let defect = defects
+        .rows
+        .remove(&row)
+        .or_else(|| {
+          geometry.err().map(|why| {
+            let points: Vec<_> = shape.0.iter().zip(shape.1).map(|(lat, lon)| [lat, lon]).collect();
+            Defect::new("invalid_position", "at", serde_json::json!(points), why)
+          })
+        })
+        .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
+      if let Some(defect) = defect {
+        let mut omission = Omitted::from_batch(batch, row, located, defect, &kind, self.edit);
+        if located {
+          omission.repair = defects.repairs.remove(&row);
         }
+        let thing = self.thing(&omission.id);
+        self.rows[thing as usize] = row as u32;
+        self.omitted.push(omission);
+        self.take_away(thing);
+        placed.push(None);
+        changed.push(thing);
         continue;
       }
+      let thing = self.thing(id);
       let at = thing as usize;
       let table = &mut self.tables[usize::from(batch.kind)];
       if self.kinds[at] != batch.kind {
         self.rows[at] = table.things.len() as u32;
         table.things.push(thing);
         self.kinds[at] = batch.kind;
+      }
+      if self.rows[at] as usize != row {
+        self.source_rows.insert(thing, row);
+      } else if !self.source_rows.is_empty() {
+        self.source_rows.remove(&thing);
       }
       self.first[at] = self.lat_ndeg.len() as u32;
       self.count[at] = range.len() as u32;
@@ -467,9 +518,15 @@ impl Map {
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
     }
+    for (row, property, defect) in defects.units {
+      if placed[row].is_some() {
+        let cell = Omitted::from_batch(batch, row, true, defect, &kind, self.edit);
+        self.bad_units.insert((changed[row], property), cell.problem);
+      }
+    }
     self.tables[usize::from(batch.kind)].is_told = true;
     for (property, cells) in &batch.cells {
-      self.add_cells(&kind, batch, *property, cells, &placed);
+      self.add_cells(batch, *property, cells, &placed);
     }
     // What a changed row does not say any more is not known.
     let given: HashSet<usize> = batch.cells.iter().map(|cells| cells.0).collect();
@@ -483,7 +540,7 @@ impl Map {
         column.forget(row);
       }
     }
-    Ok(changed)
+    changed
   }
 
   /// Whether everything in a batch fits together and to the layout.
@@ -541,14 +598,7 @@ impl Map {
   }
 
   /// Fill a column that [`Map::fits`] looked at.
-  fn add_cells(
-    &mut self,
-    kind: &Kind,
-    batch: &Batch<'_>,
-    property: usize,
-    cells: &Cells<'_>,
-    placed: &[Option<usize>],
-  ) {
+  fn add_cells(&mut self, batch: &Batch<'_>, property: usize, cells: &Cells<'_>, placed: &[Option<usize>]) {
     let table = &mut self.tables[usize::from(batch.kind)];
     if table.columns.len() <= property {
       table.columns.resize_with(property + 1, || None);
@@ -568,40 +618,20 @@ impl Map {
         }
       }
       (Column::Texts(all), Cells::Texts(new)) => {
-        let holds = kind.properties.iter().find(|one| one.number == property);
-        let (name, allowed) = match holds {
-          Some(Property {
-            name,
-            holds: Holds::Text(allowed),
-            ..
-          }) => (name.as_str(), allowed.as_deref()),
-          _ => ("", None),
-        };
-        for ((row, value), id) in placed.iter().zip(new).zip(&batch.ids) {
+        for (row, value) in placed.iter().zip(new) {
           let Some(row) = *row else { continue };
           all[row] = match value {
             Text::Empty => TEXT_EMPTY,
             Text::Unknown => TEXT_UNKNOWN,
-            Text::Is(text) if allowed.is_some_and(|allowed| !allowed.iter().any(|one| one == text)) => {
-              let known = allowed.map(|allowed| allowed.join(", ")).unwrap_or_default();
-              let problem = format!("{name} is {text:?}, and the schema knows only: {known}");
-              self.problems.push(((*id).to_owned(), problem));
-              TEXT_UNKNOWN
-            }
             Text::Is(text) => self.texts.number(text),
           };
         }
       }
       (Column::Links(links), Cells::Links(new, ids)) => {
-        for ((row, range), from) in placed.iter().zip(new).zip(&batch.ids) {
+        for (row, range) in placed.iter().zip(new) {
+          let Some(row) = *row else { continue };
           let (first, count) = range.unwrap_or_default();
           let ids = &ids[first as usize..(first + count) as usize];
-          let Some(row) = *row else {
-            let from = self.thing(from);
-            let to: Vec<_> = ids.iter().map(|id| (property, self.thing(id))).collect();
-            self.left_out.entry(from).or_default().extend(to);
-            continue;
-          };
           links.first[row] = links.targets.len() as u32;
           links.count[row] = range.map_or(LINKS_UNKNOWN, |_| count);
           for id in ids {
@@ -632,11 +662,7 @@ impl Map {
     self.tree.take();
     self.projected.take();
     let mut gone: Vec<Thing> = ids.iter().filter_map(|id| self.ids.find(id)).collect();
-    gone.retain(|&thing| {
-      self.left_out.remove(&thing);
-      self.refused.remove(&thing);
-      self.take_away(thing)
-    });
+    gone.retain(|&thing| self.take_away(thing));
     gone
   }
 
@@ -646,14 +672,26 @@ impl Map {
   ///
   /// Returns the things whose reverse links changed.
   pub fn connect(&mut self) -> Vec<Thing> {
+    self.connect_rows(false)
+  }
+
+  pub(crate) fn connect_rows(&mut self, partial: bool) -> Vec<Thing> {
     let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
+    self.check_targets(&layout, partial);
+    self.incomplete.clear();
+    let omitted = std::mem::take(&mut self.omitted);
+    for o in &omitted {
+      self.thing(&o.id);
+      for id in o.links.values().flatten() {
+        self.thing(id);
+      }
+    }
+    self.omitted = omitted;
     for (number, kind) in layout.iter().enumerate() {
       for property in &kind.properties {
-        match &property.holds {
-          Holds::Links(to) => self.check_links(number as u8, property, to, &layout),
-          Holds::Reverse(of) => changed.extend(self.turn_around(number as u8, property.number, *of, &layout)),
-          _ => {}
+        if let Holds::Reverse(of) = property.holds {
+          changed.extend(self.turn_around(number as u8, property.number, of, &layout));
         }
       }
     }
@@ -661,45 +699,54 @@ impl Map {
     changed
   }
 
-  fn check_links(&mut self, kind: u8, property: &Property, to: &[u8], layout: &[Kind]) {
-    let mut problems = Vec::new();
-    for thing in self.things(kind) {
-      for &target in self.links(thing, property.number).unwrap_or_default() {
-        let there = self.kind(target);
-        if there != NOT_HERE && !to.contains(&there) {
-          let names: Vec<&str> = to.iter().map(|&kind| layout[usize::from(kind)].name.as_str()).collect();
-          let text = format!(
-            "{} leads to {}, which is a {} and not a {}",
-            property.name,
-            self.ids.name(target),
-            layout[usize::from(there)].name,
-            names.join(" or ")
-          );
-          problems.push((self.ids.name(thing).to_owned(), text));
-        }
-      }
-    }
-    self.problems.extend(problems);
-  }
-
   fn turn_around(&mut self, kind: u8, property: usize, of: usize, layout: &[Kind]) -> Vec<Thing> {
     let mut pairs: Vec<(Thing, Thing)> = Vec::new();
-    for from in 0..self.tables.len() as u8 {
-      for thing in self.things(from) {
-        for &target in self.links(thing, of).unwrap_or_default() {
+    let mut missing = None;
+    let mut unknown: Option<&str> = None;
+    let mut doubt = |id| unknown = Some(unknown.map_or(id, |old| old.min(id)));
+    for (from, source) in layout.iter().enumerate() {
+      if !source.properties.iter().any(|p| p.number == of) {
+        continue;
+      }
+      if !self.tables[from].is_told {
+        missing.get_or_insert(&source.name);
+        continue;
+      }
+      for thing in self.things(from as u8) {
+        let Some(links) = self.links(thing, of) else {
+          doubt(self.id(thing));
+          continue;
+        };
+        for &target in links {
           if self.kind(target) == kind {
             pairs.push((target, thing));
           }
         }
       }
     }
-    for (&thing, links) in &self.left_out {
-      let here = links.iter().filter(|link| link.0 == of && self.kind(link.1) == kind);
-      pairs.extend(here.map(|link| (link.1, thing)));
+    for o in &self.omitted {
+      if layout[o.kind as usize].properties.iter().any(|p| p.number == of)
+        && (!o.links.contains_key(&of) || o.bad_targets.contains(&of))
+      {
+        doubt(&o.id);
+      }
+      let Some(from) = self.ids.find(&o.id) else { continue };
+      for id in o.links.get(&of).into_iter().flatten() {
+        if let Some(to) = self.ids.find(id)
+          && self.kind(to) == kind
+        {
+          pairs.push((to, from));
+        }
+      }
     }
     pairs.sort_unstable_by(|a, b| (a.0, self.ids.name(a.1)).cmp(&(b.0, self.ids.name(b.1))));
     pairs.dedup();
-    let known = self.has_column(of) || self.is_told_of(of, layout);
+    if let Some(id) = unknown {
+      self.incomplete.insert(property, Incomplete::Incoming(id.into()));
+    } else if let Some(name) = missing {
+      self.incomplete.insert(property, Incomplete::Table(name.clone()));
+    }
+    let known = !self.incomplete.contains_key(&property);
     let rows = self.tables[usize::from(kind)].things.len();
     let mut links = Links {
       first: vec![0; rows],
@@ -775,7 +822,7 @@ fn project(lat: &[i64], lon: &[i64]) -> Vec<Ecef> {
   })
 }
 
-fn check_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_id(id: &str) -> Result<(), String> {
   let fits = !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_graphic());
   if fits {
     Ok(())
@@ -792,21 +839,21 @@ fn check_shape(shape: Shape, (lat, lon): (&[i64], &[i64]), ecef: &[Ecef]) -> Res
     Shape::Area => (lat.len() >= 3, "three positions or more"),
   };
   if !fits {
-    return Err(format!("it has {} positions and needs {needs}", lat.len()));
+    return Err(needs.into());
   }
   for (&lat, &lon) in lat.iter().zip(lon) {
     if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-      return Err(format!("latitude {lat} is outside [-90e9, 90e9]"));
+      return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
     }
     if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-      return Err(format!("longitude {lon} is outside [-180e9, 180e9)"));
+      return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
     }
     if lat.abs() == 90 * NDEG && lon != 0 {
-      return Err("longitude at a pole must be 0".into());
+      return Err("longitude 0 at a pole".into());
     }
   }
   if ecef.iter().any(|&point| chord_m(ecef[0], point) > MAX_EXTENT_M) {
-    return Err(format!("it reaches more than {MAX_EXTENT_M} m from its first position"));
+    return Err(format!("every position within {MAX_EXTENT_M} m of the first"));
   }
   Ok(())
 }

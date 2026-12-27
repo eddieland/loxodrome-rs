@@ -25,7 +25,7 @@ pub fn examples() -> Vec<Example> {
   let toddlers = Some(FrameAgeGroup::Toddlers);
   let post = || Post::draw("P", &[(2.0, 1.0)]).with(Post::AGE_GROUP, None);
   vec![
-    example("Without any frame, nobody knows", [post()]).no_verdict("P", "missing_link"),
+    example("No frames", [post()]),
     example("It carries nothing", [post(), slide("S", None).with(Frame::POSTS, "Q")]),
     example(
       "One of each",

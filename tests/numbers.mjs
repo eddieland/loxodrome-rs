@@ -1,4 +1,5 @@
 // Same park, rule, settings and report in Python, the page and the native host.
+import { nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -59,7 +60,7 @@ for (const language of ["py", "rs", "ts"]) {
     assert.deepEqual(await judge(schema, data, [readFileSync(file)], { profile }), expected);
     assert.equal(calls, count * runs);
     writeFileSync("target/review.toml", profile);
-    const native = execFileSync("target/debug/lox-judge", ["--profile", "target/review.toml", layout, map, file]);
+    const native = nativeReport(["--profile", "target/review.toml", layout, map, file]);
     assert.deepEqual(JSON.parse(native), expected);
   }
   assert.throws(() => rule.lay({ profile: profiles.at(-1).profile.replace("max_end_mm", "max_edn_mm") }), /max_edn_mm/);

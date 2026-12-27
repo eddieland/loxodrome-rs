@@ -31,7 +31,10 @@ export interface Results {
 }
 export interface Report extends Results {
   tried: Results;
-  problems: { id: string; text: string }[];
+  problems: Array<{ code: string; key: string; at: Place | null; found: unknown; expected: string } & (
+    | { fatal?: false; kind: string; id: string | null; row: number; property: string; text: string }
+    | { fatal: true; kind: string | null; id: null; property: string | null; text: string }
+  )>;
   notes: { rule: string; text: string }[];
 }
 /** JSON texts from lox layout and a map, then the bytes of trusted compiled modules. */

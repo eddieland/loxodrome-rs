@@ -79,6 +79,9 @@ pub struct Session {
   home: Option<Home>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
+  /// Preserve the first missing dependency even if a module ignores the
+  /// sentinel or finishes with no measurements.
+  pub(crate) blocked: Option<(&'static str, String)>,
   /// A word was used incorrectly, even if the caller ignored its return value.
   wrong_look: Option<&'static str>,
   /// How many numbers of lines that were made are used up.
@@ -86,6 +89,8 @@ pub struct Session {
   along: along::Along,
   places: Shelf<Place>,
   lists: Shelf<Vec<f64>>,
+  /// Incomplete searches and the first thing beyond the certain prefix.
+  prefixes: Vec<(i32, Thing)>,
   reasons: Shelf<Unknown>,
   /// The last of them that nobody asked for yet.
   why: Option<i32>,
@@ -216,10 +221,12 @@ impl Session {
     self.touched.clear();
     self.home = None;
     self.reach = None;
+    self.blocked = None;
     self.wrong_look = None;
     self.along.clear();
     self.places.clear();
     self.lists.clear();
+    self.prefixes.clear();
     self.reasons.clear();
     self.why = None;
     if let Some(Some(map)) = self.maps.get_mut(self.open) {
@@ -230,6 +237,29 @@ impl Session {
   pub fn reason(&self, number: i32) -> Option<Unknown> {
     self.reasons.get(number).copied()
   }
+  fn block(&mut self, reason: &'static str, thing: Thing) {
+    let id = self.map().expect("selected map").id(thing).to_owned();
+    self.blocked.get_or_insert((reason, id));
+    self.touch(thing as i32);
+  }
+
+  fn full_list(&mut self, list: i32) -> Option<&Vec<f64>> {
+    if let Some(&(_, thing)) = self.prefixes.iter().find(|&&(n, _)| n == list) {
+      self.block("missing_thing", thing);
+      self.not_known(crate::judge::MISSING_THING_CODE, thing);
+    }
+    self.lists.get(list)
+  }
+
+  fn read_links(&mut self, thing: i32, property: i32) -> Option<&[Thing]> {
+    let thing = self.touch(thing)?;
+    if let Some((reason, target)) = self.map()?.blocked_link(thing, property as usize) {
+      self.blocked.get_or_insert((reason, target));
+      return None;
+    }
+    self.map()?.links(thing, property as usize)
+  }
+
   fn touch(&mut self, thing: i32) -> Option<Thing> {
     let thing = Thing::try_from(thing).ok()?;
     // What a made line consists of was read when it was made.
@@ -285,6 +315,7 @@ macro_rules! each_word {
       text_of(thing: i32, property: i32) -> i32;
       link_count(thing: i32, property: i32) -> i32;
       link_at(thing: i32, property: i32, at: i32) -> i32;
+      links_to(thing: i32, property: i32, other: i32) -> i32;
       position_count(thing: i32) -> i32;
       place_on(thing: i32, position: i32) -> i32;
       place_height(place: i32) -> f64;
@@ -577,7 +608,11 @@ pub fn rule_also(slot: i32, value: f64) -> i32 {
 pub fn number_of(thing: i32, property: i32) -> f64 {
   with(|session| {
     let thing = session.touch(thing)?;
-    Some(session.map()?.number(thing, property as usize))
+    let value = session.map()?.number(thing, property as usize);
+    if value.is_nan() && session.map()?.bad_units.contains_key(&(thing, property as usize)) {
+      session.block("invalid_unit", thing);
+    }
+    Some(value)
   })
   .unwrap_or(f64::NAN)
 }
@@ -598,19 +633,41 @@ pub fn text_of(thing: i32, property: i32) -> i32 {
 
 /// How many links, -1 if the data does not say.
 pub fn link_count(thing: i32, property: i32) -> i32 {
-  handle(with(|session| {
-    let thing = session.touch(thing)?;
-    Some(session.map()?.links(thing, property as usize)?.len() as i32)
-  }))
+  handle(with(|session| Some(session.read_links(thing, property)?.len() as i32)))
 }
 
 /// The thing at a link. It may not be on the map: see [`kind`].
 pub fn link_at(thing: i32, property: i32, at: i32) -> i32 {
   handle(with(|session| {
-    let links = session.map()?.links(thing as Thing, property as usize)?;
+    let links = session.read_links(thing, property)?;
     let target = *links.get(at as usize)? as i32;
     session.touch(target)?;
     Some(target)
+  }))
+}
+
+/// Whether a known list names this id. This does not follow the other
+/// links. As with link_count, an unknown list gives -1.
+pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
+  handle(with(|session| {
+    let from = session.touch(thing)?;
+    let to = session.touch(other)?;
+    let p = usize::try_from(property).ok()?;
+    let map = session.map()?;
+    if map.incomplete.contains_key(&p) {
+      // A reverse list must account for sources outside this piece too.
+      session.read_links(thing, property)?;
+      return None;
+    }
+    let one = map.schema.properties.get(p)?;
+    if !one.to.contains(&map.kind(to)) {
+      return None;
+    }
+    let links = map.links(from, p)?;
+    if links.len() < one.at_least as usize || (links.is_empty() && one.link == "one" && !one.optional) {
+      return None;
+    }
+    Some(i32::from(links.contains(&to)))
   }))
 }
 
@@ -735,6 +792,7 @@ pub fn list_new() -> i32 {
 /// such list or this is no number.
 pub fn list_add(list: i32, value: f64) -> i32 {
   handle(with(|session| {
+    session.full_list(list)?;
     let list = session.lists.get_mut(list).filter(|_| !value.is_nan())?;
     list.push(value);
     Some(list.len() as i32)
@@ -743,12 +801,16 @@ pub fn list_add(list: i32, value: f64) -> i32 {
 
 /// How many numbers are in it, -1 if there is no such list.
 pub fn list_count(list: i32) -> i32 {
-  handle(with(|session| Some(session.lists.get(list)?.len() as i32)))
+  handle(with(|session| Some(session.full_list(list)?.len() as i32)))
 }
 
 pub fn list_at(list: i32, at: i32) -> f64 {
   number(with(|session| {
-    session.lists.get(list)?.get(usize::try_from(at).ok()?).copied()
+    let item = session.lists.get(list)?.get(usize::try_from(at).ok()?).copied();
+    if item.is_none() {
+      session.full_list(list)?;
+    }
+    item
   }))
 }
 

@@ -5,6 +5,18 @@ import subprocess
 from pathlib import Path
 
 
+def test_example_judge_reports_bad_profile_as_setup(tmp_path: Path) -> None:
+    profile = tmp_path / "profile.toml"
+    profile.write_text("[", encoding="utf-8")
+    missing_map = tmp_path / "map.json"
+    result = subprocess.run(
+        [".venv/bin/python", "-m", "example.judge", missing_map, profile], capture_output=True, text=True
+    )
+    assert result.returncode == 2, result.stdout
+    assert not result.stdout
+    assert "profile" in result.stderr
+
+
 def test_make_and_lox_agree() -> None:
     rule = "example/playground/rules/swing_room.py"
     use = "example/playground"
@@ -15,7 +27,9 @@ def test_make_and_lox_agree() -> None:
         (["judge", use], ["judge", f"use={use}"]),
         (["judge", use, "--json", "--profile", profile], ["judge", f"use={use}/", "json=1", f"profile={profile}"]),
     ]:
-        expected = subprocess.check_output([".venv/bin/lox", *direct])
+        cmd = subprocess.run([".venv/bin/lox", *direct], capture_output=True)
+        assert cmd.returncode == (4 if direct == ["judge", use] else 0), cmd.stderr
+        expected = cmd.stdout
         assert subprocess.check_output(["make", "-s", *via_make]) == expected
 
 

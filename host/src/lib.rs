@@ -141,26 +141,7 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
 pub fn problems() -> Vec<Value> {
   with(|session| {
     let all = session.map().map(Map::problems).unwrap_or_default();
-    all.iter().map(|(id, text)| json!({ "id": id, "text": text })).collect()
-  })
-}
-
-/// What to say if links of the open map lead to things that are not on it.
-/// Whoever follows such a link gets no verdict, but the thing that it was meant
-/// for passes as if nobody linked to it.
-pub fn lost_links() -> Option<String> {
-  with(|session| {
-    let (count, first) = session.map()?.lost_links();
-    let (column, from, to) = first?;
-    let count = if count == 1 {
-      "1 link leads".to_owned()
-    } else {
-      format!("{count} links lead")
-    };
-    Some(format!(
-      "{count} to what is not on the map, such as {column} of {from} to {to}. If that id is mistyped, a rule about the \
-       right one does not know of {from}, and can pass"
-    ))
+    all.into_iter().cloned().collect()
   })
 }
 
@@ -632,10 +613,13 @@ impl Rule {
   }
 
   fn each(&mut self, backwards: bool) -> Result<(), String> {
-    let kinds = whole_numbers(&self.part.facts["kinds"]);
+    let kinds: Vec<_> = whole_numbers(&self.part.facts["kinds"])
+      .into_iter()
+      .map(|k| k as u8)
+      .collect();
     let mut things: Vec<_> = with(|session| {
       let map = session.map()?;
-      Some(kinds.iter().flat_map(|&kind| map.things(kind as u8)).collect())
+      Some(map.subjects(&kinds))
     })
     .ok_or("no map is open")?;
     if backwards {
@@ -832,9 +816,12 @@ impl Sums {
 /// what is odd about `profile`, which was laid on these rules before.
 ///
 /// # Errors
-/// As [`open_map`].
+/// An invalid profile. A refused map gives a fatal report.
 pub fn report(schema: &str, rows: &str, rules: &mut [Rule], profile: &str) -> Result<Value, String> {
-  let map = open_map(schema, rows)?;
+  let map = match open_map(schema, rows) {
+    Ok(map) => map,
+    Err(error) => return Ok(rows::refused(schema, rows, &error)),
+  };
   let said = report_open(rules, profile);
   session::drop_map(map);
   said

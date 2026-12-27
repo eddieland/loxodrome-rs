@@ -57,6 +57,13 @@ impl Extent {
   }
 }
 
+/// Same conservative test for an omitted outline as for a tree leaf.
+pub(crate) fn candidate(positions: &[Ecef], other: &[Ecef], within_m: f64) -> bool {
+  Extent::of(positions)
+    .wider(within_m * 1.001 + 0.01)
+    .meets(&Extent::of(other))
+}
+
 /// The things of a part of the tree.
 #[derive(Debug)]
 struct Part {
@@ -75,7 +82,7 @@ pub struct Tree {
 impl Tree {
   pub fn new(map: &Map) -> Self {
     let all = 0..map.ids.count() as Thing;
-    let there = all.filter(|&thing| !map.ecef(thing).is_empty());
+    let there = all.filter(|&thing| map.kind(thing) != crate::map::NOT_HERE && !map.ecef(thing).is_empty());
     let mut things: Vec<_> = there.map(|thing| (Extent::of(map.ecef(thing)), thing)).collect();
     let mut parts = Vec::new();
     halve(&mut things, &mut parts);

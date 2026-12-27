@@ -133,15 +133,21 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
     if piece.expected.get(id) != Some(&revision) {
       return Err(format!("unexpected or stale row {id}"));
     }
-    // rows::edit below rejects duplicate ids across all tables.
-    have.insert(id.into(), revision);
+    if have.insert(id.into(), revision).is_some() {
+      return Err(format!("{id} delivered twice"));
+    }
     data[&table].as_array_mut().ok_or("unplanned table")?.push(row);
   }
   let mut map = Map::new(Schema::read(layout)?)?;
   if rules.iter().any(|r| r.schema != map.schema.digest) {
     return Err("wrong schema".into());
   }
-  rows::edit(&mut map, &data.to_string())?;
+  rows::partial(&mut map, &data.to_string())?;
+  if !piece.omitted.is_empty() {
+    map.omitted.clone_from(&piece.omitted);
+    map.connect_rows(true);
+  }
+  map.incomplete.clone_from(&piece.incomplete);
   map.piece_columns.clone_from(&piece.columns);
   for text in &piece.texts {
     map.texts.number(text);
@@ -238,7 +244,9 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
     };
     reads
       .iter()
-      .map(|n| map.id(n.as_u64().unwrap_or(u64::MAX) as u32))
+      .map(|n| n.as_u64().unwrap_or(u64::MAX) as u32)
+      .filter(|&t| map.omission(t).is_none())
+      .map(|t| map.id(t))
       .find(|id| !contains(id))
       .map(str::to_owned)
   });
@@ -250,7 +258,12 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
       .as_array()
       .into_iter()
       .flatten()
-      .filter(|gap| gap["reason"] == "missing_thing")
+      .filter(|gap| {
+        matches!(
+          gap["reason"].as_str(),
+          Some("missing_thing" | "unknown_incoming" | "missing_table")
+        )
+      })
       .filter_map(|gap| gap["about"].as_str().map(str::to_owned))
       .collect();
     job.gap(reason, missing)
@@ -303,20 +316,13 @@ impl Heard {
     } else if let Some(reason) = &answer.reason
       && let Some(gaps) = self.said["gaps"].as_array_mut()
     {
-      let mut record = |subjects: &[&str]| {
-        gaps.push(json!({
-          "rule":self.id, "key":judge::result_key(&self.id, subjects.iter().copied(), []),
-          "subjects":subjects, "reason":reason,
-          "about":answer.missing.join(", "), "missing":answer.missing
-        }));
-      };
-      if ends.is_empty() {
-        record(&[&answer.first]);
-      } else {
-        for end in ends {
-          record(&[&answer.first, end]);
-        }
-      }
+      gaps.extend(judge::source_gaps(
+        &self.id,
+        &answer.first,
+        ends,
+        reason,
+        &answer.missing,
+      ));
     }
   }
 }

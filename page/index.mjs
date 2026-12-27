@@ -1,6 +1,6 @@
 // One call owns one instance, with all its maps, rules and measurements.
 import { loadCore } from "./core.mjs";
-import { Measures, openMap, report, Rule } from "./rules.mjs";
+import { ask, Measures, openMap, report, Rule } from "./rules.mjs";
 
 async function bundled() {
   const url = new URL("./engine.wasm", import.meta.url);
@@ -33,13 +33,17 @@ export async function judge(layout, rows, modules, { profile = "", engine } = {}
     try {
       const rule = new Rule(core, layout, bytes, measures, { profile });
       const { id, trial } = rule.facts;
-      const wrong = rules.some(({ facts }) => facts.id === id) ? [`another rule is called ${id} too`] : rule.check();
+      const wrong = rules.some(({ facts }) => facts.id === id) ? [`another rule is called ${id} too. Give one of them another id`] : rule.check();
       if (wrong.length) refused.push({ rule: id, trial, message: wrong.join("\n") });
       else rules.push(rule);
     } catch (error) {
       refused.push(error);
     }
   }
-  openMap(core, layout, rows);
+  try {
+    openMap(core, layout, rows);
+  } catch (error) {
+    return ask(core, "fatal", JSON.stringify([layout, rows, error.message]));
+  }
   return report(core, rules, profile, refused);
 }

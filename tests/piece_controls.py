@@ -65,8 +65,8 @@ def main() -> None:
         remove(SOURCE, "if !evidence.unknown.is_empty()", "if false", LINKS)
         remove(
             SOURCE,
-            "map.silent(k, of)",
-            "map.silent(k, of).take(0)",
+            "omitted: map.omitted.clone(),",
+            "omitted: vec![],",
             "a_reverse_count_needs_evidence_from_missing_and_refused_lines",
         )
         remove(WORKER, "check_links(rule)?;", "checking();", READS)
@@ -74,12 +74,9 @@ def main() -> None:
         remove(WORKER, "piece.rules != stamp(&rules)", "false")
         remove(WORKER, "piece.tag != piece.signature() {\n    return", "false {\n    return")
         remove(WORKER, "piece.expected.get(id) != Some(&revision)", "false")
-        # A repeated row is refused twice, across the snapshot and within a table.
-        table = root / "engine/src/map.rs"
-        original = table.read_text()
-        table.write_text(original.replace("if !new.insert(id) {", "if !new.insert(id) && false {"))
-        remove("engine/src/rows.rs", "!edited.insert(**id)", "!edited.insert(**id) && false")
-        table.write_text(original)
+        remove(
+            WORKER, "have.insert(id.into(), revision).is_some()", "have.insert(id.into(), revision).is_some() && false"
+        )
         remove(WORKER, "job.short(&have)", "job.short(&piece.expected)")
         remove(WORKER, "plan.tag != plan.signature()", "false")
         remove(WORKER, "piece.tag != piece.signature() {\n      return", "false {\n      return")

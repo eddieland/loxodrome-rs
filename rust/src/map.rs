@@ -88,6 +88,17 @@ pub trait Thing: Copy + 'static {
   const KINDS: &'static [i32];
   fn at(number: i32) -> Self;
   fn number(self) -> i32;
+  /// Whether this link names the given thing, without reading its other
+  /// targets.
+  ///
+  /// # Errors
+  /// The list of ids is unknown or too short.
+  fn links_to<L: crate::declare::Leads>(self, link: crate::declare::Property<L>, other: impl Thing) -> Known<bool> {
+    match core::links_to(self.number(), link.number, other.number()) {
+      ..0 => Err(missing(Reason::MissingLink, self.number(), link.number)),
+      answer => Ok(answer != 0),
+    }
+  }
   /// Let a finding name this too. What is judged is always named.
   fn name_in_finding(self) {
     core::name(self.number());

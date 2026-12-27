@@ -963,6 +963,57 @@ impl Body<'_, '_> {
     Ok(if optional && !there { wanted.maybe() } else { wanted })
   }
 
+  fn named_property(&self, value: &Expr) -> Done<usize> {
+    let wrong = || Problem::new(value.at, "write the property with its kind, such as `Slide.height`");
+    let Kind::Attribute(owner, name) = &value.kind else {
+      return Err(wrong());
+    };
+    let Kind::Name(owner) = &owner.kind else {
+      return Err(wrong());
+    };
+    let Some(Item::Kind(owner)) = self.item(owner) else {
+      return Err(wrong());
+    };
+    self.shared.world.property_of(*owner, name).ok_or_else(wrong)
+  }
+
+  /// Ask for membership without constructing a list of live targets.
+  pub(super) fn links_to(&mut self, kind: usize, link: &Expr, other: &Expr, out: &mut Vec<Op>) -> Done<Type> {
+    let found = self.named_property(link)?;
+    let property = &self.shared.world.properties[found];
+    let Holds::Links(to, _) = property.holds else {
+      return Err(Problem::new(link.at, "give a link here"));
+    };
+    if !self.shared.world.kinds[kind].kinds.is(property.owner) {
+      return Err(Problem::new(link.at, "this kind does not have that link"));
+    }
+    self.strange(kind, &property.name, link.at)?;
+    let target = Type::Thing(self.shared.world.kinds[to].kinds.clone());
+    let place = self.used(found);
+    let from = self.local(ValType::I32);
+    let answer = self.local(ValType::I32);
+    out.extend([tee(from), Op::Property(place)]);
+    let got = self.value(other, out)?;
+    self.convert(&got, &target, "this link leads to", other.at, out)?;
+    Self::word("links_to", out);
+    out.extend([
+      tee(answer),
+      Op::W(W::I32Const(0)),
+      Op::W(W::I32LtS),
+      Op::W(W::If(BlockType::Empty)),
+    ]);
+    self.miss(
+      "missing_link",
+      ABOUT_PROPERTY,
+      get(from),
+      Op::W(W::I32Const(place as i32)),
+      link.at,
+      out,
+    );
+    out.extend([Op::W(W::End), get(answer)]);
+    Ok(Type::Bool)
+  }
+
   /// Whether the data has some properties of the thing on the stack:
   /// `slide.knows(Slide.height)`.
   pub(super) fn knows_all(&mut self, kind: usize, values: &[Expr], out: &mut Vec<Op>) -> Done<Type> {
@@ -971,17 +1022,7 @@ impl Body<'_, '_> {
     out.extend([Op::W(W::I32Const(1)), set(all)]);
     out.push(Op::W(W::Block(BlockType::Empty)));
     for value in values {
-      let wrong = || Problem::new(value.at, "write the property with its kind, such as `Slide.height`");
-      let Kind::Attribute(owner, name) = &value.kind else {
-        return Err(wrong());
-      };
-      let Kind::Name(owner) = &owner.kind else {
-        return Err(wrong());
-      };
-      let Some(Item::Kind(owner)) = self.item(owner) else {
-        return Err(wrong());
-      };
-      let found = self.shared.world.property_of(*owner, name).ok_or_else(wrong)?;
+      let found = self.named_property(value)?;
       let own = &self.shared.world.properties[found];
       let fits = self.shared.world.kinds[kind].kinds.is(own.owner) || kind == THING;
       let holds = &own.holds;

@@ -1,4 +1,5 @@
 // All three compilers, both WebAssembly hosts, Python and the piece reader.
+import { nativeReport } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -13,10 +14,12 @@ const single = "tests/park/single.json";
 const original = openMap(core, layout, readFileSync(single, "utf8"));
 for (const lang of ["py", "rs", "ts"]) {
   const path = `target/post_near.${lang}.wasm`;
-  const native = execFileSync("target/debug/lox-judge", ["target/park.json", single, path]);
+  const native = JSON.parse(nativeReport(["target/park.json", single, path]));
+  assert.deepEqual(native.findings.map(f => f.key), ["post.near/S/P"]);
+  assert.deepEqual(native.gaps, []);
   const rule = new Rule(core, layout, readFileSync(path));
   core.select(original);
-  assert.deepEqual(report(core, [rule]), JSON.parse(native));
+  assert.deepEqual(report(core, [rule]), native);
   rule.close();
 }
 core.drop_map(original);
@@ -36,7 +39,7 @@ for (const path of ["", "tests/park/room.toml"]) {
     const files = ["post_near", "post_room", "chute_grade"].map(name => `target/${name}.${lang}.wasm`);
     const modules = files.map(f => readFileSync(f));
     const args = [...(path ? ["--profile", path] : []), "target/park.json", file, ...files];
-    assert.deepEqual(JSON.parse(execFileSync("target/debug/lox-judge", args)), expected);
+    assert.deepEqual(JSON.parse(nativeReport(args)), expected);
     const rules = modules.map(bytes => new Rule(core, layout, bytes, [], { profile }));
     core.select(map);
     assert.deepEqual(report(core, rules, profile), expected);

@@ -38,6 +38,8 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Post", "let n = 0; for (const frame of near(Frame, it, meters(2))) if (frame.linksTo(Frame.posts, it)) n += 1; return n;"),
+  count("Chute", "return it.linksTo(Chute.into, it.into) ? 1 : 0;"),
   // Profiles are kept in the engine. A section and a list both survive other questions.
   size("Slide", "const p = pairedGap([it], it); const r = p.first(meters(2)).trim(mm(100)).at(mm(50)); return { value: r.after, at: r.at, show: { first: r.beside } };"),
   size("Slide", "const p = heights(it); let sum = p.mean(); for (const r of p.readings()) sum = sum.plus(r.value); return sum;"),

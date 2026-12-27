@@ -1,0 +1,329 @@
+//! Evidence for a gap. Nothing here can supply a value to a rule.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Batch, Cells, Holds, Kind, Map, NOT_HERE, Thing};
+
+#[derive(Debug)]
+pub(crate) struct Defect {
+  pub code: &'static str,
+  pub property: String,
+  pub found: Value,
+  pub expected: String,
+}
+
+impl Defect {
+  pub fn new(code: &'static str, property: &str, found: impl Into<Value>, expected: impl Into<String>) -> Self {
+    Self {
+      code,
+      property: property.into(),
+      found: found.into(),
+      expected: expected.into(),
+    }
+  }
+}
+
+#[derive(Default)]
+pub(crate) struct Defects {
+  pub rows: BTreeMap<usize, Defect>,
+  pub repairs: BTreeMap<usize, Box<crate::rows::Repair>>,
+  pub units: Vec<(usize, usize, Defect)>,
+}
+
+/// Keep source names and integers so a worker can use its own numbering.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct Omitted {
+  pub kind: u8,
+  pub id: String,
+  pub at: Vec<[i64; 2]>,
+  // Absence of a list leaves every possible destination in doubt.
+  pub links: BTreeMap<usize, Vec<String>>,
+  // Only these omissions can be repaired by an edit to a different row.
+  pub missing: Vec<String>,
+  pub missing_tables: Vec<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub bad_targets: Vec<usize>,
+  #[serde(skip)]
+  pub problem: Value,
+  #[serde(skip)]
+  pub repair: Option<Box<crate::rows::Repair>>,
+}
+
+impl Omitted {
+  pub(super) fn from_batch(
+    batch: &Batch<'_>,
+    row: usize,
+    located: bool,
+    defect: Defect,
+    kind: &Kind,
+    edit: usize,
+  ) -> Self {
+    let range = batch.starts[row] as usize..batch.starts[row + 1] as usize;
+    let at = if located {
+      range.map(|i| [batch.lat_ndeg[i], batch.lon_ndeg[i]]).collect()
+    } else {
+      Vec::new()
+    };
+    let links = batch
+      .cells
+      .iter()
+      .filter_map(|(p, cells)| {
+        let Cells::Links(ranges, ids) = cells else { return None };
+        let (start, count) = ranges[row]?;
+        let targets = &ids[start as usize..(start + count) as usize];
+        Some((*p, targets.iter().map(|s| (*s).into()).collect()))
+      })
+      .collect();
+    let id = batch.ids[row];
+    let mut omitted = Self {
+      kind: batch.kind,
+      id: id.into(),
+      at,
+      links,
+      missing: Vec::new(),
+      missing_tables: Vec::new(),
+      bad_targets: Vec::new(),
+      problem: Value::Null,
+      repair: None,
+    };
+    omitted.describe(kind, row, defect, edit);
+    omitted
+  }
+
+  pub(crate) fn reason(&self) -> (&'static str, Vec<String>) {
+    if !self.missing_tables.is_empty() {
+      ("missing_table", self.missing_tables.clone())
+    } else if self.missing.is_empty() {
+      ("bad_row", vec![self.id.clone()])
+    } else {
+      ("missing_thing", self.missing.clone())
+    }
+  }
+
+  fn describe(&mut self, kind: &Kind, row: usize, defect: Defect, edit: usize) {
+    let Defect {
+      code,
+      property,
+      mut found,
+      expected,
+    } = defect;
+    let anonymous = self.id.is_empty();
+    let id = (!anonymous).then_some(&self.id);
+    let label = id.map_or_else(String::new, |id| format!(" (id {})", json!(id)));
+    // An ordinary id survives reordering. Only an anonymous or ambiguous
+    // occurrence needs its source row as well.
+    let rule = format!("schema.{code}");
+    let occurrence = anonymous || code == "duplicate_id";
+    let submission = (anonymous && edit > 0).then(|| format!("edit {edit}"));
+    let ordinal = occurrence.then(|| (row + 1).to_string());
+    let judged = id
+      .map(String::as_str)
+      .into_iter()
+      .chain(occurrence.then_some(kind.name.as_str()))
+      .chain(ordinal.as_deref())
+      .chain(submission.as_deref());
+    let key = crate::judge::result_key(&rule, judged, [property.as_str()]);
+    let at = self
+      .at
+      .first()
+      .map(|[lat, lon]| json!({"lat_ndeg":lat, "lon_ndeg":lon}));
+    found.sort_all_objects();
+    let where_ = format!("{} row {}{label}", kind.name, row + 1);
+    let text = if code == "invalid_unit" {
+      format!("{where_} has unit {found} for {property}. Expected {expected}. The value was left out.")
+    } else {
+      format!("{where_} was left out. It has {found} for {property}. Expected {expected}.")
+    };
+    crate::rows::preserve_diagnostic_integers(&mut found);
+    self.problem = json!({
+      "code":code, "key":key, "at":at,
+      "kind":kind.name, "id":id, "row":row+1, "property":property, "found":found, "expected":expected,
+      "text":text,
+    });
+    if anonymous {
+      // A legal id cannot contain a space.
+      self.id = where_;
+      if let Some(edit) = submission {
+        self.id.push(' ');
+        self.id.push_str(&edit);
+      }
+    }
+  }
+}
+
+impl Map {
+  /// One job per first id, including ambiguous ids claimed by several
+  /// kinds that the same rule covers. Never deduplicate the links of a job.
+  pub fn subjects(&self, kinds: &[u8]) -> Vec<Thing> {
+    let mut subjects: Vec<_> = kinds.iter().flat_map(|&kind| self.things(kind)).collect();
+    let mut rejected = std::collections::HashSet::new();
+    for o in &self.omitted {
+      if kinds.contains(&o.kind)
+        && let Some(t) = self.ids.find(&o.id)
+        && rejected.insert(t)
+      {
+        subjects.push(t);
+      }
+    }
+    subjects
+  }
+
+  pub(crate) fn omission(&self, t: Thing) -> Option<&Omitted> {
+    self.omitted.iter().find(|o| o.id == self.ids.name(t))
+  }
+
+  pub(crate) fn omitted_ends(&self, t: Thing, each: Option<usize>) -> Vec<String> {
+    let Some(p) = each else { return Vec::new() };
+    self
+      .omitted
+      .iter()
+      .filter(|o| o.id == self.ids.name(t))
+      .filter_map(|o| o.links.get(&p))
+      .flatten()
+      .cloned()
+      .collect()
+  }
+
+  /// Restore the stored columns before checking all links against the new
+  /// snapshot. This also lets an edit repair a dangling link at its target.
+  pub(crate) fn restore_sources(&mut self) {
+    self.omitted.retain(|o| {
+      if o.missing.is_empty() {
+        return true;
+      }
+      if let Some(t) = self.ids.find(&o.id) {
+        self.kinds[t as usize] = o.kind;
+      }
+      false
+    });
+  }
+
+  // Keep a known wrong kind visible to the link checker even when its row
+  // was rejected. For an ambiguous id, prefer a claimant of an allowed kind.
+  fn target_kind(&self, target: Thing, to: &[u8]) -> u8 {
+    let there = self.kind(target);
+    if there != NOT_HERE {
+      return there;
+    }
+    let id = self.ids.name(target);
+    let mut kinds = self.omitted.iter().filter(|o| o.id == id).map(|o| o.kind);
+    let first = kinds.next().unwrap_or(NOT_HERE);
+    if to.contains(&first) {
+      first
+    } else {
+      kinds.find(|kind| to.contains(kind)).unwrap_or(first)
+    }
+  }
+
+  /// Decide against the same set of destinations for every source. Hiding
+  /// them as we go would make a chain depend on table order.
+  pub(super) fn check_targets(&mut self, layout: &[Kind], partial: bool) {
+    let mut bad = BTreeMap::<Thing, Omitted>::new();
+    for (k, kind) in layout.iter().enumerate() {
+      for property in &kind.properties {
+        let Holds::Links(to) = &property.holds else { continue };
+        for thing in self.things(k as u8) {
+          for &target in self.links(thing, property.number).unwrap_or_default() {
+            let there = self.target_kind(target, to);
+            if to.contains(&there) || there == NOT_HERE && partial {
+              continue;
+            }
+            let id = self.ids.name(target);
+            let omitted = bad.entry(thing).or_insert_with(|| {
+              let links = kind
+                .properties
+                .iter()
+                .filter(|p| matches!(p.holds, Holds::Links(_)))
+                .filter_map(|p| {
+                  let ids = self
+                    .links(thing, p.number)?
+                    .iter()
+                    .map(|&t| self.ids.name(t).to_owned())
+                    .collect();
+                  Some((p.number, ids))
+                })
+                .collect();
+              let mut o = Omitted {
+                kind: k as u8,
+                id: self.ids.name(thing).into(),
+                links,
+                at: self
+                  .range(thing)
+                  .map(|i| [self.lat_ndeg[i], self.lon_ndeg[i]])
+                  .collect(),
+                missing: Vec::new(),
+                missing_tables: Vec::new(),
+                bad_targets: Vec::new(),
+                problem: Value::Null,
+                repair: None,
+              };
+              let expected: Vec<_> = to.iter().map(|&n| layout[n as usize].name.as_str()).collect();
+              let found = json!({"id":id,"kind":layout.get(there as usize).map(|k|&k.name)});
+              let defect = Defect::new(
+                if there == NOT_HERE {
+                  "missing_target"
+                } else {
+                  "wrong_link_kind"
+                },
+                &property.name,
+                found,
+                format!("an id of an existing {}", expected.join(" or ")),
+              );
+              let row = self
+                .source_rows
+                .get(&thing)
+                .copied()
+                .unwrap_or(self.rows[thing as usize] as usize);
+              o.describe(kind, row, defect, 0);
+              o
+            });
+            if there == NOT_HERE {
+              for &k in to {
+                let name = &layout[k as usize].name;
+                if !self.tables[k as usize].is_told && !omitted.missing_tables.contains(name) {
+                  omitted.missing_tables.push(name.clone());
+                }
+              }
+            }
+            omitted.missing.push(id.into());
+          }
+        }
+      }
+    }
+    for (thing, omitted) in bad {
+      self.kinds[thing as usize] = NOT_HERE;
+      self.omitted.push(omitted);
+    }
+    if !partial {
+      // A source can already have a diagnostic for another cell. Its link
+      // can still point to the wrong kind or to an id that is not on the map.
+      let bad_targets: Vec<Vec<usize>> = self
+        .omitted
+        .iter()
+        .map(|o| {
+          layout[o.kind as usize]
+            .properties
+            .iter()
+            .filter_map(|p| {
+              let Holds::Links(to) = &p.holds else { return None };
+              let targets = o.links.get(&p.number)?;
+              targets
+                .iter()
+                .any(|id| {
+                  let there = self.ids.find(id).map_or(NOT_HERE, |t| self.target_kind(t, to));
+                  !to.contains(&there)
+                })
+                .then_some(p.number)
+            })
+            .collect()
+        })
+        .collect();
+      for (o, targets) in self.omitted.iter_mut().zip(bad_targets) {
+        o.bad_targets = targets;
+      }
+    }
+  }
+}
