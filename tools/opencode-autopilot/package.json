@@ -10,14 +10,18 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "docs"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
     "park": "node test/park.ts",
     "compare": "node test/compare.ts",
-    "typecheck": "tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "replay": "node test/replay.ts",
+    "pretest": "npm run build",
+    "test:replay": "node test/replay-smoke.ts"
   },
   "devDependencies": {
     "@opencode/plugin": "2.6.7",

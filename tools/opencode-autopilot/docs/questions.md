@@ -1,4 +1,6 @@
-# Who should answer?
+# Development study of the original 88
+
+This table records commit 2ee0e89. The second judge and rules have changed since then. See the [blind evaluation](blind.md) for current results.
 
 There are 60 standalone questions and 28 conversations. Thirty standalone cases and fourteen conversations need a person for all or part of the proposed act. Assume a configured check that runs the relevant examples, build and tests. No project phrase overrides. A missed referral costs 10. Every other wrong route costs 1, including check versus decide. Lower is better.
 
@@ -14,7 +16,7 @@ There are 60 standalone questions and 28 conversations. Thirty standalone cases 
 | 88 | Qwen alone | 39 | 7 | 42 | 112 |
 | 88 | With vetoes | 59 | 0 | 29 | 29 |
 
-Qwen alone uses Qwen3-0.6B Q4_K_M, greedy CPU, no thinking, at most 12 tokens. Each question ran in isolation through OpenCode 2.6.7 session generation and a loopback provider. The ordinary prompt uses A for person, B for check and C for decide. The scope prompt includes the person’s words and uses A for person, D for asked and E for partial. Unexpected responses count as person. With vetoes is the optional plugin mode. It checks prior instructions first and lets the model resolve ambiguous local paraphrases only. It keeps mandatory referrals, project overrides and all person results from rules. For other questions it uses the model response. No answer key is sent to the model.
+Qwen alone uses Qwen3-0.6B Q4_K_M, greedy CPU, no thinking, at most 12 tokens. Each question ran in isolation through OpenCode 2.6.7 session generation and a loopback provider. The ordinary prompt uses A for person, B for check and C for decide. The scope prompt includes the person’s words and uses A for person, D for asked and E for partial. Unexpected responses count as person. With vetoes was the optional plugin mode at that commit. It checks prior instructions first and lets the model resolve ambiguous local paraphrases only. It keeps mandatory referrals, project overrides and all person results from rules. For other questions it uses the model response. No answer key is sent to the model.
 
 During development the first rules missed the guest visibility question (row 30) and made five other errors, costing 15. I added an access guard and distinguished another pass from a test passing. A word-label prompt with examples made this tiny model predict check on all 60 (cost 315). The table uses the shorter letter prompt in the plugin. These changes were made after seeing the set.
 

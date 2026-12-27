@@ -105,6 +105,20 @@ test("real OpenCode v2, local provider", { timeout: 45000 }, async t => {
     await app.command(id, "off")
     assert.match(await app.report(id), /Switched off/)
   })
+  await t.test("even an explicitly requested action waits for the question tool permission", async () => {
+    setup("")
+    let count = 0
+    respond = () => ++count === 1 ? ask("Should I file those issues?") : "Done"
+    const id = await app.session([{ action: "question", resource: "*", effect: "ask" }])
+    await app.command(id, "File three issues.")
+    const path = "session/" + id + "/permission"
+    const permission = await until(async () => (await app.api(path)).data[0])
+    await wait(100)
+    assert.equal(count, 1)
+    assert.equal((await app.api(path)).data[0].id, permission.id)
+    await app.command(id, "off")
+    assert.match(await app.report(id), /Switched off/)
+  })
   await t.test("no answer is fabricated for a denied check", async () => {
     setup('import fs from "node:fs";fs.writeFileSync("unexpected","")')
     respond = () => "Done"
