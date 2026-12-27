@@ -29,6 +29,10 @@ def main() -> int:
     command("describe", "Print the schema as a page to read")
     command("types", "Print TypeScript types for the rows")
     command("layout", "Print the schema as JSON")
+    change = commands.add_parser("schema-change", help="Check old rules and data against a proposed schema")
+    change.add_argument("old", type=Path, metavar="OLD", help="folder with schema.toml and rules/, or just a schema")
+    change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
+    change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
     build.arguments(commands)
     fuzz.arguments(commands)
@@ -38,6 +42,10 @@ def main() -> int:
             from loxodrome.rules import explain
 
             return explain.run(given)
+        if given.command == "schema-change":
+            from loxodrome.rules.schema_change import run
+
+            return run(given.old, given.new, given.json)
         if given.command == "fuzz":
             return fuzz.run(given)
         if given.command in ("try", "judge", "profile", "compile"):

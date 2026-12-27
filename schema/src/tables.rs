@@ -82,11 +82,15 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
     lines.insert("limits_by".to_owned(), file.line(key.span().start));
   }
   for (name, start, said) in file.tables(top, "shared")? {
+    lines.insert(format!("shared.{name}"), file.line(start));
     let shared = loxodrome_engine::settings::shared(&name, said).map_err(|e| file.at(start, &e))?;
     layout.shared.insert(name, shared);
   }
   for (quantity, start, said) in file.tables(top, "quantity")? {
     lines.insert(quantity.clone(), file.line(start));
+    for (key, _) in said.iter() {
+      lines.insert(format!("{quantity}.{}", key.get_ref()), file.line(key.span().start));
+    }
     if built_in(&quantity).is_some() {
       return Err(file.at(start, &format!("{quantity} is there already, with its units")));
     }
@@ -112,13 +116,22 @@ pub fn read(name: &str, text: &str) -> Result<(Layout, Lines), String> {
   let kinds = file.tables(top, "kind")?;
   for (class, start, said) in kinds {
     lines.insert(class.clone(), file.line(start));
-    for (key, _) in said.iter() {
-      lines.insert(format!("{class}.{}", key.get_ref()), file.line(key.span().start));
+    for (key, value) in said.iter() {
+      let path = format!("{class}.{}", key.get_ref());
+      if let Some(property) = value.get_ref().as_table() {
+        for (part, _) in property.iter() {
+          lines.insert(format!("{path}.{}", part.get_ref()), file.line(part.span().start));
+        }
+      }
+      lines.insert(path, file.line(key.span().start));
     }
     file.kind(&mut layout, &class, start, said)?;
   }
   for (name, start, said) in file.tables(top, "measure")? {
     lines.insert(format!("measure {name}"), file.line(start));
+    for (key, _) in said.iter() {
+      lines.insert(format!("measure {name}.{}", key.get_ref()), file.line(key.span().start));
+    }
     let one = file.measure(said).map_err(|error| {
       if error.starts_with(file.name) {
         error

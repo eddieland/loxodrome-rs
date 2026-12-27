@@ -10,6 +10,7 @@ For changes to the engine, libraries or tools, read [CONTRIBUTING.md](CONTRIBUTI
 4. Run `try` on the examples, then on a [map](tests/park/chutes.json). Fix each `wrong` and investigate each `look`. If the rule and the example disagree, check both against the request. Explain what you decided and what remains unknown.
 
 Only run source commands on code you trust. They import the rule. Ruff can rewrite Python files to format them and fix lint errors, including removing unused imports. Rebuild the schema and modules together when the contract changes.
+Before changing a schema, run [`lox schema-change OLD NEW`](docs/schema-change.md) and review the affected rules and data.
 
 **With the Python package**, run `uv init --bare` and `uv add /path/to/the.whl` (after release, `uv add loxodrome==0.1.0`). Import from `kinds` in the folder with `schema.toml`. Add a map for `judge` and `profile`.
 

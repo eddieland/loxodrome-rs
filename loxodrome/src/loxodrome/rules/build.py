@@ -134,14 +134,14 @@ def _relative(path: Path) -> Path:
         ) from None
 
 
-def _rules(use: Path) -> list[Path]:
+def _rules(use: Path, *, modules: bool = False) -> list[Path]:
     folder = use / "rules"
     by_name: dict[str, Path] = {}
-    for suffix in (".py", ".rs", ".ts"):
+    for suffix in ((".wasm",) if modules else ()) + (".py", ".rs", ".ts"):
         for file in folder.glob(f"*{suffix}"):
             if file.name != "__init__.py" and file.is_file():
                 by_name.setdefault(file.stem, file)
-    if not by_name:
+    if not by_name and not modules:
         raise SchemaError(f"{folder} has no rules. Add a Python file and its .toml")
     return [by_name[name] for name in sorted(by_name)]
 

@@ -210,6 +210,18 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
     name: Cow::Borrowed("lox.literals"),
     data: Cow::Owned(Value::Array(literals).to_string().into_bytes()),
   });
+  // A conversion in a helper can depend on a unit absent from every limit.
+  if !code.used.units.is_empty() {
+    let units = code
+      .used
+      .units
+      .iter()
+      .map(|(q, unit, _)| (&world.quantities[*q].name, unit));
+    module.section(&CustomSection {
+      name: Cow::Borrowed("lox.units"),
+      data: Cow::Owned(serde_json::json!(units.collect::<Vec<_>>()).to_string().into_bytes()),
+    });
+  }
   if code.used.asks_known {
     module.section(&CustomSection {
       name: Cow::Borrowed("lox.asks_known"),
