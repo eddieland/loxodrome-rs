@@ -37,6 +37,9 @@ def main() -> int:
 
     build.arguments(commands)
     fuzz.arguments(commands)
+    # argparse would echo the value of an unrecognised option in its error.
+    if sys.argv[1:2] == ["report"] and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in sys.argv[2:]):
+        parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
         if given.command == "watch":

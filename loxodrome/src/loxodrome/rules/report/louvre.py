@@ -42,7 +42,7 @@ class Published:
 
 
 def publish(
-    report: Path,
+    report: Path | str,
     *,
     address: str = LOCAL,
     title: str | None = None,
@@ -54,11 +54,65 @@ def publish(
 
     Set LOUVRE_TOKEN or LOUVRE_TOKEN_FILE. Raises PublishError on failure.
     """
+    try:
+        data = read_snapshot(Path(report))
+    except (OSError, SchemaError, ValueError):
+        raise PublishError("Give a readable HTML file written by lox report.") from None
+    return _publish(data, address, title, artifact_id, allow_http=allow_http, dry_run=dry_run)
+
+
+def arguments(parser: argparse.ArgumentParser) -> None:
+    """Offer publication alongside the local report."""
+    group = parser.add_argument_group("Publish a copy")
+    group.add_argument("--to", choices=["louvre"], help="also publish the inspection (default: file only)")
+    group.add_argument("--address", help=f"Louvre address (default: {LOCAL})")
+    group.add_argument("--title", help="page title (default: map name and Inspection)")
+    group.add_argument("--artifact", metavar="ID", help="add a version to this artifact (default: create one)")
+    group.add_argument("--allow-http", action="store_true", help="allow plain HTTP beyond this machine")
+    group.add_argument("--dry-run", action="store_true", help="show destination and size without contacting Louvre")
+    parser.epilog = (parser.epilog or "") + " A failed publish gives 5 and keeps the file."
+
+
+def check_options(args: argparse.Namespace) -> None:
+    """Reject misplaced options before writing a file."""
+    if not args.to and any(
+        (args.address is not None, args.title is not None, args.artifact is not None, args.allow_http, args.dry_run)
+    ):
+        raise SchemaError("Use publishing options with --to louvre.")
+    token_file = os.environ.get("LOUVRE_TOKEN_FILE")
+    if args.to and token_file and args.out.exists() and Path(token_file).exists() and args.out.samefile(token_file):
+        raise SchemaError("Choose a separate output file for the report and the Louvre token.")
+
+
+def send(args: argparse.Namespace, data: Record, status: int) -> int:
+    """Keep the judgement's exit code unless publication fails."""
+    try:
+        # Another inspection may already be writing to the same output path.
+        result = _publish(
+            data,
+            address=LOCAL if args.address is None else args.address,
+            title=args.title,
+            artifact_id=args.artifact,
+            allow_http=args.allow_http,
+            dry_run=args.dry_run,
+        )
+    except PublishError as error:
+        print(f"lox: {error} The inspection is in {args.out}.", file=sys.stderr)
+        return 5
+    if result:
+        print(f"{result.url} (artifact {result.artifact_id}, version {result.version})")
+    return status
+
+
+def _publish(
+    data: Record, address: str, title: str | None, artifact_id: str | None, *, allow_http: bool, dry_run: bool
+) -> Published | None:
     endpoint = _endpoint(address, allow_http)
     try:
-        data = read_snapshot(report)
         content, kept = fit(data, LIMIT)
-    except (OSError, SchemaError, KeyError, TypeError, ValueError):
+    except SchemaError as error:
+        raise PublishError(str(error)) from None
+    except (KeyError, TypeError, ValueError):
         raise PublishError("Could not prepare this inspection for Louvre.") from None
     if title is None:
         title = data["name"] + " · Inspection"
@@ -87,45 +141,6 @@ def publish(
     token = _token()
     result = _send(endpoint, arguments, token)
     return _receipt(result, endpoint, artifact_id, token)
-
-
-def arguments(parser: argparse.ArgumentParser) -> None:
-    """Offer publication alongside the local report."""
-    group = parser.add_argument_group("Publish a copy")
-    group.add_argument("--to", choices=["louvre"], help="also publish the inspection (default: file only)")
-    group.add_argument("--address", help=f"Louvre address (default: {LOCAL})")
-    group.add_argument("--title", help="page title (default: map name and Inspection)")
-    group.add_argument("--artifact", metavar="ID", help="add a version to this artifact (default: create one)")
-    group.add_argument("--allow-http", action="store_true", help="allow plain HTTP beyond this machine")
-    group.add_argument("--dry-run", action="store_true", help="show destination and size without contacting Louvre")
-    parser.epilog = (parser.epilog or "") + " A failed publish gives 5 and keeps the file."
-
-
-def check_options(args: argparse.Namespace) -> None:
-    """Reject misplaced options before writing a file."""
-    if not args.to and any(
-        (args.address is not None, args.title is not None, args.artifact is not None, args.allow_http, args.dry_run)
-    ):
-        raise SchemaError("Use publishing options with --to louvre.")
-
-
-def send(args: argparse.Namespace, status: int) -> int:
-    """Keep the judgement's exit code unless publication fails."""
-    try:
-        result = publish(
-            args.out,
-            address=LOCAL if args.address is None else args.address,
-            title=args.title,
-            artifact_id=args.artifact,
-            allow_http=args.allow_http,
-            dry_run=args.dry_run,
-        )
-    except PublishError as error:
-        print(f"lox: {error} The inspection is in {args.out}.", file=sys.stderr)
-        return 5
-    if result:
-        print(f"{result.url} (artifact {result.artifact_id}, version {result.version})")
-    return status
 
 
 class _Failure(IntEnum):

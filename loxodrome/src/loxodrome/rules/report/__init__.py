@@ -46,7 +46,7 @@ def write(
     data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
     args.out.write_bytes(page(data))
     status = 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
-    return louvre.send(args, status) if args.to == "louvre" else status
+    return louvre.send(args, data, status) if args.to == "louvre" else status
 
 
 def page(data: Record, *, embedded: bool = False, pack: bool = False) -> bytes:

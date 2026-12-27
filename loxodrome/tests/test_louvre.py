@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from argparse import Namespace
 from importlib.util import find_spec
 from pathlib import Path
 from shutil import copyfile
@@ -12,7 +13,7 @@ from test_report import command
 from loxodrome.rules.report import page, read_snapshot
 from loxodrome.rules.report.data import Record, sample, snapshot
 from loxodrome.rules.report.limited import fit
-from loxodrome.rules.report.louvre import PublishError, publish
+from loxodrome.rules.report.louvre import PublishError, publish, send
 
 LIMIT = 2_000_000
 
@@ -120,3 +121,26 @@ def test_command_without_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "west.html" in failure.stderr
     assert ("loxodrome[louvre]" if find_spec("mcp") is None else "LOUVRE_TOKEN") in failure.stderr
     assert (tmp_path / "west.html").read_bytes() == local
+
+
+def test_publish_uses_the_judged_park_even_if_the_file_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "report.html"
+    file.write_bytes(page(dict(park(1), name="Another park")))
+    args = Namespace(out=file, title=None, address=None, artifact=None, dry_run=True, allow_http=False)
+    assert send(args, park(3), 4) == 4
+    assert "Willow Park" in capsys.readouterr().err
+
+
+def test_never_echo_a_misplaced_token_or_overwrite_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    args = playground(tmp_path)
+    token = "invented-park-token"
+    for flags in (["--token", token], ["--token=" + token]):
+        failed = command(tmp_path, 2, *args, "--to", "louvre", *flags)
+        assert token not in failed.stderr + failed.stdout and "LOUVRE_TOKEN" in failed.stderr
+    path = tmp_path / "west.html"
+    path.write_text(token)
+    monkeypatch.setenv("LOUVRE_TOKEN_FILE", str(path))
+    command(tmp_path, 2, *args, "--to", "louvre")
+    assert path.read_text() == token
