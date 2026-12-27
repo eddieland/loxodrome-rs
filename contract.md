@@ -344,6 +344,13 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
+Search reach is stored in whole micrometers. Allow half a micrometer
+for this rounding. A pin between vertices may move when placed back
+on the map grid. Allow 200 µm for such a pin within the 1 mm piece
+margin. Charge the full offset of a drawn vertex or linked drawing.
+This does not enlarge the search radius or the survey window. A negative
+radius gives an empty search.
+
 A tolerance may admit a possible fault or leave a gap. It must never
 turn uncertainty about a breach into a pass. A rule that can use the
 measurement in either direction needs a definite value or an open gap.

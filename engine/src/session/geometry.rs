@@ -222,7 +222,10 @@ impl Session {
     let frame = home.plane_from(from);
     // Whoever judges a part of a map brings what lies within reach of what is
     // judged, and no more.
-    if !self.is_by_judged(map, &frame, (from, &own), left + GRID_UM) {
+    // Only an interpolated pin went back through the map grid.
+    // A linked drawing or drawn vertex must pay its full offset.
+    let pin = if from.part > 0. { GRID_UM } else { 0. };
+    if !self.is_by_judged(map, &frame, (from, &own), left + pin) {
       self.not_known(BEYOND_REACH, from.thing);
       return None;
     }

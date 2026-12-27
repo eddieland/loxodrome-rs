@@ -736,3 +736,20 @@ fn distinct_crossings_can_have_the_same_pin() {
   assert_eq!(place_distance(hits[0], hits[1]), 0.);
   assert!(place_height(hits[0]) < place_height(hits[1]));
 }
+
+#[test]
+fn a_linked_vertex_is_not_a_rounded_pin() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","left":[
+    {"id":"A","plan":[0,0]},{"id":"B","plan":[1,0]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  may_look(1.);
+  let wanted = kinds(&[kind(0)]);
+  assert_eq!((near_thing(1, wanted, M), reason()), (-1, Some((BEYOND_REACH, 1))));
+  assert_eq!(
+    (near_place(place_on(1, 0), wanted, M), reason()),
+    (-1, Some((BEYOND_REACH, 1)))
+  );
+  assert_eq!(list_count(near_thing(1, wanted, M - 111.)), 1);
+}
