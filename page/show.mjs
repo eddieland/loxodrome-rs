@@ -47,7 +47,7 @@ function seenFrom(home) {
 }
 
 function draw({ kinds }, rows, said) {
-  const kindOf = new Map(kinds.flatMap((kind) => [kind.name, ...Object.keys(kind.old_names)].map((name) => [name, kind])));
+  const kindOf = new Map(kinds.map(kind => [kind.name, kind]));
   const skipped = new Set(said.problems.map(p => p.id));
   const all = Object.entries(rows).flatMap(([name, rows]) => (kindOf.has(name) && Array.isArray(rows) ? rows.filter(row => typeof row?.id === "string" && !skipped.has(row.id)).map((row) => [kindOf.get(name), row]) : []));
   const isOnEarth = ([lat, lon]) => Math.abs(lat) <= 90e9 && Math.abs(lon) <= 180e9;

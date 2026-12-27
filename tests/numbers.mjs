@@ -70,16 +70,4 @@ for (const language of ["py", "rs", "ts"]) {
   rule.close();
 }
 
-// A core from before replay can still finish calls with no readings.
-const { judge_nothing: _rememberNothing, ...olderCore } = core;
-const emitted = readFileSync("target/post_room.py.wasm");
-const olderMap = openMap(olderCore, schema, readFileSync("tests/park/three.json", "utf8"));
-const oldRule = new Rule(olderCore, schema, emitted);
-const newRule = new Rule(core, schema, emitted);
-const expected = report(core, [newRule]);
-assert.deepEqual(expected.stopped, []);
-assert.equal(JSON.stringify(report(olderCore, [oldRule])), JSON.stringify(expected));
-oldRule.close();
-newRule.close();
-core.drop_map(olderMap);
 console.log("Named numbers agree in every host and limit edits reuse readings");

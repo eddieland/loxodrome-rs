@@ -1192,14 +1192,11 @@ fn flags_and_alternatives_only_admit_possible_limits() {
 const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
 
 #[test]
-fn any_can_still_be_the_name_of_a_legacy_count_limit() {
+fn the_alternatives_key_is_reserved_even_for_the_primary_limit() {
   let mut said = section();
   said["rule"]["limit"] = json!({"name":"any","value":2,"stricter":1,"why":"space"});
-  said["rule"]["exceptions"] = json!([]);
-  let file = "severity='warning'\nany=2\nwhy='space'\nexcept=[{where={sort='x'},any=4}]";
-  let filled = crate::settings::fill(&on().to_string(), &said.to_string(), file).unwrap();
-  let filled: Value = serde_json::from_str(&filled).unwrap();
-  assert_eq!(filled["rule"]["exceptions"][0]["limit"], 4);
+  let error = crate::settings::fill(&on().to_string(), &said.to_string(), "any=2").unwrap_err();
+  assert!(error.contains("reserved"), "{error}");
 }
 
 fn numbered() -> Value {

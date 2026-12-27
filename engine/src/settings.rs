@@ -704,8 +704,7 @@ impl Except {
         return Err(format!("an exception has no `{name}`. There are: {}", known.join(", ")));
       }
       match name {
-        // Older rules could use `any` for their primary count limit.
-        "where" | "any" if name == "where" || name != limit || value.as_array().is_some() => {
+        "where" | "any" => {
           if !places.is_empty() {
             return Err("use either where or any, never both".into());
           }

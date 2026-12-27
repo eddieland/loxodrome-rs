@@ -37,7 +37,7 @@ truncated input. Now both take raw JSON. The command, page and Python judge set 
 
 Check the header before applying an edit. Refuse broken JSON, a broken header or table,
 or an unknown kind. A newer kind could change which rules cover a whole table.
-A misspelled field has a smaller boundary. Reject the row and honour declared aliases.
+A misspelled field has a smaller boundary. Reject the row. Only current names are valid.
 Without a unit reject each supplied quantity. A declared but unknown unit leaves only that field unreadable (`invalid_unit`). A blank or null needs no conversion.
 
 Give each rejected occurrence one problem with `kind`, `id`, one-based `row`, `property`,
@@ -48,8 +48,7 @@ kind, the source stays available for independent checks and the link stays unres
 
 ## What could have been read
 
-A bad cell currently invalidates the row. Keeping its siblings would require tracking
-invalid cells through reads, settings, replay and piece manifests.
+An invalid declared unit marks the value unknown and blocks a verdict on a read. Other row defects still reject the row.
 Keep usable outlines and links separate from live values. Record a gap for every rejected
 subject and known pair. Check actual reads, including counts and exception lookups.
 A supplied table, even an empty one, covers only its own kind. Name an absent table in `missing_table` on searches, incoming counts and links to absent targets. Rule examples draw a complete population.

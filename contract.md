@@ -44,11 +44,10 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 A package release such as `0.1.0` identifies a build. The WebAssembly custom section `rule` declares the required
 engine contract. Both Python and JavaScript 0.1.0 read exactly `format = 1` and `words_of_core = 1`. Keep these
 numbers when changing packaging. Bump the former for a change in meaning of the data and the latter for a removed
-or changed engine word. Adding a word leaves earlier modules usable. A module using it also requires that import.
+or changed engine word. A module using an added word requires that import.
 Unknown fields and missing imports are errors.
 
-A newer or older package can run the module if the contract, imports, schema, words and measurement editions
-match. There is no comparison of package version strings. On a mismatch the engine refuses the rule. For example,
+Backward compatibility is not a goal. Use the current map names and report fields. Rebuild the layout, rules and measurements together. The contract, imports, schema, words and measurement editions must match. There is no comparison of package version strings. On a mismatch the engine refuses the rule. For example,
 a module requiring core words 2 on engine 1 asks the reader to upgrade loxodrome or rebuild. For words 1 on engine
 2 it asks for a rebuild or the matching older package. The host reports a refused module under `stopped`, so other
 rules can still run. Keep the layout and modules together. For reproducible results pin the packages that built
@@ -282,7 +281,7 @@ In a page, what takes or gives a text is `call(name, text, number)`, and `open_m
 
 ## Profiles along lines
 
-These additional imports from `core` leave earlier words and the module format unchanged. A module using them needs a host with these imports. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
+A module using them needs a host with these imports. Profiles, readings, lists, places and selectors are `i32`. Offsets and measured values are `f64` in micrometers. Shares and rates are plain `f64` ratios. Pass zero in unused numeric slots. Handles expire at the next judgement.
 
 | Word | Answer |
 | --- | --- |

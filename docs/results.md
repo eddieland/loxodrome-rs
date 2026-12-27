@@ -51,13 +51,13 @@ A fatal problem has no judged id. An unknown table has its kind as target.
 | --- | --- |
 | Row or identity | `invalid_row`, `invalid_id`, `duplicate_id` |
 | Drawing | `invalid_position`, `invalid_height`, `height_count` |
-| Property name | `unknown_property`, `reverse_property`, `repeated_property` |
+| Property name | `unknown_property`, `reverse_property` |
 | Value | `invalid_choice`, `invalid_text`, `invalid_boolean`, `invalid_number`, `missing_unit`, `invalid_unit` |
 | Link | `invalid_link`, `wrong_link_kind`, `missing_target` |
 | Whole map | `unreadable_map`, `invalid_json`, `invalid_map`, `invalid_header`, `unknown_kind`, `invalid_table` |
 
 A valid outline supplies its first vertex as `at`. Without a trusted drawing this
-field is null. Rejected rows stay out of the live columns. To keep the other
+field is null. An `invalid_unit` leaves the field unreadable and the rest of the row available. For other defects, rejected rows stay out of the live columns. To keep the other
 properties safely, the reader would need a state for a rejected cell distinct from
 an omitted property or an explicit null. Every read would have to carry that state
 through comparisons, link counts, reverse lists, settings, saved measurements and

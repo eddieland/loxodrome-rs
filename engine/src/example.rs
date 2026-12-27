@@ -218,7 +218,7 @@ impl Example {
           row.insert("heights_mm".to_owned(), json!(heights.map_err(of)?));
           continue;
         }
-        let there = schema.of(kind).find(|one| one.is_called(name));
+        let there = schema.of(kind).find(|one| one.name == *name);
         let Some((base, quantity)) = quantity(schema, value).map_err(of)? else {
           let there = there.filter(|there| !value.is_null() && schema.quantities.contains_key(&there.holds));
           if let Some(there) = there {

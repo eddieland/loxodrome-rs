@@ -32,14 +32,12 @@ about = "What stands in it."
 
 [kind.Frame]
 is = "line"
-was = ["Rack"]
 about = "What hangs or stands on posts."
 
 [kind.Frame.height]
 holds = "Length"
 unit = "cm"
 may_be_none = true
-was = ["tallness"]
 about = "From the ground to its top. None: it hangs from a tree."
 
 [kind.Frame.corner]
@@ -125,7 +123,6 @@ def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
                 "link": "" if not (one.links or one.reverse_of) else "several" if one.several else "one",
                 "at_least": one.at_least,
                 "reverse_of": one.reverse_of.name if one.reverse_of else None,
-                "old_names": one.old_names,
                 "about": one.about,
             }
             for one in schema.of(kind)
@@ -135,7 +132,6 @@ def test_the_printed_classes_say_what_the_layout_says(tmp_path: Path) -> None:
         assert said["is"] == [base.table for base in kind.__mro__[1:] if base in schema.all_kinds]
     units = {one.type.__name__: one.type.units for one in schema.properties if issubclass(one.type, Quantity)}
     assert units == layout["quantities"]
-    assert kinds["frame"]["old_names"] == {"rack": "Rack"}
 
 
 def test_a_layout_says_which_words_lie_beside_it(tmp_path: Path) -> None:
@@ -212,7 +208,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
     [
         (
             lambda text: text.replace('unit = "cm"', 'unit = "ell"'),
-            r"^schema.toml:23: Frame.height is a Length, .*'?ell",
+            r"^schema.toml:22: Frame.height is a Length, .*'?ell",
         ),
         (lambda text: text.replace('unit = "kg"\n', ""), r"RopeNet.holds_up needs a unit: g, kg"),
         (lambda text: text.replace('links = "Post"', 'links = "Pole"'), r'RopeNet.posts links to "pole"'),
@@ -221,7 +217,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
             r"Corner.things turns Frame.posts around",
         ),
         (lambda text: text.replace("may_be_none = true", 'may_be_none = "yes"', 1), r"true or false"),
-        (lambda text: text.replace('was = ["tallness"]', 'was = ["corner"]'), r"Frame.corner is a name of"),
+        (lambda text: text.replace("at_least = 2", 'was = ["old"]'), r'a property has no "was"'),
         (lambda text: text.replace("at_least = 2", "atleast = 2"), r'a property has no "atleast"'),
         (lambda text: text.replace('limits_by = ["age_group"', 'limits_by = ["age"'), r"no kind has a property age"),
         (lambda text: text.replace('about = "Who made it."', ""), r"Post.maker needs `about"),
@@ -232,8 +228,6 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
         (lambda text: text.replace("kind.Post.count", "kind.Post.to_string"), r"Post.to_string has a name that is"),
         (lambda text: text.replace("Weight", "Readonly"), r"Readonly is the name of something else in code"),
         (lambda text: text.replace("kind.RopeNet.age_group", 'kind.RopeNet."über"'), r"^schema.toml:4\d: .*no name"),
-        (lambda text: text.replace('["tallness"]', '["how tall"]'), r'^schema.toml:23: Frame.height was "how tall"'),
-        (lambda text: text.replace('was = ["Rack"]', 'was = ["Length"]'), r"Length is the name of a quantity"),
         (lambda text: text.replace("quantity.Weight", "quantity.Length"), r"^schema.toml:6: Length is there already"),
         (lambda text: text.replace("g = 1,", "g = 1, mg = 0.001,"), r"the smallest unit counts 1"),
         (lambda text: text.replace("g = 1,", "g = 1, t = inf,"), r"the smallest unit counts 1"),

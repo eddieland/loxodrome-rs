@@ -109,7 +109,7 @@ In the layout, kinds and properties are lists. Their order assigns the numbers t
 
 A parent kind has no row table or kind number. In [`tests/park`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/schema.toml) a net and a slide are each a frame. A rule on frames is then a rule on both.
 
-The row reader accepts declared old names. A property outside the schema rejects its row, since ignoring a spelling mistake could change a verdict. An unknown kind refuses the snapshot. A newer schema may change which rules or reverse links cover a whole table. See [[Engine]].
+Use the names in the current schema. When a name changes, update the maps, profiles and rules together. A property outside the schema rejects its row, since ignoring a spelling mistake could change a verdict. An unknown kind refuses the snapshot. A newer schema may change which rules or reverse links cover a whole table. See [[Engine]].
 
 **The check of the schema is stricter than any one language.** Names must work in all three languages. Reserved words and names that collide in camel case are refused. The `about` text becomes the comment above the generated type. Each quantity has exactly one unit that counts 1, the smallest. Values are kept in that one.
 

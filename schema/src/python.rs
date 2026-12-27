@@ -62,15 +62,6 @@ pub fn print(layout: &Layout) -> String {
         "\n    {name}: {holds} = {made}\n    \"{}\"\n",
         escaped(&one.about)
       );
-      for old in &one.old_names {
-        names.insert("renamed");
-        let _ = writeln!(body, "    {old} = renamed({name})");
-      }
-    }
-  }
-  for kind in layout.kinds.values() {
-    for old in kind.old_names.values() {
-      let _ = writeln!(body, "\n\n{old} = {}", kind.class);
     }
   }
   for one in layout.callable() {

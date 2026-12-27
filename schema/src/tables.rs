@@ -9,8 +9,8 @@ use toml::de::{DeTable, DeValue};
 use crate::layout::{BUILT_IN, Held, Kind, Layout, Measure, PLAIN, Property, Units, built_in, list, table};
 
 const TOP: [&str; 6] = ["name", "version", "limits_by", "quantity", "kind", "measure"];
-const OF_KIND: [&str; 3] = ["is", "about", "was"];
-const OF_PROPERTY: [&str; 10] = [
+const OF_KIND: [&str; 2] = ["is", "about"];
+const OF_PROPERTY: [&str; 9] = [
   "holds",
   "unit",
   "choice",
@@ -19,7 +19,6 @@ const OF_PROPERTY: [&str; 10] = [
   "reverse",
   "at_least",
   "may_be_none",
-  "was",
   "about",
 ];
 
@@ -137,11 +136,6 @@ impl File<'_> {
     } else {
       kind.shape = is;
     }
-    kind.old_names = self
-      .texts(said, "was")?
-      .into_iter()
-      .map(|old| (table(&old), old))
-      .collect();
     for (key, value) in said.iter() {
       let property = key.get_ref().as_ref();
       let DeValue::Table(one) = value.get_ref() else {
@@ -176,7 +170,6 @@ impl File<'_> {
       of: of.to_owned(),
       unit: self.text(said, "unit")?,
       optional: self.yes(said, "may_be_none")?,
-      old_names: self.texts(said, "was")?,
       at_least: self.whole(said, "at_least")?.unwrap_or(0),
       about: self
         .text(said, "about")?
