@@ -7,6 +7,7 @@ import sqlite3
 import time
 from collections import Counter, defaultdict
 from contextlib import closing
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
@@ -23,11 +24,13 @@ def night(source: Path, folder: Path, now: int, ask: Register = inspections, bud
     park = Use(PARK)
     with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        (taken,) = db.execute("SELECT taken_utc FROM export").fetchone()
+        (taken,) = db.execute("SELECT taken_utc FROM export").fetchone() or (None,)
         rows = {"crs": "OGC:CRS84", "units": {"pit": {"depth": "mm"}}, "pit": pits(db), "chute": chutes(db)}
 
     first = Use(PARK, only=park.rule("pit.depth").file)
-    plan = judge(first, rows, record_passes=True)
+    required = (PARK / "required.txt").read_text().split()
+    finished: dict[str, dict[str, str]] = {"plan": {}, "report": {}}
+    plan = judge(first, rows, record_passes=True, finished=finished["plan"])
     wanted = [f["subjects"][0] for f in plan["findings"] if f["rule"] == "pit.depth"]
     folder.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(folder / "cache.sqlite")) as cache, cache:
@@ -41,7 +44,10 @@ def night(source: Path, folder: Path, now: int, ask: Register = inspections, bud
         "versions": versions(park),
         "rows": rows,
         "plan": plan,
-        "report": judge(park, rows, record_passes=True),
+        "required": required,
+        "rule_kinds": {one.rule.id: one.rule.kind.table for one in park.rules},
+        "report": judge(park, rows, record_passes=True, finished=finished["report"]),
+        "finished": finished,
         "previous": last.name if last else None,
     }
     run["changes"] = compare(previous, run)
@@ -69,16 +75,42 @@ def versions(park: Use) -> Row:
     }
 
 
-def compare(previous: Row | None, current: Row) -> dict[str, list[str]]:
+def _survey_time(run: Row) -> datetime | None:
+    stamp = run.get("data_utc")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        # Python 3.10 expects a numeric UTC offset.
+        instant = datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+    except ValueError:
+        return None
+    return instant if instant.tzinfo is not None else None
+
+
+def _survey_note(previous: Row | None, current: Row) -> str:
+    if previous is None:
+        return ""
+    then, now = _survey_time(previous), _survey_time(current)
+    if then is None or now is None:
+        return "A survey time is missing or invalid."
+    if now == then:
+        return "The two surveys have the same time."
+    if now < then:
+        return "The current survey is older than the previous one."
+    return ""
+
+
+def compare(previous: Row | None, current: Row) -> Row:
     """Compare keyed answers. A disappearance alone proves nothing."""
     before = _by_key(previous) if previous else {}
     after = _by_key(current)
     common = before.keys() & after.keys()
     gone = sorted(before.keys() - after.keys())
     passed = Counter(current["report"].get("passed", []))
+    note = _survey_note(previous, current)
     fixed = []
     for key in gone:
-        if previous is None or passed[key] != len(before[key]):
+        if previous is None or note or passed[key] != len(before[key]):
             continue
         if any(status != "findings" for status, _ in before[key]):
             continue
@@ -92,6 +124,7 @@ def compare(previous: Row | None, current: Row) -> dict[str, list[str]]:
         "changed": sorted(k for k in common if before[k] != after[k]),
         "gone": gone,
         "fixed": fixed,
+        "survey_note": note,
     }
 
 

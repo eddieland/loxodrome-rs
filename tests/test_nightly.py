@@ -23,6 +23,8 @@ from example.nightly.sheet import sheet
 from example.nightly.source import Row, answers, chutes, pits, seed
 
 NOW = 1780354800
+FIRST = "2026-06-01T15:00:00Z"
+NEXT = "2026-06-02T15:00:00Z"
 
 
 def test_ordinary_reports_cannot_tell_a_pass_from_a_missing_pit() -> None:
@@ -49,9 +51,11 @@ def test_passing_pairs_use_the_finding_key_and_keep_repeats() -> None:
     passed = judge(use, rows, record_passes=True)
     assert passed["passed"] == [item["key"] for item in failures["findings"]] == ["post.near/S%2F%25/P%40"] * 2
     run = {"versions": versions(use), "rows": {"search": []}}
-    assert compare({**run, "report": failures}, {**run, "report": passed})["fixed"] == ["post.near/S%2F%25/P%40"]
+    before = {**run, "data_utc": FIRST, "report": failures}
+    after = {**run, "data_utc": NEXT, "report": passed}
+    assert compare(before, after)["fixed"] == ["post.near/S%2F%25/P%40"]
     passed["passed"].pop()
-    assert not compare({**run, "report": failures}, {**run, "report": passed})["fixed"]
+    assert not compare(before, after)["fixed"]
 
 
 def test_one_loader_per_kind(tmp_path: Path) -> None:
@@ -117,6 +121,7 @@ def test_two_rounds_and_receivers(tmp_path: Path) -> None:
         db.execute("UPDATE landing SET sand_cm=30 WHERE tag IN ('A','D')")
         db.execute("UPDATE landing SET sand_cm=24 WHERE tag='B'")
         db.execute("DELETE FROM landing WHERE tag='E'")
+        db.execute("UPDATE export SET taken_utc=?", (NEXT,))
     third = night(source, tmp_path, NOW + 86400, ask)
     result = json.loads(third.read_text())
     assert result["changes"]["new"] == ["pit.depth/PB", "search.recent/all-inspections%2Fv1%2FPB"]
@@ -155,6 +160,7 @@ def test_mat_with_a_leftover_depth_does_not_prove_a_fix(tmp_path: Path) -> None:
     night(source, tmp_path, NOW)
     with closing(sqlite3.connect(source)) as db, db:
         db.execute("UPDATE landing SET surface='mat', sand_cm=30 WHERE tag='A'")
+        db.execute("UPDATE export SET taken_utc=?", (NEXT,))
     run = json.loads(night(source, tmp_path, NOW + 1).read_text())
     pit = next(row for row in run["rows"]["pit"] if row["id"] == "PA")
     assert pit["depth"] is None
@@ -189,6 +195,7 @@ def test_no_credit_for_a_stopped_rule_or_changed_terms(tmp_path: Path, monkeypat
     first = json.loads(night(source, tmp_path, NOW, budget=0).read_text())
     with closing(sqlite3.connect(source)) as db, db:
         db.execute("UPDATE landing SET sand_cm=40")
+        db.execute("UPDATE export SET taken_utc=?", (NEXT,))
     after = json.loads(night(source, tmp_path, NOW + 1).read_text())
     changed = deepcopy(after)
     changed["versions"]["rules"]["pit.depth"]["version"] += 1
@@ -257,18 +264,36 @@ def test_a_late_stop_discards_even_passes_already_measured() -> None:
     assert not report["passed"]
 
 
-def test_a_switched_off_job_is_skipped_and_an_emitted_target_can_pass() -> None:
+def test_a_switch_in_the_settings_needs_a_named_allowance(tmp_path: Path) -> None:
     net = Use(Path("tests/park"), only=Path("tests/park/rules/net_tested.py"))
     rows: Row = {
         "crs": "OGC:CRS84",
         "units": {"net": {"tested_with": "kg"}},
         "net": [{"id": "N", "geometry": [[0, 0], [1000, 0]], "age_group": "all", "tested_with": 300, "corner": "old"}],
         "corner": [{"id": "old", "part_of": None}],
+        "pit": [{"id": "P", "geometry": {"shell": [[0, 0], [1000, 0], [1000, 1000]]}}],
     }
-    off = judge(net, rows, record_passes=True)
+    finished: dict[str, str] = {}
+    off = judge(net, rows, record_passes=True, finished=finished)
     assert not off["passed"] and not off["findings"] and not off["gaps"] and not off["stopped"]
+    path = tmp_path / "run.json"
+    run = {
+        "versions": versions(net),
+        "rows": rows,
+        "required": ["net.tested"],
+        "rule_kinds": {"net.tested": "net"},
+        "finished": {"report": finished},
+        "plan": off,
+        "report": off,
+    }
+    path.write_text(json.dumps(run))
+    assert not ready(path)
+    assert ready(path, allow_off=["net.tested"])
     rows["net"][0]["corner"] = None
     assert judge(net, rows, record_passes=True)["passed"] == ["net.tested/N"]
+
+
+def test_an_emitted_target_can_pass() -> None:
     room = Use(Path("tests/park"), only=Path("tests/park/rules/post_room.py"))
     frames = json.loads(Path("tests/park/three.json").read_text())
     emitted = judge(room, frames, record_passes=True)
@@ -276,7 +301,9 @@ def test_a_switched_off_job_is_skipped_and_an_emitted_target_can_pass() -> None:
     frames["slide"][2]["geometry"] = [[-10000, 10000], [10000, 10000]]
     crowded = judge(room, frames, record_passes=True)
     run = {"versions": versions(room), "rows": {"search": []}}
-    assert compare({**run, "report": crowded}, {**run, "report": emitted})["fixed"] == emitted["passed"]
+    before = {**run, "data_utc": FIRST, "report": crowded}
+    after = {**run, "data_utc": NEXT, "report": emitted}
+    assert compare(before, after)["fixed"] == emitted["passed"]
 
 
 def test_a_deferred_request_can_time_out_and_then_succeed(tmp_path: Path) -> None:
@@ -292,6 +319,8 @@ def test_a_deferred_request_can_time_out_and_then_succeed(tmp_path: Path) -> Non
     assert key in failed["changes"]["changed"]
     empty = json.loads(night(source, tmp_path, NOW + 2, lambda pit: []).read_text())
     assert key in empty["changes"]["changed"]
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE export SET taken_utc=?", (NEXT,))
     fresh = json.loads(night(source, tmp_path, NOW + 86402, lambda pit: [("V", NOW)]).read_text())
     assert key in fresh["changes"]["fixed"]
 
@@ -303,6 +332,7 @@ def test_finding_to_gap_is_changed_and_a_duplicate_cannot_prove_a_fix(tmp_path: 
     with closing(sqlite3.connect(source)) as db, db:
         db.execute("UPDATE landing SET sand_cm=NULL WHERE tag='A'")
         db.execute("UPDATE landing SET sand_cm=30 WHERE tag='E'")
+        db.execute("UPDATE export SET taken_utc=?", (NEXT,))
     second = json.loads(night(source, tmp_path, NOW + 1, budget=0).read_text())
     assert "pit.depth/PA" in second["changes"]["changed"]
     assert second["changes"]["fixed"] == ["pit.depth/PE"]
@@ -335,3 +365,80 @@ def test_compiled_park_matches_the_saved_report(tmp_path: Path) -> None:
     assert json.loads(full.stdout) == saved["report"]
     del saved["report"]["passed"], saved["report"]["tried"]["passed"]
     assert json.loads(ordinary.stdout) == saved["report"]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "later", "reason"),
+    [
+        (FIRST, "2026-06-01T17:00:00+02:00", "same time"),
+        (FIRST, "2026-06-01T16:00:00+02:00", "older"),
+        (FIRST, None, "missing"),
+        (None, NEXT, "missing"),
+        (FIRST, "unknown", "invalid"),
+        (FIRST, "2026-06-01T14:01:00-01:00", ""),
+    ],
+)
+def test_csv_requires_newer_survey_even_when_the_run_is_later(
+    tmp_path: Path, earlier: str | None, later: str | None, reason: str
+) -> None:
+    source = tmp_path / "park.db"
+    seed(source)
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE export SET taken_utc=?", (earlier,))
+    night(source, tmp_path, NOW, budget=0)
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE export SET taken_utc=?", (later,))
+        db.execute("UPDATE landing SET sand_cm=30 WHERE tag='A'")
+    path = night(source, tmp_path, NOW + 86400, budget=0)
+    run = json.loads(path.read_text())
+    assert "pit.depth/PA" in run["report"]["passed"]
+    assert run["changes"]["fixed"] == ([] if reason else ["pit.depth/PA"])
+    out = io.StringIO()
+    sheet(path, out)
+    row = next(row for row in csv.DictReader(io.StringIO(out.getvalue())) if row["key"] == "pit.depth/PA")
+    assert row["status"] == ("unconfirmed" if reason else "fixed")
+    assert reason in row["reason"]
+
+
+def test_gate_names_silent_rule_and_requires_a_specific_allowance(tmp_path: Path) -> None:
+    source = tmp_path / "park.db"
+    seed(source)
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE landing SET surface='mat'")
+    path = night(source, tmp_path, NOW)
+    run = json.loads(path.read_text())
+    assert run["required"] == ["pit.depth", "search.recent"]
+    assert run["report"]["passed"] == run["report"]["findings"] == []
+    assert not ready(path)
+    cmd = [sys.executable, "-m", "example.nightly.gate", str(path)]
+    for extra, expected in [([], 1), (["--allow-off", "search.recent"], 1), (["--allow-off", "pit.depth"], 0)]:
+        result = subprocess.run([*cmd, *extra], capture_output=True, text=True)
+        assert result.returncode == expected and result.stdout.strip() == ("no" if expected else "yes")
+        assert "pit.depth" in result.stderr and "off" in result.stderr
+
+
+def test_gate_checks_the_saved_list_even_when_a_rule_is_silent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "park.db"
+    seed(source)
+    with closing(sqlite3.connect(source)) as db, db:
+        db.execute("UPDATE landing SET sand_cm=30")
+    path = night(source, tmp_path, NOW)
+    run = json.loads(path.read_text())
+    assert not run["rows"]["search"] and ready(path)
+    assert not ready(path, ["chute.exit"], allow_off=["chute.exit"])
+    assert "chute.exit is on trial" in capsys.readouterr().err
+    for state, reason in [("trial", "on trial"), (None, "set aside"), ("stopped", "broken example")]:
+        changed = deepcopy(run)
+        if state == "stopped":
+            changed["report"]["stopped"].append({"rule": "search.recent", "why": "broken example"})
+        changed["finished"]["report"]["search.recent"] = state
+        path.write_text(json.dumps(changed))
+        assert not ready(path, allow_off=["search.recent"])
+        message = capsys.readouterr().err
+        assert "search.recent" in message and reason in message
+    run["report"]["passed"].remove("pit.depth/PA")
+    path.write_text(json.dumps(run))
+    assert not ready(path, allow_off=["pit.depth"])
+    assert "pit.depth/PA" in capsys.readouterr().err

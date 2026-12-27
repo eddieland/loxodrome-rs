@@ -47,9 +47,10 @@ def sheet(path: Path, stream: TextIO) -> None:
     for problem in report["problems"]:
         key = problem["key"]
         out.writerow({"change": changes[key], "status": "problem", "key": key, "reason": problem["text"]})
+    note = run["changes"].get("survey_note", "No survey time comparison was saved.")
     for key in run["changes"]["gone"]:
-        status = "fixed" if key in run["changes"]["fixed"] else "unconfirmed"
-        out.writerow({"change": "gone", "status": status, "key": key})
+        status = "fixed" if not note and key in run["changes"]["fixed"] else "unconfirmed"
+        out.writerow({"change": "gone", "status": status, "key": key, "reason": note})
 
 
 if __name__ == "__main__":
