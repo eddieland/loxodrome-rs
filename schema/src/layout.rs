@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 
 /// The form of the JSON. It goes up when a program that reads it has to change.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// Units of a quantity, and what each one counts in the smallest.
 pub type Units = IndexMap<String, f64>;

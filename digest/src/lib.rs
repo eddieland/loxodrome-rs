@@ -104,16 +104,16 @@ mod tests {
 
   fn layout() -> Value {
     json!({
-      "format": 1, "name": "park", "version": 3, "digest": "x", "words": {"words.py": "1"}, "measures": {"sag": {}},
+      "format": 2, "name": "park", "version": 3, "digest": "x", "words": {"words.py": "1"}, "measures": {"sag": {}},
       "limits_by": [], "quantities": {"Length": {"mm": 1000.0, "in": 25_400.5}},
-      "kinds": [{"name": "post", "class": "Post", "number": 0, "is": [], "about": "It stands.", "details": {"about": "About"},
+      "kinds": [{"name": "post", "class": "Post", "number": 0, "is": [], "about": "It stands.",
         "properties": [{"number": 0, "name": "wood", "unit": null, "optional": true, "choices": ["", "oak"], "about": "What."}]}],
     })
   }
 
   #[test]
   fn it_is_the_one_that_the_contract_defines() {
-    let text = r#"{"kinds":[{"details":{"about":"About"},"name":"post","number":0,"properties":[{"choices":["","oak"],"name":"wood","number":0,"optional":true}]}],"name":"park","quantities":{"Length":{"in":25400.5,"mm":1000}}}"#;
+    let text = r#"{"kinds":[{"name":"post","number":0,"properties":[{"choices":["","oak"],"name":"wood","number":0,"optional":true}]}],"name":"park","quantities":{"Length":{"in":25400.5,"mm":1000}}}"#;
     assert_eq!(meaning(&layout()), text);
     // From another program: FNV-1a of nothing and of "a".
     assert_eq!([digest(""), digest("a")], ["cbf29ce484222325", "af63dc4c8601ec8c"]);
@@ -133,7 +133,7 @@ mod tests {
       ("/kinds/0/properties/0/optional", json!(false)),
       ("/kinds/0/properties/0/choices/1", json!("pine")),
       ("/quantities/Length/mm", json!(1001)),
-      ("/kinds/0/details", json!({"about": "Else"})),
+      ("/kinds/0/name", json!("pole")),
     ] {
       let mut other = layout();
       *other.pointer_mut(path).unwrap() = value;

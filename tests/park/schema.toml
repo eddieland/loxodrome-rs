@@ -2,7 +2,7 @@
 
 name = "park"
 version = 2
-limits_by = ["corner", "age_group", "staffed", "has_rail"]
+limits_by = ["corner", "age_group", "staffed", "has_rail", "is_wet"]
 
 [quantity.Weight]
 units = { g = 1, kg = 1000 }
@@ -78,6 +78,11 @@ about = "How deep the sand is, if there is any."
 [kind.Chute]
 is = "line"
 about = "A way down into a pit, drawn from the top."
+
+[kind.Chute.corner]
+link = "Corner"
+may_be_none = true
+about = "The part of the park that the ride belongs to."
 
 [kind.Chute.into]
 link = "Pit"

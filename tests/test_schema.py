@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import Schema, core
+from loxodrome.rules import Schema, SchemaError, core
 from loxodrome.rules.load import schema_at
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Thing, schema_of
@@ -188,12 +188,12 @@ def test_classes_and_core_count_the_same_after_a_change(tmp_path: Path, monkeypa
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
     (tmp_path / "schema.toml").write_text(EVERYTHING)
-    before = schema_at(tmp_path).layout
+    schema_at(tmp_path)
     new = '[kind.Corner.size]\nholds = "number"\nabout = "x"\n\n[kind.Frame]'
     (tmp_path / "schema.toml").write_text(EVERYTHING.replace("[kind.Frame]", new))
-    schema = schema_at(tmp_path)
-    # The classes of this process are the old ones, so the core has to be told of those.
-    assert (schema.layout, "size" in [one.name for one in schema.properties]) == (before, False)
+    for _ in range(2):
+        with pytest.raises(SchemaError, match="Restart Python"):
+            schema_at(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds")
 
 
@@ -217,7 +217,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
             r"Corner.things turns Frame.posts around",
         ),
         (lambda text: text.replace("may_be_none = true", 'may_be_none = "yes"', 1), r"true or false"),
-        (lambda text: text.replace("at_least = 2", 'was = ["old"]'), r'a property has no "was"'),
+        (lambda text: text.replace("at_least = 2", 'was = ["past"]'), r'a property has no "was"'),
         (lambda text: text.replace("at_least = 2", "atleast = 2"), r'a property has no "atleast"'),
         (lambda text: text.replace('limits_by = ["age_group"', 'limits_by = ["age"'), r"no kind has a property age"),
         (lambda text: text.replace('about = "Who made it."', ""), r"Post.maker needs `about"),

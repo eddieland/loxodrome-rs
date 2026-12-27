@@ -101,8 +101,8 @@ fn a_list_with_an_unknown_member_never_shrinks() {
 }
 
 fn line_rule(layout: &Value) -> (i32, Inputs) {
-  let section = json!({"format":1, "words_of_core":1, "schema":layout["digest"],
-    "rule":{"id":"line.cross","version":1,"kind":"line","text":"Every crossing matters.",
+  let section = json!({"format":2, "words_of_core":1, "schema":layout["digest"],
+    "rule":{"numbers": [],"id":"line.cross","version":1,"kind":"line","text":"Every crossing matters.",
     "limit":{"name":"max_count","value":0,"stricter":1,"why":"Keep lines apart"},
     "reach":{"count":1000,"unit":"um","of":"Length"}}});
   let number = crate::judge::open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();

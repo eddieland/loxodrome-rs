@@ -38,7 +38,7 @@ The large WebAssembly median rose 10.4% in the batches above. To check whether t
 
 The large WebAssembly increase did not persist. All paired shifts were smaller than the spread of the differences. The small WebAssembly map ran slower in 26 of 40 pairs. These measurements cannot rule out a small regression.
 
-For this check both builds ran on CPUs 2 and 3. Native used the second sample of each fresh driver invocation. Python kept a separate interpreter open for each build. Both discarded three warmup pairs. Node kept both engines open in the same process and discarded six warmup pairs per size. It checked the old report fields before and after each edit.
+For this check both builds ran on CPUs 2 and 3. Native used the second sample of each fresh driver invocation. Python kept a separate interpreter open for each build. Both discarded three warmup pairs. Node kept both engines open in the same process and discarded six warmup pairs per size. It compared the fields shared by the two revisions before and after each edit.
 
 ## How to repeat it
 

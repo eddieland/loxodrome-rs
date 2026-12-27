@@ -37,7 +37,7 @@ fn example(depth: i64, fails: bool) -> Value {
 fn tried(name: &str, limit: (&str, i64), examples: &[Value], body: &str, map: &[Option<i64>]) -> Value {
   let about = json!({
     "properties": [["pit", "depth"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "pit.deep", "version": 1, "text": "Deep.", "kind": "pit", "link": null,
       "limit": {"name": limit.0, "value": mm(limit.1), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -72,7 +72,7 @@ fn told(name: &str, about: Value, body: &str, map: &Value) -> Value {
 fn run(name: &str, about: Value, body: &str, map: &Value, as_json: bool) -> Output {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let mut section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
+    "format": 2, "words_of_core": 1, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
     "files": ["rules/some.py"],
   });
   for (key, value) in about.as_object().expect("it is an object") {
@@ -144,8 +144,36 @@ fn a_sound_rule_and_what_it_measured() {
     cost["steps"].as_f64().is_some_and(|steps| steps > 5.0 && steps < 50.0),
     "{cost}"
   );
-  assert_eq!(map["fail"], json!([["pit-0", "150 mm", "200 mm"]]));
+  assert_eq!(map["fail"], json!([["pit-0", "150 mm", "200 mm (min_depth_mm)"]]));
   assert_eq!(map["nearly_fail"][0], json!(["pit-1", "250 mm", "200 mm"]));
+}
+
+#[test]
+fn a_gap_with_a_slash_in_its_id_is_not_a_near_pass() {
+  let about = json!({
+    "properties": [["chute", "staffed"]],
+    "rule": {
+      "id": "chute.clear", "version": 1, "text": "Clear.", "kind": "chute", "numbers": [],
+      "limit": {"name": "min_width_mm", "value": mm(100), "stricter": -1, "why": "Space"},
+      "exceptions": [{"where": {"staffed": true}, "limit": mm(50)}],
+    },
+    "examples": [{
+      "name": "Unstaffed", "things": [{"id": "A", "kind": "chute", "at": [[0, 0], [2, 0]], "values": {"staffed": false}}],
+      "expect": [{"on": "A", "value": mm(75), "at": [0, 0]}],
+    }],
+  });
+  let map = json!({"chute": [
+    {"id": "c/one", "at": [[0, 0], [2000, 0]]},
+    {"id": "staffed", "at": [[0, 0], [2000, 0]], "staffed": true},
+  ]});
+  let body = "(f64.store (i32.const 16) (f64.const 75000)) (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
+  let report = told("gap-with-slash", about, body, &map);
+  assert_eq!(report["map"]["no_verdict"], 1, "{report:#}");
+  assert_eq!(
+    report["map"]["nearly_fail"],
+    json!([["staffed", "75 mm", "50 mm"]]),
+    "{report:#}"
+  );
 }
 
 #[test]
@@ -153,7 +181,10 @@ fn what_a_finding_names_beside_the_thing() {
   let next = "(if (f64.eq (local.get $depth) (f64.const 150000)) (then (drop (call $name (i32.const 1)))))";
   let body = format!("{DEPTH} {next} (i32.const 0)");
   let told = tried("names", ("min_depth_mm", 200), &sound(), &body, &SOME);
-  assert_eq!(told["map"]["fail"], json!([["pit-0", "150 mm", "200 mm", "pit-1"]]));
+  assert_eq!(
+    told["map"]["fail"],
+    json!([["pit-0", "150 mm", "200 mm (min_depth_mm)", "pit-1"]])
+  );
 }
 
 #[test]
@@ -260,7 +291,7 @@ fn what_nobody_knows_of_the_other_end() {
     (f64.store (i32.const 16) (local.get $depth)) (i32.store (i32.const 24) (i32.const -1)) (i32.const 0)";
   let about = json!({
     "properties": [["pit", "depth"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "chute.sand", "version": 1, "text": "Sand.", "kind": "chute", "link": "into",
       "limit": {"name": "min_depth_mm", "value": mm(200), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -302,7 +333,7 @@ fn a_link_taken_for_none() {
   let none = json!([{"on": "S", "value": mm(0), "at": [0, 0], "shown": {}}]);
   let about = json!({
     "properties": [["frame", "posts"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "slide.stands", "version": 1, "text": "Stands.", "kind": "slide", "link": null,
       "limit": {"name": "min_mm", "value": mm(1), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -330,7 +361,7 @@ fn a_whole_number_with_a_name_that_is_not_ascii() {
   few["expect"][0]["value"] = json!(3);
   let mut about = json!({
     "properties": [["pit", "depth"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "pit.deep", "version": 1, "text": "Deep.", "kind": "pit", "link": null,
       "limit": {"name": "min_plätzé", "value": 5, "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -357,7 +388,7 @@ fn a_link_that_nobody_knows_may_pass() {
   ];
   let about = json!({
     "properties": [["post", "carries"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "post.alone", "version": 1, "text": "Alone.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(2), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -442,7 +473,7 @@ fn on_posts(group: &str, count: i64, fails: bool) -> Value {
 fn posts(examples: &[Value]) -> Value {
   json!({
     "properties": [["frame", "posts"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "frame.posts", "version": 1, "text": "Few.", "kind": "frame", "link": "posts",
       "limit": {"name": "max_um", "value": um(3), "stricter": 1, "why": "So"},
       "exceptions": [{"where": {"age_group": "toddlers"}, "limit": um(1), "off": null}],
@@ -468,7 +499,7 @@ fn an_exception_and_the_stricter_end_of_a_link() {
   let said = told("exception", posts(&near), POSTS, &map);
   says(&said, "wrong", &[]);
   says(&said, "look", &[]);
-  assert_eq!(said["map"]["fail"], json!([["F/Q", "2 um", "1 um"]]));
+  assert_eq!(said["map"]["fail"], json!([["F/Q", "2 um", "1 um (max_um)"]]));
   assert_eq!(said["map"]["nearly_fail"], json!([["F/P", "2 um", "3 um"]]));
 
   let weak = [near[0].clone(), near[1].clone()];
@@ -528,7 +559,7 @@ fn a_limit_of_zero() {
   let about = |name: &str| {
     json!({
       "properties": [["pit", "depth"]],
-      "rule": {
+      "rule": {"numbers": [],
         "id": "pit.empty", "version": 1, "text": "Empty.", "kind": "pit", "link": null,
         "limit": {"name": name, "value": mm(0), "stricter": 1, "why": "So"}, "exceptions": [],
       },
@@ -583,7 +614,7 @@ fn a_row_that_the_engine_left_out() {
   map["pit"][0]["at"] = json!([[0, 0], [2_000, 0]]);
   let about = json!({
     "properties": [["pit", "depth"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "pit.deep", "version": 1, "text": "Deep.", "kind": "pit", "link": null,
       "limit": {"name": "min_depth_mm", "value": mm(200), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -604,7 +635,7 @@ fn a_row_that_the_engine_left_out() {
 fn a_link_to_what_is_not_on_the_map() {
   let about = json!({
     "properties": [["pit", "depth"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "pit.deep", "version": 1, "text": "Deep.", "kind": "pit", "link": null,
       "limit": {"name": "min_depth_mm", "value": mm(200), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -719,7 +750,7 @@ fn the_text_for_people() {
   let about = |examples: &[Value]| {
     json!({
       "properties": [["pit", "depth"]],
-      "rule": {
+      "rule": {"numbers": [],
         "id": "pit.deep", "version": 1, "text": "Deep.", "kind": "pit", "link": null,
         "limit": {"name": "min_depth_mm", "value": mm(200), "stricter": -1, "why": "So"}, "exceptions": [],
       },
@@ -779,7 +810,7 @@ fn a_unit_too_coarse_for_an_exception_only() {
   };
   let about = json!({
     "properties": [["frame", "posts"]],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "frame.room", "version": 1, "text": "Room.", "kind": "frame", "link": null,
       "limit": {"name": "max_room_m", "value": m(14), "stricter": 1, "why": "So"},
       "exceptions": [{"where": {"age_group": "toddlers"}, "limit": m(1), "off": null}],

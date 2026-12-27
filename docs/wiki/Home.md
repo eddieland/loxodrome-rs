@@ -35,7 +35,7 @@ Prefer a rule that is easy to read. Measure before making it faster. [[Decisions
 | Positions, intersections or proximity | [[Exact positions]] • [[Engine]] |
 | A walk between two lines | [[Along a line]] |
 | Limits, exceptions, examples or the pin on a finding | [[Rules]] • [[Missing values]] |
-| What a module can do or whether it still fits | [[Running a compiled rule]] • [[Old modules and new schemas]] |
+| What a module can do or whether it still fits | [[Running a compiled rule]] • [[Module checks]] |
 | A language | [[Python Compiler]] • [[Rust and TypeScript]] |
 | A command, page or Python runner | [[Hosts]] • [[Judging in pieces]] |
 | Time or memory | [[Profiling]] |

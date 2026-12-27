@@ -61,16 +61,19 @@ def test_read_every_key_back() -> None:
         assert (rule, judged, targets) == (answer["rule"], subjects[:split], subjects[split:])
 
 
-def test_single_link_has_a_finding() -> None:
+def test_single_finding_names_both_subjects() -> None:
     use = copy(USE)
     use.rules = [use.rule("post.near")]
     said = judge(use, json.loads((PARK / "single.json").read_text()))
-    assert [finding["key"] for finding in said["findings"]] == ["post.near/S/P"]
+    [finding] = said["findings"]
+    assert (finding["key"], finding["subjects"]) == ("post.near/S/P", ["S", "P"])
+    assert finding["limit"]["certain"] and not finding["limit"]["alternatives"]
     assert not (said["gaps"] or said["problems"] or said["stopped"])
 
 
 def test_both_ends_survive_the_same_uncertainty() -> None:
     gaps = [gap for gap in report()["gaps"] if gap["rule"] == "post.near"]
+    assert all("subject" not in g for g in gaps)
     assert [(g["key"], g["subjects"], g["reason"]) for g in gaps] == [
         ("post.near/L/R", ["L", "R"], "missing_value"),
         ("post.near/L/T", ["L", "T"], "missing_value"),

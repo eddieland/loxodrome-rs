@@ -12,7 +12,7 @@
 - [[Three hosts]]
 - [[Judging in pieces]]
 - [[Running a compiled rule]]
-- [[Old modules and new schemas]]
+- [[Module checks]]
 
 **The map**
 

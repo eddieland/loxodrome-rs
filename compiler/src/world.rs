@@ -54,7 +54,6 @@ pub struct KindOf {
   /// Names of the words that it has itself.
   pub words: HashMap<String, usize>,
   pub strange: Vec<(String, Problem)>,
-  old_tables: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -306,7 +305,6 @@ impl World {
         kinds: Kinds(kinds.into()),
         words: HashMap::new(),
         strange: Vec::new(),
-        old_tables: Vec::new(),
       });
     }
     world.quantities.push(QuantityOf {
@@ -570,7 +568,6 @@ impl World {
       kinds: Kinds(std::iter::once(own).chain(above).collect()),
       words: HashMap::new(),
       strange,
-      old_tables: Vec::new(),
     });
     number
   }
@@ -618,16 +615,6 @@ impl World {
     for number in found.iter().copied().chain(above.collect::<Vec<_>>()) {
       if !order.contains(&number) {
         order.push(number);
-      }
-    }
-    for constant in &file.inside.constants {
-      // `Seesaw = Balance`: an older name.
-      if let Some(Item::Kind(number)) = self.scopes[schema].get(name_of(&constant.value)).cloned() {
-        if let Some(Item::Strange(_)) = self.scopes[schema].get(&constant.name) {
-          continue;
-        }
-        self.kinds[number].old_tables.push(table(&constant.name));
-        self.scopes[schema].insert(constant.name.clone(), Item::Kind(number));
       }
     }
     self.order.clone_from(&order);

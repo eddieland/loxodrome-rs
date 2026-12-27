@@ -201,6 +201,8 @@ def report(outcome: Outcome, geometry: bool) -> Any:
             ("unit", text),
             ("limit_name", text),
             ("limit_value", integer),
+            ("limit_certain", pa.bool_()),
+            ("limit_alternatives", pa.list_(text)),
             ("limit_where", pa.map_(text, text)),
             ("lat_ndeg", integer),
             ("lon_ndeg", integer),
@@ -213,6 +215,8 @@ def report(outcome: Outcome, geometry: bool) -> Any:
     rows: list[dict[str, Any]] = []
     for item in outcome.findings:
         limit = item["limit"]
+        if "certain" not in limit or "alternatives" not in limit:
+            raise SchemaError("Run the rules again to include certainty and alternatives for each finding.")
         shown = [dict(name=name, **p) for name, p in item["shown"].items()]
         rows.append(
             dict(
@@ -222,10 +226,15 @@ def report(outcome: Outcome, geometry: bool) -> Any:
                 shown=shown,
                 limit_name=limit["name"],
                 limit_value=limit["value"],
+                limit_certain=limit["certain"],
+                limit_alternatives=limit["alternatives"],
                 limit_where=limit["where"],
             )
         )
-    rows.extend(dict(gap, status="gap") for gap in outcome.gaps)
+    for gap in outcome.gaps:
+        if "subject" in gap or "subjects" not in gap or "key" not in gap:
+            raise SchemaError("Run the rules again to give each gap a key and a subjects list.")
+        rows.append(dict(gap, status="gap"))
     rows.extend(
         dict(status="not_in_data", rule=rule, about=column, count=n)
         for (rule, column), n in sorted(outcome.not_in_data.items())

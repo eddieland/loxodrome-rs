@@ -53,7 +53,7 @@ pub(crate) fn schema() -> Value {
   right["is"] = json!(["both"]);
   let thing = kind(Some(2), "thing", "none", all);
   signed(
-    json!({"format": 1, "name": "s", "version": 1, "words": {}, "limits_by": [],
+    json!({"format": 2, "name": "s", "version": 1, "words": {}, "limits_by": [],
     "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
     "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right]}),
   )
@@ -475,9 +475,16 @@ fn a_bad_header_changes_nothing() {
   things(&mut map, &json!([{"id":"a","size":1}])).unwrap();
   for (rows, says) in [
     (json!({"thing":{"id":"a"}}), "write a list"),
-    (json!({"tree":[]}), "no kind"),
-    (json!({"one":[{"id":"a"}]}), "no kind"),
-    (json!({"removed":[1]}), "an id is a text"),
+    (
+      json!({"tree": []}),
+      "no kind \"tree\" among line, ring, thing, left, right",
+    ),
+    (
+      json!({"both": [{"id": "a"}]}),
+      "Choose a concrete kind for \"both\" from left, right",
+    ),
+    (json!({"item": [{"id": "a"}]}), "no kind \"item\""),
+    (json!({"removed": [1]}), "an id is a text"),
     (json!([]), "these are no rows"),
   ] {
     let said = edit(&mut map, &rows.to_string()).unwrap_err();
@@ -515,10 +522,25 @@ fn link_diagnostics_keep_the_input_row_after_skips_and_edits() {
 }
 
 #[test]
+fn a_base_kind_cannot_supply_rows_even_with_a_single_concrete_kind() {
+  let mut layout = schema();
+  layout["kinds"].as_array_mut().unwrap().pop();
+  let schema = Schema::read(&signed(layout).to_string()).unwrap();
+  assert_eq!(
+    schema.kind("both").unwrap_err(),
+    "Choose a concrete kind for \"both\" from left."
+  );
+}
+
+#[test]
 fn a_schema_of_another_form_is_refused() {
   let mut other = schema();
-  other["format"] = json!(2);
-  assert!(Schema::read(&other.to_string()).unwrap_err().contains("the form 2"));
+  other["format"] = json!(1);
+  assert!(
+    Schema::read(&other.to_string())
+      .unwrap_err()
+      .contains("cannot read format 1")
+  );
   let mut other = schema();
   other["kinds"][2]["properties"][1]["number"] = json!(7);
   assert!(

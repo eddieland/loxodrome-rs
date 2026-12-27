@@ -243,7 +243,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     property(schema, kind, key)?;
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
+    let values: Vec<Option<&Value>> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     let cells = if !one.link.is_empty() {
       links(one, &values, &mut bad)
     } else if one.holds == "str" {
@@ -285,7 +285,7 @@ fn property<'a>(schema: &'a Schema, kind: u8, key: &str) -> Result<&'a Property,
   let Some(one) = schema.of(kind).find(|one| one.name == key) else {
     let known = schema.of(kind).filter(|one| one.reverse_of.is_none());
     let known: Vec<&str> = known.map(|one| one.name.as_str()).collect();
-    return Err(format!("{name} has no property {key:?}. It has: {}", known.join(", ")));
+    return Err(format!("{name} has no property {key:?} among {}.", known.join(", ")));
   };
   match &one.reverse_of {
     Some(turned) => Err(format!(

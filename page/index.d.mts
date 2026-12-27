@@ -14,7 +14,7 @@ export interface Finding extends Result {
   measured: number;
   unit: string;
   severity: "info" | "warning" | "error";
-  limit: { name: string; value: number; where: Record<string, unknown> };
+  limit: { name: string; value: number; where: Record<string, unknown>; certain: boolean; alternatives: string[] };
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {

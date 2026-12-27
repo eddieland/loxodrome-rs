@@ -4,7 +4,7 @@
 
 I built commit `d4e3476` with `maturin build --release --locked -i python3` in `loxodrome/`.
 That checkout still called itself 0.0.1. This measures the checkout, which already linked Wasmtime and
-the native host for measurements and pieces. The older PyPI distribution only supplied distances.
+the native host for measurements and pieces.
 
 I installed the 6,174,178-byte CPython 3.12 wheel in a new uv project outside the checkout on Linux x86-64.
 I wrote an orchard schema, a Python rule with its limit in TOML and three examples, and a three-tree map.

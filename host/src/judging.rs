@@ -93,8 +93,26 @@ pub fn command(mut given: Vec<String>) -> u8 {
   }
 }
 
-/// The report as a line for each finding, each thing without a verdict, and
-/// whatever else it says.
+/// Tie the displayed threshold to its limit and explain a variable breach.
+pub(crate) fn describe_limit(limit: &Value, threshold: &str) -> String {
+  let name = limit["name"].as_str().unwrap_or_default();
+  let others = limit["alternatives"].as_array().expect("a list of limits");
+  let names: Vec<_> = others.iter().filter_map(Value::as_str).collect();
+  if limit["certain"] == true {
+    if names.is_empty() {
+      format!("{threshold} ({name})")
+    } else {
+      format!("{threshold} ({name}, possibly also {})", names.join(", "))
+    }
+  } else {
+    let mut description = format!("{threshold} ({name}, possible breach). At least one limit is broken.");
+    if !names.is_empty() {
+      description += &format!(" Other possible breaches include {}.", names.join(", "));
+    }
+    description
+  }
+}
+
 fn lines(report: &Value) -> String {
   let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
   let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
@@ -116,13 +134,17 @@ fn lines(report: &Value) -> String {
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       out += &format!(
-        "{}{on_trial}: {}: {}: {}{unit}, the limit is {}{unit} ({})\n",
+        "{}{on_trial}: {}: {}: {}{unit}, {} {}\n",
         text(&one["severity"]),
         text(&one["rule"]),
         subjects.join(", "),
         one["measured"],
-        one["limit"]["value"],
-        text(&one["limit"]["name"]),
+        if one["limit"]["certain"] == true {
+          "the limit is"
+        } else {
+          "a possible limit is"
+        },
+        describe_limit(&one["limit"], &format!("{}{unit}", one["limit"]["value"])),
       );
     }
     for one in &gaps {
@@ -267,5 +289,21 @@ fn sound(mut rule: Rule) -> Result<Rule, String> {
     Ok(rule)
   } else {
     Err(wrong.join("\n"))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::json;
+
+  use super::describe_limit;
+
+  #[test]
+  fn a_conditional_limit_label_explains_the_certain_finding() {
+    let limit = json!({"name":"max_start_mm", "certain":false, "alternatives":["max_end_mm"]});
+    assert_eq!(
+      describe_limit(&limit, "1900 mm"),
+      "1900 mm (max_start_mm, possible breach). At least one limit is broken. Other possible breaches include max_end_mm."
+    );
   }
 }

@@ -30,8 +30,10 @@ for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
   const subjects: string[] = answer.subjects;
 }
-// @ts-expect-error Read the first id from subjects.
-const legacy = report.gaps[0]?.subject;
+const certain: boolean | undefined = report.findings[0]?.limit.certain;
+const others: string[] | undefined = report.findings[0]?.limit.alternatives;
+// @ts-expect-error A gap names its subjects together.
+report.gaps[0]?.subject;
 // @ts-expect-error The caller supplies module bytes.
 await judge("{}", "{}", ["a path"]);
 `);
@@ -52,14 +54,18 @@ for (const end of ["py", "rs", "ts"]) {
   assert.deepEqual(refused.findings, python(map).findings);
 }
 // A contract mismatch must not silently drop a rule. Keep section lengths unchanged.
-for (const [version, advice] of [[0, /Build it again/], [2, /Upgrade loxodrome/]]) {
+for (const [fieldName, version, diagnosis] of [
+  ['"format":2', 1, /Rebuild the rule in format 2/],
+  ['"words_of_core":1', 0, /Rebuild .* for core words/],
+  ['"words_of_core":1', 2, /Rebuild .* for core words/],
+]) {
   const bytes = readFileSync("page/swing_room.py.wasm");
-  const field = Buffer.from('"words_of_core":1');
+  const field = Buffer.from(fieldName);
   const start = bytes.indexOf(field);
   assert.ok(start >= 0);
   bytes[start + field.length - 1] = 48 + version;
   const refused = await judge(layout, rows, [bytes]);
   assert.equal(refused.findings.length, 0);
-  assert.match(refused.stopped[0].why, advice);
+  assert.match(refused.stopped[0].why, diagnosis);
 }
 console.log(`${filename} matches Python with and without a profile`);

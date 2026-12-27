@@ -26,9 +26,9 @@ fn on() -> Value {
 fn section() -> Value {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   json!({
-    "format": 1, "words_of_core": 1, "schema": on()["digest"], "words": {},
+    "format": 2, "words_of_core": 1, "schema": on()["digest"], "words": {},
     "properties": [["thing", "width"]], "kinds": ["both"], "texts": ["x", "never"], "labels": ["here"], "files": ["w"],
-    "rule": {
+    "rule": {"numbers": [],
       "id": "thing.wide", "version": 7, "text": "Wide.", "kind": "thing", "link": null,
       "limit": {"name": "min_width_mm", "value": mm(100), "stricter": -1, "why": "so"},
       "exceptions": [
@@ -459,10 +459,10 @@ fn a_rule_that_does_not_fit_is_refused() {
   let kilograms = json!({"count": 1, "unit": "kg", "of": "Weight"});
   let um = json!({"count": 1500, "unit": "um", "of": "Length"});
   for (path, value, wrong) in [
-    ("/format", json!(2), "Upgrade loxodrome"),
-    ("/format", json!(0), "Build it again"),
-    ("/words_of_core", json!(9), "Upgrade loxodrome"),
-    ("/words_of_core", json!(0), "Build it again"),
+    ("/format", json!(1), "cannot read format 1"),
+    ("/format", json!(0), "Rebuild"),
+    ("/words_of_core", json!(9), "Rebuild"),
+    ("/words_of_core", json!(0), "Rebuild"),
     ("/schema", json!("e"), "another schema"),
     ("/words", json!({"words.rs": "e"}), "other words than words.rs has now"),
     ("/rule/text", json!(" "), "does not say what it measures"),
@@ -608,7 +608,9 @@ fn damaged_rules_are_refused_and_nothing_breaks() {
     "true",
   ];
   let mut opened = 0;
-  for _ in 0..4000 {
+  // The stricter section format refuses more mutations before they can be
+  // judged.
+  for _ in 0..5000 {
     let mut all: Vec<&str> = whole.split_inclusive([',', ':', '[', '{', '}', ']']).collect();
     for _ in 0..=next(2) {
       let at = next(all.len());
@@ -703,7 +705,7 @@ const FILE: &str = "severity = 'info'\nmin_width_mm = 80\nwhy = 'so'\nrange = [1
 
 #[test]
 fn a_file_and_a_profile_change_the_limit_and_no_example() {
-  let profile = "['thing.wide']\nversion = 6\nmin_width_mm = 50\nseverity = 'error'\nwhy = 'p'\n\
+  let profile = "['thing.wide']\nversion = 7\nmin_width_mm = 50\nseverity = 'error'\nwhy = 'p'\n\
     except = [{ where = { sort = 'x' }, off = true }, { where = { sort = 'y' }, severity = 'info' }]\n\
     ['thing.other']\nwhy = 'not here'";
   let rule = laid(&section(), FILE, profile).unwrap();
@@ -735,10 +737,7 @@ fn a_file_and_a_profile_change_the_limit_and_no_example() {
   );
   assert_eq!(
     rule_notes(rule).unwrap(),
-    [
-      "the profile was written for version 6, and this is version 7: look whether its numbers still fit",
-      "the profile has an exception for sort = \"y\", and nothing that was judged lies there",
-    ]
+    ["the profile has an exception for sort = \"y\", and nothing that was judged lies there",]
   );
 }
 
@@ -946,22 +945,28 @@ fn a_profile_without_quotes_or_a_table_is_refused() {
   }
 }
 
-/// A place can lie in another one, and nobody may know in which.
-#[test]
-fn places_in_places() {
+fn nested_places(optional: bool) -> Value {
   let mut schema = on();
   let mut within = schema["kinds"][2]["properties"][2].clone();
   for (name, value) in [
     ("number", json!(6)),
     ("name", json!("within")),
     ("link", json!("one")),
+    ("optional", json!(optional)),
     ("reverse_of", json!(null)),
   ] {
     within[name] = value;
   }
   schema["kinds"][2]["properties"].as_array_mut().unwrap().push(within);
   schema["kinds"][3]["properties"][0]["number"] = json!(7);
-  let schema = signed(schema);
+  schema["limits_by"] = json!(["sort", "likes", "within"]);
+  signed(schema)
+}
+
+/// A place can lie in another one, and nobody may know in which.
+#[test]
+fn places_in_places() {
+  let schema = nested_places(false);
   let mut section = section();
   section["schema"] = schema["digest"].clone();
   let judged = |file: &str, profile: &str, rows: Value| {
@@ -1007,6 +1012,62 @@ fn places_in_places() {
   let what = "all that lies there is where the rule is off, for likes = \"around\". To have it judged, say `off = false` \
     for likes = \"in\"";
   assert_eq!(judged(off, inner, known), (vec![], vec![note("in", what)]));
+}
+
+#[test]
+fn a_link_with_one_unknown_parent_shared_by_both_ends() {
+  let schema = nested_places(true);
+  let mut section = section();
+  section["schema"] = schema["digest"].clone();
+  section["rule"]["link"] = json!("likes");
+  let file = r#"
+    severity = "warning"
+    min_width_mm = 80
+    why = "Room to pass"
+    except = [
+      { where = { sort = "y" }, min_width_mm = 100 },
+      { where = { sort = "x", within = "north" }, min_width_mm = 100 },
+      { where = { sort = "y", within = "north" }, min_width_mm = 80 },
+    ]
+  "#;
+  let layout = schema.to_string();
+  let rule = open_rule(&layout, &section.to_string(), file, "").unwrap();
+  let run = |court: Value| {
+    let rows = json!({
+      "line": [{"id": "l", "at": [[0, 0], [0, 9]]}],
+      "thing": [
+        {"id": "a", "sort": "x", "within": "court", "likes": ["b"]},
+        {"id": "b", "sort": "y", "within": "court"},
+        court, {"id": "north", "within": null}, {"id": "south", "within": null}
+      ]
+    });
+    let mut map = Map::new(Schema::read(&layout).unwrap()).unwrap();
+    edit(&mut map, &rows.to_string()).unwrap();
+    with(|s| s.hold_map(map));
+    assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, 2));
+    judge_measured(rule, 90_000.0, place_on(0, 0));
+    judge_said(rule).unwrap()
+  };
+  for (parent, sort) in [(json!("north"), "x"), (json!("south"), "y"), (Value::Null, "y")] {
+    let report = run(json!({"id": "court", "within": parent}));
+    assert_eq!(report["gaps"], json!([]));
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["limit"]["where"]["sort"], sort);
+    assert_eq!(findings[0]["limit"]["value"], 100);
+  }
+  // The ends currently consider court.within independently. A pass would
+  // require the same court to be outside north for a and inside it for b.
+  let report = run(json!({"id": "court"}));
+  assert_eq!(report["findings"], json!([]));
+  assert_eq!(
+    report["gaps"],
+    json!([{
+      "rule": "thing.wide", "key": "thing.wide/a/b", "subjects": ["a", "b"],
+      "reason": "missing_link", "about": "within"
+    }])
+  );
+  drop_rule(rule);
 }
 
 /// Of one map, and also where nobody knows something else about the thing.
@@ -1192,11 +1253,26 @@ fn flags_and_alternatives_only_admit_possible_limits() {
 const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
 
 #[test]
-fn the_alternatives_key_is_reserved_even_for_the_primary_limit() {
+fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
+  let mut old = section();
+  old["rule"].as_object_mut().unwrap().remove("numbers");
+  old["format"] = json!(1);
+  assert_eq!(
+    laid(&old, FILE, "").unwrap_err(),
+    "Rebuild the rule in format 2 because the engine cannot read format 1."
+  );
+  old["format"] = json!(2);
+  assert!(open(&old).unwrap_err().contains("missing field `numbers`"));
+}
+
+#[test]
+fn any_is_reserved_for_selectors() {
   let mut said = section();
   said["rule"]["limit"] = json!({"name":"any","value":2,"stricter":1,"why":"space"});
-  let error = crate::settings::fill(&on().to_string(), &said.to_string(), "any=2").unwrap_err();
-  assert!(error.contains("reserved"), "{error}");
+  said["rule"]["exceptions"] = json!([]);
+  let file = "severity='warning'\nany=2\nwhy='space'\nexcept=[{where={sort='x'},any=4}]";
+  let error = crate::settings::fill(&on().to_string(), &said.to_string(), file).unwrap_err();
+  assert!(error.contains("`any`") && error.contains("reserved"), "{error}");
 }
 
 fn numbered() -> Value {
@@ -1634,4 +1710,57 @@ fn a_key_recovers_the_rule_judged_ids_and_targets() {
   assert_eq!(result_key("post.near", ["P"], ["A"]), "post.near/P@A");
   assert_eq!(result_key("post.near", ["A", "B"], ["C"]), "post.near/A/B@C");
   assert_eq!(result_key("post.near", ["A"], ["B", "C"]), "post.near/A@B/C");
+}
+
+fn judge_unknown_flags(exceptions: &str, width: f64) -> Value {
+  let mut layout = on();
+  layout["limits_by"] = json!(["sort", "count"]);
+  for at in [1, 5] {
+    let property = &mut layout["kinds"][2]["properties"][at];
+    property["type"] = json!("bool");
+    property["optional"] = json!(false);
+    property["choices"] = Value::Null;
+  }
+  let layout = signed(layout);
+  let mut declaration = numbered();
+  declaration["schema"] = layout["digest"].clone();
+  let file = NUMBERS.replace("[numbers]", &format!("except=[{exceptions}]\n[numbers]"));
+  let schema = layout.to_string();
+  let filled = crate::settings::fill(&schema, &declaration.to_string(), &file).unwrap();
+  let rule = open_rule(&schema, &filled, "", "").unwrap();
+  let mut data = Map::new(Schema::read(&schema).unwrap()).unwrap();
+  edit(
+    &mut data,
+    &json!({"line":[{"id":"L","at":[[0,0],[0,9]]}],"thing":[{"id":"P"}]}).to_string(),
+  )
+  .unwrap();
+  with(|s| s.hold_map(data));
+  assert_eq!(judge_at(rule, 1, 0), -1);
+  crate::session::rule_also(1, 3.);
+  judge_measured(rule, width, place_on(0, 0));
+  judge_said(rule).unwrap()
+}
+
+#[test]
+fn joint_failure_can_switch_between_a_length_and_a_count() {
+  let report = judge_unknown_flags(
+    "{where={sort=true},min_width_mm=80,severity='error'}, {where={sort=false},max_posts=4}",
+    90000.,
+  );
+  assert_eq!(report["gaps"], json!([]));
+  let finding = &report["findings"][0];
+  assert_eq!(finding["limit"]["name"], "min_width_mm");
+  assert_eq!(finding["limit"]["alternatives"], json!(["max_posts"]));
+  assert_eq!(finding["limit"]["certain"], false);
+  assert_eq!(finding["severity"], "error");
+  assert_eq!(finding["measured"], 90);
+}
+
+#[test]
+fn joint_gap_ignores_a_flag_that_only_changes_severity() {
+  let report = judge_unknown_flags(
+    "{where={sort=true},severity='info'}, {where={count=true},max_posts=4}",
+    120000.,
+  );
+  assert_eq!(report["gaps"][0]["about"], "count");
 }
