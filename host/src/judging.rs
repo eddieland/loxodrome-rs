@@ -66,25 +66,14 @@ pub fn command(mut given: Vec<String>) -> u8 {
       if !has_budgets && said["stopped"].to_string().contains("budgets.toml") {
         eprintln!("lox-judge: it reads budgets.toml only if you name it: --budgets FILE");
       }
-      let stopped = said["stopped"].as_array().into_iter().flatten();
-      let describe = |one: &Value| {
-        let [rule, why] = ["rule", "why"].map(|name| one[name].as_str().unwrap_or_default().to_owned());
-        // Most reasons name the rule.
-        if rule.is_empty() || why.contains(&rule) {
-          why
-        } else {
-          format!("{rule}: {why}")
-        }
-      };
-      let all: Vec<_> = stopped.map(describe).collect();
-      if all.is_empty() {
-        return if said["findings"][0].is_null() { 0 } else { 4 };
+      // A stopped module already has its explanation in the report.
+      if !said["stopped"][0].is_null() {
+        1
+      } else if !said["findings"][0].is_null() {
+        4
+      } else {
+        0
       }
-      if as_text {
-        return 1;
-      }
-      eprintln!("set aside, so the report is without them:\n{}", all.join("\n"));
-      1
     }
     Err(error) => {
       eprintln!("{error}");

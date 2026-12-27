@@ -3,7 +3,7 @@ import { atMost, draw, example, fails, rule } from "loxodrome/rules";
 import { Chute } from "../kinds.ts";
 
 const slide = (id: string, x: number) =>
-  draw(Chute, id, [], {descent: [[0,0,1500],[x,0,300]]});
+  draw(Chute, id, [], { descent: [[0, 0, 1500], [x, 0, 300]] });
 
 export default rule({
   id: "chute.exit",
@@ -16,7 +16,7 @@ export default rule({
     return null;
   },
   examples: [
-    example("Short slide", [slide("A",2)]),
-    example("Long slide", [slide("B",12)], fails("B",300000,[0,0])),
+    example("Short slide", [slide("A", 2)]),
+    example("Long slide", [slide("B", 12)], fails("B", 300000, [0, 0])),
   ],
 });

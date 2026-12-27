@@ -65,6 +65,9 @@ for (const [i, text] of samples.entries()) {
   assert.equal(new Set(issues.map(p=>p.key)).size, issues.length);
   for (const p of issues) {
     assert.ok(p.key.startsWith(p.rule ?? "schema."+p.code));
+    if (!p.fatal) {
+      for (const alias of ["text", "id", "code"]) assert.ok(!(alias in p));
+    }
     if (p.fatal || p.rule==="schema.geometry" || p.rule==="schema.invalid_row") assert.equal(p.at,null);
     else if (p.rule==="schema.height") assert.deepEqual(p.at,{lon_ndeg:20000,lat_ndeg:0});
     else {
@@ -109,7 +112,7 @@ writeFileSync(file, samples[0]);
 const run = (...args) => spawnSync("target/debug/lox-judge", args, { encoding: "utf8" });
 const aside = run(layout, file, path, path);
 assert.equal(aside.status, 1);
-assert.match(aside.stderr, /set aside/);
+assert.equal(aside.stderr, "");
 assert.equal(JSON.parse(aside.stdout).findings.length, 2);
 assert.equal(JSON.parse(aside.stdout).stopped.length, 1);
 assert.equal(run().status, 2);

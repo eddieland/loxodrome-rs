@@ -34,9 +34,10 @@ const report = [JSON.parse(judge("page/schema.json", "target/odd.json", "page/sw
 const [{ problems, findings }] = report;
 if (!same(...report) || problems.length !== 0 || findings.length !== 7) wrong.push(JSON.stringify(report));
 const stops = (map, name, why) => {
-  const { status, stderr } = spawnSync("target/debug/lox-judge", ["target/park.json", map, `target/${name}.wasm`], { encoding: "utf8" });
-  if (status !== 1 || !stderr.includes(`it stopped at P: ${why}`)) wrong.push(`${name}: ${stderr}`);
-  return stderr;
+  const { status, stdout } = spawnSync("target/debug/lox-judge", ["target/park.json", map, `target/${name}.wasm`], { encoding: "utf8" });
+  const message = JSON.parse(stdout).stopped[0].why;
+  if (status !== 1 || !message.includes(`it stopped at P: ${why}`)) wrong.push(`${name}: ${message}`);
+  return message;
 };
 for (const [name, why] of [
   ["post_stops.rs", "rules/post_stops.rs, line 11: index out of bounds: the len is 0 but the index is 0"],
@@ -69,9 +70,9 @@ for (const ending of CALLING) {
   asked.push(costs);
   if (!same(costs.map(([name, calls]) => [name, calls]), [["drops", "3"], ["sand", "3"], ["steepest", "5"]])) wrong.push(counted.stderr);
   const alone = tell("target/park.json", CHUTES, drops);
-  if (alone.status !== 1 || !alone.stderr.includes("nobody handed over the module")) wrong.push(alone.stderr);
+  if (alone.status !== 1 || !JSON.parse(alone.stdout).stopped[0].why.includes("nobody handed over the module")) wrong.push(alone.stdout);
   const stopped = tell("target/park.json", "target/stops.json", total, MEASURES);
-  if (stopped.status !== 1 || !WHY.test(stopped.stderr)) wrong.push(`${ending}: ${stopped.stderr}`);
+  if (stopped.status !== 1 || !WHY.test(JSON.parse(stopped.stdout).stopped[0].why)) wrong.push(`${ending}: ${stopped.stdout}`);
 }
 if (!asked.every((one) => same(one, asked[0]))) wrong.push(JSON.stringify(asked));
 console.log(wrong.length ? wrong.join("\n") : "the native host and Python agree");
