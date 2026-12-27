@@ -30,6 +30,7 @@ pub mod rules {
     post_load,
     post_near,
     post_passage,
+    post_strip,
     post_pair,
     post_rope,
     post_room,

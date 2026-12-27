@@ -318,6 +318,8 @@ pub fn sand(chute: Chute) -> Known<Option<Length>> {
 
 A measurement can also give a line that is not on the map, such as several lines as one: `AnyLine::through(places)`. Rules measure on it as on any other line, but `near` does not look around it.
 
+In the park, `strip_crossings(left, right)` (`stripCrossings` in TypeScript) makes a closed line and asks `own_crossings` about it. A join can cross a side even when the sides never meet. Draw both sides from the same end. An empty list means [one simple area](docs/wiki/Engine.md#does-a-strip-enclose-one-area). [`post.strip`](tests/park/rules/post_strip.py) takes the two frames in ID order, so renaming them can change which crossing it marks first.
+
 `measures` in the [`Makefile`](Makefile) builds it into the folder `measures` beside the schema. A rule remembers the edition that it was built with, so after a change build the measurement first and then its rules. What a value is between the modules, and what "nobody knows" is, stands in [`contract.md`](contract.md#measurements-in-a-module-of-their-own). A rule in Python takes it from `kinds.py`, `from example.playground.kinds import sand`, and `loxodrome.rules` finds the module in that folder.
 
 A host gets the module beside those of the rules: `lox-judge` as one more file, and a page as `new Measures(core, schema, bytes)`: `new Rule(core, schema, bytes, [measures])`.

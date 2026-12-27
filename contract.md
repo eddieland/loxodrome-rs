@@ -342,6 +342,8 @@ A module can import `natural_log(value: f64) -> f64` to calculate the natural lo
 
 For adjacent edges, `own_crossings` reports the turn once for an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
+On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.
+
 `distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. Missing geometry or a separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
