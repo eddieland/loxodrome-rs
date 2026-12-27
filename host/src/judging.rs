@@ -136,10 +136,15 @@ fn lines(report: &Value) -> String {
     }
     for one in &findings {
       let subjects: Vec<_> = list(&one["subjects"]).iter().map(text).collect();
+      let at = &one["at"];
+      let place = match (at["lon_ndeg"].as_f64(), at["lat_ndeg"].as_f64()) {
+        (Some(lon), Some(lat)) => format!("longitude {:.9}°, latitude {:.9}°", lon / 1e9, lat / 1e9),
+        _ => "place unknown".to_owned(),
+      };
       let unit = format!(" {}", text(&one["unit"]));
       let unit = unit.trim_end();
       out += &format!(
-        "{}{on_trial}: {}: {}: {}{unit}, {} {}\n",
+        "{}{on_trial}: {}: {}: {place}: {}{unit}, {} {}\n",
         text(&one["severity"]),
         text(&one["rule"]),
         subjects.join(", "),
@@ -301,7 +306,23 @@ fn sound(mut rule: Rule) -> Result<Rule, String> {
 mod tests {
   use serde_json::json;
 
-  use super::describe_limit;
+  use super::{describe_limit, lines};
+
+  #[test]
+  fn each_finding_gives_its_own_place_when_known() {
+    let mut one = json!({"subjects":["P"],"rule":"post.room","severity":"error","measured":0,"unit":"mm",
+      "limit":{"name":"room_mm","value":500,"certain":true,"alternatives":[]},
+      "at":{"lon_ndeg":-12345678901_i64,"lat_ndeg":34000000000_i64}});
+    let mut report = json!({"findings":[one]});
+    one["at"] = json!(null);
+    report["findings"].as_array_mut().unwrap().push(one.clone());
+    one["at"] = json!({"lon_ndeg":1,"lat_ndeg":2});
+    report["tried"] = json!({"findings":[one]});
+    let printed = lines(&report);
+    assert!(printed.contains("P: longitude -12.345678901°, latitude 34.000000000°"));
+    assert!(printed.contains("P: place unknown"));
+    assert!(printed.contains("on trial: post.room: P: longitude 0.000000001°, latitude 0.000000002°"));
+  }
 
   #[test]
   fn a_conditional_limit_label_explains_the_certain_finding() {
