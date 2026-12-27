@@ -7,6 +7,7 @@ The same drawing needed **19 m** under one set of names and **18 m** under anoth
 uv run lox fuzz tests/park/rules/post_rope.py --seed 1
 ```
 
+On a fresh checkout, add `--seconds 120` so the park's custom measurements have time to build.
 Case 3 prints both answers and an `Example` expecting the original answer under the new names. Decide how to resolve
 the tie. Add any printed imports, paste the example beside yours and run `lox try`. Review proposed gap reasons.
 For a stop, the example tentatively expects a pass. Keep the exact rows with `--json` too. Drawings in metres
@@ -61,8 +62,9 @@ between two lines with a small relative slope. Discrete values use representable
 Look for unreached numbers and increase `--cases` on long rules. Rust and older modules without source numbers
 say so. Their declarations and any numbers supplied by the other version still guide the search.
 
-On a valid run without `--against`, fuzz changes one source number at a time in private copies and runs the
-existing examples both ways. It tries plus and minus one unit (one percentage point for a fraction).
+On a valid run without `--against`, fuzz changes one compiled number at a time in private copies of the module
+and runs the existing examples both ways. It tries plus and minus one unit (one percentage point for a fraction).
+The compiled declaration stays fixed. If a number also sets reach or horizon, try the source edit to check the new declaration.
 **No example touches** means both changes passed. **Partly covered** lists a surviving change on just one side.
 Where a generated map distinguishes the answers, fuzz reduces it and prints an Example expecting the current
 answer. Check that answer before pasting. The diagnostic is advice and leaves the exit code alone.

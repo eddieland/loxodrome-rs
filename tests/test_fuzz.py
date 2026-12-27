@@ -1,9 +1,13 @@
 """An outside author, park schemas, repeatability and the comparisons."""
 
 import json
+import os
+import signal
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any
 
 import pytest
@@ -183,6 +187,63 @@ print(json.dumps([{"key": "fruit/" + r["id"], "measured": r["apples"]} for r in 
     assert run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py")["checks"]["against"] == 6
     command.write_text("print('bad output')\n")
     assert "JSON" in run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py", status=2)["error"]
+    if os.name == "posix":
+        _interrupt_reference(tmp_path, command)
+
+
+def _interrupt_reference(folder: Path, command: Path) -> None:
+    import fcntl
+
+    command.write_text("""import fcntl, os, time
+from pathlib import Path
+
+with open("running", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    Path("reference.pid").write_text(str(os.getpid()))
+    time.sleep(30)
+""")
+    marker = folder / "reference.pid"
+    with subprocess.Popen(
+        [LOX, "fuzz", "rules/fruit.py", "--against", f"cmd:{sys.executable} find.py"],
+        cwd=folder,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    ) as process:
+        reference = None
+        try:
+            deadline = monotonic() + 5
+            while (not marker.exists() or not marker.stat().st_size) and monotonic() < deadline:
+                sleep(0.01)
+            assert marker.exists(), "reference did not start"
+            reference = int(marker.read_text())
+            process.send_signal(signal.SIGINT)
+            assert process.wait(timeout=5) in (-signal.SIGINT, 130)
+            with (folder / "running").open() as lock:
+                deadline = monotonic() + 1
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if monotonic() >= deadline:
+                            pytest.fail("reference survived Ctrl-C")
+                        sleep(0.01)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            if reference is not None:
+                with suppress(ProcessLookupError):
+                    os.kill(reference, signal.SIGKILL)
+
+
+def test_absolute_rule_path_is_not_in_module(tmp_path: Path) -> None:
+    source = PARK / "rules/pit_size.py"
+    relative = _module(source)
+    said = Path("target/fuzz/tests/park/pit_size.py.said.json")
+    out = tmp_path / "rule.wasm"
+    assert core.command("compile", ["--lines", str(source.resolve()), str(said), str(out)]) == 0
+    assert out.read_bytes() == relative
 
 
 def test_height_omission_and_real_example() -> None:

@@ -10,6 +10,7 @@ import shlex
 import signal
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
@@ -129,11 +130,14 @@ def _worker(file: Path, options: Record, deadline: float) -> Record:
     ) as process:
         try:
             text, _ = process.communicate(json.dumps(options), timeout=max(0.01, deadline - monotonic()))
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
             if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
             else:
                 process.kill()
+            if isinstance(error, KeyboardInterrupt):
+                raise
             return {"incomplete": "time expired while building or judging, use --seconds for a longer run"}
         if process.returncode:
             return {"error": f"worker exited {process.returncode}"}
