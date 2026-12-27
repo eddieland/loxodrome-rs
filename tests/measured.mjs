@@ -10,7 +10,7 @@ export const LANGUAGES = ["py", "rs", "ts"];
 /** Whether this is the report of `chute.drops` on the small map. The reasons come out as if it had looked itself. */
 export function isRight({ findings, gaps }) {
   const found = findings.map((one) => [one.subjects, one.measured, one.at.lon_ndeg]);
-  const missing = gaps.map((one) => [one.subject, one.reason, one.about]);
+  const missing = gaps.map((one) => [one.subjects[0], one.reason, one.about]);
   return same([found, missing], [[[["A"], 1900, 20000]], [["C", "missing_height", "C"], ["D", "missing_value", "unseen"]]]);
 }
 

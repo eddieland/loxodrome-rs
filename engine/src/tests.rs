@@ -22,10 +22,10 @@ pub(crate) fn signed(mut schema: Value) -> Value {
 pub(crate) fn schema() -> Value {
   let property = |number: usize, name: &str, holds: &str| {
     json!({"number": number, "name": name, "type": holds, "unit": null, "optional": true, "choices": null, "link": "",
-      "at_least": 0, "reverse_of": null, "old_names": [], "about": "x"})
+      "at_least": 0, "reverse_of": null, "about": "x"})
   };
   let kind = |number: Option<u8>, name: &str, shape: &str, properties: Value| {
-    json!({"name": name, "class": name, "number": number, "shape": shape, "about": "x", "is": [], "old_names": {},
+    json!({"name": name, "class": name, "number": number, "shape": shape, "about": "x", "is": [],
       "properties": properties})
   };
   let mut sort = property(1, "sort", "str");
@@ -37,7 +37,6 @@ pub(crate) fn schema() -> Value {
   liked_by["reverse_of"] = json!("likes");
   let mut width = property(4, "width", "Length");
   width["unit"] = json!("mm");
-  width["old_names"] = json!(["breadth"]);
   let mut count = property(5, "count", "int");
   count["optional"] = json!(false);
   let mut all = json!([property(0, "size", "float"), sort, likes, liked_by, width, count]);
@@ -47,16 +46,14 @@ pub(crate) fn schema() -> Value {
       one["optional"] = json!(false);
     }
   }
-  let mut both = kind(None, "both", "point", json!([property(6, "use", "str")]));
-  both["old_names"] = json!({"one": "One"});
+  let both = kind(None, "both", "point", json!([property(6, "use", "str")]));
   let mut left = kind(Some(3), "left", "point", json!([]));
   left["is"] = json!(["both"]);
   let mut right = kind(Some(4), "right", "point", json!([]));
   right["is"] = json!(["both"]);
-  let mut thing = kind(Some(2), "thing", "none", all);
-  thing["old_names"] = json!({"item": "Item"});
+  let thing = kind(Some(2), "thing", "none", all);
   signed(
-    json!({"format": 1, "name": "s", "version": 1, "words": {}, "limits_by": [],
+    json!({"format": 2, "name": "s", "version": 1, "words": {}, "limits_by": [],
     "quantities": {"Length": {"um": 1.0, "mm": 1000.0, "in": 25_400.0}},
     "kinds": [kind(Some(0), "line", "line", json!([])), kind(Some(1), "ring", "area", json!([])), thing, both, left, right]}),
   )
@@ -220,9 +217,9 @@ fn rows_round_the_binary_product_at_a_half_step() {
 }
 
 #[test]
-fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
+fn a_quantity_comes_in_any_of_its_units() {
   let mut map = open();
-  let given = json!({"units": {"item": {"breadth": "in"}}, "item": [{"id": "a", "breadth": 0.5}, {"id": "b"}]});
+  let given = json!({"units": {"thing": {"width": "in"}}, "thing": [{"id": "a", "width": 0.5}, {"id": "b"}]});
   edit(&mut map, &given.to_string()).unwrap();
   assert!(near(map.number(0, 4), 12_700.0) && map.number(1, 4).is_nan());
   for (units, says) in [
@@ -234,7 +231,7 @@ fn a_quantity_comes_in_any_of_its_units_and_under_an_older_name() {
     ),
     (
       json!({"thing": {"width": "mm", "breadth": "in"}}),
-      "under two of its names",
+      "no property \"breadth\"",
     ),
     (json!({"thing": {"with": "mm"}}), "no property \"with\""),
   ] {
@@ -337,9 +334,12 @@ fn rows_that_do_not_fit_change_nothing() {
     ),
     (
       json!([{"id": "a", "weight": 1}]),
-      "no property \"weight\". It has: size, sort, likes, width, count",
+      "no property \"weight\" among size, sort, likes, width, count",
     ),
-    (json!([{"id": "a", "width": 1, "breadth": 1}]), "under two of its names"),
+    (
+      json!([{"id": "a", "width": 1, "breadth": 1}]),
+      "no property \"breadth\"",
+    ),
     (json!([{"id": 1}]), "an id is a text, not 1"),
     (json!([{"id": "a", "at": [[1.5, 2]]}]), "thing a: `at` is"),
     (
@@ -356,16 +356,13 @@ fn rows_that_do_not_fit_change_nothing() {
   for (rows, says) in [
     (
       json!({"tree": []}),
-      "no kind \"tree\". It has: line, ring, thing, left, right",
+      "no kind \"tree\" among line, ring, thing, left, right",
     ),
     (
-      json!({"one": [{"id": "a"}]}),
-      "\"one\" is several kinds now. Say for each one which it is: left, right",
+      json!({"both": [{"id": "a"}]}),
+      "Choose a concrete kind for \"both\" from left, right",
     ),
-    (
-      json!({"thing": [{"id": "a"}], "item": [{"id": "a"}]}),
-      "a appears twice",
-    ),
+    (json!({"item": [{"id": "a"}]}), "no kind \"item\""),
     (json!({"removed": [1]}), "an id is a text"),
     (json!([]), "these are no rows"),
   ] {
@@ -390,10 +387,25 @@ fn an_edit_of_nothing_changes_nothing() {
 }
 
 #[test]
+fn a_base_kind_cannot_supply_rows_even_with_a_single_concrete_kind() {
+  let mut layout = schema();
+  layout["kinds"].as_array_mut().unwrap().pop();
+  let schema = Schema::read(&signed(layout).to_string()).unwrap();
+  assert_eq!(
+    schema.kind("both").unwrap_err(),
+    "Choose a concrete kind for \"both\" from left."
+  );
+}
+
+#[test]
 fn a_schema_of_another_form_is_refused() {
   let mut other = schema();
-  other["format"] = json!(2);
-  assert!(Schema::read(&other.to_string()).unwrap_err().contains("the form 2"));
+  other["format"] = json!(1);
+  assert!(
+    Schema::read(&other.to_string())
+      .unwrap_err()
+      .contains("cannot read format 1")
+  );
   let mut other = schema();
   other["kinds"][2]["properties"][1]["number"] = json!(7);
   assert!(

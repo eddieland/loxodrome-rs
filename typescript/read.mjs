@@ -383,6 +383,7 @@ class Body {
         const { expression: called, arguments: given } = node;
         if (called.kind === Is.Identifier) {
           if (this.isBuiltIn(called, "Number") && given.length === 1) return this.sortOf(given[0]) === "truth" || this.isWhole(given[0]);
+          if (this.isLox(called, "setting")) return given.length === 1;
           return this.measureOf(called)?.gives === "whole number" || this.calledWhole(called, given);
         }
         if (called.kind !== Is.PropertyAccessExpression) return false;
@@ -1391,6 +1392,12 @@ class Body {
     if (this.isLox(called, "emit")) {
       const [other, answer] = given;
       return this.make(node, "call", this.lox(called, "emit"), [this.expr(other), this.measurement(bare(answer))], []);
+    }
+    if (this.isLox(called, "setting", "also")) {
+      const name = this.symbolOf(called).name;
+      const args = [this.expr(given[0])];
+      if (given[1]) args.push(name === "setting" ? this.lox(given[1], this.symbolOf(bare(given[1]))?.name) : this.expr(given[1]));
+      return this.make(node, "call", this.lox(called, name), args, []);
     }
     if (this.isLox(called, "near")) return this.make(node, "call", this.lox(called, "near"), [this.kind(given[0]), this.expr(given[1]), this.expr(given[2])], []);
     if (this.isLox(called, "noVerdictOn")) throw new Refused(node, "write `throw` before it");

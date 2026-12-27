@@ -20,9 +20,9 @@ and `make show`. Only run source commands on code that you trust. They import yo
 
 All that you need to write one rule, for a person or an agent. Read `schema.toml` of your folder, this page and the one example that is nearest to your rule. You need no source of the engine.
 
-1. Copy the example with the shape of your rule into `rules/` of your folder, and change it. One rule to a file, and one limit to a rule: at least and at most are two rules.
-2. Copy the `.toml` of the same name with it. **The code has only the name of the limit and what it is**, `AtMost("max_gap_mm", Length)`, or `AtMost("max_posts")` for a count. The file has the number, `severity` (`error`, `warning` or `info`) and `why` the number is this one. Add `trial = true`: what a new rule finds is seen and counts for nothing until somebody takes that out. Add `range = [100, 500]` if somebody else may want another number.
-3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at the limit, one beyond it by one unit of its name, one for each exception, and one where nobody knows the value if a read can be unknown. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
+1. Copy the example with the shape of your rule into `rules/` of your folder, and change it. One rule to a file. For several limits or a number used while measuring, follow [the guide to numbers](docs/numbers.md).
+2. Copy the `.toml` of the same name with it. **The code names the limit and what it is**, `AtMost("max_gap_mm", Length)`, or `AtMost("max_posts")` for a count. The file has the number, `severity` (`error`, `warning` or `info`) and `why` the number is this one. Add `trial = true`: what a new rule finds is seen and counts for nothing until somebody takes that out. Add `range = [100, 500]` if somebody else may want another number.
+3. Write the examples **before** you run anything, and work them out by hand from what was asked: one exactly at each limit, one beyond each by one unit of its name, one for each exception, and one where nobody knows the value if a read can be unknown. If it is what an exception goes by that nobody knows, such as the age group, there is only no verdict for a value between the two limits, or for each value that would be a finding, if the exception is `off`.
 4. Run it. A warm build takes a few seconds. A first build can spend several minutes compiling dependencies without printing anything. It looks at types and lints (and sets the format, in Python), builds the module, checks the examples, and judges a map if it finds one. In a new folder add `map=FILE` to try more than the examples.
 
 ```bash
@@ -60,6 +60,7 @@ It says which lines take the time, which things on the map are the slow ones, wh
 
 | Your rule | Copy, as `.py`, `.rs` or `.ts` |
 | --- | --- |
+| Two flag alternatives, a length to check and a limit at each end | [`chute_run`](docs/numbers.md) |
 | A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
@@ -119,6 +120,8 @@ For the distance from one place to a line, use `place.distance_to(line.nearest(p
 Import `emit` from `loxodrome.rules` or `loxodrome/rules`. In Rust use the constant `RULE`. For each other thing, give a measurement once. Finish the loop with `return Measured.nothing()`, `return null` or `nothing()` in Rust. A single measurement returned as well stops the rule. A call with no emissions and an empty return passes.
 
 The engine names the judged thing, both ends for a link, and the other thing. Any names you add before an emission belong to that emission only. Give each its own place and any places to show. In an example use `fails("P@A", mm(250), at=(0, 1))` for post P and frame A. Give a second `fails("P@B", …)` for B. Use `S/P` for a finding or gap on the link from S to P, and `S/P@A` for an emission about A. The key follows those ids even when the search order changes. In every expected key write `%25` for `%`, `%2F` for `/` and `%40` for `@` inside an id. Keep the original ids when drawing the map.
+
+When a rule has additional limits, supply each `also` reading before **each** `emit`. The readings belong to that target alone. An input such as a search distance stays the same throughout the call. See [how a limit change affects three readings](docs/numbers.md#three-readings-from-one-post).
 
 **Give every candidate.** A rule cannot ask which limit holds. The engine compares each measurement, even where the limit depends on something unknown. Search far enough for the highest distance in the range of profiles. See [`post_room`](tests/park/rules/post_room.py) on [this map](tests/park/results.json) with [another limit](tests/park/room.toml).
 

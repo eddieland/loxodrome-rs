@@ -78,8 +78,8 @@ def open_map(schema: Schema, **tables: Any) -> Map:
 def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
     """Findings, gaps and counts for absent data as one Arrow table.
 
-    Use key and subjects for findings and gaps. The subject column on gaps
-    keeps the first id for one release. Counts have neither a key nor subjects.
+    Findings and gaps share key and subjects. A finding carries limit_certain
+    and limit_alternatives. Counts have neither a key nor subjects.
     Set geometry for a GeoArrow WKB point per finding and GeoParquet metadata.
     A gap has no known place. Its geometry is null.
     """
@@ -214,17 +214,14 @@ def _read(schema: Schema, kind: type[Thing], table: Table, seen: set[str]) -> _B
 def _property(schema: Schema, kind: type[Thing], key: str) -> tuple[Property, str | None]:
     matches: list[tuple[Property, str | None]] = []
     for prop in schema.of(kind):
-        for alias in (prop.name, *prop.old_names):
-            if key == alias:
-                if prop.reverse_of:
-                    raise SchemaError(f"{kind.table}.{key}: reverse links follow from {prop.reverse_of}")
-                matches.append((prop, None))
-            elif (
-                issubclass(prop.type, Quantity)
-                and key.startswith(alias + "_")
-                and key[len(alias) + 1 :] in prop.type.units
-            ):
-                matches.append((prop, key[len(alias) + 1 :]))
+        if key == prop.name:
+            if prop.reverse_of:
+                raise SchemaError(f"{kind.table}.{key}: reverse links follow from {prop.reverse_of}")
+            matches.append((prop, None))
+        elif issubclass(prop.type, Quantity) and key.startswith(prop.name + "_"):
+            unit = key[len(prop.name) + 1 :]
+            if unit in prop.type.units:
+                matches.append((prop, unit))
     if len(matches) != 1:
         raise SchemaError(f"{kind.table}.{key}: unknown or ambiguous property or unit")
     return matches[0]

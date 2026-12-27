@@ -416,20 +416,40 @@ impl Told {
         (!others.is_empty()).then(|| (on, others.join(", ")))
       })
       .collect();
+    // Forcing the primary limit can produce a reading for a subject
+    // whose real verdict still depends on an unknown flag.
+    let undecided: HashSet<_> = gaps.iter().map(subject).collect();
     let values = |failed: bool, most: usize| -> Vec<Value> {
+      // A forced failure against the first limit can never tell us
+      // which of several readings actually broke its own limit.
+      if failed {
+        return findings
+          .iter()
+          .map(|finding| {
+            let on = subject(finding);
+            let unit = text(&finding["unit"]);
+            let in_unit = |value: &Value| format!("{value} {unit}").trim_end().to_owned();
+            let limit = &finding["limit"];
+            let mut line = vec![
+              json!(on),
+              json!(in_unit(&finding["measured"])),
+              json!(crate::judging::describe_limit(limit, &in_unit(&limit["value"]))),
+            ];
+            if let Some(names) = named.get(&on) {
+              line.push(json!(names));
+            }
+            Value::Array(line)
+          })
+          .collect();
+      }
       let some = measured
         .iter()
         .rev()
-        .filter(|one| fails.binary_search(&one.on).is_ok() == failed);
+        .filter(|one| fails.binary_search(&one.on).is_err())
+        .filter(|one| !undecided.contains(&one.on));
       some
         .take(most)
-        .map(|one| {
-          let mut says = vec![json!(one.on), json!(unit.says(one.value)), json!(unit.says(one.limit))];
-          if failed && let Some(names) = named.get(&one.on) {
-            says.push(json!(names));
-          }
-          Value::Array(says)
-        })
+        .map(|one| json!([one.on, unit.says(one.value), unit.says(one.limit)]))
         .collect()
     };
     let ends = |all: fn(f64, f64) -> f64| {

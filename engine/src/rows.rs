@@ -157,29 +157,23 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
     })?;
     let row = &row.values;
     for key in row.keys() {
-      let one = property(schema, kind, key)?;
-      if row.keys().filter(|key| one.is_called(key)).count() > 1 {
-        return Err(format!("{name} {id} has {} under two of its names", one.name));
-      }
+      property(schema, kind, key)?;
     }
   }
   for key in units.keys() {
-    let one = property(schema, kind, key)?;
-    if units.keys().filter(|key| one.is_called(key)).count() > 1 {
-      return Err(format!("{} has a unit under two of its names", one.column()));
-    }
+    property(schema, kind, key)?;
   }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<Option<&Value>> = rows.iter().map(|row| named(&row.values, one)).collect();
+    let values: Vec<Option<&Value>> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     let cells = if !one.link.is_empty() {
       links(one, &values)?
     } else if one.holds == "str" {
-      if let Some(unit) = named(units, one) {
+      if let Some(unit) = units.get(&one.name) {
         return Err(format!("{} has no unit, and the data says {unit}", one.column()));
       }
       texts(one, &values)?
     } else {
-      numbers(schema, one, &values, named(units, one))?
+      numbers(schema, one, &values, units.get(&one.name))?
     };
     batch.cells.push((one.number, cells));
   }
@@ -212,10 +206,10 @@ fn positions(batch: &mut Batch<'_>, row: &Drawn) -> Option<()> {
 /// The property that data has under this name.
 fn property<'a>(schema: &'a Schema, kind: u8, key: &str) -> Result<&'a Property, String> {
   let name = schema.table(kind);
-  let Some(one) = schema.of(kind).find(|one| one.is_called(key)) else {
+  let Some(one) = schema.of(kind).find(|one| one.name == key) else {
     let known = schema.of(kind).filter(|one| one.reverse_of.is_none());
     let known: Vec<&str> = known.map(|one| one.name.as_str()).collect();
-    return Err(format!("{name} has no property {key:?}. It has: {}", known.join(", ")));
+    return Err(format!("{name} has no property {key:?} among {}.", known.join(", ")));
   };
   match &one.reverse_of {
     Some(turned) => Err(format!(
@@ -224,12 +218,6 @@ fn property<'a>(schema: &'a Schema, kind: u8, key: &str) -> Result<&'a Property,
     )),
     None => Ok(one),
   }
-}
-
-/// What stands under the name of a property, or under an old one.
-fn named<'a>(row: &'a Row, one: &Property) -> Option<&'a Value> {
-  let mut old = one.old_names.iter();
-  row.get(&one.name).or_else(|| old.find_map(|name| row.get(name)))
 }
 
 fn links<'a>(one: &Property, values: &[Option<&'a Value>]) -> Result<Cells<'a>, String> {

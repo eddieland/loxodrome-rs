@@ -183,7 +183,7 @@ fn read_tree(tree: &Value, kinds: &str, said: &Value) -> Result<World, Problem> 
 
 fn written(world: &World, said: &Value, words: Value, times: u8, lines: bool) -> Result<Vec<u8>, Problem> {
   let rule = declare::rule(world)?;
-  let differs = ["id", "version", "kind", "link", "limit", "reach"]
+  let differs = ["id", "version", "kind", "link", "limit", "numbers", "reach"]
     .into_iter()
     .find(|part| !within(&rule.said[part], &said["rule"][part]));
   if let Some(part) = differs {
@@ -193,7 +193,7 @@ fn written(world: &World, said: &Value, words: Value, times: u8, lines: bool) ->
     );
     return Err(Problem::new(rule.at, text));
   }
-  let code = check::check(world, rule.limit_type.clone())?;
+  let code = check::check(world, rule.limit_type.clone(), &rule.numbers)?;
   let each = rule.each.iter().zip(&code.judges);
   if rule.each.len() != code.judges.len() || each.clone().any(|(each, judge)| !each.fits(judge)) {
     return Err(Problem::new(

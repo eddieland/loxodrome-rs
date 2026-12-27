@@ -23,6 +23,14 @@ function answer(text) {
 /** A call of the core with a text. */
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
+/** Tie the displayed threshold to its limit and explain a variable breach. */
+export function describeLimit({ name, certain, alternatives }, threshold) {
+  const others = alternatives.join(", ");
+  if (certain) return `${threshold} (${name}${others ? `, possibly also ${others}` : ""})`;
+  const possible = others ? ` Other possible breaches include ${others}.` : "";
+  return `${threshold} (${name}, possible breach). At least one limit is broken.${possible}`;
+}
+
 /** The numbers of the texts of a module while there is no map. */
 const absent = ({ texts }) => Array.from({ length: texts }, (_, at) => ABSENT - at);
 
@@ -147,11 +155,14 @@ export class Measures {
  */
 export class Rule {
   constructor(core, schema, bytes, measures = [], { file = "", profile = "" } = {}) {
+    if (typeof core.judge_nothing !== "function") throw new Error("Update the engine to finish calls without readings.");
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
     const [section] = WebAssembly.Module.customSections(this.module, "rule");
     if (!section) throw new Error("this module does not say which rule it is");
     const said = decoder.decode(section);
+    this.schema = schema;
+    this.said = said;
     try {
       this.number = ask(core, "open_rule", JSON.stringify([schema, said, file, profile]));
     } catch (wrong) {
@@ -178,6 +189,20 @@ export class Rule {
   /** Free it. */
   close() {
     this.core.drop_rule(this.number);
+  }
+
+  /** Keep readings on this map for later settings changes. */
+  remember(yes = true) {
+    this.core.judge_remember(this.number, Number(yes));
+  }
+
+  /** Replace settings, leaving examples on the original defaults. */
+  lay({ file = "", profile = "" } = {}) {
+    const next = ask(this.core, "open_rule", JSON.stringify([this.schema, this.said, file, profile]));
+    this.core.judge_reuse(this.number, next);
+    this.core.drop_rule(this.number);
+    this.number = next;
+    this.facts = ask(this.core, "rule_facts", "", next);
   }
 
   /** Judge the open map. */
@@ -276,7 +301,10 @@ export class Rule {
       }
       this.stopped(first, wrong.message, 0);
     }
-    if (code === NOTHING) return this.taken(core.judge_emitted(number));
+    if (code === NOTHING) {
+      const done = core.judge_emitted(number);
+      return this.taken(done === 0 ? core.judge_nothing(number) : done);
+    }
     // The memory of a module can grow, and then an older view is of nothing.
     const memory = new DataView(this.memory.buffer);
     const int = (at) => memory.getInt32(at, true);

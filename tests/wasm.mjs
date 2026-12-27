@@ -83,6 +83,7 @@ checked(park, "target/chute_grade", 3);
 checked(park, "target/post_passage", 6);
 checked(park, "target/post_load", 6);
 checked(park, "target/chute_ends", 9);
+checked(park, "target/chute_run", 10);
 checked(park, "target/chute_steep", 5);
 checked(park, "target/pit_size", 3);
 checked(park, "target/pit_sides", 3);
@@ -179,7 +180,7 @@ for (const rule of swings) {
   refuses("the open map has another schema", () => rule.all());
 }
 for (const ending of LANGUAGES) {
-  refuses("Build it again", () => new Rule(core, park, readFileSync(`page/swing_room.${ending}.wasm`)));
+  refuses("rebuild it", () => new Rule(core, park, readFileSync(`page/swing_room.${ending}.wasm`)));
 }
 for (const [name, why] of [
   ["post_stops.rs", "line 11: index out of bounds: the len is 0 but the index is 0"],

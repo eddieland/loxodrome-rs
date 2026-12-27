@@ -1,0 +1,13 @@
+{
+  "chute": [
+    {"id":"a","at":[[0,0],[0,20000]],"heights_mm":[2000,300],"staffed":false,"has_rail":false},
+    {"id":"b","at":[[0,0],[0,20000]],"heights_mm":[2001,301],"staffed":false,"has_rail":false},
+    {"id":"c","at":[[0,0],[0,20000]],"heights_mm":[1800,301],"staffed":false,"has_rail":false},
+    {"id":"d","at":[[0,0],[0,20000]],"heights_mm":[1800,301],"staffed":true},
+    {"id":"e","at":[[0,0],[0,20000]],"heights_mm":[1800,301],"has_rail":true},
+    {"id":"f","at":[[0,0],[0,20000]],"heights_mm":[1800,301]},
+    {"id":"g","at":[[0,0],[0,20000]],"heights_mm":[1800,451]},
+    {"id":"h","at":[[0,0],[0,7000]],"heights_mm":[2001,300]},
+    {"id":"i","at":[[0,0],[0,20000]]}
+  ]
+}

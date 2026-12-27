@@ -38,7 +38,7 @@ def test_the_small_map_of_chutes() -> None:
     assert [(one["subjects"], one["measured"], one["at"]["lon_ndeg"]) for one in said.findings] == [
         (["A"], 1900, 20000)
     ]
-    missing = [(one["subject"], one["reason"], one["about"]) for one in said.gaps]
+    missing = [(one["subjects"][0], one["reason"], one["about"]) for one in said.gaps]
     assert missing == [("C", "missing_height", "C"), ("D", "missing_value", "unseen")]
 
 

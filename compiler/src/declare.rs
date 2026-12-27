@@ -17,8 +17,15 @@ pub struct Rule {
   /// One kind, or both ends of a link.
   pub each: Vec<Type>,
   pub limit_type: Type,
+  pub numbers: Vec<Number>,
   /// As the core reads it, without what is only text.
   pub said: Value,
+}
+
+pub struct Number {
+  pub name: String,
+  pub kind: Type,
+  pub input: bool,
 }
 
 struct Reader<'a> {
@@ -227,6 +234,51 @@ pub fn rule(world: &World) -> Done<Rule> {
   if let Some(number) = of {
     said["limit"]["value"] = json!({ "of": world.quantities[number].name });
   }
+  let mut numbers = Vec::new();
+  let mut declarations = Vec::new();
+  if let Some(extra) = argument(rule, "numbers", 9) {
+    let Kind::List(list) = &read.named(extra).kind else {
+      return Err(Problem::new(
+        extra.at,
+        "write numbers as a list of Input, AtLeast or AtMost",
+      ));
+    };
+    for one in list {
+      let one = read.named(one);
+      let Kind::Call(function, ..) = &one.kind else {
+        return Err(wants("numbers"));
+      };
+      let stricter = match read.known(function) {
+        "AtMost" => 1,
+        "AtLeast" => -1,
+        "Input" => 0,
+        _ => return Err(wants("numbers")),
+      };
+      let name = read.text(argument(one, "name", 0).ok_or_else(|| wants("numbers"))?)?;
+      let quantity = match argument(one, "of", 1) {
+        None => None,
+        Some(value) => match &value.kind {
+          Kind::Name(n) => match world.item(0, n) {
+            Some(Item::Quantity(q)) => Some(*q),
+            _ => return Err(wants("numbers")),
+          },
+          _ => {
+            return Err(Problem::new(
+              value.at,
+              format!("{name} needs a quantity type or no type for a count"),
+            ));
+          }
+        },
+      };
+      declarations.push(json!({"name":name,"stricter":stricter,"of":quantity.map(|q|&world.quantities[q].name)}));
+      numbers.push(Number {
+        name,
+        kind: quantity.map_or(Type::Int, |q| world.quantity_type(q)),
+        input: stricter == 0,
+      });
+    }
+  }
+  said["numbers"] = json!(declarations);
   if let Some(reach) = argument(rule, "reach", 9).filter(|value| !matches!(value.kind, Kind::Nothing)) {
     let length = read.amount(reach)?;
     if length.kind != Type::length() {
@@ -237,6 +289,7 @@ pub fn rule(world: &World) -> Done<Rule> {
   Ok(Rule {
     at: rule.at,
     limit_type,
+    numbers,
     said,
     each: kinds.into_iter().map(|kind| Type::Thing(thing(kind))).collect(),
   })

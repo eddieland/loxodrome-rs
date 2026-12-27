@@ -32,6 +32,8 @@ pub const WORDS: &[Word] = &[
   word("natural_log", &[F], F),
   word("name", &[I], I),
   word("kind", &[I], I),
+  word("rule_input", &[I], F),
+  word("rule_also", &[I,F], I),
   word("number_of", &[I, I], F),
   word("text_of", &[I, I], I),
   word("link_count", &[I, I], I),

@@ -43,8 +43,8 @@ fn layout() -> loxodrome_schema::Layout {
 fn module(id: &str, properties: &[(&str, &str)], extra: Value, body: &str) -> Vec<u8> {
   let schema = layout();
   let mut section = json!({
-    "format": 1, "words_of_core": 1, "schema": schema.digest(), "properties": properties,
-    "rule": {"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
+    "format": 2, "words_of_core": 1, "schema": schema.digest(), "properties": properties,
+    "rule": {"numbers": [],"id": id, "version": 1, "kind": "dot", "text": "Compare dots.",
       "limit": {"name": "max_count", "value": 0, "stricter": 1, "why": "Count them"}},
     "examples": [{"name": "One dot", "things": [
       {"kind":"dot","id":"sample","at":[[0,0]],"values":{"next":[],"mood":"quiet"}}],
@@ -248,7 +248,7 @@ except = [{ where = { mood = "quiet" }, off = true }]"#;
         .as_array()
         .unwrap()
         .iter()
-        .filter(|f| f["subject"] == first && f["rule"] == format!("dot.walk{rule}"))
+        .filter(|f| f["subjects"][0] == first && f["rule"] == format!("dot.walk{rule}"))
         .cloned()
         .collect();
       assert_eq!(
@@ -477,7 +477,7 @@ fn walk_both_sides_and_keep_repeated_findings_in_order() {
         &id,
         &[("strip", "sides")],
         json!({
-          "rule":{"id":id,"version":1,"kind":"strip","text":"Walk between the sides.","link":"sides",
+          "rule":{"numbers": [],"id":id,"version":1,"kind":"strip","text":"Walk between the sides.","link":"sides",
             "limit":{"name":"max_width_mm","value":{"count":0,"unit":"mm","of":"Length"},"stricter":1,"why":"Find a width"}},
           "examples":[{"name":"Parallel","things":[
             {"kind":"strip","id":"L","at":[[0,0],[4,0]],"values":{"sides":["R"]}},

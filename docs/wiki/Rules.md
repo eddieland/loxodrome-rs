@@ -39,21 +39,31 @@ The host asks `judge_begin` how many times to judge a row. A link can occur more
 
 **If the rule stops, it loses its partial report.** `judge_said` returns an error. Half a list of findings could look like a complete one. A gap is different. It records a completed attempt without a verdict.
 
-`emit` saves a value, names and places for one target. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A no-verdict return discards all pending measurements from that call. A rule that searches for targets should cover the full range of allowed profile limits. Rejudge for a new profile. On a map edit, replace all results from each affected first thing.
+`emit` saves all readings, names and places for one target. Supply additional readings with `also` before each emission. An empty return lets the host finish the staged measurements with `judge_emitted`. An uncertain limit affects just that comparison. A rule that searches for targets should cover the full range of allowed profile limits. On a map edit, replace all results from each affected first thing.
+
+With `remember` enabled, the engine keeps every target, even a pass or a reading that gave no verdict. After a limit edit, the engine uses the same [key builder](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge.rs) as a fresh run and compares each reading again. See the [three targets with reserved characters in their ids](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#three-readings-from-one-post). A gap returned by the rule itself cancels the pending measurements and is saved with its names. Checked pieces need a new plan for a new profile.
 
 Once the rule has finished, `judge_said` sorts the findings and gaps and hands the lists to the report. Both here and when the native host gathers several rules, the lists already contain JSON values. Moving them into the report saves a copy of each finding and its places.
 
 ## The limit
 
-The rule declares the name and type of its limit. Its settings file supplies the number. A quantity limit has a unit suffix, such as `_mm`. The engine rounds the measured value to that unit before comparing. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
+The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. The engine rounds the measured value to that unit before comparing. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
+
+A flag works like a choice with two values. Write `where = { staffed = false }` for one value, or `any = [{ staffed = true }, { has_rail = true }]` for either kind of help. If staff are present, a missing rail flag makes no difference to this exception.
 
 With a missing selector, the engine considers all possible limits. [[Missing values]] walks through a swing whose age group is missing. For a required choice with an exception for every possible value there is no extra general case. An optional choice can also be empty.
 
 A rule on a link holds each end against its own limit. If both are broken, the one with the higher severity is told. When one end certainly fails and the other might fail, the report gives the certain limit and the highest severity of any limit that the value could break at either end. Judge a forward link. A computed reverse link cannot be the link the rule judges.
 
+With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
+
+For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.
+
 ## Settings
+
+A rule can read inputs such as a search distance. A host can keep readings on an unchanged map with `remember`, then `lay` new settings on the rule. Changing an input discards the readings. Changing a limit repeats the comparisons. See [the park example and when to run again](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-to-run-again).
 
 [`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) is the only code that reads the TOML beside a rule, and a profile. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
 
@@ -70,7 +80,7 @@ A profile is checked against its rule. It cannot silently loosen an exception. A
 
 A finding records the rule id, version, measured count, unit, severity, limit and places above. The key combines the rule id and the judged ids. An emission adds its target after `@`, so `post.room/P@A` judges P alone. Split at `@` and then `/` before decoding `%2F`, `%40` and `%25` in each id. A change of value or version leaves that key alone. Keep repeated keys. [[Judging in pieces]] explains why repeated keys matter.
 
-A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. For one release `subject` on a gap also gives the first id. Read `reason` and `about` together. See the [report reader's guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
+A **gap** means no verdict. Both findings and gaps give `key` and ordered `subjects`. A gap on a link names both ends when known. Read `reason` and `about` together. See the [report reader's guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
 
 | Reason | Inspect |
 | --- | --- |
@@ -93,7 +103,7 @@ The hosts judge each example forwards and then backwards. A rule that keeps some
 
 A rule needs at least one example with a finding, or the engine refuses it. A rule that never finds anything would hold in all others.
 
-**That the examples hold does not say that the rule is right.** It says that the code does what its author worked out by hand. So `make try` goes further ([`lox-try.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/bin/lox-try.rs)): it changes the limit a little, or takes a value away, and looks whether an example notices. For that it changes what the rule says about itself and never its code. So it works for each language.
+**That the examples hold does not say that the rule is right.** It says that the code does what its author worked out by hand. So `make try` goes further ([`trying.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/trying.rs)): it changes the limit a little, or takes a value away, and looks whether an example notices. For that it changes what the rule says about itself and never its code. So it works for each language.
 
 ## What would break it
 

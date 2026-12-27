@@ -87,6 +87,60 @@ impl Body<'_, '_> {
         };
         return self.emit(other, measured, at, out);
       }
+      Some(Item::Known(word @ ("setting" | "also"))) => {
+        let Some(Expr {
+          kind: Kind::Text(key), ..
+        }) = values.first()
+        else {
+          return Err(Problem::new(at, format!("write the name in {word} in quotes")));
+        };
+        let Some((slot, number)) = self.shared.numbers.iter().enumerate().find(|(_, n)| n.name == *key) else {
+          return Err(Problem::new(
+            at,
+            format!("no number named {key}. Declare it in numbers"),
+          ));
+        };
+        if !named.is_empty() || number.input != (word == "setting") {
+          return Err(Problem::new(at, format!("wrong use of {key} in {word}")));
+        }
+        let kind = number.kind.clone();
+        out.push(Op::W(W::I32Const(slot as i32)));
+        if number.input {
+          let requested = match values {
+            [_] => Type::Int,
+            [
+              _,
+              Expr {
+                kind: Kind::Name(of), ..
+              },
+            ] => match self.item(of) {
+              Some(Item::Quantity(q)) => self.shared.world.quantity_type(*q),
+              _ => Type::Nothing,
+            },
+            _ => Type::Nothing,
+          };
+          if kind != requested {
+            return Err(Problem::new(at, format!("{key} needs {}", kind.shown())));
+          }
+          Self::word("rule_input", out);
+          if kind == Type::Int {
+            out.push(Op::W(W::I64TruncSatF64S));
+          }
+          return Ok(kind);
+        }
+        let [_, value] = values else {
+          return Err(Problem::new(at, format!("also needs a measurement for {key}")));
+        };
+        if self.value(value, out)? != kind {
+          return Err(Problem::new(at, format!("{key} needs {}", kind.shown())));
+        }
+        if kind == Type::Int {
+          out.push(Op::W(W::F64ConvertI64S));
+        }
+        Self::word("rule_also", out);
+        out.push(Op::W(W::Drop));
+        return Ok(Type::Nothing);
+      }
       Some(Item::Known("Measured")) => {
         let ([value], []) = (values, named) else {
           return Err(Problem::new(at, "`Measured` takes one value"));

@@ -10,21 +10,27 @@ from loxodrome.rules.rule import (
     AtMost,
     Drawn,
     Example,
+    Input,
     Measured,
+    also,
     draw,
     emit,
     fails,
     logarithm,
     no_verdict,
     rule,
+    setting,
     square_root,
 )
-from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, renamed, reverse, value
+from loxodrome.rules.schema import Area, Line, Links, Point, Schema, Thing, link, reverse, value
 
 __all__ = [
     "Area",
     "AtLeast",
     "AtMost",
+    "Input",
+    "also",
+    "setting",
     "Drawn",
     "Example",
     "Length",
@@ -56,7 +62,6 @@ __all__ = [
     "no_verdict",
     "paired_gap",
     "position",
-    "renamed",
     "reverse",
     "rule",
     "square_root",

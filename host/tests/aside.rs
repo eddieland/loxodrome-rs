@@ -19,9 +19,9 @@ fn rule_from(id: &str, body: &str, count: i64, pages: usize) -> Vec<u8> {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout.digest(), "words": {},
+    "format": 2, "words_of_core": 1, "schema": layout.digest(), "words": {},
     "properties": [], "kinds": [], "texts": [], "labels": [], "files": ["rules/some.wat"],
-    "rule": {
+    "rule": {"numbers": [],
       "id": id, "version": 1, "text": "Some.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(5), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -95,7 +95,7 @@ fn a_report_for_people() {
     .args(["schema.json", "map.json", "0.wasm", "1.wasm"].map(|file| folder.join(file)))
     .output()
     .expect("it runs");
-  let one = |id: &str| format!("warning: post.sound: {id}: 1 mm, the limit is 5 mm\n");
+  let one = |id: &str| format!("warning: post.sound: {id}: 1 mm, the limit is 5 mm (min_mm)\n");
   let text = String::from_utf8_lossy(&said.stdout);
   let (stopped, rest) = text.split_at(text.find("warning").expect("it finds something"));
   assert!(stopped.starts_with("stopped: post.bad: "), "{text}");

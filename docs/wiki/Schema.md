@@ -115,7 +115,7 @@ A parent kind has no row table or kind number. In [`tests/park`](https://github.
 
 ## The digest
 
-A digest is a short name for the meaning of the layout. The engine computes it again when it opens the JSON. An old rule could otherwise read the wrong property by number. For changes to `about`, `words.py` or the bytes of a measurement, see [[Old modules and new schemas]].
+A digest is a short name for the meaning of the layout. The engine computes it again when it opens the JSON. A mismatch could make a rule read the wrong property by number. For changes to `about`, `words.py` or the bytes of a measurement, see [[Module checks]].
 
 ## What is printed
 
@@ -138,5 +138,5 @@ Each language gives kinds and quantities distinct types. A weight cannot stand i
 ## What would break it
 
 - **A printer that reads something that the layout does not have.** Then two languages can have two meanings for one schema.
-- **Something new in the layout that a rule can see, and that the digest leaves out.** Old modules would go on with old numbers. The test `what_a_rule_cannot_see_does_not_count` has the list of what may be left out.
+- **Something new in the layout that a rule can see, and that the digest leaves out.** A module could read the wrong property. The test `what_a_rule_cannot_see_does_not_count` has the list of what may be left out.
 - **A default that is new.** What is false or empty does not count in the digest. So a new name in the layout may only be written where it says something other than before.

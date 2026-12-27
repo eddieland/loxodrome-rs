@@ -76,6 +76,27 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
     ("each".to_owned(), each),
     ("limit".to_owned(), limit),
   ];
+  let numbers = said["numbers"]
+    .as_array()
+    .ok_or("Declare the rule’s numbers as a list.")?;
+  let mut all = Vec::new();
+  for n in numbers {
+    let sort = match n["stricter"].as_i64() {
+      Some(1) => "AtMost",
+      Some(-1) => "AtLeast",
+      _ => "Input",
+    };
+    let mut given = vec![plain(Kind::Text(text(&n["name"])?))];
+    if let Some(of) = n["of"].as_str() {
+      given.push(name(from(of), of));
+    }
+    all.push(plain(Kind::Call(
+      Box::new(name("loxodrome.rules", sort)),
+      given,
+      vec![],
+    )));
+  }
+  named.push(("numbers".to_owned(), plain(Kind::List(all))));
   if let Some(count) = said["reach"]["count"].as_f64() {
     let given = vec![
       plain(Kind::Float(count)),

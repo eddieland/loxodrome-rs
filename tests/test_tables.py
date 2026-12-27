@@ -136,7 +136,7 @@ def test_findings_gaps_and_missing_columns(tmp_path: Path) -> None:
     assert gap["geometry"] is None and gap["reason"] == "missing_height"
     assert saved.column("key").to_pylist() == ["chute.steep/1", "chute.steep/1", None]
     assert saved.column("subjects").to_pylist() == [["1"], ["1"], None]
-    assert saved.column("subject").to_pylist() == [None, "1", None]
+    assert "subject" not in saved.column_names
     assert count["count"] == 3 and count["about"] == "pit.depth" and count["geometry"] is None
 
 
@@ -164,10 +164,12 @@ def test_omitted_and_empty_tables_control_reverse_links() -> None:
 
 def test_names_and_units_are_checked_before_any_numbers_are_seen() -> None:
     pa = pytest.importorskip("pyarrow")
-    data = pa.table({"id": [1], "geometry": [line.wkb], "tested_g": [0]})
+    data = pa.table({"id": [1], "geometry": [line.wkb], "tested_with_g": [0]})
+    with pytest.raises(SchemaError, match="tested_g.*unknown"):
+        open_map(schema, net=Table(data.rename_columns(["id", "geometry", "tested_g"]), crs=4326, z="m"))
     with closing(open_map(schema, net=Table(data, crs=4326, z="m"))):
         assert core.number_of(0, schema.module.Net.tested_with.number) == 0
     with pytest.raises(SchemaError, match="tested_with_kg.*already"):
         open_map(schema, net=Table(data.append_column("tested_with_kg", pa.array([1])), crs=4326, z="m"))
-    with pytest.raises(SchemaError, match="tested_g.*unit"):
-        open_map(schema, net=Table(data, crs=4326, z="m", units={"tested_g": "kg"}))
+    with pytest.raises(SchemaError, match="tested_with_g.*unit"):
+        open_map(schema, net=Table(data, crs=4326, z="m", units={"tested_with_g": "kg"}))

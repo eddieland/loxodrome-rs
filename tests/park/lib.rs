@@ -13,6 +13,7 @@ pub mod rules {
     chute_ends,
     chute_grade,
     chute_steep,
+    chute_run,
     net_tested,
     pit_sides,
     pit_size,

@@ -8,7 +8,7 @@ import types
 import typing
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
-from math import log, sqrt
+from math import isfinite, log, sqrt
 from typing import Any, TypeVar
 
 from loxodrome.rules import core
@@ -57,6 +57,52 @@ class AtLeast(Limit):
     stricter = -1
 
 
+class Input(Limit):
+    """A number used while measuring. Changing it requires another call to the rule."""
+
+    stricter = 0
+
+
+_numbers: ContextVar[tuple[Limit, ...]] = ContextVar("numbers", default=())
+_Q = TypeVar("_Q", bound=Quantity)
+
+
+def _slot(name: str, of: type[Quantity] | None, reading: bool) -> int:
+    for at, number in enumerate(_numbers.get()):
+        if number.name == name:
+            if number.of != of or isinstance(number, Input) == reading:
+                word = "setting" if isinstance(number, Input) else "also"
+                raise SchemaError(f"{name} needs {word} with {(number.of or int).__name__}")
+            return at
+    raise SchemaError(f"no number named {name!r}. Declare it in numbers")
+
+
+@typing.overload
+def setting(name: str) -> int: ...
+
+
+@typing.overload
+def setting(name: str, of: type[_Q]) -> _Q: ...
+
+
+def setting(name: str, of: type[_Q] | None = None) -> _Q | int:
+    """Read a declared input in base units."""
+    value = core.rule_input(_slot(name, of, False))
+    return of.of_base(value) if of else int(value)
+
+
+def also(name: str, value: Value) -> None:
+    """Measure once against an additional limit, at the same place."""
+    of = type(value) if isinstance(value, Quantity) else None
+    slot = _slot(name, of, True)
+    if of is None and type(value) is not int:
+        raise SchemaError(f"Supply a whole number for the additional reading {name}")
+    if isinstance(value, Quantity) and not isfinite(value._base):
+        raise SchemaError(f"Supply a finite number for the additional reading {name}")
+    if core.rule_also(slot, value._base if isinstance(value, Quantity) else value) < 0:
+        raise SchemaError(f"invalid or repeated measurement for {name}")
+
+
 class Rule:
     """What `@rule(…)` says about a function. Its text says what it measures, and its first line is the title."""
 
@@ -67,6 +113,7 @@ class Rule:
         *,
         version: int,
         limit: AtMost | AtLeast,
+        numbers: Iterable[Limit] = (),
         each: Any = None,
         reach: Length | None = None,
     ) -> None:
@@ -74,6 +121,7 @@ class Rule:
         self.judge = judge
         self.version = version
         self.limit = limit
+        self.numbers = tuple(numbers)
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         #: The kind that is judged, or the one that a link begins at.
@@ -90,6 +138,7 @@ def rule(
     *,
     version: int,
     limit: AtMost | AtLeast,
+    numbers: Iterable[Limit] = (),
     each: Any = None,
     reach: Length | None = None,
 ) -> Callable[[_Judge], _Judge]:
@@ -117,7 +166,7 @@ def rule(
                 and (before.id, before.judge.__code__.co_firstlineno) != (id, code.co_firstlineno)
             ):
                 raise SchemaError(f"the file has a rule `{judge.__name__}` already: {before.id}. Nobody would judge it")
-            made = Rule(id, judge, version=version, limit=limit, each=each, reach=reach)
+            made = Rule(id, judge, version=version, limit=limit, numbers=numbers, each=each, reach=reach)
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
         setattr(judge, _NOTE, made)
@@ -302,6 +351,12 @@ class Expected:
         self.at = at
         self.reason = reason
         self.shown = shown or {}
+        self.limit: str | None = None
+
+    def breaking(self, name: str) -> Expected:
+        """Require this particular limit in the finding."""
+        self.limit = name
+        return self
 
 
 def fails(on: str, value: Value, *, at: tuple[float, float], **shown: tuple[float, float]) -> Expected:
@@ -321,7 +376,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     """What a rule says about itself, without the file beside it."""
     limit = rule.limit
     said: dict[str, Any] = {
-        "format": 1,
+        "format": 2,
         "words_of_core": core.WORDS_OF_CORE,
         "schema": json.loads(schema.layout)["digest"],
         "rule": {
@@ -331,6 +386,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
             "kind": rule.kind.table,
             "link": rule.link and rule.link.name,
             "limit": {"name": limit.name, "stricter": limit.stricter, "of": limit.of and limit.of.__name__},
+            "numbers": [dict(name=n.name, stricter=n.stricter, of=n.of and n.of.__name__) for n in rule.numbers],
             **({} if rule.reach is None else {"reach": _plain(rule.reach)}),
         },
         "examples": [
@@ -363,7 +419,13 @@ def _no_value(value: object) -> None:
 def _expected(one: Expected) -> dict[str, Any]:
     if one.at is None:
         return {"on": one.on, "reason": one.reason}
-    return {"on": one.on, "value": _plain(one.value), "at": one.at, "shown": one.shown}
+    return {
+        **({"limit": one.limit} if one.limit else {}),
+        "on": one.on,
+        "value": _plain(one.value),
+        "at": one.at,
+        "shown": one.shown,
+    }
 
 
 def _plain(value: Any) -> Any:
@@ -379,6 +441,9 @@ def _plain(value: Any) -> Any:
 __all__ = [
     "AtLeast",
     "AtMost",
+    "Input",
+    "also",
+    "setting",
     "Drawn",
     "Example",
     "Expected",

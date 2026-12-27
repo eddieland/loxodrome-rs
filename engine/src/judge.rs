@@ -8,6 +8,8 @@
 //! a rule came.
 
 pub mod pieces;
+mod reuse;
+mod verdict;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -17,9 +19,9 @@ use std::sync::Arc;
 use serde_json::{Map as Object, Value, json};
 
 use crate::map::{Shape, Thing};
-use crate::rule::{Section, Severity, Unit};
+use crate::rule::{Number, Section, Severity, Unit};
 use crate::schema::{Kind, Property, Schema};
-use crate::session::{self, Emission, Label, with};
+use crate::session::{self, Emission, Label, Slot, with};
 use crate::settings::{self, Settings};
 
 /// Why there is no verdict, by the number that a module says. [`SAID`] is none
@@ -74,6 +76,9 @@ struct Link {
 /// No verdict: why, and what is missing.
 type Gap = (String, String);
 
+/// The other thing in an emission and the subjects of that measurement.
+type Target<'a> = (i32, &'a [Thing]);
+
 /// What holds for a thing: the limit in its unit, the exception that set it,
 /// and how bad it is to break it.
 #[derive(Debug, Clone, Copy)]
@@ -88,15 +93,22 @@ struct End {
   /// Everything that can hold there: more than one if nobody knows where the
   /// thing is. `None`: the rule is off.
   can: Vec<Option<Held>>,
+  more: Vec<Vec<Option<Held>>>,
   /// What nobody knows.
-  unknown: Option<Gap>,
+  unknown: Vec<verdict::Selector>,
+}
+
+impl End {
+  fn choices(&self, slot: usize) -> &[Option<Held>] {
+    if slot == 0 { &self.can } else { &self.more[slot - 1] }
+  }
 }
 
 /// On which map, and which exceptions held there for something, by number. With
 /// each the one that had switched the rule off, if it was off wherever it held.
 #[derive(Default)]
 struct Met {
-  map: i32,
+  map: (i32, u64),
   all: MetThere,
 }
 
@@ -106,6 +118,9 @@ type MetThere = BTreeMap<usize, Option<usize>>;
 pub(crate) struct Rule {
   pub schema: Arc<Schema>,
   pub section: Section,
+  /// Bind optional reuse to exactly the same original module declaration.
+  source: String,
+  cache: Option<reuse::Cache>,
   pub unit: Unit,
   /// What it was built with. Its examples are judged by that.
   own: Settings,
@@ -133,6 +148,9 @@ pub(crate) struct Rule {
   reads: Option<Vec<Thing>>,
   /// What the host did wrong, or the rule.
   wrong: Option<String>,
+  /// For each deciding number, did examples pass at it and fail one unit
+  /// beyond?
+  pub(crate) edges: BTreeMap<String, [bool; 2]>,
 }
 
 thread_local! {
@@ -156,6 +174,7 @@ pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, Strin
 /// also to a host that does not look at what this gives.
 fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
   on(number, |rule| {
+    rule.collect_number_error();
     let said = call(rule);
     if let Err(wrong) = &said {
       rule.wrong.get_or_insert_with(|| wrong.clone());
@@ -170,17 +189,17 @@ fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -
 ///
 /// # Errors
 /// Says what does not fit.
-pub fn open_rule(schema: &str, section: &str, file: &str, profile: &str) -> Result<i32, String> {
+pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Result<i32, String> {
+  let schema = Arc::new(Schema::read(layout)?);
+  let section = Section::read(&schema, source)?;
   let filled = if file.is_empty() {
     None
   } else {
-    Some(settings::fill(schema, section, file)?)
+    Some(settings::fill(layout, source, file)?)
   };
-  let schema = Arc::new(Schema::read(schema)?);
-  let section = Section::read(&schema, section)?;
   let id = section.rule.id.clone();
   let filled = filled.map(|text| Section::read(&schema, &text)).transpose()?;
-  let mut rule = Rule::new(schema, section).map_err(|error| format!("{id}: {error}"))?;
+  let mut rule = Rule::new(schema, section, source).map_err(|error| format!("{id}: {error}"))?;
   let laid = rule.lay(filled.as_ref(), profile);
   laid.map_err(|error| format!("{id}: {error}"))?;
   RULES.with_borrow_mut(|all| {
@@ -216,6 +235,7 @@ pub fn rule_facts(number: i32) -> Result<Value, String> {
       "reach_um": rule.reach,
       "has_place": has_place,
       "version": section.rule.version,
+      "rerun": rule.settings.numbers.iter().filter(|n| n.stricter == 0).map(|n|&n.name).collect::<Vec<_>>(),
       "trial": rule.settings.trial,
       "when": rule.settings.when,
     }))
@@ -296,7 +316,7 @@ fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, Stri
   on(number, |rule| {
     let mut notes = rule.settings.notes.clone();
     let laid = rule.settings.laid..rule.settings.exceptions.len();
-    let is_here = rule.met.map == with(|session| session.selected());
+    let is_here = rule.met.map == with(|s| s.map_stamp());
     let place = |at: usize| &rule.settings.exceptions[at].place;
     for at in laid {
       let what = match merged
@@ -309,15 +329,15 @@ fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, Stri
           both.extend(place(at).clone());
           format!(
             "all that lies there is where the rule is off, for {}. To have it judged, say `off = false` for {}",
-            settings::told(place(off)),
-            settings::told(&both)
+            settings::told(&rule.schema, place(off)),
+            settings::told(&rule.schema, &both)
           )
         }
         Some(None) => continue,
       };
       notes.push(format!(
         "the profile has an exception for {}, and {what}",
-        settings::told(place(at))
+        settings::told(&rule.schema, place(at))
       ));
     }
     Ok(notes)
@@ -388,9 +408,12 @@ pub fn judge_emitted(rule: i32) -> i32 {
     return 0;
   }
   answered(rule, |rule| {
+    if with(|s| s.numbers.iter().any(|(slot, v)| *slot != Slot::Input && v.is_some())) {
+      return Err("give additional readings before each emit".into());
+    }
     let mut result = 1;
     for one in pending {
-      result += i32::from(rule.compare(one)? == 2);
+      result += i32::from(rule.finish_emission(one)? == 2);
     }
     Ok(result)
   })
@@ -445,6 +468,7 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
       _ => return Err("the rule has no verdict on something that there is not".to_owned()),
     };
     with(session::Session::take_emissions);
+    rule.save_gap(&gap);
     rule.note(first, gap, None);
     Ok(())
   });
@@ -464,9 +488,36 @@ pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String
     }
     let (first, _) = rule.now.ok_or("a gap without a judgement")?;
     with(session::Session::take_emissions);
-    rule.note(first, (reason.to_owned(), about.to_owned()), None);
+    let gap = (reason.to_owned(), about.to_owned());
+    rule.save_gap(&gap);
+    rule.note(first, gap, None);
     Ok(())
   })
+}
+
+/// Opt into retaining measurements on one map. Zero clears and disables it.
+pub fn judge_remember(rule: i32, yes: i32) -> i32 {
+  on(rule, |r| {
+    r.cache = (yes != 0).then(reuse::Cache::default);
+    Ok(())
+  })
+  .map_or(-1, |()| 0)
+}
+
+/// Transfer retained measurements when reopening the same module with new
+/// settings. Returns 1 for unchanged inputs, 0 for a fresh start, -1 for
+/// invalid handles.
+pub fn judge_reuse(previous: i32, next: i32) -> i32 {
+  reuse::transfer(previous, next)
+}
+
+/// Record a completed call with no applicable measurement.
+pub fn judge_nothing(rule: i32) -> i32 {
+  on(rule, |r| {
+    r.save(reuse::Saved::Nothing);
+    Ok(())
+  })
+  .map_or(-1, |()| 0)
 }
 
 /// Remember from now on what each judgement reads, or no longer.
@@ -480,31 +531,43 @@ pub fn judge_reads(rule: i32, yes: i32) -> i32 {
 
 /// What holds where a thing is, or nothing if the rule is off. Beside it
 /// the exceptions that say something there, as [`Met`] has them.
-fn holds_at(holds: &Settings, places: &[Vec<Option<String>>]) -> (Option<Held>, MetThere) {
+fn holds_at(holds: &Settings, number: Option<&Number>, places: &[Vec<Option<String>>]) -> (Option<Held>, MetThere) {
   let mut met = MetThere::new();
   let mut held = Held {
-    limit: holds.limit,
+    limit: number.and_then(|n| n.value).map_or(holds.limit, |v| v as f64),
     by: None,
     severity: holds.severity,
   };
   let mut off = None;
-  // Every choice of one value each, the last property fastest.
-  for number in 0..places.iter().map(Vec::len).product() {
-    let mut rest: usize = number;
-    let mut here = Vec::with_capacity(places.len());
-    for (values, name) in places.iter().zip(&holds.limits_by).rev() {
-      here.push((name, &values[rest % values.len()]));
-      rest /= values.len();
+  // Sort just the exceptions that match. Enumerating subsets of all the
+  // known flags doubles the work with every flag in an `any` line. Earlier
+  // selectors take precedence, then inner links, then later declarations.
+  let mut matches = Vec::new();
+  for (at, one) in holds.exceptions.iter().enumerate() {
+    let rank: Option<Vec<_>> = places
+      .iter()
+      .zip(&holds.limits_by)
+      .map(|(values, name)| {
+        let wanted = one.place.get(name);
+        values.iter().position(|value| value.as_ref() == wanted)
+      })
+      .collect();
+    if let Some(rank) = rank {
+      matches.push((rank, at));
     }
-    for (at, one) in holds.exceptions.iter().enumerate() {
-      if here.iter().all(|(name, value)| one.place.get(*name) == value.as_ref()) {
-        met.insert(at, None);
-        off = one.off.map_or(off, |off| off.then_some(at));
-        held.severity = one.severity.unwrap_or(held.severity);
-        if let Some(limit) = one.limit {
-          (held.limit, held.by) = (limit, Some(at));
-        }
-      }
+  }
+  matches.sort_unstable();
+  for (_, at) in matches {
+    let one = &holds.exceptions[at];
+    met.insert(at, None);
+    off = one.off.map_or(off, |off| off.then_some(at));
+    held.severity = one.severity.unwrap_or(held.severity);
+    let limit = match number {
+      None => one.limit,
+      Some(n) => one.numbers.get(&n.name).map(|&v| v as f64),
+    };
+    if let Some(limit) = limit {
+      (held.limit, held.by) = (limit, Some(at));
     }
   }
   for (at, by) in &mut met {
@@ -535,6 +598,9 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
     rule.gap_start = 0;
     let not_in_data = std::mem::take(&mut rule.not_in_data);
     if let Some(wrong) = rule.wrong.take() {
+      if let Some(cache) = &mut rule.cache {
+        *cache = reuse::Cache::default();
+      }
       return Err(format!("{}: {wrong}", rule.section.rule.id));
     }
     let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
@@ -620,7 +686,7 @@ pub(crate) fn position(place: i32) -> Option<Value> {
 }
 
 impl Rule {
-  fn new(schema: Arc<Schema>, section: Section) -> Result<Self, String> {
+  fn new(schema: Arc<Schema>, section: Section, source: &str) -> Result<Self, String> {
     let rule = &section.rule;
     let unit = rule.unit(&schema)?;
     let reach = rule.reach(&schema)?;
@@ -663,6 +729,8 @@ impl Rule {
       link,
       schema,
       section,
+      source: source.to_owned(),
+      cache: None,
       now: None,
       ends: Vec::new(),
       shown: Object::new(),
@@ -672,6 +740,7 @@ impl Rule {
       not_in_data: BTreeMap::new(),
       reads: None,
       wrong: None,
+      edges: BTreeMap::new(),
     })
   }
 
@@ -705,12 +774,23 @@ impl Rule {
     if self.is_drawn() { &self.own } else { &self.settings }
   }
 
+  fn collect_number_error(&mut self) {
+    if let Some((slot, problem)) = with(|s| s.number_error) {
+      let name = self.section.rule.numbers.get(slot as usize);
+      self.wrong.get_or_insert_with(|| {
+        let name = name.map_or_else(|| format!("slot {slot}"), |n| n.name.clone());
+        format!("{problem} for the additional reading {name}")
+      });
+    }
+  }
+
   /// Keep what was read, and whether it looked too far, before the next
   /// judgement forgets it.
   fn collect(&mut self) {
     if self.now.is_none() {
       return;
     }
+    self.collect_number_error();
     with(|session| {
       if let Some(wrong) = session.wrong_look() {
         self.wrong.get_or_insert_with(|| wrong.to_owned());
@@ -727,7 +807,7 @@ impl Rule {
     });
   }
 
-  fn compare(&mut self, mut one: Emission) -> Result<i32, String> {
+  fn finish_emission(&mut self, mut one: Emission) -> Result<i32, String> {
     self.shown.clear();
     for (label, place) in one.shown.drain(..) {
       let name = match label {
@@ -741,7 +821,8 @@ impl Rule {
       };
       self.show(name, place)?;
     }
-    self.measured(one.value, one.place, Some(&one))
+    with(|s| s.numbers = one.numbers);
+    self.measured(one.value, one.place, Some((one.other, &one.named)))
   }
 
   /// Something else is judged now.
@@ -752,9 +833,22 @@ impl Rule {
     self.now = Some((first, second));
     self.ends.clear();
     session::begin(first, second);
+    let numbers = &self.holds().numbers;
     with(|session| {
       session.look(self.reach);
       session.emission_format(self.unit.of.is_empty(), self.section.labels.len());
+      session.numbers.extend(numbers.iter().map(|n| {
+        if n.stricter == 0 {
+          (
+            Slot::Input,
+            n.value.map(|v| crate::rows::whole(v as f64 * n.unit.factor)),
+          )
+        } else if n.unit.of.is_empty() {
+          (Slot::Count, None)
+        } else {
+          (Slot::Quantity, None)
+        }
+      }));
     });
   }
 
@@ -802,7 +896,11 @@ impl Rule {
     }
     self.turn(thing, other);
     self.look_up(&[thing, other], thing);
-    if self.is_off() { NEXT } else { other }
+    if self.is_off() || (self.cache.is_some() && self.replay()) {
+      NEXT
+    } else {
+      other
+    }
   }
 
   /// What holds for these things, for the measurement that comes.
@@ -821,7 +919,7 @@ impl Rule {
     if self.is_drawn() {
       return;
     }
-    let map = with(|session| session.selected());
+    let map = with(|s| s.map_stamp());
     if self.met.map != map {
       self.met = Met {
         map,
@@ -847,7 +945,7 @@ impl Rule {
     }
   }
 
-  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<&Emission>) {
+  fn note(&mut self, thing: i32, (reason, about): Gap, emitted: Option<Target<'_>>) {
     if reason == NOT_IN_DATA {
       *self.not_in_data.entry(about).or_default() += 1;
       return;
@@ -856,7 +954,7 @@ impl Rule {
     let (key, subjects) = self.identity(thing, second, emitted);
     let gap = json!({
       "rule": self.section.rule.id, "key": key, "subjects": subjects,
-      "subject": subjects.first(), "reason": reason, "about": about,
+      "reason": reason, "about": about,
     });
     // An identical reason can arrive twice within one call. A repeated link
     // is a separate call. Emissions already have distinct targets.
@@ -866,16 +964,16 @@ impl Rule {
   }
 
   /// The key names the judgement. Extra names are for readers only.
-  fn identity(&self, first: i32, second: i32, emitted: Option<&Emission>) -> (String, Vec<String>) {
+  fn identity(&self, first: i32, second: i32, emitted: Option<Target<'_>>) -> (String, Vec<String>) {
     with(|session| {
       let name = |thing| session.map().map_or("", |map| map.id(thing));
       let judged = [first, second]
         .into_iter()
         .filter(|&t| t >= 0)
         .map(|t| name(t as Thing));
-      let target = emitted.map(|one| name(one.other as Thing));
+      let target = emitted.map(|(other, _)| name(other as Thing));
       let key = result_key(&self.section.rule.id, judged, target);
-      let named = emitted.map_or(session.named(), |one| one.named.as_slice());
+      let named = emitted.map_or(session.named(), |(_, named)| named);
       let subjects = named.iter().map(|&t| name(t).to_owned()).collect();
       (key, subjects)
     })
@@ -888,23 +986,109 @@ impl Rule {
     Ok(())
   }
 
-  fn measured(&mut self, value: f64, place: i32, emitted: Option<&Emission>) -> Result<i32, String> {
-    let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
-    let count = crate::rows::whole(value / self.unit.factor);
-    if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
-      return Err(format!("it measured {value}, which is no number that one can compare"));
+  fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
+    if self.saving() {
+      let at = position(if place < 0 {
+        session::place_on(self.now.ok_or("nothing is judged")?.0, 0)
+      } else {
+        place
+      });
+      let (named, numbers) = with(|s| {
+        let names = emitted.map_or(s.named(), |(_, named)| named);
+        (names.to_vec(), s.numbers.clone())
+      });
+      self.save(reuse::Saved::Reading {
+        other: emitted.map(|(other, _)| other),
+        value,
+        at,
+        named,
+        numbers,
+        shown: self.shown.clone(),
+      });
     }
-    let held = match self.verdict(count) {
-      Ok(Some(held)) => held,
-      Ok(None) => return Ok(0),
+    self.compare(value, place, None, emitted)
+  }
+
+  fn compare(
+    &mut self,
+    value: f64,
+    place: i32,
+    saved: Option<Option<Value>>,
+    emitted: Option<Target<'_>>,
+  ) -> Result<i32, String> {
+    let (first, second) = self.now.ok_or("it measured something, and nothing is judged")?;
+    let mut readings = Vec::new();
+    let own = if self.is_drawn() { &self.own } else { &self.settings };
+    let rule = &self.section.rule;
+    let primary = (
+      &rule.limit.name,
+      &self.unit,
+      rule.limit.stricter,
+      own.limit,
+      Some(value),
+    );
+    let others = own
+      .numbers
+      .iter()
+      .enumerate()
+      .filter(|(_, n)| n.stricter != 0)
+      .map(|(at, n)| {
+        (
+          &n.name,
+          &n.unit,
+          n.stricter,
+          n.value.unwrap_or_default() as f64,
+          with(|s| s.numbers.get(at).and_then(|n| n.1)),
+        )
+      });
+    let checking = !own.numbers.is_empty() && self.is_drawn();
+    for (name, unit, direction, default, reading) in std::iter::once(primary).chain(others) {
+      let value = reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?;
+      let count = crate::rows::whole(value / unit.factor);
+      if count.is_nan() || count.abs() >= crate::rows::TOO_LARGE {
+        return Err(format!("it measured {value}, which is no number that one can compare"));
+      }
+      readings.push(verdict::Reading {
+        name,
+        unit: &unit.name,
+        direction,
+        default,
+        count,
+      });
+    }
+    let verdict = self.verdict(&readings);
+    if checking {
+      for (slot, reading) in readings.iter().enumerate() {
+        let distance = (reading.count - reading.default) * f64::from(reading.direction);
+        let at_edge = distance == 0.0
+          && matches!(verdict, Ok(None))
+          && self.ends.iter().any(|e| {
+            e.choices(slot)
+              .iter()
+              .all(|v| v.is_some_and(|h| h.limit == reading.default))
+          });
+        let beyond = distance == 1.0
+          && matches!(&verdict, Ok(Some(b)) if b.certain && b.slot == slot && b.held.limit == reading.default);
+        if at_edge || beyond {
+          self.edges.entry(reading.name.to_owned()).or_default()[usize::from(beyond)] = true;
+        }
+      }
+    }
+    let breach = match verdict {
       Err(gap) => {
         self.note(first, gap, emitted);
         return Ok(2);
       }
+      Ok(None) => return Ok(0),
+      Ok(Some(breach)) => breach,
     };
+    let held = breach.held;
+    let reading = &readings[breach.slot];
+    let (name, unit, count) = (reading.name.to_owned(), reading.unit.to_owned(), reading.count);
     self.meets(held.by.map(|at| (at, None)));
-    let place = if place < 0 { session::place_on(first, 0) } else { place };
-    let at = position(place).ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
+    let at = saved
+      .unwrap_or_else(|| position(if place < 0 { session::place_on(first, 0) } else { place }))
+      .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
     self.findings.push(json!({
@@ -914,10 +1098,12 @@ impl Rule {
       "subjects": subjects,
       "at": at,
       "measured": count as i64,
-      "unit": self.unit.name,
+      "unit": unit,
       "severity": held.severity.name(),
       "limit": {
-        "name": rule.limit.name,
+        "name": name,
+        "certain": breach.certain,
+        "alternatives": breach.alternatives,
         "value": held.limit as i64,
         "where": held.by.map_or_else(|| json!({}), |at| json!(self.holds().exceptions[at].place)),
       },
@@ -926,57 +1112,9 @@ impl Rule {
     Ok(1)
   }
 
-  /// What a value comes to: the limit that it breaks, if it does. Each end is
-  /// held against its own, and of two that are broken the worse one is told. No
-  /// verdict if that hangs on what nobody knows.
-  fn verdict(&self, count: f64) -> Result<Option<Held>, Gap> {
-    let is_broken = |held: &Held| self.beyond(count, held.limit) > 0.0;
-    let mut told: Option<Held> = None;
-    let mut unsure = None;
-    let mut possible = Severity::Info;
-    for end in &self.ends {
-      let broken = end.can.iter().flatten().filter(|held| is_broken(held));
-      let Some(severity) = broken.clone().map(|held| held.severity).max() else {
-        continue;
-      };
-      if broken.count() < end.can.len() {
-        // The other end can make the finding certain. This end can
-        // then raise its severity, but cannot supply a certain limit.
-        possible = possible.max(severity);
-        unsure = unsure.or(end.unknown.as_ref());
-        continue;
-      }
-      // Of all that can hold it breaks also the loosest.
-      let loosest = end.can.iter().flatten().min_by(|one, other| {
-        self
-          .beyond(count, one.limit)
-          .total_cmp(&self.beyond(count, other.limit))
-      });
-      let Some(held) = loosest else {
-        continue;
-      };
-      let held = Held { severity, ..*held };
-      if told.is_none_or(|other| self.before(&held, &other)) {
-        told = Some(held);
-      }
-    }
-    match (told, unsure) {
-      (None, Some(gap)) => Err(gap.clone()),
-      _ => Ok(told.map(|held| Held {
-        severity: held.severity.max(possible),
-        ..held
-      })),
-    }
-  }
-
-  /// How far a value lies beyond a limit, below 0 if it is allowed.
-  fn beyond(&self, count: f64, limit: f64) -> f64 {
-    (count - limit) * f64::from(self.section.rule.limit.stricter)
-  }
-
   /// Which of two broken limits is told: the worse one, then the stricter one,
   /// then the one whose place has the lower name.
-  fn before(&self, one: &Held, other: &Held) -> bool {
+  fn before(&self, one: &Held, other: &Held, direction: i8) -> bool {
     let place = |held: &Held| {
       let place = held.by.map(|at| &self.holds().exceptions[at].place);
       let place = place.filter(|place| !place.is_empty());
@@ -984,7 +1122,7 @@ impl Rule {
         place.values().map(String::as_str).collect::<Vec<_>>().join(",")
       })
     };
-    let stricter = self.beyond(one.limit, other.limit);
+    let stricter = (one.limit - other.limit) * f64::from(direction);
     let worse = one.severity.cmp(&other.severity);
     worse.is_gt() || worse.is_eq() && (stricter < 0.0 || (stricter == 0.0 && place(one) < place(other)))
   }
@@ -993,7 +1131,7 @@ impl Rule {
   /// exceptions that say something there for certain.
   fn end(&self, thing: i32, judged: i32) -> (End, MetThere) {
     let holds = self.holds();
-    let mut unknown = None;
+    let mut unknown = Vec::new();
     // One list for each property, the innermost place last, and several of
     // these if nobody knows a property.
     let mut places: Vec<Vec<Vec<Option<String>>>> = vec![Vec::new()];
@@ -1005,11 +1143,13 @@ impl Rule {
       // behind the inner ones, which are known.
       let mut can = vec![[&[None], &known[..]].concat()];
       if let Some((gap, property)) = gap.zip(property) {
-        unknown.get_or_insert(gap);
         let named = holds.exceptions.iter().filter_map(|one| one.place.get(name));
         let mut named: BTreeSet<&String> = named.collect();
         // Kinds can have different choices under the same name. An
         // unnamed choice or an explicit null can still take the default.
+        if property.holds == "bool" && !property.optional && named.len() == 2 {
+          can.clear();
+        }
         if let Some(choices) = &property.choices {
           named.retain(|value| choices.contains(value));
           if !property.optional && choices.iter().all(|value| named.contains(value)) {
@@ -1019,6 +1159,13 @@ impl Rule {
         let named = named.into_iter().cloned().map(Some);
         let named = named.filter(|one| !known.contains(one));
         can.extend(named.map(|one| [&[None, one], &known[..]].concat()));
+        if can.len() > 1 {
+          unknown.push(verdict::Selector {
+            gap,
+            prefixes: places.len(),
+            choices: can.len(),
+          });
+        }
       }
       let with = |before: &Vec<_>, one: &Vec<_>| [&before[..], std::slice::from_ref(one)].concat();
       places = places
@@ -1026,12 +1173,18 @@ impl Rule {
         .flat_map(|before| can.iter().map(move |one| with(before, one)))
         .collect();
     }
-    let (can, met): (Vec<_>, Vec<_>) = places.iter().map(|places| holds_at(holds, places)).unzip();
+    let (can, met): (Vec<_>, Vec<_>) = places.iter().map(|places| holds_at(holds, None, places)).unzip();
     let in_all = met.into_iter().reduce(|one, other| {
       let both = |(at, off): (usize, Option<usize>)| Some((at, off.and(*other.get(&at)?)));
       one.into_iter().filter_map(both).collect()
     });
-    (End { can, unknown }, in_all.unwrap_or_default())
+    let more = holds
+      .numbers
+      .iter()
+      .filter(|n| n.stricter != 0)
+      .map(|n| places.iter().map(|p| holds_at(holds, Some(n), p).0).collect())
+      .collect();
+    (End { can, more, unknown }, in_all.unwrap_or_default())
   }
 
   /// What an exception can name for a property of a thing, the innermost last.
@@ -1040,6 +1193,16 @@ impl Rule {
     let Some(one) = property else {
       return (Vec::new(), None);
     };
+    if one.holds == "bool" {
+      let value = session::number_of(thing, one.number as i32);
+      return if value.is_nan() {
+        (Vec::new(), Some(missing(one, thing, MISSING_VALUE, judged)))
+      } else if value.is_infinite() {
+        (Vec::new(), None)
+      } else {
+        (vec![Some((value != 0.0).to_string())], None)
+      };
+    }
     if one.link.is_empty() {
       return match session::text_of(thing, one.number as i32) {
         -1 => (Vec::new(), Some(missing(one, thing, MISSING_VALUE, judged))),

@@ -45,7 +45,6 @@ about = "From the ground to the beam. None: it hangs from a tree."
 - Without `may_be_none`, a value that is missing means that nobody knows it, and a rule that reads it gives no verdict.
 - `choice = ["wood", "steel"]` in place of `holds`: one of these texts.
 - `link = "Swing"` or `links = "Swing"`: one or several things of a kind. `at_least = 1` if none is not enough. `reverse = "swing"` below `links`: a link of the other kind from its other end, which the data does not have.
-- `was = ["tallness"]`: an older name, which goes on.
 - `[quantity.Weight]` with `units = { g = 1, kg = 1000 }`: a quantity of your own. The smallest unit counts 1.
 - There is no value for a day. Take a whole number that counts from a fixed day, and not 20261225: then two of them can be subtracted. A rule does not know today either, so a thing on the map has to say it.
 - **What is measured again and again is two kinds**: the thing, and one for each time, with a link to the thing. With links only to the time before, nobody sees that the last one is missing.
@@ -104,7 +103,7 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. An empty return with no measurements passes.
 
-Both `findings` and `gaps` now have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. The old `subject` on a gap stays for one release. Read [what changes for report readers](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 
@@ -145,6 +144,25 @@ A rule in Rust belongs to a crate like [`example/playground`](example/playground
 
 A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`AGENTS.md`](AGENTS.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](Makefile) has the steps.
 
+### Several numbers in one rule
+
+A chute has a maximum platform height, a maximum exit height and a minimum
+run worth checking. Put the extra values, reasons and ranges in `[numbers]`
+in the same file. A reviewer can allow a higher exit when either flag is true
+by putting this line above that table.
+
+```toml
+except = [{ any = [{ staffed = true }, { has_rail = true }], max_end_mm = 450 }]
+```
+
+The rule reads the minimum run. The engine compares both heights and names
+the broken limit in a single finding. When a rule emits several measurements,
+a reviewer can [compare every target again](docs/numbers.md#three-readings-from-one-post)
+after a limit edit without repeating the search.
+
+[Three reviews](docs/limits.md) ·
+[Write and test the rule in Python, Rust or TypeScript](docs/numbers.md).
+
 ### Limits for others, and rules on trial
 
 Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of the files beside them and needs no build:
@@ -158,7 +176,7 @@ why = "In winter they wear thick coats. First we want to see what it finds"
 ```
 
 - **`range`** in the file of the rule says what others may set. Without it, nobody else may set the limit.
-- **`version`** is that of the rule for which the number was chosen. If the rule has another one now, the report says so in `notes`.
+- **`version`** is that of the rule for which the number was chosen. The engine refuses a profile for another version.
 - **`except`** works as beside the rule: another limit or severity by one of the `limits_by` of the schema, or `off = true`. A profile that would loosen an exception of the rule without naming it is refused, with what to write.
 - **`trial = true`**, here or beside the rule: its findings stand in `tried` in the report, and count for nothing. A new rule begins so.
 - **To try a new version beside the old one**, give it a file and an id of its own, `swing.room-next`, on trial.

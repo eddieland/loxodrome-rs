@@ -216,3 +216,24 @@ def test_guide_runs_outside_the_checkout(tmp_path: Path) -> None:
         ]
     )
     subprocess.run([sys.executable, "-c", program], check=True, cwd=tmp_path)
+
+
+def test_flag_choices_survive_a_table_import_and_export() -> None:
+    # A known flag settles the exception even when the other column is null.
+    def chute(exit_mm: int) -> bytes:
+        return struct.pack(">BII6d", 0, 1002, 2, 0, 0, 1800, 0.00002, 0, exit_mm)
+
+    data = pa.table(
+        {
+            "id": ["alone", "staff", "rail", "unknown"],
+            "geometry": [chute(301), chute(450), chute(451), chute(301)],
+            "staffed": [False, True, None, None],
+            "has_rail": [False, None, True, False],
+        }
+    )
+    table = Table(data, crs=4326, z="mm", nulls={"staffed": "unknown", "has_rail": "unknown"})
+    with closing(open_map(schema, chute=table)), closing(Judge(schema, park.rule("chute.run"))) as judge:
+        outcome = judge.all().sorted()
+        assert [gap["subjects"][0] for gap in outcome.gaps] == ["unknown"]
+        rows = [row for row in to_arrow(outcome).to_pylist() if row["limit_name"]]
+        assert [(row["limit_name"], row["limit_value"]) for row in rows] == [("max_end_mm", 300), ("max_end_mm", 450)]

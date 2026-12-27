@@ -32,9 +32,9 @@ fn compiled(back: bool, wrong: bool) -> Vec<u8> {
     ("walk", "next", "a", 0)
   };
   let section = json!({
-    "format":1,"words_of_core":1,"schema":layout().digest(),
+    "format":2,"words_of_core":1,"schema":layout().digest(),
     "properties":[["track",if wrong {"next"}else{p}]],
-    "rule":{"id":format!("track.{name}"),"version":2,"kind":"track","link":null,"text":"Count steps.",
+    "rule":{"numbers": [],"id":format!("track.{name}"),"version":2,"kind":"track","link":null,"text":"Count steps.",
       "limit":{"name":"max_steps","value":0,"stricter":1,"why":"Every step matters"}},
     "examples":[{"name":"A step","things":[
       {"kind":"track","id":"a","values":{"next":["b"]},"at":[[0,0],[1,0]]},
@@ -162,4 +162,107 @@ fn walk_and_reverse_agree_or_name_the_missing_row() {
       "input_budget"
     );
   }
+}
+
+/// Run by make test-native once the park rules have been compiled.
+#[test]
+#[ignore = "uses the three post_room modules built by make test-native"]
+fn replay_three_readings_whole_and_in_pieces() -> Result<(), Box<dyn std::error::Error>> {
+  use std::fs;
+  use std::path::Path;
+
+  use loxodrome_engine::session;
+  use loxodrome_host::{open_map, report_open};
+
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+  let schema = fs::read_to_string(root.join("target/park.json"))?;
+  let data = include_str!("../../tests/park/three.json");
+  let unknown = include_str!("../../tests/park/room-unknown.toml");
+  let busy = include_str!("../../tests/park/room.toml");
+  let higher = unknown.replace("1500", "1800");
+  let map = open_map(&schema, data)?;
+  let host = Host::new()?;
+  for language in ["py", "rs", "ts"] {
+    let bytes = fs::read(root.join(format!("target/post_room.{language}.wasm")))?;
+    let mut saved = [Rule::new(&host, &schema, &bytes, &[])?];
+    saved[0].remember(true);
+    for (i, profile) in [unknown, &higher, "", busy, unknown].into_iter().enumerate() {
+      session::select(map);
+      saved[0].lay(&schema, "", profile)?;
+      let replay = report_open(&mut saved, profile)?;
+      assert_eq!(saved[0].asked().judged, if i == 0 { 2 } else { 0 });
+      let mut fresh = [Rule::new(&host, &schema, &bytes, &[])?];
+      fresh[0].lay(&schema, "", profile)?;
+      let expected = report_open(&mut fresh, profile)?;
+      assert_eq!(expected["stopped"], json!([]));
+      assert_eq!(replay, expected, "{language} review {i}");
+      let mut worker = Pieces::new(&schema, &[&bytes], profile, &Default::default(), &Default::default())?;
+      let cut = worker.cut(data, &[vec![], vec![50000]], 32)?;
+      assert!(cut.plan.pieces.len() > 1);
+      let mut replies = Vec::new();
+      for (piece, rows) in cut.plan.pieces.iter().zip(&cut.rows).rev() {
+        replies.push(worker.work(piece, rows)?);
+      }
+      assert_eq!(
+        worker.join(&cut.plan, replies)?.report,
+        expected,
+        "{language} pieces {i}"
+      );
+    }
+  }
+  session::drop_map(map);
+  Ok(())
+}
+
+/// The same checked reports drive all three hosts. See
+/// tests/test_combinations.py.
+#[test]
+#[ignore = "uses target/combinations.json and chute_run modules built by make test-native"]
+fn replay_every_flag_combination() -> Result<(), Box<dyn std::error::Error>> {
+  use std::collections::BTreeMap;
+  use std::fs;
+  use std::path::Path;
+
+  use loxodrome_engine::session;
+  use loxodrome_host::{open_map, report_open};
+
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target");
+  let schema = fs::read_to_string(root.join("park.json"))?;
+  let samples: Value = serde_json::from_slice(&fs::read(root.join("combinations.json"))?)?;
+  let data = samples["data"].as_str().unwrap();
+  let cuts = serde_json::from_value(samples["cuts"].clone())?;
+  let count = serde_json::from_str::<Value>(data)?["chute"].as_array().unwrap().len();
+  let map = open_map(&schema, data)?;
+  let host = Host::new()?;
+  for language in ["py", "rs", "ts"] {
+    let bytes = fs::read(root.join(format!("chute_run.{language}.wasm")))?;
+    let mut saved = [Rule::new(&host, &schema, &bytes, &[])?];
+    saved[0].remember(true);
+    for (i, case) in samples["cases"].as_array().unwrap().iter().enumerate() {
+      let file = case["file"].as_str().unwrap();
+      session::select(map);
+      let mut fresh = [Rule::new(&host, &schema, &bytes, &[])?];
+      fresh[0].lay(&schema, file, "")?;
+      assert_eq!(report_open(&mut fresh, "")?, case["report"], "{language} fresh {i}");
+      saved[0].lay(&schema, file, "")?;
+      assert_eq!(report_open(&mut saved, "")?, case["report"], "{language} replay {i}");
+      assert_eq!(saved[0].asked().judged, if i == 0 { count } else { 0 });
+
+      let files = BTreeMap::from([("chute.run".into(), file.into())]);
+      let mut worker = Pieces::new(&schema, &[&bytes], "", &files, &Default::default())?;
+      let cut = worker.cut(data, &cuts, 128)?;
+      assert!(cut.plan.pieces.len() > 1);
+      let mut replies = Vec::new();
+      for (piece, rows) in cut.plan.pieces.iter().zip(&cut.rows).rev() {
+        replies.push(worker.work(piece, rows)?);
+      }
+      assert_eq!(
+        worker.join(&cut.plan, replies)?.report,
+        case["report"],
+        "{language} pieces {i}"
+      );
+    }
+  }
+  session::drop_map(map);
+  Ok(())
 }

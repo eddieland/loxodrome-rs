@@ -17,7 +17,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
 from loxodrome.rules.measure import Place
 from loxodrome.rules.quantities import Length, mm
-from loxodrome.rules.rule import AtMost, Example, Measured, draw, fails, rule
+from loxodrome.rules.rule import AtMost, Example, Measured, draw, fails, no_verdict, rule
 from loxodrome.rules.run import Judge, Live, Map, Outcome
 from loxodrome.rules.schema import Line, Schema
 
@@ -43,6 +43,14 @@ def _with(rule: Loaded, **other: Any) -> Loaded:
     return changed
 
 
+def test_a_gap_example_requires_the_whole_link_key() -> None:
+    rule = PARK.rule("post.near")
+    missing = next(one for one in rule.examples if one.name == "The post is not there")
+    partial = Example(missing.name, missing.things, no_verdict("S", "missing_thing"))
+    [problem] = check(PARK.schema, _with(rule, examples=[*rule.examples, partial]))
+    assert "no missing_thing on S" in problem and "post.near/S/P" in problem
+
+
 def test_a_wrong_example_is_told_once() -> None:
     rule = USE.rules[0]
     passes = next(one for one in rule.examples if not one.expect)
@@ -59,7 +67,7 @@ def test_the_small_map() -> None:
     # A beam spanning 0.000022211 degrees of longitude at 10 degrees north is 2.435 m long.
     found = {one["key"]: (one["measured"], one["limit"]["value"]) for one in said["findings"]}
     assert found == {"swing.room/by-the-gate": (812, 1200)}
-    assert [(one["subject"], one["reason"]) for one in said["gaps"]] == [("new-one", "missing_value")]
+    assert [(one["subjects"][0], one["reason"]) for one in said["gaps"]] == [("new-one", "missing_value")]
 
 
 def test_a_number_that_is_none_is_refused_with_its_name() -> None:

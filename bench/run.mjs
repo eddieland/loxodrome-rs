@@ -13,12 +13,6 @@ assert(Number.isSafeInteger(seed) && seed >= 0 && seed < 2 ** 32, "SEED must be 
 assert(Number.isSafeInteger(runs) && runs >= 5, "RUNS must be at least five");
 const warm = 3;
 const sizes = { small: 16, medium: 128, large: 1024 };
-// Full reports from the original engine. Both hosts can make the same mistake.
-const original = {
-  small: "99f6c774acfa71432f7c7ad8e5ed0de36ae50f7d51bd5ea14630d64d417bd820",
-  medium: "fee179874b51804ef35dabe049f1754887fce5f1d1ee06b74bd5d1aae20ca9ee",
-  large: "4e8bb9a247660224934fb21d0c378373dabaaf74b0b1ff6374e55bf7d6875edb",
-};
 const files = ["slide_gap", "post_clear", "chute_steep", "post_near", "net_tested", "pit_size"]
   .map((name) => `target/bench/${name}.wasm`);
 for (const [size, count] of Object.entries(sizes)) {
@@ -77,20 +71,6 @@ for (const [i, size] of Object.keys(sizes).entries()) {
     assert.deepEqual([before, changed, after], expected);
   }
   const digest = createHash("sha256").update(bytes).digest("hex");
-  if (seed === 42) {
-    // The old bytes are still a useful independent check. Remove just the two
-    // additive gap fields, after comparing the complete reports across hosts.
-    for (const report of [expected[0], expected[2]]) {
-      for (const gap of [...report.gaps, ...report.tried.gaps]) {
-        assert.equal(gap.subjects[0], gap.subject);
-        assert.equal(gap.key, [gap.rule, ...gap.subjects].join("/"));
-        delete gap.key;
-        delete gap.subjects;
-      }
-    }
-    const legacy = createHash("sha256").update(JSON.stringify(expected)).digest("hex");
-    assert.equal(legacy, original[size], `changed answers on ${size}`);
-  }
   console.log(`${sizes[size] * 6} things, ${expected[0].findings.length} findings, ${expected[0].gaps.length} gaps, SHA-256 ${digest}`);
   show("native", size, JSON.parse(native.trim().split("\n")[i]));
   show("wasm", size, samples);

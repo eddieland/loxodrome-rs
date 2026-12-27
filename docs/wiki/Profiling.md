@@ -18,7 +18,7 @@ Each run opens a fresh map including its schema, judges all six rules including 
 
 The first three runs warm up each host. The numbers are the median of the next eleven and the median absolute deviation from it. `RUNS=21 SEED=17 make bench` changes both. Raw samples in milliseconds lie in `target/bench/SIZE.HOST.json`, one triple per run in that order.
 
-Every run has to give the same two reports and the same lists of changes. Their SHA-256 covers the full native JSON, including the order, gaps, problems and shown places. The page must agree on every field. Seed 42 also has the digests of the original engine in [`run.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/bench/run.mjs), in case both hosts change together. The old digest check drops exactly the two new gap fields, `key` and `subjects`, after checking their values. The full current digest includes them.
+Every run has to give the same two reports and the same lists of changes. Their SHA-256 covers the full native JSON, including the order, gaps, problems and shown places. The page must agree on every field. See [the comparison](https://github.com/eddieland/loxodrome-rs/blob/main/bench/run.mjs).
 
 For Python run `uv run --locked python -m bench.answers` after `make bench`. It times the same six rules on each loaded map and compares their findings and gaps with the native report. Each entry in `SIZE.python.json` is one judgement time in milliseconds.
 

@@ -29,7 +29,7 @@ fn module(name: &str, section: &Value, code: &str) -> Vec<u8> {
 /// `around` with this body.
 fn around(body: &str) -> Vec<u8> {
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout().digest(),
+    "format": 2, "words_of_core": 1, "schema": layout().digest(),
     "properties": [["post", "width"]], "kinds": [], "texts": [], "files": ["measures/posts.wat"],
     "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}},
@@ -70,8 +70,8 @@ fn rule(edition: &Option<String>, before: &str) -> Vec<u8> {
   let mm = |count: i64| json!({"count": count, "unit": "mm", "of": "Length"});
   let post = |values: Value| json!([{"kind": "post", "id": "A", "at": [[0, 0]], "values": values}]);
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout().digest(), "measures": {"around": edition},
-    "rule": {
+    "format": 2, "words_of_core": 1, "schema": layout().digest(), "measures": {"around": edition},
+    "rule": {"numbers": [],
       "id": "post.around", "version": 1, "text": "Some.", "kind": "post", "link": null,
       "limit": {"name": "min_mm", "value": mm(5), "stricter": -1, "why": "So"}, "exceptions": [],
     },
@@ -127,7 +127,7 @@ fn a_rule_gets_what_was_measured_and_why_not() {
     // As if the rule had read it.
     assert_eq!(
       said["gaps"],
-      json!([{"rule": "post.around", "subject": "B", "subjects":["B"],"key":"post.around/B", "reason": "missing_value", "about": "width"}])
+      json!([{"rule": "post.around", "subjects":["B"],"key":"post.around/B", "reason": "missing_value", "about": "width"}])
     );
     let costs = rule.costs();
     let [cost] = costs.as_slice() else { panic!("{costs:?}") };
@@ -211,7 +211,7 @@ fn it_says_which_module_stopped() {
 
 #[test]
 fn a_measurement_calls_no_other() {
-  let mut section = json!({"format": 1, "words_of_core": 1, "schema": null, "quantities": {"Length": {"um": 1}},
+  let mut section = json!({"format": 2, "words_of_core": 1, "schema": null, "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}}});
   let code = r#"(import "measure" "around" (func $around (param i32) (result f64))) (memory (export "memory") 1)
     (func (export "around") (param i32) (result f64) (call $around (local.get 0)))"#;
@@ -236,7 +236,7 @@ fn a_measurement_calls_no_other() {
 fn a_function_with_another_type_than_declared_is_refused() {
   let text = r#"(memory (export "memory") 1) (func (export "around") (param i32) (result i32) (i32.const -1))"#;
   let section = json!({
-    "format": 1, "words_of_core": 1, "schema": layout().digest(),
+    "format": 2, "words_of_core": 1, "schema": layout().digest(),
     "properties": [], "kinds": [], "texts": [], "files": [], "quantities": {"Length": {"um": 1}},
     "measures": {"around": {"takes": ["Post"], "gives": "Length", "may_be_none": false}},
   });

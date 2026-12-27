@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 
 /// The form of the JSON. It goes up when a program that reads it has to change.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// Units of a quantity, and what each one counts in the smallest.
 pub type Units = IndexMap<String, f64>;
@@ -93,8 +93,6 @@ pub struct Kind {
   pub about: String,
   /// Kinds that it is too, the nearest first.
   pub is: Vec<String>,
-  /// Older names, in the data and in code.
-  pub old_names: IndexMap<String, String>,
   /// Those of the kinds that it is come first.
   pub properties: IndexMap<String, Property>,
 }
@@ -114,7 +112,6 @@ pub struct Property {
   pub link: String,
   pub at_least: u32,
   pub reverse_of: Option<String>,
-  pub old_names: Vec<String>,
   pub about: String,
 }
 
@@ -206,25 +203,8 @@ const PRINTED: [&str; 45] = [
   "Debug",
 ];
 
-/// Data under a name has to mean one thing, whether the name is of today or
-/// older.
-fn names_once(of: &str, all: Vec<(&str, Vec<&str>)>) -> Result<(), Wrong> {
-  let mut given = std::collections::HashMap::new();
-  for (name, was) in &all {
-    for one in was.iter().chain([name]) {
-      if let Some(other) = given.insert(*one, *name) {
-        return Err((
-          (*name).to_owned(),
-          format!("{of}{one} is a name of {other} and of {name}, new or old. Data with it could mean both"),
-        ));
-      }
-    }
-  }
-  Ok(())
-}
-
 /// What every property, or everything with a shape, has already in a language.
-const THERE: [&str; 36] = [
+const THERE: [&str; 35] = [
   "has_own_property",
   "is_prototype_of",
   "property_is_enumerable",
@@ -254,7 +234,6 @@ const THERE: [&str; 36] = [
   "place",
   "places",
   "prototype",
-  "renamed",
   "reverse",
   "schema",
   "shape",
@@ -282,11 +261,10 @@ fn class_name(name: &str) -> Result<(), String> {
 
 /// What stands beside the measurements in what is printed, and what each module
 /// exports.
-const PRINTED_BESIDE: [&str; 14] = [
+const PRINTED_BESIDE: [&str; 13] = [
   "memory",
   "loxodrome_rules",
   "link",
-  "renamed",
   "reverse",
   "value",
   "measurement",
@@ -380,32 +358,15 @@ impl Layout {
     // Names first: what comes after takes them for names.
     for kind in self.kinds.values() {
       about(&kind.class, self.check_names(kind))?;
-      for (name, one) in &kind.properties {
+      for name in kind.properties.keys() {
         let class = format!("{}.{name}", kind.class);
         about(&class, property_name(name).map_err(|error| format!("{class} {error}")))?;
-        for old in &one.old_names {
-          about(
-            &class,
-            property_name(old).map_err(|error| format!("{class} was {old:?}, which {error}")),
-          )?;
-        }
       }
     }
     for (name, units) in &self.quantities {
       about(name, Self::check_units(name, units))?;
     }
-    let kinds = self
-      .kinds
-      .iter()
-      .map(|(table, kind)| (table.as_str(), kind.old_names.keys().map(String::as_str).collect()));
-    names_once("", kinds.collect()).map_err(|(name, text)| (self.kinds[&name].class.clone(), text))?;
     for kind in self.kinds.values() {
-      let mut names: Vec<(&str, Vec<&str>)> = Vec::new();
-      for (name, one) in &kind.properties {
-        names.push((name, one.old_names.iter().map(String::as_str).collect()));
-      }
-      let of = format!("{}.", kind.class);
-      names_once(&of, names).map_err(|(name, text)| (of.clone() + &name, text))?;
       about(&kind.class, self.check_kind(kind))?;
       for (name, one) in &kind.properties {
         let class = format!("{}.{name}", kind.class);
@@ -499,9 +460,14 @@ impl Layout {
       if there.peek().is_none() {
         return Err(format!("limits_by: no kind has a property {name}"));
       }
-      if there.any(|one| one.link == "several" || (one.link.is_empty() && one.holds != "str")) {
+      let flag = there.peek().is_some_and(|one| one.holds == "bool");
+      if there.any(|one| {
+        one.link == "several"
+          || (one.link.is_empty() && one.holds != "str" && one.holds != "bool")
+          || (one.holds == "bool") != flag
+      }) {
         return Err(format!(
-          "limits_by: {name} is no text and no link to one thing, so no limit can name it"
+          "limits_by: {name} is no text, flag or single link of consistent type"
         ));
       }
     }
@@ -530,19 +496,18 @@ impl Layout {
     Ok(())
   }
 
-  /// The name of a kind, and those that it had.
+  /// The name of a kind.
   fn check_names(&self, kind: &Kind) -> Result<(), String> {
-    for class in kind.old_names.values().chain([&kind.class]) {
-      class_name(class)?;
-      let name = table(class);
-      if TAKEN.contains(&name.as_str()) || ["removed", "units", "format"].contains(&name.as_str()) {
-        return Err(format!(
-          "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
-        ));
-      }
-      if self.quantities.contains_key(class) || built_in(class).is_some() {
-        return Err(format!("{class} is the name of a quantity already. Choose another"));
-      }
+    let class = &kind.class;
+    class_name(class)?;
+    let name = table(class);
+    if TAKEN.contains(&name.as_str()) || ["removed", "units", "format"].contains(&name.as_str()) {
+      return Err(format!(
+        "{class} is {name} in the data, which is a word of one of the languages or of a map. Choose another"
+      ));
+    }
+    if self.quantities.contains_key(class) || built_in(class).is_some() {
+      return Err(format!("{class} is the name of a quantity already. Choose another"));
     }
     Ok(())
   }
@@ -554,7 +519,8 @@ impl Layout {
         choices.any(|(name, _)| *class == format!("{}{}", one.class, camel(name)))
       })
     };
-    if let Some(class) = kind.old_names.values().chain([&kind.class]).find(|class| choice(class)) {
+    let class = &kind.class;
+    if choice(class) {
       return Err(format!(
         "{class} is the name of something else in code already. Choose another"
       ));
@@ -742,7 +708,6 @@ impl Layout {
             "link": one.link,
             "at_least": one.at_least,
             "reverse_of": one.reverse_of,
-            "old_names": one.old_names,
             "about": one.about,
           })
         })
@@ -755,7 +720,6 @@ impl Layout {
         "shape": kind.shape,
         "about": kind.about,
         "is": kind.is,
-        "old_names": kind.old_names,
         "properties": own,
       }));
     }

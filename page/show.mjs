@@ -1,6 +1,7 @@
 // Any map on any schema, judged by all of its rules and drawn. `make show` puts beside it what it loads.
 
 import { judge } from "./index.mjs";
+import { describeLimit } from "./rules.mjs";
 
 const load = async (name) => {
   const response = await fetch(name);
@@ -30,7 +31,7 @@ function lostLinks(kindOf, all) {
   const lost = all.flatMap(([kind, row]) =>
     [kind, ...kind.is.map((name) => kindOf.get(name))].flatMap(({ properties }) => properties)
       .filter(({ link, reverse_of: turned }) => link && !turned)
-      .flatMap(({ name, old_names: old }) => [name, ...old].flatMap((name) => row[name] ?? []))
+      .flatMap(({ name }) => row[name] ?? [])
       .filter((to) => !ids.has(to)).map((to) => `${row.id} to ${to}`));
   return lost.length ? [`${lost.length} times, a link leads to what is not on the map, such as from ${lost[0]}. A rule about the right one does not know of it, and can pass`] : [];
 }
@@ -54,7 +55,7 @@ function seenFrom(home) {
 }
 
 function draw({ kinds }, rows, said) {
-  const kindOf = new Map(kinds.flatMap((kind) => [kind.name, ...Object.keys(kind.old_names)].map((name) => [name, kind])));
+  const kindOf = new Map(kinds.map((kind) => [kind.name, kind]));
   const all = Object.entries(rows).flatMap(([name, rows]) => (kindOf.has(name) && Array.isArray(rows) ? rows.map((row) => [kindOf.get(name), row]) : []));
   const isOnEarth = ([lat, lon]) => Math.abs(lat) <= 90e9 && Math.abs(lon) <= 180e9;
   const placed = all.filter(([{ shape }, { at }]) => shape !== "none" && at?.length && at.every(isOnEarth));
@@ -70,7 +71,8 @@ function draw({ kinds }, rows, said) {
     for (const { rule, subjects, measured, unit, severity, limit, at } of told.findings) {
       for (const id of subjects) look(id, severity);
       const [found, allowed] = [measured, limit.value].map((value) => `${value} ${unit}`.trim());
-      lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, the limit is ${allowed}`, [at.lat_ndeg, at.lon_ndeg]]);
+      const what = limit.certain ? "the limit" : "a possible limit";
+      lines.push([`${severity}${more}: ${rule}: ${subjects.join(", ")}: ${found}, ${what} is ${describeLimit(limit, allowed)}`, [at.lat_ndeg, at.lon_ndeg]]);
     }
     for (const { rule, subjects, reason, about } of told.gaps) {
       for (const id of subjects) look(id, "unknown");
