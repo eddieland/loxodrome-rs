@@ -102,7 +102,7 @@ def run(args: argparse.Namespace) -> int:
     for file in files:
         if file.suffix == ".py":
             python_folder(use)
-        if export and file.suffix == ".wasm":
+        if export and (file.suffix == ".wasm" or (args.report and file.suffix in (".ts", ".rs"))):
             continue
         if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
             raise SchemaError(f"{file}: the wheel compiles Python rules. For Rust or TypeScript use make in a checkout")
@@ -134,6 +134,11 @@ def run(args: argparse.Namespace) -> int:
             status = _compile(use, file, base, module, lines, coverage=args.command == "try")
             if status:
                 return status
+        elif export:
+            # A saved make judge run already has the foreign module. Verify
+            # both digests below, without rebuilding it or invoking Node.
+            if not module.is_file():
+                raise SchemaError(f"Use the compiled module {module} from the saved run.")
         else:
             target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
             _make(target, f"rule={file}")
