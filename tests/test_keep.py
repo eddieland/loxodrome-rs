@@ -1,0 +1,199 @@
+"""Portable judgements of invented parks, without reopening the source."""
+
+import json
+import subprocess
+import sys
+import zlib
+from contextlib import ExitStack, closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+from loxodrome.rules import SchemaError, core
+from loxodrome.rules.keep import open_run, replay
+from loxodrome.rules.load import Use
+from loxodrome.rules.run import Covers, Judge, Map
+
+PARK = Path("tests/park")
+PLAY = Path("example/playground")
+ROWS = Path("example/data/playground.json")
+LOX = Path(sys.executable).with_name("lox")
+CRS = "OGC:CRS84"
+
+
+def invoke(*args: str | Path, cwd: Path | None = None, code: int = 0) -> str:
+    done = subprocess.run([LOX, *args], capture_output=True, text=True, cwd=cwd)
+    assert done.returncode == code, (done.stdout, done.stderr)
+    if code == 2:
+        assert "Traceback" not in done.stderr
+        return done.stderr
+    return done.stdout
+
+
+def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
+    file = tmp_path / "park.lox"
+    args = ["judge", str(PLAY), "--map", str(ROWS), "--record-passes"]
+    original = invoke(*args, code=4)
+    assert invoke(*args, "--keep", file, code=4) == original
+    second = tmp_path / "second.lox"
+    assert invoke(*args, "--keep", second, code=4) == original
+    assert second.read_bytes() == file.read_bytes()
+    assert replay(file) == json.loads(original)
+    line = invoke("replay", file.name, cwd=tmp_path)
+    assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
+
+
+@pytest.mark.parametrize("raw", ["{", '{"crs":"OGC:CRS84","covers":{"shell":[]}}'])
+def test_refusal(tmp_path: Path, raw: str) -> None:
+    (tmp_path / "bad.json").write_bytes(raw.encode())
+    file = tmp_path / "bad.lox"
+    original = invoke("judge", PLAY, "--map", tmp_path / "bad.json", "--keep", file, "--record-passes", code=3)
+    assert replay(file) == json.loads(original)
+    assert json.loads(original)["problems"][0]["fatal"]
+    assert "Same answer" in invoke("replay", file, cwd=tmp_path)
+
+
+def test_judges_select_the_open_edited_map(tmp_path: Path) -> None:
+    park = Use(PARK, only=PARK / "rules/post_room.py")
+    rows = json.loads((PARK / "three.json").read_bytes())
+    file = tmp_path / "park.lox"
+    with closing(Map.of_rows(park.schema, rows)) as on, closing(Judge(park.schema, park.rule("post.room"))) as judge:
+        judge.lay(profile=(PARK / "room.toml").read_text())
+        on.change({"crs": CRS, "net": []})
+        expected = judge.all(record_passes=True)
+        with closing(Map(park.schema)):
+            report = on.keep(file, [judge], record_passes=True)
+            assert core.selected() == on.number
+        assert report["findings"] == expected.findings and expected.findings
+        assert report["passed"] == expected.passed
+    assert replay(file) == report
+
+
+def test_tables_with_a_window_rejected_occurrences_and_measurements(tmp_path: Path) -> None:
+    pa = pytest.importorskip("pyarrow")
+    shape = pytest.importorskip("shapely")
+    from loxodrome.ext.tables import Table, open_map
+
+    park = Use(PARK)
+    point = shape.Point(120.1234567894, 4.0)
+    posts = pa.table({"id": [7, 8, 8], "geometry": [point.wkb] * 3, "age_group": [None, "all", "all"]})
+    line = shape.LineString([(120, 4, 2.0004), (120.00001, 4, 0)])
+    slides = Table(
+        {"id": ["05"], "geometry": [shape.LineString([(120, 4), (120.00001, 4)])], "posts": [[7, 7, 8]]},
+        prefix="S:",
+        crs=CRS,
+    )
+    chutes = Table({"id": [10**25], "geometry": [line]}, z="m", prefix="C:", crs=CRS)
+    shell = [[-200000, -200000], [200000, -200000], [200000, 200000], [-200000, 200000]]
+    covers: Covers = {"shell": shell, "kinds": {"slide": "world"}, "incoming_m": {"frame.posts": 3}}
+    file = tmp_path / "table.lox"
+    with ExitStack() as stack:
+        on = stack.enter_context(
+            closing(
+                open_map(
+                    park.schema,
+                    recover=True,
+                    covers=covers,
+                    chute=chutes,
+                    slide=slides,
+                    post=Table(posts, prefix="P:", crs=CRS, nulls={"age_group": "none"}),
+                )
+            )
+        )
+        judges = [
+            stack.enter_context(closing(Judge(on.schema, park.rule(rule))))
+            for rule in ["post.room", "frame.posts", "chute.steep", "chute.drops"]
+        ]
+        saved = on.keep(file, judges, record_passes=True)
+        assert not saved["stopped"]
+        assert len([f for f in saved["findings"] if f["rule"] == "schema.duplicate_id"]) == 2
+        assert any(f["sources"][0]["id"] == 10**25 for f in saved["findings"])
+        assert any(f["sources"][0]["id"] == "05" for f in saved["findings"])
+    assert replay(file) == saved
+    data = json.loads(open_run(file).snapshot or "")
+    assert data["covers"] == covers
+    assert data["rows"]["post"] == [{"id": "P:7", "geometry": [120123456789, 4000000000], "age_group": None}]
+    assert data["rows"]["slide"][0]["posts"] == ["P:7", "P:7", "P:8"]
+    assert data["rows"]["chute"][0]["geometry"][0][2] == 2000000
+    assert "net" not in data["rows"]
+
+
+def test_fuzzer_reports_byte_for_byte(tmp_path: Path) -> None:
+    park = Use(PARK, only=PARK / "rules/post_room.py")
+    with (
+        closing(Map.of_rows(park.schema, {"crs": CRS})) as on,
+        closing(Judge(park.schema, park.rule("post.room"))) as judge,
+    ):
+        file = tmp_path / "sample.lox"
+        on.keep(file, [judge])
+    saved = open_run(file)
+    rule, *measures = saved.modules
+    fuzzer = core.Fuzzer(saved.schema, [rule], measures, {})
+    modules: list[tuple[str, bytes, str | None, str]] = [("room", rule, None, "")]
+    modules.extend(("measure", m, None, "") for m in measures)
+    for index in range(16):
+        raw = fuzzer.map(180, index, index % 2 == 0)
+        run = core.Kept.capture(saved.schema, "", "", True, modules, raw)
+        header, body = run.pack()
+        file.write_bytes(header.encode() + b"\n" + zlib.compress(body))
+        again = open_run(file)
+        same, _, fresh = again.replay()
+        start = 0
+        for part in json.loads(header)["parts"]:
+            if part["name"] == "report":
+                assert same and fresh.encode() == body[start : start + part["bytes"]], raw
+                break
+            start += part["bytes"]
+        else:
+            pytest.fail("missing report")
+        assert not json.loads(fresh)["stopped"]
+
+
+def test_hostile_files_and_changed_answers(tmp_path: Path) -> None:
+    file = tmp_path / "input.lox"
+    invoke("judge", PLAY, "--map", ROWS, "--keep", file, "--record-passes", code=4)
+    original = file.read_bytes()
+    line, stream = original.split(b"\n", 1)
+    body = zlib.decompress(stream)
+    manifest: dict[str, Any] = json.loads(line)
+    bad = tmp_path / "bad.lox"
+
+    def damaged(header: dict[str, Any], content: bytes = stream) -> bytes:
+        return json.dumps(header).encode() + b"\n" + content
+
+    for value in (
+        b"",
+        b"abc",
+        b"x" * 65537,
+        original[:-1],
+        original + b"!",
+        original + stream,
+        damaged(manifest, zlib.compress(b"0" * 2000000)),
+        damaged(manifest, zlib.compress(body[::-1])),
+    ):
+        bad.write_bytes(value)
+        with pytest.raises(SchemaError):
+            replay(bad)
+    assert "digest" in invoke("replay", bad, code=2)
+    for name in ("../map", "/map", "schema", "map\x00"):
+        header = json.loads(line)
+        header["parts"][1]["name"] = name
+        bad.write_bytes(damaged(header))
+        assert "Expected map" in invoke("replay", bad, code=2)
+    bad.write_bytes(damaged(dict(manifest, format=2)))
+    assert "format 2" in invoke("replay", bad, code=2)
+    bad.write_bytes(damaged(dict(manifest, engine="old")))
+    assert "Different engine" in invoke("replay", bad)
+    # A valid file whose stored answer has changed. Digest agreement alone cannot establish replay.
+    start = 0
+    for part in manifest["parts"]:
+        end = start + part["bytes"]
+        if part["name"] == "report":
+            answer = body[start:end].replace(b"swing.room/by-the-oak", b"swing.room/by-the-elm")
+            part["digest"] = core.digest(answer)
+            body = body[:start] + answer + body[end:]
+        start = end
+    bad.write_bytes(damaged(dict(manifest, engine="old"), zlib.compress(body)))
+    result = invoke("replay", bad, code=1)
+    assert "Different engine" in result and len(result.splitlines()) == 1
+    assert "swing.room/by-the-elm" in result and "swing.room/by-the-oak" in result

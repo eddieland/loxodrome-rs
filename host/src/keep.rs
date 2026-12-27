@@ -312,6 +312,16 @@ impl Run {
     compare::answers(&self.report, fresh, &self.engine)
   }
 
+  /// Loaded bytes in their original order. A module's label is never opened.
+  pub fn modules(&self) -> impl Iterator<Item = &[u8]> {
+    self.settings.modules.iter().map(|m| m.bytes.as_slice())
+  }
+
+  /// Whether the map part contains the refused input verbatim.
+  pub fn refused(&self) -> bool {
+    self.settings.refused
+  }
+
   /// Normal command output and exit status, also for a refused map.
   pub fn output(&self, text: bool) -> (u8, String) {
     let said = &self.report;
