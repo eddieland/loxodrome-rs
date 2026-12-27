@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from loxodrome.rules import core
 from loxodrome.rules.load import Use
 
 from example.judge import judge
@@ -366,6 +367,9 @@ def test_compiled_park_matches_the_saved_report(tmp_path: Path) -> None:
     full = subprocess.run([*command, "--record-passes"], capture_output=True)
     ordinary = subprocess.run(command, capture_output=True)
     assert full.returncode == ordinary.returncode == 4
+    for rule in Use(PARK).rules:
+        module = Path("target/try") / PARK / rule.file.with_suffix(".wasm").name
+        saved["report"]["builds"][rule.rule.id]["module"] = core.digest(module.read_bytes())
     assert json.loads(full.stdout) == saved["report"]
     del saved["report"]["passed"], saved["report"]["tried"]["passed"]
     assert json.loads(ordinary.stdout) == saved["report"]

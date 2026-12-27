@@ -4,6 +4,14 @@ Keep the failing input and write down the answer you expect by hand. Start with 
 
 Use [`lox fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) to find a small failing map or compare two versions of a rule. The search clock starts with the first map. Each rule gets a share of the remaining time. Read both answers when a rule that checks for missing data gets advice. A rename that moves only pins or displayed names gets one line of advice. The search continues after either. Fuzz can show which numbers in Python and TypeScript your examples leave open. It rebuilds source constants together with the declaration. For a `window` failure, keep the JSON as well as the Example. The JSON includes the outline that justified a passing comparison. For a `selected` failure, keep the selected ID and replay that end alone on the complete map. The other end may own the pair, in which case look for `owner_not_selected`.
 
+Run `lox explain KEY --report run.json` on the same map to compare builds. For a stop, read the failed row and follow the calls from the rule down to the helper.
+
+For an outside reference use `--against 'cmd:python old.py'` for one process per map or `--against 'stream:python compare.py'` to start once. The [Python example](https://github.com/eddieland/loxodrome-rs/blob/main/example/reference.py) echoes the request ID on each reply. `--reference-seconds` limits each call within the search budget.
+
+If the budget expires during judgement, the printed command saves the last map. The JSON report keeps it as `last.map` with the case in `last.index`. Even a walk that returns to its start can be tried again.
+
+Compare the branch counts at the top of `lox try` (your examples) and `lox fuzz` (generated maps). Both show up to five missed sides with source locations, including helper files when available. Use `--json` for the full list in `branches.missing`.
+
 ## Move a pin without moving a point
 
 Start with the map and compiled rule from [[A tour]]. Change just one link in a copy. N now hangs from P. S and N are both exempt, so T should be the first frame left. Use the same module to isolate the change.

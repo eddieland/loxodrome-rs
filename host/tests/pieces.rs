@@ -293,6 +293,7 @@ fn replay_every_flag_combination() -> Result<(), Box<dyn std::error::Error>> {
   let host = Host::new()?;
   for language in ["py", "rs", "ts"] {
     let bytes = fs::read(root.join(format!("chute_run.{language}.wasm")))?;
+    let builds = json!({"chute.run":{"version":1,"module":loxodrome_digest::digest(&bytes)}});
     let mut saved = [Rule::new(&host, &schema, &bytes, &[])?];
     saved[0].remember(true);
     for (i, case) in samples["cases"].as_array().unwrap().iter().enumerate() {
@@ -300,9 +301,11 @@ fn replay_every_flag_combination() -> Result<(), Box<dyn std::error::Error>> {
       session::select(map);
       let mut fresh = [Rule::new(&host, &schema, &bytes, &[])?];
       fresh[0].lay(&schema, file, "")?;
-      assert_eq!(report_open(&mut fresh, "")?, case["report"], "{language} fresh {i}");
+      let mut expected = case["report"].clone();
+      expected["builds"] = builds.clone();
+      assert_eq!(report_open(&mut fresh, "")?, expected, "{language} fresh {i}");
       saved[0].lay(&schema, file, "")?;
-      assert_eq!(report_open(&mut saved, "")?, case["report"], "{language} replay {i}");
+      assert_eq!(report_open(&mut saved, "")?, expected, "{language} replay {i}");
       assert_eq!(saved[0].asked().judged, if i == 0 { count } else { 0 });
 
       let files = BTreeMap::from([("chute.run".into(), file.into())]);
@@ -315,7 +318,7 @@ fn replay_every_flag_combination() -> Result<(), Box<dyn std::error::Error>> {
       }
       assert_eq!(
         worker.join(&cut.plan, replies)?.report,
-        case["report"],
+        expected,
         "{language} pieces {i}"
       );
     }

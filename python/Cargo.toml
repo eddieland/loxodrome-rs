@@ -17,6 +17,7 @@ test = false
 abi3 = ["pyo3/abi3-py311"]
 
 [dependencies]
+loxodrome-digest = { path = "../digest" }
 loxodrome-compiler = { path = "../compiler" }
 loxodrome-profile = { path = "../profile" }
 loxodrome-engine = { path = "../engine" }

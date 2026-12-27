@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { extname, join, normalize } from "node:path";
 
-import { python, same } from "./same.mjs";
+import { compiled, python, same } from "./same.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const types = { ".mjs": "text/javascript", ".html": "text/html", ".wasm": "application/wasm" };
@@ -39,7 +39,8 @@ async function agree(file) {
   for (const language of languages) {
     await page.selectOption("select", language);
     const one = await said();
-    if (!same(one, all)) wrong.push(`${language} says ${JSON.stringify(one)}`);
+    const ending = { Python: "py", TypeScript: "ts", Rust: "rs" }[language];
+    if (!same(one, compiled(all, `page/swing_room.${ending}.wasm`))) wrong.push(`${language} says ${JSON.stringify(one)}`);
   }
   return all;
 }
@@ -61,7 +62,7 @@ if (second.findings.length !== first.findings.length + 1) wrong.push("the drag c
 // A rule that stops has no verdict on anything, and nothing may look as if it passed.
 await page.route("**/rules.mjs", async (route) => {
   const text = readFileSync("page/rules.mjs", "utf8");
-  await route.fulfill({ contentType: "text/javascript", body: text.replace("const said = rule.all();", 'throw new Error("it stopped");') });
+  await route.fulfill({ contentType: "text/javascript", body: text.replace("const said = rule.all(options);", 'throw new Error("it stopped");') });
 });
 await page.reload();
 await page.waitForSelector("circle", { timeout: 10_000 }).catch(() => {});
@@ -73,6 +74,8 @@ await page.unroute("**/rules.mjs");
 await page.goto(`http://127.0.0.1:${server.address().port}/target/show/example/playground/index.html`);
 await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
 const shown = JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));
+const label = await page.locator("small").allTextContents();
+if (!label.some(text => text.includes(shown.builds["swing.room"].module))) wrong.push("missing build on the report");
 const things = Object.values(JSON.parse(readFileSync("example/data/playground.json", "utf8"))).flat().filter(({ geometry }) => geometry?.length).length;
 const drawnThere = await page.locator("svg path").evaluateAll((all) => all.map((one) => one.getAttribute("d").split("M").length - 1));
 if (!same(shown?.findings, first.findings) || !same(shown?.gaps, first.gaps)) wrong.push(`the page of a folder says ${JSON.stringify(shown)}`);

@@ -12,6 +12,10 @@ The text from `lox judge` gives each finding’s `at` in degrees, longitude firs
 
 For a map with [a survey window](coverage.md), `outside_coverage` names the table in `about`. A missing table gives `missing_table`. An unknown forward field affecting a reverse list gives `unknown_incoming` about the source id. A gap contributes no key to `passed`, whether judged whole or in pieces.
 
+## Which build ran?
+
+Look up the rule id in `builds`, even for a stop or trial. Keep its `version`, the digest of the loaded `module` and, when built from source, the digest of the rule file (`source`). The latter ignores paths and excludes helpers and settings. Ordinary Rust builds trim local paths. Compiler versions, targets and debug information can change the module bytes. Use [`lox explain KEY --report run.json`](explain.md) to compare the available fields. Older reports may have none.
+
 ## When a finding disappears
 
 **An ordinary whole-map report cannot prove a fix.** The [park test](../tests/test_nightly.py)

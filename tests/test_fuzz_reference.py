@@ -1,0 +1,134 @@
+"""A command that stays up must answer exactly the map it was sent."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from time import monotonic
+from typing import Any
+
+import pytest
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.fuzz.reference import Reference
+
+LOX = Path(".venv/bin/lox")
+SOURCE = "tests/park/rules/frame_posts.py"
+EXAMPLE = Path("example/reference.py").read_text()
+READ = """import json, sys
+request = json.loads(sys.stdin.readline())
+reply = json.dumps({"id": request["id"], "findings": []})
+"""
+
+
+def run(program: Path, *options: str, status: int, cases: int = 1) -> dict[str, Any]:
+    result = subprocess.run(
+        [
+            LOX,
+            "fuzz",
+            SOURCE,
+            "--against",
+            f'stream:{sys.executable} "{program}"',
+            "--json",
+            "--cases",
+            str(cases),
+            *options,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == status, result.stdout + result.stderr
+    [report] = json.loads(result.stdout)["rules"]
+    if status == 2:
+        assert program.name in (report.get("error") or report["incomplete"])
+    return dict(report)
+
+
+def test_slow_start_once_for_twenty_maps(tmp_path: Path) -> None:
+    program = tmp_path / "slow reference.py"
+    starts = tmp_path / "starts"
+    program.write_text(f"import time\nopen({str(starts)!r}, 'a').write('x')\ntime.sleep(3.5)\n" + EXAMPLE)
+    report = run(program, "--seconds", "60", cases=20, status=0)
+    assert report["checks"]["against"] == 20
+    assert starts.read_text() == "x"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "print('debug', flush=True)",
+        "print(reply + '\\n' + reply, flush=True)",
+        "print(reply, flush=True)\nsys.stdin.read()\nprint(reply)",
+        "print(reply, end='')",
+        "print('[]')",
+        "print(json.dumps({'id': 'wrong', 'findings': []}))",
+        "print(json.dumps({'id': request['id'], 'findings': [False]}))",
+        "print(reply, flush=True)\nsys.stdin.read()\nsys.exit(7)",
+    ],
+)
+def test_bad_reply_names_the_reference(tmp_path: Path, body: str) -> None:
+    program = tmp_path / "broken.py"
+    program.write_text(READ + body)
+    run(program, status=2)
+
+
+def test_stale_answer_during_reduction_cannot_change_a_witness(tmp_path: Path) -> None:
+    program = tmp_path / "late.py"
+    program.write_text(
+        READ
+        + """print(json.dumps({"id": request["id"], "findings": [{"key": "extra", "measured": 1}]}), flush=True)
+sys.stdin.readline()
+print(reply, flush=True)
+"""
+    )
+    report = run(program, status=2)
+    assert "wrong reply id" in report["incomplete"]
+    assert report["failure"]["expected"]["findings"][0]["key"] == "extra"
+    assert not report["failure"]["minimal"]
+
+
+def test_only_one_restart_for_the_entire_search(tmp_path: Path) -> None:
+    program = tmp_path / "dies.py"
+    record = tmp_path / "maps"
+    program.write_text(READ + f"open({str(record)!r}, 'a').write(json.dumps(request) + '\\n')\nsys.exit(9)\n")
+    assert "restart" in run(program, status=2)["error"]
+    first, retry = map(json.loads, record.read_text().splitlines())
+    assert first["map"] == retry["map"]
+    assert first["id"] != retry["id"]
+    marker = tmp_path / "once"
+    program.write_text(
+        f"""from pathlib import Path
+marker = Path({str(marker)!r})
+if not marker.exists():
+    marker.touch()
+    raise SystemExit(7)
+"""
+        + EXAMPLE
+    )
+    assert run(program, status=0, cases=4)["checks"]["against"] == 4
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "nan", "inf"])
+def test_reference_seconds_must_be_positive_and_finite(limit: str) -> None:
+    result = subprocess.run(
+        [LOX, "fuzz", SOURCE, "--against", "stream:x", "--reference-seconds", limit], text=True, capture_output=True
+    )
+    assert result.returncode == 2
+    assert "--reference-seconds must be positive and finite" in result.stderr
+
+
+def test_partial_reply_has_a_deadline(tmp_path: Path) -> None:
+    program = tmp_path / "stuck.py"
+    program.write_text(READ + "import time\nprint(reply, flush=True, end='')\ntime.sleep(60)\n")
+    assert "timed out" in run(program, "--reference-seconds", "0.3", status=2)["error"]
+
+
+def test_a_full_pipe_is_also_bounded(tmp_path: Path) -> None:
+    program = tmp_path / "no_input.py"
+    program.write_text("import time\ntime.sleep(20)")
+    command = Reference([sys.executable, str(program)], True, 0.3)
+    try:
+        with pytest.raises(SchemaError, match="no_input.py timed out"):
+            command.ask({"data": "x" * 2_000_000}, monotonic() + 10, "")
+    finally:
+        command.close()

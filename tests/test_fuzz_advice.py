@@ -196,22 +196,36 @@ def test_search_must_cover_the_declared_range(language: str, tmp_path: Path, mon
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups and file locks")
-def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("mode", ["cmd", "stream"])
+def test_reference_timeout_ends_its_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     import fcntl
 
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     marker = tmp_path / "running"
     child = tmp_path / "child.py"
     child.write_text(
-        "import fcntl, time\n"
+        "import fcntl, os, time\n"
         f"with open({str(marker)!r}, 'w') as lock:\n"
         "    fcntl.flock(lock, fcntl.LOCK_EX)\n"
+        "    print(os.getpid(), file=lock, flush=True)\n"
         "    time.sleep(30)\n"
     )
     parent = tmp_path / "parent.py"
     parent.write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, {str(child)!r}])\n")
-    result = run("chute_run.py", "--against", f'cmd:{sys.executable} "{parent}"', "--seconds", "1", status=2)
-    assert result.get("incomplete") or result.get("error")
+    result = run(
+        "chute_run.py",
+        "--against",
+        f'{mode}:{sys.executable} "{parent}"',
+        "--reference-seconds",
+        "30",
+        "--seconds",
+        "1",
+        status=2,
+    )
+    assert parent.name in (result.get("incomplete") or result["error"])
+    if sys.platform == "linux":
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(marker.read_text()), 0)
     assert not list(tmp_path.glob("lox_fuzz_*"))
     with marker.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -239,3 +253,19 @@ def test_each_rule_gets_a_share_and_unused_time_rolls_over(tmp_path: Path, monke
     fuzz.arguments(parser.add_subparsers())
     assert fuzz.run(parser.parse_args(["fuzz", ".", "--seconds", "12", "--json"])) == 2
     assert shares == [4, 4, 7]
+
+
+def test_typescript_helper_can_take_the_list_of_posts() -> None:
+    path = Path("rules/frame_posts.ts")
+    source = (
+        (PARK / path)
+        .read_text()
+        .replace(
+            "export default rule",
+            "function count(posts: readonly Post[]): number { return posts.length; }\n\nexport default rule",
+        )
+        .replace("frame.written(Frame.posts)", "count(frame.posts)")
+    )
+    result = run_copy(path, source)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["rules"][0]["cases"] == 64

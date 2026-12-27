@@ -833,6 +833,7 @@ name = "loxodrome-python"
 version = "0.1.0"
 dependencies = [
  "loxodrome-compiler",
+ "loxodrome-digest",
  "loxodrome-engine",
  "loxodrome-host",
  "loxodrome-profile",

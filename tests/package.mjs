@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { python } from "./same.mjs";
+import { compiled, python } from "./same.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
 const cwd = mkdtempSync(resolve(tmpdir(), "loxodrome-"));
@@ -28,6 +28,7 @@ const covers: Covers = {
   shell: [[0,0],[10000,0],[0,10000]], kinds: {slide: "world"}, incoming_m: {"frame.posts": 3}
 };
 const report: Report = await judge("{}", JSON.stringify({ covers }), [new Uint8Array()], { profile: "" });
+const build: { version: number, module: string, source?: string } = report.builds["swing.room"];
 const value: number | undefined = report.findings[0]?.limit.value;
 for (const answer of [...report.findings, ...report.gaps]) {
   const key: string = answer.key;
@@ -52,8 +53,8 @@ const layout = read("page/schema.json");
 const rows = read(map);
 for (const end of ["py", "rs", "ts"]) {
   const module = readFileSync(`page/swing_room.${end}.wasm`);
-  assert.deepEqual(await judge(layout, rows, [module]), python(map));
-  assert.deepEqual(await judge(layout, rows, [module], { profile: read(profile) }), python(map, profile));
+  assert.deepEqual(await judge(layout, rows, [module]), compiled(python(map), module));
+  assert.deepEqual(await judge(layout, rows, [module], { profile: read(profile) }), compiled(python(map, profile), module));
   const duplicate = await judge(layout, rows, [module, module]);
   assert.match(duplicate.stopped[0].why, /another rule/);
   const refused = await judge(layout, rows, [new Uint8Array(), module]);

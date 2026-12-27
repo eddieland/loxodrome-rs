@@ -1,4 +1,5 @@
 // Python checks these complete reports against exhaustive flag assignments.
+import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadCore } from "../page/core.mjs";
@@ -21,7 +22,8 @@ for (const language of ["py", "rs", "ts"]) {
     calls++;
     return one(...args);
   };
-  for (const { file, report: expected } of cases) {
+  for (const { file, report: reference } of cases) {
+    const expected = compiled(reference, bytes);
     const fresh = new Rule(core, layout, bytes, [], { file });
     assert.deepEqual(report(core, [fresh]), expected);
     fresh.close();

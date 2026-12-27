@@ -232,13 +232,14 @@ print(json.dumps([{"key": "fruit/" + r["id"], "measured": r["apples"]} for r in 
     command.write_text("print('bad output')\n")
     assert "JSON" in run("rules/fruit.py", "--against", f"cmd:{sys.executable} find.py", status=2)["error"]
     if os.name == "posix":
-        _interrupt_reference(tmp_path, command)
+        for mode in ("cmd", "stream"):
+            _interrupt_reference(tmp_path, command, mode)
     assert kinds.read_text() == "a hand edit"
     assert not (tmp_path / "target").exists()
     assert not list(tmp_path.glob("lox_fuzz_*"))
 
 
-def _interrupt_reference(folder: Path, command: Path) -> None:
+def _interrupt_reference(folder: Path, command: Path, mode: str) -> None:
     import fcntl
 
     command.write_text("""import fcntl, os, time
@@ -250,8 +251,9 @@ with open("running", "w") as lock:
     time.sleep(30)
 """)
     marker = folder / "reference.pid"
+    marker.unlink(missing_ok=True)
     with subprocess.Popen(
-        [LOX, "fuzz", "rules/fruit.py", "--against", f"cmd:{sys.executable} find.py"],
+        [LOX, "fuzz", "rules/fruit.py", "--against", f"{mode}:{sys.executable} find.py"],
         cwd=folder,
         env=dict(os.environ, TMPDIR=str(folder)),
         stdout=subprocess.DEVNULL,
@@ -267,6 +269,9 @@ with open("running", "w") as lock:
             reference = int(marker.read_text())
             process.send_signal(signal.SIGINT)
             assert process.wait(timeout=5) in (-signal.SIGINT, 130)
+            if sys.platform == "linux":
+                with pytest.raises(ProcessLookupError):
+                    os.kill(reference, 0)
             with (folder / "running").open() as lock:
                 deadline = monotonic() + 1
                 while True:
@@ -344,6 +349,13 @@ def test_command_length_tolerance_and_budget(tmp_path: Path) -> None:
     result = subprocess.run([*args, "--tolerance-mm", "1"], text=True, capture_output=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["rules"][0]["checks"]["against"] == 1
+
+    program.write_text("import time\ntime.sleep(3.5)\n" + program.read_text())
+    short = subprocess.run(args, text=True, capture_output=True)
+    assert short.returncode == 2
+    assert "timed out" in json.loads(short.stdout)["rules"][0]["error"]
+    longer = subprocess.run([*args, "--tolerance-mm", "1", "--reference-seconds", "6"], text=True, capture_output=True)
+    assert longer.returncode == 0, longer.stdout + longer.stderr
 
     program.write_text("import time\ntime.sleep(60)\n")
     stopped = subprocess.run([*args, "--seconds", "1"], text=True, capture_output=True, timeout=6)

@@ -958,6 +958,14 @@ fn a_profile_and_the_exceptions_of_a_rule() {
 fn a_profile_without_quotes_or_a_table_is_refused() {
   for (profile, wrong) in [
     ("[thing.wide]\nwhy = 'p'", "write [\"thing.wide\"], with quotes"),
+    (
+      "[\"chute.run\".numbers]\nmin_run_mm = 700",
+      "directly under [\"chute.run\"]",
+    ),
+    (
+      "[thing.wide.numbers]\nmin_width_mm = 65",
+      "[\"chute.run\"]\nversion = 1\nmin_run_mm = 700",
+    ),
     ("[a.b.c]\nwhy = 'p'", "write [\"a.b.c\"], with quotes"),
     ("why = 'p'", "`why` stands outside of a table"),
     ("[", "the profile: this is no TOML, line 1"),

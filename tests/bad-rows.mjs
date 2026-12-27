@@ -1,4 +1,5 @@
 // One change at a time. Run after make test-native builds the park modules.
+import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -61,7 +62,7 @@ for (const [i, text] of samples.entries()) {
   assert.equal(cmd.status, expected ? 4 : 3, text);
   const report = JSON.parse(cmd.stdout);
   assert.deepEqual(await judge(read(layout), text, [rule]), report);
-  assert.deepEqual(python[i], report);
+  assert.deepEqual(compiled(python[i], rule), report);
   assert.deepEqual(report.stopped, []);
   const issues = [...report.problems,...report.findings.filter(f=>f.rule.startsWith("schema."))];
   assert.deepEqual(issues.map(p=>p.code ?? p.rule.slice(7)), codes[i]);
@@ -127,8 +128,9 @@ for (const lang of ["py", "rs", "ts"]) {
   const module = `target/net_tested.${lang}.wasm`;
   const native = spawnSync("target/debug/lox-judge", [layout, netsPath, module], { encoding: "utf8" });
   assert.equal(native.status, 4, native.stderr);
-  assert.deepEqual(JSON.parse(native.stdout), weights);
-  assert.deepEqual(await judge(read(layout), nets, [readFileSync(module)]), weights);
+  const expected = compiled(weights, module);
+  assert.deepEqual(JSON.parse(native.stdout), expected);
+  assert.deepEqual(await judge(read(layout), nets, [readFileSync(module)]), expected);
 }
 
 // Repair the wrong height first. Both rows have the same plan and both
@@ -178,7 +180,7 @@ const repeated = JSON.parse(aside.stdout);
 assert.deepEqual(repeated.stopped, [{rule:"post.near",why:"another rule is called post.near too. Give one of them another id"}]);
 assert.deepEqual(await judge(read(layout), samples[0], [rule, rule]), repeated);
 const [twice] = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows", "--repeat"], {input:JSON.stringify([samples[0]])}));
-assert.deepEqual(twice, repeated);
+assert.deepEqual(compiled(twice, rule), repeated);
 assert.equal(run().status, 2);
 assert.equal(run("--help").status, 0);
 writeFileSync(file, JSON.stringify({crs:"OGC:CRS84"}));

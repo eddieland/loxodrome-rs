@@ -78,11 +78,12 @@ export function openMap(core, schema, rows) {
 /** What a rule says of the open map, or why it stopped, for `together`. */
 export function heard(core, rule, options) {
   const { id, trial } = rule.facts;
+  const build = rule.build;
   try {
     const said = rule.all(options);
-    return { id, trial, said, notes: ask(core, "rule_notes", "", rule.number) };
+    return { id, trial, build, said, notes: ask(core, "rule_notes", "", rule.number) };
   } catch ({ message }) {
-    return { id, trial, why: message };
+    return { id, trial, build, why: message };
   }
 }
 
@@ -107,12 +108,13 @@ function byCodePoint(a, b) {
 }
 
 /** What stands in a report for a rule that `new Rule` refused. */
-export const notThere = ({ rule = null, message, trial = false }) => ({ id: rule, trial, why: message });
+export const notThere = ({ rule = null, message, trial = false, build }) => ({ id: rule, trial, build, why: message });
 
 /** The same from what was `heard` of some rules. `silent` are the ids of those that are here and said nothing yet. */
 export function together(core, all, silent, profile = "", checks = ask(core, "validation", profile), recordPasses = false) {
   const lists = () => ({ findings: [], gaps: [], not_in_data: {}, stopped: [] });
-  const out = { problems: [], ...lists(), tried: lists() };
+  const builds = Object.fromEntries(all.filter(one => one.build).map(({ id, build }) => [id, { ...build }]));
+  const out = { problems: [], builds, ...lists(), tried: lists() };
   if (recordPasses) {
     out.passed = [];
     out.tried.passed = [];
@@ -185,10 +187,13 @@ export class Rule {
       this.number = ask(core, "open_rule", JSON.stringify([schema, said, file, profile]));
     } catch (wrong) {
       // So that `report` can say which one is not there.
-      throw Object.assign(wrong, { rule: JSON.parse(said).rule?.id });
+      const rule = JSON.parse(said).rule;
+      const build = rule && { version: rule.version, module: core.digest(bytes) };
+      throw Object.assign(wrong, { rule: rule?.id, build });
     }
     try {
       this.facts = ask(core, "rule_facts", "", this.number);
+      this.build = { version: this.facts.version, module: core.digest(bytes) };
       const reads = WebAssembly.Module.imports(this.module).filter(i => i.module === "core").map(i => i.name).sort();
       if (this.facts.reads && JSON.stringify(reads) !== JSON.stringify(this.facts.reads)) {
         throw new Error("The rule's recorded reads disagree with its imports.");
@@ -204,7 +209,7 @@ export class Rule {
       this.start(absent);
     } catch (wrong) {
       this.close();
-      throw wrong;
+      throw Object.assign(wrong, { rule: this.facts?.id, build: this.build });
     }
   }
 

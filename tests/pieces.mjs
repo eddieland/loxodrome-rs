@@ -1,4 +1,5 @@
 // All maps are invented. Keep the ordinary report as the independent oracle.
+import { compiled } from "./same.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -273,7 +274,8 @@ for (const language of ["py", "rs", "ts"]) {
     return one(...args);
   };
   let previous;
-  for (const { profile, fresh } of reviews) {
+  for (const { profile, fresh: reference } of reviews) {
+    const fresh = compiled(reference, ...bytes);
     rule.lay({ profile });
     assert.deepEqual(report(plain, [rule], profile, [], { recordPasses: true }), fresh);
     assert.equal("passed" in rule.all(), false);

@@ -35,6 +35,9 @@ An omitted value is unknown. Explicit `null` means none where the schema allows 
   `json=1` or `html=FILE`. The wheel can also take `--rule FILE.wasm` from any language.
   Ship its matching schema, measurement modules and settings beside the module as for the native judge.
   For a stripped module, rerun from source as above to get the answer line.
+- Add `--report run.json` (or `report=run.json`) to compare the saved [build](results.md#which-build-ran)
+  with this one. From source, the command builds an ordinary module too if it needs to compare bytes.
+  A `warning` names the differences or tells you there is no recorded build.
 - Each invocation builds in its own temporary directory and removes it even on an error.
   Two people can explain keys from the same read-only rules. In a checkout, install the CLI first
   with `uv sync --locked`. Keep the temporary directory and any requested HTML output writable.
@@ -64,6 +67,10 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `refused` has a fatal `problem`, `stopped` has `why`. `unknown_rule` means no module matched,
   `unknown_id` lists missing row ids in `unknown`, `not_judged` means no matching job,
   `no_comparison` means no such comparison on that call and `off` means disabled by settings.
+- On a stop, the host replays just the failed call. `stop.rows` gives the actual inputs, which
+  may belong to an `example` or a later row. Read `stop.stack` from the rule to the innermost
+  helper (`name`, `file`, `line`). Rust can inline calls. Check `help` for missing frames.
+  An engine read or arithmetic error that gives a gap can carry the same path in `code.stack`.
 - Each occurrence gives `subjects`, `origin`, accepted `things` (`kind`, one-based `row`, `id`,
   `shape`, `points`), optional survey `window`, pin `at`, whether `explicit`, other `shown` points
   by label and `code` where the answer was formed. When that line is missing, `source_help` tells

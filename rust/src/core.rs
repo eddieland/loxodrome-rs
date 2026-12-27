@@ -20,6 +20,9 @@ macro_rules! imports {
   };
 }
 
+#[cfg(all(feature = "explain", target_arch = "wasm32"))]
+imports! { "debug" { fault(code: i32) -> (); } }
+
 imports! {
   "core" {
     name(thing: i32) -> i32;

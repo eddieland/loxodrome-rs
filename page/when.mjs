@@ -116,7 +116,13 @@ export class Rounds {
     }));
     const all = this.rules.flatMap(({ said }) => (said ? [said] : []));
     const silent = this.rules.map(({ rule }) => rule.facts.id);
-    const report = () => together(this.core, [...this.refused, ...all], silent, this.profile);
+    const report = () => {
+      const result = together(this.core, [...this.refused, ...all], silent, this.profile);
+      for (const { rule } of this.rules) {
+        if (rule.build) result.builds[rule.facts.id] = { ...rule.build };
+      }
+      return result;
+    };
     return { ...(this.on(report) ?? report()), rules };
   }
 }

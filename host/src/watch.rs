@@ -6,6 +6,7 @@ use wasmtime::{Instance, Linker, Store};
 use crate::running::State;
 
 type Done = wasmtime::Result<()>;
+pub(crate) type Replay = fn([i32; 2], &mut Store<State>, Instance);
 
 /// What to call, and when. All on the thread of the rule.
 #[derive(Clone, Copy)]
@@ -21,4 +22,8 @@ pub struct Watch {
   /// After it: the same two, and what `judge` gave if it did not stop.
   /// Inspect the guest memory before the next call can overwrite it.
   pub end: fn([i32; 2], Option<i32>, &[u8]),
+  /// Replay just the failed call in a fresh instance, before its map is closed.
+  pub replay: Option<Replay>,
+  /// Which example failed, by index in the rule declaration.
+  pub failed_example: fn(usize),
 }

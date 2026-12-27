@@ -16,9 +16,10 @@ const report = await judge(
   await readFile("data/rows.json", "utf8"),
   [await readFile("target/try/tree_load.wasm")]
 );
-console.log(report.findings, report.gaps, report.tried, report.stopped);
+console.log(report.findings, report.gaps, report.tried, report.stopped, report.builds);
 ```
 
+Look up the version and digest of each loaded module by rule id in `report.builds`.
 Both findings and gaps give a `rule`, a `key` and ordered `subjects`. The first two ids identify a link.
 An emitted neighbour's id follows `@` in the key. A rule can report several crossings with that neighbour.
 Split off an optional `#vertex` or `#segment:longitude:latitude` first, then split at `@` and `/` and apply

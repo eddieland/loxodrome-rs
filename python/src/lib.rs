@@ -55,6 +55,12 @@ mod rules {
     with(|session| call(session.map_mut().ok_or("no map is open")?)).map_err(PyValueError::new_err)
   }
 
+  /// Same digest as the native and page hosts.
+  #[pyfunction]
+  fn digest(bytes: &[u8]) -> String {
+    loxodrome_digest::digest(bytes)
+  }
+
   /// The declaration carried by a compiled module.
   #[pyfunction]
   fn rule_section(module: &[u8]) -> PyResult<String> {
@@ -72,11 +78,16 @@ mod rules {
 
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
-  fn command(name: &str, args: Vec<String>) -> PyResult<u8> {
+  #[pyo3(signature = (name, args, sources=None))]
+  fn command(
+    name: &str,
+    args: Vec<String>,
+    sources: Option<std::collections::BTreeMap<String, String>>,
+  ) -> PyResult<u8> {
     Ok(match name {
       "compile" => rule_compiler::command::command(args),
-      "try" => loxodrome_host::trying::command(args),
-      "judge" => loxodrome_host::judging::command(args),
+      "try" => loxodrome_host::trying::with_coverage(args, Some(loxodrome_profile::branches::examples)),
+      "judge" => loxodrome_host::judging::with_sources(args, &sources.unwrap_or_default()),
       "profile" => loxodrome_profile::command::command(args),
       _ => return Err(PyValueError::new_err(format!("no such command: {name}"))),
     })

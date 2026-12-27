@@ -30,13 +30,15 @@ export async function judge(layout, rows, modules, { profile = "", engine, recor
     }
   }
   for (const bytes of sources) {
+    let rule;
     try {
-      const rule = new Rule(core, layout, bytes, measures, { profile });
+      rule = new Rule(core, layout, bytes, measures, { profile });
       const { id, trial } = rule.facts;
       const wrong = rules.some(({ facts }) => facts.id === id) ? [`another rule is called ${id} too. Give one of them another id`] : rule.check();
-      if (wrong.length) refused.push({ rule: id, trial, message: wrong.join("\n") });
+      if (wrong.length) refused.push({ rule: id, trial, build: rule.build, message: wrong.join("\n") });
       else rules.push(rule);
     } catch (error) {
+      if (rule) Object.assign(error, { rule: rule.facts.id, trial: rule.facts.trial, build: rule.build });
       refused.push(error);
     }
   }

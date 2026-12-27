@@ -40,7 +40,15 @@ const FAR: f64 = -(1_i64 << 50) as f64;
 
 /// Run the command with the arguments after its name and return its exit
 /// status.
-pub fn command(mut given: Vec<String>) -> u8 {
+pub fn command(given: Vec<String>) -> u8 {
+  with_coverage(given, None)
+}
+
+/// The source CLI also has the profiler, which can instrument a second copy.
+pub type Coverage = fn(&Host, &str, &[u8], &[Measures], u32) -> Result<Value, String>;
+
+/// As [command], optionally including the branch sides reached by the examples.
+pub fn with_coverage(mut given: Vec<String>, coverage: Option<Coverage>) -> u8 {
   let before = given.len();
   given.retain(|one| one != "--json");
   let as_json = given.len() < before;
@@ -50,7 +58,7 @@ pub fn command(mut given: Vec<String>) -> u8 {
     return 2;
   };
   let mut told = Told::default();
-  if let Err(error) = budgets.and_then(|budgets| told.look_at(schema, rows, module, measures, &budgets)) {
+  if let Err(error) = budgets.and_then(|budgets| told.look_at(schema, rows, module, measures, &budgets, coverage)) {
     told.wrong(error);
   }
   if as_json {
@@ -99,6 +107,7 @@ impl Told {
     module: &String,
     measures: &[String],
     budgets: &Budgets,
+    coverage: Option<Coverage>,
   ) -> Result<(), String> {
     let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
     let (schema, rows) = (text(schema)?, text(rows)?);
@@ -145,6 +154,12 @@ impl Told {
         }
       }
       Err(error) => self.wrong(error),
+    }
+    if let Some(coverage) = coverage {
+      match coverage(&host, &schema, &bytes, &measures, times) {
+        Ok(report) => self.0["branches"] = report,
+        Err(error) => self.look(format!("could not measure branch coverage: {error}")),
+      }
     }
     if rows.trim() == "{}" {
       self.look("no map was given, so only the examples were tried. Add --map FILE");
@@ -542,6 +557,24 @@ impl Told {
         rule["version"],
         rule["examples"]
       );
+    }
+    if let Some(branches) = all.get("branches") {
+      let total = branches["total"].as_u64().unwrap_or_default();
+      let missed = list(branches, "missing");
+      let reached = total.saturating_sub(missed.len() as u64);
+      println!("  examples reached {reached}/{total} branch sides");
+      if branches["incomplete"] != 0 {
+        println!("  incomplete branch coverage, the instrumented copy stopped");
+      }
+      for one in missed.iter().take(5) {
+        println!("    missed {}", text(one));
+      }
+      if missed.len() > 5 {
+        println!(
+          "    {} more missed branch sides, use --json for the full list",
+          missed.len() - 5
+        );
+      }
     }
     if let Some(budget) = all.get("budget") {
       println!(

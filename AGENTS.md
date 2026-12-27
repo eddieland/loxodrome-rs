@@ -23,7 +23,7 @@ uv run lox profile rules/tree_load.py --against clean
 ```
 
 Run [`lox watch RULE [FOLDER] --map FILE`](docs/watch.md) to see what changed on save, or add `--once --json` for one comparison.
-Use [`lox explain KEY`](docs/explain.md) with the same folder, map and profile to check one comparison and draw it with `--html FILE`.
+Use [`lox explain KEY`](docs/explain.md) with the same folder, map and profile to check one comparison or trace a stop. Add `--report run.json` to compare `builds` or `--html FILE` to draw it.
 
 For Python loaders and reports follow [the nightly park](docs/in-and-out.md). Read schema findings on the map when using `open_map(..., recover=True)`. Add `--record-passes` to `lox judge` to include `passed` and `tried.passed`. Require a matching active pass before calling a disappearance a fix.
 
@@ -36,7 +36,7 @@ make show use=example/playground
 make profile rule=example/playground/rules/swing_room.py map=example/data/playground.json
 ```
 
-[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If fuzz flags a number in the code, check the proposed answer before adding the example.
+[Search small maps with `lox fuzz`](docs/fuzz.md) to check a rule or compare two versions. For a slow reference, [start it once with `stream:`](docs/fuzz.md#compare-with-a-command) and echo the ID of each map. Build time is separate. Read advice about missing values or tied locations even on exit 0. Keep the seed with a failing example. If judging times out, copy the printed line to save the last map and try it again. Use `--json` for every missed branch side in `try` or `fuzz`. If fuzz flags a number in the code, check the proposed answer before adding the example.
 
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 
@@ -86,6 +86,7 @@ Profile a representative map. A small one can finish too quickly for line timing
 | A property | `net.tested_with` | `net.testedWith` | `net.tested_with()?` |
 | Is the property known? | `frame.knows(Frame.corner)` | `frame.knows("corner")` | `frame.corner().is_ok()` |
 | Explicitly none | `is None` | `=== null` | `None` of an `Option` |
+| A helper parameter for `frame.posts` | `posts: Links[Post]` | `posts: readonly Post[]` | `posts: &[Post]` |
 | Each link, with both ends, by the kind that declares it | `each=Frame.posts` | `each: Frame.posts` | `.each(Frame::POSTS)` |
 | Does this link name that thing? | `frame.links_to(Frame.posts, post)` | `frame.linksTo(Frame.posts, post)` | `frame.links_to(Frame::POSTS, post)?` |
 | Places of a point and a line | `.place()`, `.start()`, `.end()`, `.places()` | the same | the same |
@@ -119,6 +120,8 @@ Import these functions from `kinds` as needed. They include `place_along`, `leng
 **A rule in Python is compiled, and not all of Python goes**: no dictionaries, no `key=` in `sorted`, and of `math` only `ceil`, `floor` and `sqrt`. When unpacking, give each value a different name. `_` counts as a name too. If you need more, such as an angle from a height or the shortest way through a net, take TypeScript or Rust.
 
 ## Links and searches
+
+For a helper that counts linked posts, import `Links` from `loxodrome.rules` in Python. The compiler takes `def count(posts: Links[Post]) -> int` and rejects `tuple[Post, ...]`. In TypeScript write `function count(posts: readonly Post[]): number`. Call either with `count(frame.posts)`. In Rust use `fn count(posts: &[Post]) -> i64` and call `count(&frame.posts()?)`.
 
 For a forward list, `knows` is true even for `[]`. Then `written` counts entries, including repeats, without needing any targets. Membership with `links_to` still requires the schema minimum. Repeated links from one source count once in reverse. Following targets, even for `len`, needs their rows. With an absent id, `each` still judges the available ends. A wrong kind rejects the source.
 
@@ -162,6 +165,7 @@ In `post.clear`, a missing support list on a nearer frame gives a gap naming tha
 | --- | --- |
 | A value the row omits | `missing_value` |
 | An unknown link or too few links | `missing_link` |
+| A reverse read when a source omits its forward list, such as `post.carries` when slide S omits `posts` | `unknown_incoming` about S. Give `"posts": []` for a known empty list. |
 | A missing id | `missing_table` about an omitted destination table, or `schema` with `cause` pointing to `schema.missing_target` if all are supplied and global |
 | An absent target that could be outside a window | `outside_coverage` about a possible destination table |
 | A height the survey lacks | `missing_height` |

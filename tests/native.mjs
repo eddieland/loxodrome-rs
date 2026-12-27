@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
-import { nativeReport, python, same } from "./same.mjs";
+import { compiled, nativeReport, python, same } from "./same.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
@@ -20,9 +20,9 @@ const wanted = python(MAP);
 if (wanted.findings.length !== 1 || wanted.gaps.length !== 1) wrong.push("the small map is another one");
 for (const ending of LANGUAGES) {
   const said = JSON.parse(judge("page/schema.json", MAP, `page/swing_room.${ending}.wasm`));
-  if (!same(said, wanted)) wrong.push(`${ending}: ${JSON.stringify(said)}`);
+  if (!same(said, compiled(wanted, `page/swing_room.${ending}.wasm`))) wrong.push(`${ending}: ${JSON.stringify(said)}`);
   const tried = JSON.parse(judge("--profile", PROFILE, "page/schema.json", MAP, `page/swing_room.${ending}.wasm`));
-  if (!same(tried, python(MAP, PROFILE))) wrong.push(`${ending}, with a profile: ${JSON.stringify(tried)}`);
+  if (!same(tried, compiled(python(MAP, PROFILE), `page/swing_room.${ending}.wasm`))) wrong.push(`${ending}, with a profile: ${JSON.stringify(tried)}`);
   // It checks the examples of each rule first.
   judge("target/park.json", "tests/park/empty.json", ...PARK.map((name) => `target/${name}.${ending}.wasm`));
 }
@@ -30,12 +30,14 @@ for (const ending of LANGUAGES) {
 const odd = ["A\"", "A!", "A", "AZ", "A\\"].map((id) => ({ id, geometry: [[0, 0], [10000, 0]], seats: 9, age_group: "all" }));
 const rows = { crs: "OGC:CRS84", swing: [...odd, { id: "B 1", geometry: [[0, 0], [10000, 0]] }, { id: "C", geometry: [0, 0] }] };
 writeFileSync("target/odd.json", JSON.stringify(rows));
-const report = [JSON.parse(judge("page/schema.json", "target/odd.json", "page/swing_room.rs.wasm")), python("target/odd.json")];
+const report = [JSON.parse(judge("page/schema.json", "target/odd.json", "page/swing_room.rs.wasm")), compiled(python("target/odd.json"), "page/swing_room.rs.wasm")];
 const [{ problems, findings }] = report;
 if (!same(...report) || problems.length !== 0 || findings.length !== 7) wrong.push(JSON.stringify(report));
 const stops = (map, name, why, id = "P") => {
   const { status, stdout } = spawnSync("target/debug/lox-judge", ["target/park.json", map, `target/${name}.wasm`], { encoding: "utf8" });
-  const message = JSON.parse(stdout).stopped[0].why;
+  const report = JSON.parse(stdout);
+  if (!same(report, compiled(report, `target/${name}.wasm`))) wrong.push(`${name}: missing or wrong build`);
+  const message = report.stopped[0].why;
   if (status !== 1 || !message.includes(`it stopped at ${id}: ${why}`)) wrong.push(`${name}: ${message}`);
   return message;
 };
@@ -72,7 +74,7 @@ for (const ending of CALLING) {
   if (!isRight(said)) wrong.push(`${ending}: ${JSON.stringify(said)}`);
   // Counting changes nothing, and gives the same count for each language.
   const counted = tell("--cost", "target/park.json", CHUTES, MEASURES, drops);
-  if (!same(JSON.parse(counted.stdout), said)) wrong.push(counted.stdout);
+  if (!same(JSON.parse(counted.stdout), compiled(said, drops))) wrong.push(counted.stdout);
   const costs = [...counted.stderr.matchAll(/asks (\w+): (\d+) calls, (\d+ words, \d+ steps)/g)].map(([, ...one]) => one);
   asked.push(costs);
   if (!same(costs.map(([name, calls]) => [name, calls]), [["drops", "3"], ["sand", "3"], ["steepest", "5"]])) wrong.push(counted.stderr);

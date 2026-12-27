@@ -8,7 +8,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { loadCore } from "../page/core.mjs";
 import { Measures, ask, openMap, report, Rule, start } from "../page/rules.mjs";
 import { CHUTES, LANGUAGES as CALLING, MEASURES, STOPS, STRIP, WHY, cutsRightSide, isRight } from "./measured.mjs";
-import { python, same } from "./same.mjs";
+import { compiled, python, same } from "./same.mjs";
 
 const MAP = "example/data/playground.json";
 const PROFILE = "example/data/busy.toml";
@@ -37,9 +37,9 @@ function checked(schema, name, count, languages = LANGUAGES, measures = []) {
 
 const swings = checked(layout, "page/swing_room", 7);
 openMap(core, layout, readFileSync(MAP, "utf8"));
-for (const rule of swings) {
+for (const [i, rule] of swings.entries()) {
   const said = report(core, [rule]);
-  if (said.findings.length !== 1 || said.gaps.length !== 1 || !same(said, python(MAP))) wrong.push(JSON.stringify(said));
+  if (said.findings.length !== 1 || said.gaps.length !== 1 || !same(said, compiled(python(MAP), `page/swing_room.${LANGUAGES[i]}.wasm`))) wrong.push(JSON.stringify(said));
 }
 // With a profile on top, and with a newer file beside the rule. Its examples stay as they are.
 {
@@ -50,7 +50,7 @@ for (const rule of swings) {
     const rule = open({ profile });
     wrong.push(...rule.check());
     const said = report(core, [rule], profile);
-    if (said.findings.length || said.tried.findings.length !== 2 || said.notes.length !== 1 || !same(said, python(MAP, PROFILE))) {
+    if (said.findings.length || said.tried.findings.length !== 2 || said.notes.length !== 1 || !same(said, compiled(python(MAP, PROFILE), `page/swing_room.${ending}.wasm`))) {
       wrong.push(JSON.stringify(said));
     }
     const newer = open({ file: file.replace("min_room_mm = 1200", "min_room_mm = 800") });
