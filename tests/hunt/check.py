@@ -2,6 +2,7 @@
 
 import json
 import math
+from contextlib import closing
 from decimal import Decimal as D
 from fractions import Fraction as Q
 from pathlib import Path
@@ -192,7 +193,53 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
         on.close()
 
 
+def chains(long: bool) -> None:
+    # Try every orientation of a chain of three, including a closed
+    # second side. Compare endpoint values and pins, not just lengths.
+    route: f.Bank = [((0, 0), 100), ((400, 0), 400), ((800, 100), 0), ((1300, 200), 700)]
+    loop: f.Bank = [((0, 100), 0), ((800, 200), 50), ((0, 100), 0)]
+    for flags in range(8):
+        pieces = [[a, b][:: -1 if (flags >> j) & 1 else 1] for j, (a, b) in enumerate(zip(route, route[1:]))]
+        rows = dict(
+            crs=CRS,
+            chute=[
+                dict(id=str(i), geometry=[[*point, z] for point, z in line]) for i, line in enumerate([*pieces, loop])
+            ],
+        )
+        with closing(Map.of_rows(PARK.schema, rows)):
+            a, b, c, d = core.things(5)
+            core.begin(a, -1)
+            assert core.along_open(0, handles(a, c), handles(d)) < 0
+            left = f.chain(pieces)
+            assert left[0] == route[0] and left[-1] == route[-1]
+            for field in [0, 1, 2, 3]:
+                h = core.along_open(field, handles(a, b, c), handles(d))
+                ref = f.profile(field, left, loop)
+                for at, t in [(0, 0), (-1, 1)]:
+                    r = core.along_read(h, 2, core.along_stat(h, 4, 0) * t)
+                    close(
+                        "chain end",
+                        core.reading_length(r, 0),
+                        ref[at].poly.value(D(t)) * (1000 if field in (1, 2) else 1),
+                    )
+                    assert position(core.reading_place(r, 0)) == route[at][0]
+    # The two possible sums of end chords are equal by reflection.
+    for lon in [0, 10, 1000, 1000000, 10**9, 31 * 10**9, 77 * 10**9, -179 * 10**9, 179 * 10**9] if long else [10]:
+        for lat in [0, 10**9, 40 * 10**9, 80 * 10**9]:
+            for n in [1, 10, 101, 10000]:
+                left_side = [[lon, lat, 2000], [lon, lat + n, 2000]]
+                right_side = [[lon - n, lat, 1000], [lon + n, lat, 0]]
+                pair = dict(crs=CRS, chute=[dict(id="A", geometry=left_side), dict(id="B", geometry=right_side)])
+                with closing(Map.of_rows(PARK.schema, pair)):
+                    a, b = core.things(5)
+                    core.begin(a, -1)
+                    r = core.along_read(core.along_open(1, handles(a), handles(b)), 2, 0)
+                    assert core.reading_length(r, 0) == 1000000
+                    assert position(core.reading_place(r, 1)) == (lon - n, lat)
+
+
 def cases(long: bool) -> None:
+    chains(long)
     baseline: dict[int, tuple[bool, ...]] = {}
     for i in range(360 if long else 12):
         origin = ((i * 137 % 360 - 180) * 10**9, (i * 101 % 179 - 89) * 10**9)

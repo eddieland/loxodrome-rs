@@ -55,8 +55,40 @@ def covered(shell: list[e.Row], line: list[e.Row], radius: int, area: bool = Fal
     return True
 
 
+def incoming() -> None:
+    # One step moves the survey across the required disk. An absent
+    # bound on the incoming links is different from a proved zero.
+    for edge in (8982, 8983, 8984):
+        shell = [(-20000, -20000), (edge, -20000), (edge, 20000), (-20000, 20000)]
+        for radius in (None, 0, 1):
+            for count in (1, 2):
+                rows: dict[str, Any] = dict(
+                    crs=CRS,
+                    covers=dict(shell=shell),
+                    post=[dict(id="P", geometry=[0, 0])],
+                    slide=[
+                        dict(id=str(i), geometry=[[-5000, i], [0, 0]], posts=["P", "P"], age_group=None)
+                        for i in range(count)
+                    ],
+                    net=[],
+                )
+                if radius is not None:
+                    rows["covers"]["incoming_m"] = {"frame.posts": radius}
+                complete = radius is not None and covered(shell, [(0, 0)], radius * 1000000)
+                with (
+                    closing(Map.of_rows(PARK.schema, rows)) as on,
+                    closing(Judge(PARK.schema, PARK.rule("post.load"))) as judge,
+                ):
+                    assert not on.findings
+                    out = judge.all(record_passes=True)
+                    assert out.passed == (["post.load/P"] if complete and count < 2 else [])
+                    assert [x["reason"] for x in out.gaps] == ([] if complete else ["outside_coverage"])
+                    assert [x["measured"] for x in out.findings] == ([count] if complete and count >= 2 else [])
+
+
 def check(long: bool) -> None:
     footprints()
+    incoming()
     for origin in [(0, 0), (-180000000000, 0), (0, 90000000000), (0, -90000000000)]:
 
         def point(x: int, y: int, origin: e.Row = origin) -> e.Row:

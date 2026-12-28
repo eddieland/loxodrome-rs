@@ -29,9 +29,16 @@ def chain(lines: list[Bank]) -> Bank:
 def orient(left: Bank, right: Bank) -> Bank:
     a, b = left[0][0], left[-1][0]
 
+    def length(p: Row, q: Row) -> D:
+        # Move one end to longitude zero. Reflections give identical
+        # arguments even when a final decimal digit could break a tie.
+        y, z = sorted([p[1], q[1]])
+        delta = abs(p[0] - q[0])
+        return chord((0, y), (min(delta, 360000000000 - delta), z))
+
     def key(bank: Bank) -> tuple[D, bool]:
         c, d = bank[0][0], bank[-1][0]
-        return chord(a, c) + chord(b, d), (a[::-1] < b[::-1]) != (c[::-1] < d[::-1])
+        return length(a, c) + length(b, d), (a[::-1] < b[::-1]) != (c[::-1] < d[::-1])
 
     if right and (key(right[::-1]) < key(right) or (right[0][0] == right[-1][0] and a[::-1] < b[::-1])):
         return right[::-1]

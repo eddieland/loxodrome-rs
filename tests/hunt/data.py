@@ -172,6 +172,44 @@ def incomplete() -> None:
             assert core.position_count(made) == 0 and math.isnan(core.line_length(made))
 
 
+def charges() -> None:
+    # Each field has one straight piece. Nearest examines one opposite
+    # edge, without internal boxes or a merge. Count from the contract.
+    rows = dict(crs=CRS, chute=[dict(id=k, geometry=[[0, y, 0], [100, y, 20]]) for k, y in zip("AB", [0, 100])])
+    with closing(Map.of_rows(PARK.schema, rows)):
+        a, b = core.things(5)
+        for field in range(4):
+            core.begin(a, -1)
+            left, right = handles(a), handles(b)
+            count = 1 if field == 2 else 2
+            cost = count * (16 + 2 * 128) + (96 if field == 3 else 0)
+            for limit in (0, cost - 1, cost):
+                assert core.along_budget(limit) == 0
+                h = core.along_open(field, left, right)
+                assert (h >= 0) == (limit >= cost)
+                assert core.along_steps() == min(cost, limit + 1)
+            assert core.along_open(field, left, right) == h and core.along_steps() == count * 16
+            spot = core.along_read(h, 2, 0)
+            assert spot >= 0 and core.along_steps() == 0
+            assert core.along_read(h, 0, 0) >= 0 and core.along_steps() == 160
+            assert core.along_read(h, 1, 0) >= 0 and core.along_steps() == 0
+            assert core.along_stat(h, 2, 1) >= 0 and core.along_steps() == 80
+            assert core.along_walk(h) >= 0 and core.along_steps() == 80
+            pin = core.reading_place(spot, 0)
+            view = core.geometry_of(a, 11, 2)
+            core.begin(b, -1)
+            assert math.isnan(core.reading_length(spot, 0))
+            assert core.along_read(h, 2, 0) < 0
+            assert core.place_thing(pin) < 0
+            assert core.list_count(left) < 0
+            try:
+                core.geometry_vertex(view, 0)
+            except ValueError as error:
+                assert "expired geometry" in str(error)
+            else:
+                raise AssertionError("previous geometry still readable")
+
+
 def inventory() -> None:
     # A new callable word needs an accuracy entry before it ships.
     declarations = (
@@ -201,4 +239,5 @@ def check() -> None:
     inventory()
     measurements()
     incomplete()
+    charges()
     print("Links, ties, lists, missing samples and park measurements agree")
