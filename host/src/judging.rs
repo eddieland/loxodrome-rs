@@ -1,9 +1,10 @@
 //! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
-//! [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json
-//! MODULE.wasm…`: checks the examples of each rule, judges the map, and prints
-//! the report, with `--text` as lines for people. The
+//! [--jobs N|auto] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json
+//! MAP.json MODULE.wasm…`: checks the examples of each rule, judges the map,
+//! and prints the report, with `--text` as lines for people. The
 //! modules are rules, and the measurements that they call. `--cost` says on the
 //! error output what each rule asked of each of them on the map.
+//! `--jobs N` judges up to N whole rules at once on the same map.
 //! `--packed` reads a LOXROW1 file instead of JSON.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
@@ -32,7 +33,7 @@ use serde_json::{Value, json};
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--jobs N|auto] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -231,6 +232,15 @@ pub fn from_files(
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
+  let jobs = match crate::value_given(&mut given, "--jobs")?.as_deref() {
+    None => 1,
+    Some("auto") => std::thread::available_parallelism().map_or(1, usize::from),
+    Some(n) => n
+      .parse::<usize>()
+      .ok()
+      .filter(|&n| n > 0)
+      .ok_or("--jobs needs a positive integer or auto")?,
+  };
   let packed = given.iter().any(|one| one == "--packed");
   given.retain(|one| one != "--packed");
   if packed && !sources.is_empty() {
@@ -249,6 +259,7 @@ pub fn from_files(
       cost,
       timings,
       packed,
+      jobs,
       record_passes,
     },
     &asked,
@@ -260,6 +271,7 @@ struct Options {
   cost: bool,
   timings: bool,
   packed: bool,
+  jobs: usize,
   record_passes: bool,
 }
 
@@ -271,6 +283,7 @@ fn run(
     cost,
     timings,
     packed,
+    jobs,
     record_passes,
   }: Options,
   (budgets, grants): &(Budgets, u32),
@@ -283,11 +296,21 @@ fn run(
   let layout = Schema::read(&schema)?;
   strangers(profile, &[])?;
   let host = Host::new()?;
+  let mut pool = (jobs > 1).then(|| crate::parallel::Pool {
+    jobs,
+    schema: &schema,
+    measures: Vec::new(),
+    settings: Vec::new(),
+  });
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
   for name in modules {
     let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
     if Measures::are_in(&bytes) {
-      measures.push(Measures::new(&host, &schema, &bytes).map_err(|error| format!("{name}: {error}"))?);
+      let one = Measures::new(&host, &schema, &bytes).map_err(|error| format!("{name}: {error}"))?;
+      if let Some(pool) = &mut pool {
+        pool.measures.push((one.0.part.module.clone(), bytes));
+      }
+      measures.push(one);
     } else {
       rules.push((name, bytes));
     }
@@ -339,6 +362,9 @@ fn run(
       Ok(mut rule) => {
         if cost {
           rule.count();
+        }
+        if let Some(pool) = &mut pool {
+          pool.settings.push(beside);
         }
         all.push(rule);
       }
@@ -398,7 +424,7 @@ fn run(
     tree.end("tree", None);
   }
   let map = with(|session| session.hold_map(map));
-  let said = timed_report(&mut all, profile, record_passes, timings);
+  let said = timed_report(&mut all, profile, record_passes, timings, pool.as_ref());
   drop_map(map);
   let mut said = said?;
   for (id, build) in stopped_builds {

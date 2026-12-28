@@ -350,3 +350,26 @@ fn a_profile_that_does_not_fit() {
   assert_eq!(report["notes"], note, "{report:#}");
   assert!(!ended_well);
 }
+
+#[test]
+fn parallel_rules_keep_order_discard_stops_and_check_examples() {
+  let third = "(if (i32.eq (global.get $calls) (i32.const 3)) (then unreachable))";
+  let rules = [
+    rule("post.z", third, 1),
+    rule("post.ok", "", 1),
+    rule("post.a", third, 1),
+    rule("post.example", "", 3),
+  ];
+  let serial = judged_granting("parallel", 100, &rules, None, &["--record-passes"]);
+  let parallel = judged_granting(
+    "parallel",
+    100,
+    &rules,
+    None,
+    &["--record-passes", "--jobs", "3", "--timings"],
+  );
+  assert_eq!(serial, parallel);
+  assert_eq!(serial.0["findings"].as_array().unwrap().len(), 100);
+  assert_eq!(serial.0["stopped"][1]["rule"], "post.z");
+  assert_eq!(serial.0["stopped"][2]["rule"], "post.a");
+}

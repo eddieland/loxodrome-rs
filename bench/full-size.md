@@ -193,3 +193,24 @@ Moving the stored map and spatial tree behind a shared reference, keeping
 one projection cache and temporary lines per reader, took the serial packed
 1M run from 10.31 to 11.51 s and 618 to 618 MiB. The report still matched.
 This change alone brings no measured speedup.
+
+## Whole rules on four workers
+
+Add `--jobs 4` to the packed run above. At 1M, serial to parallel,
+judging went from 8.83 to 2.12 s, total from 11.51 to 5.43 s and RSS
+from 618 to 631 MiB. CPU time for the parallel rule phase was 7.78 s.
+One sample per step, so the extra fraction beyond a fourfold gain is
+within run variation. The workers share the same map and tree. Each
+starts its own guests, keeps its own temporary lines and judges an
+entire rule in order. The last slow rule can still leave other cores idle.
+
+| Rows | Four workers, s | CPU s | Peak MiB | Rules elapsed s | CPU s in rules | Exact findings / gaps |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 0.93 | 1.57 | 81 | 0.24 | 0.89 | 1 / 3,000 |
+| 1,000,000 | 5.43 | 11.08 | 631 | 2.12 | 7.78 | 6 / 30,000 |
+| 5,000,000 | 28.26 | 57.84 | 3,055 | 11.30 | 41.00 | 30 / 150,000 |
+| 10,000,000 | 50.98 | 113.48 | 6,008 | 23.67 | 86.24 | 60 / 300,000 |
+
+All four passed `cmp` against serial JSON. At 10M the packed load
+without links took 19.28 s, links 0.40 s and the tree 2.68 s. The host
+still sets up and checks the rules in sequence.

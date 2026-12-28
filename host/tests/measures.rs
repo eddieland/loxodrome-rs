@@ -292,3 +292,37 @@ fn the_engine_has_what_is_declared_for_it() {
   }
   assert!(count >= 9, "{count}");
 }
+
+#[test]
+fn a_worker_starts_the_checked_measurement_on_its_own_thread() {
+  use std::fs;
+  use std::path::PathBuf;
+  use std::process::Command;
+  let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("worker-measure");
+  fs::create_dir_all(&folder).unwrap();
+  let bytes = around(SOUND);
+  let layout = beside(&bytes);
+  fs::write(folder.join("schema.json"), layout.json()).unwrap();
+  fs::write(folder.join("read.wasm"), rule(&layout.measures["around"].edition, "")).unwrap();
+  fs::write(folder.join("measure.wasm"), bytes).unwrap();
+  fs::write(folder.join("map.json"),r#"{"crs":"OGC:CRS84","units":{"post":{"width":"mm"}},"post":[{"id":"A","geometry":[0,0],"width":1},{"id":"B","geometry":[0,0]}]}"#).unwrap();
+  let run = |jobs| {
+    Command::new(env!("CARGO_BIN_EXE_lox-judge"))
+      .current_dir(&folder)
+      .args([
+        "--jobs",
+        jobs,
+        "--cost",
+        "schema.json",
+        "map.json",
+        "read.wasm",
+        "measure.wasm",
+      ])
+      .output()
+      .unwrap()
+  };
+  let (serial, parallel) = (run("1"), run("2"));
+  assert_eq!(parallel.status.code(), Some(4));
+  assert_eq!(serial.stdout, parallel.stdout);
+  assert!(String::from_utf8_lossy(&parallel.stderr).contains("around: 2 calls"));
+}

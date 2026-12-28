@@ -6,6 +6,7 @@
 
 pub mod fuzz;
 pub mod judging;
+mod parallel;
 pub mod pieces;
 mod running;
 mod timing;
@@ -981,10 +982,16 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
 /// # Errors
 /// As [report_open].
 pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
-  timed_report(rules, profile, record_passes, false)
+  timed_report(rules, profile, record_passes, false, None)
 }
 
-fn timed_report(rules: &mut [Rule], profile: &str, record_passes: bool, timings: bool) -> Result<Value, String> {
+fn timed_report(
+  rules: &mut [Rule],
+  profile: &str,
+  record_passes: bool,
+  timings: bool,
+  pool: Option<&parallel::Pool<'_>>,
+) -> Result<Value, String> {
   let before = timings.then(|| timing::Clock::start(false));
   let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
   let validation = loxodrome_engine::session::validation(profile)?;
@@ -996,19 +1003,30 @@ fn timed_report(rules: &mut [Rule], profile: &str, record_passes: bool, timings:
   if let Some(clock) = before {
     clock.end("validation", None);
   }
+  let judging = timings.then(|| timing::Clock::start(false));
+  let mut answers = pool
+    .map(|pool| pool.run(rules, profile, record_passes, timings))
+    .transpose()?
+    .map(Vec::into_iter);
   for rule in rules.iter_mut() {
-    let started = timings.then(|| timing::Clock::start(true));
+    let output = match &mut answers {
+      Some(answers) => answers.next().ok_or("missing worker result")?,
+      None => parallel::judge(rule, record_passes, timings),
+    };
+    if let Some(costs) = output.costs {
+      rule.costs = Some(costs);
+    }
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
-    match rule.all_recording(record_passes) {
+    match output.said {
       Ok(said) => {
         all.add(said);
-        notes.extend(rule.notes().into_iter().map(|text| (rule.id().to_owned(), text)));
+        notes.extend(output.notes.into_iter().map(|text| (rule.id().to_owned(), text)));
       }
       Err(why) => all.stopped.push(json!({ "rule": rule.id(), "why": why })),
     }
-    if let Some(clock) = started {
-      clock.end("rule", Some(rule.id()));
-    }
+  }
+  if let Some(clock) = judging {
+    clock.end("rules", None);
   }
   let finish = timings.then(|| timing::Clock::start(false));
   notes.sort();
