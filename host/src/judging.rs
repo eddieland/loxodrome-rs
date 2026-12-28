@@ -594,16 +594,8 @@ pub(crate) fn judge(
   let evaluate = || {
     let report = timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill)?;
     if let Some(file) = source {
-      with(|session| {
-        if let Some(map) = session.map() {
-          crate::diagnostics::advise(
-            file,
-            report["findings"].as_array().map_or(&[][..], Vec::as_slice),
-            &report,
-            map,
-          );
-        }
-      });
+      let findings = report["findings"].as_array().map_or(&[][..], Vec::as_slice);
+      crate::diagnostics::advise(file, findings, &report);
     }
     Ok(report)
   };

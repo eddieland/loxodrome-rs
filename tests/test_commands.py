@@ -145,6 +145,7 @@ def test_map_diagnostics_name_the_source_and_the_repair(tmp_path: Path) -> None:
         (json.dumps(dict(data, net=[missing])), 0, ["net row 1", "tested_with", "known"]),
         (json.dumps(dict(data, net=[dict(net, tested_with="250")])), 4, ["net row 1", "tested_with", "quotes"]),
         (json.dumps(dict(data, net=[dict(net, tested_with=float("nan"))])), 3, ["net row 1", "NaN", "finite"]),
+        (json.dumps(dict(data, net=[dict(net, id="A", tested_with="250"), missing])), 4, ["net row 2", "known"]),
         (json.dumps(dict(data, post=[post, post])), 4, ["post row 1", "post row 2", "unique"]),
         (json.dumps(dict(data, units={"net": {"tested_with": "m"}})), 4, ["net row 1", "tested_with", "kg"]),
         (json.dumps(dict(data, rope_net=[])), 3, ["rope_net", "schema", "Convert"]),
@@ -153,10 +154,12 @@ def test_map_diagnostics_name_the_source_and_the_repair(tmp_path: Path) -> None:
     ]
     for raw, status, clues in cases:
         file.write_text(raw)
-        run = subprocess.run([lox, "judge", "--map", file], cwd=tmp_path, capture_output=True, text=True)
-        assert run.returncode == status, run
-        message = run.stderr + run.stdout
-        assert "garden.json" in message and all(word in message for word in clues), message
-        assert "panicked" not in message and "Traceback" not in message
-        if status == 3:
-            assert json.loads(run.stdout)["problems"][0]["fatal"]
+        for args in (["judge"], ["try", "rules/net_tested.py"]):
+            run = subprocess.run([lox, *args, "--map", file], cwd=tmp_path, capture_output=True, text=True)
+            expected = status if args == ["judge"] else int(status == 3)
+            assert run.returncode == expected, run
+            message = run.stderr + run.stdout
+            assert "garden.json" in message and all(word in message for word in clues), message
+            assert "panicked" not in message and "Traceback" not in message
+            if expected == 3:
+                assert json.loads(run.stdout)["problems"][0]["fatal"]

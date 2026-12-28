@@ -4,7 +4,7 @@ use serde_json::Value;
 
 // Keep paths and advice out of machine reports. A gap need not refer to
 // the subject itself, so identify the row being judged, not a guessed owner.
-pub(crate) fn advise(file: &str, findings: &[Value], report: &Value, map: &Map) {
+pub(crate) fn advise(file: &str, findings: &[Value], report: &Value) {
   for one in findings {
     let Some(code) = one["rule"].as_str().and_then(|s| s.strip_prefix("schema.")) else {
       continue;
@@ -26,6 +26,14 @@ pub(crate) fn advise(file: &str, findings: &[Value], report: &Value, map: &Map) 
     };
     eprintln!("{file}: {kind} row {row}, {property}. {remedy}");
   }
+  loxodrome_engine::session::with(|session| {
+    if let Some(map) = session.map() {
+      gaps(file, report, map);
+    }
+  });
+}
+
+fn gaps(file: &str, report: &Value, map: &Map) {
   for said in [report, &report["tried"]] {
     for gap in said["gaps"].as_array().into_iter().flatten() {
       if gap["reason"] == "missing_value"
