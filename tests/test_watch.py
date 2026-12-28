@@ -33,7 +33,7 @@ def park(root: Path, source: Path = RULE) -> None:
 
 
 def limit(mm: int) -> str:
-    return f'severity = "error"\nmin_room_mm = {mm}\nwhy = "Walking space around a post"\n[comparison]\nmin_room_mm = "rounded"\n'
+    return f'severity = "error"\nmin_room_mm = {mm}\nwhy = "Walking space around a post"\n'
 
 
 @contextmanager
@@ -161,7 +161,7 @@ def test_reuse_and_invalidation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     source = PARK / "rules/post_gap.py"
     source.parent.mkdir(parents=True)
     settings = source.with_suffix(".toml")
-    settings.write_text('severity = "error"\nmin_room_mm = "passage_mm"\n[comparison]\nmin_room_mm = "rounded"\n')
+    settings.write_text('severity = "error"\nmin_room_mm = "passage_mm"\n')
 
     def schema(shared_mm: int) -> str:
         return f"""

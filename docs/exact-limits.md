@@ -1,10 +1,10 @@
 # Which side of 1500 mm?
 
-**Use the full reading by default.** Make rounding a choice on each
-limit. A change of unit should not let a wider gap through. It costs
-less to review the park now than to find that mistake in hundreds of
-rules later. Keep the change of default separate so we can try the
-option first.
+**Opt in now. Aim for full readings on new rules.** A maximum of
+1500 mm should catch 1500.3 mm. Use
+`AtMost("max_gap_mm", Length, exact=True)` for that check.
+Changing the default for unmarked settings can turn a pass into a
+finding when a host reapplies the same file on replay.
 
 These are **measurements** in mm. P passes and F fails. Each band
 fails only inside it. For the lower edge use 1500 to 2000. For the
@@ -47,8 +47,9 @@ passes both inclusive tests and both band edges. There is no guarantee
 for every drawing, place and angle. Projection and many segments can
 add error. A height supplied in whole micrometres need not move at all.
 
-**Choose Full with zero automatic allowance.** For a rule that means
-nearest mm, say `exact=False`. That explicitly buys half a unit of
-room, subject to the tie rule. Mark existing park limits that rely on
-it. Test strict geometry with room on each side and test equality
-with a known value. Counts stay whole.
+**Before changing the default**, distinguish a new rule from a rebuild.
+Keep the comparison for every old limit. Preview every verdict that
+would change, including bands, additional limits, exceptions and
+profiles. Test saved runs with and without adjacent settings.
+The warnings and short list of near passes in `lox try` cannot do
+this. Until then an unmarked limit rounds. Counts stay whole.

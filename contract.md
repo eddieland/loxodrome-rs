@@ -126,18 +126,19 @@ The rule file can give `[comparison]` with a limit name and `"exact"` or
 When the primary count is itself called `comparison`, the file key
 holds that count instead. Set comparisons on other limits in code.
 Refuse conflicting declarations, unknown names, inputs and separate
-choices on upper ends. When filling settings, default to exact for
-quantities. Write that choice into `rule.comparison` when the code
-leaves it open. After validation a table with only rounded choices may
-be omitted. A compiled limit with neither field retains the original
-rounded comparison. Replacing the settings applies the new default.
+choices on upper ends. An unmarked quantity rounds to the named unit.
+A table with only rounded choices may be omitted after validation.
+When applying a file to a compiled module, keep the stored choice for
+each limit the file leaves unmarked. Do the same on replay.
 Counts stay whole either way. A profile or exception changes values
 only. A new rule file can change a choice left open in code. Compare
 saved readings again.
 
 For exact quantities an expected finding may give a fractional value.
-Optional `tolerance` is a positive quantity of that type. Apply it only
-to the difference from the expected reading, never to the verdict.
+Optional `tolerance` is a positive quantity of that type. Compare the
+original reading with the inclusive interval from expectation minus
+tolerance to expectation plus tolerance, all in base units. This check
+never changes the verdict.
 For the edge tests below, an exact quantity needs a pass and a finding
 each within one named unit of the edge. The verdict must hold in every
 drawing. There is no need to hit equality with a drawn distance.

@@ -5,6 +5,3 @@ why = "Two children who swing side by side do not touch"
 except = [
   { where = { age_group = "toddlers" }, min_room_mm = 900 },
 ]
-
-[comparison]
-min_room_mm = "rounded"

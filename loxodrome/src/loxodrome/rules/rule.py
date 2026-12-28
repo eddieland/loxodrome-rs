@@ -31,7 +31,7 @@ class Limit:
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
     The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
-    it. The full reading is the default. Set exact=False to round first. The rule file can choose per limit.
+    it. Set exact=True to compare the full reading. Otherwise the rule file can choose per limit.
     """
 
     #: 1 if a smaller limit is stricter, -1 if a larger one is.

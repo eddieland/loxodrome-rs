@@ -25,9 +25,6 @@ function prepare(r, suffix) {
   for (const lang of langs) writeFileSync(`${base}.${lang}`, source(r, lang));
   const extra = r.family === "height" && r.extra
     ? `\n[numbers]\nmax_depth_mm = { value = ${r.offset}, why = "Check the depth too" }\n` : "";
-  // These examples add a drawn metre to the height. They test whole millimetres.
-  const comparison = r.family === "height"
-    ? 'comparison = { max_gap_mm = "rounded"' + (r.extra ? ', max_depth_mm = "rounded"' : "") + ' }' : "";
   const low = -1000000000000;
   const usual = r.family === "height" ? 1000 : limit(r) === "max_gap_mm" ? 800 + 100 * r.threshold : r.threshold;
   const limits = r.family === "height" ? [usual, low] : [low, usual];
@@ -35,7 +32,6 @@ function prepare(r, suffix) {
 ${limit(r)} = ${limits[0]}
 range = [${low}, 1000000000000]
 why = "Check the threshold"
-${comparison}
 ${extra}`);
   // Reveal numbers on the passing side too, including negative measurements.
   const profiles = ["", `["random.measure"]\nversion = 1\n${limit(r)} = ${limits[1]}\nwhy = "Vary the threshold"\n`];

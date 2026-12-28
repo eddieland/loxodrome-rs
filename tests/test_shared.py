@@ -36,8 +36,8 @@ def test_one_edit_changes_two_rules_and_a_local_choice_wins() -> None:
 def test_shared_band_ends_still_need_a_gap_between_them(rounded: bool) -> None:
     rule = copy(USE.rule("chute.band"))
     rule.settings = 'severity="error"\nlevel_mm="passage_mm"\n[numbers]\nroom_mm="headroom_mm"'
-    if rounded:
-        rule.settings += '\n[comparison]\nlevel_mm="rounded"'
+    if not rounded:
+        rule.settings += '\n[comparison]\nlevel_mm="exact"'
     with closing(Map.of_rows(USE.schema, ROWS)), closing(Judge(USE.schema, rule)) as judge:
         judge.lay(profile=SHARED + "passage_mm=1700\nheadroom_mm=2400")
         [finding] = judge.all().findings

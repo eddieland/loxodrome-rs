@@ -134,7 +134,8 @@ struct Except {
 }
 
 /// Put what a file beside a rule says into what the rule says about itself. If
-/// something of it was there already, it is replaced.
+/// values were there already, replace them. Keep the comparison of
+/// each compiled limit unless the file makes another choice.
 ///
 /// # Errors
 /// Says what to write instead.
@@ -161,7 +162,13 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   check_names(&name, &numbers)?;
   let file = parsed(file)?;
   let mut table = file.get_ref().clone();
-  let mut comparison = BTreeMap::new();
+  // Unmarked source and old modules round to the named unit. An
+  // adjacent file can replace a value without changing the comparison
+  // already saved in a module. Kept runs also reapply this file.
+  let mut comparison: BTreeMap<String, Comparison> = match rule.get("comparison") {
+    Some(value) => serde_json::from_value(value.clone()).map_err(|e| e.to_string())?,
+    None => BTreeMap::new(),
+  };
   // A count could already be named comparison. Its value belongs to
   // the limit. Other limits in that rule can set their mode in code.
   if name != "comparison"
@@ -178,16 +185,6 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
         _ => return Err(format!("Choose exact or rounded for {}", key.get_ref())),
       };
       comparison.insert(key.get_ref().to_string(), mode);
-    }
-  }
-  // Resolve defaults when building or replacing settings. Old compiled
-  // rules without a comparison keep their original meaning when opened.
-  if !of.is_empty() && rule["limit"].get("exact").is_none() {
-    comparison.entry(name.clone()).or_insert(Comparison::Exact);
-  }
-  for n in &numbers[..slots] {
-    if n.stricter != 0 && n.of.is_some() && n.exact.is_none() {
-      comparison.entry(n.name.clone()).or_insert(Comparison::Exact);
     }
   }
   let mut lines = Lines::of(&table, &name, &numbers, false)?;

@@ -148,7 +148,7 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 
-A quantity keeps its full reading by default. With `AtMost("max_gap_mm", Length)`, 1500.3 mm breaks a maximum of 1500 mm. Use `exact=False` to round first. See [full readings and the map grid](docs/numbers.md#full-readings).
+By default a quantity rounds to the unit in its limit name. Use `AtMost("max_gap_mm", Length, exact=True)` to flag 1500.3 mm against 1500 mm. See [full readings and the map grid](docs/numbers.md#full-readings).
 
 The [park rules](docs/results.md) show how to keep a missing height local to one crossing, give two faults on one pair different keys, compare a bound, count the entries in a list and report a symmetric pair just once. Each example has Python, TypeScript and Rust sources in [tests/park/rules](tests/park/rules). A finding with `bound` gives a lower or upper bound on the reported value.
 
@@ -185,9 +185,6 @@ why = "Two children who swing side by side do not touch"
 except = [
   { where = { age_group = "toddlers" }, min_room_mm = 900 },
 ]
-
-[comparison]
-min_room_mm = "rounded"
 ```
 
 A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXAMPLES` below it is a list of small maps and what the rule says about them. A file has one rule.

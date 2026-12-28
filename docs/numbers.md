@@ -6,15 +6,16 @@ separate file that chooses local values without changing the examples.
 
 ## Full readings
 
-The default for a newly built rule is the full reading. At a maximum
-of 1500 mm, 1500.3 mm fails. Measured equality passes. There is no
-automatic allowance. To allow rounding to the nearest named unit,
-choose the right column. Halfway values round away from zero.
+A quantity rounds to the nearest unit in its limit name by default.
+Halfway values round away from zero. At a maximum of 1500 mm, a
+reading of 1500.3 mm passes. Choose the full reading to make it fail.
 
-Review existing quantity limits before rebuilding. A module built with
-the old default keeps rounding until you rebuild or replace its settings.
-To keep that behaviour, mark those limits as rounded in code or TOML.
-The park's existing rules do this in their shared settings files.
+A compiled rule keeps its comparison when an adjacent settings file
+changes only the value. This also holds on replay. To change a choice
+made in settings, name the limit under `[comparison]`. A choice in
+code still applies. Use an updated reader for a module that uses this
+option. Older readers can reject the new fields.
+
 If the primary count itself is named `comparison`, keep its value
 and choose the mode of any other limits in code.
 
@@ -55,7 +56,8 @@ For an exact finding use `fails("C", mm(1500.3), at=(0, 0))`.
 If a drawing varies between test locations, append `.within(mm(0.2))`
 to the expected finding in Python or TypeScript, or `.within(mm(0.2))`
 after `.fails(…)` in Rust. This allows variation in the example's
-number alone. The verdict must hold at every test location. Use a
+number alone. The checker compares in base units. Both ends of the
+tolerance pass. The verdict must hold at every test location. Use a
 known quantity to test equality. Leave room for the grid when testing
 a drawing on either side. Where the checker requires an edge pair,
 give a pass and a failure within one named unit of each exact edge.

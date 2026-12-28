@@ -134,8 +134,8 @@ why="Reach the frame"
 ${choice}` });
     const said = report(core, [rule], "", [], { recordPasses: true });
     assert.deepEqual(said.gaps, []);
-    assert.deepEqual(said.findings.map(f => [f.measured, f.limit.comparison]), how === "rounded" ? [] : [[1500.253, "exact"]]);
-    assert.equal(said.passed.length, how === "rounded" ? 3 : 2);
+    assert.deepEqual(said.findings.map(f => [f.measured, f.limit.comparison]), how === "exact" ? [[1500.253, "exact"]] : []);
+    assert.equal(said.passed.length, how === "exact" ? 2 : 3);
     assert.equal(calls, 2); // Two distinct links, even though P appears twice.
   }
   rule.close();

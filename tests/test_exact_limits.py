@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from loxodrome.rules import AtMost, Band, Example, Length, Measured, SchemaError, also, draw, fails, mm
 from loxodrome.rules.check import check
+from loxodrome.rules.keep import replay
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
 
@@ -20,14 +21,12 @@ SCHEMA = PARK.schema
 PROFILE = '["chute.run"]\nversion=1\nwhy="shorter step"\n'
 
 
-def test_new_quantity_limits_default_to_exact_but_not_inputs_or_counts() -> None:
-    ride = copy(PARK.rule("chute.run"))
-    ride.settings = ride.settings.split("[comparison]")[0]
-    assert json.loads(ride.said(SCHEMA))["rule"]["comparison"] == {
-        "max_start_mm": "exact",
-        "max_end_mm": "exact",
-    }
-    assert "comparison" not in json.loads(PARK.rule("frame.posts").said(SCHEMA))["rule"]
+def test_unmarked_limits_keep_the_old_section() -> None:
+    for name in ("chute.run", "chute.band", "frame.posts"):
+        section = json.loads(PARK.rule(name).said(SCHEMA))["rule"]
+        assert "comparison" not in section
+        assert "exact" not in section["limit"]
+        assert all("exact" not in number for number in section["numbers"])
 
 
 def test_mixed_readings_and_exceptions_follow_their_own_edges() -> None:
@@ -202,6 +201,34 @@ def test_counts_are_unchanged() -> None:
 
 TETHERS = Path("tests/park/tethers.json")
 TETHER = Path("tests/park/rules/post_tether.py")
+
+
+def test_unmarked_settings_keep_a_rounded_pass_on_replay(tmp_path: Path) -> None:
+    # Build a section with no comparison field, like a module saved
+    # before the option existed. The adjacent file only sets the limit.
+    rule = copy(PARK.rule("post.near"))
+    rule.settings += '\n[comparison]\nmax_gap_mm = "rounded"\n'
+    assert "comparison" not in json.loads(rule.said(SCHEMA))["rule"]
+    file = 'severity = "error"\nmax_gap_mm = 1500\nwhy = "Reach the frame"\n'
+    keys = ["post.near/S/P", "post.near/S/P", "post.near/S/Q"]
+    with closing(Map.of_rows(SCHEMA, json.loads(TETHERS.read_bytes()))) as on, closing(Judge(SCHEMA, rule)) as judge:
+        judge.remember()
+        for mode in ("unmarked", "exact", "unmarked"):
+            judge.lay(file=file if mode == "unmarked" else file + '[comparison]\nmax_gap_mm = "exact"\n')
+            said = judge.all(record_passes=True)
+            kept = tmp_path / f"{mode}.lox"
+            saved = on.keep(kept, [judge], record_passes=True)
+            assert not saved["stopped"] and not saved["gaps"]
+            assert saved["passed"] == said.passed
+            assert saved["findings"] == said.findings
+            if mode == "unmarked":
+                assert saved["passed"] == keys and saved["findings"] == []
+                assert "pass_readings" not in saved
+            else:
+                assert saved["passed"] == keys[:2]
+                [fault] = saved["findings"]
+                assert fault["measured"] == 1500.253 and fault["limit"]["comparison"] == "exact"
+            assert replay(kept) == saved
 
 
 def test_the_same_digits_in_try_and_explain(tmp_path: Path) -> None:

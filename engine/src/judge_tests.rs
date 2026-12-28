@@ -2361,3 +2361,28 @@ fn exact_example_accepts_the_endpoint_of_a_fractional_base_interval() {
   assert!(check(34.1_f64.next_up()).contains("30 expected"));
   assert!(check(31.9_f64.next_down()).contains("30 expected"));
 }
+
+#[test]
+fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
+  let mut declared = numbered();
+  declared["rule"]["numbers"][0]["stricter"] = json!(1);
+  let fill = |rule: &Value, file: &str| {
+    let section = crate::settings::fill(&on().to_string(), &rule.to_string(), file).unwrap();
+    serde_json::from_str::<Value>(&section).unwrap()
+  };
+  let old = fill(&declared, NUMBERS);
+  let changed = NUMBERS.replace("min_width_mm=100", "min_width_mm=120");
+  assert!(fill(&old, &changed)["rule"].get("comparison").is_none());
+  let file = format!("{NUMBERS}\n[comparison]\nahead_mm='exact'");
+  let mixed = fill(&declared, &file);
+  let replaced = fill(&mixed, &changed);
+  assert_eq!(replaced["rule"]["limit"]["value"]["count"], 120);
+  assert_eq!(replaced["rule"]["comparison"], json!({"ahead_mm":"exact"}));
+  let both = fill(&mixed, &format!("{changed}\n[comparison]\nmin_width_mm='exact'"));
+  assert_eq!(
+    both["rule"]["comparison"],
+    json!({"ahead_mm":"exact","min_width_mm":"exact"})
+  );
+  let rounded = fill(&mixed, &format!("{changed}\n[comparison]\nahead_mm='rounded'"));
+  assert!(rounded["rule"].get("comparison").is_none());
+}

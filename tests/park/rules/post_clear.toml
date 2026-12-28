@@ -1,5 +1,2 @@
 severity = "error"
 min_room_mm = "passage_mm"
-
-[comparison]
-min_room_mm = "rounded"
