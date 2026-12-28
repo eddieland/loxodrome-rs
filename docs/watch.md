@@ -19,10 +19,21 @@ in `target/watch/`. Read `build`, `examples` (empty lists pass), `judge` and `di
 A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
-Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
-waits one quiet interval. A limit edit reuses the open map and saved readings.
+The watcher polls the rule, settings, schema, profile and map every 8 ms
+and checks the rest of the project every five polls. It waits one quiet
+interval, then checks the files again before printing. A save during a
+build supersedes that build. Save history and the private build directory
+belong to this process. Separate `--once` processes share just the previous
+comparison on disk.
+
+On Linux a Python compiler keeps the library imports warm. Each rule
+import runs in a fresh child on a private copy, including on same-size edits.
+The watcher remembers up to four successful Wasm builds by input contents.
+A change to the installed engine requires restarting the watcher.
+A limit edit can reuse the open map and saved readings. The new settings
+must give the same declaration as a fresh build, including the choice
+between rounded and exact comparisons.
 
 Changing the map bytes reopens the map and invalidates the saved readings
-for the entire rule. Separate `--once` processes keep the previous comparison
-on disk. They do not share a live map. See the [second-night experiment](../bench/full-size.md#second-night)
-for the measured costs of both kinds of reuse.
+for the entire rule. See [save timings](../bench/instant.md) and the
+[second-night experiment](../bench/full-size.md#second-night).

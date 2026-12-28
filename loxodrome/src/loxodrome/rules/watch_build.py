@@ -1,0 +1,196 @@
+"""Private builds for one watch. Keep the tools, never the imported project."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from collections import OrderedDict
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.fuzz.builds import Builds
+from loxodrome.rules.load import printed
+
+
+@dataclass(frozen=True)
+class Module:
+    """The exact output of one settled build, independent of the open map."""
+
+    layout: str
+    measures: tuple[bytes, ...]
+    wasm: bytes
+    source: str
+    times: int
+    section: str
+
+    def same_code(self, other: Module) -> bool:
+        """Only the rule declaration may differ when replaying settings."""
+        if self.layout != other.layout or self.measures != other.measures or self.times != other.times:
+            return False
+        if self.source != other.source:
+            return False
+        before, after = self._parts(), other._parts()
+        return before is not None and before == after
+
+    def _parts(self) -> tuple[bytes, bytes] | None:
+        # A Wasm custom section is zero, its unsigned LEB128 size, name and data.
+        body = b"\x04rule" + self.section.encode()
+        size = len(body)
+        header = bytearray([0])
+        while size >= 128:
+            header.append((size & 127) | 128)
+            size >>= 7
+        header.append(size)
+        left, found, right = self.wasm.partition(header + body)
+        return (left, right) if found and found not in right else None
+
+
+class Compiler:
+    """One process group per watch. No builds survive a tool or workspace change."""
+
+    def __init__(self, work: Path, file: Path) -> None:
+        self.work, self.file = work, file
+        self.live = False
+        self.worker: subprocess.Popen[bytes] | None = None
+        self.cache: OrderedDict[bytes, Module] = OrderedDict()
+
+    def close(self) -> None:
+        """Reap the compiler and cancel any work still in flight."""
+        if (proc := self.worker) is not None:
+            self.worker = None
+            if proc.stdin:
+                proc.stdin.close()
+            if proc.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    with suppress(ProcessLookupError):
+                        os.killpg(proc.pid, signal.SIGKILL)
+            if proc.stdout:
+                proc.stdout.close()
+            proc.wait()
+
+    def build(self, rebuild: bool) -> Module:
+        """Run one clean import and return only a completed build."""
+        warm = self.live and sys.platform == "linux" and self.file.suffix == ".py"
+        output = self.work / "rule.wasm"
+        output.unlink(missing_ok=True)
+        log = self.work / "diagnostics"
+        if self.worker is None:
+            mode = "warm" if warm else str(int(rebuild))
+            cmd = [sys.executable, "-B", "-m", __name__, str(self.work), str(self.file), mode]
+            env = dict(os.environ, TMPDIR=str(self.work), NODE_COMPILE_CACHE=str(self.work / "node-cache"))
+            with log.open("wb") as stream:
+                self.worker = subprocess.Popen(
+                    cmd,
+                    env=env,
+                    start_new_session=True,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE if warm else stream,
+                    stderr=stream,
+                )
+        proc = self.worker
+        try:
+            if warm:
+                assert proc.stdin and proc.stdout
+                proc.stdin.write(b"1" if rebuild else b"0")
+                proc.stdin.flush()
+                status = proc.stdout.read(1)
+                if not status:
+                    self.close()
+                failed = status != b"+"
+            else:
+                failed = proc.wait() != 0
+                self.close()
+        except BaseException:
+            self.close()
+            raise
+        if failed or not output.exists():
+            message = log.read_text(encoding="utf-8", errors="replace").strip()
+            raise SchemaError(message.replace(str(self.work / "source") + "/", "") or f"could not build {self.file}")
+        folder = self.work / "source" / self.file.parent.parent
+        layout = printed("layout", folder / "schema.toml")
+        measures = tuple(p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm")))
+        wasm = output.read_bytes()
+        section = core.rule_section(wasm)
+        name = json.loads(section)["rule"]["id"]
+        times = core.budgets(str(folder / "budgets.toml")).get(name, (1, ""))[0]
+        return Module(
+            layout, measures, wasm, core.digest((self.work / "source" / self.file).read_bytes()), times, section
+        )
+
+    def keep(self, key: bytes, module: Module) -> None:
+        """Bound undo history by count and size. Never keep map readings here."""
+        self.cache[key] = module
+        self.cache.move_to_end(key)
+        size = sum(len(m.wasm) + len(m.layout) + sum(map(len, m.measures)) for m in self.cache.values())
+        while len(self.cache) > 4 or size > 8 * 1024**2:
+            _, m = self.cache.popitem(last=False)
+            size -= len(m.wasm) + len(m.layout) + sum(map(len, m.measures))
+
+
+def fingerprint(paths: list[str], rebuild: bool) -> bytes:
+    """Include names, absences and file contents. The watcher separately guards the loaded tools."""
+    digest = hashlib.sha256(bytes([rebuild]))
+    for path in sorted(paths):
+        digest.update(os.fsencode(path) + b"\0")
+        try:
+            data = Path(path).read_bytes()
+        except FileNotFoundError:
+            digest.update(b"-")
+        else:
+            digest.update(b"+" + hashlib.sha256(data).digest())
+    return digest.digest()
+
+
+def _compile(work: Path, file: Path, rebuild: bool) -> int:
+    builds = Builds(work)
+    try:
+        if builds.root.exists():
+            shutil.rmtree(builds.root)
+        builds.stage(file.parent.parent, measures=True if rebuild else None)
+        (work / "rule.wasm").write_bytes(builds.module(file))
+    except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _serve(work: Path, file: Path) -> None:
+    # Fork only in this clean, single-threaded Linux interpreter. The parent
+    # running Wasmtime can have native worker threads. No rule, helper, map
+    # or user code has been loaded here. Each child gets private imports.
+    signal.signal(signal.SIGTERM, lambda *_: None)
+    while request := os.read(0, 1):
+        os.ftruncate(2, 0)
+        os.lseek(2, 0, os.SEEK_SET)
+        pid = os.fork()
+        if pid == 0:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            os.dup2(2, 1)
+            with open(os.devnull) as empty:
+                os.dup2(empty.fileno(), 0)
+            status = _compile(work, file, request == b"1")
+            sys.stderr.flush()
+            sys.stdout.flush()
+            os._exit(status)
+        _, code = os.waitpid(pid, 0)
+        os.write(1, b"+" if code == 0 else b"-")
+
+
+if __name__ == "__main__":
+    work, file = Path(sys.argv[1]), Path(sys.argv[2])
+    if sys.argv[3] == "warm":
+        _serve(work, file)
+    else:
+        sys.exit(_compile(work, file, sys.argv[3] == "1"))

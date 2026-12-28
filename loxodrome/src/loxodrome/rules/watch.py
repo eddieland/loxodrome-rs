@@ -7,8 +7,6 @@ import hashlib
 import json
 import os
 import shutil
-import signal
-import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -17,14 +15,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from loxodrome import _loxodrome_rs
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.fuzz.builds import Builds
-from loxodrome.rules.load import printed
+from loxodrome.rules.watch_build import Compiler, Module, fingerprint
 
 Record = dict[str, Any]
 Stamp = tuple[int, int, int, int]
-POLL = 0.04
+POLL = 0.008
 
 
 def run(args: argparse.Namespace) -> int:
@@ -47,9 +45,11 @@ def run(args: argparse.Namespace) -> int:
     try:
         with TemporaryDirectory(prefix="lox_watch_") as work:
             watch = _Watch(Path(work).resolve(), file, rows, args.profile)
+            watch.compiler.live = not args.once
             try:
                 return _loop(watch, last, state if args.once else None, args.json)
             finally:
+                watch.compiler.close()
                 if watch.opened is not None:
                     core.drop_map(watch.opened)
                 core.select(before)
@@ -62,7 +62,7 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
     while True:
         current = watch.inputs()
         if state is None and current == previous:
-            # Check the rule and its settings often. Sweep helpers every 200 ms.
+            # Check the rule and its settings often. Sweep helpers less often.
             for _ in range(5):
                 time.sleep(POLL)
                 if any(current[k] != v for k, v in watch.primary().items()):
@@ -76,12 +76,15 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
             result = watch.evaluate(current)
         except (SchemaError, ValueError, OSError) as error:
             result = {"build": {"error": str(error)}}
-        if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
-            continue
-        previous = current
         report = result.get("judge", {})
         good = bool(report) and not report["problems"]
         changes = _diff(last, result) if good else []
+        line = json.dumps(dict(result, diff=changes), ensure_ascii=False) if machine else _text(result, changes)
+        # A large diff can take longer than the next save. Settle even the
+        # final output before moving the comparison point forward.
+        if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
+            continue
+        previous = current
         if good:
             last = result
             if state:
@@ -90,10 +93,7 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                     out = Path(tmp) / "last.json"
                     out.write_text(json.dumps(last), encoding="utf-8")
                     out.replace(state)
-        if machine:
-            print(json.dumps(dict(result, diff=changes), ensure_ascii=False), flush=True)
-        else:
-            print(_text(result, changes), flush=True)
+        print(line, flush=True)
         if state:
             if not good:
                 return 3 if report else 2
@@ -115,6 +115,20 @@ class _Watch:
         self.settings = file.with_suffix(".toml")
         self.override = Path("target/try", self.use, self.settings.name)
         self.sources: Record = {}
+        self.compiler = Compiler(work, file)
+        self.module: Module | None = None
+        self.active: Module | None = None
+        self.checked: list[tuple[str, list[str]]] | None = None
+        # Never combine an old engine with a newly installed compiler.
+        package = Path(__file__).parent
+        tools = [Path(sys.executable), Path(_loxodrome_rs.__file__), *package.rglob("*.py")]
+        if file.suffix == ".ts":
+            tools.extend(Path("node_modules/typescript").rglob("*.js"))
+            tools.extend(Path("node_modules").glob("@typescript/*/lib/*"))
+            tools.append(Path(shutil.which("node") or "node"))
+        if file.suffix == ".rs" or (self.use / "measures/Cargo.toml").is_file():
+            tools.extend(Path(shutil.which(name) or name) for name in ("make", "rustc", "cargo"))
+        self.tools = {str(p): _stamp(p) for p in tools}
         self.dirs: dict[Path, Stamp | None] = {}
         self.paths: list[str] = []
         self.map_stamp: Stamp | None = None
@@ -131,10 +145,19 @@ class _Watch:
         if not self.dirs or any(_stamp(p) != stamp for p, stamp in self.dirs.items()):
             self.paths = [str(p / "__init__.py") for p in self.use.parents]
             self.dirs.clear()
-            self.scan(self.use, (".toml", self.file.suffix))
-            self.scan(self.use / "rules", (self.file.suffix,))
+            self.scan(self.use, (".toml", ".rs", self.file.suffix))
+            self.scan(self.use / "rules", (self.file.suffix, ".toml"))
             self.scan(self.use / "measures", (".wasm", ".rs", ".toml"))
-        return dict(sources={p: _stamp(p) for p in self.paths}, **self.primary())
+            if self.file.suffix == ".ts":
+                self.paths.extend(["tsconfig.json", "package.json", "package-lock.json"])
+                self.scan(Path("typescript"), (".mjs", ".ts"))
+                self.paths.extend(["node_modules/.package-lock.json", "node_modules/typescript/package.json"])
+            if self.file.suffix == ".rs" or (self.use / "measures/Cargo.toml").is_file():
+                self.paths.extend(["Cargo.lock", "Cargo.toml", "Makefile", "rust-toolchain.toml", ".cargo/config.toml"])
+                for crate in ("engine", "rust", "loxodrome-rs", "schema", "digest"):
+                    self.scan(Path(crate), (".rs", ".toml"))
+        paths = [*self.paths, str(self.file), str(self.settings), str(self.use / "schema.toml")]
+        return dict(sources={p: _stamp(p) for p in paths}, tools={p: _stamp(p) for p in self.tools}, **self.primary())
 
     def primary(self) -> Record:
         return dict(
@@ -157,61 +180,65 @@ class _Watch:
                         self.paths.append(entry.path)
 
     def compile(self, sources: Record) -> None:
-        # A new interpreter sees new helpers, even on a same-size save within one second.
+        changed = {Path(p) for p in self.sources.keys() | sources.keys() if self.sources.get(p) != sources.get(p)}
         if self.sources and Path("Makefile").is_file():
-            changed = {Path(p) for p in self.sources.keys() | sources.keys() if self.sources.get(p) != sources.get(p)}
             if any(p.suffix == ".wasm" for p in changed):
                 self.rebuild = False
             elif any(p.name == "schema.toml" or self.use / "measures" in p.parents for p in changed):
                 self.rebuild = True
-        if (self.work / "source").exists():
-            shutil.rmtree(self.work / "source")
-        cmd = [sys.executable, "-B", "-m", __name__, str(self.work), str(self.file), str(int(self.rebuild))]
-        env = dict(os.environ, TMPDIR=str(self.work), NODE_COMPILE_CACHE=str(self.work / "node-cache"))
-        with subprocess.Popen(
-            cmd, env=env, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-        ) as proc:
-            try:
-                output, _ = proc.communicate()
-            except KeyboardInterrupt:
-                with suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
-                raise
-        if proc.returncode:
-            raise SchemaError(output.strip().replace(str(self.work / "source") + "/", ""))
-        folder = self.work / "source" / self.use
-        layout = printed("layout", folder / "schema.toml")
-        if layout != self.layout:
-            self.measures = [
-                core.Measures(layout, p.read_bytes()) for p in sorted((folder / "measures").glob("*.wasm"))
-            ]
-            self.layout = layout
-        module = (self.work / "rule.wasm").read_bytes()
-        section = core.rule_section(module)
-        rule = json.loads(section)["rule"]
+        key = fingerprint(list(sources), self.rebuild)
+        module = self.compiler.cache.get(key)
+        if module is None:
+            module = self.compiler.build(self.rebuild)
+            # A second save can land between reading the key and copying the project.
+            if self.inputs()["sources"] != sources:
+                raise SchemaError("inputs changed during build")
+        if self.module is None or module.layout != self.layout or self.module.measures != module.measures:
+            measures = [core.Measures(module.layout, data) for data in module.measures]
+        else:
+            measures = self.measures
+        rule = json.loads(module.section)["rule"]
         self.name = rule["id"]
-        self.build = dict(
-            version=rule["version"],
-            module=core.digest(module),
-            source=core.digest((self.work / "source" / self.file).read_bytes()),
-        )
-        times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
-        self.rule = core.WatchRule(layout, module, self.measures, times)
-        self.section, self.sources = section, sources
+        self.build = dict(version=rule["version"], module=core.digest(module.wasm), source=module.source)
+        self.layout, self.measures = module.layout, measures
+        if module != self.module:
+            self.checked = None
+            self.module = module
+        self.sources = sources
+        self.compiler.keep(key, module)
+
+    def _select(self, settings: str, override: str) -> None:
+        module = self.module
+        assert module is not None
+        if self.active == module:
+            return
+        # A side file can replace a limit. Removing an explicit comparison
+        # mode, however, can leave that mode in a previously filled section.
+        if self.active and settings and settings == override and self.active.same_code(module):
+            with suppress(ValueError):
+                if core.fill_settings(self.layout, self.active.section, settings) == module.section:
+                    return
+        self.rule = core.WatchRule(self.layout, module.wasm, self.measures, module.times)
+        self.active = module
 
     def evaluate(self, current: Record) -> Record:
+        if current["tools"] != self.tools:
+            raise SchemaError("The installed tools changed. Restart lox watch.")
         if not self.sources or current["sources"] != self.sources:
             self.compile(current["sources"])
+        assert self.module is not None
         settings = self.settings.read_text(encoding="utf-8")
-        section = core.fill_settings(self.layout, self.section, settings)
+        section = self.module.section
         override = self.override.read_text(encoding="utf-8") if current["override"] else settings
         profile = self.profile.read_text(encoding="utf-8") if self.profile else ""
+        self._select(settings, override)
         examples = []
         trial = False
         try:
             trial = self.rule.lay(self.layout, override, profile)
-            examples = self.rule.check(self.layout, section)
+            if self.checked is None:
+                self.checked = self.rule.check(self.layout, section)
+            examples = self.checked
             wrong = "\n".join(line for _, errors in examples for line in errors)
         except ValueError as error:
             wrong = str(error)
@@ -334,13 +361,3 @@ def _text(result: Record, changes: list[Record]) -> str:
             detail = item["text"]
         lines.append(f"{label}  {detail}".rstrip())
     return "\n".join(lines) or "No change."
-
-
-if __name__ == "__main__":
-    builds = Builds(Path(sys.argv[1]))
-    source = Path(sys.argv[2])
-    try:
-        builds.stage(source.parent.parent, measures=True if int(sys.argv[3]) else None)
-        (builds.work / "rule.wasm").write_bytes(builds.module(source))
-    except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
-        sys.exit(str(problem))
