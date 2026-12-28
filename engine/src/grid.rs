@@ -12,6 +12,7 @@ pub const MAX_EXTENT_M: f64 = 20_000.0;
 
 /// Exact angular coordinates. This struct does no validation.
 /// Row arrays put longitude first, unlike the field order here.
+#[doc = include_str!("grid-to-point.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {

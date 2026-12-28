@@ -1,5 +1,52 @@
 # Rust reference review
 
+## What the checks cover
+
+I counted the local items in rustdoc's all-feature library index before
+and after the change. This counts the crate root, modules, types, named
+fields, variants, constants, macros, functions, trait members and inherent
+methods with source locations. It excludes imports, implementations and
+copies of trait methods. A missing body means rustdoc had no text on
+that item. A body alone says nothing about accuracy.
+
+| Library | Items | Missing before | Missing now | Doctests |
+| --- | ---: | ---: | ---: | ---: |
+| loxodrome-rules | 216 | 45 | 0 | 15 |
+| loxodrome-rs | 242 | 51 | 11 | 17 |
+| loxodrome-engine | 471 | 130 | 0 | 11 |
+| loxodrome-host | 125 | 9 | 0 | 9 |
+| loxodrome-compiler | 18 | 5 | 0 | 2 |
+| loxodrome-digest | 27 | 10 | 0 | 4 |
+| loxodrome-profile | 31 | 0 | 0 | 3 |
+| loxodrome-schema | 63 | 17 | 0 | 3 |
+| loxodrome-python | 1 | 0 | 0 | shared |
+| **Nine libraries** | **1,194** | **267** | **11** | **64** |
+| park | 274 | 125 | 122 | 1 |
+| park-measures | 154 | 37 | 26 | 1 |
+| playground | 32 | 6 | 5 | 1 |
+| survey | 29 | 7 | 6 | 1 |
+
+* PyO3 generates 11 exception classes. Its documentation argument
+  changes the Python classes at runtime. Their conditions are on
+  [the bindings page](../loxodrome-rs/src/python.rs) instead.
+* The four fixtures have 489 entries. Of the 159 without individual
+  text, 54 come from generated kinds. The other 105 are the declaration,
+  judge and cases of 35 rules. The registry macro stamps the exact text
+  of each source file into the module. See [park](../tests/park/rules.md),
+  [playground](../example/playground/lib.rs) and
+  [survey](../tests/survey/lib.rs) for those contracts.
+* The original four fence lines enclosed one JSON block and a single
+  compile-fail test. Now 63 examples run. Four compile without running
+  because they need WebAssembly imports. The host still tests a required
+  compiler error. None are ignored. Cargo skips the Python `cdylib`.
+  The engine runs [the same example](../engine/src/grid-to-point.md).
+* Before the changes a diagnostic build with `-W missing_docs` reported
+  429 warnings for missing docs, 11 private links, three unresolved
+  links and one bare URL across the workspace. The compiler and index
+  count generated and nested items differently. All 13 libraries now
+  deny missing docs and the three requested rustdoc lints. The same
+  diagnostic build reports no warnings.
+
 ## Findings to settle before release
 
 These checks describe the current code. The documentation branch leaves
@@ -28,6 +75,23 @@ positions coincide. And `Ellipsoid::new(f64::MAX, f64::MAX)` passes
 validation but `mean_radius()` returns positive infinity. It checks the
 axes before adding them.
 
+## Other traps for maintainers
+
+The old pages did not specify these cases. Do not assume that every
+failed operation returns an error or leaves its inputs intact.
+
+* [Compiler](../compiler/src/lib.rs). `compile(&[], &json!({}), 1)`
+  panics at `swap_remove(0)`. Supply the rule as the first file.
+* [Schema](../schema/src/layout.rs). Load the park measurements with
+  `Layout::take`. Append `[0, 2, 1, b'X']`, an empty custom section named
+  X, to a copy. Loading that copy returned a duplicate error for
+  `closest` and replaced its edition. Discard the layout on error.
+  Also, `layout.is("other", "other")` returns true even when the table
+  does not exist. Check `layout.kinds` for membership.
+* [Module reader](../digest/src/module.rs). `imports(b"bad", "core")`
+  and `exports(b"bad")` both return `Some(vec![])`. A host must still
+  validate the module.
+
 ## Candidates for a smaller public surface
 
 * Keep `run` and `printed::made` out of ordinary native callers' reach.
@@ -43,7 +107,6 @@ axes before adding them.
   `Point` with different validation. Review the unchecked constructors
   before exposing them as long-term shortcuts. For example,
   `Distance::from_meters_unchecked(-1.0)` breaks the checked invariant.
-
 * Review `Map::position` and the public fields on `Place` and `Columns`.
   A caller can give a place the wrong index or invalidate the link
   between a row and its id. Prefer checked access through the map.
@@ -56,6 +119,12 @@ axes before adding them.
   can omit either a fuel charge or the check for a blocked read. Keep
   `budgets_given`, `grants_given` and `profile_given` with the command
   parsers once their cross-crate users move.
+* Keep `Problem::new` with the compiler's parser. It takes a span from
+  a private module. A caller can reuse `problem.at` but cannot name
+  the type through that module. Review `fill_for_compiler` with the
+  compiler and `literals::shifted` with the fuzz tools. One assumes a
+  checked declaration. The other needs byte offsets from the exact
+  build and discards old debug locations.
 
 ## What readers could do
 

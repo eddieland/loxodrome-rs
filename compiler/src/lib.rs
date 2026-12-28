@@ -1,15 +1,31 @@
-//! Compiles one rule in Python together with the words of a schema in Python to
-//! a WebAssembly module. Nothing in either file changes for that.
+//! Turn a checked park rule into WebAssembly for the Loxodrome host.
 //!
-//! [`parse`] makes a syntax tree of each file, [`world`] finds out what their
-//! names mean, [`check`] gives every expression that the rule can reach a type
-//! and writes the instructions, and [`module`] puts the bytes together. Nothing
-//! here says what a slide is: kinds, properties, quantities and their words
-//! come from the schema, and [`words`] is everything that a module can ask for.
-//! For a rule in TypeScript [`tree`] takes the place of [`parse`].
+//! Use [`imports`] to gather Python sources, [`compile`] for a rule and
+//! [`Problem`] for a diagnostic. [`compile_tree`] takes the TypeScript
+//! reader's tree. This compiler accepts a subset of each language. It
+//! neither executes a rule nor opens its map.
 //!
-//! A compiled rule has to give what Python gives, or to stop with a line and a
-//! reason. What would come to another value is refused here.
+//! ```
+//! use rule_compiler::{imports, path};
+//!
+//! let gate = "from kinds import Gate\nfrom words import steps\n";
+//! let files: Vec<_> = imports(gate).iter().map(|name| path(name)).collect();
+//! assert_eq!(files, ["kinds.py", "words.py"]);
+//! ```
+//!
+//! If compilation stops, check the file number before interpreting the
+//! line. If a module stops later, check its stop code and build it with
+//! [`compile_with_lines`] for source positions. See
+//! [how to write a rule](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md),
+//! [limits](https://github.com/eddieland/loxodrome-rs/blob/main/docs/limits.md) and
+//! [the module contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 mod ast;
 mod check;
@@ -32,14 +48,20 @@ use ast::Span;
 use serde_json::{Value, json};
 use world::World;
 
-/// What is wrong with a rule, and where.
+/// First rejected construct. Display prints the line and column but leaves
+/// the file name to the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
+  /// Source position. `at.file` indexes the ordered input files, starting at
+  /// zero.
   pub at: Span,
+  /// Diagnostic without the location prefix. Preserve it when adding a path.
   pub text: String,
 }
 
 impl Problem {
+  /// Keep the supplied location and message verbatim. Use an existing
+  /// problem's `at` to report a second issue at the same location.
   pub fn new(at: Span, text: impl Into<String>) -> Self {
     Self { at, text: text.into() }
   }
@@ -51,7 +73,8 @@ impl fmt::Display for Problem {
   }
 }
 
-/// Steps after which a call is stopped: half a second to five.
+/// Base allowance per call in generated code. The multiplier scales this
+/// counter. Host fuel is separate. Neither measures elapsed seconds.
 pub const STEPS: i64 = 200_000_000;
 
 /// Longest file, in bytes.
@@ -123,24 +146,57 @@ enum Build {
   Explain,
 }
 
-/// Compile a rule with its schema.
+/// Compile Python sources supplied as (dotted module name, UTF-8 source).
+/// Put the rule first and include its imported kinds and helpers. Pass
+/// `lox said` JSON in `said`. Use 1 for the ordinary step and memory
+/// allowance, or the multiplier in `budgets.toml` (up to 100). This entry
+/// point uses the supplied multiplier directly.
 ///
-/// `said` is what the rule says about itself where it runs as Python: JSON as
-/// the core reads it. The module gets that, and what it needs of its host. It
-/// may take so many times the usual [`STEPS`] and memory.
+/// At most 200 files, each at most 100,000 bytes before normalising CRLF.
+/// A lone carriage return is rejected. The compiler checks the reachable
+/// code and records its imports in the `rule` section. The host must still
+/// check the layout and run the examples.
+///
+/// ```
+/// use rule_compiler::compile;
+/// use serde_json::json;
+/// # fn main() -> Result<(), rule_compiler::Problem> {
+/// let gate = r#"from loxodrome.rules import AtMost, Measured, rule
+/// from kinds import Gate
+/// @rule("gate.steps", version=1, limit=AtMost("max_steps"))
+/// def steps(gate: Gate) -> Measured:
+///     return Measured(2)
+/// "#;
+/// # let kinds = "from loxodrome.rules import Point\nclass Gate(Point):\n    \"\"\"Park entrance.\"\"\"\n";
+/// let files = [("rules.gate_steps".into(), gate.into()), ("kinds".into(), kinds.into())];
+/// # let said = json!({"rule":{"id":"gate.steps","version":1,"kind":"gate",
+/// #   "link":null,"numbers":[],"limit":{"name":"max_steps","value":2,"stricter":1,
+/// #   "break_at":false}},"examples":[]});
+/// let module = compile(&files, &said, 1)?;
+/// assert!(module.starts_with(b"\0asm"));
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
-/// Returns the first [`Problem`]: something that the rule reaches and that a
-/// compiled rule has not got, or that is read here otherwise than in Python.
+/// Reports the first unreadable source, unsupported operation, unresolved
+/// name, type error or disagreement with the declaration.
+///
+/// # Panics
+/// An empty file list leaves no rule to remove from the parsed sources.
 pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
   made(files, said, times, Build::Normal)
 }
 
-/// The same code, and beside it the name, file and line that it is from, for
-/// whoever measures where a rule spends its time.
+/// Build as in [`compile`], retaining file names and line information for
+/// profiling. The extra sections increase module size. Use the plain build
+/// for ordinary runs.
 ///
 /// # Errors
-/// As [`compile`].
+/// As [`compile`], also if line information cannot be written.
+///
+/// # Panics
+/// As [`compile`] for an empty file list.
 pub fn compile_with_lines(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
   made(files, said, times, Build::Lines)
 }
@@ -153,6 +209,9 @@ fn made(files: &[(String, String)], said: &Value, times: u8, build: Build) -> Re
   written(&read(files)?, said, Value::Object(words.collect()), times, build)
 }
 
+/// Pass the reader's JSON tree, including its ordered `files`. Use 1 for
+/// the base budget. Set `lines` to retain profiling information. An empty
+/// file array returns a diagnostic.
 /// Compile a rule that another reader has read: `tree` is what
 /// `typescript/read.mjs` gives. `kinds` is the schema as it is printed for
 /// Python, and `said` what the rule says about itself, with the digest of its
@@ -238,7 +297,9 @@ fn written(world: &World, said: &Value, words: Value, times: u8, build: Build) -
   module::module(world, &code, &section, times, build).map_err(|error| Problem::new(rule.at, error))
 }
 
-/// Names of the modules that a file imports, none if it cannot be read.
+/// Parse one Python source and return its imported module names in order.
+/// Does no file I/O. Parse failure and no imports both give an empty vector.
+/// Use [`compile`] for a diagnostic. See the [crate example](crate).
 pub fn imports(source: &str) -> Vec<String> {
   let file = parse::parse(source, 0);
   file.map_or_else(
@@ -247,7 +308,8 @@ pub fn imports(source: &str) -> Vec<String> {
   )
 }
 
-/// `rules/swing_room.py` for `rules.swing_room`.
+/// Replace every dot with a slash and append `.py`. This does no validation
+/// or filesystem lookup. Even `rules.ts` becomes `rules/ts.py`.
 pub fn path(name: &str) -> String {
   name.replace('.', "/") + ".py"
 }

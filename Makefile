@@ -152,8 +152,17 @@ types: node_modules/.package-lock.json ## Print the kinds for TypeScript, and ch
 measures: ## Build the measurements that rules of the park call
 	$(call measures,tests/park,park-measures)
 
+# Both CI checks use the same prerequisite. In "make lint test" it runs once.
+.PHONY: docs check-docs
+docs: ## Build Rust reference pages in target/doc, including optional APIs
+	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo doc --locked --workspace --lib --all-features --no-deps
+	@echo "Open target/doc/loxodrome_rules/index.html or target/doc/loxodrome_rs/index.html"
+
+check-docs: docs
+	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo test --locked --workspace --features loxodrome-host/replay --doc -q
+
 .PHONY: lint
-lint: types measures ## Check format, lints and types
+lint: types measures check-docs ## Check format, lints and types
 	cargo fmt --check
 	cargo clippy -q --locked --all-targets -- -D warnings
 	uv sync -q --locked
@@ -166,9 +175,9 @@ lint: types measures ## Check format, lints and types
 	uv run mypy
 
 .PHONY: test
-test: check measures ## Test distances, the engine, the compiler, and the example in Python
+test: check measures check-docs ## Test distances, the engine, the compiler, and the example in Python
 	uv run lox check tests/park
-	cargo test -q --locked --features loxodrome-host/replay
+	cargo test -q --locked --features loxodrome-host/replay --tests
 	uv run pytest -q
 
 .PHONY: library

@@ -22,6 +22,17 @@ make test-package
 The first is about the Python package and `loxodrome-rs`: all of distances, and the types of `loxodrome.rules`. The second is the rest, except that no compiled rule runs. The third builds the rules of `tests/park` in all languages and compares every host with Python; it takes some minutes the first time. The last packs the private JavaScript package and runs a consumer outside the checkout. It needs the
 `rust-docs` toolchain component for license texts. CI runs these checks on each pull request. `make help` lists the rest.
 
+Run `make docs` for the Rust reference, including optional features.
+Open `target/doc/loxodrome_rules/index.html` for rules or
+`target/doc/loxodrome_rs/index.html` for distances. The crate list
+links to the engine, host and tools. Keep examples small enough to
+run on each change. Both `make lint` and `make test` check the pages
+and run doctests. `make lint test` does that work once.
+
+See [the review](docs/rustdoc-review.md) for coverage, exceptions and
+checks at the limits. The [Rust release guide](docs/publishing-crates.md)
+covers local package verification and the steps for the owner.
+
 One test in seconds:
 
 ```bash

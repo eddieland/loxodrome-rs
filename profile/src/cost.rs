@@ -49,9 +49,7 @@ impl Counted {
     self.maps += 1;
   }
 
-  /// For each thing, and for the start of each map. `ns` is all of it for one
-  /// thing in one number, near to the nanoseconds of one computer. With 0
-  /// `judged` nothing is known of a thing, since the first one is the start.
+  /// Average against at least one call, even if every map was empty.
   pub fn each(&self) -> Value {
     let judged = self.judged.max(1) as f64;
     let (steps, words) = (self.steps as f64 / judged, self.words as f64 / judged);
@@ -64,8 +62,8 @@ impl Counted {
   }
 }
 
-/// Counts what a rule costs, and nothing else: this takes hardly longer than
-/// judging.
+/// Count guest steps, core calls and positions across selected maps.
+/// Use [`crate::Profile`] for elapsed time or source locations.
 pub struct Counter {
   rule: Rule,
   counted: Counted,
@@ -74,11 +72,12 @@ pub struct Counter {
 }
 
 impl Counter {
-  /// Open a rule from the bytes of its module. Of `measures` it takes those
-  /// that it calls.
+  /// Compile one rule with counters. Supply the layout JSON and bytes
+  /// of the measurement modules it calls. Reuse the counter across maps.
   ///
   /// # Errors
-  /// As [`Rule::new`].
+  /// Host setup, measurement loading or rule validation failed. See
+  /// [`Rule::new`].
   pub fn new(schema: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<Self, String> {
     let hosts = Hosts::new()?;
     let measures = Measured::new(&hosts, schema, measures)?;
@@ -89,17 +88,19 @@ impl Counter {
     })
   }
 
-  /// Take as much as the budgets give this rule.
+  /// Apply this rule's multiplier, reverting to one when the entry is absent.
   pub fn allow(&mut self, budgets: &Budgets) {
     self
       .rule
       .allow(budgets.get(self.rule.id()).map_or(1, |budget| budget.times));
   }
 
-  /// Count on the open map, and on each one after it.
+  /// Run on the current thread's open map. Add counts only after a
+  /// successful call. Keep the first judgement separate because it
+  /// includes module startup. An empty map contributes no judgements.
   ///
   /// # Errors
-  /// Says where the rule stopped.
+  /// Reports a stopped rule. Earlier maps still count.
   pub fn look_at(&mut self) -> Result<(), String> {
     let (said, asked, ..) = look::counts(Vec::new(), Stacks::default(), || self.rule.all());
     said?;
@@ -113,9 +114,17 @@ impl Counter {
     Ok(())
   }
 
-  /// What it costs for each thing: [`Counted::each`]. With `twice`, if a thing
-  /// with twice as many positions asks far more than twice as much of the
-  /// engine: on another map such a rule can be very slow.
+  /// Return cumulative per-call costs and estimated start steps per map.
+  /// Exclude the first judgement of each map from `judged`. With zero
+  /// remaining calls the per-call costs cannot establish a baseline.
+  ///
+  /// `ns` is an estimate calibrated on one computer. It charges 0.2 ns
+  /// per guest step and 40 ns per core word or position, rounded to four
+  /// significant digits. See [the weights](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/cost.rs).
+  /// If present, `twice` estimates the change in work for twice as many
+  /// positions, rounded to tenths. The [growth test](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/growth.rs)
+  /// requires a factor of at least 3 and a fit of at least 0.8. It copies
+  /// and sorts the recorded points.
   pub fn each(&self) -> Value {
     let mut each = self.counted.each();
     if let Some(twice) = steep(self.points.clone()) {

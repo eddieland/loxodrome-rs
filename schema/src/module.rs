@@ -24,11 +24,17 @@ const DEBUG: &[u8] = b".debug_";
 /// What a module and what is said about it were built from, if both have it.
 const STAMP: &[u8] = b"\x05stamp";
 
-/// What a rule says about itself, with what the file beside it says: its limit
-/// and how bad it is to break it. A file that is not there counts as empty.
+/// Combine a rule declaration in JSON with its settings in TOML.
+/// A missing settings file counts as empty. Required limits still
+/// need values.
 ///
 /// # Errors
-/// Names the file, and says what to write.
+/// An unreadable file, invalid JSON or settings rejected by the engine.
+/// The message includes the file name.
+///
+/// # Panics
+/// An array or non-null scalar in `said` can panic during field assignment.
+/// Pass the rule object.
 pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let text = match std::fs::read_to_string(file) {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
@@ -37,12 +43,15 @@ pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   loxodrome_engine::settings::fill(&layout.json(), said, &text).map_err(|error| format!("{file}: {error}"))
 }
 
-/// The same for a compiler, once it is sure that `said` is from this schema:
-/// with the edition of each measurement that is built, by its name. The
-/// compiler knows which of them the rule asks.
+/// Apply [`fill`] and check the layout, helper files and measurement
+/// signatures. Add the editions of all built measurements. The
+/// compiler selects the ones this rule actually imports.
 ///
 /// # Errors
-/// As [`fill`], or the rule was read with other kinds or words.
+/// As for [`fill`], or a stale declaration.
+///
+/// # Panics
+/// As for [`fill`] if the declaration has the wrong JSON shape.
 pub fn fill_for_compiler(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let mut said: Value = serde_json::from_str(&fill(layout, said, file)?).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
@@ -62,23 +71,25 @@ fn no_json(error: &serde_json::Error) -> String {
 
 const OTHER_MEASURES: &str = "what the measurements of the schema take or give has changed since this rule was built";
 
-/// The module with all that a host has to know. `said` has no `properties`,
-/// `kinds` and `texts`, and can have a `stamp`: then the module needs a section
-/// with the same number, as 8 bytes.
+/// Attach the `rule` section to a copy of a Rust module. Supply the
+/// matching JSON declaration. A `stamp` in the declaration requires
+/// the same eight little-endian bytes in the module. Record actual
+/// core imports and the editions of imported measurements. Discard
+/// old custom sections. Use [`finish_with_lines`] for profiling.
 ///
 /// # Errors
-/// It is no module, its code was printed from another schema or built with
-/// other words, or it is not the one that `said` is about.
+/// Unreadable metadata, bad header, truncated sections, stale layout
+/// or helpers, mismatched stamp, or a missing or incompatible measurement.
+/// The host must still validate the code.
 pub fn finish(layout: &Layout, said: &str, module: &[u8]) -> Result<Vec<u8>, String> {
   finished(layout, said, module, false)
 }
 
-/// The same for whoever measures where a rule spends its time: names of
-/// functions, files and lines stay, as DWARF. The code is the same. Which
-/// folders stand before the files is up to who built it.
+/// As [`finish`], retaining function names and DWARF sections for
+/// profiling. The original paths may include the build directory.
 ///
 /// # Errors
-/// As [`finish`].
+/// As for [`finish`].
 pub fn finish_with_lines(layout: &Layout, said: &str, module: &[u8]) -> Result<Vec<u8>, String> {
   finished(layout, said, module, true)
 }
@@ -142,12 +153,14 @@ fn not_built(name: &str) -> String {
   format!("no module in `measures` beside the schema fits what it declares as {name}: build it")
 }
 
-/// A module of measurements with all that a host has to know. Which ones it has
-/// says what it exports. `source` is the file to name when one stops at a line.
+/// Remove the `measure.` prefix on exports and attach a `measures`
+/// section. Use `source` as the file name for diagnostics. A schema
+/// without kinds yields a module independent of the map layout.
+/// The host checks the actual function types when loading it.
 ///
 /// # Errors
-/// It is no module, it was built with the kinds of another schema, or it
-/// exports something that the schema does not declare.
+/// A malformed header or section, no exported functions, a missing
+/// or stale build stamp or an undeclared function export.
 pub fn finish_measures(layout: &Layout, source: &str, module: &[u8]) -> Result<Vec<u8>, String> {
   let module = &renamed(module)?;
   let names = loxodrome_digest::module::exports(module).ok_or(CUT)?;

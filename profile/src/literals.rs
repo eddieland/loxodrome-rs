@@ -6,8 +6,21 @@ use std::collections::BTreeSet;
 use wasm_encoder::{CodeSection, Encode, Instruction, Module, RawSection};
 use wasmparser::{Operator, Parser, Payload};
 
-/// Each site identifies a function body and a byte offset from its start.
-/// Check the instruction and old value, even for compiler-supplied offsets.
+/// Make one disposable copy. Sites use zero-based function body numbers
+/// and offsets in bytes from each body start. Duplicate sites count once.
+/// The replacement must
+/// be finite and strictly below 2⁵³ in magnitude. Integer instructions
+/// need a whole replacement. Old debug and literal sections are removed
+/// because byte lengths can change.
+///
+/// ```
+/// use loxodrome_profile::literals::shifted;
+/// # let park = wat::parse_str("(module (func (result i64) i64.const 2))").unwrap();
+/// // The local declaration count occupies byte zero of this body.
+/// let three_steps = shifted(&park, &[[0, 1]], 2., 3.).unwrap();
+/// assert_ne!(park, three_steps);
+/// assert!(shifted(&park, &[], 2., 3.).is_err());
+/// ```
 ///
 /// # Errors
 /// Refuse stale metadata, non-constants and numbers outside the exact range.

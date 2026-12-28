@@ -18,8 +18,9 @@ TIMES is how many times the usual steps and memory it may take: `lox-schema time
 `--explain` also marks where measurements and gaps are formed. Use this build only for explanations.
 ";
 
-/// Run the command with the arguments after its name and return its exit
-/// status.
+/// Pass arguments after `lox-compile`. Writes the output module and returns
+/// zero on success. A usage, input or compilation failure prints a diagnostic
+/// on standard error and returns 2.
 pub fn command(given: Vec<String>) -> u8 {
   match run(&given.iter().map(String::as_str).collect::<Vec<_>>()) {
     Ok(()) => 0,

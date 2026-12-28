@@ -3,21 +3,33 @@
 
 use serde_json::Value;
 
-/// What stops a call besides a missing thing on the map.
+/// High-byte stop codes in Python and TypeScript rule modules. Use
+/// [`fault`] with the original file name. Other compilers assign their own
+/// codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Fault {
+  /// A list access fell outside its available entries.
   Index = 1,
+  /// A division would need a nonzero divisor.
   Zero = 2,
+  /// The guest exhausted its work allowance during this call.
   Steps = 3,
+  /// The guest could not grow its working storage within its allowance.
   Memory = 4,
+  /// A list operation needs at least one entry.
   Empty = 5,
+  /// A negative argument has no real square root.
   Root = 6,
+  /// An integer calculation exceeded the permitted range.
   Whole = 7,
+  /// Pairing needs equal list lengths.
   Unequal = 8,
   /// Something is missing, and the memory says what.
   Missing = 9,
+  /// The number of values does not match the unpacking targets.
   Count = 10,
+  /// Arithmetic produced NaN or infinity.
   NoNumber = 11,
   /// A measurement gave something that means nothing.
   Measured = 12,
@@ -27,6 +39,15 @@ pub enum Fault {
 
 /// Explain the high byte of a stopped call from the Python and TypeScript
 /// compiler.
+/// Pass the extracted code. Only lower-case `.py` and `.ts` suffixes
+/// select these messages. Unknown codes retain their number.
+///
+/// ```
+/// use loxodrome_digest::module::{Fault, fault};
+/// let code = Fault::Steps as u32;
+/// assert!(fault(code, "gate.py").contains("steps"));
+/// assert!(fault(code, "gate.rs").ends_with("code 3"));
+/// ```
 pub fn fault(number: u32, file: &str) -> String {
   use Fault::*;
   // Another compiler can use the same numbers with different meanings.
@@ -75,7 +96,17 @@ const EXPORTS: u8 = 7;
 /// Of what is imported or exported.
 const FUNCTION: u8 = 0;
 
-/// The custom section of that name.
+/// Borrow the payload after the first matching custom section name.
+/// The name comparison is byte exact. A missing section, bad header or
+/// truncated section before the match can give `None`. A present but empty
+/// payload gives `Some(&[])`. This scans sections without compiling code.
+///
+/// ```
+/// use loxodrome_digest::module::section;
+/// let park = b"\0asm\x01\0\0\0\0\x07\x04rule{}";
+/// assert_eq!(section(park, "rule"), Some(&b"{}"[..]));
+/// assert_eq!(section(park, "measures"), None);
+/// ```
 pub fn section<'a>(module: &'a [u8], name: &str) -> Option<&'a [u8]> {
   sections(module).find_map(|(kind, mut body)| {
     let named = kind == CUSTOM && take(&mut body)? == name.as_bytes();
@@ -83,7 +114,9 @@ pub fn section<'a>(module: &'a [u8], name: &str) -> Option<&'a [u8]> {
   })
 }
 
-/// Names of the functions that it exports.
+/// Function names in section order. Skips memories and other exports.
+/// Malformed entries can give `None`. No readable export section gives
+/// an empty vector, even for a bad header.
 pub fn exports(module: &[u8]) -> Option<Vec<String>> {
   let Some((_, mut body)) = sections(module).find(|(kind, _)| *kind == EXPORTS) else {
     return Some(Vec::new());
@@ -98,7 +131,9 @@ pub fn exports(module: &[u8]) -> Option<Vec<String>> {
   Some(names)
 }
 
-/// Names of what it imports from here, such as `measure`.
+/// Names from the requested namespace in section order, including globals
+/// and repeats. Unknown kinds or malformed entries can give `None`. A
+/// missing section or bad header gives `Some(vec![])`.
 pub fn imports(module: &[u8], from: &str) -> Option<Vec<String>> {
   let Some((_, mut body)) = sections(module).find(|(kind, _)| *kind == IMPORTS) else {
     return Some(Vec::new());
@@ -167,11 +202,14 @@ fn text(bytes: &mut &[u8]) -> Option<String> {
   String::from_utf8(take(bytes)?.to_vec()).ok()
 }
 
-/// Whether what a module says in its section `measures` is what the layout of
-/// a schema declares.
+/// Check the measurement declarations in section JSON against layout JSON.
+/// A schema-independent module must declare `schema: null` and use no
+/// properties or kinds. A module need only implement a subset of the layout.
 ///
 /// # Errors
-/// Says what is another one.
+/// Missing measurements or schema, incompatible digest, unknown measurement,
+/// different arguments, result or optionality, or missing or incompatible
+/// unit factors.
 pub fn fits(layout: &Value, section: &Value) -> Result<(), String> {
   let all = section["measures"].as_object().filter(|all| !all.is_empty());
   let all = all.ok_or("this module measures nothing")?;
