@@ -74,8 +74,10 @@ def test_bad_reply_names_the_reference(tmp_path: Path, body: str) -> None:
 
 def test_stale_answer_during_reduction_cannot_change_a_witness(tmp_path: Path) -> None:
     program = tmp_path / "late.py"
+    sent = tmp_path / "park.json"
     program.write_text(
         READ
+        + f"open({str(sent)!r}, 'w').write(json.dumps(request['map']))\n"
         + """print(json.dumps({"id": request["id"], "findings": [{"key": "extra", "measured": 1}]}), flush=True)
 sys.stdin.readline()
 print(reply, flush=True)
@@ -83,8 +85,12 @@ print(reply, flush=True)
     )
     report = run(program, status=2)
     assert "wrong reply id" in report["incomplete"]
-    assert report["failure"]["expected"]["findings"][0]["key"] == "extra"
-    assert not report["failure"]["minimal"]
+    failure = report["failure"]
+    assert report["incomplete"].startswith(failure["error"] + ". example replay refused for extra")
+    assert failure["map"] == json.loads(sent.read_text())
+    assert failure["expected"]["findings"][0]["key"] == "extra"
+    assert failure["actual"] and failure["differences"]
+    assert not failure["minimal"] and failure["example"] == "" and "imports" not in failure
 
 
 def test_only_one_restart_for_the_entire_search(tmp_path: Path) -> None:

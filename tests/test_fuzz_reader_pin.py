@@ -1,4 +1,4 @@
-"""A failed ISBN check has a subject even when the book has no map position."""
+"""A book in the park library can fail an ISBN check without a map position."""
 
 import ast
 from typing import Any
@@ -71,3 +71,15 @@ def test_required_point_still_rejects_missing_geometry() -> None:
 
     with pytest.raises(SchemaError, match="missing geometry or coordinate"):
         _shape(None, Point, "shelf")
+
+
+@pytest.mark.parametrize("shape", ["point", "line", "polygon"])
+@pytest.mark.parametrize("pin", [{}, {"at": None}])
+def test_null_park_geometry_cannot_supply_an_example_pin(shape: str, pin: dict[str, None]) -> None:
+    field = {"name": "geometry", "type": shape, "link": [], "optional": True}
+    kind = {"name": "gate", "class": "Gate", "is": [], "number": 0, "properties": [field]}
+    layout = Layout({"quantities": {}, "kinds": [kind]}, [{"rule": {}}])
+    rows = {"crs": "OGC:CRS84", "gate": [{"id": "G", "geometry": None}]}
+    finding = {"key": "gate.lanes/G", "measured": 3, **pin}
+    with pytest.raises(SchemaError, match="gate.lanes/G: .*pin"):
+        Drawing(layout, ".py", rows).example("Park entrance", {"findings": [finding]})

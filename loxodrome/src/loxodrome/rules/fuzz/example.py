@@ -137,6 +137,7 @@ class Drawing:
                 p
                 and not p["link"]
                 and p["type"] in {"point", "line", "polygon"}
+                and value is not None
                 and not (isinstance(value, dict) and "invalid" in value)
             ):
                 # All three libraries take the ordinary plan as the third

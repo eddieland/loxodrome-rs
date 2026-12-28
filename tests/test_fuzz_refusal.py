@@ -1,4 +1,4 @@
-"""A reference mismatch remains inspectable when it has no drawable example."""
+"""Keep a park library mismatch even when there is no drawable example."""
 
 import json
 import sys
