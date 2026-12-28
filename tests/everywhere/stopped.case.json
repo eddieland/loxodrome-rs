@@ -4,9 +4,9 @@
     "crs": "OGC:CRS84",
     "slide": [
       {"id": "A", "geometry": [[0, 0], [1, 0]], "posts": ["lost"]},
-      {"id": "second-slide", "geometry": [[0, 0], [1, 0]], "posts": ["P", "P"]}
+      {"id": "second-slide", "geometry": [[0, 0], [1, 0]], "posts": ["P\"Q", "P\"Q"]}
     ],
-    "post": [{"id": "P", "geometry": [0, 0]}],
+    "post": [{"id": "P\"Q", "geometry": [0, 0]}],
     "net": [],
     "chute": [],
     "pit": []

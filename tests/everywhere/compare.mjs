@@ -13,7 +13,7 @@ import { hosts } from "./hosts.mjs";
 import { observe } from "./observe.mjs";
 
 function predictions(turns) {
-  const input = turns.map(({ c, park, profile }) => [c.r, park, Boolean(profile)]);
+  const input = turns.map(({ c, park, profile }) => [c.r, park, profile === c.profiles[1]]);
   const result = JSON.parse(execFileSync(".venv/bin/python", ["-I", "tests/everywhere/reference.py"], {
     input: JSON.stringify(input), maxBuffer: 64 * 1024 * 1024,
   }));
@@ -54,7 +54,7 @@ export async function compare({ layout, cases }) {
     for (const [i, park] of c.maps.entries()) {
       for (const profile of c.profiles) {
         turns.push({ c, park, profile, i, results: { "py source": answers[next++] } });
-        for (const lang of langs) jobs.push({ base: c.base, lang, profile, park });
+        for (const lang of langs) jobs.push({ base: c.base, lang, profile, park, check: c.check });
       }
     }
   }
@@ -87,15 +87,19 @@ export async function compare({ layout, cases }) {
 const empty = { findings: [], gaps: [], passed: [], stopped: [], not_in_data: {} };
 const stages = ["py source", "ts source", ...langs.flatMap(lang => [lang + " native", lang + " browser"])];
 
-export function check(results, [source, wasm, ts], builds) {
+export function check(results, [source, wasm, ts, missing], builds) {
   for (const stage of stages) {
     const result = results[stage];
-    if (!result?.report || result.report.problems?.length) {
+    if (!result?.report || result.error != null || result.report.problems?.length || result.refused) {
       const reason = result?.error ?? JSON.stringify(result?.report?.problems) ?? "no reply";
-      return { status: result?.report?.problems?.length ? "refused" : "unfinished", reason: stage + ": " + reason };
+      const refused = result?.refused || result?.report?.problems?.length;
+      return { status: refused ? "refused" : "unfinished", reason: stage + ": " + reason };
+    }
+    if (!Object.hasOwn(result, "reads") || !Object.keys(empty).every(key => Object.hasOwn(result.report, key))) {
+      return { status: "unfinished", reason: stage + ": incomplete report" };
     }
   }
-  let full;
+  let full, schema;
   for (const stage of stages) {
     const { report, reads } = results[stage];
     const [lang, host] = stage.split(" ");
@@ -114,6 +118,13 @@ export function check(results, [source, wasm, ts], builds) {
     const expected = stage.endsWith(" source") ? source : ts && stage.startsWith("ts ") ? ts : wasm;
     const observed = project(report, reads);
     if (!same(expected, observed)) return difference(stage, expected, observed);
+    // The schema report survives a stop, including when only some
+    // spellings stop. Keep the entire diagnostics, even the target id.
+    const diagnostics = report.findings.filter(f => f.rule === "schema.missing_target");
+    const targets = Object.fromEntries(diagnostics.map(f => [f.key, f.found?.id]));
+    if (!same(missing, targets)) return difference(stage, missing, targets, ".schema.targets");
+    if (schema && !same(schema, diagnostics)) return difference(stage + " report", schema, diagnostics, ".schema");
+    schema = diagnostics;
     if (!expected.stop) {
       const complete = { findings: report.findings, gaps: report.gaps, passed: report.passed,
         pass_readings: report.pass_readings ?? [], not_in_data: report.not_in_data };
@@ -137,7 +148,8 @@ function project(report, reads) {
     const { why } = stopped[0];
     const stop = /emit repeated partner/.test(why) ? "duplicate"
       : /whole number out of range|attempt to multiply with overflow/.test(why) ? "overflow" : why;
-    const partner = /emit repeated partner "([^"]+)"/.exec(why)?.[1];
+    const token = /emit repeated partner ("(?:[^"\\]|\\.)*")/.exec(why)?.[1];
+    const partner = token && JSON.parse(token);
     const subject = /stopped at (?:slide )?(.+?)(?:\. |: )/.exec(why)?.[1];
     const schema = findings.map(({ key, subjects, property }) => ({ key, subjects, property }));
     return { stop, ...(partner ? { partner } : {}), subject, ...(schema.length ? { findings: schema } : {}) };
@@ -146,6 +158,7 @@ function project(report, reads) {
     findings: findings.map(f => {
       const { key, subjects, measured, unit, at, property } = f;
       if (f.rule === "schema.missing_target") return { key, subjects, property };
+      if (f.rule !== "park.check") return f;
       return { key, subjects, measured, unit, at, name: f.limit?.name, limit: f.limit?.value,
         comparison: f.limit?.comparison ?? "rounded" };
     }),

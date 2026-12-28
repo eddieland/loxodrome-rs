@@ -40,7 +40,7 @@ export async function chromium(dir, schema, groups) {
     const page = [source("page/core.mjs"), source("page/rules.mjs"), engine, schema];
     await evaluate(`(${load})(...${JSON.stringify(page)}, ${observe})`);
     const results = [];
-    for (const { path, cases, other } of groups) {
+    for (const { path, cases, other, check } of groups) {
       let wasm;
       try {
         wasm = bytes(path);
@@ -48,7 +48,7 @@ export async function chromium(dir, schema, groups) {
         results.push(...cases.map(() => ({ error: error.message })));
         continue;
       }
-      const batch = await evaluate(`run("${wasm}", ${JSON.stringify(cases)}, "${other ? bytes(other) : ""}")`);
+      const batch = await evaluate(`run("${wasm}", ${JSON.stringify(cases)}, "${other ? bytes(other) : ""}", ${Boolean(check)})`);
       results.push(...batch);
     }
     return results;
@@ -104,10 +104,14 @@ async function load(coreURL, rulesURL, engine, schema, observe) {
   const bytes = text => Uint8Array.fromBase64 ? Uint8Array.fromBase64(text)
     : Uint8Array.from(atob(text), x => x.charCodeAt(0));
   const core = await loadCore(bytes(engine));
-  globalThis.run = (module, cases, extra) => {
+  globalThis.run = (module, cases, extra, check) => {
     let rule, other, current = "";
     try {
       rule = new Rule(core, schema, bytes(module));
+      if (check) {
+        const wrong = rule.check();
+        if (wrong.length) return cases.map(() => ({ refused: true, error: wrong.join("\n") }));
+      }
       if (extra) other = new Rule(core, schema, bytes(extra));
       return cases.map(({ park, profile }) => {
         try {
@@ -127,7 +131,7 @@ async function load(coreURL, rulesURL, engine, schema, observe) {
         }
       });
     } catch (error) {
-      return cases.map(() => ({ error: error.message }));
+      return cases.map(() => ({ refused: true, error: error.message }));
     } finally {
       other?.close();
       rule?.close();

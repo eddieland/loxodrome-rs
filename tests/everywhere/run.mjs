@@ -78,6 +78,12 @@ if (values.shrink) {
       await run(batch(seed + offset / 8, Math.min(count - offset, 256)));
     }
   }
+  const times = summary.seconds.toSorted((a, b) => a - b);
+  if (times.length) {
+    const mid = Math.floor(times.length / 2);
+    const median = times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2;
+    summary.batches = { count: times.length, median, p95: times[Math.ceil(times.length * 0.95) - 1] };
+  }
   summary.elapsed = +((performance.now() - now) / 1000).toFixed(3);
   if (values.json) save(values.json, summary);
   console.log(JSON.stringify(summary));

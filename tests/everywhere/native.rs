@@ -18,6 +18,8 @@ struct Batch {
 #[derive(Deserialize)]
 struct Group {
   path: String,
+  #[serde(default)]
+  check: bool,
   cases: Vec<Case>,
 }
 
@@ -34,22 +36,36 @@ fn parks() -> Result<(), Box<dyn std::error::Error>> {
   let Batch { schema, groups } = serde_json::from_slice(&fs::read(dir.join("in.json"))?)?;
   let host = Host::new()?;
   let mut results = Vec::new();
-  for Group { path, cases } in groups {
-    let mut rule = fs::read(&path)
-      .map_err(|error| format!("{path}: {error}"))
-      .and_then(|bytes| Rule::new(&host, &schema, &bytes, &[]));
+  for Group { path, check, cases } in groups {
+    let bytes = fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
+    let loaded = Rule::new(&host, &schema, &bytes, &[]).and_then(|mut rule| {
+      if check {
+        let wrong = rule.check()?;
+        if !wrong.is_empty() {
+          return Err(wrong.join("\n"));
+        }
+      }
+      Ok(rule)
+    });
+    let mut rule = match loaded {
+      Ok(rule) => rule,
+      Err(error) => {
+        results.extend(cases.iter().map(|_| json!({ "refused": true, "error": error })));
+        continue;
+      }
+    };
     let mut current = String::new();
     for Case { profile, park } in cases {
-      let result = rule.as_mut().map_err(|e| e.clone()).and_then(|rule| {
+      let result = (|| {
         if profile != current {
           rule.lay(&schema, "", &profile)?;
           current.clone_from(&profile);
         }
         let map = open_map(&schema, &park)?;
-        let result = observe(rule, &profile);
+        let result = observe(&mut rule, &profile);
         session::drop_map(map);
         result
-      });
+      })();
       results.push(result.unwrap_or_else(|error| json!({ "error": error })));
     }
   }

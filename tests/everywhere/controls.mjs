@@ -12,12 +12,16 @@ const reads = { S: ["S"] };
 const expected = { findings: [], gaps: [], passed: [], pass_readings: [], not_in_data: {}, reads };
 const stages = ["py source", "ts source", "py native", "py browser", "rs native", "rs browser", "ts native", "ts browser"];
 const cases = Object.fromEntries(stages.map(stage => [stage, { reads, report }]));
-const status = (result, answer = expected) => check(result, [answer, answer], files).status;
+const status = (result, answer = expected, missing = {}) => check(result, [answer, answer, null, missing], files).status;
 assert.equal(status(cases), "equal");
 for (const stage of stages) {
   const changed = observation => status({ ...cases, [stage]: observation });
   assert.equal(changed(undefined), "unfinished");
   assert.equal(changed({ error: "deadline" }), "unfinished");
+  assert.equal(changed({ error: "deadline", report, reads }), "unfinished");
+  assert.equal(changed({ report }), "unfinished");
+  assert.equal(changed({ report: {}, reads }), "unfinished");
+  assert.equal(changed({ refused: true, error: "example" }), "refused");
   assert.equal(changed({ report: { ...report, problems: ["bad map"] } }), "refused");
   assert.equal(changed({ reads: { S: ["P", "S"] }, report }), "different");
 }
@@ -30,6 +34,28 @@ const halted = Object.fromEntries(stages.map(stage => [stage, { reads: null, rep
 const duplicate = { stop: "duplicate", subject: "S", partner: "P" };
 assert.equal(status(halted, duplicate), "stopped");
 assert.equal(status(halted, { ...duplicate, partner: "Q" }), "different");
+
+// Identical wrong rule ids in every host must still contradict the reference.
+const point = { lon_ndeg: 0, lat_ndeg: 0 };
+const finding = { key: "park.check/S", subjects: ["S"], at: point, measured: 2, unit: "" };
+const answer = { ...finding, name: "max_count", limit: 1, comparison: "rounded" };
+const right = { ...finding, rule: "park.check", limit: { name: "max_count", value: 1 } };
+const findings = one => Object.fromEntries(stages.map(stage => [stage, { report: { ...report, findings: [one] }, reads }]));
+assert.equal(status(findings(right), { ...expected, findings: [answer] }), "equal");
+assert.equal(status(findings({ ...right, rule: "park.wrong" }), { ...expected, findings: [answer] }), "different");
+
+// A stop clears only this rule. Preserve the full schema diagnostic.
+const absent = { key: "schema.missing_target/S@posts", subjects: ["S"], property: "posts" };
+const diagnostic = { ...absent, rule: "schema.missing_target", found: { id: "lost" } };
+const onStop = { report: { ...stopped, findings: [diagnostic] }, reads: null };
+const reports = Object.fromEntries(stages.map(stage => [stage, onStop]));
+const withSchema = { ...duplicate, findings: [absent] };
+const missing = { [absent.key]: "lost" };
+assert.equal(status(reports, withSchema, missing), "stopped");
+assert.equal(status(reports, withSchema, { [absent.key]: "other" }), "different");
+const wrong = { ...diagnostic, found: { id: "other" } };
+reports["py source"] = { report: { ...stopped, findings: [wrong] }, reads: null };
+assert.equal(status(reports, withSchema, missing), "different");
 
 // A successful exit without a new file must never reuse yesterday's bytes.
 mkdirSync("target", { recursive: true });

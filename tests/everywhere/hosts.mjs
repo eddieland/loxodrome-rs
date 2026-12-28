@@ -19,7 +19,7 @@ export async function hosts(layout, jobs) {
     pending.get(path).push({ i, park: JSON.stringify(park), profile });
   }
   const groups = Array.from(pending, ([path, cases]) => ({
-    path, cases: cases.sort((a, b) => a.profile.localeCompare(b.profile)),
+    path, check: jobs[cases[0].i].check ?? false, cases: cases.sort((a, b) => a.profile.localeCompare(b.profile)),
   }));
   const dir = mkdtempSync(resolve("target/everywhere-"));
   const results = jobs.map(() => ({}));

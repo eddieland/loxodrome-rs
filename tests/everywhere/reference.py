@@ -61,6 +61,7 @@ class Park:
         self.posts = {p["id"]: p for p in rows["post"]}
         self.pits = {p["id"]: p for p in rows["pit"]}
         self.findings: list[Row] = []
+        self.missing: dict[str, str] = {}
         self.gaps: list[Row] = []
         self.passed: list[str] = []
         self.pass_readings: list[Row] = []
@@ -76,7 +77,9 @@ class Park:
             targets = ([row[prop]] if prop in row else []) if table == "chute" else row.get(prop, [])
             for target in targets:
                 if target not in (self.pits if table == "chute" else self.posts):
-                    self.findings.append(dict(key=self.cause(row, prop), subjects=[row["id"]], property=prop))
+                    key = self.cause(row, prop)
+                    self.missing[key] = target
+                    self.findings.append(dict(key=key, subjects=[row["id"]], property=prop))
                     break
         schema = sorted(self.findings, key=lambda f: f["key"])
         for row in subjects:
@@ -148,7 +151,12 @@ class Park:
         if self.kind == "precision":
             # Math.floor uses floating-point division. The compiler refuses
             # conversion above the consecutive integer range even at an exact double.
-            product = r["factor"] * 2
+            count = 2
+            if r.get("fromPosts"):
+                partners = self.get(row, "posts", "slide")
+                self.seen.update(partners)
+                count = len(partners)
+            product = r["factor"] * count
             if self.typescript and abs(product) > 2**53:
                 raise Stop("overflow")
             self.record(row, product // 2)
@@ -258,8 +266,9 @@ if __name__ == "__main__":
     cases = json.load(sys.stdin, parse_float=Fraction)
     predictions = []
     for r, rows, reveal in cases:
-        source = Park(r, rows, reveal, False).run()
+        park = Park(r, rows, reveal, False)
+        source = park.run()
         wasm = Park(r, rows, reveal, True).run() if r["family"] == "overflow" else source
         ts = Park(r, rows, reveal, True, True).run() if r["family"] == "precision" else None
-        predictions.append([source, wasm, ts])
+        predictions.append([source, wasm, ts, park.missing])
     json.dump(predictions, sys.stdout)

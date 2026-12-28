@@ -43,7 +43,10 @@ export function source(r, lang, kinds = "target.everywhere.park.kinds") {
   if (family === "precision") {
     // Reduced from the TypeScript spelling of integer remainder. Division
     // converts the intermediate product to a float only in that spelling.
-    const product = `${factor} * 2`;
+    if (r.fromPosts) {
+      line("n = len(it.posts)", "const n = it.posts.length;", "let n = it.posts()?.len() as i64;");
+    }
+    const product = `${factor} * ${r.fromPosts ? "n" : "2"}`;
     lines.push(answer(spell(`${product} // 2`, `Math.floor(${product} / 2)`, `${product} / 2`)));
   } else if (family === "count" || family === "overflow") {
     line("n = len(it.posts)", "const n = it.posts.length;", "let n = it.posts()?.len() as i64;");
@@ -117,12 +120,13 @@ ${body}
 `;
   }
   const type = units ? "Length" : "i64";
+  const first = pair || (family === "precision" && !r.fromPosts) ? "_it" : "it";
   return `//! ${title}
 use crate::kinds::*;
 use loxodrome_rules::*;
 
 pub const RULE: Rule<${type}> = Rule::new("${id}", 1, AtMost("${name(r)}")${r.exact ? ".exact()" : ""})${pair ? ".each(Frame::POSTS)" : ""}${near ? ".reach(meters(2.0))" : ""};
-pub fn judge(it: ${kind}${pair ? ", post: Post" : ""}) -> Judged<${type}> {
+pub fn judge(${first}: ${kind}${pair ? ", post: Post" : ""}) -> Judged<${type}> {
 ${body}
 }
 pub fn examples() -> Vec<Example> { vec![] }
