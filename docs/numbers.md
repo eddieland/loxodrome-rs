@@ -266,7 +266,7 @@ one unit beyond. Keep the other limits satisfied. One pass can demonstrate two e
 Test each exception, missing data, and the input's effect as well.
 `AtLeast` reverses the boundary. For counts omit `Length` in declarations
 and reads. A search with `near` still needs a fixed `reach` covering the
-largest permitted distance. See [the rule guide](../AGENTS.md) for drawings,
+largest permitted distance. See [the rule guide](../RULES.md) for drawings,
 missing values and commands.
 
 | Operation | Rust | TypeScript |

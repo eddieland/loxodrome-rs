@@ -1,6 +1,6 @@
 # Work on this repository
 
-For people and agents who change the engine, a library or a tool. How each part works inside, and why, is in [the wiki](docs/wiki/Home.md). To write a rule on a map of your own you need only [`AGENTS.md`](AGENTS.md).
+For people and agents who change the engine, a library or a tool. How each part works inside, and why, is in [the wiki](docs/wiki/Home.md). For rule authoring, [choose a skill](AGENTS.md).
 
 ## Build and test
 

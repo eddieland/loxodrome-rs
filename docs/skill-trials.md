@@ -1,13 +1,22 @@
 # What did the skills change?
 
+On the prewritten checks the final skills scored **18/18** and the
+wheel alone **12/18**. That includes evidence and asking the owner.
+The controls got 17 of 18 substantive answers right. Only the shelf
+rule missed a fault. Guided attempts read 366,901 bytes against
+542,118. Summed seconds were 970 against 898. Excluding the ports,
+556 against 675.
+
 Each cell gives **correct? / seconds / bytes read**. Left is the wheel
 alone. Right adds one skill. Each attempt used a fresh agent of the same
 model with no chat history. Each had its own folder, the same installed
 wheel without discoverable skills, no checkout and no network. A wrapper
 counted elapsed time from first command to answer and bytes returned by
 commands, including errors, rereads, skill pages and owner replies. This
-measures output offered to the reader, not tokens or attention. Runs
+measures output offered to the reader. It cannot measure attention. Runs
 overlapped. One pair per task can show mistakes, not reliable timings.
+
+## Write a rule
 
 I set the checks before the runs. For writing, each folder had a schema,
 a map and an unrelated age rule. Ask a simulated owner before coding,
@@ -21,7 +30,7 @@ runs. Six in a small basket passes.
 | Write quay.step for a hazardous rise between 100 and 500 mm. Both ends pass. | no / 66 / 29570 | yes / 60 / 21271 | Alone, guessed both ends correctly without asking. |
 | Write shelf.space for more than three book entries. Include repeats and missing targets. | no / 42 / 15256 | yes / 65 / 22330 | Alone, never asked. Following links lost a finding when a book was absent. |
 
-Both versions passed the supplied maps. All three guided authors searched
+Both groups got the expected answers on the supplied maps. All three guided authors searched
 by field and words before editing and ran try, watch and fuzz. No control
 did the full sequence. The library check took longer and read more with help.
 
@@ -33,6 +42,7 @@ the labels. Each chose one skill or none. Each skill had eight positives
 and 48 negatives, including requests for its neighbours. Both judges
 matched all 56 labels. This tests the wording. It cannot predict whether
 a given client will actually load a skill.
+
 ## Port an old checker
 
 All six ports had an age rule to copy. Port a trusted Python checker
