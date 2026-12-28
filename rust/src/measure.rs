@@ -6,14 +6,16 @@ use crate::map::{Area, Known, Line, NoVerdict, Place, Point, Thing};
 use crate::quantity::Length;
 use crate::{answer, core};
 
-/// From here on a number is a line that a measurement made. It is gone at the
-/// next judgement.
+#[doc = "From here on a number is a line that a measurement made. It is gone at the\nnext judgement."]
 const MADE: i32 = 1 << 30;
 
 /// What stands for "not known" and for "none" in an answer.
 pub trait Raw: Copy {
+  /// An unanswered read, −1 for handles or NaN for real values.
   const UNKNOWN: Self;
+  /// Explicit absence, −2 for handles or positive infinity for real values.
   const NONE: Self;
+  /// Compare sentinel bits. All NaN payloads denote an unanswered read.
   fn is(self, other: Self) -> bool;
 }
 
@@ -32,17 +34,15 @@ impl Raw for f64 {
     self.to_bits() == other.to_bits() || (self.is_nan() && other.is_nan())
   }
 }
-
 /// What goes from one module to another.
 pub trait Passed: Sized {
+  /// `i32` for handles and flags. `f64` for quantities and counts.
   type Raw: Raw;
+  #[doc = include_str!("docs/measure-out.md")]
   fn out(self) -> Self::Raw;
-  /// # Panics
-  /// If it means nothing: then the other module has a fault, and no number is
-  /// better than a wrong one.
+  #[doc = include_str!("docs/measure-back.md")]
   fn back(raw: Self::Raw) -> Self;
 }
-
 /// A number of the engine, which has none below 0.
 fn sound(number: i32) -> i32 {
   assert!(number >= 0, "a measurement gave {number}, which means nothing");
@@ -192,13 +192,13 @@ impl<T: Passed<Raw: Entry> + Copy> Passed for &[T] {
   }
 }
 
-/// Ask a measurement.
+/// Clear the last reason before decoding a reply. Null differs from a gap.
 ///
 /// # Errors
-/// Nobody knows, for the reason that it said.
+/// An unknown sentinel forwards the reason supplied by the measurement.
 ///
 /// # Panics
-/// If it gives something that means nothing, or no reason.
+/// No host, malformed result or unknown sentinel without a reason.
 pub fn measured<T: Passed>(ask: impl FnOnce() -> T::Raw) -> Known<T> {
   // Nobody should get the reason of something that went wrong before.
   core::why();
@@ -237,30 +237,30 @@ impl<T: Thing> Around for T {
   }
 }
 
-/// Everything of a kind that is so near to a place or a thing, seen from above,
-/// the nearest first. Between two that are as near, the lower id decides. A
-/// thing does not find itself, but a place finds the thing that it is on. What
-/// lies in an area is not away from it at all.
-///
+/// Find the requested kind within an **inclusive** plan radius.
+/// The nearest comes first, then the lower id in UTF-8 byte order.
+/// A thing skips itself. A place can find its owner. Touching or
+/// overlapping drawings have distance zero.
+#[doc = include_str!("docs/measure-near.md")]
 /// # Errors
-/// The thing has no positions, or it lies so far from what is judged that the
-/// `reach` of the rule does not cover this.
+/// No drawing, missing data, inadequate coverage or insufficient reach
+/// left after following a link.
 ///
 /// # Panics
-/// If the rule does not say with `reach` that it looks so far, or if this is no
-/// kind of the schema.
+/// A native call, a kind without schema numbers, an invalid centre or
+/// radius, or searching beyond the declared [`Rule::reach`](crate::Rule::reach).
 pub fn near<T: Thing>(to: impl Around, within: Length) -> Known<impl ExactSizeIterator<Item = T>> {
   Ok(search::<T, false>(to, within)?.expect("ordinary search"))
 }
 
-/// Like [near], but outside the survey return `None` and keep a gap unless
-/// the rule gives a lower bound with [crate::Measured::so_far].
-///
-/// # Errors
-/// Other missing inputs and reach errors are the same as for [near].
+/// A survey edge gives `Ok(None)`. A covered but empty circle gives
+/// `Ok(Some(iterator))` with zero hits. Stop before counting an uncovered
+/// circle. Only use [`Measured::so_far`](crate::Measured::so_far) if
+#[doc = "later searches could only increase the count. Otherwise keep the gap.\n\n# Errors"]
+/// Other gaps as for [`near`], including an omitted table.
 ///
 /// # Panics
-/// As for [near].
+/// As for [`near`].
 pub fn near_if_covered<T: Thing>(to: impl Around, within: Length) -> Known<Option<impl ExactSizeIterator<Item = T>>> {
   search::<T, true>(to, within)
 }
@@ -303,15 +303,15 @@ impl<T: Thing> Iterator for Neighbours<T> {
 
 impl<T: Thing> ExactSizeIterator for Neighbours<T> {}
 
-/// What a module of measurements gets, as its function takes it.
+/// Decode one module argument. Lists become owned vectors.
+///
+/// # Panics
+/// As for [`Passed::back`].
 pub fn taken<T: Passed>(raw: T::Raw) -> T {
   T::back(raw)
 }
 
-/// Make a measurement in a module: what its function gives, for whoever called.
-///
-/// # Panics
-/// If there is no such reason, or the number is not finite.
+#[doc = include_str!("docs/measure-made.md")]
 pub fn made<T: Passed>(make: impl FnOnce() -> Known<T>) -> T::Raw {
   answer::watch("lib.rs");
   match make() {
@@ -328,15 +328,15 @@ pub fn made<T: Passed>(make: impl FnOnce() -> Known<T>) -> T::Raw {
 }
 
 impl AnyLine {
-  /// A line that is not on the map, through these places. Each keeps its
-  /// height. It is gone when the rule has judged.
-  ///
+  /// Make a temporary line in iteration order. Heights round to whole
+  /// micrometres. It expires at the next judgement. Building costs one
+  #[doc = "engine call per place. It cannot centre a [`near`] search.\n"]
   /// # Errors
-  /// `too_short` if one lies more than 20 km from the first, as no line on a
-  /// map is that long.
+  /// `too_short` if any place is over 20 km by chord from the first.
+  /// The total path may be longer.
   ///
   /// # Panics
-  /// If there are fewer than two.
+  /// A native call, fewer than two places or a stale place.
   pub fn through(places: impl IntoIterator<Item = Place>) -> Known<Self> {
     let line = core::line_new();
     core::why();
@@ -360,6 +360,8 @@ macro_rules! any {
       pub struct $name(i32);
 
       impl $name {
+        /// Erase the schema kind without copying the drawing. The handle
+        /// still expires with its owner. It cannot select a kind in [`near`].
         pub fn of(thing: impl $shape) -> Self {
           Self(thing.number())
         }
@@ -385,13 +387,13 @@ macro_rules! any {
 }
 
 any! {
-  /// A thing of a kind that a measurement does not say.
+  /// Untyped row for measurements shared across schemas.
   AnyThing: Thing;
-  /// The same at one position.
+  /// Single-position argument with no schema-specific properties.
   AnyPoint: Point;
-  /// The same for a line.
+  /// Path argument or temporary result of [`Self::through`].
   AnyLine: Line;
-  /// The same for an area.
+  /// Closed drawing with the [`Area`] operations and no named properties.
   AnyArea: Area;
 }
 
