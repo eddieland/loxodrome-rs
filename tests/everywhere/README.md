@@ -11,6 +11,8 @@ Set `CHROMIUM` to the browser executable if necessary. No browser automation pac
 
 One case is one [program](generate.mjs) on one park. Each seed gives eight parks, numbered 0 through 7. The next seed gives the next program. A partial final group starts at park 0. The two settings, source runs, languages and hosts never multiply the case count. Run `make test-everywhere seed=3 count=8` to try the first exact limit. In one park, (6,505 mm + 16 mm) / 8 gives 815.125 mm. It exceeds an exact 815 mm. With the default comparison the same reading would pass.
 
+See the [measurements and fault witnesses](results.md) for a complete run.
+
 ## What runs
 
 * The [printers](print.mjs) spell the same description in Python, TypeScript and Rust. The [build](build.mjs) shares the toolchain of [random_rules](../random_rules/README.md). It type-checks the sources, builds individual WebAssembly modules and keeps the sources, settings and modules in `target/everywhere/park/rules/`.
