@@ -2,14 +2,16 @@
 //! links.
 
 mod lines;
+mod names;
 mod omitted;
 mod snapshot;
 mod window;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub use lines::{ABSENT, Line, Survey};
+pub use names::Names;
 pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
@@ -116,46 +118,11 @@ enum Column {
 #[derive(Debug, Default)]
 struct Table {
   things: Vec<Thing>,
+  plans: lines::Plans,
   /// The host supplied this table, possibly empty. A window can
   /// further limit where that answer is complete.
   is_told: bool,
   columns: Vec<Option<Column>>,
-}
-
-/// Texts or ids, each once.
-#[derive(Debug, Default)]
-pub struct Names {
-  all: Vec<Arc<str>>,
-  numbers: HashMap<Arc<str>, u32>,
-}
-
-impl Names {
-  /// Number of a name. A new one gets the next.
-  pub fn number(&mut self, name: &str) -> u32 {
-    if let Some(&known) = self.numbers.get(name) {
-      return known;
-    }
-    let number = self.all.len() as u32;
-    let name: Arc<str> = name.into();
-    self.all.push(Arc::clone(&name));
-    self.numbers.insert(name, number);
-    number
-  }
-  /// How many there are.
-  pub fn count(&self) -> usize {
-    self.all.len()
-  }
-  /// Number of a name that came before.
-  pub fn find(&self, name: &str) -> Option<u32> {
-    self.numbers.get(name).copied()
-  }
-  /// The name with a number, empty if there is none.
-  pub fn name(&self, number: u32) -> &str {
-    self.get(number).unwrap_or_default()
-  }
-  pub(crate) fn get(&self, number: u32) -> Option<&str> {
-    self.all.get(number as usize).map(AsRef::as_ref)
-  }
 }
 
 /// Evidence about all possible sources of a reverse link. The first
@@ -217,9 +184,40 @@ enum MissingTarget {
   Fault(serde_json::Value),
 }
 
-/// Everything on one map.
+// A checked longitude fits in 39 signed bits and a latitude in 38.
+// Store the low five bytes of each. Projection still uses the original i64s.
+#[derive(Debug, Clone, Copy)]
+struct PackedPosition([[u8; 5]; 2]);
+
+impl PackedPosition {
+  fn new(lat: i64, lon: i64) -> Self {
+    Self([lat, lon].map(|n| {
+      let [a, b, c, d, e, ..] = n.to_le_bytes();
+      [a, b, c, d, e]
+    }))
+  }
+
+  fn grid(self) -> GridPosition {
+    let [lat_ndeg, lon_ndeg] = self
+      .0
+      .map(|[a, b, c, d, e]| i64::from_le_bytes([0, 0, 0, a, b, c, d, e]) >> 24);
+    GridPosition { lat_ndeg, lon_ndeg }
+  }
+}
+
+/// The same columns and tree for every reader. Only the session may
+/// lend them to other threads. Scratch lines and nearest projections
+/// always belong to a single reader.
 #[derive(Debug, Default)]
 pub struct Map {
+  data: Arc<Columns>,
+  pub(crate) projected: RefCell<Option<Projected>>,
+  pub(crate) made: Made,
+}
+
+/// Stored rows and indices, exposed through [Map].
+#[derive(Debug, Default)]
+pub struct Columns {
   pub schema: Arc<Schema>,
   /// Ids of things, on the map or only linked to. The number is the [`Thing`].
   pub ids: Names,
@@ -245,8 +243,7 @@ pub struct Map {
   first: Vec<u32>,
   count: Vec<u32>,
 
-  lat_ndeg: Vec<i64>,
-  lon_ndeg: Vec<i64>,
+  positions: Vec<PackedPosition>,
 
   lines: lines::Lines,
   ecef: Vec<Ecef>,
@@ -259,14 +256,48 @@ pub struct Map {
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
-  tree: OnceCell<Tree>,
-  /// The last long line searched for a nearest place.
-  pub(crate) projected: RefCell<Option<Projected>>,
-  /// Lines that are not on it.
-  pub(crate) made: Made,
+  tree: OnceLock<Tree>,
 }
 
+impl std::ops::Deref for Map {
+  type Target = Columns;
+  fn deref(&self) -> &Columns {
+    &self.data
+  }
+}
+
+impl std::ops::DerefMut for Map {
+  fn deref_mut(&mut self) -> &mut Columns {
+    // Shared readers can only get mutable access to their local scratch
+    // through the session. Session::map_mut checks uniqueness first.
+    Arc::get_mut(&mut self.data).expect("exclusive map")
+  }
+}
+
+/// An immutable loan of the selected map. Install with
+/// [Session::hold_shared](crate::session::Session::hold_shared).
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Shared(pub(crate) Arc<Columns>);
+
 impl Map {
+  pub(crate) fn exclusive(&self) -> bool {
+    Arc::strong_count(&self.data) == 1
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn share(&self) -> Shared {
+    Shared(Arc::clone(&self.data))
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn reader(shared: &Shared) -> Self {
+    Self {
+      data: Arc::clone(&shared.0),
+      projected: RefCell::default(),
+      made: Made::default(),
+    }
+  }
+
   /// A map with nothing on it.
   ///
   /// # Errors
@@ -274,10 +305,14 @@ impl Map {
   pub fn new(schema: Schema) -> Result<Self, String> {
     let layout = schema.columns()?;
     Ok(Self {
-      tables: layout.iter().map(|_| Table::default()).collect(),
-      layout,
-      schema: Arc::new(schema),
-      ..Self::default()
+      data: Arc::new(Columns {
+        tables: layout.iter().map(|_| Table::default()).collect(),
+        layout,
+        schema: Arc::new(schema),
+        ..Columns::default()
+      }),
+      projected: RefCell::default(),
+      made: Made::default(),
     })
   }
 
@@ -330,10 +365,7 @@ impl Map {
       return line.positions[index];
     }
     let at = self.range(thing).start + index;
-    GridPosition {
-      lat_ndeg: self.lat_ndeg[at],
-      lon_ndeg: self.lon_ndeg[at],
-    }
+    self.positions[at].grid()
   }
 
   /// Survey reading at this vertex, if available, in whole micrometers.
@@ -477,7 +509,9 @@ impl Map {
       .find(id)
       .is_none_or(|thing| self.rows[thing as usize] == NO_ROW)
   }
+}
 
+impl Columns {
   fn thing(&mut self, id: &str) -> Thing {
     let thing = self.ids.number(id);
     let all = thing as usize + 1;
@@ -489,7 +523,9 @@ impl Map {
     }
     thing
   }
+}
 
+impl Map {
   /// Add rows. A row with wrong positions, or without any, is left out and
   /// listed in `problems`. They replace what is there with the same ids. A
   /// row that is left out takes the thing of before off the map, so an edited
@@ -528,16 +564,44 @@ impl Map {
 
   // JSON batches have aligned, typed columns by construction. Their ids
   // have already been checked across all tables of the edit.
-  pub(crate) fn add_rows(&mut self, batch: &Batch<'_>, mut defects: Defects) -> Vec<Thing> {
-    self.tree.take();
+  pub(crate) fn add_rows(&mut self, batch: &Batch<'_>, defects: Defects) -> Vec<Thing> {
+    self.insert_rows(batch, defects, 0)
+  }
+
+  // A batch in a fresh snapshot. Keep the table's original row numbers.
+  // On error the reader must discard the entire unfinished map.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn append(&mut self, batch: &Batch<'_>) -> Result<(), String> {
+    self.fits(batch)?;
+    if let Some(id) = batch.ids.iter().find(|id| !self.new_row_id(id)) {
+      return Err(format!("{id} appears twice"));
+    }
+    if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+      return Err("too many positions".into());
+    }
+    let offset = self.tables[usize::from(batch.kind)].things.len();
+    self.insert_rows(batch, Defects::default(), offset);
+    if let Some(row) = self.omitted.first() {
+      return Err(format!("{}: {}", row.id, row.finding["detail"]));
+    }
+    Ok(())
+  }
+
+  fn insert_rows(&mut self, batch: &Batch<'_>, defects: Defects, offset: usize) -> Vec<Thing> {
     self.projected.take();
+    self.store_rows(batch, defects, offset)
+  }
+}
+
+impl Columns {
+  fn store_rows(&mut self, batch: &Batch<'_>, mut defects: Defects, offset: usize) -> Vec<Thing> {
+    self.tree.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
 
     let schema = Arc::clone(&self.schema);
     let line = schema.of(batch.kind).find(|p| p.geometry());
     let projected = project(&batch.lat_ndeg, &batch.lon_ndeg);
-    self.lat_ndeg.reserve(projected.len());
-    self.lon_ndeg.reserve(projected.len());
+    self.positions.reserve(projected.len());
     self.ecef.reserve(projected.len());
     let mut changed = Vec::with_capacity(batch.ids.len());
     // Where each row went, `None` if it was left out.
@@ -591,15 +655,9 @@ impl Map {
         continue;
       }
       let thing = self.thing(id);
-      {
-        self.lines.failures.remove(&thing);
-        if let Some(failures) = batch.survey.failures.get(&row) {
-          self.lines.failures.insert(thing, failures.clone());
-        }
-        if let Some(p) = line {
-          let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
-          self.lines.store(thing, p, &projected[range.clone()], heights);
-        }
+      self.lines.failures.remove(&thing);
+      if let Some(failures) = batch.survey.failures.get(&row) {
+        self.lines.failures.insert(thing, failures.clone());
       }
       let at = thing as usize;
       let table = &mut self.tables[usize::from(batch.kind)];
@@ -608,16 +666,31 @@ impl Map {
         table.things.push(thing);
         self.kinds[at] = batch.kind;
       }
-      if self.rows[at] as usize != row {
-        self.source_rows.insert(thing, row);
+      if let Some(p) = line {
+        let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
+        table.plans.store(
+          self.rows[at] as usize,
+          p,
+          &projected[range.clone()],
+          heights,
+          &mut self.lines,
+        );
+      }
+      if self.rows[at] as usize != row + offset {
+        self.source_rows.insert(thing, row + offset);
       } else if !self.source_rows.is_empty() {
         self.source_rows.remove(&thing);
       }
-      self.first[at] = self.lat_ndeg.len() as u32;
+      self.first[at] = self.positions.len() as u32;
       self.count[at] = range.len() as u32;
 
-      self.lat_ndeg.extend_from_slice(shape.0);
-      self.lon_ndeg.extend_from_slice(shape.1);
+      self.positions.extend(
+        shape
+          .0
+          .iter()
+          .zip(shape.1)
+          .map(|(&lat, &lon)| PackedPosition::new(lat, lon)),
+      );
       self.ecef.extend_from_slice(&projected[range.clone()]);
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
@@ -653,7 +726,9 @@ impl Map {
     }
     changed
   }
+}
 
+impl Map {
   /// Whether everything in a batch fits together and to the layout.
   ///
   /// # Errors
@@ -730,7 +805,9 @@ impl Map {
     }
     Ok(())
   }
+}
 
+impl Columns {
   /// Fill a column that [`Map::fits`] looked at.
   fn add_cells(&mut self, batch: &Batch<'_>, property: usize, cells: &Cells<'_>, placed: &[Option<usize>]) {
     let table = &mut self.tables[usize::from(batch.kind)];
@@ -789,7 +866,9 @@ impl Map {
 
     there
   }
+}
 
+impl Map {
   // Withdrawing a table removes its rows AND the evidence of completeness.
   // A row removal alone leaves a supplied, possibly empty table.
   pub(crate) fn withdraw(&mut self, kind: u8) {
@@ -798,7 +877,8 @@ impl Map {
       self.take_away(thing);
     }
     self.omitted.retain(|o| o.kind != kind);
-    self.table_columns.remove(self.schema.table(kind));
+    let columns = &mut **self;
+    columns.table_columns.remove(columns.schema.table(kind));
     self.tables[usize::from(kind)] = Table::default();
   }
 
@@ -883,7 +963,8 @@ impl Map {
       }
     }
     if let Some(id) = unknown {
-      self.incomplete.insert(property, Incomplete::Incoming(id.into()));
+      let incoming = Incomplete::Incoming(id.into());
+      self.incomplete.insert(property, incoming);
     } else if let Some(name) = missing {
       self.incomplete.insert(property, Incomplete::Table(name.clone()));
     }
@@ -1011,4 +1092,20 @@ fn check_shape_with_limit(
     return Err(format!("every position within {limit_m} m of the first"));
   }
   Ok(())
+}
+
+#[test]
+fn stored_grid_round_trips_at_both_ends_and_across_zero() {
+  assert_eq!(size_of::<PackedPosition>(), 10);
+  for lat in [-90 * NDEG, -1, 0, 1, 90 * NDEG] {
+    for lon in [-180 * NDEG, -1, 0, 1, 180 * NDEG - 1] {
+      assert_eq!(
+        PackedPosition::new(lat, lon).grid(),
+        GridPosition {
+          lat_ndeg: lat,
+          lon_ndeg: lon
+        }
+      );
+    }
+  }
 }

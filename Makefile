@@ -385,3 +385,16 @@ test-frozen: node_modules/.package-lock.json ## Build the frozen rules unchanged
 	$(foreach name,$(fixtures),$(call rust,$(fixed),$(name),$(frozen)/$(name).rs.wasm,$(frozen)) && ) true
 	$(foreach name,$(fixtures),$(call typescript,$(fixed),$(name),$(frozen)/$(name).ts.wasm,$(frozen)/$(name)) && ) true
 	.venv/bin/python -m tests.frozen_rules
+
+.PHONY: hunt-grid
+hunt-grid: ## Compare the engine with a small rational reference using only Python 3.10+ and Rust
+	@mkdir -p target/hunt
+	python3 -m tests.hunt.vectors $(if $(long),--long) > target/hunt/grid.jsonl
+	cargo test -q --locked -p loxodrome-engine --lib check_reference_drawings -- --ignored
+
+.PHONY: hunt
+hunt: hunt-grid measures ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
+	uv run -q --locked lox check tests/park
+	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
+	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
+	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)

@@ -46,12 +46,33 @@ jobs:
       - name: Lint and test
         run: make library
 
+      - name: Check tables with the oldest supported Shapely
+        if: matrix.python == '3.10'
+        run: |
+          uv pip install 'numpy<2' shapely==2.0.0 pyarrow==20.0.0
+          uv run --no-sync pytest -q tests/test_table_batches.py tests/test_tables.py loxodrome/tests/test_ext_shapely.py
+
       - name: Check reports without the Louvre extra
         working-directory: loxodrome
         run: |
           uv sync --locked
           uv run --no-sync python -c 'import importlib.util; assert importlib.util.find_spec("mcp") is None'
           uv run --no-sync pytest -q tests/test_report.py tests/test_louvre.py
+
+  wrong-passes:
+    name: Wrong passes / rational geometry
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check invented surveys against the independent reference
+        run: make hunt-grid
 
   rules:
     name: Rules / native, Python, WebAssembly
@@ -85,6 +106,10 @@ jobs:
           make lint test test-native test-frozen
           git diff --exit-code -- tests/frozen
 
+      - name: Compare recorded passes across the three built hosts
+        timeout-minutes: 2
+        run: make hunt
+
       - name: Test the private npm tarball
         run: |
           rustup component add rust-docs
@@ -93,7 +118,7 @@ jobs:
   # The only check that a ruleset has to require. It passes when all others did.
   ci-passed:
     if: ${{ always() }}
-    needs: [library, rules]
+    needs: [library, rules, wrong-passes]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

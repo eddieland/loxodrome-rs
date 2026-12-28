@@ -212,9 +212,29 @@ pub fn crossings(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<Vec<
   for at in &mut found {
     *at = first_of(&on_one, *at);
   }
-  let mut places = in_order(map, one, found);
-  places.dedup_by_key(|place| (place.index, place.position));
-  Ok(places)
+  // Two different stations (and heights) can round to the same pin.
+  // Compare fractions before rounding. Cross multiplication can overflow
+  // i128 on long edges, so use Ratio's continued-fraction comparison.
+  let station = |&(index, n, d): &At| (index, num_rational::Ratio::new_raw(n, d));
+  found.sort_by_key(station);
+  found.dedup_by(|a, b| station(a) == station(b));
+  // Label coincident pins in exact walking order before returning them.
+  // A rule can emit in any order, or call crossings again.
+  let mut seen = std::collections::BTreeMap::new();
+  Ok(
+    found
+      .into_iter()
+      .map(|(i, n, d)| {
+        let mut place = Place::between(map, one, i, n, d);
+        if n != 0 {
+          let next = seen.entry((i, place.position)).or_insert(0);
+          place.occurrence = *next;
+          *next += 1;
+        }
+        place
+      })
+      .collect(),
+  )
 }
 
 /// Positions in a row can lie on each other, and the last one of a border on

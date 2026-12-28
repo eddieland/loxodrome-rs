@@ -64,29 +64,67 @@ pub(crate) fn candidate(positions: &[Ecef], other: &[Ecef], within_m: f64) -> bo
     .meets(&Extent::of(other))
 }
 
-/// The things of a part of the tree.
+// Both ends of a point box are identical. Keep just one copy of that
+// coordinate. Wider boxes keep their exact upper corner in a side array.
+#[derive(Debug, Clone, Copy)]
+struct Item {
+  low: Ecef,
+  upper: u32,
+  thing: Thing,
+}
+
+impl Item {
+  fn new(thing: Thing, bounds: Extent, high: &mut Vec<Ecef>) -> Self {
+    let upper = if bounds.low.map(f64::to_bits) == bounds.high.map(f64::to_bits) {
+      u32::MAX
+    } else {
+      high.push(bounds.high);
+      (high.len() - 1) as u32
+    };
+    Self {
+      low: bounds.low,
+      upper,
+      thing,
+    }
+  }
+
+  fn bounds(self, high: &[Ecef]) -> Extent {
+    Extent {
+      low: self.low,
+      high: high.get(self.upper as usize).copied().unwrap_or(self.low),
+    }
+  }
+}
+
+/// Only interior nodes need a box. The leaves test the items directly.
 #[derive(Debug)]
 struct Part {
   around: Extent,
-  /// Where the second half is. The first one follows. 0 if it has no halves.
+  /// Where the second half is. The first one follows this part.
   second: usize,
 }
 
 /// Where everything on a map lies. After an edit it is made anew.
 #[derive(Debug, Default)]
 pub struct Tree {
-  things: Vec<(Extent, Thing)>,
+  things: Vec<Item>,
+  high: Vec<Ecef>,
   parts: Vec<Part>,
 }
 
 impl Tree {
   pub fn new(map: &Map) -> Self {
-    let all = 0..map.ids.count() as Thing;
-    let there = all.filter(|&thing| map.kind(thing) != crate::map::NOT_HERE && !map.ecef(thing).is_empty());
-    let mut things: Vec<_> = there.map(|thing| (Extent::of(map.ecef(thing)), thing)).collect();
+    let mut high = Vec::new();
+    let mut things = Vec::new();
+    for thing in 0..map.ids.count() as Thing {
+      let positions = map.ecef(thing);
+      if map.kind(thing) != crate::map::NOT_HERE && !positions.is_empty() {
+        things.push(Item::new(thing, Extent::of(positions), &mut high));
+      }
+    }
     let mut parts = Vec::new();
-    halve(&mut things, &mut parts);
-    Self { things, parts }
+    halve(&mut things, &high, &mut parts);
+    Self { things, high, parts }
   }
 
   /// Everything that can be so near to some positions, and more.
@@ -100,13 +138,18 @@ impl Tree {
     found
   }
 
-  fn search(&self, wanted: &Extent, at: usize, things: &[(Extent, Thing)], found: &mut Vec<Thing>) {
-    let part = &self.parts[at];
-    if !part.around.meets(wanted) {
+  fn search(&self, wanted: &Extent, at: usize, things: &[Item], found: &mut Vec<Thing>) {
+    if things.len() <= LEAF {
+      found.extend(
+        things
+          .iter()
+          .filter(|one| one.bounds(&self.high).meets(wanted))
+          .map(|one| one.thing),
+      );
       return;
     }
-    if part.second == 0 {
-      found.extend(things.iter().filter(|one| one.0.meets(wanted)).map(|one| one.1));
+    let part = &self.parts[at];
+    if !part.around.meets(wanted) {
       return;
     }
     let (first, second) = things.split_at(things.len() / 2);
@@ -116,29 +159,64 @@ impl Tree {
 }
 
 /// Bring what lies together into the same half.
-fn halve(things: &mut [(Extent, Thing)], parts: &mut Vec<Part>) {
-  let Some((first, rest)) = things.split_first() else {
-    return;
-  };
-  let mut around = first.0;
-  rest.iter().for_each(|one| around.add(&one.0));
-  let own = parts.len();
-  parts.push(Part { around, second: 0 });
+fn halve(things: &mut [Item], high: &[Ecef], parts: &mut Vec<Part>) {
   if things.len() <= LEAF {
     return;
   }
+  let mut around = things[0].bounds(high);
+  for item in &things[1..] {
+    around.add(&item.bounds(high));
+  }
+  let own = parts.len();
+  parts.push(Part { around, second: 0 });
   let long = |axis: &usize| around.high[*axis] - around.low[*axis];
   let axis = (0..3).max_by(|one, other| long(one).total_cmp(&long(other)));
   let axis = axis.unwrap_or_default();
   let half = things.len() / 2;
   things.select_nth_unstable_by(half, |one, other| {
-    let middle = one.0.middle(axis).total_cmp(&other.0.middle(axis));
-    middle.then(one.1.cmp(&other.1))
+    let middle = one
+      .bounds(high)
+      .middle(axis)
+      .total_cmp(&other.bounds(high).middle(axis));
+    middle.then(one.thing.cmp(&other.thing))
   });
   let (one, other) = things.split_at_mut(half);
-  halve(one, parts);
+  halve(one, high, parts);
   parts[own].second = parts.len();
-  halve(other, parts);
+  halve(other, high, parts);
+}
+
+#[test]
+fn small_and_large_trees_match_an_exhaustive_box_search() {
+  for n in [0, 1, LEAF, LEAF + 1, 2 * LEAF + 1, 257] {
+    let mut tree = Tree::default();
+    let boxes: Vec<_> = (0..n)
+      .map(|i| {
+        let at = [(i % 17) as f64, (i % 5) as f64, (i % 7) as f64];
+        if i % 3 == 0 {
+          Extent::of(&[at])
+        } else {
+          Extent::of(&[at, [at[0] + 2.0, at[1], at[2] + 0.1]])
+        }
+      })
+      .collect();
+    for (i, &bounds) in boxes.iter().enumerate() {
+      tree.things.push(Item::new(i as Thing, bounds, &mut tree.high));
+    }
+    halve(&mut tree.things, &tree.high, &mut tree.parts);
+    for bounds in &boxes {
+      let mut got = Vec::new();
+      tree.search(bounds, 0, &tree.things, &mut got);
+      got.sort_unstable();
+      let want: Vec<_> = boxes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.meets(bounds))
+        .map(|(i, _)| i as Thing)
+        .collect();
+      assert_eq!(got, want);
+    }
+  }
 }
 
 /// Positions in a plane, and whether the last one is joined to the first.
@@ -189,12 +267,12 @@ pub fn is_within(one: &Shape, other: &Shape, most: f64) -> bool {
       .collect()
   };
   let around = edges(other);
-  let is_near = |point: PlanePoint, edge: &[PlanePoint; 2]| nearest_on_segment(point, edge).0 <= most;
+  let is_near = |point: PlanePoint, edge: &[PlanePoint; 2], limit: f64| nearest_on_segment(point, edge).0 <= limit;
   // Around one edge that is a shape without a bay, so it holds all that lies
   // between positions in it.
-  let one_holds = |points: &[PlanePoint]| {
+  let one_holds = |points: &[PlanePoint], limit: f64| {
     let mut edges = around.iter();
-    edges.any(|edge| points.iter().all(|&point| is_near(point, edge)))
+    edges.any(|edge| points.iter().all(|&point| is_near(point, edge, limit)))
   };
   let is_in = |point| other.1 && in_ring(&other.0, point);
   if one.1 {
@@ -203,23 +281,46 @@ pub fn is_within(one: &Shape, other: &Shape, most: f64) -> bool {
     // A hole can touch the border at every corner. Looking only at
     // corners, or even at the whole border, cannot rule it out.
     let left = most - deepest_um(&one.0);
-    return one_holds(&one.0)
+    return one_holds(&one.0, most)
       || other.1 && crate::fill::covered(&one.0, &other.0) && is_within(&(border.clone(), false), other, most)
       || left >= 0.0 && is_within(&(border, false), other, left);
   }
-  let mut parts = edges(one);
-  while let Some([from, to]) = parts.pop() {
+  let mut parts: Vec<_> = edges(one).into_iter().map(|edge| (edge, most)).collect();
+  while let Some(([from, to], limit)) = parts.pop() {
     let (from_in, to_in) = (is_in(from), is_in(to));
-    let has_place = |point, is_in| is_in || around.iter().any(|edge| is_near(point, edge));
+    let has_place = |point, is_in| is_in || around.iter().any(|edge| is_near(point, edge, limit));
     if !has_place(from, from_in) || !has_place(to, to_in) {
       return false;
     }
-    let is_inside = from_in && to_in && meet((&[from, to], false), (&other.0, true)).is_empty();
-    if is_inside || one_holds(&[from, to]) || plane_distance_um(from, to) < SMALL_UM {
+    let is_inside = from_in && to_in && {
+      let hits = meet((&[from, to], false), (&other.0, true));
+      // A segment may touch the boundary only at an end. With no
+      // interior contact, one exact midpoint settles the open segment.
+      hits.is_empty()
+        || hits.iter().all(|&(_, n, d)| n == 0 || n == d) && {
+          let twice: Vec<_> = other.0.iter().map(|p| p.map(|v| 2 * v)).collect();
+          in_ring(&twice, [from[0] + to[0], from[1] + to[1]])
+        }
+    };
+    if is_inside || one_holds(&[from, to], limit) {
       continue;
     }
     let half = [0, 1].map(|axis| from[axis] + (to[axis] - from[axis]) / 2);
-    parts.extend([[from, half], [half, to]]);
+    // Ends on opposite sides of a narrow bay prove nothing about
+    // its middle. If the split moved sideways, reserve a micrometre
+    // for the two rounded half-segments. Give up towards a gap.
+    if half == from {
+      return false;
+    }
+    let left = if crate::meet::side(from, to, half) == 0 {
+      limit
+    } else {
+      limit - 1.
+    };
+    if left < 0. {
+      return false;
+    }
+    parts.extend([([from, half], left), ([half, to], left)]);
   }
   true
 }
@@ -238,9 +339,6 @@ fn deepest_um(ring: &[PlanePoint]) -> f64 {
   });
   wide.fold(f64::INFINITY, f64::min) / 2.0
 }
-
-/// A part of a line that is not looked at any closer.
-const SMALL_UM: f64 = 100.0;
 
 /// From a position of the first shape to an edge of the second.
 fn nearest(one: &Shape, other: &Shape, within: f64, best: &mut Option<f64>) {
@@ -295,6 +393,17 @@ mod tests {
     assert_eq!(apart_um(&line(&[[0, 0]]), &line(&[[3, 4]]), far), Some(5.0));
   }
 
+  #[test]
+  fn even_a_short_bridge_must_fit_the_reach() {
+    let bay = line(&[[0, 0], [0, 100], [80, 100], [80, 0]]);
+    let bridge = line(&[[0, 0], [80, 0]]);
+    assert!(!is_within(&bridge, &bay, 39.));
+    assert!(is_within(&bridge, &bay, 40.));
+    // The exact middle lies half a step beyond the rounded split.
+    let odd = line(&[[0, 0], [0, 100], [81, 100], [81, 0]]);
+    assert!(!is_within(&line(&[[0, 0], [81, 0]]), &odd, 40.));
+  }
+
   /// All of it, and not only its nearest point or its positions.
   #[test]
   fn a_shape_that_lies_within_so_much_of_another() {
@@ -344,5 +453,11 @@ mod tests {
       ]);
       assert!(!within(&yard, &around, 5.0));
     }
+  }
+
+  #[test]
+  fn a_closed_disk_can_be_tangent_near_the_pole() {
+    let edge = [[-9_999_998, -1_000_033], [9_999_998, -1_000_033]];
+    assert_eq!(nearest_on_segment([0, 0], &edge).0, 1_000_033.);
   }
 }

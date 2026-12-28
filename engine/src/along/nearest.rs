@@ -123,8 +123,16 @@ impl Search {
       }
       // In axes along and across the right edge the foot has just one
       // component. Keep its sign so that a crossing gives a true zero.
-      let length = whole.sqrt();
-      let across = |p: Point| [(p[0] * v[1] - p[1] * v[0]) / length, 0.];
+      // These are original projected vertices, still whole µm. Two
+      // large rounded products can put a parallel walk wholly on the
+      // wrong side of a strict limit, even when its slope stays zero.
+      let [dx, dy] = v.map(|n| n as i128);
+      let length2 = dx * dx + dy * dy;
+      let across = |p: Point| {
+        let area = p[0] as i128 * dy - p[1] as i128 * dx;
+        let distance = crate::frame::altitude(area.abs(), length2);
+        [if area < 0 { -distance } else { distance }, 0.]
+      };
       let end = if to > whole { (whole - from) / (to - from) } else { 1. };
       self.stack.push(Span {
         end,
@@ -312,7 +320,7 @@ mod tests {
       end: square(minus(b, a)).sqrt(),
       a,
       b,
-      known: true,
+      known: [true; 2],
     }
   }
 
@@ -355,6 +363,21 @@ mod tests {
     let cross = profile(&[[4., -2.], [4., 2.]]);
     assert_eq!(cross.rate_at(4.).unwrap(), 1.);
     assert_eq!(cross.section(0., 4.).unwrap().rate_at(4.).unwrap(), -1.);
+  }
+
+  #[test]
+  fn parallel_banks_at_a_limit_have_nothing_below_it() {
+    // Both banks run in the direction (3,4), separated by exactly
+    // 1000.5 mm. A binary determinant lost the half at both ends.
+    let left = vec![edge([0., 0.], [82_599., 110_132.])];
+    let right = vec![edge([-301_039_740., -399_718_820.], [299_564_757., 401_087_176.])];
+    let spans = pieces(&left, &right, &mut Work::default(), 10).unwrap();
+    let end = left[0].end;
+    let gap = Profile::whole(left, right, spans, true, end);
+    assert_eq!(gap.share_below(1_000_500.).unwrap(), 0.);
+    assert_eq!(gap.min().unwrap().value, 1_000_500.);
+    assert_eq!(gap.max().unwrap().value, 1_000_500.);
+    assert_eq!(gap.max_rate().unwrap(), 0.);
   }
 
   #[test]

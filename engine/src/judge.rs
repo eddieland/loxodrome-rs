@@ -617,6 +617,21 @@ pub fn judge_leave(number: i32) {
 /// # Errors
 /// Says what the rule or its host did wrong.
 pub fn judge_said(number: i32) -> Result<Value, String> {
+  answers(number, true)
+}
+
+/// Drain a batch after a complete first subject. Only commit it after
+/// [`judge_said`] confirms that the entire rule succeeded. Leave any
+/// pending rule error for that final check, just like an in-memory run.
+///
+/// # Errors
+/// The rule is not open.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn judge_batch(number: i32) -> Result<Value, String> {
+  answers(number, false)
+}
+
+fn answers(number: i32, last: bool) -> Result<Value, String> {
   on(number, |rule| {
     rule.finish();
     let mut reads = rule.reads.replace(Vec::new());
@@ -632,7 +647,7 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
     let mut gaps = std::mem::take(&mut rule.gaps);
     rule.gap_start = 0;
     let not_in_data = std::mem::take(&mut rule.not_in_data);
-    if let Some(wrong) = rule.wrong.take() {
+    if last && let Some(wrong) = rule.wrong.take() {
       if let Some(cache) = &mut rule.cache {
         *cache = reuse::Cache::default();
       }
@@ -730,7 +745,7 @@ pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
 }
 
 /// Separate judged ids from targets even when an id is empty.
-pub(crate) fn result_key<'a>(
+pub fn result_key<'a>(
   rule: &str,
   judged: impl IntoIterator<Item = &'a str>,
   targets: impl IntoIterator<Item = &'a str>,
@@ -1258,7 +1273,7 @@ impl Rule {
     let mut key = result_key(rule, judged, target);
     if let Some(station) = emitted.and_then(|(target, _)| target.station.as_ref()) {
       key.push('#');
-      key.push_str(station);
+      key.push_str(&station.key);
     }
     key
   }

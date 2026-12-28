@@ -1,6 +1,11 @@
 # Work on this repository
 
-For people and agents who change the engine, a library or a tool. How each part works inside, and why, is in [the wiki](docs/wiki/Home.md). To write a rule on a map of your own you need only [`AGENTS.md`](AGENTS.md).
+For people and agents who change the engine, a library or a tool. How each part works inside, and why, is in [the wiki](docs/wiki/Home.md). To write or review a rule, [choose a skill](AGENTS.md).
+
+Edit the guides in [skills/](skills/). Keep each skill and its references
+in one folder so a reader can [install it](docs/skills.md) on its own.
+`make test` [runs the commands and compiles the examples](tests/test_skills.py).
+See the [trial tasks and results](docs/skill-trials.md).
 
 ## Build and test
 
@@ -20,8 +25,17 @@ make test-package
 make test-frozen
 ```
 
-The first is about the Python package and `loxodrome-rs`: all of distances, and the types of `loxodrome.rules`. The second is the rest, except that no compiled rule runs. The third builds the rules of `tests/park` in all languages and compares every host with Python; it takes some minutes the first time. The fourth packs the private JavaScript package and runs a consumer outside the checkout. It needs the
-`rust-docs` toolchain component for license texts. The last rebuilds the [frozen rules](tests/frozen) in all three languages and checks their answers. For edits to that folder, [append a change and give the repair](docs/rule-changes.md). CI runs these checks on each pull request. `make help` lists the rest.
+The first checks the Python package and `loxodrome-rs`, including distances
+and the types of `loxodrome.rules`. The second runs format, lint and type
+checks and the Rust and Python tests. The third builds the rules of
+`tests/park` in all languages and compares every host with Python. It takes
+some minutes the first time. The fourth packs the private JavaScript package
+and runs a consumer outside the checkout. It needs the `rust-docs` toolchain
+component for license texts. The last rebuilds the [frozen rules](tests/frozen)
+in all three languages and checks their answers. For edits to that folder,
+[append a change and give the repair](docs/rule-changes.md).
+CI runs these checks on each pull request.
+`make help` lists the rest.
 
 One test in seconds:
 

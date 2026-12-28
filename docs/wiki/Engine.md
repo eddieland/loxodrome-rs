@@ -30,6 +30,12 @@ The test `agrees_with_the_geodesic_kernel_at_every_latitude` compares short dist
 
 Whether a place lies in an area, and whether two lines cross, is worked out with whole numbers of 128 bits. That is exact, so there is no small number to choose for "almost". The border belongs to the area. For membership and size, the engine uses the **even-odd rule**. Crossing an edge changes inside to outside or outside to inside. Two loops drawn in opposite directions can both add to the size. Drawing the same loop twice leaves only the border.
 
+Two different crossings on one edge can share a rounded map position.
+`crossings` keeps both stations so each height can be checked. A rule
+can emit both as separate occurrences of the same public key. Repeating
+the very same station stops the rule. `own_crossings` counts each map
+position once.
+
 For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
 ## Does a strip enclose one area?
@@ -64,11 +70,20 @@ Each thing has a number. Each kind has a table with a column for each property (
 
 **Not known and none have values of their own in each column.** For a number they are NaN and infinity. For a link, "not known" is a count that no thing can have, and none is a count of 0. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-word-gives) says what a rule gets for them.
 
-Rows come in through one door, `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. A changed row replaces the old row. An omitted field becomes unknown. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
+The general reader is `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. A changed row replaces the old row. An omitted field becomes unknown. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
+
+The native host can also read large mixed snapshots in JSON batches and
+[packed frames](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md#packed-snapshots-for-the-native-judge)
+directly into the same columns. JSON retries with the general reader when
+recovery needs the original submission. Each checked grid coordinate
+occupies five bytes. Earth-centred coordinates retain their full precision.
+Ids and texts each use a contiguous string with end offsets and a lookup
+table. A shared map has one spatial tree and separate temporary lines and
+projection caches for each worker.
 
 The reader takes each position straight from JSON as a pair of integers, and each height as an integer too. The schema decides what the other values mean. If the shape of the input gets in the way, it reads the original JSON again to name the same first problem and let the last of two repeated keys stand.
 
-**A damaged survey still has a plan.** A bad height or a missing required whole number gives one schema finding and blocks reads of that promise. A bad choice, unknown property, invalid shape or quantity with no unit rejects the row and contributes a schema finding. An absent link destination or a destination of the wrong kind rejects its source. Every claimant to a repeated id loses it, even across kinds. The order of the tables cannot establish which one was intended. A link to a rejected id stays unresolved.
+**A damaged survey still has a plan.** A bad height or a missing required whole number gives one schema finding and blocks reads of that promise. A bad choice, unknown property, invalid shape or quantity with no unit rejects the row and contributes a schema finding. A destination of the wrong kind rejects its source. An absent destination leaves the source and its written entries in place. A rule can still count entries or judge the other links. Following the missing link needs the destination tables and their coverage. Only global evidence of absence gives `schema.missing_target`. Every claimant to a repeated id loses it, even across kinds. The order of the tables cannot establish which one was intended. A link to a rejected id stays unresolved.
 
 The engine keeps each rejected row's kind, id, usable positions and known links apart from the live columns. `subjects` includes those ids so that a rule gets a gap even when its first row is missing. See [[Missing values]] and [[Judging in pieces]]. Invalid JSON, a malformed table or header, or an unknown kind refuses the map. [[Hosts]] describes the fatal report and exit statuses.
 

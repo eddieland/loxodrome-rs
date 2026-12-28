@@ -101,6 +101,11 @@ A [table prefix](tables.md) is part of the id. Escape it together with the origi
 
 Editing a third thing or reversing the order of a search cannot renumber these crossings. Changing the judged drawing itself can change a vertex or segment index. Keep repeated keys from separate judgements of a repeated link.
 
+Two crossings along one segment can also round to the same pin. Keep
+both occurrences of the key. The heights can differ enough that one is
+a finding and the other a pass. Repeating the same crossing from the
+list still stops the rule.
+
 ## A bound can settle the question
 
 [Post depth](../tests/park/rules/post_depth.py) can follow one branch for three levels. Even if another branch is unknown, the longest is at least three. With a maximum of two, the finding gives `"measured": 3, "bound": "lower"`. With a maximum of three the same evidence gives a gap, naming the unfinished branch in `about`. At an explicitly declared stopping distance or depth the reason can be `horizon`. An upper bound works the other way. With a minimum of 1500 mm, an upper bound of 1499 fails and a lower bound of 1500 passes.
@@ -141,7 +146,13 @@ also gets its own gap. Neither case contributes a passing pair key.
 
 ## When measurement fails
 
-A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use the checked helpers described in the [rule guide](../AGENTS.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
+A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use the checked helpers described in the [rule guide](../RULES.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
+
+When you set a [native step cap](../contract.md) with `--rule-steps`,
+fuel exhaustion leaves one `budget` gap for the entire stopped rule.
+Its empty `subjects` and key containing only the escaped rule id identify
+the scope. No comparison survived. Keep all previous issues for this
+rule open. Check `stopped` for the interrupted rule and call count.
 
 ## Which limit broke?
 

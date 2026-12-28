@@ -220,3 +220,18 @@ the first check to fail. Advice and missing examples do not count as failures.
 The “unknown as none” copy now substitutes zero for the missing height. On case 36, withholding
 the start height changes a 2,499 mm finding into a pass on the same chute. The proposed Example
 expects `missing_height`. Returning nothing instead is tested separately and gets advice.
+
+## Hunting a pass that should have failed
+
+From the checkout run `make hunt` for the short pass, or `make hunt long=1`
+for the full sweep. The latter rotates invented drawings by each whole
+degree, moves them across the globe and checks a walk with 4096 points.
+The [operation table](../bench/wrong-passes.md) describes the reference,
+the precision of a comparison and the inputs still open.
+
+`make hunt-grid` runs just the rational drawing checks with Rust and
+Python 3.10 or newer. No Python package is needed. The larger commands
+also use the usual Python, Node and WebAssembly builds. A failed grid
+check prints its survey. For a disagreement between hosts see
+`target/hunt/last.json` and the modules beside it. Run one sweep per
+checkout so another run cannot replace that evidence.

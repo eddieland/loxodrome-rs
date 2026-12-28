@@ -10,6 +10,28 @@ use super::{MAX_HEADER, Run, length};
 /// # Errors
 /// A damaged or oversized file, or an invalid setup.
 pub fn replay_file(path: &str) -> Result<(bool, String), String> {
+  replay(path, 1)
+}
+
+/// Replay from a kept file with the requested number of local workers.
+///
+/// # Errors
+/// As [replay_file], or an incompatible command option.
+pub fn replay_command(mut args: Vec<String>) -> Result<(bool, String), String> {
+  if args.iter().any(|arg| arg == "--spill") {
+    return Err("Replay compares the whole report in memory. Omit --spill.".into());
+  }
+  if args.iter().any(|arg| arg == "--packed") {
+    return Err("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.".into());
+  }
+  let jobs = crate::judging::workers(crate::value_given(&mut args, "--jobs")?.as_deref().unwrap_or("1"))?;
+  match args.as_slice() {
+    [flag, file] if flag == "--replay" => replay(file, jobs),
+    _ => Err("Use lox-judge --replay FILE [--jobs N|auto].".into()),
+  }
+}
+
+fn replay(path: &str, jobs: usize) -> Result<(bool, String), String> {
   let bad = "Cannot decompress the kept run.";
   let mut reader = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
   let mut line = String::new();
@@ -19,6 +41,9 @@ pub fn replay_file(path: &str) -> Result<(bool, String), String> {
     .read_line(&mut line)
     .map_err(|_| "Invalid kept run manifest.")?;
   let line = line.strip_suffix('\n').ok_or("Invalid kept run manifest.")?;
+  if line == "LOXROW1" {
+    return Err("This is a packed map. Give replay the run saved by lox judge --packed --keep.".into());
+  }
   let size = length(line)?;
   let mut input = Vec::new();
   let limit = size + size / 100 + 1024;
@@ -38,5 +63,5 @@ pub fn replay_file(path: &str) -> Result<(bool, String), String> {
     return Err(bad.into());
   }
   let run = Run::open(line, &body[..size])?;
-  Ok(run.compare(&run.replay()?))
+  Ok(run.compare(&run.replay_with(jobs)?))
 }

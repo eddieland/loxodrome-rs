@@ -1,0 +1,228 @@
+//! A global snapshot in bounded frames. No object tree, row strings or
+//! second copy of the file. The format and units are in docs/tables.md.
+
+use std::io::Read;
+
+use crate::map::{Batch, Cells, EMPTY, Map, Text, UNKNOWN, check_id};
+use crate::schema::{Property, Schema};
+
+const MAGIC: &[u8] = b"LOXROW1\n";
+
+/// Read a complete packed snapshot against the declared layout. Observe
+/// link rebuilding as in [super::edit_observed].
+///
+/// # Errors
+/// A bad frame, incompatible schema, invalid cell, duplicate id or I/O
+/// error refuses the snapshot. No partial map is returned.
+pub fn open<F: FnOnce()>(
+  schema: Schema,
+  mut input: impl Read,
+  before_links: impl FnOnce() -> F,
+) -> Result<Map, String> {
+  let mut header = [0; 24];
+  input.read_exact(&mut header).map_err(read_error)?;
+  if !header.starts_with(MAGIC) || &header[MAGIC.len()..] != schema.digest.as_bytes() {
+    return Err("expected LOXROW1 and the digest of this schema".into());
+  }
+  let mut map = Map::new(schema)?;
+  let mut frame = Vec::new();
+  for number in 1.. {
+    let mut size = [0; 4];
+    input.read_exact(&mut size).map_err(read_error)?;
+    let length = u32::from_le_bytes(size) as usize;
+    if length == 0 {
+      if input.read(&mut [0]).map_err(read_error)? != 0 {
+        return Err("trailing data after the last packed frame".into());
+      }
+      break;
+    }
+    if length > 8 << 20 {
+      return Err(format!("packed frame {number} exceeds 8 MiB"));
+    }
+    frame.resize(length, 0);
+    input.read_exact(&mut frame).map_err(read_error)?;
+    batch(&map.schema, &frame)
+      .and_then(|batch| map.append(&batch))
+      .map_err(|why| format!("packed frame {number}: {why}"))?;
+  }
+  map.edit = 1;
+  let after_links = before_links();
+  map.connect();
+  after_links();
+  Ok(map)
+}
+
+fn read_error(error: std::io::Error) -> String {
+  format!("reading packed rows: {error}")
+}
+
+struct Bytes<'a>(&'a [u8]);
+
+impl<'a> Bytes<'a> {
+  fn take<const N: usize>(&mut self) -> Result<[u8; N], String> {
+    let (first, rest) = self.0.split_first_chunk::<N>().ok_or("short row")?;
+    self.0 = rest;
+    Ok(*first)
+  }
+
+  fn count(&mut self) -> Result<u32, String> {
+    Ok(u32::from_le_bytes(self.take()?))
+  }
+
+  fn text(&mut self) -> Result<&'a str, String> {
+    let n = self.count()? as usize;
+    let bytes = self.0.split_off(..n).ok_or("short string")?;
+    std::str::from_utf8(bytes).map_err(|_| "invalid UTF-8".into())
+  }
+
+  fn id(&mut self) -> Result<&'a str, String> {
+    let id = self.text()?;
+    check_id(id)?;
+    Ok(id)
+  }
+
+  fn cell(&mut self, p: &Property, cells: &mut Cells<'a>) -> Result<(), String> {
+    let [tag] = self.take()?;
+    if tag > 2 || (tag == 1 && !p.optional && p.link != "several") || (tag == 0 && p.required) {
+      return Err(format!("invalid presence tag for {}", p.column()));
+    }
+    match cells {
+      Cells::Texts(all) => all.push(match tag {
+        0 => Text::Unknown,
+        1 => Text::Empty,
+        _ => {
+          let value = self.text()?;
+          if p
+            .choices
+            .as_ref()
+            .is_some_and(|allowed| !allowed.iter().any(|s| s == value))
+          {
+            return Err(format!("invalid choice for {}", p.column()));
+          }
+          Text::Is(value)
+        }
+      }),
+      Cells::Numbers(all) => all.push(match tag {
+        0 => UNKNOWN,
+        1 => EMPTY,
+        _ => {
+          let n = f64::from_le_bytes(self.take()?);
+          if !n.is_finite()
+            || n.abs() >= super::TOO_LARGE
+            || (p.holds != "float" && n.fract() != 0.0)
+            || (p.holds == "bool" && !matches!(n, 0.0 | 1.0))
+          {
+            return Err(format!("invalid number for {}", p.column()));
+          }
+          n
+        }
+      }),
+      Cells::Links(ranges, ids) => {
+        let count = if tag == 2 { self.count()? } else { 0 };
+        if tag == 2 && p.link == "one" && count != 1 {
+          return Err(format!("expected one id in {}", p.column()));
+        }
+        ranges.push((tag != 0).then_some((ids.len() as u32, count)));
+        for _ in 0..count {
+          ids.push(self.id()?);
+        }
+      }
+    }
+    Ok(())
+  }
+}
+
+fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
+  let mut bytes = Bytes(frame);
+  let [kind] = bytes.take()?;
+  if schema.table(kind).is_empty() {
+    return Err(format!("unknown table {kind}"));
+  }
+  let mut batch = Batch {
+    kind,
+    starts: vec![0],
+    ..Batch::default()
+  };
+  let fields: Vec<_> = schema.of(kind).filter(|p| p.reverse_of.is_none()).collect();
+  for p in fields.iter().filter(|p| !p.geometry()) {
+    let cells = if !p.link.is_empty() {
+      Cells::Links(Vec::new(), Vec::new())
+    } else if p.holds == "str" {
+      Cells::Texts(Vec::new())
+    } else {
+      Cells::Numbers(Vec::new())
+    };
+    batch.cells.push((p.number, cells));
+  }
+  while !bytes.0.is_empty() {
+    if batch.ids.len() == 8192 {
+      return Err("more than 8192 rows in one frame".into());
+    }
+    batch.ids.push(bytes.id()?);
+    let mut cells = batch.cells.iter_mut();
+    for p in &fields {
+      if p.geometry() {
+        for _ in 0..bytes.count()? {
+          batch.lon_ndeg.push(i64::from_le_bytes(bytes.take()?));
+          batch.lat_ndeg.push(i64::from_le_bytes(bytes.take()?));
+          if p.survey() != 0 {
+            batch.survey.heights.push(i64::from_le_bytes(bytes.take()?));
+          }
+        }
+      } else {
+        bytes.cell(p, &mut cells.next().expect("one column per field").1)?;
+      }
+    }
+    batch.starts.push(batch.lon_ndeg.len() as u32);
+  }
+  Ok(batch)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{MAGIC, open};
+  use crate::tests::open as empty;
+
+  fn file(frames: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = MAGIC.to_vec();
+    bytes.extend(empty().schema.digest.as_bytes());
+    for frame in frames {
+      bytes.extend((frame.len() as u32).to_le_bytes());
+      bytes.extend(*frame);
+    }
+    bytes.extend(0u32.to_le_bytes());
+    bytes
+  }
+
+  #[test]
+  fn no_partial_map_on_a_short_read_duplicate_or_bad_cell() {
+    // thing A: unknown size, explicitly empty sort, one link, width and count.
+    let mut a = b"\x02\x01\0\0\0A\0\x01\x02\x01\0\0\0\x01\0\0\0B\x02".to_vec();
+    a.extend(7000f64.to_le_bytes());
+    a.push(2);
+    a.extend(5f64.to_le_bytes());
+    let b = b"\x02\x01\0\0\0B\0\0\x01\0\0";
+    let read = |data: &[u8]| open((*empty().schema).clone(), data, || || ());
+    let ok = file(&[&a, b, &[4]]);
+    let map = read(&ok).unwrap();
+    assert_eq!(map.links(1, 3), Some(&[0][..]));
+    assert_eq!(map.text(0, 1), crate::map::TEXT_EMPTY);
+    assert_eq!(map.number(0, 4), 7000.);
+    assert!(map.number(0, 0).is_nan());
+    assert!(map.missing_table(4).is_none());
+    assert!(map.missing_table(3).is_some());
+    for i in 0..ok.len() {
+      assert!(read(&ok[..i]).is_err());
+    }
+    let mut bad = ok.clone();
+    bad[9] ^= 1;
+    assert!(read(&bad).is_err());
+    bad = ok;
+    bad.push(0);
+    assert!(read(&bad).is_err());
+    assert!(read(&file(&[b, b])).is_err());
+    assert!(read(&file(&[&[255]])).is_err());
+    a[7] = 7;
+    assert!(read(&file(&[&a])).is_err());
+  }
+}

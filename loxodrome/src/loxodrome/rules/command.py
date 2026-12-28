@@ -39,6 +39,9 @@ def main() -> int:
 
     replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")
     replay.add_argument("file", type=Path, metavar="FILE")
+    replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
+    replay.add_argument("--packed", action="store_true", help=argparse.SUPPRESS)
+    replay.add_argument("--spill", type=Path, help=argparse.SUPPRESS)
     build.arguments(commands)
     find.arguments(commands)
     fuzz.arguments(commands)
@@ -54,7 +57,11 @@ def main() -> int:
         if given.command == "replay":
             from loxodrome.rules import keep
 
-            return keep.command(given.file)
+            if given.spill:
+                raise SchemaError("Replay compares the whole report in memory. Omit --spill.")
+            if given.packed:
+                raise SchemaError("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.")
+            return keep.command(given.file, given.jobs)
         if given.command in ("report", "explain") and (
             (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
             or (given.report and given.report.suffix == ".lox")

@@ -142,7 +142,7 @@ pub(crate) struct Judgement {
   pub(crate) emitted: Vec<Emission>,
   // An empty set marks a single unlocated emission. Only allocate the
   // inner table for a partner with explicit places.
-  others: std::collections::HashMap<Thing, HashSet<String>>,
+  others: std::collections::HashMap<Thing, HashSet<Station>>,
   scope: Option<Destination>,
   whole_emissions: bool,
   emission_labels: usize,
@@ -211,11 +211,19 @@ pub(crate) struct Bound {
   pub gap: (String, String),
 }
 
+// Keep the public key format. As with repeated links, a key can have
+// several occurrences. Track them separately for staging and explanation.
+#[derive(Clone, Eq, PartialEq, Hash)]
+pub(crate) struct Station {
+  pub key: String,
+  occurrence: u32,
+}
+
 /// Identifies a candidate even when its measurement cannot be made.
 #[derive(Clone)]
 pub(crate) struct Destination {
   pub other: i32,
-  pub station: Option<String>,
+  pub station: Option<Station>,
 }
 
 pub(crate) enum Failure {
@@ -271,6 +279,19 @@ impl Session {
     self.clear();
     self.open as i32
   }
+  /// Lend the selected map to concurrent readers. Edits are unavailable
+  /// until all readers and the loan itself are dropped.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn share(&self) -> Option<crate::map::Shared> {
+    self.map().map(Map::share)
+  }
+
+  /// Select a shared snapshot with fresh scratch space on this thread.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn hold_shared(&mut self, shared: &crate::map::Shared) -> i32 {
+    self.hold_map(Map::reader(shared))
+  }
+
   /// Free a map.
   pub fn drop_map(&mut self, number: i32) {
     if number == self.selected() {
@@ -292,7 +313,11 @@ impl Session {
     self.map_epoch
   }
   /// The selected map, to change it. What was measured on it is gone then.
+  /// Returns None while another reader holds a loan.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
+    if !self.map()?.exclusive() {
+      return None;
+    }
     self.revision += 1;
     self.map_epoch += 1;
     self.clear();
@@ -775,12 +800,14 @@ pub fn emit_begin(other: i32, along: i32) -> i32 {
       let Some(p) = s.place(along).filter(|p| Some(&p.thing) == s.call.named.first()) else {
         return s.bad_answer("the emission place must be on the judged thing");
       };
-      // Match crossings' own identity, including a second visit to the
-      // same grid position. Drawn vertices need no geographic coordinates.
-      Some(if p.part == 0. {
+      let key = if p.part == 0. {
         p.index.to_string()
       } else {
         format!("{}:{}:{}", p.index, p.position.lon_ndeg, p.position.lat_ndeg)
+      };
+      Some(Station {
+        key,
+        occurrence: p.occurrence,
       })
     };
     s.call.scope = Some(Destination { other, station });

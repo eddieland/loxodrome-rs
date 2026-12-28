@@ -27,7 +27,8 @@ mod rules {
   use loxodrome_engine::session::with;
   use loxodrome_engine::{each_call, each_step, each_word, example, judge, rows};
   use loxodrome_host::Host;
-  use loxodrome_host::keep::{Build, Run};
+  use loxodrome_host::judging::workers;
+  use loxodrome_host::keep::{Build, Input, Run};
   use pyo3::exceptions::PyValueError;
   use pyo3::prelude::*;
 
@@ -83,6 +84,14 @@ mod rules {
     loxodrome_host::keep::length(line).map_err(PyValueError::new_err)
   }
 
+  #[derive(FromPyObject)]
+  enum Capture<'a> {
+    #[pyo3(transparent)]
+    Json(Bound<'a, pyo3::types::PyString>),
+    #[pyo3(transparent)]
+    Packed(std::path::PathBuf),
+  }
+
   #[pyclass]
   struct Kept(Run);
 
@@ -94,15 +103,23 @@ mod rules {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (layout, profile, budgets, passes, modules, rows, *, jobs="1"))]
     fn capture(
       layout: String,
       profile: String,
       budgets: String,
       passes: bool,
       modules: Vec<Build>,
-      rows: Option<&str>,
+      rows: Option<Capture<'_>>,
+      jobs: &str,
     ) -> PyResult<Self> {
-      Run::capture(layout, rows, profile, budgets, passes, modules)
+      let input = match &rows {
+        Some(Capture::Json(text)) => Input::Rows(text.extract()?),
+        Some(Capture::Packed(path)) => Input::Packed(path),
+        None => Input::Selected,
+      };
+      let jobs = workers(jobs).map_err(PyValueError::new_err)?;
+      Run::capture_with(layout, input, profile, budgets, passes, modules, jobs)
         .map(Self)
         .map_err(PyValueError::new_err)
     }
@@ -121,8 +138,10 @@ mod rules {
         .map_err(PyValueError::new_err)
     }
 
-    fn replay(&self) -> PyResult<(bool, String, String)> {
-      let report = self.0.replay().map_err(PyValueError::new_err)?;
+    #[pyo3(signature = (*, jobs="1"))]
+    fn replay(&self, jobs: &str) -> PyResult<(bool, String, String)> {
+      let jobs = workers(jobs).map_err(PyValueError::new_err)?;
+      let report = self.0.replay_with(jobs).map_err(PyValueError::new_err)?;
       let (same, line) = self.0.compare(&report);
       Ok((same, line, report.to_string()))
     }

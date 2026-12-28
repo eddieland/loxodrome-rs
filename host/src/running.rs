@@ -59,6 +59,7 @@ pub struct Running {
   calls: usize,
   /// Steps that are left, for all that comes.
   left: u64,
+  pub(crate) out_of_fuel: bool,
   judge: TypedFunc<(i32, i32), i32>,
   /// Steps of the last call, with so many for each word.
   pub steps: u64,
@@ -188,6 +189,7 @@ impl Running {
       things: 0,
       calls: 0,
       left: STEPS * u64::from(times),
+      out_of_fuel: false,
       judge,
       steps: 0,
       words: 0,
@@ -199,9 +201,24 @@ impl Running {
   /// For a map with so many things. All at the start, so that it does not
   /// matter which of them come first.
   pub fn expect(&mut self, things: usize) {
-    let all = STEPS.saturating_add(STEPS_EACH.saturating_mul(things as u64));
-    self.left = all.saturating_mul(self.times.into());
+    self.left = self.allowance(things);
     (self.things, self.calls) = (things, 0);
+  }
+
+  fn allowance(&self, things: usize) -> u64 {
+    let all = STEPS.saturating_add(STEPS_EACH.saturating_mul(things as u64));
+    all.saturating_mul(self.times.into())
+  }
+
+  pub(crate) fn charged(&self, cap: Option<u64>) -> u64 {
+    self
+      .allowance(self.things)
+      .min(cap.unwrap_or(u64::MAX))
+      .saturating_sub(self.left)
+  }
+
+  pub(crate) fn cap(&mut self, steps: u64) {
+    self.left = self.left.min(steps);
   }
 
   pub fn judge(&mut self, first: i32, second: i32) -> Result<i32, String> {
@@ -224,7 +241,8 @@ impl Running {
     }
     answer.map_err(|error| {
       // It could have gone on, had those before it not taken so much.
-      let slow = most < one && matches!(error.downcast_ref(), Some(Trap::OutOfFuel));
+      self.out_of_fuel = matches!(error.downcast_ref(), Some(Trap::OutOfFuel));
+      let slow = most < one && self.out_of_fuel;
       if slow {
         self.slowly()
       } else {
