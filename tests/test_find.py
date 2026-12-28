@@ -387,3 +387,16 @@ def test_repeated_link_shows_one_path_but_keeps_the_evidence(compiled: Path) -> 
     assert "Net -> corner -> part_of" in answer["reason"]
     assert "part_of -> part_of" not in answer["reason"]
     assert any(u["path"][-2:] == ["part_of", "part_of"] for u in answer["matches"])
+
+
+def test_like_draft_beside_schema(invented: Path) -> None:
+    for suffix in (".py", ".toml"):
+        shutil.copyfile(invented / ("rules/repair" + suffix), invented / ("draft" + suffix))
+    result = subprocess.run([LOX, "find", "--like", "draft.py", "--json"], cwd=invented, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["rules"][0]["id"] == "post.repair"
+    assert not (invented / "rules/draft.py").exists()
+
+
+def test_like_rejects_an_unrelated_source_schema() -> None:
+    assert "another schema" in find(PLAY, "--like", str(PARK / "rules/post_room.py"), status=2)

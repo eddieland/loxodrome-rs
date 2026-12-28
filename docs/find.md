@@ -48,7 +48,8 @@ the built settings. External profiles and actual rows are outside the search.
 `--words` ranks shared words, simple English forms and rare terms locally.
 Read the matching line from the id, title, description, settings or example
 name. A use filter can narrow these hits. `--like` takes a rule file with its
-usual build inputs or a module. It shows up to five neighbours, weighting
+usual build inputs or a module. A Python draft and its TOML can sit beside
+`schema.toml`. It shows up to five neighbours, weighting
 compiled uses 60% and words 40%. Check the shared clues before copying.
 
 All 36 park rules have titles. “Clearance” finds `chute.crossings`, but

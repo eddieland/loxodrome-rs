@@ -44,9 +44,19 @@ def sections(
         for file in files:
             try:
                 use = _package(file)
+                source = file
+                if file.suffix == ".py" and file.parent.resolve() == schema.folder.resolve():
+                    # A draft beside the schema need not join the rule set.
+                    # Move only the private copies into their usual place.
+                    builds.stage(use, schema.folder)
+                    staged = builds.root / use
+                    source = staged / "rules" / file.name
+                    source.parent.mkdir(exist_ok=True)
+                    for suffix in (".py", ".toml"):
+                        (staged / file.name).with_suffix(suffix).replace(source.with_suffix(suffix))
                 # Source declarations can print. Keep stdout for the complete report.
                 with redirect_stdout(sys.stderr):
-                    module = builds.module(file, use=use)
+                    module = builds.module(source, use=use)
                 folder = schema.folder if file.suffix == ".wasm" else builds.root / use
                 if folder not in inputs:
                     layout = (
@@ -61,6 +71,8 @@ def sections(
                 layout, measures = inputs[folder]
                 read = inspect if file.suffix == ".wasm" else core.expectations
                 section = json.loads(read(layout, module, measures))
+                if section["schema"] != schema.layout["digest"]:
+                    raise SchemaError("this rule belongs to another schema")
             except (SyntaxError, ValueError, subprocess.CalledProcessError, SchemaError) as error:
                 raise SchemaError(f"{file}: {error}") from None
             name = section["rule"]["id"]
