@@ -7,10 +7,10 @@ work. They are estimates. All measurements used four CPUs and 16 GiB.
 
 | Things | Suggested cores / RAM | Measured wall / peak, packed |
 | ---: | ---: | ---: |
-| 100,000 | 2 / 2 GiB | 1.31 s / 73 MiB |
-| 1,000,000 | 2 / 4 GiB | 5.72 s / 543 MiB |
-| 5,000,000 | 4 / 8 GiB | 32.97 s / 2.55 GiB |
-| 10,000,000 | 4 / 16 GiB | 56.92 s / 5.04 GiB |
+| 100,000 | 2 / 2 GiB | 0.68 s / 65 MiB |
+| 1,000,000 | 2 / 4 GiB | 6.27 s / 431 MiB |
+| 5,000,000 | 4 / 8 GiB | 24.53 s / 2.01 GiB |
+| 10,000,000 | 4 / 16 GiB | 46.62 s / 3.90 GiB |
 
 ## Each night
 

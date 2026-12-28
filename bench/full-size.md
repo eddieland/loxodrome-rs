@@ -1,5 +1,12 @@
 # One country on one machine
 
+**Ten million things, sixty rules, 46.62 s and 3.90 GiB** on four CPUs
+by quota. The original JSON run crossed a 12 GiB guard before judging 5M.
+With packed input, shared workers and disk batches, 30M completed and
+35M crossed the same guard while indexing. These are invented districts
+with bounded networks. See the [nightly guide](../docs/large-maps.md),
+[final sweep](#final-sweep) and [one percent changed](#second-night).
+
 ## Before changing the engine
 
 **The first failure was at five million, while loading.** At one million
@@ -59,11 +66,22 @@ takes 22 park rules and writes 38 short rules and their examples under
 The oracle checks every planted key, all missing sign letters, trial
 results, stops, missing tables and unexpected schema findings.
 
+With seed 42, the path table alone has just over 41 million vertices
+at 10M. The counts below include the other lines, polygon corners and
+point positions. The polygons omit a closing copy of the first vertex.
+
+| Rows | Path vertices | All vertices | JSON MiB | Packed MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 419,364 | 741,364 | 27.0 | 18.1 |
+| 1,000,000 | 4,106,470 | 7,326,470 | 265.6 | 180.0 |
+| 5,000,000 | 20,532,328 | 36,632,328 | 1,326.1 | 900.1 |
+| 10,000,000 | 41,000,722 | 73,200,722 | 2,650.3 | 1,799.1 |
+
 From the root, on Linux with the checkout toolchain, run the following.
 The run command inside the loop produces a report and a log when the
 map fits. Building modules and generating input are outside the clock.
 
-```sh
+```bash
 export CARGO_PROFILE_RELEASE_LTO=false
 uv sync --locked
 .venv/bin/python bench/full_size/build.py
@@ -251,6 +269,9 @@ running out of scratch space can still break a run.
 
 ## Second night
 
+These first measurements precede the smaller id, geometry and index
+tables. See also the [final replay check](#rechecking-the-second-night).
+
 Replace exactly one row in every hundred. Move a sign fault, bend a
 path, shift a post and change readings, including depths and surveyed
 heights. The ids, links, schema and rules stay fixed. The second full
@@ -374,8 +395,8 @@ claim of a pre-change byte comparison at these sizes.
 11.74 GiB. During spatial indexing RSS crossed 12 GiB after 85.43 s
 (64.94 CPU), with no judgement. The same 12 GiB process guard thus
 moved from somewhere between 1M and 5M to between 30M and 35M.
-This is a bracket on this invented distribution, not a universal row
-limit or a measurement of the OS killing a process.
+This bracket applies to this invented distribution. The OS never had
+to kill a process.
 
 To repeat a pressure probe use the packed command with `n=20000000`,
 `25000000`, `30000000` or `35000000`, four workers and disk batches.
@@ -384,3 +405,162 @@ compressed 30M data with five million more generated rows, inserting
 the extra frames at the end of each table. A fresh export of 35M has
 the same rows in order and can differ at frame boundaries. Direct
 file times will differ from pipe times.
+
+## Final sweep
+
+Each row is a fresh process on the same four-CPU machine with no other
+benchmark or build running. The OS file cache was left alone. Release
+with LTO off, seed 42. The clock starts with compiled modules and an
+existing typed snapshot on local disk.
+As above, seconds, CPU summed over threads, index includes reverse links
+and the spatial tree. Report includes assembly and writing to stdout.
+Writing provisional batches is charged to the rules.
+
+| Rows | Load | Index | 60 rules | Report | Wall | CPU | Peak MiB | Findings / gaps |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 100,000 | 0.081 | 0.030 | 0.225 | 0.007 | 0.685 | 1.266 | 65 | 1 / 3,000 |
+| 1,000,000 | 2.307 | 0.335 | 3.181 | 0.091 | 6.265 | 14.933 | 431 | 6 / 30,000 |
+| 5,000,000 | 8.265 | 2.321 | 13.048 | 0.459 | 24.533 | 57.805 | 2,059 | 30 / 150,000 |
+| 10,000,000 | 17.830 | 5.440 | 21.883 | 0.905 | 46.624 | 104.757 | 3,998 | 60 / 300,000 |
+
+The original reader with clocks took 3.81 s and 31.29 s on the two
+smaller maps in a fresh recheck before this sweep. All successful
+reports passed the oracle. `cmp` matched
+the original bytes at 100k and 1M, and the first complete serial JSON
+reports at 5M and 10M. Three additional 10k seeds (0, 137, 8192)
+matched in JSON and packed form. JSON recovery from a bad quantity,
+a missing link target and an invalid outline matched the original
+including recorded passes. A truncated packed file was refused.
+
+At 10M, loading took 38.2%, indexing 11.7%, judging 46.9% and
+finishing the report 1.9%. The rest includes setup and teardown.
+The slowest rule was `post.clear`, 6.72 s on 3,600,000 calls.
+Packed decoding and populating the columns are serial here. The frames
+are below the threshold for parallel projection. The host builds the
+reverse links and tree once. Indexing, final merging and JSON output use
+one core each in turn.
+
+**Eight cores are an estimate.** Hold the time outside judging fixed
+and give the 80.21 CPU seconds in the rule phase perfect balance on
+eight cores, allowing at least the longest rule's elapsed time. That
+gives about 35 s total. Contention, the order of the last few rules,
+extra guest instances and the storage device can change this. The
+30-minute and 32 GiB goal was already met on four CPUs with 16 GiB.
+I did not run on eight cores or measure a series of overnight runs.
+
+After building the rules and serial references as above, repeat on Linux
+from the checkout. Use distinct names for saved reference reports.
+
+```bash
+for n in 100000 1000000 5000000 10000000; do
+  python3 -m bench.full_size.packed target/full/$n.lox "$n"
+  python3 bench/full_size/run.py target/full/$n.lox target/full/after$n \
+    target/release/lox-judge --packed --jobs 4 --spill target/full
+  cmp target/full/base$n.report target/full/after$n.report
+done
+python3 bench/full_size/table.py target/full/after{100000,1000000,5000000,10000000}.jsonl
+```
+
+Here `base` means the serial JSON report saved by the commands in
+[Repeat](#repeat). Use the current binary for a complete serial reference.
+To reproduce the original failure, build the host at `fb41bcf` separately
+and preserve its two completed reports.
+
+### Rechecking the second night
+
+I repeated the one-percent edits with the final code. Each new full
+run used a fresh process, the same options as the final sweep and
+`--rule-steps 1000000000000`. This leaves room for all sixty rules.
+The full runs were isolated. Each passed the second oracle and matched
+the earlier second-night report byte for byte. Each replay independently
+matched that same file, including the trailing newline.
+
+| Rows | Full wall s | Full CPU s | Full peak MiB | Jobs refreshed | Replay s including edit | Peak MiB for both nights with trace and watch cache |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 0.704 | 1.298 | 65 | 13,019 | 0.167 | 136 |
+| 1,000,000 | 5.002 | 11.187 | 433 | 130,020 | 2.455 | 1,168 |
+| 5,000,000 | 20.608 | 51.466 | 2,065 | 650,032 | 7.284 | 5,592 |
+| 10,000,000 | 46.858 | 104.583 | 4,006 | 1,300,068 | 14.663 | 11,206 |
+
+At 10M this kept 98.61% of first-subject jobs. The replay measurements
+include some overlap with tests and use a map already in memory. Use
+them to assess the cost of keeping dependencies and the work avoided.
+Only the full run is available as a nightly command.
+
+### Final timings by rule
+
+Wall ms / CPU ms / process peak MiB to date / share of process wall time.
+Rule clocks overlap. Use `rules` for elapsed judging time. Links are
+included in `load_including_links`. RSS includes every worker.
+
+| Stage or rule | after100000 | after1000000 | after5000000 | after10000000 |
+| --- | ---: | ---: | ---: | ---: |
+| `setup` | 318.4 / 317.9 / 20 / 46.5% | 305.6 / 305.5 / 20 / 4.9% | 305.8 / 305.7 / 20 / 1.2% | 344.2 / 344.2 / 20 / 0.7% |
+| `load_including_links` | 84.9 / 81.8 / 60 / 12.4% | 2353.6 / 2332.9 / 373 / 37.6% | 8533.3 / 8479.2 / 1763 / 34.8% | 18485.8 / 18315.3 / 3470 / 39.6% |
+| `links` | 4.1 / 4.1 / 60 / 0.6% | 47.0 / 47.0 / 373 / 0.7% | 268.1 / 268.1 / 1763 / 1.1% | 656.2 / 656.2 / 3470 / 1.4% |
+| `tree` | 25.7 / 25.7 / 62 / 3.7% | 288.1 / 288.1 / 423 / 4.6% | 2052.9 / 2048.0 / 2029 / 8.4% | 4783.3 / 4766.1 / 3940 / 10.3% |
+| `validation` | 0.1 / 0.1 / 62 / 0.0% | 0.1 / 0.1 / 423 / 0.0% | 0.9 / 0.9 / 2029 / 0.0% | 4.3 / 4.3 / 3940 / 0.0% |
+| `rules` | 224.7 / 825.8 / 65 / 32.8% | 3181.0 / 11887.2 / 431 / 50.8% | 13048.0 / 46391.9 / 2059 / 53.2% | 21882.6 / 80211.8 / 3998 / 46.9% |
+| `chute.band` | 22.5 / 22.5 / 64 / 3.3% | 210.4 / 210.1 / 425 / 3.4% | 1387.9 / 1375.0 / 2034 / 5.7% | 2205.4 / 2203.4 / 3948 / 4.7% |
+| `chute.crossings` | 12.3 / 12.3 / 64 / 1.8% | 134.1 / 134.1 / 425 / 2.1% | 600.9 / 600.9 / 2034 / 2.4% | 1258.7 / 1252.2 / 3948 / 2.7% |
+| `chute.enters` | 19.7 / 19.4 / 64 / 2.9% | 183.4 / 183.4 / 425 / 2.9% | 1229.5 / 1213.4 / 2034 / 5.0% | 1989.5 / 1976.5 / 3948 / 4.3% |
+| `chute.landing` | 3.5 / 3.5 / 64 / 0.5% | 34.4 / 34.2 / 425 / 0.5% | 184.3 / 183.0 / 2034 / 0.8% | 407.5 / 403.4 / 3948 / 0.9% |
+| `chute.shade` | 4.6 / 4.6 / 64 / 0.7% | 81.9 / 81.2 / 425 / 1.3% | 219.6 / 217.9 / 2034 / 0.9% | 488.7 / 488.7 / 3948 / 1.0% |
+| `chute.steep` | 24.9 / 24.9 / 64 / 3.6% | 293.8 / 290.0 / 426 / 4.7% | 1569.1 / 1529.3 / 2037 / 6.4% | 2616.9 / 2570.4 / 3955 / 5.6% |
+| `chute.surveys` | 5.1 / 5.1 / 64 / 0.7% | 59.0 / 59.0 / 425 / 0.9% | 720.0 / 668.2 / 2034 / 2.9% | 593.8 / 589.6 / 3948 / 1.3% |
+| `chute.turns` | 6.2 / 6.2 / 64 / 0.9% | 83.3 / 83.3 / 426 / 1.3% | 349.9 / 343.6 / 2035 / 1.4% | 638.1 / 636.0 / 3950 / 1.4% |
+| `frame.length` | 2.1 / 2.1 / 64 / 0.3% | 19.3 / 19.3 / 425 / 0.3% | 102.1 / 101.4 / 2034 / 0.4% | 184.6 / 182.4 / 3948 / 0.4% |
+| `frame.posts` | 1.8 / 1.8 / 64 / 0.3% | 18.0 / 18.0 / 425 / 0.3% | 91.2 / 91.2 / 2034 / 0.4% | 183.5 / 183.4 / 3948 / 0.4% |
+| `frame.sheet` | 2.3 / 2.3 / 64 / 0.3% | 29.0 / 29.1 / 425 / 0.5% | 104.3 / 103.4 / 2034 / 0.4% | 198.3 / 198.2 / 3948 / 0.4% |
+| `net.tested` | 2.9 / 2.9 / 64 / 0.4% | 25.9 / 25.9 / 426 / 0.4% | 130.1 / 130.1 / 2036 / 0.5% | 262.9 / 255.9 / 3953 / 0.6% |
+| `path.arrivals` | 5.5 / 5.5 / 64 / 0.8% | 85.3 / 85.3 / 426 / 1.4% | 253.8 / 252.4 / 2037 / 1.0% | 529.5 / 510.6 / 3955 / 1.1% |
+| `path.branches` | 4.9 / 4.9 / 64 / 0.7% | 74.3 / 74.2 / 426 / 1.2% | 235.2 / 234.8 / 2037 / 1.0% | 480.7 / 453.9 / 3955 / 1.0% |
+| `path.camber` | 4.2 / 4.2 / 64 / 0.6% | 73.4 / 73.4 / 426 / 1.2% | 202.6 / 202.6 / 2037 / 0.8% | 428.1 / 415.4 / 3955 / 0.9% |
+| `path.change` | 6.5 / 6.5 / 64 / 0.9% | 81.0 / 81.0 / 426 / 1.3% | 304.0 / 302.2 / 2038 / 1.2% | 678.7 / 678.7 / 3957 / 1.5% |
+| `path.chord` | 8.3 / 8.2 / 64 / 1.2% | 86.6 / 86.5 / 426 / 1.4% | 380.7 / 380.3 / 2038 / 1.6% | 778.9 / 776.8 / 3957 / 1.7% |
+| `path.crest` | 6.1 / 6.1 / 64 / 0.9% | 75.8 / 75.8 / 426 / 1.2% | 316.4 / 316.3 / 2038 / 1.3% | 623.5 / 623.2 / 3957 / 1.3% |
+| `path.detour` | 7.5 / 7.5 / 64 / 1.1% | 86.5 / 85.9 / 426 / 1.4% | 422.6 / 419.1 / 2038 / 1.7% | 858.3 / 852.2 / 3957 / 1.8% |
+| `path.grade` | 4.2 / 4.2 / 64 / 0.6% | 40.7 / 40.6 / 426 / 0.7% | 203.4 / 202.1 / 2038 / 0.8% | 404.4 / 404.4 / 3957 / 0.9% |
+| `path.headroom` | 4.3 / 4.3 / 64 / 0.6% | 40.9 / 40.9 / 426 / 0.7% | 215.5 / 213.4 / 2038 / 0.9% | 422.6 / 422.4 / 3957 / 0.9% |
+| `path.join` | 8.1 / 8.1 / 64 / 1.2% | 90.5 / 90.3 / 426 / 1.4% | 452.2 / 452.2 / 2038 / 1.8% | 900.3 / 898.2 / 3957 / 1.9% |
+| `path.lip` | 4.1 / 4.1 / 64 / 0.6% | 41.0 / 41.0 / 426 / 0.7% | 206.0 / 204.7 / 2038 / 0.8% | 400.1 / 399.8 / 3957 / 0.9% |
+| `path.network` | 9.5 / 9.5 / 64 / 1.4% | 92.2 / 92.2 / 426 / 1.5% | 485.4 / 485.3 / 2038 / 2.0% | 916.9 / 916.3 / 3958 / 2.0% |
+| `path.step` | 4.6 / 4.5 / 64 / 0.7% | 40.9 / 40.9 / 426 / 0.7% | 210.0 / 209.8 / 2038 / 0.9% | 415.8 / 415.8 / 3958 / 0.9% |
+| `path.stretch` | 5.2 / 5.2 / 64 / 0.8% | 52.6 / 52.3 / 426 / 0.8% | 259.1 / 257.5 / 2038 / 1.1% | 507.3 / 505.2 / 3958 / 1.1% |
+| `path.waymarks` | 6.2 / 6.2 / 64 / 0.9% | 59.0 / 58.9 / 426 / 0.9% | 302.0 / 301.8 / 2043 / 1.2% | 617.7 / 617.6 / 3967 / 1.3% |
+| `path.width` | 4.4 / 4.4 / 64 / 0.6% | 40.9 / 40.9 / 427 / 0.7% | 237.8 / 237.8 / 2038 / 1.0% | 421.4 / 419.4 / 3958 / 0.9% |
+| `pit.sand` | 1.7 / 1.7 / 64 / 0.2% | 16.9 / 16.7 / 426 / 0.3% | 85.5 / 85.0 / 2038 / 0.3% | 165.1 / 165.1 / 3958 / 0.4% |
+| `pit.sides` | 3.3 / 3.3 / 65 / 0.5% | 32.6 / 32.6 / 428 / 0.5% | 221.4 / 221.4 / 2053 / 0.9% | 322.4 / 322.3 / 3977 / 0.7% |
+| `pit.size` | 2.7 / 2.7 / 65 / 0.4% | 27.0 / 27.0 / 430 / 0.4% | 155.5 / 154.2 / 2048 / 0.6% | 278.6 / 278.6 / 3987 / 0.6% |
+| `post.apron` | 40.7 / 40.5 / 65 / 5.9% | 447.2 / 444.2 / 431 / 7.1% | 2509.2 / 2462.5 / 2059 / 10.2% | 4559.7 / 4541.4 / 3997 / 9.8% |
+| `post.capacity` | 15.8 / 15.7 / 65 / 2.3% | 169.7 / 169.7 / 431 / 2.7% | 978.7 / 962.8 / 2058 / 4.0% | 1721.6 / 1717.4 / 3997 / 3.7% |
+| `post.clear` | 63.5 / 63.5 / 65 / 9.3% | 897.1 / 875.6 / 431 / 14.3% | 3952.7 / 3896.8 / 2059 / 16.1% | 6722.5 / 6707.0 / 3997 / 14.4% |
+| `post.depth` | 17.6 / 17.6 / 65 / 2.6% | 180.8 / 179.7 / 431 / 2.9% | 1174.6 / 1128.5 / 2058 / 4.8% | 1811.2 / 1807.1 / 3997 / 3.9% |
+| `post.load` | 15.9 / 15.9 / 65 / 2.3% | 167.2 / 167.2 / 431 / 2.7% | 849.1 / 847.1 / 2058 / 3.5% | 1636.1 / 1633.9 / 3997 / 3.5% |
+| `post.near` | 9.7 / 9.7 / 65 / 1.4% | 102.4 / 102.3 / 431 / 1.6% | 567.8 / 561.5 / 2059 / 2.3% | 1021.9 / 1017.8 / 3997 / 2.2% |
+| `post.pair` | 37.8 / 37.8 / 65 / 5.5% | 589.2 / 585.7 / 431 / 9.4% | 2261.5 / 2242.1 / 2059 / 9.2% | 4407.8 / 4388.9 / 3997 / 9.5% |
+| `post.passage` | 26.8 / 26.8 / 65 / 3.9% | 288.4 / 288.4 / 431 / 4.6% | 1670.1 / 1619.6 / 2059 / 6.8% | 2805.8 / 2798.6 / 3997 / 6.0% |
+| `post.room` | 41.7 / 41.4 / 65 / 6.1% | 1256.6 / 1184.0 / 431 / 20.1% | 2424.2 / 2395.8 / 2059 / 9.9% | 4595.6 / 4555.1 / 3997 / 9.9% |
+| `post.span` | 19.5 / 19.5 / 65 / 2.8% | 751.7 / 723.1 / 431 / 12.0% | 977.8 / 977.2 / 2059 / 4.0% | 2034.5 / 2023.9 / 3997 / 4.4% |
+| `sign.anchor` | 20.6 / 20.6 / 65 / 3.0% | 744.8 / 699.5 / 431 / 11.9% | 1467.4 / 1454.5 / 2059 / 6.0% | 2023.7 / 2022.9 / 3997 / 4.3% |
+| `sign.clutter` | 34.6 / 34.6 / 65 / 5.0% | 1184.7 / 1077.3 / 431 / 18.9% | 2274.3 / 2253.4 / 2059 / 9.3% | 4115.4 / 4089.8 / 3998 / 8.8% |
+| `sign.faces` | 12.4 / 12.4 / 65 / 1.8% | 236.7 / 232.6 / 431 / 3.8% | 741.2 / 702.1 / 2059 / 3.0% | 1249.9 / 1235.3 / 3998 / 2.7% |
+| `sign.footing` | 12.3 / 12.3 / 65 / 1.8% | 274.9 / 260.1 / 431 / 4.4% | 822.2 / 804.7 / 2059 / 3.4% | 1216.5 / 1201.4 / 3998 / 2.6% |
+| `sign.letter` | 17.4 / 17.4 / 65 / 2.5% | 346.4 / 337.2 / 431 / 5.5% | 901.8 / 892.4 / 2059 / 3.7% | 1822.4 / 1789.1 / 3998 / 3.9% |
+| `sign.mount` | 13.0 / 13.0 / 65 / 1.9% | 227.6 / 223.4 / 431 / 3.6% | 700.7 / 700.3 / 2059 / 2.9% | 1217.4 / 1215.1 / 3998 / 2.6% |
+| `sign.nearest` | 30.6 / 30.4 / 65 / 4.5% | 427.1 / 422.0 / 431 / 6.8% | 1900.6 / 1886.0 / 2059 / 7.7% | 3106.0 / 3102.5 / 3998 / 6.7% |
+| `sign.panel` | 12.0 / 12.0 / 65 / 1.8% | 150.0 / 150.0 / 431 / 2.4% | 920.6 / 909.0 / 2059 / 3.8% | 1226.8 / 1226.6 / 3998 / 2.6% |
+| `sign.projection` | 13.7 / 13.7 / 65 / 2.0% | 134.9 / 134.6 / 431 / 2.2% | 912.8 / 912.7 / 2059 / 3.7% | 1423.4 / 1410.6 / 3998 / 3.1% |
+| `sign.setback` | 12.2 / 12.2 / 65 / 1.8% | 125.2 / 125.1 / 431 / 2.0% | 883.1 / 883.1 / 2059 / 3.6% | 1288.2 / 1280.0 / 3998 / 2.8% |
+| `sign.visible` | 46.5 / 46.5 / 65 / 6.8% | 491.5 / 489.2 / 431 / 7.8% | 3014.0 / 2985.4 / 2059 / 12.3% | 4702.6 / 4685.9 / 3998 / 10.1% |
+| `slide.approach` | 1.9 / 1.9 / 65 / 0.3% | 27.7 / 25.7 / 431 / 0.4% | 104.4 / 104.4 / 2059 / 0.4% | 177.1 / 177.1 / 3998 / 0.4% |
+| `slide.gap` | 18.1 / 18.1 / 65 / 2.6% | 203.3 / 203.0 / 431 / 3.2% | 1219.7 / 1199.2 / 2059 / 5.0% | 1730.4 / 1726.3 / 3998 / 3.7% |
+| `slide.offset` | 3.0 / 3.0 / 65 / 0.4% | 31.6 / 31.6 / 431 / 0.5% | 410.3 / 386.7 / 2059 / 1.7% | 341.5 / 341.5 / 3998 / 0.7% |
+| `verge.area` | 7.8 / 7.7 / 65 / 1.1% | 77.6 / 77.6 / 431 / 1.2% | 415.9 / 411.8 / 2059 / 1.7% | 753.5 / 753.4 / 3998 / 1.6% |
+| `verge.bed` | 5.0 / 5.0 / 65 / 0.7% | 59.4 / 59.4 / 431 / 0.9% | 236.8 / 236.8 / 2059 / 1.0% | 439.2 / 437.1 / 3998 / 0.9% |
+| `verge.depth` | 4.2 / 4.2 / 65 / 0.6% | 80.4 / 78.4 / 431 / 1.3% | 302.8 / 302.8 / 2059 / 1.2% | 410.2 / 408.0 / 3998 / 0.9% |
+| `verge.drain` | 4.2 / 4.2 / 65 / 0.6% | 50.5 / 50.5 / 431 / 0.8% | 305.5 / 303.5 / 2059 / 1.2% | 415.7 / 415.4 / 3998 / 0.9% |
+| `verge.hedge` | 4.4 / 4.3 / 65 / 0.6% | 51.0 / 50.9 / 431 / 0.8% | 202.1 / 202.1 / 2059 / 0.8% | 414.5 / 414.2 / 3998 / 0.9% |
+| `assemble` | 0.2 / 0.2 / 65 / 0.0% | 0.2 / 0.2 / 431 / 0.0% | 1.0 / 1.0 / 2059 / 0.0% | 0.2 / 0.2 / 3998 / 0.0% |
+| `write` | 6.3 / 6.3 / 65 / 0.9% | 91.1 / 91.0 / 431 / 1.5% | 458.0 / 457.1 / 2059 / 1.9% | 904.9 / 904.2 / 3998 / 1.9% |
+| `total` | 685.0 / 1266.3 / 65 / 100.0% | 6265.3 / 14933.2 / 431 / 100.0% | 24533.3 / 57805.2 / 2059 / 100.0% | 46624.4 / 104757.1 / 3998 / 100.0% |

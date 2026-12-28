@@ -24,5 +24,11 @@ if __name__ == "__main__":
     runs = [column(Path(path)) for path in sys.argv[1:]]
     print("| Stage or rule | " + " | ".join(Path(path).stem for path in sys.argv[1:]) + " |")
     print("| --- |" + " ---: |" * len(runs))
-    for name in runs[0]:
+    # Worker completion order varies. Always line up the same rule id.
+    before = ["setup", "load_including_links", "links", "tree", "validation", "rules"]
+    after = ["assemble", "write", "total"]
+    rules = sorted(runs[0].keys() - set(before + after))
+    for name in before + rules + after:
+        if name not in runs[0]:
+            continue
         print(f"| `{name}` | " + " | ".join(run[name] for run in runs) + " |")
