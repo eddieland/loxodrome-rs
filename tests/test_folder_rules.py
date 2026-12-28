@@ -72,6 +72,25 @@ def test_bad_source(garden: Path) -> None:
     assert json.loads(run(garden, *command, code=3))["problems"][0]["fatal"]
 
 
+def test_spill_with_a_broken_source(garden: Path) -> None:
+    (garden / "rules/b.py").write_text("def incomplete(\n")
+    command = ["judge", ".", "--map", "map.json", "--jobs", "2", "--record-passes", "--json"]
+    report = json.loads(run(garden, *command, code=1))
+    assert list(report["builds"]) == ["swing.a", "swing.c"]
+    assert report["findings"] and report["passed"] and report["gaps"]
+    assert [stop["file"] for stop in report["stopped"]] == ["rules/b.py"]
+
+    command.extend(["--spill", "spill"])
+    # A bad directory must still fail setup, even when the build was incomplete.
+    assert run(garden, *command, code=2) == ""
+    spill = garden / "spill"
+    spill.mkdir()
+    assert json.loads(run(garden, *command, code=1)) == report
+    assert not list(spill.iterdir())
+    (garden / "map.json").write_text("{")
+    assert json.loads(run(garden, *command, code=3))["problems"][0]["fatal"]
+
+
 def test_duplicate_and_bad_settings(garden: Path) -> None:
     path = garden / "rules/c.py"
     original = path.read_text()

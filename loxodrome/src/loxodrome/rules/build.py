@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import subprocess
 import sys
@@ -222,25 +221,13 @@ def run(args: argparse.Namespace) -> int:
             flags.append("--packed")
         if args.spill:
             flags.extend(["--spill", str(args.spill)])
-        if batch and batch.errors and (args.json or args.record_passes):
-            try:
-                result = json.loads(
-                    core.judge_files([*flags, str(layout), str(rows), *loaded], sources, args.record_passes)
-                )
-            except ValueError as error:
-                raise SchemaError(str(error)) from None
-            refused = any(problem.get("fatal") for problem in result["problems"])
-            if not refused:
-                result["stopped"][:0] = batch.stopped()
-            print(json.dumps(result, indent=2))
-            return 3 if refused else 1
         if args.record_passes:
             flags.append("--record-passes")
         elif not args.json:
             flags.append("--text")
-        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources)
-        if batch and batch.errors and status in (0, 4):
-            return 1
+        # Let the host include build failures even when it streams the report from disk.
+        stopped = batch.stopped() if batch else []
+        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped)
         # Make treats every nonzero code as a failed build.
         return 0 if args.make and status == 4 else status
     if args.json:

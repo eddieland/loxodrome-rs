@@ -194,16 +194,21 @@ mod rules {
 
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
-  #[pyo3(signature = (name, args, sources=None))]
+  #[pyo3(signature = (name, args, sources=None, stopped=Vec::new()))]
   fn command(
     name: &str,
     args: Vec<String>,
     sources: Option<std::collections::BTreeMap<String, String>>,
+    stopped: Vec<std::collections::BTreeMap<String, Option<String>>>,
   ) -> PyResult<u8> {
     Ok(match name {
       "compile" => rule_compiler::command::command(args),
       "try" => loxodrome_host::trying::with_coverage(args, Some(loxodrome_profile::branches::examples)),
-      "judge" => loxodrome_host::judging::with_sources(args, &sources.unwrap_or_default()),
+      "judge" => loxodrome_host::judging::with_build(
+        args,
+        &sources.unwrap_or_default(),
+        stopped.into_iter().map(|one| serde_json::json!(one)).collect(),
+      ),
       "profile" => loxodrome_profile::command::command(args),
       _ => return Err(PyValueError::new_err(format!("no such command: {name}"))),
     })
