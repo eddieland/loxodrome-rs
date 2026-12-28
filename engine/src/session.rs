@@ -148,6 +148,8 @@ pub(crate) struct Judgement {
   emission_labels: usize,
   /// Everything that was read, also what is not on the map.
   touched: Vec<Thing>,
+  // A search away from a drawn vertex need not fit its owner's box.
+  pub(crate) interpolated_search: bool,
   pub(crate) home: Option<Home>,
   /// How far the rule that judges may look, in micrometers.
   reach: Option<f64>,
@@ -446,6 +448,7 @@ impl Session {
     self.call.scope = None;
     self.emission_format(false, 0);
     self.call.touched.clear();
+    self.call.interpolated_search = false;
     self.call.home = None;
     self.call.reach = None;
     self.call.blocked = None;

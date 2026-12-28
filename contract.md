@@ -248,8 +248,11 @@ After opening the same module with different settings, call
 cache and returns 1 for unchanged inputs, 0 for a fresh start, -1 for bad
 handles. Cached calls are handled in the engine when choosing what to judge.
 It rechecks selectors and limits, and asks for any readings it lacks.
-Map changes and input changes invalidate the readings. Examples and checked
-reads bypass the cache. `judge_remember(rule, 0)` releases it.
+Input changes invalidate the readings. A map edit invalidates them unless
+the native watch host can account for the complete snapshot change, including
+both ends of links and arrivals in previously empty searches. Only independent
+calls with recorded dependencies and sufficient fuel qualify. Examples and
+checked reads bypass the cache. `judge_remember(rule, 0)` releases it.
 
 ### What a digest is
 

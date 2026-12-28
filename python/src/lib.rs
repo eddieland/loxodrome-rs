@@ -494,14 +494,25 @@ mod rules {
   #[pymethods]
   impl WatchRule {
     #[new]
-    fn new(layout: &str, module: &[u8], measures: Vec<PyRef<'_, Measures>>, times: u32) -> PyResult<Self> {
+    #[pyo3(signature = (layout, module, measures, times, independent=false))]
+    fn new(
+      layout: &str,
+      module: &[u8],
+      measures: Vec<PyRef<'_, Measures>>,
+      times: u32,
+      independent: bool,
+    ) -> PyResult<Self> {
       let measures: Vec<_> = measures.iter().map(|m| m.0.clone()).collect();
       let mut rule = HOST
         .with(|host| loxodrome_host::Rule::new(host.as_ref()?, layout, module, &measures))
         .map_err(PyValueError::new_err)?;
       rule.allow(times);
-      rule.remember(true);
+      rule.follow(independent);
       Ok(Self(rule))
+    }
+
+    fn patch(&self, previous: &str, next: &str) -> bool {
+      self.0.patch_map(previous, next)
     }
 
     fn check(&self, layout: &str, section: &str) -> PyResult<Vec<(String, Vec<String>)>> {
@@ -519,15 +530,12 @@ mod rules {
     }
 
     fn judge(&mut self, profile: &str, aside: bool) -> PyResult<(String, usize)> {
-      let rules = if aside {
-        &mut []
+      let report = if aside {
+        loxodrome_host::report_open(&mut [], profile)
       } else {
-        std::slice::from_mut(&mut self.0)
-      };
-      let report = loxodrome_host::report_open(rules, profile).map_err(PyValueError::new_err)?;
-      if !report["stopped"][0].is_null() || !report["tried"]["stopped"][0].is_null() {
-        self.0.remember(true);
+        self.0.watched_report(profile)
       }
+      .map_err(PyValueError::new_err)?;
       Ok((report.to_string(), if aside { 0 } else { self.0.asked().judged }))
     }
   }

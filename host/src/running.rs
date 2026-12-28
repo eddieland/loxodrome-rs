@@ -136,6 +136,10 @@ impl ResourceLimiter for State {
 }
 
 impl Running {
+  pub(crate) fn grew(&self) -> bool {
+    self.memories[0].size(&self.store) > 1
+  }
+
   pub(crate) fn probe(&mut self, name: &str) -> Option<i32> {
     self
       .instance

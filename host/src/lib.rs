@@ -37,6 +37,7 @@
 )]
 
 pub mod fuzz;
+mod instant;
 pub mod judging;
 pub mod keep;
 #[cfg(test)]
@@ -304,6 +305,7 @@ pub struct Rule {
   /// The modules with the measurements that it calls.
   measures: Vec<Arc<Opened>>,
   running: Running,
+  tracking: instant::Tracking,
   /// What it asked of them, if somebody wants to know.
   costs: Option<Vec<Cost>>,
   asked: Asked,
@@ -563,6 +565,7 @@ impl Rule {
       properties,
       measures,
       running,
+      tracking: instant::Tracking::Off,
       costs: None,
       asked: Asked::default(),
       watch,
@@ -834,6 +837,9 @@ impl Rule {
             }
           }
           return Err(why);
+        }
+        if self.tracking == instant::Tracking::Calls && other != NEXT {
+          self.record_call();
         }
       }
       if let Some(batch) = &mut self.batch

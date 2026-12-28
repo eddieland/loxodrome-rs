@@ -1,4 +1,4 @@
-//! Optional reuse for a host reviewing settings on an unchanged map.
+//! Optional reuse for a host reviewing settings and watched snapshots.
 //! Save coordinates, never place handles. Look up exceptions again, including
 //! for things previously switched off (which may need a first measurement).
 use std::collections::HashMap;
@@ -7,10 +7,20 @@ use super::{Destination, Gap, Object, RULES, Rule, Thing, Value, session, with};
 
 #[derive(Default)]
 pub(super) struct Cache {
-  map: (i32, u64),
+  pub(super) map: (i32, u64),
+  pub(super) skipped: u64,
   // A pair can emit several readings. Keep passes and uncertain readings
   // too. Only comparison with the current settings can tell them apart.
-  readings: HashMap<(i32, i32), Vec<Saved>>,
+  pub(super) readings: HashMap<(i32, i32), Job>,
+}
+
+#[derive(Default)]
+pub(super) struct Job {
+  // Empty dependencies never survive a map edit.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(super) inputs: Box<[Thing]>,
+  pub(super) steps: u64,
+  answers: Vec<Saved>,
 }
 
 #[derive(Clone)]
@@ -52,6 +62,7 @@ pub(super) fn transfer(previous: i32, next: i32) -> i32 {
     if !same {
       cache.readings.clear();
     }
+    cache.skipped = 0;
     after.cache = Some(cache);
     i32::from(same)
   })
@@ -66,7 +77,16 @@ impl Rule {
     if self.saving()
       && let (Some(cache), Some(key)) = (&mut self.cache, self.now)
     {
-      cache.readings.entry(key).or_default().push(reading);
+      // Most jobs have exactly one answer. Vec::push would reserve four.
+      cache
+        .readings
+        .entry(key)
+        .or_insert_with(|| Job {
+          answers: Vec::with_capacity(1),
+          ..Job::default()
+        })
+        .answers
+        .push(reading);
     }
   }
 
@@ -93,9 +113,11 @@ impl Rule {
       cache.readings.clear();
       cache.map = map;
     }
-    let Some(readings) = cache.readings.get(&key).cloned() else {
+    let Some(job) = cache.readings.get(&key) else {
       return false;
     };
+    cache.skipped = cache.skipped.saturating_add(job.steps);
+    let readings = job.answers.clone();
     // An emitted target owns its names. Never append those names to the
     // judgement, where they would leak into the next candidate.
     let restore = |named: Vec<Thing>| {

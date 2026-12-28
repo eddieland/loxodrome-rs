@@ -11,6 +11,8 @@ pub mod explain;
 pub mod pieces;
 mod reuse;
 mod verdict;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod watch;
 
 use std::borrow::Cow;
 use std::cell::RefCell;

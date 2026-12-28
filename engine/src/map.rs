@@ -255,6 +255,9 @@ pub struct Columns {
   missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
+  /// Bytes of replaced rows in a watched snapshot, to bound appended storage.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) replaced_bytes: usize,
   /// Where everything lies, once somebody asks.
   tree: OnceLock<Tree>,
 }

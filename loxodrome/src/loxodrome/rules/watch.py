@@ -46,6 +46,7 @@ def run(args: argparse.Namespace) -> int:
         with TemporaryDirectory(prefix="lox_watch_") as work:
             watch = _Watch(Path(work).resolve(), file, rows, args.profile)
             watch.compiler.live = not args.once
+            watch.fresh = args.once
             try:
                 return _loop(watch, last, state if args.once else None, args.json)
             finally:
@@ -116,6 +117,7 @@ class _Watch:
         self.override = Path("target/try", self.use, self.settings.name)
         self.sources: Record = {}
         self.compiler = Compiler(work, file)
+        self.fresh = False
         self.module: Module | None = None
         self.active: Module | None = None
         self.checked: list[tuple[str, list[str]]] | None = None
@@ -224,7 +226,9 @@ class _Watch:
             with suppress(ValueError):
                 if core.fill_settings(self.layout, self.active.section, settings) == module.section:
                     return
-        self.rule = core.WatchRule(self.layout, module.wasm, self.measures, module.times)
+        self.rule = core.WatchRule(
+            self.layout, module.wasm, self.measures, module.times, not self.fresh and self.file.suffix in (".py", ".ts")
+        )
         self.active = module
 
     def evaluate(self, current: Record) -> Record:
@@ -249,13 +253,22 @@ class _Watch:
         except ValueError as error:
             wrong = str(error)
         result = dict(build=dict(rule=self.name, file=str(self.file)), examples=dict(examples))
+        if self.opened is not None:
+            core.select(self.opened)
         if self.map_stamp != current["rows"] or not current["rows"]:
             data = self.rows.read_text(encoding="utf-8")
             if not self.map_stamp or data != self.raw:
-                self.raw, self.map_layout = data, ""
+                if not (
+                    self.opened is not None
+                    and self.layout == self.map_layout
+                    and not self.refused
+                    and self.rule.patch(self.raw, data)
+                ):
+                    # A refused patch can have partially changed the map.
+                    # Never refresh its schema or reuse readings from it.
+                    self.map_layout = ""
+                self.raw = data
             self.map_stamp = current["rows"]
-        if self.opened is not None:
-            core.select(self.opened)
         if self.layout != self.map_layout and not (
             self.map_layout and not self.refused and core.refresh_schema(self.map_layout, self.layout)
         ):

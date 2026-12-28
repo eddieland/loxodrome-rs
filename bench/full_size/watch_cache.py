@@ -7,27 +7,50 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from loxodrome.rules import core
 from loxodrome.rules.watch import _Watch
+
+if __package__:
+    from .park import changed
+else:
+    from park import changed
 
 
 def compare(size: int) -> None:
-    """A settings recheck reuses readings. Replacing the map invalidates every one."""
+    """Compare reused answers to a separate build and full load of the same input."""
     base = Path("target/full")
-    with TemporaryDirectory() as tmp:
-        watch = _Watch(Path(tmp).resolve(), base / "country/rules/sign_mount.py", base / f"{size}.json", None)
-        for stage, calls in [("first", size * 3 // 10), ("same", 0), ("second", size * 3 // 10)]:
+    source = base / "country/rules/sign_mount.py"
+    total = size * 3 // 10
+    # This rule reads only its own sign. One district out of seven changes
+    # a sign, plus the two districts where the planted fault moves.
+    signs = sum(changed(i)[0] == "sign" for i in range(size // 100))
+    with TemporaryDirectory() as tmp, TemporaryDirectory() as control:
+        watch = _Watch(Path(tmp).resolve(), source, base / f"{size}.json", None)
+        previous = b""
+        for stage, calls in [("first", total), ("same", 0), ("second", signs), ("fresh", total)]:
             if stage == "second":
                 watch.rows = base / f"second{size}.json"
+            if stage == "fresh":
+                assert watch.opened is not None
+                core.drop_map(watch.opened)
+                watch = _Watch(Path(control).resolve(), source, watch.rows, None)
             before = time.monotonic()
             result = watch.evaluate(watch.inputs())
             wall = time.monotonic() - before
+            # Evaluator wall seconds and process high water to date, MiB.
             peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
             print(stage, result["calls"], wall, peak, flush=True)
-            assert result["calls"] == calls
+            assert result.pop("calls") == calls
             oracle = json.loads(watch.rows.with_suffix(".expected").read_bytes())
             assert not result["judge"]["stopped"] and not result["judge"]["problems"]
             keys = [f["key"] for f in result["judge"]["findings"]]
             assert keys == [k for k in oracle["keys"] if k.startswith("sign.mount/")]
+            answer = json.dumps(result, ensure_ascii=False).encode()
+            if stage in ("same", "fresh"):
+                assert answer == previous
+            previous = answer
+        assert watch.opened is not None
+        core.drop_map(watch.opened)
 
 
 if __name__ == "__main__":

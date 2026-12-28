@@ -1,0 +1,254 @@
+"""Run uv run --locked python -m tests.test_watch_edits for 3,000 live saves against fresh processes."""
+
+import json
+import os
+import random
+import select
+import signal
+import subprocess
+import time
+from collections import Counter
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tests.test_watch import LOX, MAP, PARK, RULE, SCHEMA, Record, park
+
+PROFILE = Path("busy.toml")
+
+
+@contextmanager
+def _watch(root: Path, source: Path) -> Iterator[subprocess.Popen[bytes]]:
+    park(root, source)
+    (root / PROFILE).write_text("")
+    command: list[str | Path] = [LOX, "watch", source, "--json", "--map", MAP, "--profile", PROFILE]
+    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE) as proc:
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGINT)
+                assert proc.wait(20) == 130
+
+
+def _answer(proc: subprocess.Popen[bytes]) -> bytes:
+    assert proc.stdout and select.select([proc.stdout], [], [], 30)[0], "watch missed a save"
+    line = proc.stdout.readline()
+    assert line, proc.poll()
+    return line
+
+
+def _verdict(line: bytes) -> bytes:
+    # Only the count of calls made this turn may differ. Keep the exact JSON
+    # including digests, order, duplicate keys, example failures and the diff.
+    calls = json.loads(line).get("calls")
+    if calls is None:
+        return line
+    return line.replace(f', "calls": {calls}, "diff": '.encode(), b', "diff": ', 1)
+
+
+def _compare(root: Path, proc: subprocess.Popen[bytes], turn: str) -> tuple[Record, int]:
+    live = _answer(proc)
+    # --once saves just the last successful comparison point, separate from
+    # the live one. A new process must build, open, index and judge afresh.
+    assert isinstance(proc.args, list)
+    fresh = subprocess.run([*proc.args, "--once"], cwd=root, capture_output=True, timeout=30)
+    assert fresh.returncode in (0, 1, 2, 3) and fresh.stdout, fresh.stderr
+    a, b = _verdict(live), _verdict(fresh.stdout)
+    if a != b:
+        i = len(os.path.commonprefix([a, b]))
+        raise AssertionError(f"{turn} at byte {i}\nwatch {a[i : i + 300]!r}\nfresh {b[i : i + 300]!r}")
+    return dict(json.loads(live)), json.loads(fresh.stdout).get("calls", 0)
+
+
+def _rows() -> Record:
+    # Space pairs well apart. Most edits touch only one or two searches.
+    posts, slides = [], []
+    for i in range(25):
+        x = i * 100_000
+        posts.append(dict(id=f"P/{i}", geometry=[x, 0], age_group=None))
+        slides.append(
+            dict(id=f"S@{i}", geometry=[[x - 5000, 13000], [x + 5000, 13000]], posts=[f"P/{i}"], age_group=None)
+        )
+    return dict(crs="OGC:CRS84", post=posts, slide=slides, net=[])
+
+
+def _move(root: Path, rows: Record, rng: random.Random) -> Iterator[str]:
+    posts, slides = rows["post"], rows["slide"]
+    # Most turns leave ids and order alone. Others replace a table,
+    # invalidate a reverse link or move into a previously empty search.
+    for _ in range(rng.randrange(8, 24)):
+        post, slide = rng.choice(posts), rng.choice(slides)
+        x = rng.choice(posts)["geometry"][0]
+        change = rng.choice(("move slide", "move post", "link", "group", "links"))
+        if change == "move slide":
+            y = rng.randint(-21000, 21000)
+            slide["geometry"] = [[x - 5000, y], [x + 5000, y]]
+        elif change == "move post":
+            post["geometry"] = [x + rng.randint(-3000, 3000), rng.randint(-5000, 5000)]
+        elif change == "group":
+            row = rng.choice([slide, post])
+            row["age_group"] = rng.choice([value for value in [None, "toddlers", "all"] if value != row["age_group"]])
+        else:
+            target = rng.choice([p["id"] for p in posts if p["id"] not in slide["posts"]])
+            slide["posts"] = [target] * (1 if change == "link" else rng.randint(2, 4))
+        (root / MAP).write_text(json.dumps(rows))
+        yield change
+
+    slide = rng.choice(slides)
+    links = slide.pop("posts")
+    (root / MAP).write_text(json.dumps(rows))
+    yield "missing link"
+    slide["posts"] = links
+    (root / MAP).write_text(json.dumps(rows))
+    yield "restore link"
+
+
+def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
+    rule = source.read_text()
+    settings = source.with_suffix(".toml")
+    name = source.stem.replace("_", ".")
+    file = root / source
+    rows = _rows()
+    slides = rows["slide"]
+    (root / MAP).write_text(json.dumps(rows))
+    yield "draw"
+    while True:
+        yield from _move(root, rows, rng)
+        scenarios = ["row", "refused", "broken", "gone", "rename", "id", "settings", "profile", "schema", "source"]
+        rng.shuffle(scenarios)
+        for what in scenarios:
+            if what == "row":
+                extra = dict(rng.choice(slides), id="N#%")
+                slides.insert(rng.randrange(len(slides)), extra)
+                (root / MAP).write_text(json.dumps(rows))
+                yield "add"
+                slides.remove(extra)
+                (root / MAP).write_text(json.dumps(rows))
+                yield "remove"
+            elif what == "refused":
+                (root / MAP).write_text(rng.choice(['{"crs":"bad"}', '{"crs":"OGC:CRS84","slide":[]}']))
+                yield "refused or absent"
+                (root / MAP).write_text(json.dumps(rows))
+                yield "restore map"
+            elif what == "profile":
+                mm = rng.randint(900, 1900)
+                (root / PROFILE).write_text(f'[shared]\nversion=2\nwhy="Extra space"\npassage_mm={mm}\n')
+                yield what
+            elif what == "settings":
+                (root / settings).write_text("trial = true\n" + settings.read_text())
+                yield what
+                (root / settings).write_text(settings.read_text())
+                yield "active"
+            elif what == "schema":
+                schema = SCHEMA.read_text().replace("value = 1500", f"value = {rng.randint(1400, 1499)}")
+                if rng.getrandbits(1):
+                    schema += '\n[kind.Post.painted]\nholds = "yes or no"\nabout = "Painted"\n'
+                (root / SCHEMA).write_text(schema)
+                yield what
+                (root / SCHEMA).write_text(SCHEMA.read_text())
+                yield "restore schema"
+            else:
+                if what == "gone":
+                    file.unlink()
+                elif what == "rename":
+                    file.rename(file.with_name("moved.py"))
+                elif what == "broken":
+                    file.write_text("def unfinished(")
+                elif what == "id":
+                    file.write_text(rule.replace(name, "post.test"))
+                else:
+                    edits = {
+                        "post.clear": ("mm(300)", "mm(299)"),
+                        "post.near": ("post.place().distance_to(frame)", "post.distance_to(frame)"),
+                        "post.room": ("post.distance_to(frame)", "post.place().distance_to(frame)"),
+                        "post.load": ("count += 1", "count += 2"),
+                    }
+                    file.write_text(rule.replace(*edits[name]))
+                yield what
+                if what == "rename":
+                    file.with_name("moved.py").rename(file)
+                else:
+                    file.write_text(rule)
+                yield "mend"
+
+
+def _run(source: Path, turns: int, seed: int) -> Counter[str]:
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        counts: Counter[str] = Counter()
+        with _watch(root, source) as proc:
+            assert _compare(root, proc, "start")[0]["calls"]
+            saves = _edits(root, source, random.Random(seed))
+            for i in range(turns):
+                change = next(saves)
+                result, calls = _compare(root, proc, f"{source} {seed=} save {i + 1} ({change})")
+                counts[change] += 1
+                if change.startswith("move") and 0 < result["calls"] < calls:
+                    counts["partial moves"] += 1
+                if change in ("gone", "rename", "broken"):
+                    assert "error" in result["build"]
+                elif change != "refused or absent":
+                    assert not result["judge"]["problems"]
+        return counts
+
+
+def test_live_bytes() -> None:
+    assert _run(RULE, turns=5, seed=42)["partial moves"] > 0
+
+
+def test_helper_and_budget(tmp_path: Path) -> None:
+    helper = tmp_path / PARK / "helpers.py"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("REVISION = 5\n")
+    with _watch(tmp_path, RULE) as proc:
+        _compare(tmp_path, proc, "start")
+        rule = "from tests.park.helpers import REVISION\n" + RULE.read_text().replace("version=5", "version=REVISION")
+        (tmp_path / RULE).write_text(rule)
+        _compare(tmp_path, proc, "import")
+        for version in [6, 5]:
+            helper.write_text(f"REVISION = {version}\n")
+            changed, _ = _compare(tmp_path, proc, "helper")
+            assert changed["judge"]["builds"]["post.clear"]["version"] == version
+        budgets = tmp_path / PARK / "budgets.toml"
+        budgets.write_text('["post.clear"]\ntimes = 2\nwhy = "Check every slide"\n')
+        raised, _ = _compare(tmp_path, proc, "budget")
+        assert raised["judge"]["builds"] != changed["judge"]["builds"]
+        budgets.unlink()
+        _compare(tmp_path, proc, "restore budget")
+
+
+def test_superseded_save_and_killed_build(tmp_path: Path) -> None:
+    with _watch(tmp_path, RULE) as proc:
+        _compare(tmp_path, proc, "start")
+        for kill in [False, True]:
+            marker = tmp_path / f"waiting-{kill}"
+            file = tmp_path / RULE
+            file.write_text(
+                f"import os, time\nfrom pathlib import Path\nmarker = Path({str(marker)!r})\n"
+                "marker.write_text(str(os.getpid()))\nwhile marker.exists():\n    time.sleep(0.01)\n"
+            )
+            for _ in range(500):
+                if marker.exists() and marker.stat().st_size:
+                    break
+                time.sleep(0.02)
+            pid = int(marker.read_text())
+            assert pid != proc.pid
+            if kill:
+                os.kill(pid, signal.SIGKILL)
+                assert "error" in json.loads(_answer(proc))["build"]
+            file.write_text(RULE.read_text().replace("version=5", f"version={6 + int(kill)}"))
+            marker.unlink()
+            _compare(tmp_path, proc, "recover" if kill else "supersede")
+
+
+if __name__ == "__main__":
+    test = ["post_clear", "post_load", "post_near", "post_room"]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [pool.submit(_run, PARK / f"rules/{name}.py", 750, 42 + i) for i, name in enumerate(test)]
+        counts = sum((job.result() for job in jobs), Counter())
+        partial = counts.pop("partial moves", 0)
+        assert partial > 0
+        print(f"{counts.total()} matching saves, {partial} moves judged in part", counts)

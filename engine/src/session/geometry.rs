@@ -290,6 +290,7 @@ impl Session {
       self.not_known(crate::judge::MISSING_THING_CODE, from.thing);
       return None;
     }
+    let interpolated = but < 0 && map.ecef(from.thing).get(from.index) != Some(&from.ecef);
     let positions = Thing::try_from(but).map_or(vec![from.ecef], |but| map.ecef(but).to_vec());
     // A usable outline can rule out a distant omission. An unlocated
     // member of a requested kind can change even an empty answer.
@@ -342,6 +343,7 @@ impl Session {
         return None;
       }
     }
+    self.call.interpolated_search |= interpolated;
     self.call.touched.extend(found.iter().map(|one| one.1));
     let numbers = found.into_iter().map(|one| one.1.into()).collect();
     let list = self.lists.put(numbers);

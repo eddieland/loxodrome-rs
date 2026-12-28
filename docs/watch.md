@@ -34,6 +34,20 @@ A limit edit can reuse the open map and saved readings. The new settings
 must give the same declaration as a fresh build, including the choice
 between rounded and exact comparisons.
 
-Changing the map bytes reopens the map and invalidates the saved readings
-for the entire rule. See [save timings](../bench/instant.md) and the
+## When a map changes
+
+Save the complete JSON map as before. Watch can apply a small set of row
+replacements to the open map. It compares both snapshots, rebuilds links
+and the spatial index, and checks only the calls that may have changed.
+Those include readers of the old row and searches that a new neighbour
+could enter. A miss is a dependency too.
+
+An addition, removal, reordered id, coverage change or uncertain input can
+require a full load. Watch also reloads periodically to release old geometry.
+A changed rule body still runs on every subject. Rust and custom measurement
+modules can carry state between calls, so watch reuses the map but asks
+those modules again. Memory growth, a stop or a doubtful fuel total also
+requires a fresh judgement. `--once` runs a full check.
+
+See [save timings](../bench/instant.md) and the
 [second-night experiment](../bench/full-size.md#second-night).

@@ -5,6 +5,8 @@
 mod named;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod packed;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod patch;
 mod refusal;
 #[cfg(not(target_arch = "wasm32"))]
 mod snapshot;

@@ -454,7 +454,11 @@ def languages() -> None:
                     )
                     if i % 25 == 24:
                         print(suffix, i + 1, "saves matched", flush=True)
-                assert reused >= 45, reused
+                if suffix == "rs":
+                    # An arbitrary Rust guest may carry state between calls.
+                    assert reused == 0
+                else:
+                    assert reused >= 45, reused
             for copy in (root, oracle):
                 (copy / source).unlink()
 
