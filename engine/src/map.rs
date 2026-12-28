@@ -324,6 +324,19 @@ impl Map {
     self.kinds.get(thing as usize).copied().unwrap_or(NOT_HERE)
   }
 
+  /// One-based row in the input table for a live thing. Rejected rows
+  /// carry their own source row in the diagnostic.
+  pub fn source_row(&self, thing: Thing) -> Option<usize> {
+    (self.kind(thing) != NOT_HERE).then(|| {
+      self
+        .source_rows
+        .get(&thing)
+        .copied()
+        .unwrap_or(self.rows[thing as usize] as usize)
+        + 1
+    })
+  }
+
   /// True for area kinds only. A closed line remains a line.
   pub fn is_area(&self, thing: Thing) -> bool {
     let kind = self.layout.get(usize::from(self.kind(thing)));

@@ -102,13 +102,10 @@ impl Map {
         }
       }
       for (i, thing) in self.things(k as u8).enumerate() {
-        let index = self
-          .source_rows
-          .get(&thing)
-          .copied()
-          .unwrap_or(self.rows[thing as usize] as usize);
-        if index != i {
-          ordinals.insert(self.id(thing).to_owned(), index + 1);
+        if let Some(row) = self.source_row(thing)
+          && row != i + 1
+        {
+          ordinals.insert(self.id(thing).to_owned(), row);
         }
       }
       rows.insert(self.layout[k].name.clone(), LiveRows(self, k as u8));

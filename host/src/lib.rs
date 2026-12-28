@@ -36,6 +36,7 @@
   rustdoc::invalid_codeblock_attributes
 )]
 
+mod diagnostics;
 pub mod fuzz;
 pub mod judging;
 pub mod keep;
