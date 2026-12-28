@@ -3,7 +3,7 @@
 The command here is `lox watch`, running the park's **post.clear** in
 [Python](../tests/park/rules/post_clear.py), [TypeScript](../tests/park/rules/post_clear.ts)
 and [Rust](../tests/park/rules/post_clear.rs).
-It already keeps the map on a source save. Its Python path builds with line information,
+The original watcher already kept the map on a source save. Its Python path builds with line information,
 runs the examples and judges the map. It skips the formatter and external type checker
 used by some other commands. Timings of a separate `make try` include different work.
 
@@ -50,7 +50,101 @@ OS caches left alone. Creating the input is outside both clocks.
   shared pages in each process and can miss shorter peaks. It excludes the
   driver, which generates maps and consumes the answers.
 
-## Where the time went
+## Live results
+
+The comparison below uses the same machine and clock as the phase table.
+Run the current driver on the branch and on `d33cd87` with just
+`bench/instant.py` copied across. Use a separate installed build for each
+revision. These runs have no phase probes. Each side gets a new checkout
+of the invented park for each process. Finish other builds first.
+
+```sh
+.venv/bin/python bench/instant.py --languages py --turns 0 --edits 0 --repeat 20 > target/saves.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 21 --edits 21 >> target/saves.jsonl
+.venv/bin/python bench/instant.py --languages ts --turns 0 --edits 0 --repeat 6 >> target/saves.jsonl
+.venv/bin/python bench/instant.py --languages ts,rs --turns 7 --edits 7 >> target/saves.jsonl
+.venv/bin/python bench/instant.py --table < target/saves.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 101 --edits 51 --no-rss > target/pipe.jsonl
+.venv/bin/python bench/instant.py --table < target/pipe.jsonl
+```
+
+For cold repetitions I alternated revisions, using separate launches
+instead of `--repeat`. Each run of successive edits contributes its first
+cold observation too. The two Rust cold starts per revision are single
+observations, one per size. The private Cargo target starts empty each time.
+
+### Python saves without a memory sampler
+
+The parent reads one complete JSON line from the pipe. This longer run
+leaves out the extra thread walking `/proc` for memory every 10 ms.
+It keeps every turn, including the first edit and periodic full map reloads.
+Values are milliseconds, **median / p95** by nearest rank.
+
+| Edit | Saves each | Before | Watch |
+| --- | ---: | ---: | ---: |
+| Rule on 32 rows | 101 | 251.8 / 540.4 | 81.0 / 174.5 |
+| Rule on 100,000 rows | 101 | 563.5 / 756.8 | 247.8 / 309.9 |
+| 1% of 100,000 rows | 51 | 760.4 / 961.6 | 311.2 / 436.0 |
+
+The 32-row p95 beat 300 ms. Of 101 saves, 91 finished in under 100 ms.
+The 100,000-row p95 missed 300 ms by 10 ms. Moving 1% of the rows was
+2.44× as fast at the median and 2.21× at p95. On 50 edits the host made
+1,000 calls. It made all 50,000 on one periodic reload. The verdict bytes
+for all 255 answers matched the corresponding baseline runs.
+
+### Timings with memory sampling
+
+Each memory column is the **median / p95** of the peak summed RSS per
+answer, in MiB. Times are again **median / p95** in ms. The shorter
+series is a separate measurement. Its p95 can be quite different.
+
+| New rule body | Saves each | Before | Watch | Before MiB | Watch MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python 32 | 21 | 274.4 / 632.4 | 82.4 / 117.6 | 54.6 / 55.0 | 50.7 / 70.3 |
+| Python 100,000 | 21 | 654.2 / 1,056.0 | 269.3 / 509.3 | 223.5 / 225.1 | 277.3 / 295.2 |
+| TypeScript 32 | 7 | 496.6 / 952.3 | 305.5 / 534.6 | 179.0 / 184.2 | 192.1 / 201.5 |
+| TypeScript 100,000 | 7 | 1,003.6 / 1,304.5 | 531.0 / 679.7 | 345.2 / 354.4 | 412.0 / 423.5 |
+| Rust 32 | 7 | 10,495.3 / 11,744.7 | 10,003.4 / 11,060.0 | 491.1 / 499.3 | 493.3 / 499.5 |
+| Rust 100,000 | 7 | 10,035.5 / 10,426.5 | 8,618.4 / 9,307.0 | 653.8 / 659.0 | 656.0 / 661.6 |
+
+A new body still requires all 50,000 subjects in the larger park. Each
+version of the Rust rule still goes through optimized code generation.
+A single new Rust save can still take more than ten seconds.
+
+| 1% of 100,000 rows | Saves each | Before | Watch | Before MiB | Watch MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python | 21 | 763.6 / 895.1 | 336.3 / 460.5 | 301.5 / 302.4 | 274.9 / 274.9 |
+| TypeScript | 7 | 863.1 / 1,252.2 | 358.0 / 552.8 | 299.9 / 302.1 | 365.7 / 367.8 |
+| Rust | 7 | 847.4 / 1,123.0 | 408.5 / 624.2 | 301.9 / 302.7 | 201.0 / 202.9 |
+
+The median improved by 2.27× for Python, 2.41× for TypeScript and 2.07×
+for Rust, including indexing and output. At p95 the factors were 1.94×,
+2.27× and 1.80×. Python and TypeScript asked 1,000 subjects on every
+edit here. Rust asked all 50,000 since it can carry state. All three
+benefited from reusing most of the loaded rows.
+
+| First answer | Starts each | Before | Watch | Before MiB | Watch MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Python 32 | 21 | 449.6 / 573.7 | 451.5 / 580.2 | 40.0 / 40.5 | 53.5 / 55.5 |
+| Python 100,000 | 21 | 1,374.1 / 1,649.0 | 1,174.7 / 1,508.3 | 200.5 / 201.1 | 270.4 / 270.8 |
+| TypeScript 32 | 7 | 1,009.6 / 1,130.1 | 981.7 / 1,367.5 | 160.7 / 168.3 | 163.4 / 172.3 |
+| TypeScript 100,000 | 7 | 1,730.0 / 2,001.0 | 1,710.7 / 2,310.8 | 200.5 / 201.0 | 253.1 / 253.5 |
+| Rust 32 | 1 | 69,480.4 | 70,166.4 | 1,113.9 | 1,093.1 |
+| Rust 100,000 | 1 | 70,337.9 | 68,563.9 | 1,084.9 | 1,094.2 |
+
+Python startup changed by +0.4% at the small median and −14.5% at the
+large median. Both p95s stayed within the 5% budget. TypeScript cold
+medians improved slightly, but the slowest starts grew 21% and 15%.
+One start per size cannot establish a bound for Rust.
+
+The largest ratio of p95 memory in these tables was 1.37× on the small
+Python start. Keeping more in memory costs space even while waiting for
+a save. An earlier version held the TypeScript checker during the first
+large load and reached 355 MiB. Watch now releases it before loading a
+map of at least 1 MiB and pays to start it again at the next source edit.
+The samples give no memory bound for a different rule or map.
+
+## Where the time went before the change
 
 On 32 rows, polling and starting the Python worker took 80 and 61 ms
 at the median. The native compiler took 2.2 ms. TypeScript spent 210 ms
@@ -165,4 +259,8 @@ module digests differed even on two cold runs.
 The [mixed park check](full-size.md#second-night) counts calls for
 `sign.mount`. On the 100,000-row map it took 30,000 calls to start,
 zero on the same map and 145 after the second snapshot. The bytes matched
-a separate serial check of all 30,000 signs.
+a separate serial check of all 30,000 signs. With the two snapshots in
+place, seven runs of `.venv/bin/python bench/full_size/watch_cache.py 100000`
+gave 348.6 / 577.7 ms for the edit and 1,347.3 / 1,378.2 ms for a separate
+build and load of the second snapshot. These are evaluator times. They
+exclude polling, diffing and writing the answer.
