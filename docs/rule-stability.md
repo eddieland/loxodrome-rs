@@ -12,7 +12,7 @@ Run `lox upgrade FOLDER` to preview mechanical edits.
 | `schema.toml` | `name`, `version`, `crs = "OGC:CRS84"`, `kind`, `about`, `is` for inheritance. A field has `holds`, `choice`, `link` or `links`. Keep `unit`, `required`, `may_be_none`, `at_least` and `reverse`. Keep `yes or no`, `whole number`, `Length`, `point` and `line` geometry. Map positions are longitude then latitude in integer nanodegrees. |
 | `rules/NAME.py`, `.ts` or `.rs`, and `rules/NAME.toml` | One rule per file. Keep `id`, `version`, the subject or link (`each`), `limit`, `judge` and `examples` (Python `EXAMPLES`). The TOML gives the named whole number, `why`, `severity` (`error`, `warning`, `info`), `range` and `trial`. A trial reports separately. |
 | Values | A missing field is unknown. Where allowed, null means known absence. An empty list is supplied. A missing table is unknown on a map. Examples supply empty tables. A gap proves no pass. |
-| Limits | Round a length to the unit in the limit name before comparing. Counts are whole. At most and at least pass on equality. Below and above fail on equality. |
+| Limits | By default, round a length to the unit in the limit name before comparing. Counts are whole. At most and at least pass on equality. Below and above fail on equality. |
 | Examples | Draw metres east then north. Check the measured value, place and comparison key on failure. Expect a reason for a gap. A broken target on a complete map can give `schema`. |
 
 Keep these imports and calls for those uses. Get the declared kinds and fields
@@ -64,6 +64,11 @@ Zero means success. Read diagnostics on failure.
 
 These work today. Keep examples if you depend on them.
 
+- **[Exact comparison](numbers.md#full-readings).** Opt in per limit
+  with `exact` in the rule or `[comparison]` in its settings. The engine
+  compares the full reading and keeps the named unit in reports.
+  The optional `.within(...)` tolerance applies only to an example's
+  expected measurement. It never changes the verdict.
 - **Remaining imports.** All other public methods and fields,
   other public imports from the rule libraries, helper support and declaration options such as
   `reach`, `horizon` and `numbers` are experimental. This
@@ -74,7 +79,7 @@ These work today. Keep examples if you depend on them.
   | All three | `Area`, `Line`, `Point`, `Thing`, `Place`, `Ground`, `GeoPoint`, `GeoLine`, `GeoLineZ`, `GeoLineMaybeZ`, `GeoPolygon`, `Surveyed`, `MaybeSurveyed`, `Profile`, `Reading`, `near`, `heights`, `logarithm` |
   | Python and Rust | `Band`, `NoVerdict`, `height_above`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
   | Python | `Input`, `Links`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
-  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `Example`, `noVerdictOn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
+  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `ExampleCheck`, `Example`, `noVerdictOn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
   | Rust | `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
   | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 

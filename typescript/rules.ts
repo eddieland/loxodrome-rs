@@ -747,18 +747,28 @@ export const example = (name: string, things: readonly Drawn[], ...expect: Expec
 /** An example is judged at several places on the Earth, and turned there. This one is not, for a rule that compares with north. */
 export const northUp = (example: Example): Example => ({ ...example, north_up: true });
 
-/** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
-export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string) => {
-  const finding = { on, value, at, shown, ...(limit && { limit }) };
+/** A finding or a gap. Keep one type so an inferred list can contain both. */
+export interface ExampleCheck extends Expected {
+  /** Allow variation in the expected reading only. The verdict must still match. */
+  within(tolerance: Quantity<string, never>): ExampleCheck;
+}
+
+function expected(data: Expected): ExampleCheck {
   return {
-    ...finding,
-    /** Allow variation in the expected reading only. The verdict must still match. */
-    within: (tolerance: Quantity<string, never>): Expected => ({ ...finding, tolerance }),
+    ...data,
+    within(tolerance) {
+      if (data.reason !== undefined) throw new Error("A gap has no reading to compare");
+      return expected({ ...data, tolerance });
+    },
   };
-};
+}
+
+/** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
+export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string): ExampleCheck =>
+  expected({ on, value, at, shown, ...(limit && { limit }) });
 
 /** No verdict on this thing, and why. */
-export const noVerdict = (on: string, reason: Reason | "schema"): Expected => ({ on, reason });
+export const noVerdict = (on: string, reason: Reason | "schema"): ExampleCheck => expected({ on, reason });
 
 // What a module says of its rule: `contract.md`.
 
