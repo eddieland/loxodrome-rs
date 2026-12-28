@@ -8,7 +8,7 @@ For a first run from the repository root, use `make bench` to create a map and c
 make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
 ```
 
-Read the largest costs first. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#if-it-is-slow) shows how to act on them. The rest of this page explains where those numbers come from.
+Read the largest costs first. [The profiling skill](https://github.com/eddieland/loxodrome-rs/blob/main/skills/lox-profile/SKILL.md) shows how to act on them. The rest of this page explains where those numbers come from.
 
 ## Measuring the engine
 

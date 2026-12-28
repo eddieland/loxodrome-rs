@@ -1,0 +1,34 @@
+# Follow the symptom
+
+| Symptom | Next check |
+| --- | --- |
+| Build error | Check the schema, generated imports, id, settings names and compiler's suggested replacement. Rebuild matching modules and measurements together. |
+| Example differs | Check expected key, pin and reading independently. A `look` can mean another limit still passes. Add the nearest failure. |
+| No comparison | Check kind, job, rejected row, disabled exception and empty search. Copy the exact key including target and station. |
+| Gap | Distinguish a missing value, link, target table or survey. Inspect `about`, `cause`, `missing` and alternatives. Never guess a value to clear it. |
+| One missing partner erased others | Move uncertain reads inside that partner's emission callback. |
+| Stops | Check an empty index, overflow, duplicate emission or fuel. Guard the empty case explicitly. Check for unbounded loops before raising budgets. |
+| Wrong value | Compare the unrounded read with the rounded comparison. Check plan versus height, distance to an area versus its border and declared units. |
+| Right reading, wrong result | Inspect the winning layer and `where`. Check the report's build and notes for changed source, settings or profiles. |
+
+To check for a changed build, use the report you saved earlier
+(`original.json` here). Keep it unchanged. Supply the original map and
+settings. Explain runs the current rule and compares the two builds.
+Read `warning` even on exit 0. Check the old verdict in the saved report.
+
+```sh
+lox explain 'bin.fill/F' . --map map.json --report original.json --json
+```
+
+To reproduce a fuzz failure, use the failing seed.
+
+```sh
+lox fuzz rules/bin_fill.py --seed 17 --json
+```
+
+Keep the seed and exact JSON. For a timeout save `last.map`
+and `last.index`. Repeat with more seconds. Keep coverage for a window
+and the selected id for a selection failure. A reduced example can lose
+those details. Test renamed ties, missing fields and reversed rows.
+Compare `branches.missing` in try and fuzz. Check a proposed answer
+before adopting it.

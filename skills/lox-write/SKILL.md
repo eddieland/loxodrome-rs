@@ -1,0 +1,44 @@
+---
+name: lox-write
+description: Write or change a loxodrome rule from a requirement. Search for an existing check, settle edge cases, set limits and test examples. For matching another system use lox-port.
+---
+
+# Write one rule
+
+Work in the folder with `schema.toml`. Only build trusted code. Source commands
+import it and Ruff can edit it. The wheel builds Python.
+
+1. Read the schema. Search **before writing**. Substitute your field and question.
+
+   ```sh
+   lox find . Bin.level
+   lox find . --words "too full"
+   ```
+
+   Read the closest rule and its settings. A field hit means it can read the
+   field. A word hit may just be a comment. Extend a suitable rule.
+2. Say who gets one answer and what passes. **Ask the owner before coding**
+   where two answers are plausible. Does equality pass? Which unit, exceptions,
+   repeats, ties, absent readings and explicit none? Give a row where the
+   choice matters. Leave disputed cases open until answered.
+3. Work out the answers by hand first. At **each** edge draw a pass and
+   a failure one unit apart. Repeat for exceptions. Omit a needed field.
+   Check the key, reading and pin. No findings alone cannot prove a pass.
+4. Copy the [complete Python rule and settings](references/bin.md) if needed.
+   Put the question first in the docstring. Return the measurement even
+   when it passes. Let the engine apply limits. For a band, a count, links,
+   geometry or multiple answers see [choices](references/choices.md).
+5. Run these checks on your rule. Use your map for watch.
+
+   ```sh
+   lox try rules/bin_fill.py --map map.json
+   lox watch rules/bin_fill.py --map map.json --once --json
+   lox fuzz rules/bin_fill.py --seed 17
+   ```
+
+Fix each `wrong` against the request. A `look` can mean that a different
+limit still fits all examples. Remove `--once --json` to watch saves.
+A build error or refused map leaves the last comparison in place.
+Read fuzz advice and missed branches even on exit 0. Keep the seed and
+exact failing rows. Verify any suggested expectation by hand. Exit 1 means
+a failure, 2 a setup error or incomplete search. Report what remains untested.

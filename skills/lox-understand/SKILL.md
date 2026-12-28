@@ -1,0 +1,30 @@
+---
+name: lox-understand
+description: Explain how loxodrome judges maps. Use for concepts and small worked examples of schemas, settings, findings, gaps, skips and passes. For actual runs use lox-run.
+---
+
+# What got judged?
+
+A schema names the kinds, fields, units and links on a map. A rule asks
+one question about each thing of a kind, or each link. It measures.
+Settings give limits and exceptions. The engine compares. A rule can
+also give separate answers for several partners.
+
+Suppose a bin holds at most 800 mm of grain.
+
+| Observation | Answer | Evidence |
+| --- | --- | --- |
+| 801 mm | Finding. The comparison broke the limit. | A key, reading and limit in `findings` |
+| Depth unknown | Gap. It could pass or fail. | A reason in `gaps`, no passing key |
+| Bin retired and explicitly excluded | Skip. No comparison was due. | No verdict key. Check the scope or off switch. |
+| 800 mm | Pass. The comparison ran and met the limit. | Its key in `passed` if recorded |
+
+A gap still needs evidence. Counting it as success could clear an overfull
+bin. An empty list of findings proves none of the other three outcomes.
+A stopped rule loses its results. A refused map has no verdicts.
+A `schema.` finding reports broken input. A dependent gap can name it in
+`cause`.
+
+Look under `tried` separately for trial rules. Their findings and stops
+do not affect exit status. For unknown settings, missing rows and
+empty tables see [when silence matters](references/unknown.md).
