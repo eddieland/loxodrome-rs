@@ -1,0 +1,7 @@
+sphinx
+myst-parser
+beautifulsoup4
+furo
+numpy
+shapely
+typing-extensions

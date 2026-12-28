@@ -1,10 +1,9 @@
-"""Vectorized batch constructors and operations.
+"""Measure many geometries in one call.
 
-This module strictly requires numpy to be installed. Importing it will raise ImportError if numpy is missing.
-
-At a high-level, the goal is to minimize the number of times we have to cross the Python/Rust FFI boundary by batching
-operations on multiple geometries at once. The batch geometry classes here are thin wrappers around contiguous buffers
-of coordinates and offsets, with conversion helpers to/from NumPy arrays and Python lists.
+Install the vectorized extra. Importing this module without NumPy raises
+ImportError. Give latitudes before longitudes in degrees. A conversion
+can share storage with a contiguous NumPy array. Keep the input unchanged
+while using a batch.
 """
 
 from __future__ import annotations
@@ -187,7 +186,10 @@ def _coerce_coord_matrix(coords: ArrayLike, *, dims: int) -> tuple[int, CoordMat
 
 @dataclass(frozen=True, slots=True)
 class PointBatch:
-    """Batch of 2D geographic points expressed in degrees."""
+    """Latitudes and longitudes in degrees, one row per point.
+
+    Use `points_from_coords` to validate coordinate ranges and lengths.
+    """
 
     _lat: FloatBuffer = field(repr=False)
     _lon: FloatBuffer = field(repr=False)
@@ -220,7 +222,10 @@ class PointBatch:
 
 @dataclass(frozen=True, slots=True)
 class Point3DBatch:
-    """Batch of 3D geographic points expressed in degrees + meters."""
+    """Parallel latitude, longitude and height columns in degrees, degrees and metres.
+
+    Construct with `points3d_from_coords` to check the columns.
+    """
 
     _lat: FloatBuffer = field(repr=False)
     _lon: FloatBuffer = field(repr=False)
@@ -259,7 +264,10 @@ class Point3DBatch:
 
 @dataclass(frozen=True, slots=True)
 class PolylineBatch:
-    """Batch of polylines encoded via flat coordinates and part offsets."""
+    """Flat latitude and longitude rows in degrees with offsets into the rows.
+
+    Use `polylines_from_coords`. Line i ends just before offset i + 1.
+    """
 
     coords: CoordMatrix
     offsets: IntBuffer
@@ -283,7 +291,10 @@ class PolylineBatch:
 
 @dataclass(frozen=True, slots=True)
 class PolygonBatch:
-    """Batch of polygons encoded with ring and polygon offsets."""
+    """Degree pairs, offsets into pairs for rings and offsets into rings for polygons.
+
+    Use `polygons_from_coords`. The first ring of each polygon is its exterior.
+    """
 
     coords: CoordMatrix
     ring_offsets: IntBuffer
@@ -316,7 +327,7 @@ class PolygonBatch:
 
 @dataclass(frozen=True, slots=True)
 class DistanceResult:
-    """Container for batch distances."""
+    """One distance in metres per input pair, in input order."""
 
     distance_m: FloatBuffer
 
@@ -333,7 +344,11 @@ class DistanceResult:
 
 @dataclass(frozen=True, slots=True)
 class BearingsResult:
-    """Container for batch distances and bearings."""
+    """Parallel distances in metres and forward bearings in degrees clockwise from north.
+
+    Both conversion methods return three columns in order of distance,
+    initial bearing and final bearing.
+    """
 
     distance_m: FloatBuffer
     initial_bearing_deg: FloatBuffer
@@ -369,7 +384,7 @@ class BearingsResult:
 
 @dataclass(frozen=True, slots=True)
 class AreaResult:
-    """Container for polygon areas."""
+    """One area in square metres per input polygon, in input order."""
 
     area_m2: FloatBuffer
 
@@ -385,7 +400,17 @@ class AreaResult:
 
 
 def points_from_coords(lat_deg: ArrayLike, lon_deg: ArrayLike | None = None) -> PointBatch:
-    """Construct a PointBatch from latitude/longitude buffers."""
+    """Read degree pairs as rows or give latitude and longitude columns separately.
+
+    With one array, the first two columns of the last axis supply latitude
+    and longitude. Other columns are ignored. Rows flatten in input order.
+    InvalidGeometryError covers unequal lengths, invalid ranges and
+    non-finite coordinates. NumPy conversion can raise ValueError.
+
+    >>> from loxodrome.vectorized import points_from_coords
+    >>> points_from_coords([[4, 120], [5, 121]]).to_python()
+    [(4.0, 120.0), (5.0, 121.0)]
+    """
     lat, lon = _coerce_point_columns(lat_deg, lon_deg)
     return PointBatch(lat, lon)
 
@@ -395,7 +420,11 @@ def points3d_from_coords(
     lon_deg: ArrayLike,
     altitude_m: Sequence[SupportsFloat] | FloatArray,
 ) -> Point3DBatch:
-    """Construct a Point3DBatch from latitude/longitude/altitude buffers."""
+    """Combine three equal-length columns of latitude, longitude and height.
+
+    Give degrees and finite heights in metres. InvalidGeometryError covers
+    unequal lengths, invalid angles and non-finite heights.
+    """
     lat, lon = _coerce_point_columns(lat_deg, lon_deg)
     alt = _coerce_altitudes(altitude_m)
     if len(lat) != len(alt):
@@ -404,7 +433,12 @@ def points3d_from_coords(
 
 
 def polylines_from_coords(coords: ArrayLike, offsets: Sequence[int]) -> PolylineBatch:
-    """Construct a PolylineBatch from flat coordinates and offsets."""
+    """Group latitude and longitude rows in degrees by zero-based offsets.
+
+    Start at zero and end at the number of rows. For two lines with
+    two and three points give `[0, 2, 5]`. Invalid coordinates, decreasing
+    offsets or wrong endpoints raise InvalidGeometryError.
+    """
     length, coerced_coords = _coerce_coord_matrix(coords, dims=2)
     coerced_offsets, _ = _coerce_offset_array(offsets, name="offsets", expected_final=length)
     return PolylineBatch(coerced_coords, coerced_offsets)
@@ -415,7 +449,14 @@ def polygons_from_coords(
     ring_offsets: Sequence[int],
     polygon_offsets: Sequence[int],
 ) -> PolygonBatch:
-    """Construct a PolygonBatch mirroring Arrow geometry layout."""
+    """Group latitude and longitude rows in degrees into rings and polygons.
+
+    Ring offsets count rows. Polygon offsets count rings. Both sequences
+    start at zero and end one past the last item. For an exterior and one
+    hole with five rows each, use `[0, 5, 10]` and `[0, 2]`. Bad angles
+    or offset bounds raise InvalidGeometryError. Area calculation can
+    still reject invalid rings.
+    """
     length, coerced_coords = _coerce_coord_matrix(coords, dims=2)
     coerced_ring_offsets, ring_offset_length = _coerce_offset_array(
         ring_offsets, name="ring_offsets", expected_final=length
@@ -449,7 +490,18 @@ def geodesic_distance_batch(
     *,
     ellipsoid: Ellipsoid | Sequence[float] | None = None,
 ) -> DistanceResult:
-    """Compute pairwise great-circle distances between origin and destination batches."""
+    """Return metres from each origin to the destination at the same index.
+
+    Give PointBatch objects or latitude and longitude rows in degrees.
+    The default is a sphere. Pass an Ellipsoid or its two axes in metres
+    for ellipsoidal distances. Unequal lengths and invalid coordinates
+    raise InvalidGeometryError.
+
+    >>> from loxodrome.vectorized import geodesic_distance_batch
+    >>> result = geodesic_distance_batch([[0, 0]], [[0, 1]])
+    >>> round(result.to_python()[0])
+    111195
+    """
     origin_batch = _coerce_point_batch(origins)
     destination_batch = _coerce_point_batch(destinations)
 
@@ -476,7 +528,13 @@ def geodesic_with_bearings_batch(
     *,
     ellipsoid: Ellipsoid | Sequence[float] | None = None,
 ) -> BearingsResult:
-    """Compute distances and bearings for paired origin/destination points."""
+    """Measure corresponding rows of two point batches or arrays of degree pairs.
+
+    Return metres and forward bearings clockwise from north in degrees.
+    The default is a sphere. Pass an Ellipsoid or major and minor axes
+    in metres to change it. Unequal lengths and invalid coordinates
+    raise InvalidGeometryError.
+    """
     origin_batch = _coerce_point_batch(origins)
     destination_batch = _coerce_point_batch(destinations)
     if len(origin_batch) != len(destination_batch):
@@ -506,7 +564,13 @@ def geodesic_distance_to_many(
     *,
     ellipsoid: Ellipsoid | Sequence[float] | None = None,
 ) -> DistanceResult:
-    """Compute distances from a single origin to many destination points."""
+    """Return metres from a single origin to each destination in order.
+
+    Give a Point or a latitude and longitude pair in degrees and a batch
+    or array of destinations. The default is a sphere. An Ellipsoid or
+    a pair of axes in metres selects that surface. Invalid coordinates
+    raise InvalidGeometryError.
+    """
     lat, lon = _coerce_point_like(origin)
     destination_batch = _coerce_point_batch(destinations)
     model = _coerce_ellipsoid(ellipsoid)
@@ -527,7 +591,12 @@ def area_batch(
     *,
     ellipsoid: Ellipsoid | Sequence[float] | None = None,
 ) -> AreaResult:
-    """Compute polygon areas for a batch of polygons."""
+    """Measure each polygon in square metres, subtracting its holes.
+
+    Use WGS84 by default or give an Ellipsoid or major and minor axes
+    in metres. Bad coordinates or ring offsets can raise
+    InvalidGeometryError. Check the geometry before relying on the area.
+    """
     model = _coerce_ellipsoid(ellipsoid)
     areas = _loxodrome_rs.polygon_area_batch(
         polygons.coords,

@@ -20,17 +20,28 @@ from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.rule import Measured, _emitted_type, _numbers
 from loxodrome.rules.schema import Schema, Thing, _judged
 
+#: A report entry. Use its key to match a comparison across runs.
 Said = dict[str, Any]
 
 
 class Outline(TypedDict):
-    """A closed shell in longitude, latitude nanodegrees."""
+    """A survey boundary in integer nanodegrees, longitude first.
+
+    Give at least three distinct corners in `shell`. The last joins the
+    first. Supply every row that touches the boundary or its interior.
+    """
 
     shell: Sequence[tuple[int, int] | list[int]]
 
 
 class Covers(Outline):
-    """A map's completeness claim, with overrides and bounds on incoming links in meters."""
+    """Declare where the survey is complete.
+
+    Give a common `shell`. Override it in `kinds` by table name with another
+    outline or `"world"`. Use `incoming_m` for proven distance bounds in
+    metres on forward links such as `frame.posts`. An omitted table stays
+    unknown even if its coverage says world.
+    """
 
     kinds: NotRequired[dict[str, Outline | Literal["world"]]]
     incoming_m: NotRequired[dict[str, float]]
@@ -42,11 +53,18 @@ Rows = Mapping[str, Any]
 
 
 class Outcome:
-    """What rules said about some things."""
+    """Answers for a rule or a set of judgements.
+
+    Read `findings` and `gaps` by comparison key. A gap means no verdict.
+    Check `missing_tables` even if there are no gaps. A Judge reports one
+    rule here, including when it is on trial. Read schema findings on the
+    Map separately.
+    """
 
     def __init__(self) -> None:
         #: Sorted comparison keys, with repeats. None unless recording passes.
         self.passed: list[str] | None = None
+        #: One entry per failed comparison. Keep repeated keys for repeated links.
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
         self.gaps: list[Said] = []
@@ -57,7 +75,11 @@ class Outcome:
         self.missing_tables: dict[str, list[str]] = {}
 
     def add(self, other: Outcome) -> None:
-        """Add what was said about other things."""
+        """Append answers from other to this outcome, keeping repeated keys.
+
+        Sum missing-column counts and merge absent-table notices by rule.
+        Pass lists contribute only where recording was enabled.
+        """
         if other.passed is not None:
             if self.passed is None:
                 self.passed = []
@@ -70,7 +92,10 @@ class Outcome:
             self.missing_tables[table] = sorted(set(self.missing_tables.get(table, ())).union(rules))
 
     def sorted(self) -> Outcome:
-        """The same in the order of ids."""
+        """Sort this outcome in place by comparison keys and return it.
+
+        Gaps sort by rule, key, reason and subject of the missing read.
+        """
         if self.passed is not None:
             self.passed.sort()
         self.findings.sort(key=lambda one: str(one["key"]))
@@ -87,7 +112,12 @@ def _source_ids(items: list[Said]) -> None:
 
 
 class Map:
-    """Things on a map, in the core."""
+    """An open map with a schema, initially empty.
+
+    Use `Map.of_rows` for a snapshot. A judge reads the selected map on
+    this thread. Call `use()` when switching between maps. Release the
+    map with `close()` or `contextlib.closing`.
+    """
 
     def __init__(self, schema: Schema) -> None:
         self.schema = schema
@@ -103,7 +133,12 @@ class Map:
 
     @classmethod
     def of_rows(cls, schema: Schema, rows: Rows | str) -> Map:
-        """A map from rows or their original JSON, including parse errors from the shared reader."""
+        """Open a mapping or a JSON string for this schema.
+
+        Include `"crs": "OGC:CRS84"`. Give longitude then latitude in integer
+        nanodegrees. A refused snapshot raises SchemaError. A usable snapshot
+        can still have rejected rows. Inspect the returned map's findings.
+        """
         made = cls(schema)
         try:
             if isinstance(rows, str):
@@ -120,26 +155,36 @@ class Map:
         return made
 
     def use(self) -> None:
-        """Make it the map that the core answers about."""
+        """Select this map for subsequent judgements. A closed map raises SchemaError."""
         if not core.select(self.number):
             raise SchemaError("the map is closed")
 
     def close(self) -> None:
-        """Free its memory."""
+        """Release this map's native storage. Do not use its handles again."""
         core.drop_map(self.number)
 
     def keep(self, path: Path | str, judges: Iterable[Judge], *, record_passes: bool = False) -> Said:
-        """Run these judges as compiled modules, save this entire run and return its report."""
+        """Compile trusted rules and save the whole map and run at path.
+
+        Use judges with this schema and one profile. Return the report.
+        Set `record_passes` to preserve passing keys. A changed source or
+        incompatible judge raises SchemaError. Treat the file as data from
+        the entire map, including rows without findings.
+        """
         from loxodrome.rules.keep import keep
 
         return keep(path, self, judges, record_passes=record_passes)
 
     def change(self, rows: Rows) -> tuple[set[int], set[int]]:
-        """Replace, add or take away things: `{"slide": [row, …], "removed": [id, …]}`.
+        """Apply a mapping of row replacements, additions and removals.
 
-        On an edit, `{"crs":"OGC:CRS84","post":null}` withdraws the post table.
-        Gives all things that changed, and those that rows came for. If the
-        edit does not fit, the map stays as it was.
+        Include the CRS on every edit. Give complete rows by id. Use `removed`
+        for ids to delete. An empty list leaves existing rows alone. A table
+        set to None withdraws the table. Rejected edits raise SchemaError.
+        Check findings after accepted edits for bad rows.
+
+        Return two sets of internal numbers, the things affected and those
+        with incoming rows. These numbers belong to this map.
         """
         self.use()
         try:
@@ -165,7 +210,12 @@ def _no_number(rows: Rows) -> str:
 
 
 class Judge:
-    """One rule, on the map that is in use. The core does everything but the measuring."""
+    """Run one loaded rule on the selected map for its schema.
+
+    Pass TOML text in `profile`, or leave it empty for the rule defaults.
+    An incompatible declaration or profile raises SchemaError. Check
+    `trial` before counting findings. Close the judge before its map.
+    """
 
     def __init__(self, schema: Schema, rule: Loaded, profile: str = "") -> None:
         """`profile` is the text of a file that lies on top of the one beside the rule."""
@@ -187,16 +237,24 @@ class Judge:
         self.trial: bool = facts["trial"]
 
     def close(self) -> None:
-        """Free its memory."""
+        """Release the native rule and its saved readings."""
         core.drop_rule(self.number)
         self.asked.stop()
 
     def remember(self, yes: bool = True) -> None:
-        """Keep readings on this map for later settings changes."""
+        """Enable or disable reuse of measurements on this map after settings change.
+
+        Call before judging. New inputs may require fresh readings.
+        """
         core.judge_remember(self.number, yes)
 
     def lay(self, *, file: str = "", profile: str = "") -> None:
-        """Replace settings, leaving examples on the original defaults."""
+        """Apply new settings and a profile to this judge.
+
+        Pass TOML text in both parameters. Empty strings restore the original
+        settings without overrides. Examples still use their original defaults.
+        Invalid settings raise SchemaError.
+        """
         try:
             new = core.open_rule(self._layout, self._section, file, profile)
         except ValueError as wrong:
@@ -208,11 +266,36 @@ class Judge:
         self.trial = json.loads(core.rule_facts(new))["trial"]
 
     def notes(self) -> list[str]:
-        """What somebody should know who laid a profile on it. Ask after the whole map is judged."""
+        """Return advice about the applied profile after judging the whole map."""
         return core.rule_notes(self.number)
 
     def all(self, *, record_passes: bool = False) -> Outcome:
-        """Judge the whole map. Ask `check` about the rule before you believe it."""
+        """Run this rule on every starting subject of the selected map.
+
+        Set `record_passes=True` to retain sorted comparison keys, including
+        repeated occurrences. Otherwise `passed` is None. Check gaps and
+        missing tables before treating an empty finding list as success.
+        A rule that stops can raise SchemaError. Test examples separately
+        with `lox check`.
+
+        In the folder from the table guide, a lone post has no neighbour.
+        The clearance rule returns `Measured.nothing()`. There is no
+        comparison to count as a pass.
+
+        >>> from contextlib import closing
+        >>> from pathlib import Path
+        >>> from loxodrome.rules.load import Use
+        >>> from loxodrome.rules.run import Map, Judge
+        >>> park = Use(Path("."))
+        >>> one = {"id": "P", "geometry": [0, 0]}
+        >>> rows = {"crs": "OGC:CRS84", "post": [one]}
+        >>> with closing(Map.of_rows(park.schema, rows)) as on:
+        ...     rule = park.rule("post.clear")
+        ...     with closing(Judge(on.schema, rule)) as judge:
+        ...         result = judge.all(record_passes=True)
+        >>> result.findings, result.gaps, result.passed
+        ([], [], [])
+        """
         try:
             core.rule_texts(self.number)
         except ValueError as wrong:
@@ -229,13 +312,20 @@ class Judge:
                 core.judge_passes(self.number, 0)
 
     def again(self, thing: int) -> tuple[Outcome, list[int]]:
-        """Judge one thing, and say what it read."""
+        """Recheck one internal thing number and return its outcome and reads.
+
+        The list holds internal dependency numbers for later edits. Use map
+        numbers from this session, never string ids from the input.
+        """
         core.judge_reads(self.number, 1)
         self.some([thing])
         return self.said()
 
     def some(self, things: Iterable[int]) -> None:
-        """Judge some things. What comes of it waits for `said`."""
+        """Judge selected internal thing numbers. Collect the result with `said()`.
+
+        Selection can leave a symmetric pair without its owning end.
+        """
         self._batch(list(things), selected=True)
 
     def _batch(self, things: list[int], *, selected: bool = False) -> None:
@@ -266,7 +356,10 @@ class Judge:
                 self._one(first) if other < 0 else self._one(first, kinds[core.kind(other)](other))
 
     def said(self) -> tuple[Outcome, list[int]]:
-        """What the rule said since the last time, and what it read for that if somebody asked."""
+        """Collect the pending outcome and any recorded dependency numbers.
+
+        Call after `some`. This consumes the pending answers.
+        """
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
@@ -352,7 +445,13 @@ class Judge:
 
 
 class Live:
-    """A map that is edited. It keeps what each judgement read, so an edit asks only those again."""
+    """Track rule results across edits to an open map.
+
+    Pass loaded rules for the same schema. The first evaluation runs
+    immediately. Set `record_passes=True` to keep passing keys through edits.
+    Use `change` here for subsequent edits so the stored results stay current.
+    Close the judges in `judges` and the map when finished.
+    """
 
     def __init__(self, on: Map, rules: list[Loaded], *, record_passes: bool = False) -> None:
         """With record_passes, keep the current comparison keys across edits."""
@@ -391,7 +490,7 @@ class Live:
         return before
 
     def outcome(self) -> Outcome:
-        """Everything that holds now."""
+        """Combine current rule answers. Read schema findings separately on the map."""
         out = Outcome()
         if self._record_passes:
             out.passed = []

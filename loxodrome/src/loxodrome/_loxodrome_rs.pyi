@@ -12,16 +12,35 @@ rules: ModuleType
 
 EARTH_RADIUS_METERS: Final[float]
 
-class GeodistError(ValueError): ...
-class InvalidLatitudeError(GeodistError): ...
-class InvalidLongitudeError(GeodistError): ...
-class InvalidAltitudeError(GeodistError): ...
-class InvalidDistanceError(GeodistError): ...
-class InvalidRadiusError(GeodistError): ...
-class InvalidEllipsoidError(GeodistError): ...
-class InvalidBoundingBoxError(GeodistError): ...
-class EmptyPointSetError(GeodistError): ...
-class InvalidGeometryError(GeodistError): ...
+class GeodistError(ValueError):
+    """Base ValueError for invalid geometries and distance calculations."""
+
+class InvalidLatitudeError(GeodistError):
+    """The native latitude check rejected a value outside −90 to 90 degrees."""
+
+class InvalidLongitudeError(GeodistError):
+    """The native longitude check rejected a value outside −180 to 180 degrees."""
+
+class InvalidAltitudeError(GeodistError):
+    """The native height check rejected an altitude in metres."""
+
+class InvalidDistanceError(GeodistError):
+    """The native kernel rejected a distance in metres."""
+
+class InvalidRadiusError(GeodistError):
+    """The native kernel rejected a sphere radius in metres."""
+
+class InvalidEllipsoidError(GeodistError):
+    """The native kernel rejected a pair of ellipsoid axes."""
+
+class InvalidBoundingBoxError(GeodistError):
+    """A native bounds check failed, for example on the first vertex of a hole."""
+
+class EmptyPointSetError(GeodistError):
+    """A point set was empty, possibly after clipping to a box."""
+
+class InvalidGeometryError(GeodistError):
+    """A Python geometry or batch failed validation, including coordinate range checks."""
 
 class Ellipsoid:
     semi_major_axis_m: float

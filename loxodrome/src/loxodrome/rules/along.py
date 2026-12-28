@@ -34,17 +34,31 @@ def paired_gap(left: _Side, right: _Side, /) -> Profile:
 
 
 def height_above(left: _Side, right: _Side, /) -> Profile:
-    """Signed height of the first side above the second, paired as for paired_gap."""
+    """Trace the left height minus the right at paired fractions of length.
+
+    Give a line or connected sequence on each side. Pair as for
+    `paired_gap`. A required missing height gives NoVerdict.
+    """
     return Profile(_known(core.along_open(1, _side(left), _side(right))))
 
 
 def heights(line: _Side, /) -> Profile:
-    """Height above zero. Its rate of change is the signed slope."""
+    """Trace signed height along one surveyed line or a connected sequence.
+
+    The rate of change is signed slope. Missing samples needed for an
+    answer or a missing stretch give NoVerdict.
+    """
     return Profile(_known(core.along_open(2, _side(line), -1)))
 
 
 class Profile:
-    """A stretch of a line. A missing stretch or required height raises NoVerdict."""
+    """A length measured along a line or chain, valid for one judgement.
+
+    Use `nearest_gap`, `paired_gap`, `heights` or `height_above` to obtain it.
+    Offsets follow the first side. A missing stretch or required height
+    raises NoVerdict. Offsets and limits must be finite Length values or
+    the method raises TypeError. A stale handle can raise ValueError.
+    """
 
     def __init__(self, number: int) -> None:
         self._n = number
@@ -58,7 +72,7 @@ class Profile:
         return Reading(_known(core.along_read(self._n, 1, 0)))
 
     def at(self, after: Length, /) -> Reading:
-        """So far from the start of this stretch."""
+        """Read at an offset from this stretch's start. Outside it, raise NoVerdict."""
         return Reading(_known(core.along_read(self._n, 2, _um(after))))
 
     def mean(self) -> Length:
@@ -90,11 +104,14 @@ class Profile:
         return Profile(_known(core.along_slice(self._n, 3, _um(length), 0)))
 
     def trim(self, length: Length, /) -> Profile:
-        """Leave out this much at both ends."""
+        """Remove this length from each end. An empty remainder raises NoVerdict."""
         return Profile(_known(core.along_slice(self._n, 1, _um(length), 0)))
 
     def between(self, start: Length, end: Length, /) -> Profile:
-        """From one offset to another, measured from the start of this stretch."""
+        """Keep the stretch from start to end, both measured from its current start.
+
+        An unavailable or empty stretch raises NoVerdict.
+        """
         return Profile(_known(core.along_slice(self._n, 2, _um(start), _um(end))))
 
     def readings(self) -> list[Reading]:

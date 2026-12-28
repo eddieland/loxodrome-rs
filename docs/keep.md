@@ -19,6 +19,8 @@ lox report run.lox --out inspection.html
 lox explain 'post.clear/P:7' run.lox --html post.html
 ```
 
+## Check the replay
+
 Replay judges again. Its one line says whether the full report agrees,
 which keys or report fields differ, and whether the engine version changed.
 Exit 0 means the answers agree, even for the same refusal. Exit 1 means

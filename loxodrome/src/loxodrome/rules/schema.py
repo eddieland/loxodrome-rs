@@ -41,7 +41,9 @@ from loxodrome.rules.quantities import Length, Quantity
 
 _T = TypeVar("_T")
 
-#: Several links, in order. Maybe none.
+#: A tuple of zero or more links, exported as `loxodrome.rules.Links`.
+#:
+#: For example, `Links[Post]` gives the posts in the order written, including repeats.
 Links: TypeAlias = tuple[_T, ...]
 
 _EMPTY = math.inf
@@ -220,7 +222,11 @@ _judged: ContextVar[int] = ContextVar("judged", default=-1)
 
 
 class Thing:
-    """Something with an id. A kind of its own is a subclass, below `Point`, `Line` or `Area` if it has a place."""
+    """A row of a generated kind, available during a judgement.
+
+    The rule receives this object. The constructor takes an internal
+    number. Use `id` for the map id and `draw` to make an example row.
+    """
 
     schema: typing.ClassVar[Schema]
     #: Name of its kind in the data.
@@ -242,7 +248,11 @@ class Thing:
         return core.id_of(self._n)
 
     def knows(self, *properties: Any) -> bool:
-        """Check for supplied values or forward lists, including empty lists, without following their ids."""
+        """Test whether all these properties are known without following forward lists.
+
+        Pass properties on the kind, for example `frame.knows(Frame.posts)`.
+        A supplied empty list is known. So is an explicit optional None.
+        """
         for one in properties:
             if one.several and one.reverse_of is None:
                 if core.written(self._n, one.number) < 0:
@@ -255,11 +265,18 @@ class Thing:
         return True
 
     def precedes(self, other: Thing) -> bool:
-        """Whether this end owns the pair in a symmetric search."""
+        """Test which end owns a symmetric pair using the engine's id order.
+
+        Guard `emit` with this check to report a pair once.
+        """
         return core.precedes(self._n, other._n) == 1
 
     def written(self, link: Any, /) -> int:
-        """Count entries of a forward list, even when a target is missing."""
+        """Count written forward links, including repeats and absent targets.
+
+        Give the property on the kind. An omitted list raises NoVerdict.
+        An explicit empty list returns zero.
+        """
         count = core.written(self._n, link.number)
         if count < 0:
             raise link.missing(self, "missing_link")
@@ -297,7 +314,11 @@ class _Located(Thing):
 
 
 class Point(_Located):
-    """A thing at one position."""
+    """A map thing at one position. Obtain a Place by calling `place()`.
+
+    This is the base of a generated kind. For a latitude and longitude
+    in degrees outside a rule, use `loxodrome.Point`.
+    """
 
     shape = "point"
 
@@ -328,7 +349,11 @@ class Line(_Located):
         return Length.of_base(core.line_length(self._n))
 
     def nearest(self, place: Place) -> Place:
-        """Its nearest place, seen from above, also between two drawn positions."""
+        """Return the nearest Place on the line, including between vertices.
+
+        Call `line.nearest(post.place())`. A Ground from a named geometry
+        instead of a Place raises TypeError.
+        """
         if not isinstance(place, Place):
             raise TypeError(NEAREST)
         found = core.line_nearest(self._n, place._n)
@@ -438,7 +463,10 @@ class Schema:
         return self
 
     def below(self, kind: type[Thing]) -> list[int]:
-        """Numbers of the tables that a kind covers: its own, or those of its subclasses."""
+        """List table numbers for a kind and its concrete subclasses.
+
+        A kind outside this schema raises SchemaError.
+        """
         found = [number for number, one in enumerate(self.kinds) if issubclass(one, kind)]
         if not found:
             raise SchemaError(f"{kind.__name__} is not a kind of the schema {self.name}")
@@ -449,7 +477,7 @@ class Schema:
         return [one for one in self.properties if issubclass(kind, one.owner)]
 
     def property(self, kind: type[Thing], name: str) -> Property:
-        """A property by its name in the data."""
+        """Look up a property on a kind by data name. An unknown name raises SchemaError."""
         for one in self.of(kind):
             if name == one.name:
                 return one

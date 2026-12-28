@@ -105,7 +105,12 @@ def page(data: Record, *, embedded: bool = False, pack: bool = False) -> bytes:
 
 
 def read_snapshot(file: Path) -> Record:
-    """Recover the inert data from a trusted inspection, discarding its scripts and markup."""
+    """Read the embedded data from a trusted HTML report without running scripts.
+
+    Pass the saved file path. The result contains the run and the data
+    selected for display. An invalid report raises SchemaError. File
+    access errors propagate as OSError.
+    """
     match = re.search(r'<template id="snapshot" data-packed="([01])">(.*?)</template>', file.read_text("utf-8"), re.S)
     if match:
         packed, payload = match.groups()

@@ -51,12 +51,21 @@ class Unknown(NoVerdict):
 
 
 def measurement(function: _Function) -> _Function:
-    """Make what the schema printed ask the module. What it takes and gives is in its types."""
+    """Bind a generated typed declaration to a measurement module.
+
+    Use the decorated name from kinds.py. The annotations specify the
+    arguments and result. A call can raise NoVerdict when the measurement
+    lacks an input.
+    """
     return cast(_Function, Measurement(function))
 
 
 def engine_word(function: _Function) -> _Function:
-    """The same for one that the engine measures itself."""
+    """Bind a generated typed declaration to a built-in engine operation.
+
+    The declaration supplies the argument and result types. No separate
+    measurement module is needed.
+    """
     return cast(_Function, EngineWord(function))
 
 
@@ -148,11 +157,16 @@ class _Neighbours(Sequence[_Near]):
 
 
 def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near]:
-    """Everything of a kind that is so near to a place or a thing, seen from above, the nearest first.
+    """Find things of this kind within a plan distance, nearest first.
 
-    Between two that are as near, the lower id decides. A thing does not find itself, but a place finds the thing that
-    it is on. What lies in an area is not away from it at all. The rule has to say how far it looks, with
-    `@rule(…, reach=…)`, or it stops here.
+    Use a generated kind, a Place or Thing, and a Length such as `mm(300)`.
+    Searching from a thing excludes itself. Searching from its place can
+    return that same thing. Ties use id order. Points in an area have zero
+    distance to it. Declare enough `reach` on the rule.
+
+    A missing table, an incomplete survey or a rejected row can raise
+    NoVerdict, including during iteration. A prefix can still be usable.
+    Wrong argument types raise TypeError. Use inside a judgement only.
     """
     result = _near(kind, to, within, False)
     assert result is not None
@@ -160,7 +174,12 @@ def near(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_N
 
 
 def near_if_covered(kind: type[_Near], to: Place | Thing, within: Length, /) -> Sequence[_Near] | None:
-    """Like near, but outside the survey return None and keep a gap unless the rule gives Measured(n).so_far()."""
+    """Search as for `near`, returning None if the survey cannot cover the search.
+
+    An empty sequence is a completed search. None keeps a pending gap.
+    Use `Measured(n).so_far()` only when the completed searches prove a
+    lower bound. Other missing data can still raise NoVerdict.
+    """
     return _near(kind, to, within, True)
 
 
