@@ -1,106 +1,144 @@
-"""Preview one rule's unmarked quantities using paired Loxodrome explanations."""
+"""Offline inventory and an illustrative comparison of the bundled synthetic crossings."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import math
 import sys
 import tomllib
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
 from inventory import Record, inventory, require
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
-def compare(rule: Record, slots: list[Record], before: Record, after: Record) -> list[Record]:
-    """Compare known occurrences in engine order, including repeated keys."""
-    key = before["key"]
-    escaped = rule["id"].replace("%", "%25").replace("/", "%2F").replace("@", "%40").replace("#", "%23")
-    require(isinstance(key, str) and key.startswith(escaped + "/"), "wrong key for rule")
+
+def compare(rule: Record, slots: list[Record], before: Record, after: Record, roster: Record) -> list[Record]:
+    """Compare supplied labels against an independent roster of invented crossings.
+
+    The roster belongs to the illustration. Native reports cannot supply
+    the independent crossing IDs, input bindings or known values used here.
+    """
+    context = roster["context"]
+    require(set(context) == {"illustrative", "trial", "format", "key", "rule", "version", "map", "settings",
+                             "profile", "build"}, "incomplete illustration context")
+    require(context["illustrative"] is True and context["trial"] is False
+            and type(context["format"]) is int and context["format"] == 1,
+            "need the illustrative roster")
+    require(context["rule"] == rule["id"] and context["version"] == rule["version"], "different rule")
+    require(rule.get("link") is None, "linked ends need engine evidence")
+    require(not any("exceptions" in e for s in slots for e in s["edges"]),
+            "exception selection needs engine evidence")
+    require(any(s["candidate"] for s in slots), "no unmarked quantity to compare")
+    crossings = roster["crossings"]
+    ids = [c["id"] for c in crossings]
+    require(ids and all(isinstance(i, str) and i for i in ids) and len(set(ids)) == len(ids),
+            "missing or ambiguous crossing identity")
     for report in (before, after):
-        require(report["key"] == key and report["rule"] == rule["id"]
-                and type(report["version"]) is int and report["version"] == rule["version"],
-                "key, rule or version mismatch")
-        require(report.get("format", 1) == 1 and not report.get("warning") and report["trial"] is False
-                and not any(report.get(k) for k in ("stop", "problem", "gaps", "stopped", "missing_tables")),
-                "unsupported explanation, build warning or trial")
-        require(report["status"] in ("pass", "finding"), f"{key}: {report['status']} is not a known verdict")
-        require(isinstance(report["occurrences"], list) and report["occurrences"]
-                and report["status"] == report["occurrences"][0]["status"],
-                "missing or inconsistent occurrences")
-    for field in ("map", "profile", "build"):
-        require(before.get(field) == after.get(field), f"{key}: different {field}")
-    rows: list[Record] = []
-    require(len(before["occurrences"]) == len(after["occurrences"]), f"{key}: occurrence count changed")
-    for ordinal, (old, new) in enumerate(zip(before["occurrences"], after["occurrences"], strict=True), 1):
-        label = f"{key} occurrence {ordinal}"
-        for field in ("subjects", "at", "shown"):
-            require(old.get(field) == new.get(field), f"{label}: different {field}")
-        require(isinstance(old["subjects"], list) and old["subjects"], f"{label}: missing subjects")
-        left = _known(old, slots, "current", label)
-        right = _known(new, slots, "preview", label)
-        require(left == right, f"{label}: different active limits or selectors")
-        evidence = []
-        for slot, a, b in zip(slots, old["readings"], new["readings"], strict=True):
-            require(a["unit"] == b["unit"], f"{label}: unit changed")
-            if slot["candidate"]:
-                # A larger discrepancy cannot be explained by rounding to the named unit.
-                require(abs(a["measured"] - b["measured"]) <= 0.5, f"{label}: incompatible readings")
-            else:
-                require(a["measured"] == b["measured"], f"{label}: fixed reading changed")
-            evidence.append(dict(name=slot["name"], unit=b["unit"], before=a["measured"], after=b["measured"]))
-        rows.append(dict(key=key, occurrence=ordinal, before=old["status"], after=new["status"],
-                         changed=old["status"] != new["status"], readings=evidence, active=left))
+        require(set(report) == set(context) | {"status", "occurrences"}, "missing or extra report fields")
+        _same({k: report[k] for k in context}, context, "different format, build, map, settings or profile")
+        items = report["occurrences"]
+        require(isinstance(items, list) and [i["id"] for i in items] == ids, "incomplete or reordered crossings")
+        require(report["status"] == items[0]["status"], "inconsistent summary")
+
+    rows = []
+    for index, crossing in enumerate(crossings):
+        old, new = before["occurrences"][index], after["occurrences"][index]
+        a = _check(old, crossing, roster, slots, "current")
+        b = _check(new, crossing, roster, slots, "preview")
+        values = []
+        for slot, left, right, first, last in zip(slots, old["readings"], new["readings"], a, b, strict=True):
+            require(slot["candidate"] or first == last, "result changed on a fixed limit")
+            values.append(dict(name=left["name"], unit=left["unit"], before=left["measured"], after=right["measured"],
+                               result_before=first, result_after=last, changed=first != last))
+        status_changed = old["status"] != new["status"]
+        winner_changed = _winner(old) != _winner(new)
+        rows.append(dict(key=context["key"], occurrence=index + 1, id=crossing["id"], code=crossing["code"],
+                         before=old["status"], after=new["status"], status_changed=status_changed,
+                         finding_before=old["finding"], finding_after=new["finding"], winner_changed=winner_changed,
+                         readings=values, changed=status_changed or winner_changed or a != b))
     return rows
 
 
-def _known(item: Record, slots: list[Record], side: str, label: str) -> list[Record]:
-    require(item["status"] in ("pass", "finding") and "bound" not in item and "gap" not in item,
-            f"{label}: gap, bound or unknown verdict")
-    require(len(item["readings"]) == len(slots), f"{label}: incomplete readings")
-    show_mode = any(slot[side] == "exact" for slot in slots)
-    for slot, reading in zip(slots, item["readings"], strict=True):
-        name, unit = slot["name"], reading["unit"]
-        require(reading["name"] == name and reading["sense"] == slot["sense"], f"{label}: wrong reading slot")
-        require("bound" not in reading, f"{label}: bounded reading")
-        if slot[side] == "count":
-            require(unit == "", f"{name}: expected a count")
-        else:
-            require(unit and all(e["name"].endswith("_" + unit.replace("/", "_per_").lower())
-                                 for e in slot["edges"]), f"{name}: unit mismatch")
-        # The engine omits all comparison labels when no quantity is exact.
-        require(reading.get("comparison", None if show_mode else slot[side]) == slot[side],
-                f"{label}: unexpected comparison for {name}")
-        value = reading["measured"]
-        require(type(value) in (int, float) and math.isfinite(value), f"{label}: need a finite known value")
-        require(slot[side] == "exact" or type(value) is int, f"{label}: expected a whole reading")
+def _check(item: Record, crossing: Record, roster: Record, slots: list[Record], side: str) -> list[str]:
+    label = f"{crossing['id']} ({side})"
+    identity = dict(roster["location"], id=crossing["id"], code=crossing["code"])
+    require(set(item) == set(identity) | {"status", "finding", "readings", "ends"},
+            f"{label}: incomplete or unsupported occurrence")
+    _same({k: item[k] for k in identity}, identity, f"{label}: different identity, source or map objects")
+    ends = item["ends"]
+    require(isinstance(ends, list) and len(ends) == 1 and set(ends[0]) == {"id", "cases"}
+            and ends[0]["id"] == identity["subjects"][0], f"{label}: unsupported judged ends")
+    cases = ends[0]["cases"]
+    require(isinstance(cases, list) and len(cases) == 1 and set(cases[0]) == {"when", "limits"}
+            and cases[0]["when"] == {}, f"{label}: selectors need engine evidence")
+    limits = cases[0]["limits"]
+    readings = item["readings"]
+    require(isinstance(limits, list) and isinstance(readings, list)
+            and len(limits) == len(readings) == len(slots), f"{label}: missing limit or reading")
+    results = []
+    failed = []
+    for slot, reading, limit, known in zip(slots, readings, limits, crossing["known"], strict=True):
+        name, mode = slot["name"], slot[side]
+        require(slot["quantity"] in ("Length", None), f"{name}: unsupported quantity")
+        unit = "" if mode == "count" else "mm"
+        require(not unit or all(e["name"].endswith("_mm") for e in slot["edges"]), f"{name}: unsupported unit")
+        _check_measurement(known, reading["measured"], mode)
+        _same(reading, dict(name=name, unit=unit, sense=slot["sense"], comparison=mode, measured=reading["measured"]),
+              f"{label}: inconsistent reading for {name}")
+        require("result" in limit and limit["result"] in ("pass", "finding"), f"{label}: missing or unknown result")
+        result = limit["result"]
+        expected = _edge(slot["edges"][0], roster)
+        if slot["sense"] == "band":
+            expected["upper"] = _edge(slot["edges"][1], roster)
+        _same(limit, dict(expected, result=result), f"{label}: different active limit or source for {name}")
+        results.append(result)
+        if result == "finding":
+            failed.append(dict(limit={"name": name}, measured=reading["measured"], unit=unit))
 
-    require(isinstance(item["ends"], list) and item["ends"], f"{label}: missing active limits")
-    active = []
-    for end in item["ends"]:
-        require(len(end["cases"]) == 1, f"{label}: unresolved selector")
-        case = end["cases"][0]
-        require(isinstance(case["when"], dict) and all(isinstance(v, list) and len(v) == 1
-                for v in case["when"].values()), f"{label}: unresolved selector")
-        require(not case.get("off") and "switch" not in case, f"{label}: disabled setting")
-        edges = []
-        for slot, limit in zip(slots, case["limits"], strict=True):
-            require(("upper" in limit) == (slot["sense"] == "band"), f"{label}: band mismatch")
-            require(limit.get("result", "pass") in ("pass", "finding"), f"{label}: unresolved limit")
-            for i, edge in enumerate(slot["edges"]):
-                part = limit if i == 0 else limit["upper"]
-                name, value = part["name"], part["value"]
-                require(name == edge["name"] and type(value) is int, f"{label}: invalid edge")
-                if "exception" in part:
-                    require(any(x["index"] == part["exception"] and x["value"] == value
-                                and x["selector"] == part["where"]
-                                for x in edge.get("exceptions", [])), f"{label}: unverified exception")
-                else:
-                    require(value == edge["effective"] and "where" not in part, f"{label}: different {name}")
-                edges.append({k: part[k] for k in ("name", "value", "exception", "where") if k in part})
-        active.append(dict(id=end["id"], when=case["when"], edges=edges))
-    return active
+    # Check agreement between supplied labels. Never decide a breach from a threshold.
+    require(len(failed) <= 1, f"{label}: cannot establish priority among multiple breaches")
+    require(item["status"] == ("finding" if failed else "pass"), f"{label}: contradictory results")
+    _same(item["finding"], failed[0] if failed else None, f"{label}: inconsistent winning finding")
+    return results
+
+
+def _winner(item: Record) -> str | None:
+    if item["finding"] is None:
+        return None
+    name: str = item["finding"]["limit"]["name"]
+    return name
+
+
+def _edge(edge: Record, roster: Record) -> Record:
+    name = edge["name"]
+    source = roster["sources"][name]
+    layer = "profile" if "profile" in edge else "rule"
+    filename = roster["context"]["profile" if layer == "profile" else "settings"]
+    require(source["layer"] == layer and source["file"] == filename
+            and type(source["line"]) is int and source["line"] > 0, f"{name}: invalid settings provenance")
+    return dict(name=name, value=edge["effective"], source=source)
+
+
+def _check_measurement(known: object, measured: object, mode: str) -> None:
+    # Check the display of the independently supplied decimal fixture value.
+    # This only covers literal mm and counts. No unit conversion or verdict.
+    require(type(known) in (int, float) and type(measured) in (int, float), "missing numeric evidence")
+    number = Decimal(str(known))
+    require(number.is_finite(), "unknown reading")
+    if mode == "rounded":
+        number = number.to_integral_value(rounding=ROUND_HALF_UP)
+    require(mode == "exact" or type(measured) is int, "expected a whole reading")
+    require(number == Decimal(str(measured)), "incompatible measurement")
+
+
+def _same(actual: object, expected: object, message: str) -> None:
+    # JSON true must not stand in for 1, including in nested provenance.
+    encoded = json.dumps(actual, sort_keys=True, allow_nan=False)
+    require(encoded == json.dumps(expected, sort_keys=True, allow_nan=False), message)
 
 
 def _json(text: str) -> Record:
@@ -114,108 +152,63 @@ def _json(text: str) -> Record:
     return result
 
 
-def _text(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+def _read(path: Path) -> Record:
+    require(path.is_file() and not path.is_symlink(), "need regular local fixtures")
+    return _json(path.read_text(encoding="utf-8"))
 
 
-def _exact_file(original: str, slots: list[Record]) -> str:
-    # Insert in memory only. Verify that parsing changed just the intended choices.
-    expected = tomllib.loads(original)
-    names = [s["name"] for s in slots if s["candidate"]]
-    table = expected.setdefault("comparison", {})
-    require(isinstance(table, dict), "primary count named comparison prevents a settings override")
-    table.update(dict.fromkeys(names, "exact"))
-    entries = "".join(f'{json.dumps(n, ensure_ascii=False)} = "exact"\n' for n in names)
-    lines = original.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if line.partition("#")[0].strip() == "[comparison]":
-            edited = "".join(lines[:i + 1]) + "\n" + entries + "".join(lines[i + 1:])
-            break
-    else:
-        edited = original + "\n[comparison]\n" + entries
-    require(tomllib.loads(edited) == expected, "could not isolate comparison choices")
-    return edited
-
-
-def _live(args: argparse.Namespace, settings: str, profile: str) -> tuple[Record, list[tuple[Record, Record]]]:
-    try:
-        from loxodrome.rules import core
-    except ImportError as error:
-        raise ValueError("live preview requires the pinned native loxodrome extension") from error
-
-    module = args.section.read_bytes()
-    section = _json(core.rule_section(module))
-    require(section["format"] == 3, "need a format 3 rule")
-    rule = section["rule"]
-    slots = inventory(rule, tomllib.loads(settings), tomllib.loads(profile))
-    if not args.key:
-        return rule, []
-    require(any(s["candidate"] for s in slots), "no unmarked quantity to compare")
-    layout, rows = _text(args.schema), _text(args.map)
-    candidate = _exact_file(settings, slots)
-
-    def explain(key: str, file: str) -> Record:
-        source = {"file": str(args.settings), "text": file}
-        files = {"override": source, "rule": source,
-                 "profile": {"file": str(args.profile), "text": profile}}
-        result = _json(core.explain(layout, rows, key, [module], json.dumps(files), 1))
-        require(result["status"] in ("pass", "finding"), f"{key}: {result['status']} {result.get('why', '')}")
-        return dict(result, key=key, map=str(args.map), profile=str(args.profile) if args.profile else None)
-
-    return rule, [(explain(k, settings), explain(k, candidate)) for k in args.key]
+def _preview(section: Path, settings: Path, profile: Path | None, demo: bool) -> Record:
+    inputs = [section, settings] + ([profile] if profile else [])
+    require(all(p.is_file() and not p.is_symlink() for p in inputs), "need regular local input files")
+    raw = [p.read_bytes() for p in inputs]
+    if demo:
+        roster = _read(FIXTURES / "demo.json")
+        require({p.name: hashlib.sha256(b).hexdigest() for p, b in zip(inputs, raw, strict=True)} == roster["inputs"],
+                "illustrative section, settings or profile changed")
+    data = _json(raw[0].decode())
+    require(type(data["format"]) is int and data["format"] == 3, "need format 3 section JSON")
+    rule = data["rule"]
+    slots = inventory(rule, tomllib.loads(raw[1].decode()), tomllib.loads(raw[2].decode()) if profile else {})
+    output: Record = dict(
+        rule=rule["id"], version=rule["version"], profile=str(profile) if profile else None,
+        candidates=[s["name"] for s in slots if s["candidate"]], inventory=slots, scope="inventory only",
+        migration_verified=False, compared=0, changed=None, occurrences=[],
+    )
+    if demo:
+        context = roster["context"]
+        require(context["map"] == "demo.json" and context["profile"] == inputs[2].name
+                and context["settings"] == settings.name, "different bundled input names")
+        rows = compare(rule, slots, _read(FIXTURES / "rounded.json"), _read(FIXTURES / "exact.json"), roster)
+        output.update(
+            scope="illustrative offline demo only", illustrative=True, context=context, profile=context["profile"],
+            location=roster["location"], sources=roster["sources"], occurrences=rows,
+            compared=len(rows), changed=sum(r["changed"] for r in rows),
+            status_changes=sum(r["status_changed"] for r in rows),
+        )
+    return output
 
 
 def main() -> int:
-    """Print one complete JSON preview or a diagnostic on stderr."""
+    """Print an inventory or the bundled illustration. Refuse external verdict evidence."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("section", type=Path, help="section JSON or compiled .wasm")
-    parser.add_argument("settings", type=Path, help="original adjacent TOML")
+    parser.add_argument("section", nargs="?", type=Path, help="format 3 section JSON")
+    parser.add_argument("settings", nargs="?", type=Path, help="original adjacent TOML")
     parser.add_argument("--profile", type=Path)
-    parser.add_argument("--pair", type=Path, nargs=2, action="append", metavar=("CURRENT", "PREVIEW"))
-    parser.add_argument("--schema", type=Path, help="compiled schema JSON for live keys")
-    parser.add_argument("--map", type=Path)
-    parser.add_argument("--key", action="append", help="full comparison key, once per key")
+    parser.add_argument("--demo", action="store_true", help="show only the included invented crossings")
     args = parser.parse_args()
     try:
-        settings = _text(args.settings)
-        profile = _text(args.profile) if args.profile else ""
-        if args.key or args.map or args.schema:
-            require(args.key and args.map and args.schema and not args.pair and args.section.suffix == ".wasm",
-                    "live preview needs .wasm, --schema, --map and --key without --pair")
-        if args.section.suffix == ".wasm":
-            require(not args.pair, "use a JSON section for offline pairs")
-            rule, pairs = _live(args, settings, profile)
+        if args.demo:
+            require(not (args.section or args.settings or args.profile), "the illustration uses only bundled files")
+            result = _preview(FIXTURES / "section.json", FIXTURES / "gate.toml", FIXTURES / "short.toml", True)
         else:
-            section = _json(_text(args.section))
-            require(section["format"] == 3, "need format 3 section JSON")
-            rule = section["rule"]
-            pairs = [(_json(_text(a)), _json(_text(b))) for a, b in args.pair or []]
-        slots = inventory(rule, tomllib.loads(settings), tomllib.loads(profile))
-        names = [s["name"] for s in slots if s["candidate"]]
-        require(names or not pairs, "no unmarked quantity to compare")
-        if pairs:
-            require(all(a.get("map") == pairs[0][0].get("map") and a.get("profile") == pairs[0][0].get("profile")
-                        and a.get("build") == pairs[0][0].get("build") for a, _ in pairs),
-                    "mixed maps, profiles or builds")
-        keys = set()
-        results = []
-        for before, after in pairs:
-            require(before.get("map"), "need a common map identifier")
-            require(bool(before.get("profile")) == bool(args.profile), "profile evidence mismatch")
-            require(before["key"] not in keys, "give each key once with all its occurrences")
-            keys.add(before["key"])
-            results.extend(compare(rule, slots, before, after))
-        output = dict(rule=rule["id"], version=rule["version"], profile=str(args.profile) if args.profile else None,
-                      map=pairs[0][0]["map"] if pairs else None,
-                      candidates=names, inventory=slots, scope="selected keys" if pairs else "inventory only",
-                      compared=len(results), changed=sum(r["changed"] for r in results) if pairs else None,
-                      occurrences=results)
-        print(json.dumps(output, allow_nan=False, indent=2, sort_keys=True))
+            require(args.section and args.settings and args.section.suffix == ".json", "need section JSON and TOML")
+            result = _preview(args.section, args.settings, args.profile, False)
+        print(json.dumps(result, allow_nan=False, indent=2, sort_keys=True))
         return 0
     except KeyError as error:
         print(f"Preview refused: missing field {error}", file=sys.stderr)
         return 2
-    except (OSError, ValueError, TypeError, IndexError, AttributeError, ImportError, OverflowError) as error:
+    except (OSError, ValueError, TypeError, IndexError, AttributeError, OverflowError) as error:
         print(f"Preview refused: {error}", file=sys.stderr)
         return 2
 

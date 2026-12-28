@@ -1,104 +1,103 @@
-# Precision preview
+# Precision preview · offline prototype
 
-See which unmarked quantities could change, then compare **selected keys**.
-An inventory alone says nothing about verdicts. No rule source imports, builds,
-file edits, default changes or new verdict logic. Run from this directory
-with Python 3.11+ for standard-library TOML support.
+**Illustration only. Do not use this kit to approve a migration.** The kit
+inventories declarations. Only the bundled, hand-labelled example compares
+verdicts. No engine runs here. Every output has `migration_verified: false`.
+
+From this directory, use Python 3.11+ with the standard library.
 
 ```sh
+python3 -B preview.py --demo
 python3 -B -m unittest -v
-python3 -B preview.py fixtures/section.json fixtures/gate.toml
-python3 -B preview.py fixtures/section.json fixtures/gate.toml \
-  --profile fixtures/short.toml \
-  --pair fixtures/rounded.json fixtures/exact.json
 ```
 
-The files are invented, reduced examples of engine data, hand-labelled
-using the [edge table](../../docs/exact-limits.md). They are neither
-compiled modules nor captured runs. The profile moves the upper edge
-from 2000 to 1800 mm. The input span has no comparison. The bar count
-stays whole. Only the band and the strict secondary limit are candidates.
+## What changes in the example
 
-| Occurrence of `gate.clear/A@B#0:4:0` | Band reading (mm) | Below 1500 reading (mm) | Current | Preview |
+Three of four invented crossings change status. They share the key
+`gate.clear/A@B#0:4:0`. The profile lowers the upper edge of the forbidden
+band from 2000 to 1800 mm. The secondary reading must stay below 1500 mm.
+The search span is an input. The bar count stays whole.
+
+| Crossing ID | Band reading (mm) | Stop reading (mm) | Rounded | Exact |
 | --- | ---: | ---: | --- | --- |
-| 1 | 1500.3 | 1400 | pass | finding |
-| 2 | 1500 | 1499.97 | finding | pass |
-| 3 | 1800 | 1400 | pass | pass |
-| 4 | 1799.6 | 1400 | pass | finding |
+| hazel | 1500.3 | 1400 | pass | finding on low_mm |
+| ash | 1500 | 1499.97 | finding on stop_mm | pass |
+| elm | 1800 | 1400 | pass | pass |
+| oak | 1799.6 | 1400 | pass | finding on low_mm |
 
-Three changes among four comparisons. Counting unique keys or just
-subtracting totals loses evidence. Results include unchanged occurrences
-so the denominator and ordering can be reviewed. Exit 0 gives JSON.
-Exit 2 refuses the request on stderr with no partial report.
+The example uses the [documented boundaries](../../docs/exact-limits.md).
+The reports, build label, code locations and map objects are synthetic.
+The files have extra illustration fields and cannot serve as native reports.
 
-## Supply evidence
+* `status_changes` counts pass/finding transitions. `changed` counts each
+  crossing once if the status, winning limit or a per-limit result changes.
+  The output preserves both findings and every individual result. A test
+  covers a finding that moves from `stop_mm` to `low_mm` while the overall
+  status stays the same.
+* [demo.json](fixtures/demo.json) supplies a separate ordered roster of
+  crossing IDs, known decimal readings and expected source locations.
+  Both sides must match this roster, including the map objects and the
+  file, layer and line for each edge. Removing a crossing from both
+  reports, reordering one or reusing an ID fails. Checksums bind the
+  demonstration to the included section, settings and profile bytes.
+  They detect accidental changes. The kit cannot authenticate itself.
+* The tool checks that literal mm readings agree with the known values,
+  including half ties away from zero. It requires a result per limit and
+  checks consistency with the supplied status and winning finding.
+  It never derives verdicts from thresholds. Only one known judged end,
+  no selectors and at most one breach are supported in the illustration.
 
-* Give one format 3 section JSON (the `rule` object inside the envelope
-  carries the declaration) and its original complete TOML. A pre-fill
-  declaration uses `of` for quantity and null for count. A filled primary
-  uses `value.of` or an integer. Use the actual declaration, never guess
-  a quantity from a suffix. The optional single-rule profile is a separate
-  TOML file. Run once per profile, including a run without one.
-* Without evidence, `changed` is null. Inspect `inventory` for the source of
-  each mode, both band edges, defaults, profiled values and exceptions.
-  The effective value is the default after profile changes, before selectors.
-  A band takes its lower name. Inputs have no reading slot. A saved
-  comparison survives an unmarked file. A file choice can replace a saved
-  choice but must agree with code. A count remains a count.
-* Repeat `--pair CURRENT PREVIEW` once per distinct key using trusted
-  `lox explain --json` results. Keep **all** occurrences in engine order.
-  Use the same deterministic build, map, profile, settings and keys on both
-  sides. Only unmarked quantities may switch to exact. Keep the supplied
-  profile consistent with the evidence. The tool checks labels, active
-  limits, selectors, modes, units, stable subjects and occurrence counts.
-  It rejects drift exceeding half a named unit and changes to fixed readings.
-  It compares the supplied statuses. It cannot authenticate offline files,
-  detect every reorder, or reconstruct raw readings from rounded values.
-* With the native Python extension from the pinned revision already
-  available, a trusted compiled module can replace the section JSON.
-  Omit the map, schema and keys for inventory alone. For a live comparison
-  use a compiled schema and repeat `--key` once per distinct key, for example
+## Inventory your own declarations
 
-  ```sh
-  python3 -B preview.py gate.wasm gate.toml --schema schema.json \
-    --map demo.json --key 'gate.clear/A@B#0:4:0' --profile short.toml
-  ```
+```sh
+python3 -B preview.py fixtures/section.json fixtures/gate.toml
+python3 -B preview.py fixtures/section.json fixtures/gate.toml --profile fixtures/short.toml
+```
 
-  These names illustrate existing local inputs. The fixtures above are
-  sufficient for the offline demo. The adapter calls the existing
-  `core.explain` twice per key on identical module and map bytes, with
-  settings held in memory. It checks the proposed TOML parses to exactly
-  the intended change. This can rerun the whole rule for each key.
-  Live coverage in the offline tests uses a mock at the native boundary.
+Give a format 3 section JSON with a `rule` object, its complete original
+settings TOML and optionally one rule's profile. This mode always gives
+`changed: null` and no verdicts. An all-rounded table may disappear during
+compilation. Retain the original settings to distinguish explicit rounding
+from an unmarked quantity.
 
-## Scope and refusals
+Use `of` for a quantity and null for a count in an unfilled declaration.
+A filled primary carries `value.of` or an integer. A filled band needs
+its matching upper declaration in `rule.ends`. Use unfilled declarations
+for additional quantity bands without resolved units and for rules with
+exceptions. Only unmarked quantities become candidates. Explicit code,
+saved and settings choices retain their precedence. Each band has one
+comparison and two edges.
 
-Use already validated inputs. This tool does not validate the schema or
-solve selector combinations. It inventories literal numeric `where` and
-`any` exceptions and accepts engine-resolved cases with one known choice
-per end. It refuses unresolved cases, disabled checks, gaps, bounds,
-stops, trials, shared values, horizons, profile input changes, unknown
-comparison names, upper-end choices and conflicting modes. Live mode
-requires ordinary block syntax for an existing `[comparison]` table,
-a standard budget and no custom measurement modules. A primary count
-called `comparison` prevents adding a settings table.
+The inventory lists literal numeric `where` and `any` overrides, without
+choosing selectors. It checks the widest possible conflicts between
+lower and upper values separately at defaults and under the profile.
+A possible empty band is refused even if a schema could prove those
+selectors never overlap. Shared settings, trials, horizons, changed
+inputs in profiles and unsupported declarations require engine review.
+The inventory assumes otherwise valid inputs and cannot validate a schema.
 
-The output covers only the supplied evidence. A missing key is never a
-pass. An all-rounded table may disappear during compilation. Without
-the original settings, unmarked and deliberately rounded limits can be
-indistinguishable. Do not infer author intent, new rule versus rebuild,
-or safe replay from this tool. It does not open saved runs. Before any
-default change, compare complete runs including missing data and
-exceptions, and test saved modules with and without adjacent settings.
+## Why live use is blocked
 
-## Audit
+The previous `--pair` interface and the untested native adapter have been
+removed. The CLI refuses external reports, compiled modules, live flags
+and additional inputs to `--demo`. Exit 2 gives a diagnostic on stderr
+without partial JSON. Exit 0 means the requested offline operation ran.
+
+Before considering a live tool, require genuine engine-produced pairs,
+independent occurrence identities and a complete expected roster, plus
+verified build, schema, map, settings and profile provenance. Exercise the
+actual budgets and measurement modules, linked ends, competing findings,
+selectors, gaps and saved runs with and without adjacent settings.
+The illustration establishes no verdict coverage for a real run.
+
+## Audit of the original pilot base
 
 Base `e19f452ed18a0b3726c626b00f8fecb96a03558e` on `rules/exact-limits`.
 The [contract](../../contract.md), [numbers guide](../../docs/numbers.md)
 and [exact limits](../../docs/exact-limits.md) keep rounding as the
 default for unmarked quantities. Exact comparison is opt-in. Exact compares in base units. Rounded ties go away from zero.
 
-* No `lox upgrade` at this pin. The fetched tip
+* No `lox upgrade` at this pin. The later revision
   [8695bad](https://github.com/eddieland/loxodrome-rs/tree/8695badeabb2cfa8e21e3a65680d16350f462a72)
   includes `loxodrome/src/loxodrome/rules/upgrade.py`, `docs/rule-changes.md`
   and `tests/test_upgrade_rules.py`. It previews literal missing-target
@@ -121,4 +120,5 @@ default for unmarked quantities. Exact comparison is opt-in. Exact compares in b
   and reuse. [Cross-host tests](../../tests/numbers.mjs) compare recorded
   passes and settings changes. A rounded-only pass can have just a key.
   [Explanation occurrences](../../engine/src/judge/explain.rs) preserve
-  measured slots and individual verdicts, which the preview needs.
+  measured slots and individual verdicts. A repeated public key alone
+  cannot prove identity or completeness across runs.

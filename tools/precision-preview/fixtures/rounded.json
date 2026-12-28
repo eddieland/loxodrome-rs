@@ -1,53 +1,82 @@
 {
-  "format": 1, "key": "gate.clear/A@B#0:4:0", "rule": "gate.clear", "version": 1,
-  "map": "demo.json", "profile": "short.toml", "trial": false, "status": "pass",
+  "format": 1,
+  "illustrative": true,
+  "key": "gate.clear/A@B#0:4:0",
+  "rule": "gate.clear",
+  "version": 1,
+  "trial": false,
+  "map": "demo.json",
+  "settings": "gate.toml",
+  "profile": "short.toml",
+  "build": "invented-gate-1",
+  "status": "pass",
   "occurrences": [
     {
-      "subjects": ["A", "B"], "status": "pass",
+      "id": "hazel", "code": {"file": "invented_gate.py", "line": 12},
+      "subjects": ["A", "B"], "at": {"lon_ndeg": 4, "lat_ndeg": 0},
+      "things": [{"id": "A", "kind": "gate", "row": 1}, {"id": "B", "kind": "rail", "row": 2}],
+      "status": "pass", "finding": null,
       "readings": [
-        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1500},
-        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1400},
-        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "rounded", "measured": 1500},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "rounded", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
       ],
       "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
-        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
-        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+        {"name": "low_mm", "value": 1500, "source": {"file": "gate.toml", "line": 2, "layer": "rule"},
+         "upper": {"name": "high_mm", "value": 1800, "source": {"file": "short.toml", "line": 4, "layer": "profile"}}, "result": "pass"},
+        {"name": "stop_mm", "value": 1500, "source": {"file": "gate.toml", "line": 8, "layer": "rule"}, "result": "pass"},
+        {"name": "bars", "value": 2, "source": {"file": "gate.toml", "line": 9, "layer": "rule"}, "result": "pass"}
       ]}]}]
     },
     {
-      "subjects": ["A", "B"], "status": "finding",
+      "id": "ash", "code": {"file": "invented_gate.py", "line": 18},
+      "subjects": ["A", "B"], "at": {"lon_ndeg": 4, "lat_ndeg": 0},
+      "things": [{"id": "A", "kind": "gate", "row": 1}, {"id": "B", "kind": "rail", "row": 2}],
+      "status": "finding", "finding": {"limit": {"name": "stop_mm"}, "measured": 1500, "unit": "mm"},
       "readings": [
-        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1500},
-        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1500},
-        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "rounded", "measured": 1500},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "rounded", "measured": 1500},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
       ],
       "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
-        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
-        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+        {"name": "low_mm", "value": 1500, "source": {"file": "gate.toml", "line": 2, "layer": "rule"},
+         "upper": {"name": "high_mm", "value": 1800, "source": {"file": "short.toml", "line": 4, "layer": "profile"}}, "result": "pass"},
+        {"name": "stop_mm", "value": 1500, "source": {"file": "gate.toml", "line": 8, "layer": "rule"}, "result": "finding"},
+        {"name": "bars", "value": 2, "source": {"file": "gate.toml", "line": 9, "layer": "rule"}, "result": "pass"}
       ]}]}]
     },
     {
-      "subjects": ["A", "B"], "status": "pass",
+      "id": "elm", "code": {"file": "invented_gate.py", "line": 23},
+      "subjects": ["A", "B"], "at": {"lon_ndeg": 4, "lat_ndeg": 0},
+      "things": [{"id": "A", "kind": "gate", "row": 1}, {"id": "B", "kind": "rail", "row": 2}],
+      "status": "pass", "finding": null,
       "readings": [
-        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1800},
-        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1400},
-        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "rounded", "measured": 1800},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "rounded", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
       ],
       "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
-        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
-        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+        {"name": "low_mm", "value": 1500, "source": {"file": "gate.toml", "line": 2, "layer": "rule"},
+         "upper": {"name": "high_mm", "value": 1800, "source": {"file": "short.toml", "line": 4, "layer": "profile"}}, "result": "pass"},
+        {"name": "stop_mm", "value": 1500, "source": {"file": "gate.toml", "line": 8, "layer": "rule"}, "result": "pass"},
+        {"name": "bars", "value": 2, "source": {"file": "gate.toml", "line": 9, "layer": "rule"}, "result": "pass"}
       ]}]}]
     },
     {
-      "subjects": ["A", "B"], "status": "pass",
+      "id": "oak", "code": {"file": "invented_gate.py", "line": 29},
+      "subjects": ["A", "B"], "at": {"lon_ndeg": 4, "lat_ndeg": 0},
+      "things": [{"id": "A", "kind": "gate", "row": 1}, {"id": "B", "kind": "rail", "row": 2}],
+      "status": "pass", "finding": null,
       "readings": [
-        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1800},
-        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1400},
-        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "rounded", "measured": 1800},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "rounded", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
       ],
       "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
-        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
-        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+        {"name": "low_mm", "value": 1500, "source": {"file": "gate.toml", "line": 2, "layer": "rule"},
+         "upper": {"name": "high_mm", "value": 1800, "source": {"file": "short.toml", "line": 4, "layer": "profile"}}, "result": "pass"},
+        {"name": "stop_mm", "value": 1500, "source": {"file": "gate.toml", "line": 8, "layer": "rule"}, "result": "pass"},
+        {"name": "bars", "value": 2, "source": {"file": "gate.toml", "line": 9, "layer": "rule"}, "result": "pass"}
       ]}]}]
     }
   ]

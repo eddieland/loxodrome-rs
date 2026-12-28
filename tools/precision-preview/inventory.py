@@ -45,8 +45,15 @@ def inventory(rule: Record, settings: Record, profile: Record) -> list[Record]:
     require(first in allowed and (set(choices) | set(saved)) <= allowed, "unknown, input or upper comparison")
     require(set(local) <= slots | {"version", "why", "except"}, "unsupported profile choice or input change")
 
-    for end in rule.get("ends", []):
-        require("exact" not in end, "upper ends cannot choose a comparison")
+    require(not rule.get("exceptions"), "use unfilled declarations for exception inventory")
+    filled = "value" in primary
+    ends = rule.get("ends", [])
+    require(isinstance(ends, list) and (filled or "ends" not in rule), "unexpected upper declarations")
+    bands = [d for d in declarations if d.get("upper") is not None]
+    require(not filled or len(ends) == len(bands), "missing or extra upper declaration")
+    if filled:
+        for band, end in zip(bands, ends, strict=True):
+            _check_upper(band, end, numbers)
     exceptions = _exceptions(settings, local, slots)
 
     def edge(name: str) -> Record:
@@ -111,12 +118,46 @@ def inventory(rule: Record, settings: Record, profile: Record) -> list[Record]:
             require(direction == 1 and not d.get("break_at"), f"{name}: invalid band")
             sense = "band"
             edges.append(edge(d["upper"]))
+            # Without the schema, avoid guessing which selectors can overlap.
+            low, high = edges
             for field in ("default", "effective"):
-                require(edges[1][field] - edges[0][field] >= (1 if mode == "exact" else 2), f"{name}: empty band")
+                largest = max(_values(low, field))
+                smallest = min(_values(high, field))
+                require(smallest - largest >= (1 if mode == "exact" else 2),
+                        f"{name}: empty band or selector overlap needs engine review")
         rows.append(dict(name=name, role="secondary" if index else "primary", sense=sense, quantity=quantity,
                          source=source, current=mode, preview="exact" if candidate else mode,
                          candidate=candidate, edges=edges))
     return rows
+
+
+def _values(edge: Record, field: str) -> list[int]:
+    values = [edge[field]]
+    for exc in edge.get("exceptions", []):
+        if field == "effective" or exc["source"] == "settings":
+            values.append(exc["value"])
+    return values
+
+
+def _check_upper(band: Record, end: Record, numbers: Record) -> None:
+    name = band["upper"]
+    require(set(end) <= {"name", "of", "value", "stricter", "upper", "shared", "break_at", "why", "range"},
+            f"{name}: unsupported upper metadata")
+    require(end.get("name") == name and type(end.get("stricter")) is int and end["stricter"] == -1
+            and end.get("upper") is None and "exact" not in end and end.get("break_at", False) is False
+            and end.get("shared") is None, f"{name}: invalid upper declaration")
+    require(isinstance(numbers[name], dict) and type(end.get("value")) is int
+            and end["value"] == numbers[name]["value"], f"{name}: inconsistent upper value")
+    value = band.get("value")
+    quantity = value["of"] if isinstance(value, dict) else band.get("of")
+    require("of" in end and end["of"] == quantity, f"{name}: inconsistent upper quantity")
+    if quantity is not None:
+        # Only a filled primary carries a resolved unit. Additional bands
+        # need the schema to rule out ambiguous suffixes.
+        require(isinstance(value, dict) and isinstance(value.get("unit"), str) and value["unit"],
+                f"{name}: unresolved upper unit, use an unfilled declaration")
+        suffix = "_" + value["unit"].lower().replace("/", "_per_")
+        require(name.endswith(suffix) and band["name"].endswith(suffix), f"{name}: inconsistent upper unit")
 
 
 def _override(name: str, value: object, span: Any) -> None:
