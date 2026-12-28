@@ -20,7 +20,17 @@ _LIMITS = (
 
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Register find with the installed CLI."""
-    parser = commands.add_parser("find", help=__doc__, description=__doc__, allow_abbrev=False)
+    parser = commands.add_parser(
+        "find",
+        help=__doc__,
+        description=__doc__,
+        allow_abbrev=False,
+        epilog=(
+            "Try direct:Swing.seats, via:Pit.depth, forward:Frame.posts, reverse:Frame.posts, "
+            "judge:Post, report:Slide, measure:sand, search:near, search:Frame, geometry:point, "
+            "height, setting:passage_mm or limit:min_room_mm. See docs/find.md."
+        ),
+    )
     parser.add_argument(
         "folder", nargs="?", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build"
     )
@@ -189,7 +199,7 @@ def _reason(u: Use) -> str:
             reason = "judges " + reason
     elif u.type != "search":
         reason = u.type + " " + reason
-    if u.via not in {"judge", "judgement"}:
+    if u.via not in {"judge", "judgement"} and u.type not in {"setting", "limit"}:
         reason += " via " + u.via
     return reason + f" ({_WHEN[u.when]})"
 

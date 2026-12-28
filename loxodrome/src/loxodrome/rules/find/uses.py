@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -114,7 +115,9 @@ class _Rule:
         if site.get("file") and self.file.suffix != ".wasm":
             # DWARF names refer to the private staging tree. Keep the caller's path.
             source = Path(site["file"])
-            if source.name != file.name:
+            if source.suffix == ".toml":
+                file = source
+            elif source.name != file.name:
                 file = file.parent.parent / ("rules" if source.parent.name == "rules" else "") / source.name
         if self.file.suffix == ".wasm":
             line = None
@@ -142,17 +145,32 @@ class _Rule:
 
     def settings(self) -> None:
         rule = self.rule
-        setting = dict(when="possible", via="settings")
+        # Resolve locations only. Compiled declarations decide which keys
+        # and selectors matter, even when no TOML survives.
+        settings = self.file.with_suffix(".toml")
+        locations: dict[str, int] = {}
+        if self.file.suffix != ".wasm" and settings.is_file():
+            for line, raw in enumerate(settings.read_text(encoding="utf-8").splitlines(), 1):
+                for key in re.findall(r"(?:^|[,{])\s*(\w+)\s*=", raw.partition("#")[0]):
+                    locations.setdefault(key, line)
+
+        def at(key: str, *, shared: bool = False) -> Record:
+            file = self.schema.file if shared else settings
+            line = self.schema.lines.get("shared." + key) if shared else locations.get(key)
+            site = dict(when="possible", via="settings")
+            return dict(site, file=str(file), line=line) if line else site
+
         for limit in [rule["limit"], *rule["numbers"], *rule.get("ends", [])]:
-            self.add("setting", limit["name"], setting)
+            self.add("setting", limit["name"], at(limit["name"]))
             if limit["stricter"]:
-                self.add("limit", limit["name"], setting)
+                self.add("limit", limit["name"], at(limit["name"]))
             if shared := limit.get("shared"):
-                self.add("setting", shared, setting)
+                self.add("setting", shared, at(shared, shared=True))
         for name in ("severity", "trial", "when", "range", "reach", "horizon"):
             if name in rule:
-                self.add("setting", name, setting)
+                self.add("setting", name, at(name))
         for key in sorted(selectors(rule)):
+            setting = at(key)
             self.add("setting", key, setting)
             for end in self.ends:
                 for kind in sorted(self.schema.below(end)):

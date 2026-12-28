@@ -437,3 +437,10 @@ def high(chute: Chute) -> Measured:
     query = hits(tmp_path, "geometry:line_z", "height:Chute.descent", "measure:heights")
     assert "chute.high" in query
     assert hits(tmp_path, "height:park-bench-1")
+
+
+def test_open_the_setting_or_selector_that_matched() -> None:
+    limit = hits(PLAY, "limit:min_room_mm")["swing.room"]
+    assert limit["file"].endswith("swing_room.toml") and limit["line"] == 2
+    selector = hits(PLAY, "Swing.age_group")["swing.room"]
+    assert selector["file"].endswith("swing_room.toml") and selector["line"] == 6
