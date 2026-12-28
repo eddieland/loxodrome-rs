@@ -34,6 +34,7 @@ def compare(size: int) -> None:
                 assert watch.opened is not None
                 core.drop_map(watch.opened)
                 watch = _Watch(Path(control).resolve(), source, watch.rows, None)
+                watch.fresh = True
             before = time.monotonic()
             result = watch.evaluate(watch.inputs())
             wall = time.monotonic() - before

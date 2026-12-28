@@ -305,20 +305,24 @@ slower first night.
   of 3.6M, and `chute.crossings` 57,130 of 400k. Reassemble retained
   replies in original order before the usual sort. The test uses a
   flat list of numbers instead of Live's Python dictionaries and sets.
-* The settings cache behind watch is different. On 10M, `sign.mount`
+* The original settings cache was different. On 10M, `sign.mount`
   used 3M guest calls (12.32 s), then zero on unchanged data (3.28 s),
   then all 3M after the edit (17.48 s). These times are for the engine
   cache. The actual [watch evaluator](full_size/watch_cache.py) on
   100k and 1M also made all, zero, then all calls. At 1M it took 20.74,
-  0.29 and 13.20 s and peaked at 5,700 MiB. It reopens changed JSON
+  0.29 and 13.20 s and peaked at 5,700 MiB. It reopened changed JSON
   through the general editor. I did not run that Python path at 5M
   or 10M given the loading peak above.
-* No incremental command. These four matches do not cover insertions,
+* These four experiments did not cover insertions,
   removals, changed links, coverage, profiles, stops, edits to the
   rules themselves or restoring a cache after process exit. Replaying
   saved jobs skips their fuel use. A general implementation must account
   for that work, reproduce profile notes and retire stale jobs.
   Repeated in-place edits also leave old vertex storage behind.
+
+The [current watch benchmark](instant.md) includes a second check on this
+map. The final command below now counts the calls affected by the edit
+and compares the complete answer with a fresh serial judgement.
 
 Reproduce after building the country and first snapshot. Choose one
 size at a time. Run the last two lines only at 100k and 1M here.

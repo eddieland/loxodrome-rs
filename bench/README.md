@@ -1,5 +1,7 @@
 # Opening a map and finding the nearest place
 
+See [from a saved rule to a verdict](instant.md) for live Python, Rust and TypeScript timings.
+
 See [sixty rules on a country-sized park](full-size.md) for whole-map native measurements.
 
 See [the cost of row recovery](bad-rows.md) for paired opening times and report bytes.

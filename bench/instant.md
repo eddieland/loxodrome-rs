@@ -129,3 +129,40 @@ between revisions.
   flushing and reading through the final newline. Other is the measured
   remainder, including cleanup of private copies, process teardown, settings,
   file reads and decoding the native report in Python.
+
+## Checking a live verdict
+
+Use the same checkout setup as above. Keep verification runs separate from
+timing runs. Each `--once` comparison starts a new process, rebuilds Wasm,
+opens the whole map and judges in order with no saved readings. It keeps
+only its own previous comparison for the next diff. The check compares
+the bytes on the pipe, including build digests, examples, trial results,
+errors, order and the diff. It removes just the operational `calls` counter.
+A reduced call count is one of the effects being measured.
+
+```sh
+.venv/bin/python -m tests.test_watch_edits
+.venv/bin/pytest -q tests/test_watch{,_build,_edits,_typescript}.py
+.venv/bin/python bench/instant.py --languages py,ts --turns 6 --edits 4 --verify
+.venv/bin/python bench/instant.py --languages rs --rows 100000 --turns 1 --edits 1 --verify
+```
+
+The [edit test](../tests/test_watch_edits.py) uses four independent park
+rules, seeds 42 through 45 and 750 saves per rule. It changes paths,
+declarations, profiles, schemas, limits, links, missing values, identifiers,
+positions and table membership. Separate tests interrupt a build, replace
+a rule during an import and kill the TypeScript checker. The tests use
+trusted deterministic rules. They cannot establish that arbitrary code
+imported by a rule is independent of the clock or of untracked files
+outside the project.
+
+All 3,000 edits matched. Of 533 moves, 517 needed fewer guest calls.
+The large and small Python and TypeScript checks matched on 36 answers.
+The Rust check matched on a cold load, one rule save and one map save.
+Before remapping the private Cargo target in the line tables, the Rust
+module digests differed even on two cold runs.
+
+The [mixed park check](full-size.md#second-night) counts calls for
+`sign.mount`. On the 100,000-row map it took 30,000 calls to start,
+zero on the same map and 145 after the second snapshot. The bytes matched
+a separate serial check of all 30,000 signs.
