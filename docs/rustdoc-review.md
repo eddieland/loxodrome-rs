@@ -161,8 +161,6 @@ axes before adding them.
 The old pages did not specify these cases. Do not assume that every
 failed operation returns an error or leaves its inputs intact.
 
-* [Compiler](../compiler/src/lib.rs). `compile(&[], &json!({}), 1)`
-  panics at `swap_remove(0)`. Supply the rule as the first file.
 * [Discovery](../schema/src/layout.rs). A module declaring the right
   `pairs` signature with an old `format` or `words_of_core` still gets
   an edition. [Opening it](../engine/src/measures.rs) rejects either
