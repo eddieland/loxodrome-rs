@@ -47,6 +47,7 @@ class Outcome:
     def __init__(self) -> None:
         #: Sorted comparison keys, with repeats. None unless recording passes.
         self.passed: list[str] | None = None
+        self.pass_readings: list[Said] = []
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
         self.gaps: list[Said] = []
@@ -62,6 +63,7 @@ class Outcome:
             if self.passed is None:
                 self.passed = []
             self.passed.extend(other.passed)
+            self.pass_readings.extend(other.pass_readings)
         self.findings += other.findings
         self.gaps += other.gaps
         for key, count in other.not_in_data.items():
@@ -73,6 +75,7 @@ class Outcome:
         """The same in the order of ids."""
         if self.passed is not None:
             self.passed.sort()
+            self.pass_readings.sort(key=lambda one: str(one["key"]))
         self.findings.sort(key=lambda one: str(one["key"]))
         self.gaps.sort(key=lambda one: (one["rule"], one["key"], one["reason"], one["about"]))
         return self
@@ -273,6 +276,7 @@ class Judge:
             raise SchemaError(str(wrong)) from None
         out = Outcome()
         out.passed = said.get("passed")
+        out.pass_readings = said.get("pass_readings", [])
         out.findings, out.gaps = said["findings"], said["gaps"]
         _source_ids(out.findings)
         _source_ids(out.gaps)

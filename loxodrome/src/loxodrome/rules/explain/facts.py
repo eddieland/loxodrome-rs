@@ -41,7 +41,7 @@ def complete(result: Record, ids: list[str], data: Record, schema: Record) -> No
                     if reading["name"] == read["property"]:
                         reading["code"] = read["code"]
         if answer["status"] in ("finding", "pass"):
-            # The judge probes rounded readings. It never solves for map coordinates or edits to links.
+            # The judge probes readings. It never solves for map coordinates or edits to links.
             answer["map_edit"] = None
         if answer.get("readings") and not answer.get("code"):
             answer["source_help"] = (

@@ -35,7 +35,7 @@ export interface Plan {
   rules: Inputs[];
   pieces: Manifest[];
 }
-type Said = Pick<Results, "passed" | "findings" | "gaps" | "not_in_data">;
+type Said = Pick<Results, "passed" | "pass_readings" | "findings" | "gaps" | "not_in_data">;
 export interface Answer {
   ordinal: number;
   rule: number;

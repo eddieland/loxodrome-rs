@@ -10,7 +10,7 @@ from typing import Any
 
 from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
 
-from .text import PLAN_DISTANCES, STATUS, amount, context, distance_label, sections
+from .text import PLAN_DISTANCES, STATUS, amount, context, distance_label, full_readings, sections
 
 Record = dict[str, Any]
 XY = tuple[float, float]
@@ -66,6 +66,7 @@ def _plan(a: Record) -> str:
     if not things:
         return "<p>No accepted drawing for this key.</p>"
     points = [_xy(p) for t in things for p in t["points"]]
+    full = full_readings(a)
     reads = a.get("reads", [])
     routes = [r["points"] for r in reads if r["op"] == "own_crossings" and r.get("points")]
     points.extend(_xy(p) for route in routes for p in route)
@@ -143,7 +144,7 @@ def _plan(a: Record) -> str:
     if len(heights) == 2 and _xy(heights[0]["at"]) != _xy(heights[1]["at"]):
         for height in heights:
             x, y = xy(height["at"])
-            value = amount(height["value"], "mm") if height["known"] else "Unknown"
+            value = amount(height["value"], "mm", full) if height["known"] else "Unknown"
             labels.insert(0, (x, y, value))
     lengths = {r["id"]: r for r in reads if r["op"] in ("line_length", "geometry_length") and r.get("at") and "id" in r}
     if not distances:
@@ -152,7 +153,7 @@ def _plan(a: Record) -> str:
             if length and len(thing["points"]) == 2:
                 x, y = xy(length["at"])
                 u, v = xy(length["to"])
-                labels.append(((x + u) / 2, (y + v) / 2, amount(length["value"], length["unit"])))
+                labels.append(((x + u) / 2, (y + v) / 2, amount(length["value"], length["unit"], full)))
     below: set[XY] = set()
     beside: set[XY] = set()
     for distance in distances:
@@ -164,7 +165,7 @@ def _plan(a: Record) -> str:
         else:
             out.append(f'<path class="distance" d="M{x:.3f} {y:.3f}L{u:.3f} {v:.3f}"/>')
         middle = (x + u) / 2, (y + v) / 2
-        labels.insert(0, (*middle, amount(distance["value"], distance["unit"])))
+        labels.insert(0, (*middle, amount(distance["value"], distance["unit"], full)))
         # Keep the length and the lower endpoint's name off a steep segment.
         if abs(y - v) > abs(x - u):
             beside.add(middle)

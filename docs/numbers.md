@@ -4,6 +4,49 @@ Read [the three reviews](limits.md) first. The settings for a rule live beside
 its source. All three languages share one TOML file. A **profile** is a
 separate file that chooses local values without changing the examples.
 
+## Full readings
+
+A quantity rounds to the nearest unit in its limit name by default.
+At a maximum of 1500 mm, 1500.3 mm then passes. For the full reading
+choose one of these forms.
+
+| Language | Full reading | Nearest mm |
+| --- | --- | --- |
+| Python | `AtMost("max_gap_mm", Length, exact=True)` | `AtMost("max_gap_mm", Length, exact=False)` |
+| TypeScript | `atMost("max_gap_mm", Length, { exact: true })` | `atMost("max_gap_mm", Length, { exact: false })` |
+| Rust | `AtMost("max_gap_mm").exact()` | `AtMost("max_gap_mm").rounded()` |
+
+The same choice works for `AtLeast`, `Below`, `Above` and `Band`.
+In Rust put it before `.number()` for an additional limit.
+Or leave the choice out of the code and put it at the end of the
+rule's TOML file. For two limits you can mix the two comparisons.
+
+```toml
+[comparison]
+max_start_mm = "exact"
+max_end_mm = "rounded"
+```
+
+Name a band by its first end. Both ends use one reading. A conflict
+with code is an error. Inputs have no comparison. Counts stay whole.
+An exception or profile can change the number and keeps the comparison.
+
+Full precision means the number the rule returned. A distance can
+contain fractions of a micrometre. At 1500.03 mm the maximum fails.
+Measured equality passes. The map has already placed the points on a
+grid. A line drawn to be 1500 mm can measure a little more or less
+after a move or turn. No extra allowance applies. See [the six
+readings](exact-limits.md).
+
+For an exact finding use `fails("C", mm(1500.3), at=(0, 0))`.
+If a drawing varies between test locations, append `.within(mm(0.2))`
+to the expected finding in Python or TypeScript, or `.within(mm(0.2))`
+after `.fails(…)` in Rust. This allows variation in the example's
+number alone. The verdict must hold at every test location. Use a
+known quantity to test equality. Leave room for the grid when testing
+a drawing on either side. Where the checker requires an edge pair,
+give a pass and a failure within one named unit of each exact edge.
+
 ## When equality fails
 
 Write the condition that passes. `AtMost` permits equality and `Below`
@@ -205,7 +248,7 @@ gives one finding.
 A rule returns the primary measurement. Declare additional inputs and limits
 in `numbers`. Read an input with `setting`. Give each additional limit its
 own measurement with `also`, once on every path that returns a measurement.
-The engine rounds each separately and compares them at the same place.
+The engine applies each comparison separately at the same place.
 For each subject or emitted target, the engine compares all limits together.
 
 ```python
@@ -354,8 +397,8 @@ The count must never decrease as the survey grows.
 Six already break a maximum of five. Five leave `outside_coverage` about `post`.
 
 For an upper bound write `upper_bound` or `upperBound`. The primary reading
-may have one bound. Every additional reading stays exact. After rounding
-in the limit's unit, a verdict holds only if every possible completion
+may have one bound. Every additional reading is a complete measurement. With the
+chosen comparison, a verdict holds only if every possible completion
 agrees. A finding reports `bound` if the reading shown is bounded.
 Replaying with a different limit can turn it into a gap.
 

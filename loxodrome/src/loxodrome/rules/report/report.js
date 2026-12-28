@@ -54,10 +54,25 @@ const fatal = run.problems[0];
 const incomplete = size(run.counts.stopped) || missing.length || size(run.counts.gaps) || total(run.not_in_data);
 const findings = size(run.counts.findings);
 const byRule = (rule,part,kind) => total(get(part.counts[kind],rule));
-const pass = key => {
-  const [rule,...subjects] = key.split("#",1)[0].split(/[@/]/).map(decodeURIComponent);
-  return {key,rule,subjects};
-};
+function passes(part) {
+  // Both lists are sorted by key. Repeated links have repeated readings.
+  let at = 0;
+  return (part.passed || []).map(key=>{
+    const [rule,...subjects] = key.split("#",1)[0].split(/[@/]/).map(decodeURIComponent);
+    const row = part.pass_readings?.[at];
+    const readings = row?.key===key ? part.pass_readings[at++].readings : null;
+    return {key,rule,subjects,readings};
+  });
+}
+function passText(f) {
+  return (f.readings || []).map(r=>{
+    const value = n=>[n,r.unit].filter(x=>x!=="").join(" ");
+    const limits = r.limits.map(l=>l.upper!=null
+      ? "at most "+value(l.value)+" or at least "+value(l.upper)
+      : r.sense.replaceAll("_"," ")+" "+value(l.value));
+    return r.name+" · "+boundText(r)+value(r.measured)+" · "+limits.join(", ")+" ("+r.comparison+")";
+  }).join(" / ");
+}
 function records(source,type) {
   return source.map(f=>{
     const [first] = f.subjects || [];
@@ -86,10 +101,10 @@ const sets = {
 const sizes = {Findings:findings,Gaps:size(run.counts.gaps),Stopped:size(run.counts.stopped),
   Trial:size(run.tried.counts.findings)+size(run.tried.counts.gaps)+size(run.tried.counts.stopped)};
 if (run.passed) {
-  sets.Passes = order(records(run.passed.map(pass),"Pass"));
+  sets.Passes = order(records(passes(run),"Pass"));
   sizes.Passes = size(run.counts.passed);
 }
-const trialPasses = (run.tried.passed||[]).map(pass);
+const trialPasses = passes(run.tried);
 const level = f => f.type==="Finding" ? cap(f.severity) : f.type==="Trial" ? "Trial "+f.severity : f.type;
 // Sheet numbers change when another finding appears. Keep them out of passages
 // that readers can annotate across editions.
@@ -106,7 +121,7 @@ const next = f=> f.reason || f.row ? field(f) : f.type==="Pass" ? "" : f.action;
 
 let exact = false;
 function amount(f,n=f.measured,difference=false) {
-  if (!exact && f.unit==="mm" && f.off>=10 && [f.measured,f.limit.value].every(x=>Math.abs(x)<1e12)) {
+  if (!exact && f.limit?.comparison!=="exact" && f.unit==="mm" && f.off>=10 && [f.measured,f.limit.value].every(x=>Math.abs(x)<1e12)) {
     const rounded = v=>Math.round(v/10);
     // A reading can equal its own shortfall. Only round a difference by subtraction.
     const cm = difference ? Math.abs(rounded(f.measured)-rounded(f.limit.value)) : rounded(n);
@@ -115,7 +130,7 @@ function amount(f,n=f.measured,difference=false) {
   return [n,f.unit].filter(x=>x!=="" && x!=null).join(" ");
 }
 const boundText = f=>f.bound==="lower"?"≥ ":f.bound==="upper"?"≤ ":"";
-const reading = f=>boundText(f)+amount(f);
+const reading = f=>boundText(f)+amount(f)+(f.limit?.comparison ? " ("+f.limit.comparison+")" : "");
 function limit(f) {
   const {name,value,upper,certain,break_at} = f.limit;
   const sense = get(declared(f)?.sense||{}, name);
@@ -128,11 +143,11 @@ function delta(f) {
   if (f.limit.certain===false) return "Possible breach";
   if (f.limit.upper) return "Inside band";
   if (f.diff===0) return f.bound?"At or beyond limit":"Equality fails";
-  return (f.bound?"≥ ":"")+amount(f,f.off,true)+(f.diff<0?" short":" over");
+  return (f.bound?"≥ ":"")+amount(f,f.limit.comparison==="exact" ? Number(f.off.toPrecision(12)) : f.off,true)+(f.diff<0?" short":" over");
 }
 function summary(f) {
   if (f.limit) return `${reading(f)} · ${limit(f)} · ${delta(f)}`;
-  return f.detail || f.why || cause(f) || f.type;
+  return f.detail || f.why || cause(f) || passText(f) || f.type;
 }
 function heading() {
   return html`<header><h1>${name}</h1><span><code>${schema.name}</code>${fatal?"":" · "+plural(Object.keys(run.builds).length,"rule")}${profile?" · "+profile:""}</span>

@@ -106,6 +106,7 @@ class Lists:
             absent[what] = absent.get(what, 0) + count
         return {
             **({"passed": self.out.passed} if self.out.passed is not None else {}),
+            **({"pass_readings": self.out.pass_readings} if self.out.pass_readings else {}),
             "findings": self.out.findings,
             "gaps": self.out.gaps,
             "stopped": self.stopped,

@@ -208,7 +208,9 @@ function notice() {
     case "Stopped": return "No results kept for a stopped rule.";
     case "Trial": return html`Excluded · ${plural(size(run.tried.counts.findings),"finding")} · ${plural(size(run.tried.counts.gaps),"gap")} · ${size(run.tried.counts.stopped)} stopped
       ${run.tried.passed?html`<button class="jump" id="trialPass">${plural(size(run.tried.counts.passed),"trial pass")}</button>`:""}${note}`;
-    case "Passes": return "Only comparison keys were recorded.";
+    case "Passes": return run.pass_readings?.length
+      ? "Readings are shown for rules with exact limits."
+      : "Only comparison keys were recorded.";
   }
 }
 function bindNotice() {
@@ -217,7 +219,7 @@ function bindNotice() {
   if ($("#trialPass")) $("#trialPass").onclick = () => {
     const panel = $("dialog");
     put(panel,html`<button id="close">Close</button><h2>Trial passes · ${included(trialPasses.length,size(run.tried.counts.passed))}</h2>
-      ${trialPasses.map(f=>html`<div><code>${f.key}</code></div>`)}`);
+      ${trialPasses.map(f=>html`<div><code>${f.key}</code> ${passText(f)}</div>`)}`);
     panel.showModal();
     $("#close").onclick=()=>panel.close();
   };

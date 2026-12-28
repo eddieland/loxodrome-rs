@@ -24,12 +24,13 @@ function answer(text) {
 export const ask = (core, name, text = "", number = 0) => answer(core.call(name, text, number));
 
 /** Tie the displayed threshold to its limit and explain a variable breach. */
-export function describeLimit({ name, upper, break_at, certain, alternatives }, threshold) {
+export function describeLimit({ name, upper, break_at, certain, alternatives, comparison }, threshold) {
   if (break_at) threshold += " (equality fails)";
   if (upper) {
     name += `, ${upper.name}`;
     threshold = `between ${threshold} and ${threshold.replace(/^-?\d+/, String(upper.value))}`;
   }
+  if (comparison) threshold += ` (${comparison})`;
   const others = alternatives.join(", ");
   if (certain) return `${threshold} (${name}${others ? `, possibly also ${others}` : ""})`;
   const possible = others ? ` Other possible breaches include ${others}.` : "";
@@ -134,7 +135,10 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
       continue;
     }
     // One by one: a call takes only so many values.
-    if (recordPasses) for (const key of one.passed) said.passed.push(key);
+    if (recordPasses) {
+      for (const key of one.passed) said.passed.push(key);
+      for (const row of one.pass_readings ?? []) (said.pass_readings ??= []).push(row);
+    }
     for (const finding of one.findings) said.findings.push(finding);
     for (const gap of one.gaps) said.gaps.push(gap);
     for (const [what, count] of Object.entries(one.not_in_data)) said.not_in_data[what] = (said.not_in_data[what] ?? 0) + count;
@@ -146,6 +150,7 @@ export function together(core, all, silent, profile = "", checks = ask(core, "va
   };
   for (const said of [out, out.tried]) {
     if (recordPasses) said.passed.sort(byCodePoint);
+    said.pass_readings?.sort((a, b) => byCodePoint(a.key, b.key));
     said.findings.sort(by("key"));
     said.gaps.sort(by("rule", "key", "reason", "about"));
   }

@@ -316,10 +316,11 @@ def _text(result: Record, changes: list[Record]) -> str:
                 if old.get(k) != item.get(k)
             )
         elif kind == "finding":
-            detail = (
-                item.get("detail")
-                or f"{item['severity']} {item['measured']} {item['unit']} (limit {item['limit']['value']})"
-            )
+            detail = item.get("detail")
+            if not detail:
+                limit = item["limit"]
+                mode = f" ({limit['comparison']})" if limit.get("comparison") else ""
+                detail = f"{item['severity']} {item['measured']} {item['unit']} (limit {limit['value']}){mode}"
         elif kind == "gap":
             detail = f"{item['reason']} {item.get('about') or ''}"
         elif kind == "not_in_data":

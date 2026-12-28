@@ -94,9 +94,15 @@ def sections(a: Record) -> Iterator[tuple[str, list[str]]]:
         yield "Source", [a["source_help"]]
 
 
-def amount(value: Any, unit: str = "") -> str:
-    """Keep original units for rounded readings. Counts have no implied physical unit."""
-    return f"{_value(value)} {unit}" if unit else _value(value)
+def amount(value: Any, unit: str = "", full: bool = False) -> str:
+    """Keep the digits of a full reading in its original unit."""
+    number = _value(value, full)
+    return f"{number} {unit}" if unit else number
+
+
+def full_readings(a: Record) -> bool:
+    """Does this comparison need all the digits, including on the plan?"""
+    return any(r.get("comparison") == "exact" for r in a.get("readings", []))
 
 
 def point(p: Record) -> str:
@@ -119,10 +125,12 @@ def _measurement(a: Record) -> Iterator[str]:
                 prefix = "at least " if b["direction"] == "lower" else "at most "
                 yield f"{b['direction'].capitalize()} bound only · {b['reason']} on {b['about']}"
             action = "Measured" if r["unit"] else "Counted"
-            yield f"{action} {prefix}" + amount(r["measured"], r["unit"]) + f" against {r['name']}"
+            mode = f" ({r['comparison']})" if r.get("comparison") else ""
+            value = amount(r["measured"], r["unit"], r.get("comparison") == "exact")
+            yield f"{action} {prefix}{value} against {r['name']}{mode}"
     for read in a.get("reads", []):
         if "drawn_mm" in read:
-            exact = amount(read["value"], "mm")
+            exact = amount(read["value"], "mm", full_readings(a))
             drawn = amount(read["drawn_mm"], "mm")
             yield f"{distance_label(read)} is {exact}. The rounded map points are {drawn} apart."
     if a.get("at"):
@@ -166,7 +174,8 @@ def _limits(a: Record) -> Iterator[str]:
                     result = {"pass": "passes", "finding": "fails", "gap": "leaves the answer open"}[limit["result"]]
                     bound = a.get("bound", {}).get("direction") if i == 0 else None
                     prefix = {"lower": "At least ", "upper": "At most "}.get(str(bound), "")
-                    comparison += f" {prefix}{amount(r['measured'], r['unit'])} {result}."
+                    value = amount(r["measured"], r["unit"], r.get("comparison") == "exact")
+                    comparison += f" {prefix}{value} {result}."
                 yield comparison
                 yield "  " + _origin(limit)
                 if "upper" in limit:
@@ -236,7 +245,8 @@ def _change(a: Record) -> Iterator[str]:
         if a.get("bound"):
             yield "Complete the measurement first. Moving this bound alone cannot prove the opposite verdict."
         else:
-            yield "No single rounded reading can reverse this verdict with all others fixed."
+            which = "reading" if full_readings(a) else "rounded reading"
+            yield f"No single {which} can reverse this verdict with all others fixed."
         yield from _edit(a)
         return
     if status == "finding":
@@ -247,14 +257,19 @@ def _change(a: Record) -> Iterator[str]:
         delta = change["delta"]
         lead = "Or" if i and not a.get("together") else "To " + goal + ","
         name = " for " + change["name"] if len(a["readings"]) > 1 else ""
-        target = amount(change["to"], change["unit"])
+        full = change.get("comparison") == "exact"
+        target = amount(change["to"], change["unit"], full)
         if a.get("bound") and a.get("together") and change["name"] == a["readings"][0]["name"]:
-            distance = amount(abs(delta), change["unit"])
+            distance = amount(abs(delta), change["unit"], full)
             yield f"{lead} aim for a complete reading of {target}. The known bound is already {distance} away."
             continue
         direction = "increase" if delta > 0 else "decrease"
         quantity = "rounded measurement" if change["unit"] else "count"
-        yield f"{lead} {direction} the {quantity}{name} by {amount(abs(delta), change['unit'])}, to {target}."
+        if full:
+            distance = amount(abs(delta), change["unit"], True)
+            yield f"{lead} one possible target{name} is {target} ({distance} {direction})."
+        else:
+            yield f"{lead} {direction} the {quantity}{name} by {amount(abs(delta), change['unit'])}, to {target}."
     yield from _edit(a)
 
 
@@ -277,12 +292,12 @@ def _edit(a: Record) -> Iterator[str]:
             if read.get("known") is False:
                 continue
             if read["op"] in ("number_of", "text_of"):
-                inputs.append(f"{read['id']}.{_read(read)}")
+                inputs.append(f"{read['id']}.{_read(read, full_readings(a))}")
             elif read["op"] in ("geometry_length", "line_length"):
                 label = "constructed line" if read.get("constructed") else str(read["id"])
-                inputs.append(f"length of {label} = {amount(read['value'], read['unit'])}")
+                inputs.append(f"length of {label} = {amount(read['value'], read['unit'], full_readings(a))}")
             else:
-                inputs.append(_read(read))
+                inputs.append(_read(read, full_readings(a)))
     if 1 < len(inputs) <= 3:
         yield "The rule read " + ", ".join(inputs[:-1]) + " and " + inputs[-1] + "."
 
@@ -327,8 +342,8 @@ def _location(source: Record) -> str:
     return f"{source['file']}:{source['line']}"
 
 
-def _value(value: Any) -> str:
-    if isinstance(value, float):
+def _value(value: Any, full: bool = False) -> str:
+    if not full and isinstance(value, float):
         return f"{value:.6f}".rstrip("0").rstrip(".")
     return json.dumps(value, ensure_ascii=False)
 
@@ -337,9 +352,10 @@ def _reads(a: Record) -> Iterator[str]:
     reads = a.get("reads", [])
     if not reads and a.get("readings"):
         yield "No map reads were recorded for this comparison."
+    full = full_readings(a)
     by_id: dict[str, list[str]] = {}
     for r in reads:
-        label = _read(r)
+        label = _read(r, full)
         if r.get("code"):
             label += " · " + _location(r["code"])
         by_id.setdefault(r.get("id") or "Rule", []).append(label)
@@ -368,9 +384,9 @@ def distance_label(r: Record) -> str:
     return "Plan distance"
 
 
-def _read(r: Record) -> str:
+def _read(r: Record, full: bool) -> str:
     op = r["op"]
-    value = "unknown" if r.get("known") is False else _value(r.get("value"))
+    value = "unknown" if r.get("known") is False else _value(r.get("value"), full)
     if r.get("unit") and value != "unknown":
         value += " " + r["unit"]
     prop = str(r.get("property", ""))

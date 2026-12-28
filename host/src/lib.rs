@@ -871,6 +871,7 @@ fn absent(part: &Part) -> Vec<i32> {
 #[derive(Default)]
 struct Sums {
   passed: Option<Vec<Value>>,
+  pass_readings: Vec<Value>,
   findings: Vec<Value>,
   gaps: Vec<Value>,
   stopped: Vec<Value>,
@@ -890,6 +891,9 @@ impl Sums {
       && let Some(more) = said["passed"].as_array_mut()
     {
       keys.append(more);
+      if let Some(values) = said["pass_readings"].as_array_mut() {
+        self.pass_readings.append(values);
+      }
     }
     for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
       *self.not_in_data.entry(what.clone()).or_insert(0) += count.as_u64().unwrap_or(0);
@@ -914,6 +918,10 @@ impl Sums {
     if let Some(mut keys) = self.passed {
       keys.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
       report["passed"] = Value::Array(keys);
+      if !self.pass_readings.is_empty() {
+        self.pass_readings.sort_by_cached_key(by(&["key"]));
+        report["pass_readings"] = self.pass_readings.into();
+      }
     }
     report["findings"] = Value::Array(self.findings);
     report["gaps"] = Value::Array(self.gaps);

@@ -136,10 +136,19 @@ fn said<T: Value>(rule: &Rule<T>, first: &str, second: Option<&[i32]>, text: &st
       "of": T::NAME,
     },
   });
+  if let Some(exact) = rule.limit.exact {
+    said["limit"]["exact"] = json!(exact);
+  }
   said["numbers"] = rule
     .numbers
     .iter()
-    .map(|n| json!({"name":n.name,"upper":n.upper,"break_at":n.break_at,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)}))
+    .map(|n| {
+      let mut declared = json!({"name":n.name,"upper":n.upper,"break_at":n.break_at,"stricter":n.stricter,"of":(!n.of.is_empty()).then_some(n.of)});
+      if let Some(exact) = n.exact {
+        declared["exact"] = json!(exact);
+      }
+      declared
+    })
     .collect();
   if let Some(end) = rule.horizon {
     said["horizon"] = plain(end);
@@ -309,6 +318,17 @@ impl Example {
   pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
     self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
   }
+  /// Allow variation in the last expected reading. The verdict must still
+  /// match.
+  ///
+  /// # Panics
+  /// No finding is expected before.
+  pub fn within<T: Value>(mut self, tolerance: T) -> Self {
+    let last = self.0["expect"].as_array_mut().and_then(|all| all.last_mut());
+    last.expect("say first what fails")["tolerance"] = plain(tolerance);
+    self
+  }
+
   /// Require this particular limit in the finding.
   ///
   /// # Panics

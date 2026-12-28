@@ -508,42 +508,51 @@ export interface Limit<T extends Value> {
   readonly stricter: 1 | -1;
   readonly upper?: string;
   readonly break_at?: boolean;
+  /** Compare the full reading, or round to the unit in the name. */
+  readonly exact?: boolean;
 }
 type Of<T> = new (count: number) => T;
+type Comparison = { exact: boolean };
+
+function comparison(options?: Comparison): Partial<Comparison> {
+  if (!options) return {};
+  if (typeof options.exact !== "boolean") throw new Error("Give exact as true or false");
+  return { exact: options.exact };
+}
 
 /** The largest allowed value: `atMost("max_gap_mm", Length)`, or `atMost("max_frames")` for a whole number. The name ends in its unit. */
-export function atMost(name: string): Limit<number>;
-export function atMost<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
-export function atMost(name: string, of?: Of<Value>): Limit<Value> {
-  return { name, stricter: 1, ...(of && { of }) };
+export function atMost(name: string, of?: undefined, options?: Comparison): Limit<number>;
+export function atMost<T extends Quantity<string, never>>(name: string, of: Of<T>, options?: Comparison): Limit<T>;
+export function atMost(name: string, of?: Of<Value>, options?: Comparison): Limit<Value> {
+  return { name, ...comparison(options), stricter: 1, ...(of && { of }) };
 }
 
 /** The smallest allowed value. */
-export function atLeast(name: string): Limit<number>;
-export function atLeast<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
-export function atLeast(name: string, of?: Of<Value>): Limit<Value> {
-  return { name, stricter: -1, ...(of && { of }) };
+export function atLeast(name: string, of?: undefined, options?: Comparison): Limit<number>;
+export function atLeast<T extends Quantity<string, never>>(name: string, of: Of<T>, options?: Comparison): Limit<T>;
+export function atLeast(name: string, of?: Of<Value>, options?: Comparison): Limit<Value> {
+  return { name, ...comparison(options), stricter: -1, ...(of && { of }) };
 }
 
 /** The measurement must be below this value. Equality fails. */
-export function below(name: string): Limit<number>;
-export function below<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
-export function below(name: string, of?: Of<Value>): Limit<Value> {
-  return { name, stricter: 1, break_at: true, ...(of && { of }) };
+export function below(name: string, of?: undefined, options?: Comparison): Limit<number>;
+export function below<T extends Quantity<string, never>>(name: string, of: Of<T>, options?: Comparison): Limit<T>;
+export function below(name: string, of?: Of<Value>, options?: Comparison): Limit<Value> {
+  return { name, ...comparison(options), stricter: 1, break_at: true, ...(of && { of }) };
 }
 
 /** The measurement must be above this value. Equality fails. */
-export function above(name: string): Limit<number>;
-export function above<T extends Quantity<string, never>>(name: string, of: Of<T>): Limit<T>;
-export function above(name: string, of?: Of<Value>): Limit<Value> {
-  return { name, stricter: -1, break_at: true, ...(of && { of }) };
+export function above(name: string, of?: undefined, options?: Comparison): Limit<number>;
+export function above<T extends Quantity<string, never>>(name: string, of: Of<T>, options?: Comparison): Limit<T>;
+export function above(name: string, of?: Of<Value>, options?: Comparison): Limit<Value> {
+  return { name, ...comparison(options), stricter: -1, break_at: true, ...(of && { of }) };
 }
 
 /** Fail strictly between the named ends, both in the same unit. */
-export function band(name: string, upper: string): Limit<number>;
-export function band<T extends Quantity<string, never>>(name: string, upper: string, of: Of<T>): Limit<T>;
-export function band(name: string, upper: string, of?: Of<Value>): Limit<Value> {
-  return { name, upper, stricter: 1, ...(of && { of }) };
+export function band(name: string, upper: string, of?: undefined, options?: Comparison): Limit<number>;
+export function band<T extends Quantity<string, never>>(name: string, upper: string, of: Of<T>, options?: Comparison): Limit<T>;
+export function band(name: string, upper: string, of?: Of<Value>, options?: Comparison): Limit<Value> {
+  return { name, ...comparison(options), upper, stricter: 1, ...(of && { of }) };
 }
 
 type NamedNumber = Omit<Limit<Value>, "stricter"> & { readonly stricter: 0 | 1 | -1 };
@@ -718,6 +727,7 @@ export function draw<K extends Kind>(
 export interface Expected {
   readonly on: string;
   readonly limit?: string;
+  readonly tolerance?: Value;
   readonly value?: Value;
   readonly at?: Position;
   readonly shown?: Readonly<Record<string, Position>>;
@@ -738,8 +748,14 @@ export const example = (name: string, things: readonly Drawn[], ...expect: Expec
 export const northUp = (example: Example): Example => ({ ...example, north_up: true });
 
 /** A finding: on which thing or link ("A/B"), what it measured, and where it points and what it shows, in meters. */
-export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string): Expected =>
-  ({ on, value, at, shown, ...(limit && { limit }) });
+export const fails = (on: string, value: Value, at: Position, shown: Readonly<Record<string, Position>> = {}, limit?: string) => {
+  const finding = { on, value, at, shown, ...(limit && { limit }) };
+  return {
+    ...finding,
+    /** Allow variation in the expected reading only. The verdict must still match. */
+    within: (tolerance: Quantity<string, never>): Expected => ({ ...finding, tolerance }),
+  };
+};
 
 /** No verdict on this thing, and why. */
 export const noVerdict = (on: string, reason: Reason | "schema"): Expected => ({ on, reason });
@@ -800,7 +816,7 @@ export function _said(rule: Rule, about: Files) {
         id,
         values: named(values, kind),
       })),
-      expect: expect.map((one) => ({ ...one, ...("value" in one && { value: plain(one.value) }) })),
+      expect: expect.map((one) => ({ ...one, ...("value" in one && { value: plain(one.value) }), ...("tolerance" in one && { tolerance: plain(one.tolerance) }) })),
     })),
   };
 }

@@ -31,7 +31,7 @@ class Limit:
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
     The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
-    it. The measured value is rounded to the unit before it is compared.
+    it. Set exact=True to compare the full reading. Otherwise the rule file can choose per limit.
     """
 
     #: 1 if a smaller limit is stricter, -1 if a larger one is.
@@ -39,7 +39,10 @@ class Limit:
     upper: str | None = None
     break_at = False
 
-    def __init__(self, name: str, of: type[Quantity] | None = None) -> None:
+    def __init__(self, name: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
+        if exact is not None and (type(exact) is not bool or not self.stricter):
+            raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
+        self.exact = exact
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
             raise SchemaError(
                 f"{name} is {of!r}: write what it is, such as `Length`. The number stands beside the rule"
@@ -74,8 +77,8 @@ class Above(AtLeast):
 class Band(Limit):
     """Fail strictly between the two named values in the same unit."""
 
-    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None) -> None:
-        super().__init__(name, of)
+    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
+        super().__init__(name, of, exact=exact)
         self.upper = upper
 
 
@@ -457,6 +460,12 @@ class Expected:
         self.reason = reason
         self.shown = shown or {}
         self.limit: str | None = None
+        self.tolerance: Quantity | None = None
+
+    def within(self, tolerance: Quantity) -> Expected:
+        """Allow this much variation in the expected reading of a drawing. The verdict must still match."""
+        self.tolerance = tolerance
+        return self
 
     def breaking(self, name: str) -> Expected:
         """Require this particular limit in the finding."""
@@ -481,7 +490,12 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     """What a rule says about itself, without the file beside it."""
 
     def declaration(n: Limit) -> dict[str, Any]:
-        return dict(name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__)
+        data: dict[str, Any] = dict(
+            name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__
+        )
+        if n.exact is not None:
+            data["exact"] = n.exact
+        return data
 
     said: dict[str, Any] = {
         "format": 3,
@@ -529,6 +543,7 @@ def _expected(one: Expected) -> dict[str, Any]:
         return {"on": one.on, "reason": one.reason}
     return {
         **({"limit": one.limit} if one.limit else {}),
+        **({"tolerance": _plain(one.tolerance)} if one.tolerance is not None else {}),
         "on": one.on,
         "value": _plain(one.value),
         "at": one.at,

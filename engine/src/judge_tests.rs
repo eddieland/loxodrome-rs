@@ -2229,3 +2229,64 @@ fn a_shared_pin_keeps_both_emissions_but_cannot_be_replayed() {
     assert_eq!(emit(-1, 99_000., spot), status);
   }
 }
+
+#[test]
+fn exact_limits_keep_the_side_of_every_edge_including_a_fraction_of_a_micrometre() {
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  let edge = 1_500_000_f64;
+  for direction in [-1, 1] {
+    for strict in [false, true] {
+      for exact in [true, false] {
+        let mut rule = section();
+        rule["rule"]["limit"] = json!({"name":"width_mm","value":{"of":"Length","unit":"mm","count":1500},
+          "stricter":direction,"why":"width","break_at":strict,"exact":exact});
+        rule["rule"]["exceptions"] = json!([]);
+        let rule = open(&rule).unwrap();
+        crate::judge::judge_passes(rule, 1);
+        for value in [
+          1_499_600.,
+          1_499_970.,
+          edge.next_down(),
+          edge,
+          edge.next_up(),
+          1_500_030.,
+          1_500_300.,
+          1_500_500.,
+        ] {
+          let count = if exact { value / 1000. } else { (value / 1000.).round() };
+          let fails = (count - 1500.) * f64::from(direction) > 0. || strict && count == 1500.;
+          for bound in [-1, 0, 1] {
+            assert_eq!(judge_at(rule, 1, 0), -1);
+            if bound != 0 {
+              crate::session::rule_bound(bound, 3, 1);
+            }
+            let gap = bound != 0 && fails != (bound == direction);
+            let code = judge_measured(rule, value, place_on(0, 0));
+            assert_eq!(
+              code,
+              if gap { 2 } else { i32::from(fails) },
+              "{value}, {direction}, {bound}"
+            );
+            let said = judge_said(rule).unwrap();
+            if gap {
+              assert_eq!(said["gaps"][0]["reason"], "missing_height");
+              assert_eq!(said["passed"], json!([]));
+            } else if fails {
+              let finding = &said["findings"][0];
+              assert_eq!(finding["measured"].as_f64(), Some(count));
+              assert_eq!(finding["limit"]["comparison"] == "exact", exact);
+              assert_eq!(finding.get("bound").is_some(), bound != 0);
+            } else if exact {
+              let pass = &said["pass_readings"][0];
+              assert_eq!(pass["key"], said["passed"][0]);
+              assert_eq!(pass["readings"][0]["measured"].as_f64(), Some(count));
+            } else {
+              assert!(said.get("pass_readings").is_none());
+            }
+          }
+        }
+        drop_rule(rule);
+      }
+    }
+  }
+}

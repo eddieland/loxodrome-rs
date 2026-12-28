@@ -76,11 +76,22 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
     };
     Ok::<_, String>((sort, args))
   };
+  let options = |n: &Value| {
+    n["exact"]
+      .as_bool()
+      .map(|b| ("exact".to_owned(), plain(Kind::Bool(b))))
+      .into_iter()
+      .collect()
+  };
   let (sort, mut given) = declaration(limit)?;
   if let Some(of) = limit["value"]["of"].as_str() {
     given.push(name(from(of), of));
   }
-  let limit = plain(Kind::Call(Box::new(name("loxodrome.rules", sort)), given, vec![]));
+  let limit = plain(Kind::Call(
+    Box::new(name("loxodrome.rules", sort)),
+    given,
+    options(limit),
+  ));
   let kind = name(KINDS, class);
   let each = match &said["link"] {
     Value::Null => kind,
@@ -103,7 +114,7 @@ pub fn decorate(file: &mut File, rule: &Value, said: &Value) -> Made<()> {
     all.push(plain(Kind::Call(
       Box::new(name("loxodrome.rules", sort)),
       given,
-      vec![],
+      options(n),
     )));
   }
   named.push(("numbers".to_owned(), plain(Kind::List(all))));

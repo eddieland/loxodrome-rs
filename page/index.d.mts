@@ -29,7 +29,7 @@ export interface Finding extends Result {
   bound?: "lower" | "upper";
   unit: string;
   severity: "info" | "warning" | "error";
-  limit: { name: string; value: number; break_at?: boolean; upper?: { name: string; value: number; where: Record<string, string | null> }; where: Record<string, string | null>; certain: boolean; alternatives: string[] };
+  limit: { name: string; value: number; comparison?: "exact" | "rounded" | "count"; break_at?: boolean; upper?: { name: string; value: number; where: Record<string, string | null> }; where: Record<string, string | null>; certain: boolean; alternatives: string[] };
   shown: Record<string, Place>;
 }
 export interface Gap extends Result {
@@ -44,6 +44,11 @@ export interface Results {
   gaps: Gap[];
   /** One key per passing comparison, with repeats, when recordPasses is enabled. */
   passed?: string[];
+  pass_readings?: { key: string; readings: {
+    name: string; measured: number; unit: string; comparison: "exact" | "rounded" | "count";
+    sense: "at_most" | "at_least" | "below" | "above" | "band"; bound?: "lower" | "upper";
+    limits: { value: number; upper?: number }[];
+  }[] }[];
   not_in_data: Record<string, number>;
   stopped: { rule: string | null; why: string }[];
 }

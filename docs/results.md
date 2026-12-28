@@ -46,6 +46,13 @@ comparisons. An absent list means the evidence was never requested.
 | Page | `judge(layout, rows, modules, { recordPasses: true })` or `rule.all({ recordPasses: true })` |
 | Pieces | Use `record_passes=True` in Python, `{ recordPasses: true }` in JavaScript or `pieces.record_passes(true)` in Rust on every participant before cutting, working or joining. |
 
+For rules with a [full reading](numbers.md#full-readings), look for
+`limit.comparison` in a finding and `pass_readings` beside `passed`.
+Each pass has its key and all readings. Each reading says which
+comparison it used. The measurement can be 1500.3 with unit `mm` even
+when the limit is 1500. With no comparison field a quantity was rounded.
+Counts are whole. The extra readings take memory only when recording.
+
 At 1500 mm the [third slide](../tests/park/three.json) clears the post.
 Look for `post.room/P%40%2F%25@C%2F%252F%40` in `passed`. Replay at
 1800 mm and that same key moves to `findings`. Keep repeated links.
@@ -112,7 +119,7 @@ list still stops the rule.
 
 If a branch leads to a missing id in a windowed table, an inconclusive bound gives `outside_coverage` with the table in `about`. The [window tests](../tests/test_windows.py) move from a certain finding through a gap to a pass when the last corner arrives.
 
-Read `bound` with `measured`. A missing field means the reported reading is exact. The same limit, severity and selector rules apply over all possible completions. See [declaring the horizon](numbers.md#bounds-and-horizons).
+Read `bound` with `measured`. A missing field means the reported reading is complete. The same limit, severity and selector rules apply over all possible completions. See [declaring the horizon](numbers.md#bounds-and-horizons).
 
 ## Counting and choosing one end
 

@@ -7,7 +7,7 @@ For changes to the engine, libraries or tools, read [CONTRIBUTING.md](CONTRIBUTI
 Before writing a new rule, [search with `lox find FOLDER Kind.field`](docs/find.md) and `lox find FOLDER --words "the question"`. Compare a draft with `lox find --like rules/name.py`. Put the question in the first sentence of the rule text.
 
 1. Read your folder's `schema.toml` and [choose an example](#which-one-to-copy). Starting from scratch? Follow the [wheel README](loxodrome/README.md#rules-on-a-map-of-your-own). Use underscores in Python folder names. The build generates `kinds`.
-2. Copy one rule and its TOML into `rules/`. Use one source file per rule. Code names the limit and its quantity, as in `AtMost("max_gap_mm", Length)` or `AtMost("max_posts")` for a count. The file gives the value, `why` and `severity` (`error`, `warning` or `info`). Use `trial = true` to report findings without counting them. Give a `range` for local overrides. Put `except` above `[numbers]`. See [numbers](docs/numbers.md) for bands, shared values, inputs and profiles.
+2. Copy one rule and its TOML into `rules/`. Use one source file per rule. Code names the limit and its quantity, as in `AtMost("max_gap_mm", Length)` or `AtMost("max_posts")` for a count. The file gives the value, `why` and `severity` (`error`, `warning` or `info`). Use `trial = true` to report findings without counting them. Give a `range` for local overrides. Put `except` above `[numbers]`. Use [`exact=True`](docs/numbers.md#full-readings) for the full reading. Otherwise quantities round to the named unit by default. See [numbers](docs/numbers.md) for bands, shared values, inputs and profiles.
 3. Work out examples by hand. Test a pass and a failure one unit apart at **each** edge. A band passes at either end and fails one unit inside. Test every exception and an unknown read. In an optional choice or link, `where = { style = false }` selects explicit `null`. An omitted field is unknown. It gives a gap if it can change the verdict.
 4. Run `try` on the examples, then on a [map](tests/park/chutes.json). Fix each `wrong` and investigate each `look`. If the rule and the example disagree, check both against the request. Explain what you decided and what remains unknown.
 
@@ -228,7 +228,7 @@ Check intermediate results too. A count can overflow or lose precision before th
 ## What goes wrong most
 
 - **A row near half a base unit can round differently in different units.** The engine multiplies in binary. If the decimal tie matters, round in decimal first and give the whole count in the smallest unit.
-- **The name of the limit ends in a unit, and the measured value is rounded to it.** With `min_gap_m`, 3.7 m counts as 4 m and passes. Call it `min_gap_mm`.
+- **The name of a quantity limit ends in a unit.** By default a minimum of 4 m lets 3.7 m pass. Use `AtLeast("min_gap_m", Length, exact=True)` to compare the full reading.
 - **A link says what somebody wrote down, not what is there.** A rule that only follows links passes what nobody linked: for what crosses, lies near or lies in something, use `near` and `crossings`.
 - **Testing just the sides of a strip can give a false pass.** Even when `crossings(left, right)` and both `own_crossings` are empty, a join can cut a side or the other join. Use [`strip_crossings`](#room-all-along-a-strip).
 - **A search or reverse read sees an unmentioned table as empty in an example and gets `missing_table` on a map.** For `reverse`, give every source its forward field. Use `[]` for none. An omitted field gives `unknown_incoming` about that source.

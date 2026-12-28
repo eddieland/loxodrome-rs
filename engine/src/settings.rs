@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
-use crate::rule::{Declared, Exception, Number, Section, Severity, Unit, check_names};
+use crate::rule::{Comparison, Declared, Exception, Number, Section, Severity, Unit, check_names};
 use crate::schema::{Answer, Schema};
 
 /// Times at which a rule can run, the earliest first.
@@ -84,6 +84,7 @@ fn reference<'a>(schema: &'a Schema, key: &str, name: &str, unit: &Unit) -> Resu
 pub(crate) struct Settings {
   pub severity: Severity,
   pub limit: f64,
+  pub exact: bool,
   pub numbers: Vec<Number>,
   /// The first numbers have slots. Upper ends follow them.
   slots: usize,
@@ -159,7 +160,23 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   }
   check_names(&name, &numbers)?;
   let file = parsed(file)?;
-  let mut lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
+  let mut table = file.get_ref().clone();
+  let mut comparison = BTreeMap::new();
+  if let Some(choices) = table.remove("comparison") {
+    let choices = choices
+      .get_ref()
+      .as_table()
+      .ok_or("Give each limit a choice under [comparison]")?;
+    for (key, value) in choices {
+      let mode = match value.get_ref().as_str() {
+        Some("exact") => Comparison::Exact,
+        Some("rounded") => Comparison::Rounded,
+        _ => return Err(format!("Choose exact or rounded for {}", key.get_ref())),
+      };
+      comparison.insert(key.get_ref().to_string(), mode);
+    }
+  }
+  let mut lines = Lines::of(&table, &name, &numbers, false)?;
   if let Some(key) = &lines.shared {
     let entry = reference(&schema, key, &name, &unit)?;
     if lines.range.is_some() || lines.why.is_some() {
@@ -228,7 +245,19 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   {
     return Err(format!("{name} = {beyond} lies outside of its own range"));
   }
+  let exact = rule["limit"].get("exact").cloned();
   rule["limit"] = json!({ "name": name, "value": plain(limit), "shared":lines.shared, "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
+  if let Some(exact) = exact {
+    if !exact.is_boolean() {
+      return Err(format!("Give exact as true or false for {name}"));
+    }
+    rule["limit"]["exact"] = exact;
+  }
+  if comparison.is_empty() {
+    rule.as_object_mut().unwrap().remove("comparison");
+  } else {
+    rule["comparison"] = json!(comparison);
+  }
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
@@ -254,7 +283,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       }
     }
   }
-  if slots != numbers.len() || rule.get("horizon").is_some() {
+  if !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
     declared.check_numbers(&schema)?;
     let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
@@ -303,7 +332,28 @@ impl Settings {
   /// ends of a link.
   pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
-    let numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
+    let mut numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
+    let mut choices = rule.comparison.clone();
+    let mut comparison = |name: &str, declared: Option<bool>| -> Result<bool, String> {
+      let choice = choices.remove(name).map(|mode| matches!(mode, Comparison::Exact));
+      if let (Some(one), Some(other)) = (declared, choice)
+        && one != other
+      {
+        return Err(format!("The comparison for {name} disagrees with the rule"));
+      }
+      Ok(declared.or(choice).unwrap_or(false))
+    };
+    let exact = comparison(&rule.limit.name, rule.limit.exact)?;
+    for n in &mut numbers[..rule.numbers.len()] {
+      if n.stricter != 0 {
+        n.exact = Some(comparison(&n.name, n.exact)?);
+      }
+    }
+    if let Some(name) = choices.keys().next() {
+      return Err(format!(
+        "Choose a limit or the first name of a band under [comparison], not {name}"
+      ));
+    }
     if let Some(key) = &rule.limit.shared {
       reference(schema, key, &rule.limit.name, unit)?;
     }
@@ -320,6 +370,7 @@ impl Settings {
     }
     let mut all = Self {
       numbers,
+      exact,
       slots: rule.numbers.len(),
       upper: rule.limit.upper.clone(),
       shared: rule.limit.shared.clone(),
