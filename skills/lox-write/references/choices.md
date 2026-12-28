@@ -35,29 +35,50 @@
   lox schema-change . proposed.toml
   ```
 
+## Exceptions
+
+List selector fields in `limits_by` at the top of the schema. For
+alternatives use a single exception such as
+`except = [{ any = [{ staffed = true }, { fenced = true }], max_height_mm = 800 }]`.
+Either flag suffices. A single `where` table requires every entry.
+An explicit `off = true` skips that case. When testing possible settings
+for an unknown flag, off counts like a pass. If the rule must distinguish
+an exemption from a pass, read the flag directly and skip before measuring.
+Test both a missing selector and a missing measurement.
+
 ## Links and searches
 
-For a forward list named books on Shelf, `shelf.written(Shelf.books)`
-counts entries, including repeats and absent targets. `len(shelf.books)`
+Declare `links = "Book"` and `about` under `[kind.Shelf.books]`.
+Supply ids in order, for example `books=["B", "X", "B"]` in a drawing.
+`shelf.written(Shelf.books)` counts entries, including repeats and
+absent targets. `len(shelf.books)`
 needs the targets. A missing list gives `missing_link`. Supply `[]` for none.
 A reverse list counts each source once. A source with an omitted list
 can give `unknown_incoming`. Supply all tables on maps. Examples treat
 unmentioned tables as empty.
 
-Use `each=Shelf.books` to judge links with both ends. For independent
-neighbours use `emit(other, lambda: Measured(other.height))` inside the
-loop. Put uncertain reads inside the callback to keep a gap local.
+Use `each=Shelf.books` and arguments `shelf: Shelf, other: Book`
+to judge each link. On a complete map with B present and X missing,
+expect two answers for `S/B` and `no_verdict("S/X", "schema")`.
+Give each expected failure or gap as another argument to `Example`.
+In the report check the gap's `cause` against `schema.missing_target/S@books`.
+
+For independent neighbours use `emit(other, lambda: Measured(other.height))`
+inside the loop. Put uncertain reads inside the callback to keep a gap local.
 Finish emissions with `return Measured.nothing()`. An unanswered read
 outside cancels pending answers. Keys in examples use `S/B` for a link,
 `S@B` for an emission. Repeated emissions to one partner need distinct
 positions along the first drawing as a third argument.
 
-Links miss unrecorded neighbours. Use `near` with a declared `reach`
-covering the largest allowed search. A thing skips itself. A place can
-find its own thing. Ties come in id order. Check the farthest search,
-a tie and a survey edge. Direct distance to a known drawing needs no
-search. Inside an area that distance is zero. Use `border_distance`
-for the outline.
+Links miss unrecorded neighbours. Use `near(Kind, thing, radius)` with
+a declared `reach` covering the largest allowed search. A thing skips
+itself. A place can find its own thing. Ties come in id order.
+The search includes equality on the actual map. Converting a drawing
+to nanodegrees can move a point just outside the radius before any
+limit rounds its reading. Check both sides of the search edge, a tie
+and a survey edge. See [the nearest boardwalk](nearest.md).
+Direct distance to a known drawing needs no search. Inside an area
+that distance is zero. Use `border_distance` for the outline.
 
 Import helpers from `loxodrome.rules` and generated geometry functions
 from `kinds`. Compiled Python has no dictionaries or sort key functions.

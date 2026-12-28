@@ -211,9 +211,12 @@ about = "Spine."
         limit = fragment("Band(")
         settings = f"low_mm = 100\n[numbers]\n{fragment('high_mm =')}"
         if name == "linked":
-            params += ", other: Book"
+            params = fragment("shelf: Shelf,")
             each = fragment("each=") + ", "
             measure = "return Measured(other.height)"
+            examples += f"""
+    Example("One missing", [draw(Shelf, "S", [(0, 0)], {fragment("books=")}), draw(Book, "B", height=mm(101))],
+            fails("S/B", mm(101), at=(0, 0)), {fragment('no_verdict("S/X"')}, fails("S/B", mm(101), at=(0, 0))),"""
         elif name == "emitted":
             measure = f"for other in shelf.books:\n        {fragment('emit(')}\n    {fragment('return Measured.')}"
         else:
@@ -226,7 +229,7 @@ about = "Spine."
     Example("Over", [S, draw(Book, "B", height=mm(101))], fails("S", 1, at=(0, 0))),"""
         (folder / f"{name}.toml").write_text(f'severity = "warning"\nwhy = "Space for storage."\n{settings}\n')
         rule = folder / f"{name}.py"
-        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, draw, emit, fails, mm, rule
+        rule.write_text(f'''from loxodrome.rules import AtMost, Band, Example, Length, Measured, draw, emit, fails, mm, no_verdict, rule
 from kinds import Book, Shelf
 
 @rule("shelf.{name}", version=1, {each}limit={limit})
@@ -278,3 +281,16 @@ def test_warning_and_error_share_one_edge(tmp_path: Path) -> None:
         ("bin.stop/B", "error"),
     ]
     assert [g["key"] for g in report["gaps"]] == ["bin.fill/F", "bin.stop/F"]
+
+
+def test_nearest_survey(tmp_path: Path) -> None:
+    """Check the pass key that an empty example expectation cannot establish."""
+    _examples(tmp_path)
+    source = tmp_path / "bank/map.json"
+    rows = json.loads(source.read_text())
+    for _ in range(2):
+        report = json.loads(_run(tmp_path, "judge", "bank", "--map", "bank/map.json", "--record-passes", "--json"))
+        assert report["passed"] == ["gauge.deck/G@A"]
+        assert not report["gaps"]
+        rows["walk"].reverse()
+        source.write_text(json.dumps(rows))
