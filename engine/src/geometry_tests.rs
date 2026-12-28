@@ -810,3 +810,27 @@ fn check_reference_drawings() {
     }
   }
 }
+
+#[test]
+fn a_half_grid_crossing_uses_the_same_height_after_a_move_east() {
+  use crate::session::{line_nearest, place_lon_ndeg};
+  for (west, east, pin, height) in [
+    (9_i64, 10_i64, 10_i64, 600_000.),
+    (-1_000_000_000, -999_999_999, -1_000_000_000, 400_000.),
+    (179_999_999_999, -180_000_000_000, -180_000_000_000, 600_000.),
+    (-180_000_000_000, -179_999_999_999, -180_000_000_000, 400_000.),
+  ] {
+    for (start, end) in [(west, east), (east, west)] {
+      let mut map = open();
+      let rows = json!({"crs":"OGC:CRS84","line":[
+        {"id":"A","plan":[[start,0,2000],[end,0,2000]]},
+        {"id":"B","plan":[[west,-1,0],[east,1,1000]]}]});
+      edit(&mut map, &rows.to_string()).unwrap();
+      judge(map);
+      // The exact midpoint rounds away from zero before normalizing.
+      let hit = all(crossings(0, 1))[0];
+      assert_eq!(place_lon_ndeg(hit), pin as f64);
+      assert_eq!(place_height(line_nearest(1, hit)), height);
+    }
+  }
+}

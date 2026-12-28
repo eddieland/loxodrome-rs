@@ -266,7 +266,19 @@ pub fn along_segment(a: GridPosition, b: GridPosition, numerator: i128, denomina
   }
   let t = numerator as f64 / denominator as f64;
   let (from, to) = (ecef(a.lat_ndeg, a.lon_ndeg), ecef(b.lat_ndeg, b.lon_ndeg));
-  to_grid([0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * t))
+  let mut pin = to_grid([0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * t));
+  // At equal distance from the polar axis the chord midpoint bisects
+  // the longitude angle exactly. Going through atan2 can put a half
+  // nanodegree on either side of the tie, changing a subsequent read.
+  if numerator == denominator - numerator && a.lat_ndeg.abs() == b.lat_ndeg.abs() && pin.lat_ndeg.abs() < 90 * NDEG {
+    const TURN: i64 = 360 * NDEG;
+    let half = TURN / 2;
+    let delta = (b.lon_ndeg - a.lon_ndeg + half).rem_euclid(TURN) - half;
+    let twice = (2 * a.lon_ndeg + delta + TURN).rem_euclid(2 * TURN) - TURN;
+    let lon = (twice + twice.signum()) / 2;
+    pin.lon_ndeg = if lon == half { -half } else { lon };
+  }
+  pin
 }
 
 /// Grid position under or over a point near the ellipsoid, by Bowring's

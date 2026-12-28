@@ -367,6 +367,11 @@ even when one passes and the other fails. Within a crossing list the
 order along the edge identifies each occurrence, independently of
 emission order. Emitting the same occurrence twice stops the rule.
 
+A pin halfway along a chord between endpoints of equal absolute
+latitude lies on the bisecting meridian. Round an exact half
+nanodegree away from zero, then wrap +180° to −180°. At a pole the
+longitude is zero. A later nearest-point query uses this rounded pin.
+
 For adjacent edges, `own_crossings` reports the turn once for an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
 On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.

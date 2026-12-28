@@ -31,7 +31,10 @@ A finite sample cannot certify a maximum.
   excludes floating evaluation of WGS84, plane distortion and survey error.
   No geodesic accuracy follows. A **pin** is a chord fraction returned to
   the ellipsoid and rounded to the map grid (≤½ nanodegree per coordinate
-  for final rounding alone). Measure the value before making the pin.
+  for final rounding alone). At a midpoint between ends of equal
+  absolute latitude the longitude bisects the shorter angle. Round a
+  half nanodegree away from zero before wrapping +180° to −180°.
+  Measure the value before making the pin.
 * Compare the **rounded** reading in the limit's unit. Allow another half
   unit either way for that step alone. A 1 mm limit cannot distinguish
   0.6 mm from 1.4 mm. An exact integer comparison adds no tolerance. A
@@ -218,6 +221,16 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   the difference from the previous mean. A single piece or pieces
   of equal mean keep their value. See
   `averaging_a_ramp_keeps_a_half_millimetre`.
+
+* **Wrong half-grid pin on a second survey**. Give A (9,0,2000)
+  to (10,0,2000) and B (9,−1,0) to (10,1,1000). A is wet. Both
+  planes through the ends give a midpoint crossing. Rounding longitude
+  9.5 down to 9 put the nearest point on B at 400 mm, passing
+  `chute.crossings` at 1600. The correct pin at 10 gives 600 mm on B
+  and a 1400 mm finding. At longitude −1000000000 instead of 9 the
+  reverse error gave an unwarranted finding. Bisect the longitude
+  angle exactly when the endpoint radii are equal. See
+  `a_half_grid_crossing_uses_the_same_height_after_a_move_east`.
 
 ## Independent checks
 
