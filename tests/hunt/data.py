@@ -8,7 +8,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from loxodrome.rules import core, mm
+from loxodrome.rules import Length, core, mm
 from loxodrome.rules.measurement import Asked
 from loxodrome.rules.run import Judge, Map
 
@@ -45,6 +45,32 @@ MEASURES = [
     "closest",
     "strip_crossings",
 ]
+
+
+def quantities() -> None:
+    """Check whole base units, then the separate rounding in the comparison unit."""
+    factors = {"um": 1, "mm": 1000, "cm": 10000, "m": 1000000, "km": 1000000000, "in": 25400, "ft": 304800}
+    for unit, factor in factors.items():
+        for count in (-3, -1, 0, 1, 3, 1999):
+            halfway = count / (2 * factor)
+            for given in (math.nextafter(halfway, -math.inf), halfway, math.nextafter(halfway, math.inf)):
+                # The documented input product rounds once to binary64.
+                product = Q(float(Q(given) * factor))
+                expected = e.whole(p.decimal(product))
+                assert Length(given, unit).count("um") == expected
+            centre = Q(count * factor, 2)
+            for offset in (-1, 0, 1):
+                base = centre + offset
+                x = Length.of_base(float(base))
+                y = Length(1, unit)
+                assert x.count(unit) == x.part_of(y) == float(base / factor)
+                assert x.rounded(unit).count("um") == e.whole(p.decimal(base / factor)) * factor
+                assert x.part_of(mm(0)) == 0
+                assert (x + y - x) == y
+                assert abs(x * -2).count("um") == abs(2 * base)
+                assert (x / 3).count("um") == float(base / 3)
+                assert min(x, y).count("um") == min(base, factor)
+                assert max(x, y).count("um") == max(base, factor)
 
 
 def measurements() -> None:
@@ -237,6 +263,7 @@ def inventory() -> None:
 
 def check() -> None:
     inventory()
+    quantities()
     measurements()
     incomplete()
     charges()
