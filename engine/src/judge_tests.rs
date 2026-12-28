@@ -288,6 +288,23 @@ fn a_map_on_another_schema_is_refused() {
 }
 
 #[test]
+fn text_lookup_distinguishes_an_omitted_table_from_an_empty_one() {
+  let mut section = section();
+  section["texts"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({}));
+  let why = rule_texts(rule).unwrap_err();
+  assert!(
+    why.contains("thing.wide") && why.contains("thing") && why.contains("[]"),
+    "{why}"
+  );
+  assert!(crate::judge::report_texts(rule).unwrap().is_empty());
+  map(&json!({"thing":[]}));
+  assert!(rule_texts(rule).unwrap().is_empty());
+  drop_rule(rule);
+}
+
+#[test]
 fn a_gap_says_what_is_missing() {
   let mut section = section();
   section["rule"]["exceptions"] = json!([]);

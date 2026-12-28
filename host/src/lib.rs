@@ -768,7 +768,7 @@ impl Rule {
   fn start(&mut self) -> Result<(), String> {
     // Refuses a map on another schema. Each map has other numbers for the same
     // texts, and the module can ask for them as it starts.
-    let texts = judge::rule_texts(self.number)?;
+    let texts = judge::report_texts(self.number)?;
     self.keep_costs();
     let measures = with_texts(&self.measures, |one| measures::measures_texts(one.number))?;
     self.running = Running::start(

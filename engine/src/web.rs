@@ -172,6 +172,7 @@ unsafe extern "C" fn text_call(
       answer(two(&given).and_then(|(profile, ids): (String, Vec<String>)| crate::settings::strangers(&profile, &ids)))
     }
     "rule_texts" => answer(judge::rule_texts(number)),
+    "report_texts" => answer(judge::report_texts(number)),
     "measures_facts" => answer(measures::measures_facts(number)),
     "measures_texts" => answer(measures::measures_texts(number)),
     "drop_measures" => answer(Ok(measures::drop_measures(number))),

@@ -303,7 +303,7 @@ class Judge:
         ([], [], [])
         """
         try:
-            core.rule_texts(self.number)
+            core.rule_texts(self.number, allow_missing_tables=True)
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
         if record_passes:

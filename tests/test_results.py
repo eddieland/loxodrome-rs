@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import unquote
 
 import pytest
-from loxodrome.rules import Measured, NoVerdict, SchemaError, emit, logarithm, meters, mm, near, square_root
+from loxodrome.rules import Measured, NoVerdict, SchemaError, core, emit, logarithm, meters, mm, near, square_root
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Live, Map
 
@@ -54,6 +54,11 @@ def test_live_table_presence_changes_without_any_subjects() -> None:
             for edit, missing in zip(edits, (True, False, True), strict=True):
                 live.change({**crs, **edit})
                 expected = {"chute": ["chute.grade"]} if missing else {}
+                if missing:
+                    with pytest.raises(ValueError, match=r"chute.grade.*chute.*\[\]"):
+                        core.rule_texts(single.number)
+                else:
+                    core.rule_texts(single.number)
                 assert live.outcome().missing_tables == single.all().missing_tables == expected
         finally:
             for one in live.judges:
