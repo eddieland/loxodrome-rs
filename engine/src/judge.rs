@@ -730,7 +730,7 @@ pub(crate) fn key_part(id: &str) -> Cow<'_, str> {
 }
 
 /// Separate judged ids from targets even when an id is empty.
-pub(crate) fn result_key<'a>(
+pub fn result_key<'a>(
   rule: &str,
   judged: impl IntoIterator<Item = &'a str>,
   targets: impl IntoIterator<Item = &'a str>,

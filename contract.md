@@ -328,6 +328,17 @@ A module must not keep anything from one call to the next on the same map either
 
 A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MiB and gives them 32 MiB of memory. A rule has `STEPS`, and `STEPS_EACH` more for each first thing, for one pass over a map, or for each piece of its own in [pieces](#checked-pieces). Each call has the smaller of `STEPS` and what is left, and each word counts for 5,000 of them. A reason in `budgets.toml` raises both. It does not limit how long a module takes to compile, or how long a word takes on a very large map: whoever judges with modules of strangers does it in a process that can be stopped. A page sets no limit of its own.
 
+For a native snapshot, `lox-judge --rule-steps N` lowers each rule's
+aggregate allowance on the map after the examples. A named
+`--rule-steps ID=N` overrides the command's default for that rule. The
+usual per-call and total ceilings still apply. With an explicit cap,
+running out of guest fuel sets the rule aside, drops all its partial
+answers and records one open gap with `reason` of `budget`, `about` null,
+an empty `subjects` list and just the escaped rule id for `key`. Trial
+rules do this under `tried`. The host goes on to the other rules.
+This is a work limit. A single native measurement can take time between
+fuel checks.
+
 ## What a word gives
 
 `emit(other: i32, value: f64, place: i32) -> i32` saves the judged subjects, one target, the reading and names added since the last emission. Give a finite value in the smallest unit, a whole number for counts, and a pin or −1 for the default. `emit_show(label: i32, place: i32) -> i32` adds a shown place to the latest measurement, using the index in `labels`.

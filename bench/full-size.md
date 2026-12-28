@@ -223,3 +223,16 @@ for geometry. Peak RSS fell from 631 to 589 MiB at 1M and from 6,008 to
 5,587 MiB at 10M. Reports matched the serial JSON runs. The corresponding
 times, 7.78 and 84.27 s, overlapped other work on the machine. Use the
 isolated runs below for timing.
+
+## A slow rule by name
+
+`--timings` includes guest steps (including engine words) and call count
+on each named line. At 100k with four workers, `post.clear` used
+2,572,348,000 steps for 36,000 calls. A full run took 0.77 s, or 0.79 s
+with `--rule-steps 9999999999999` and an identical report. With
+`--rule-steps post.clear=10000000` it stopped at call 140 in 0.52 ms
+instead of 102 ms. Total was 0.71 s. These samples overlapped the replay
+test. The only differences were the stopped entry, an open whole-rule
+budget gap and exit 1. A test loops forever after two findings and
+checks that neither survives. The cap is deterministic guest fuel, so
+one expensive native operation can still hold a worker until it returns.

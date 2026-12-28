@@ -1,10 +1,11 @@
 //! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
-//! [--jobs N|auto] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json
-//! MAP.json MODULE.wasm…`: checks the examples of each rule, judges the map,
-//! and prints the report, with `--text` as lines for people. The
-//! modules are rules, and the measurements that they call. `--cost` says on the
-//! error output what each rule asked of each of them on the map.
+//! [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N]
+//! [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`: checks the examples of
+//! each rule, judges the map, and prints the report, with `--text` as lines for
+//! people. The modules are rules, and the measurements that they call. `--cost`
+//! says on the error output what each rule asked of each of them on the map.
 //! `--jobs N` judges up to N whole rules at once on the same map.
+//! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
 //! `--packed` reads a LOXROW1 file instead of JSON.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
@@ -33,7 +34,7 @@ use serde_json::{Value, json};
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--jobs N|auto] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -241,6 +242,22 @@ pub fn from_files(
       .filter(|&n| n > 0)
       .ok_or("--jobs needs a positive integer or auto")?,
   };
+  let mut limits = BTreeMap::new();
+  while let Some(value) = crate::value_given(&mut given, "--rule-steps")? {
+    let (id, n) = match value.rsplit_once('=') {
+      Some(("", _)) => return Err("give a rule id before =".into()),
+      Some(pair) => pair,
+      None => ("", value.as_str()),
+    };
+    let steps = n
+      .parse::<u64>()
+      .ok()
+      .filter(|&n| n > 0)
+      .ok_or("--rule-steps needs [ID=]N with N positive")?;
+    if limits.insert(id.to_owned(), steps).is_some() {
+      return Err(format!("repeated --rule-steps for {id:?}"));
+    }
+  }
   let packed = given.iter().any(|one| one == "--packed");
   given.retain(|one| one != "--packed");
   if packed && !sources.is_empty() {
@@ -260,6 +277,7 @@ pub fn from_files(
       timings,
       packed,
       jobs,
+      limits,
       record_passes,
     },
     &asked,
@@ -272,6 +290,7 @@ struct Options {
   timings: bool,
   packed: bool,
   jobs: usize,
+  limits: BTreeMap<String, u64>,
   record_passes: bool,
 }
 
@@ -284,6 +303,7 @@ fn run(
     timings,
     packed,
     jobs,
+    mut limits,
     record_passes,
   }: Options,
   (budgets, grants): &(Budgets, u32),
@@ -377,6 +397,13 @@ fn run(
         list.push(json!({ "rule": id, "file": name, "why": format!("{name}: {why}") }));
       }
     }
+  }
+  let default = limits.remove("");
+  for rule in &mut all {
+    rule.step_limit = limits.remove(rule.id()).or(default);
+  }
+  if let Some(id) = limits.keys().find(|id| !stopped_builds.contains_key(*id)) {
+    return Err(format!("--rule-steps names no loaded rule {id}"));
   }
   if let Some(clock) = setup {
     clock.end("setup", None);

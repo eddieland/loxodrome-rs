@@ -19,7 +19,7 @@ impl Clock {
     }
   }
 
-  pub(crate) fn end(&self, stage: &str, rule: Option<&str>) {
+  pub(crate) fn end(&self, stage: &str, rule: Option<&crate::Rule>) {
     let wall = self.start.elapsed().as_secs_f64();
     let processor = self.cpu.zip(cpu(self.thread)).map(|(a, b)| b - a);
     let peak = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| {
@@ -30,10 +30,13 @@ impl Clock {
         .parse::<u64>()
         .ok()
     });
-    eprintln!(
-      "{}",
-      json!({"stage":stage,"rule":rule,"wall_s":wall,"cpu_s":processor,"peak_kib":peak})
-    );
+    let mut line = json!({"stage":stage,"rule":null,"wall_s":wall,"cpu_s":processor,"peak_kib":peak});
+    if let Some(rule) = rule {
+      line["rule"] = rule.id().into();
+      line["calls"] = rule.asked().judged.into();
+      line["steps"] = rule.running.charged(rule.step_limit).into();
+    }
+    eprintln!("{line}");
   }
 }
 

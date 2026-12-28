@@ -29,25 +29,36 @@ struct Plan<'a> {
   settings: &'a str,
   times: u32,
   count: bool,
+  step_limit: Option<u64>,
 }
 
 pub(crate) struct Output {
   pub said: Result<Value, String>,
   pub notes: Vec<String>,
   pub costs: Option<Vec<Cost>>,
+  pub exhausted: bool,
 }
 
 pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool) -> Output {
   let clock = timings.then(|| Clock::start(true));
-  let said = rule.all_recording(passes);
+  let mut said = rule.all_recording(passes);
+  let exhausted = rule.step_limit.is_some() && rule.running.out_of_fuel;
+  if exhausted {
+    said = Err(format!(
+      "{} exhausted its step budget after {} calls",
+      rule.id(),
+      rule.asked().judged
+    ));
+  }
   let notes = if said.is_ok() { rule.notes() } else { Vec::new() };
   if let Some(clock) = clock {
-    clock.end("rule", Some(rule.id()));
+    clock.end("rule", Some(rule));
   }
   Output {
     said,
     notes,
     costs: None,
+    exhausted,
   }
 }
 
@@ -64,6 +75,7 @@ impl Pool<'_> {
         settings,
         times: rule.times,
         count: rule.costs.is_some(),
+        step_limit: rule.step_limit,
       })
       .collect();
     let next = AtomicUsize::new(0);
@@ -94,6 +106,7 @@ impl Pool<'_> {
           None,
         )?;
         rule.allow(plan.times);
+        rule.step_limit = plan.step_limit;
         rule.lay(self.schema, plan.settings, profile)?;
         if plan.count {
           rule.count();

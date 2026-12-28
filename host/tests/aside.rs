@@ -373,3 +373,28 @@ fn parallel_rules_keep_order_discard_stops_and_check_examples() {
   assert_eq!(serial.0["stopped"][1]["rule"], "post.z");
   assert_eq!(serial.0["stopped"][2]["rule"], "post.a");
 }
+
+#[test]
+fn an_aggregate_cap_opens_one_gap_and_leaves_every_other_rule_alone() {
+  let runaway = "(if (i32.gt_u (global.get $calls) (i32.const 2)) (then (loop $again (br $again))))";
+  let rules = [rule("post.bad", runaway, 1), rule("post.sound", "", 1)];
+  for workers in ["1", "2"] {
+    let (result, ok) = judged_granting(
+      "capped",
+      5,
+      &rules,
+      None,
+      &["--jobs", workers, "--rule-steps", "post.bad=20000"],
+    );
+    assert!(!ok);
+    assert_eq!(
+      result["gaps"],
+      json!([{"rule":"post.bad","key":"post.bad","subjects":[],"reason":"budget","about":null}])
+    );
+    assert_eq!(result["stopped"][0]["rule"], "post.bad");
+    assert!(result["stopped"][0]["why"].as_str().unwrap().contains("3 calls"));
+    let findings = result["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 5);
+    assert!(findings.iter().all(|f| f["rule"] == "post.sound"));
+  }
+}

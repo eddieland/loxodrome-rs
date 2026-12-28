@@ -223,6 +223,8 @@ pub struct Rule {
   asked: Asked,
   watch: Option<Watch>,
   times: u32,
+  // Optional ceiling on a full run, applied after examples.
+  step_limit: Option<u64>,
   /// What its examples are called.
   examples: Vec<String>,
   /// `number` means something on this thread only.
@@ -469,6 +471,7 @@ impl Rule {
       asked: Asked::default(),
       watch,
       times: 1,
+      step_limit: None,
       examples: examples.collect(),
       here: PhantomData,
     })
@@ -709,6 +712,9 @@ impl Rule {
       ..Asked::default()
     };
     self.running.expect(things.len());
+    if let Some(steps) = self.step_limit {
+      self.running.cap(steps);
+    }
     for thing in things {
       let thing = thing as i32;
       for at in 0..judge::judge_begin(self.number, thing) {
@@ -1022,7 +1028,16 @@ fn timed_report(
         all.add(said);
         notes.extend(output.notes.into_iter().map(|text| (rule.id().to_owned(), text)));
       }
-      Err(why) => all.stopped.push(json!({ "rule": rule.id(), "why": why })),
+      Err(why) => {
+        if output.exhausted {
+          // A whole-rule gap is distinct from a completed comparison.
+          all.gaps.push(
+            json!({"rule": rule.id(), "subjects": [], "key": judge::result_key(rule.id(), [], []),
+            "reason":"budget", "about":null}),
+          );
+        }
+        all.stopped.push(json!({ "rule": rule.id(), "why": why }));
+      }
     }
   }
   if let Some(clock) = judging {
