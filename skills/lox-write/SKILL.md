@@ -21,13 +21,15 @@ import it and Ruff can edit it. The wheel builds Python.
    where two answers are plausible. Does equality pass? Which unit, exceptions,
    repeats, ties, absent readings and explicit none? Give a row where the
    choice matters. Leave disputed cases open until answered.
-3. Work out the answers by hand first. At **each** edge draw a pass and
-   a failure one unit apart. Repeat for exceptions. Omit a needed field.
+3. Work out the answers by hand first. At **each** edge give a pass and
+   a failure. Use adjacent whole values for counts and rounded limits.
+   For exact limits put both within one named unit of the edge.
+   Repeat for exceptions. Omit a needed field.
    Check the key, reading and pin. No findings alone cannot prove a pass.
 4. Copy the [complete Python rule and settings](references/bin.md) if needed.
    Put the question first in the docstring. Return the measurement even
-   when it passes. Let the engine apply limits. For a band, a count, links,
-   geometry or multiple answers see [choices](references/choices.md).
+   when it passes. Let the engine apply limits. For rounding, bands, counts,
+   links, geometry or multiple answers see [choices](references/choices.md).
 5. Run these checks on your rule. Use your map for watch.
 
    ```sh

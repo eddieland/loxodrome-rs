@@ -1,15 +1,23 @@
 # What to measure
 
-- Counts use plain integers, including in `fails`. Use `AtMost("max_bags")`
-  for ≤, `Below` for <, `AtLeast` for ≥ and `Above` for >. For a ban count
-  occurrences and set the maximum to zero.
-- A length limit rounds to the unit in its name. 3.7 m passes a 4 m
-  minimum in metres. Use `min_depth_mm` for millimetres. Round ratios
-  and areas to the nearest small unit. If decimal ties matter, supply
-  whole base units.
+- `AtMost` (≤) and `AtLeast` (≥) pass on equality. `Below` (<) and
+  `Above` (>) fail on equality.
+- Counts stay whole in either mode. Use plain integers in `fails`.
+  For a ban use `AtMost("max_bags")` and set the maximum to zero.
+- By default the engine rounds a quantity to the nearest unit in the
+  limit name. Halfway values round away from zero. Supply whole base
+  units if a decimal tie matters.
+- Comparing the full reading returned by the rule is **experimental**.
+  Opt in per limit. Use `limit=AtMost("max_level_mm", Length, exact=True)`.
+  Or omit `exact` in Python and put `max_level_mm = "exact"` under
+  `[comparison]` at the end of the rule's TOML file.
+  At a maximum of 800 mm, 800.3 mm passes by default and fails with
+  the full reading. Exactly 800 mm passes both ways. Test equality
+  with a known value. A drawing can shift on the map grid.
 - `Band("low_mm", "high_mm", Length)` fails strictly **inside**.
   Set `low_mm` at the top of the settings file. Under `[numbers]`
   give `high_mm = { value = 500, why = "Free above this level" }`.
+  In `[comparison]` name the first end. Both ends use the same reading.
   For a count omit `Length`. Test both ends and both inner neighbours.
 - A missing field means unknown. Read it directly to let the engine give
   a gap. Use `Measured.nothing()` only for an intentional skip.
