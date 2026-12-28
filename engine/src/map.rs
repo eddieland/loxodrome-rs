@@ -216,6 +216,27 @@ enum MissingTarget {
   Fault(serde_json::Value),
 }
 
+// A checked longitude fits in 39 signed bits and a latitude in 38.
+// Store the low five bytes of each. Projection still uses the original i64s.
+#[derive(Debug, Clone, Copy)]
+struct PackedPosition([[u8; 5]; 2]);
+
+impl PackedPosition {
+  fn new(lat: i64, lon: i64) -> Self {
+    Self([lat, lon].map(|n| {
+      let [a, b, c, d, e, ..] = n.to_le_bytes();
+      [a, b, c, d, e]
+    }))
+  }
+
+  fn grid(self) -> GridPosition {
+    let [lat_ndeg, lon_ndeg] = self
+      .0
+      .map(|[a, b, c, d, e]| i64::from_le_bytes([0, 0, 0, a, b, c, d, e]) >> 24);
+    GridPosition { lat_ndeg, lon_ndeg }
+  }
+}
+
 /// The same columns and tree for every reader. Only the session may
 /// lend them to other threads. Scratch lines and nearest projections
 /// always belong to a single reader.
@@ -251,8 +272,7 @@ pub struct Columns {
   first: Vec<u32>,
   count: Vec<u32>,
 
-  lat_ndeg: Vec<i64>,
-  lon_ndeg: Vec<i64>,
+  positions: Vec<PackedPosition>,
 
   lines: lines::Lines,
   ecef: Vec<Ecef>,
@@ -374,10 +394,7 @@ impl Map {
       return line.positions[index];
     }
     let at = self.range(thing).start + index;
-    GridPosition {
-      lat_ndeg: self.lat_ndeg[at],
-      lon_ndeg: self.lon_ndeg[at],
-    }
+    self.positions[at].grid()
   }
 
   /// Survey reading at this vertex, if available, in whole micrometers.
@@ -588,7 +605,7 @@ impl Map {
     if let Some(id) = batch.ids.iter().find(|id| !self.new_row_id(id)) {
       return Err(format!("{id} appears twice"));
     }
-    if self.lat_ndeg.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+    if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
       return Err("too many positions".into());
     }
     let offset = self.tables[usize::from(batch.kind)].things.len();
@@ -613,8 +630,7 @@ impl Columns {
     let schema = Arc::clone(&self.schema);
     let line = schema.of(batch.kind).find(|p| p.geometry());
     let projected = project(&batch.lat_ndeg, &batch.lon_ndeg);
-    self.lat_ndeg.reserve(projected.len());
-    self.lon_ndeg.reserve(projected.len());
+    self.positions.reserve(projected.len());
     self.ecef.reserve(projected.len());
     let mut changed = Vec::with_capacity(batch.ids.len());
     // Where each row went, `None` if it was left out.
@@ -690,11 +706,16 @@ impl Columns {
       } else if !self.source_rows.is_empty() {
         self.source_rows.remove(&thing);
       }
-      self.first[at] = self.lat_ndeg.len() as u32;
+      self.first[at] = self.positions.len() as u32;
       self.count[at] = range.len() as u32;
 
-      self.lat_ndeg.extend_from_slice(shape.0);
-      self.lon_ndeg.extend_from_slice(shape.1);
+      self.positions.extend(
+        shape
+          .0
+          .iter()
+          .zip(shape.1)
+          .map(|(&lat, &lon)| PackedPosition::new(lat, lon)),
+      );
       self.ecef.extend_from_slice(&projected[range.clone()]);
       placed.push(Some(self.rows[at] as usize));
       changed.push(thing);
@@ -1094,4 +1115,20 @@ fn check_shape_with_limit(
     return Err(format!("every position within {limit_m} m of the first"));
   }
   Ok(())
+}
+
+#[test]
+fn stored_grid_round_trips_at_both_ends_and_across_zero() {
+  assert_eq!(size_of::<PackedPosition>(), 10);
+  for lat in [-90 * NDEG, -1, 0, 1, 90 * NDEG] {
+    for lon in [-180 * NDEG, -1, 0, 1, 180 * NDEG - 1] {
+      assert_eq!(
+        PackedPosition::new(lat, lon).grid(),
+        GridPosition {
+          lat_ndeg: lat,
+          lon_ndeg: lon
+        }
+      );
+    }
+  }
 }

@@ -287,7 +287,10 @@ impl Map {
                 links: BTreeMap::new(),
                 plan: self
                   .range(thing)
-                  .map(|i| [self.lon_ndeg[i], self.lat_ndeg[i]])
+                  .map(|i| {
+                    let p = self.positions[i].grid();
+                    [p.lon_ndeg, p.lat_ndeg]
+                  })
                   .collect(),
                 missing: Vec::new(),
                 bad_targets: Vec::new(),

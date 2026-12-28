@@ -214,3 +214,12 @@ entire rule in order. The last slow rule can still leave other cores idle.
 All four passed `cmp` against serial JSON. At 10M the packed load
 without links took 19.28 s, links 0.40 s and the tree 2.68 s. The host
 still sets up and checks the rules in sequence.
+
+## Keeping the exact grid
+
+Two signed five-byte coordinates save six bytes per vertex. The engine
+still projects from the original integers and keeps Earth-centred doubles
+for geometry. Peak RSS fell from 631 to 589 MiB at 1M and from 6,008 to
+5,587 MiB at 10M. Reports matched the serial JSON runs. The corresponding
+times, 7.78 and 84.27 s, overlapped other work on the machine. Use the
+isolated runs below for timing.
