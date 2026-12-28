@@ -7,6 +7,7 @@ import json
 import sys
 import types
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
@@ -37,7 +38,10 @@ class Loaded:
 
     def said(self, schema: Schema) -> str:
         """What the rule says about itself, as the core reads it: `engine/src/rule.rs`."""
-        said = section(schema, self.rule, self.examples, self.measures)
+        try:
+            said = section(schema, self.rule, self.examples, self.measures)
+        except (TypeError, AttributeError, ValueError) as error:
+            raise SchemaError(f"{self.file}: cannot read the rule or its examples. {told(error)}") from None
         try:
             return core.fill_settings(schema.layout, said, self.settings)
         except ValueError as wrong:
@@ -47,18 +51,48 @@ class Loaded:
 class Use:
     """A schema with its rules, and where its files are. Or with one of them, if another may be broken."""
 
-    def __init__(self, folder: Path, only: Path | None = None) -> None:
+    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
         self.folder = folder
         python_folder(folder)
         self.schema: Schema = schema_at(folder)
-        found = [file for file in files(folder / "rules") if only in (None, file)]
-        self.rules = [Loaded(self.module(f"rules/{file.name}"), file) for file in found]
         budgets = _budgets(folder)
-        for one in self.rules:
-            one.times, _ = budgets.get(one.rule.id, (1, ""))
-        names = [one.rule.id for one in self.rules]
-        for twice in {name for name in names if names.count(name) > 1}:
-            raise SchemaError(f"two rules are called {twice}")
+        self.ids: dict[Path, str] = {}
+        by_id: dict[str, list[Loaded]] = {}
+        for file in files(folder / "rules"):
+            if (only is not None and only != file) or (errors is not None and file in errors):
+                continue
+            try:
+                one = Loaded(self.module(f"rules/{file.name}"), file)
+                one.times, _ = budgets.get(one.rule.id, (1, ""))
+                self.ids[file] = one.rule.id
+                by_id.setdefault(one.rule.id, []).append(one)
+            except (SchemaError, OSError, ValueError) as error:
+                if errors is None:
+                    raise
+                errors[file] = str(error)
+        self.rules = []
+        for name, group in by_id.items():
+            if len(group) == 1:
+                self.rules.extend(group)
+                continue
+            paths = ", ".join(str(one.file) for one in group)
+            reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
+            if errors is None:
+                raise SchemaError(reason)
+            for one in group:
+                errors[one.file] = reason
+
+    @classmethod
+    def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
+        """Load all good sources. Imported helpers can change size and back within one second."""
+        # Ignore old timestamp-based bytecode, even for same-size edits.
+        with TemporaryDirectory() as cache:
+            previous = sys.pycache_prefix
+            try:
+                sys.pycache_prefix = cache
+                return cls(folder, errors=errors)
+            finally:
+                sys.pycache_prefix = previous
 
     def module(self, file: str) -> types.ModuleType:
         """Import a file of this use."""

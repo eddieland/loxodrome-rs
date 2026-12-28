@@ -468,6 +468,11 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 
 ### Reports
 
+In [Python folder builds](docs/many-rules.md), the source command can set a file
+aside before loading a module. Its `stopped` entry has `file`, `why` and `rule`
+(null if the id is unknown). Files with duplicate ids are all set aside.
+The judge still runs the other modules. A refused map takes precedence.
+
 Optional top-level `missing_tables` maps each absent concrete starting table to the sorted, distinct ids of its rules, including trials. Omit it when there are none. An explicit `[]` supplies a table. Use the source map even when a checked plan has no jobs. The notice adds no verdict and leaves exit status unchanged.
 
 `builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.

@@ -155,6 +155,10 @@ uv run lox compile rules/tree_load.py
 uv run lox profile rules/tree_load.py --map data/rows.json
 ```
 
+- For [a folder of Python rules](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md),
+  run `lox compile . --out built` or `lox try . --json`. Check `stopped` in `try` and `judge` for
+  sources set aside. Both commands can still report the working rules. Keep ids unique.
+- Run `lox upgrade .` for a preview of edits to older examples. Add `--write` to apply them.
 - `try` checks the types, formats and lints the source, compiles it, tests the examples and tries the map. Fix
   `wrong` and consider `look`. Write examples by hand first. A finding needs `fails`, a pass needs no third argument.
 - [`fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) draws small maps from your schema and prints a reduced example when a check fails.

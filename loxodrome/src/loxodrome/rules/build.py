@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import core
+from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -16,8 +17,8 @@ from loxodrome.rules.load import Use, python_folder, schema_at
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add the commands that build one rule or all of them."""
     for name, help in (
-        ("compile", "Build a rule and schema for another host"),
-        ("try", "Check one rule, its examples and what it finds on a map"),
+        ("compile", "Build one rule or a folder and schema for another host"),
+        ("try", "Check one rule or a folder, examples and a map"),
         ("watch", "Build one trusted rule on save and show what changed"),
         ("explain", "Judge one comparison key again and show the evidence"),
         ("judge", "Compile the rules of a folder and judge its map"),
@@ -61,7 +62,11 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             )
             parser.add_argument("--profile", type=Path, help="TOML overrides for this map")
         else:
-            parser.add_argument("rule", type=Path, help="Python file under rules/")
+            parser.add_argument(
+                "rule",
+                type=Path,
+                help="Python file under rules/" + (" or a folder" if name in ("compile", "try") else ""),
+            )
         if name == "profile":
             parser.add_argument("--against", help="earlier .wasm or .json, or 'clean' to skip comparison")
         if name == "report":
@@ -74,7 +79,7 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
             parser.set_defaults(make=False)
             continue
         if name == "compile":
-            parser.add_argument("-o", "--out", type=Path, help="output .wasm file (schema.json goes beside it)")
+            parser.add_argument("-o", "--out", type=Path, help="output .wasm file or folder (includes schema.json)")
         else:
             parser.add_argument("--map", type=Path, help="JSON map (default: first in data/)")
             detail = "the evidence for this key" if name == "explain" else "the full report"
@@ -92,8 +97,9 @@ def run(args: argparse.Namespace) -> int:
         args.map = args.report.with_name("map.json")
     multi = args.command == "judge" or export
     lines = args.command == "profile"
-    use = _relative(args.use if multi else args.rule.parent.parent)
-    if multi:
+    directory = args.command in ("compile", "try") and args.rule.is_dir()
+    use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
+    if multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
         files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
@@ -110,11 +116,18 @@ def run(args: argparse.Namespace) -> int:
         if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
             raise SchemaError(f"{file}: the wheel compiles Python rules. For Rust or TypeScript use make in a checkout")
     work = Path("target", "profile" if lines else "try", use)
+    if directory and args.command == "try":
+        work = work / "examples"
     out = work
     if args.command == "compile" and args.out:
-        if args.out.suffix != ".wasm":
+        if directory:
+            if args.out.suffix == ".wasm" or args.out.is_file():
+                raise SchemaError("--out needs a directory when compiling a folder")
+            out = args.out
+        elif args.out.suffix != ".wasm":
             raise SchemaError("--out needs a .wasm filename")
-        out = args.out.parent
+        else:
+            out = args.out.parent
     rows = None if args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
@@ -124,7 +137,9 @@ def run(args: argparse.Namespace) -> int:
         _make("own-measures", f"use={use}")
     measures = sorted((use / "measures").glob("*.wasm"))
     layout = out / "schema.json"
-    layout.write_text(schema_at(use).layout, encoding="utf-8")
+    schema = schema_at(use)
+    layout.write_text(schema.layout, encoding="utf-8")
+    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -132,23 +147,49 @@ def run(args: argparse.Namespace) -> int:
         if file.suffix == ".wasm":
             modules.append(file)
             continue
-        module = (args.out if args.command == "compile" else None) or Path(f"{base}.wasm")
-        if file.suffix == ".py":
-            status = _compile(use, file, base, module, lines, coverage=args.command == "try")
-            if status:
-                return status
-        elif export:
-            # A saved make judge run already has the foreign module. Verify
-            # both digests below, without rebuilding it or invoking Node.
-            if not module.is_file():
-                raise SchemaError(f"Use the compiled module {module} from the saved run.")
-        else:
-            target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
-            _make(target, f"rule={file}")
+        module = (
+            out / f"{base.name}.wasm"
+            if directory
+            else (args.out if args.command == "compile" else None) or Path(f"{base}.wasm")
+        )
+        if batch and file in batch.errors:
+            continue
+        try:
+            if file.suffix == ".py":
+                if batch:
+                    batch.compile(file, base, module, args.command == "try")
+                else:
+                    status = _compile(use, file, base, module, lines, coverage=args.command == "try")
+                    if status:
+                        return status
+            elif export:
+                # A saved make judge run already has the foreign module. Verify both digests below.
+                if not module.is_file():
+                    raise SchemaError(f"Use the compiled module {module} from the saved run.")
+            else:
+                target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
+                _make(target, f"rule={file}", *([f"trying={out}"] if directory else []))
+        except (OSError, ValueError, SchemaError, subprocess.CalledProcessError) as error:
+            if not batch:
+                raise
+            batch.errors[file] = str(error)
+            continue
         modules.append(module)
         if multi:
             sources[str(module)] = core.digest(file.read_bytes())
+    if batch:
+        for path, why in sorted(batch.errors.items()):
+            print(f"{path}: set aside: {why}", file=sys.stderr)
+        if batch.errors and getattr(args, "keep", None):
+            raise SchemaError("Cannot keep an incomplete build. Correct the sources above first.")
     if args.command == "compile":
+        if batch:
+            for module in modules:
+                print(module)
+            print(
+                f"{layout} ({len(modules) - batch.reused} built, {batch.reused} reused, {len(batch.errors)} set aside)"
+            )
+            return int(bool(batch.errors))
         if not args.make:
             print(f"{modules[0]}\n{layout}")
         return 0
@@ -157,6 +198,8 @@ def run(args: argparse.Namespace) -> int:
         rows.write_text("{}\n", encoding="utf-8")
     budgets = use / "budgets.toml"
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
+    if batch and args.command == "try":
+        return folder.tried([*flags, str(layout), str(rows)], modules, measures, batch, args.json)
     loaded = [str(path) for path in modules + measures]
     if multi:
         if args.profile:
@@ -169,11 +212,25 @@ def run(args: argparse.Namespace) -> int:
             from loxodrome.rules.keep import from_files
 
             return from_files(args, layout, rows, modules + measures, budgets, sources, files)
+        if batch and batch.errors and (args.json or args.record_passes):
+            try:
+                result = json.loads(
+                    core.judge_files([*flags, str(layout), str(rows), *loaded], sources, args.record_passes)
+                )
+            except ValueError as error:
+                raise SchemaError(str(error)) from None
+            refused = any(problem.get("fatal") for problem in result["problems"])
+            if not refused:
+                result["stopped"][:0] = batch.stopped()
+            print(json.dumps(result, indent=2))
+            return 3 if refused else 1
         if args.record_passes:
             flags.append("--record-passes")
         elif not args.json:
             flags.append("--text")
         status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources)
+        if batch and batch.errors and status in (0, 4):
+            return 1
         # Make treats every nonzero code as a failed build.
         return 0 if args.make and status == 4 else status
     if args.json:
@@ -221,36 +278,45 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
+def _validate(files: list[Path]) -> int:
+    # Use this interpreter's tools even when the virtual environment is not activated.
+    run = [sys.executable, "-m"]
+    checked = subprocess.run(
+        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    if checked.stdout:
+        print(checked.stdout, file=sys.stderr, end="")
+    if checked.returncode:
+        if any(
+            ('has no attribute "nearest"' in line and "GeoLine" in line)
+            or ('"Ground"' in line and 'expected "Place"' in line)
+            for line in checked.stdout.splitlines()
+        ):
+            print(NEAREST, file=sys.stderr)
+        return checked.returncode
+    config = Path(__file__).with_name("rule.toml")
+    ruff = [*run, "ruff", "--config", str(config)]
+    what = files[0] if len(files) == 1 else f"{len(files)} files"
+    print(
+        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+        file=sys.stderr,
+        flush=True,
+    )
+    for step in (["format", "-q"], ["check", "-q", "--fix", "--output-format", "concise"]):
+        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
+        if result.returncode:
+            print(result.stdout + result.stderr, file=sys.stderr, end="")
+            return result.returncode
+    return 0
+
+
 def _compile(
     use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
 ) -> int:
-    if not lines:
-        # Use this interpreter's tools even when the virtual environment is not activated.
-        run = [sys.executable, "-m"]
-        checked = subprocess.run(
-            [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", file],
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        if checked.stdout:
-            print(checked.stdout, file=sys.stderr, end="")
-        if checked.returncode:
-            if any(
-                ('has no attribute "nearest"' in line and "GeoLine" in line)
-                or ('"Ground"' in line and 'expected "Place"' in line)
-                for line in checked.stdout.splitlines()
-            ):
-                print(NEAREST, file=sys.stderr)
-            return checked.returncode
-        config = Path(__file__).with_name("rule.toml")
-        ruff = [*run, "ruff", "--config", str(config)]
-        print(
-            f"Ruff may rewrite {file} to format it and apply lint fixes, including removing unused imports.",
-            file=sys.stderr,
-            flush=True,
-        )
-        subprocess.run([*ruff, "format", "-q", file], check=True)
-        subprocess.run([*ruff, "check", "-q", "--fix", "--output-format", "concise", file], check=True)
+    if not lines and (status := _validate([file])):
+        return status
     loaded = Use(use, file)
     one = loaded.rule(str(file))
     said = Path(f"{base}.said.json")
@@ -275,5 +341,5 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
     return status
 
 
-def _make(target: str, variable: str) -> None:
-    subprocess.run(["make", "-s", "--no-print-directory", target, variable], check=True)
+def _make(target: str, *variables: str) -> None:
+    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], check=True)

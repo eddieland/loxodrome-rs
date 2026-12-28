@@ -94,12 +94,19 @@ def main() -> int:
 def _check(given: argparse.Namespace) -> int:
     from loxodrome.rules.check import check
 
-    use = Use(given.use)
+    errors: dict[Path, str] = {}
+    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
     rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
     schema = use.schema
     print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
-    failed = 0
+    for file, why in errors.items():
+        print(f"FAILS {file}: {why}")
+    failed = len(errors)
     for rule in rules:
+        if not isinstance(rule.examples, (list, tuple)):
+            print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
+            failed += 1
+            continue
         wrong = check(use.schema, rule)
         failed += bool(wrong)
         print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")

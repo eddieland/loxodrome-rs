@@ -1,0 +1,74 @@
+# One folder of 256 rules
+
+From the directory where imports start, run these commands on trusted Python
+sources. As with a single file, Ruff can change them.
+
+```sh
+lox check nursery
+lox compile nursery --out built
+lox try nursery --json
+lox judge nursery --map nursery/data/trays.json --json
+```
+
+`compile` prints the paths it built or reused. Use that list. An output
+directory can also hold files from a previous build. `try` gives a report
+per rule in `rules`. Both `try` and `judge` list build failures in
+`stopped`, with `file`, `why` and the rule id if known. They still run the
+good rules. A duplicate id sets aside every file with that id. Read stderr
+for compiler diagnostics. Exit 1 means the result is incomplete. A refused
+map still takes precedence. Fix the build before using `--keep`.
+
+## What changed
+
+One process loads a folder. It checks types and formats up to 64 files at a time.
+If one fails it checks the survivors again. It remembers successful compiles
+under `target/try`. It checks the compiler, sources including helpers and
+generated kinds, settings, schema, examples, budget, build mode and output
+bytes. It always runs the examples and map again when asked. The cache is
+local to a trusted checkout. Use a separate checkout for concurrent builds.
+
+`try` closes the map after each rule. It also finishes that rule's thread
+to free the slots kept for earlier drawings. It prints one result at a time,
+in file order. On a first run in one shared session the process grew from
+34 to 74 MiB. Smaller type checks alone made no difference to that growth.
+
+## Measurements
+
+Generate a new folder with `uv run python bench/many.py nursery --time`
+on Linux. There are eight crops, four comparisons, four calculations and
+two sets of limits. Each rule has three examples. The map has 17 planting
+trays, one with unknown counts.
+
+One run on Linux x86-64, four CPUs, Python 3.12.14. Each cell gives wall
+seconds and peak MiB. Linux `wait4` gives the largest process including
+child tools. It does not sum concurrent processes.
+
+| Task | `f84c645` seconds / MiB | Folder seconds / MiB |
+| --- | ---: | ---: |
+| Check | 0.59 / 26.6 | 0.81 / 27.5 |
+| Compile | 65.49 / 95.3 | 3.12 / 96.2 |
+| Try | 64.42 / 43.2 | 6.72 / 42.1 |
+| Judge | 42.89 / 58.4 | 2.22 / 58.9 |
+| Compile after one edit | 59.29 / 53.8 | 1.31 / 53.6 |
+| Judge again | 42.02 / 58.4 | 2.17 / 59.2 |
+| Judge with a syntax error | 19.64 / 44.4 | 2.33 / 61.9 |
+| Judge with a duplicate id | 41.53 / 58.4 | 2.22 / 61.6 |
+
+Run in table order with a fresh directory for each checkout. For the old
+checkout use this same script with `--old` and its installed Python. It
+calls `compile` and `try` once per file. The folder judge can reuse the compile step.
+The edit changed one rule's text. One module rebuilt and 255 were reused.
+Check took a little longer. Peak memory for a clean run hardly changed.
+
+In a separate run with `--record-passes`, both checkouts gave identical
+JSON, including 2,048 findings, 2,048 passes, 256 gaps and all 256 builds.
+
+The old command stopped at the syntax error with exit 2. Now the other 255
+run and keep their findings and gaps. With a duplicate the old judge ran
+one of the two and stopped the other. Now both paths are named and the
+other 254 run. Both incomplete runs exit 1. The script checks these counts
+and restores the edited source.
+
+This measures many Python rules on a small map. Rust and TypeScript still
+need checkout tools. Rust builds a crate as a unit. These figures do not
+predict the memory for a large map.

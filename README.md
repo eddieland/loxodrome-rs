@@ -150,6 +150,11 @@ and [how older sources fared](docs/rule-history.md).
 For an old rule, [review the changes](docs/rule-changes.md).
 Run `lox upgrade FOLDER` for a diff. Add `--write` to apply it.
 
+For [a folder of Python rules](docs/many-rules.md), use
+`lox check FOLDER`, `lox compile FOLDER --out DIR`, `lox try FOLDER`
+or `lox judge FOLDER --map FILE --json`. Check `stopped` before using
+a partial result.
+
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 
 The [park rules](docs/results.md) show how to keep a missing height local to one crossing, give two faults on one pair different keys, compare a bound, count the entries in a list and report a symmetric pair just once. Each example has Python, TypeScript and Rust sources in [tests/park/rules](tests/park/rules). A finding with `bound` gives a lower or upper bound on the reported value.

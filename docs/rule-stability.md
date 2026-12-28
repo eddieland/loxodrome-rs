@@ -89,7 +89,9 @@ These work today. Keep examples if you depend on them.
 - **Other outputs.** Every remaining report field, including `cause`, schema
   findings, `problems`, `notes`, `not_in_data`, `missing_tables`, `passed`,
   `builds`, `map_digest`, bound and limit details. All unlisted commands,
-  flags, JSON formats and exit codes. This includes how `make judge` accepts 4.
+  flags, JSON formats and exit codes. This includes folder forms of
+  [compile and try](many-rules.md), build reuse, source diagnostics
+  and how `make judge` accepts 4.
 
 ## Names to settle first
 

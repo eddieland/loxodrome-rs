@@ -157,6 +157,22 @@ mod rules {
       .map_err(PyValueError::new_err)
   }
 
+  /// Check one rule for a folder report, with the same coverage as the
+  /// single-file command.
+  #[pyfunction]
+  fn try_files(args: Vec<String>) -> PyResult<String> {
+    loxodrome_host::trying::inspect(args, Some(loxodrome_profile::branches::examples))
+      .map(|v| v.to_string())
+      .ok_or_else(|| PyValueError::new_err("give a schema, a map and a rule"))
+  }
+
+  /// Include every local import read by the compiler in a folder build's cache
+  /// key.
+  #[pyfunction]
+  fn compiler_sources(file: &str) -> PyResult<Vec<(String, String)>> {
+    rule_compiler::command::sources(file).map_err(PyValueError::new_err)
+  }
+
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
   #[pyo3(signature = (name, args, sources=None))]
