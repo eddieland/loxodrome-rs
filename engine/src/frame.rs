@@ -145,10 +145,17 @@ pub fn nearest_on_segment(point: PlanePoint, edge: &[PlanePoint]) -> (f64, i128,
   let distance = if along == 0 || along == length2 {
     plane_distance_um(point, edge[usize::from(along != 0)])
   } else {
-    let twice_area = (product(px, dy) - product(py, dx)).abs() as f64;
-    // Take the root last. For instance a corner 5 µm away on both
-    // axes has the same distance as a diagonal at squared distance 50.
-    (twice_area * twice_area / length2 as f64).sqrt()
+    let twice_area = (product(px, dy) - product(py, dx)).abs();
+    let length = (length2 as f64).sqrt() as i128;
+    if length * length == length2 {
+      // Exact rational altitude. Even the square of an ordinary
+      // horizontal edge's area can lose a tangent at a whole µm.
+      (twice_area / length) as f64 + (twice_area % length) as f64 / length as f64
+    } else {
+      // Take the root last so that e.g. a corner 5 µm away on both
+      // axes ties a diagonal at squared distance 50.
+      (twice_area as f64 * twice_area as f64 / length2 as f64).sqrt()
+    }
   };
   (distance, along, length2)
 }

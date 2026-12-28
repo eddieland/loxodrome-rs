@@ -140,3 +140,10 @@ for a different verdict. They are not guaranteed error bounds.
   fraction gave 1000499.9999999999 µm. `chute.band/A@B` passed at
   1000 instead of breaking at 1001. Weight the observations as integers
   before division. See `an_interpolated_half_millimetre_stays_on_the_tie`.
+* **False survey gap during the hunt**. At the north pole test the
+  horizontal edge (−9999998,−1000033) to (9999998,−1000033) in µm.
+  Squaring a large area in the first distance repair put that edge a bit
+  inside a disk of radius 1000033 µm. Divide with integer quotient and
+  remainder on edges of integral length. See
+  `a_closed_disk_can_be_tangent_near_the_pole`. The earlier diagonal
+  tie at squared distance 50 remains covered by `shapes_are_so_far_apart`.

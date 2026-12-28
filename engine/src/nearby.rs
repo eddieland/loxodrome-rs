@@ -376,4 +376,10 @@ mod tests {
       assert!(!within(&yard, &around, 5.0));
     }
   }
+
+  #[test]
+  fn a_closed_disk_can_be_tangent_near_the_pole() {
+    let edge = [[-9_999_998, -1_000_033], [9_999_998, -1_000_033]];
+    assert_eq!(nearest_on_segment([0, 0], &edge).0, 1_000_033.);
+  }
 }
