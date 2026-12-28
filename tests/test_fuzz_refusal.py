@@ -9,8 +9,8 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from loxodrome.rules import SchemaError
-from loxodrome.rules.fuzz import _print, compare, worker
+from loxodrome.rules import SchemaError, core
+from loxodrome.rules.fuzz import _print, compare, numbers, worker
 from loxodrome.rules.fuzz.example import Drawing
 from loxodrome.rules.fuzz.maps import Layout
 
@@ -47,9 +47,9 @@ def _exercise(report: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
     with (
         patch.object(worker, "Builds") as builds,
         patch.object(worker, "printed", return_value="{}"),
-        patch.object(worker.core, "budgets", return_value={}),
+        patch.object(core, "budgets", return_value={}),
         patch.object(worker, "Search") as search,
-        patch.object(worker.numbers, "rebuild", return_value={}),
+        patch.object(numbers, "rebuild", return_value={}),
         patch.object(sys, "stdin", StringIO("go\n")),
     ):
         builds.return_value.root = tmp_path

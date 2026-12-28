@@ -138,3 +138,26 @@ def test_a_full_pipe_is_also_bounded(tmp_path: Path) -> None:
             command.ask({"data": "x" * 2_000_000}, monotonic() + 10, "")
     finally:
         command.close()
+
+
+def test_null_pin_from_a_command_keeps_the_park_comparison(tmp_path: Path) -> None:
+    program = tmp_path / "count.py"
+    program.write_text("""import json, sys
+rows = json.load(sys.stdin)
+print(json.dumps([{"key": "frame.posts/" + row["id"], "measured": 3, "at": None} for row in rows["net"]]))
+""")
+    result = subprocess.run(
+        [LOX, "fuzz", SOURCE, "--against", f'cmd:{sys.executable} "{program}"', "--cases", "1", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    [report] = json.loads(result.stdout)["rules"]
+    failure = report["failure"]
+    assert failure["check"] == "against" and "null pin" in report["incomplete"]
+    assert failure["example"] == "" and "imports" not in failure
+    key = failure["differences"][0]["key"]
+    assert any("frame.posts/" + row["id"] == key for row in failure["map"]["net"])
+    assert any(f["key"] == key and f["at"] is None for f in failure["expected"]["findings"])
+    assert not failure["actual"]["findings"]
