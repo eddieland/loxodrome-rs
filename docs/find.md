@@ -38,20 +38,21 @@ drawing pins too. Either name covers a reverse traversal.
 **Always** means on entry to the compiled judgement, assuming it runs.
 **On a branch** means control flow can bypass the site, including early exits
 for missing data. **Possible** includes computed operands and inferred routes.
-Profiles like `heights` and `height_above` share a compiled call and can
-match together. Several routes can fit the same compiled field. A cycle has a finite example
-path. Older and Rust modules can leave the type of an extra subject uncertain.
-The analysis cannot prove a path is feasible or predict a verdict. It uses
-the built settings. External profiles and actual rows are outside the search.
+Several routes can fit one field. The table gives a sample path for cycles.
+Profiles like `heights` and `height_above` share a call and can match together.
+Older and Rust modules can leave the type of an extra subject uncertain.
+The analysis uses built settings. It cannot prove a route feasible, apply
+external profiles or predict a verdict.
 
 ## Ask by words or by example
 
-`--words` ranks shared words, simple English forms and rare terms locally.
-Read the matching line from the id, title, description, settings or example
-name. A use filter can narrow these hits. `--like` takes a rule file with its
-usual build inputs or a module. A Python draft and its TOML can sit beside
-`schema.toml`. It shows up to five neighbours, weighting
-compiled uses 60% and words 40%. Check the shared clues before copying.
+`--words` accepts any matching word or simple English form. Rare words and
+titles count more. Check the matching line from the id, title, description,
+settings or example name. Add a use filter to narrow the hits.
+
+`--like` takes a module or rule with its usual build inputs. A Python draft
+and its TOML can sit beside `schema.toml`. It shows up to five neighbours,
+weighting compiled uses 60% and words 40%.
 
 All 36 park rules have titles. “Clearance” finds `chute.crossings`, but
 “weight” misses `net.tested` and “area” misses `pit.size`. Put the question
@@ -61,13 +62,16 @@ documentation comment or Rust module comment.
 
 ## Which build?
 
-Only use trusted sources. Like [schema-change](schema-change.md), `find`
-uses one file per stem in `rules/`, preferring Wasm, then Python, Rust and
-TypeScript with matching settings. It stages source builds privately. Use a
-checkout for non-Python compilers. A compiled folder can instead contain
-`schema.json` and the modules from `lox compile`. Keep matching measurement
-modules in `measures/` or beside the rule modules. The optional
-`.lox-find.json` index checks layout, measurement and rule digests.
+Use trusted sources. Like [schema-change](schema-change.md), `find` takes one
+file per stem in `rules/`, preferring Wasm, then Python, Rust and TypeScript
+with matching settings. It builds sources privately on each run. Build tools
+run offline. Use a prepared checkout for non-Python compilers.
+
+For compiled rules, supply `schema.toml` or the `schema.json` and modules
+from `lox compile`. Keep matching measurement modules in `measures/` or
+beside the rules. Compiled helpers need no source. This check cannot certify
+a build for judging. The optional `.lox-find.json` index checks layout,
+measurement and rule digests.
 [Time 200 compiled rules](../bench/find.py) with `python -m bench.find`.
 
 `--json` gives `format: 1`, `rules`, `unused` and `limitations`. Each hit has

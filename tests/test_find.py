@@ -444,3 +444,23 @@ def test_open_the_setting_or_selector_that_matched() -> None:
     assert limit["file"].endswith("swing_room.toml") and limit["line"] == 2
     selector = hits(PLAY, "Swing.age_group")["swing.room"]
     assert selector["file"].endswith("swing_room.toml") and selector["line"] == 6
+
+
+def test_source_tools_stay_offline(invented: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    from loxodrome.rules.find import index
+    from loxodrome.rules.fuzz.builds import Builds
+
+    def module(builds: Builds, file: Path, **kwargs: Any) -> bytes:
+        assert os.environ["npm_config_offline"] == "true"
+        assert os.environ["CARGO_NET_OFFLINE"] == "true"
+        raise OSError("missing compiler")
+
+    monkeypatch.setenv("npm_config_offline", "false")
+    monkeypatch.delenv("CARGO_NET_OFFLINE", raising=False)
+    monkeypatch.setattr(Builds, "module", module)
+    with pytest.raises(OSError, match="missing compiler"):
+        list(index.sections(index.schema_at(invented)))
+    assert os.environ["npm_config_offline"] == "false"
+    assert "CARGO_NET_OFFLINE" not in os.environ

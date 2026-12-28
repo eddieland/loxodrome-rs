@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -38,12 +39,30 @@ def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Pa
         else:
             rules.append(file)
     cache = _Cache(schema)
-    if reference:
-        rules = [f for f in rules if f.resolve() != reference.resolve()]
-        # Compare a draft even before it has a distinct id.
-        yield from expectations.sections(schema, [reference], inspect=cache.read, extra_measures=extra)
-    yield from expectations.sections(schema, rules, inspect=cache.read, extra_measures=extra)
+    with _offline():
+        if reference:
+            rules = [f for f in rules if f.resolve() != reference.resolve()]
+            # Compare a draft even before it has a distinct id.
+            yield from expectations.sections(schema, [reference], inspect=cache.read, extra_measures=extra)
+        yield from expectations.sections(schema, rules, inspect=cache.read, extra_measures=extra)
     cache.save()
+
+
+@contextmanager
+def _offline() -> Iterator[None]:
+    # Cold checkout builds can otherwise ask a package manager for tools.
+    # This does not sandbox code in a trusted rule folder.
+    flags = dict(CARGO_NET_OFFLINE="true", npm_config_offline="true", UV_OFFLINE="1", RUSTUP_AUTO_INSTALL="0")
+    before = {k: os.environ.get(k) for k in flags}
+    os.environ.update(flags)
+    try:
+        yield
+    finally:
+        for k, value in before.items():
+            if value is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = value
 
 
 class _Cache:
