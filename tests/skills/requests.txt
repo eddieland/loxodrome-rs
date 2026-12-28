@@ -1,0 +1,56 @@
+write|Can you add a rule for overloaded carts?
+write|Does a rule already read Basket.count?
+write|Extend the capacity check for a smaller basket.
+write|Add examples on either side of the limit.
+write|Which lox rules could I reuse for height?
+write|Test a new rule while I edit it.
+write|How do I express a forbidden range in a new check?
+write|Write a check per pair of nearby trees.
+understand|What does a gap mean in loxodrome?
+understand|How does a schema relate to a map?
+understand|Explain a skip versus a pass.
+understand|Can a reading be unknown and still give a verdict?
+understand|What is a rule in loxodrome?
+understand|Teach me how limits and findings fit together.
+understand|Does an empty list mean the same as no field?
+understand|Give a tiny worked example of a trial rule.
+run|Compare yesterday's findings with today's.
+run|Make me a printable inspection of this harbour.
+run|Does this report prove we fixed shelf 7?
+run|What does our judge exit 4 mean?
+run|Judge these rows with winter settings.
+run|Keep a run so someone else can replay it.
+run|Is this finding due to bad data?
+run|Trace the comparison for key vat.load/B.
+debug|Why did bin.fill stop? Fix it.
+debug|My new rule gives the wrong pin.
+debug|A known bad crate slipped through. Find the bug.
+debug|The compiler refuses my loop.
+debug|Reproduce this fuzz counterexample.
+debug|My example says wrong even after changing the profile.
+debug|Investigate an unexpected missing_link on A.
+debug|Why does the rule pass on the wrong side of the band?
+profile|Why does doubling the rows take four times as long?
+profile|Which line of my check costs most?
+profile|Can you make this slow rule cheaper?
+profile|Compare timings before and after caching that length.
+profile|Verify this optimisation still gives the same answers.
+profile|Explain the cost counts in the profiler.
+profile|Find repeated engine calls in this slow loop.
+profile|Measure shelf.space on the large map.
+port|Bring our spreadsheet check into loxodrome.
+port|Match the old checker on these rows.
+port|List differences from our retired validator.
+port|Convert this SQL check and prove parity.
+port|Can an old program be a reference for fuzz?
+port|Translate an existing audit script into a lox rule.
+port|Check our migration against legacy verdicts.
+port|Compare my draft with an external checker.
+none|Update a Python dependency.
+none|Compute a rhumb line.
+none|Profile a web server.
+none|Teach me regular expressions.
+none|Make a library logo.
+none|Write an SQL report on loans.
+none|Compare two weather forecasts.
+none|Install the wheel.
