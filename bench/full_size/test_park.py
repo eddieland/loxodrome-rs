@@ -3,14 +3,14 @@
 import json
 from pathlib import Path
 
-from .park import TABLES, faults, generate
+from .park import TABLES, Row, faults, generate, origin
 
 
 def test_replacements(tmp_path: Path) -> None:
     """A hundred replacements produce exactly the second ten thousand rows."""
     path = tmp_path / "park.json"
 
-    def read(seed: int = 42, second: bool = False, edit: bool = False) -> dict:
+    def read(seed: int = 42, second: bool = False, edit: bool = False) -> dict[str, Row]:
         generate(path, 10000, seed, int(second or edit), edit)
         tables = json.loads(path.read_bytes())
         return {row["id"]: row for name in TABLES for row in tables[name]}
@@ -29,3 +29,8 @@ def test_replacements(tmp_path: Path) -> None:
                 assert row["geometry"][-1] == first[other]["geometry"][0]
     for night in (0, 1):
         assert [len(faults(n, night)) for n in (1000, 10000, 50000, 100000)] == [1, 6, 30, 60]
+
+
+def test_distinct_sites_beyond_ten_million() -> None:
+    """Extending the sweep must not stack towns on one another."""
+    assert len({origin(d, 42) for d in range(0, 300000, 100)}) == 3000

@@ -38,7 +38,7 @@ def run(path: Path, out: Path, command: list[str], cap: int) -> None:
     """A guard stops only this process before the kernel has to choose one."""
     modules = sorted((USE / "modules").glob("*.wasm"))
     assert len(modules) == 60
-    args = [*command, "--timings", USE / "schema.json", path, *modules]
+    args: list[str | Path] = [*command, "--timings", USE / "schema.json", path, *modules]
     report, log = Path(f"{out}.report"), Path(f"{out}.jsonl")
     stopped = False
     with report.open("wb") as sink, log.open("wb") as clocks:

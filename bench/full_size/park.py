@@ -54,6 +54,9 @@ def origin(d: int, seed: int) -> tuple[int, int]:
     # Permute the thousand sites so even the small map spans the country.
     town = (town * 337 + seed) % 1000
     x, y = (town % 40 - 20) * 250_000_000, (town // 40 - 12) * 320_000_000
+    # Beyond the main sweep put each additional country-width strip
+    # to the east. Keep all original sites unchanged.
+    x += (d // 100000) * 10000000000
     if block < 80:
         return x + block % 8 * 7_000_000, y + block // 8 * 1_300_000
     return x + block % 5 * 42_000_000, y + (block // 5 - 15) * 60_000_000
@@ -184,8 +187,8 @@ def rows(kind: str, d: int, seed: int, night: int, fault: str, edits: bool = Fal
 
 def generate(path: Path, size: int, seed: int, night: int, edits: bool) -> None:
     """Stream a snapshot or just the replacements. Save the independent answer beside it."""
-    if size % 100 or not 100 <= size <= 10_000_000:
-        raise ValueError("give a multiple of 100 through ten million")
+    if size % 100 or not 100 <= size <= 30_000_000:
+        raise ValueError("give a multiple of 100 through thirty million")
     districts = size // 100
     planted = faults(districts, night)
     encode = json.JSONEncoder(separators=(",", ":")).encode

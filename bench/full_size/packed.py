@@ -76,8 +76,8 @@ def table(out: BinaryIO, schema: Row, kind: str, source: Iterator[Row]) -> None:
 
 def generate(path: Path, size: int, seed: int, night: int) -> None:
     """Stream a complete packed snapshot bound to the built schema."""
-    if size % 100 or not 100 <= size <= 10_000_000:
-        raise ValueError("give a multiple of 100 through ten million")
+    if size % 100 or not 100 <= size <= 30_000_000:
+        raise ValueError("give a multiple of 100 through thirty million")
     schema = json.loads(Path("target/full/country/schema.json").read_bytes())
     districts = size // 100
     planted = faults(districts, night)
