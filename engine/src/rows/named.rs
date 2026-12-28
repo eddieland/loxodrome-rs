@@ -10,7 +10,7 @@ use crate::map::ABSENT;
 const CRS: &str = "OGC:CRS84";
 
 pub(super) fn decode(text: &str, map: &super::Map) -> Result<Input, String> {
-  let mut all: Row = serde_json::from_str(text).map_err(|e| format!("these are no rows: {e}"))?;
+  let mut all: Row = serde_json::from_str(text).map_err(|e| super::refusal::invalid_json(text, &e))?;
   match all.remove("crs") {
     Some(Value::String(s)) if s == CRS => (),
     Some(Value::Object(_)) => return Err("Flat coordinate systems are not built yet.".into()),

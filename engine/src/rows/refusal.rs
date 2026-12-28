@@ -104,3 +104,113 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
     "a valid units and removal header",
   )
 }
+
+/// Only retrace malformed JSON. A successful read never visits a row twice.
+pub(super) fn invalid_json(data: &str, error: &serde_json::Error) -> String {
+  use serde::Deserializer;
+
+  if data.trim().is_empty() {
+    return "The map is empty. Supply a JSON object with a crs and the tables you know.".into();
+  }
+  let mut location = Location::default();
+  let _ = serde_json::Deserializer::from_str(data).deserialize_map(&mut location);
+  let token = data
+    .lines()
+    .nth(error.line().saturating_sub(1))
+    .and_then(|line| line.get(error.column().saturating_sub(1)..))
+    .unwrap_or_default();
+  let remedy = if error.is_eof() {
+    "Finish writing the JSON file before reading it again."
+  } else if token.starts_with("NaN") {
+    "NaN is invalid JSON. Give a finite number or omit an unknown value."
+  } else {
+    "Supply a JSON object of tables and correct the syntax here."
+  };
+  let place = location
+    .row
+    .map_or(String::new(), |row| format!("{} row {row}, ", location.table));
+  format!("these are no rows: {place}{error}. {remedy}")
+}
+
+// Let serde handle escaping and nested arrays. The last attempted row
+// identifies the broken input even when the file is all on one line.
+#[derive(Default)]
+struct Location {
+  table: String,
+  row: Option<usize>,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for &mut Location {
+  type Value = ();
+
+  fn deserialize<D: serde::Deserializer<'de>>(self, reader: D) -> Result<(), D::Error> {
+    reader.deserialize_seq(self)
+  }
+}
+
+impl<'de> serde::de::Visitor<'de> for &mut Location {
+  type Value = ();
+
+  fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str("a map or a table")
+  }
+
+  fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
+    while let Some(name) = map.next_key::<String>()? {
+      if matches!(name.as_str(), "crs" | "units" | "removed" | "covers") {
+        map.next_value::<serde::de::IgnoredAny>()?;
+      } else {
+        self.table = name;
+        map.next_value_seed(&mut *self)?;
+      }
+    }
+    Ok(())
+  }
+
+  fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut rows: S) -> Result<(), S::Error> {
+    // Only count a row once its first token is present. A missing closing
+    // bracket after a complete row does not start another one.
+    let mut next = 1;
+    while rows.next_element_seed(Row(&mut self.row, next))?.is_some() {
+      next += 1;
+    }
+    Ok(())
+  }
+}
+
+struct Row<'a>(&'a mut Option<usize>, usize);
+
+impl<'de> serde::de::DeserializeSeed<'de> for Row<'_> {
+  type Value = ();
+
+  fn deserialize<D: serde::Deserializer<'de>>(self, reader: D) -> Result<(), D::Error> {
+    *self.0 = Some(self.1);
+    <serde::de::IgnoredAny as serde::Deserialize>::deserialize(reader)?;
+    *self.0 = None;
+    Ok(())
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use crate::rows::edit;
+  use crate::tests::open;
+
+  #[test]
+  fn syntax_errors_locate_the_broken_row_without_accepting_part_of_a_map() {
+    let mut map = open();
+    for (text, hint) in [
+      (r#"{"crs":"OGC:CRS84","thing":[{"id":"[a]"},{"size":NaN}]}"#, "NaN"),
+      ("{\n\"line\": [{}, {\"plan\":[[1,", "writing"),
+    ] {
+      let error = edit(&mut map, text).unwrap_err();
+      assert!(
+        error.contains(hint) && error.contains("row 2") && error.contains("column"),
+        "{error}"
+      );
+      assert_eq!(map.ids.count(), 0);
+    }
+    let error = edit(&mut map, r#"{"thing":[{}"#).unwrap_err();
+    assert!(!error.contains("row 2"), "{error}");
+  }
+}
