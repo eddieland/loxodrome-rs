@@ -369,8 +369,8 @@ impl Example {
   pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
     self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
   }
-  /// Choose the limit on the last expectation by its TOML name.
-  /// Call after [`Self::fails`]. Repeating replaces the name.
+  /// Require this particular limit in the finding.
+  /// Pass the TOML name after [`Self::fails`]. Repeating replaces it.
   /// The builder checks only that an expectation exists.
   ///
   /// # Panics
