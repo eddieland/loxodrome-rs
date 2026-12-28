@@ -81,7 +81,6 @@ cache-keys = [
     { file = "pyproject.toml" },
     { file = "src/**/*.py" },
     { file = "src/**/*.css" },
-    { file = "src/loxodrome/skills/**/*.md" },
     { file = "src/**/*.svg" },
     { file = "src/**/*.js" },
     { file = "../Cargo.toml" },

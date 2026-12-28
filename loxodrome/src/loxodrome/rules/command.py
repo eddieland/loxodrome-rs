@@ -35,9 +35,6 @@ def main() -> int:
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
-    skills = commands.add_parser("skills", help="Install or update this package's agent skills in a project")
-    skills.add_argument("folder", nargs="?", type=Path, default=Path("."), help="project root (default: here)")
-    skills.add_argument("--check", action="store_true", help="report missing or outdated skills without writing")
     replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")
     replay.add_argument("file", type=Path, metavar="FILE")
     build.arguments(commands)
@@ -48,10 +45,6 @@ def main() -> int:
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
-        if given.command == "skills":
-            from loxodrome.rules.skills import install
-
-            return install(given.folder, check=given.check)
         if given.command == "replay":
             from loxodrome.rules import keep
 

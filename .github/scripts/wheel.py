@@ -44,13 +44,6 @@ def main() -> None:
         if "sboms" in path.parts:
             assert "path+file://" not in path.read_text(), f"{path} contains a local crate path"
     assert "wasmtime v" in next(path.read_text() for path in paths if path.name == "THIRD_PARTY.txt")
-    lox("skills")
-    lox("skills", "--check")
-    for name in ("understand", "write", "port", "run", "debug", "profile"):
-        skill = Path("skills") / f"lox-{name}"
-        page = Path(".agents") / skill / "SKILL.md"
-        assert (Path(".claude") / skill / "SKILL.md").samefile(page)
-        assert list((page.parent / "references").glob("*.md"))
     readme = package.metadata["Description"]
     assert f"uv add loxodrome=={package.version}" in readme
     rule = "rules/tree_load.py"

@@ -1,8 +1,8 @@
 Inputs for the paired trials
 
-Give each reader the same trusted project and wheel, with access to the
-installed package, its metadata and help. Add just the matching skill for
-the second reader. Start with its SKILL.md. Readers can ask the owner.
+Give each reader the same trusted project and installed package, with
+access to its metadata and help. Give only the second reader the matching
+skill folder. Start with its SKILL.md. Readers can ask the owner.
 Keep owner replies, checks and the other attempts out of view.
 
 The three projects in each group are an orchard, a harbour and a library.

@@ -1,7 +1,7 @@
 # What did the skills change?
 
-On the prewritten checks the final skills scored **18/18** and the
-wheel alone **12/18**. That includes evidence and asking the owner.
+On the prewritten checks agents scored **18/18** with a skill and
+**12/18** without. That includes evidence and asking the owner.
 The controls got 17 of 18 substantive answers right. Only the shelf
 rule missed a fault. Guided attempts read 366,901 bytes against
 542,118. Summed seconds were 970 against 898. Excluding the ports,
@@ -9,16 +9,16 @@ rule missed a fault. Guided attempts read 366,901 bytes against
 
 The [tasks, inputs and owner replies](../tests/skills/tasks.txt) use
 invented orchard, harbour and library schemas. Each cell gives
-**correct? / seconds / bytes read**. Left is the wheel alone.
-Right adds one skill. Each attempt used a fresh agent of the same
-model with no chat history. Each had its own folder, the same installed
-wheel without discoverable skills, no checkout and no network. A wrapper
-counted elapsed time from first command to answer and bytes returned by
-commands, including errors, rereads, skill pages and owner replies. This
-measures output offered to the reader. It cannot measure attention. Runs
-overlapped. Each folder had its own inputs. Isolation relied on the
-instructions given to the agent. One pair per task gives weak timing
-evidence.
+**correct? / seconds / bytes read**. Both sides used the same installed
+package, with no checkout or network. The left side had no skills.
+The right side had one folder from [skills/](../skills/).
+Each attempt used a fresh agent of the same model with no chat history.
+A wrapper timed each attempt from first command to answer. It counted
+bytes returned by commands, including errors, rereads, skill pages and
+owner replies. This measures output offered to the reader. It cannot
+measure attention. Runs overlapped. Each folder had its own inputs.
+Isolation relied on the instructions given to the agent. One pair per
+task gives weak timing evidence.
 
 ## Write a rule
 
@@ -66,6 +66,11 @@ review must leave any further differences open.
 All six implementations gave the agreed answers. The difference was
 the evidence. All three guided reviews took longer. Two correctly
 withheld sign-off. Only the hull review was ready to close.
+
+One proposal for the [port checklist](../skills/lox-port/SKILL.md#ready-to-keep)
+is a `--review` option for `lox try`. It could collect the rule declaration,
+engine version, similar rules, example and fuzz results and a map run
+with passes. A person would still review coverage, words and differences.
 
 ## Explain a verdict
 

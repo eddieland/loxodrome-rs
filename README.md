@@ -14,8 +14,8 @@ It builds a Python rule, checks its examples, judges a map and writes WebAssembl
 For Node or a browser, the [private JavaScript tarball](page/README.md) runs the same modules.
 [Package contents, sizes and platforms](docs/packages.md) and [release instructions](docs/publishing.md).
 
-**To write or review a rule**, [choose a guide](AGENTS.md).
-With the wheel, run [`lox skills`](docs/skills.md) in your project to install or update the guides.
+**To write or review a rule**, [choose a guide](AGENTS.md)
+or [install the skills in your project](docs/skills.md).
 
 [Find rules by what they use or ask](docs/find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
 

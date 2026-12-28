@@ -1,4 +1,4 @@
-"""Exercise the installed pages outside the checkout, as part of make test."""
+"""Run the examples from skills/ in temporary projects as part of make test."""
 
 from __future__ import annotations
 
@@ -11,29 +11,30 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import loxodrome
-
-SKILLS = Path(loxodrome.__file__).parent / "skills"
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / "skills"
 FIXTURES = Path(__file__).parent / "skills"
 FENCE = re.compile(r"^ *```(\w+)\n(.*?)^ *```$", re.S | re.M)
 
 
 def test_discovery() -> None:
     for directory in (".agents", ".claude"):
-        assert (Path(__file__).parents[1] / directory / "skills").samefile(SKILLS)
+        assert (ROOT / directory / "skills").samefile(SKILLS)
     requests = Counter(line.split("|")[0] for line in (FIXTURES / "requests.txt").read_text().splitlines())
     assert set(requests) == {skill.name.removeprefix("lox-") for skill in SKILLS.glob("lox-*")} | {"none"}
     assert min(requests.values()) >= 8
     for skill in SKILLS.glob("lox-*"):
+        assert not skill.is_symlink()
         page = (skill / "SKILL.md").read_text()
         assert re.fullmatch("lox-[a-z-]+", skill.name)
         assert re.match(rf"---\nname: {skill.name}\ndescription: [^\n]+\n---\n", page)
         for path in skill.rglob("*.md"):
+            assert path.resolve().is_relative_to(skill)
             if path.name != "SKILL.md":
                 assert str(path.relative_to(skill)) in page
             for link in re.findall(r"\]\(([^)]+)\)", path.read_text()):
                 target = (path.parent / link).resolve()
-                assert target.is_relative_to(skill.resolve()) and target.is_file()
+                assert target.is_relative_to(skill) and target.is_file()
 
 
 def _run(root: Path, *args: str, status: int = 0) -> str:
@@ -46,7 +47,7 @@ def _run(root: Path, *args: str, status: int = 0) -> str:
 
 def _examples(root: Path) -> list[list[str]]:
     commands: list[list[str]] = []
-    for path in sorted((root / ".agents/skills").rglob("*.md")):
+    for path in sorted(SKILLS.rglob("*.md")):
         text = path.read_text()
         blocks = list(FENCE.finditer(text))
         assert text.count("```") == 2 * len(blocks), path
@@ -68,7 +69,6 @@ def _examples(root: Path) -> list[list[str]]:
 
 
 def test_commands(tmp_path: Path) -> None:
-    _run(tmp_path, "skills")
     commands = _examples(tmp_path)
     assert commands
     shutil.copyfile(tmp_path / "schema.toml", tmp_path / "proposed.toml")
@@ -104,7 +104,6 @@ def test_commands(tmp_path: Path) -> None:
 
 
 def test_gap_example(tmp_path: Path) -> None:
-    _run(tmp_path, "skills")
     _examples(tmp_path)
     debug = (SKILLS / "lox-debug/SKILL.md").read_text()
     (gap,) = re.findall(r"`(no_verdict\(.*?\))`", debug)
