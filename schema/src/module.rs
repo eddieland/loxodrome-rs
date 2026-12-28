@@ -366,6 +366,43 @@ mod tests {
   }
 
   #[test]
+  fn only_a_declared_kind_is_itself() {
+    let park = layout();
+    assert!(park.is("post", "post"));
+    assert!(!park.is("other", "other"));
+  }
+
+  #[test]
+  fn a_refused_module_leaves_every_edition_alone() {
+    use loxodrome_engine::FORMAT;
+    use loxodrome_engine::rule::WORDS;
+
+    let (mut park, _) = declared(&(SAG.to_owned() + &SAG.replace("sag", "drop")));
+    let build = |names: &[&str], format: u32, words: u32| {
+      let mut measures = serde_json::Map::new();
+      for &name in names {
+        measures.insert(name.to_owned(), park.measures[name].said());
+      }
+      let said = json!({"format":format, "words_of_core":words, "schema":park.digest(),
+        "measures":measures,"quantities":park.quantities});
+      let mut module = HEAD.to_vec();
+      section(&mut module, CUSTOM, &[MEASURES, said.to_string().as_bytes()]);
+      module
+    };
+    let first = build(&["sag"], FORMAT, WORDS);
+    let both = build(&["drop", "sag"], FORMAT, WORDS);
+    let other = build(&["drop"], FORMAT, WORDS);
+    park.take(&first).unwrap();
+    let before = park.clone();
+    let error = park.take(&both).unwrap_err();
+    assert!(error.contains("sag"));
+    assert_eq!(park, before);
+    park.take(&other).unwrap();
+    assert_eq!(park.measures["sag"].edition, before.measures["sag"].edition);
+    assert!(park.measures["drop"].edition.is_some());
+  }
+
+  #[test]
   fn measurements_say_what_the_schema_declares() {
     let (layout, stamp) = declared(SAG);
     let with = |exports: &[u8], stamp: &[u8]| {

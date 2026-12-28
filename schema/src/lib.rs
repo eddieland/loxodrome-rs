@@ -64,12 +64,12 @@ pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_l
 /// without a matching `measures` section contribute no editions.
 ///
 /// A recorded [`Measure::edition`] identifies the bytes found here.
-/// Discovery accepts old format and core revisions. The engine checks
-/// both when it [opens the module](../loxodrome_engine/measures/fn.open_measures.html).
+/// Discovery rejects incompatible format and core revisions. The engine
+/// checks both again when it [opens the module](../loxodrome_engine/measures/fn.open_measures.html).
 ///
 /// # Errors
-/// As for [`read`]. Also reports file and directory errors or two
-/// matching modules that export the same measurement.
+/// As for [`read`]. Also reports file and directory errors, incompatible
+/// revisions and two matching modules that export the same measurement.
 pub fn open(file: &str) -> Result<Layout, String> {
   let text = |path: &Path| fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()));
   let mut layout = read(file, &text(Path::new(file))?)?;

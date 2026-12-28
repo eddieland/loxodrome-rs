@@ -749,14 +749,12 @@ impl Layout {
     !held.list && (self.quantities.contains_key(&held.what) || COUNTED[..2].contains(&held.what.as_str()))
   }
 
-  /// Compare table names or search the first kind's bases. Equal names
-  /// return true even if undeclared. Check `kinds` to test membership.
+  /// True if the declared kind is `other` or inherits from it.
   pub fn is(&self, kind: &str, other: &str) -> bool {
-    kind == other
-      || self
-        .kinds
-        .get(kind)
-        .is_some_and(|kind| kind.is.iter().any(|base| base == other))
+    self
+      .kinds
+      .get(kind)
+      .is_some_and(|declared| kind == other || declared.is.iter().any(|base| base == other))
   }
 
   /// Fingerprint the numbered layout. Reordering kinds or properties
@@ -888,9 +886,9 @@ impl Layout {
   /// unit factors. A module may declare a subset of the measurements.
   ///
   /// On a match, each listed name gets the digest of the complete module.
-  /// Discovery does not check `format`, `words_of_core` or executable
-  /// exports. [`open_measures`](../loxodrome_engine/measures/fn.open_measures.html)
-  /// checks both revisions, the declarations and the recorded digest.
+  /// Discovery checks `format` and `words_of_core` before recording editions.
+  /// [`open_measures`](../loxodrome_engine/measures/fn.open_measures.html)
+  /// checks both revisions again, the declarations and the recorded digest.
   /// The host then checks the functions when it loads the WebAssembly.
   ///
   /// Here a park counter has the right signature and an old revision.
@@ -932,18 +930,21 @@ impl Layout {
   /// # drop_measures(open_measures(&layout.json(), &current)?);
   /// for bytes in [module(FORMAT - 1, WORDS), module(FORMAT, WORDS - 1)] {
   ///   let mut layout = park.clone();
-  ///   layout.take(&bytes)?;
-  ///   assert!(layout.measures["pairs"].edition.is_some());
-  ///   let error = open_measures(&layout.json(), &bytes).unwrap_err();
-  ///   assert!(error.contains("Rebuild"));
+  ///   assert!(layout.take(&bytes).unwrap_err().contains("Rebuild"));
+  ///   assert_eq!(layout, park);
+  ///   assert!(
+  ///     open_measures(&layout.json(), &bytes)
+  ///       .unwrap_err()
+  ///       .contains("Rebuild")
+  ///   );
   /// }
   /// # Ok(())
   /// # }
   /// ```
   ///
   /// # Errors
-  /// A matching export already has an edition. Earlier changes, including
-  /// the replacement of that edition, are not rolled back.
+  /// A matching module has an incompatible revision or a measurement
+  /// already has an edition. An error leaves the layout unchanged.
   pub fn take(&mut self, module: &[u8]) -> Result<(), String> {
     let section = loxodrome_digest::module::section(module, "measures");
     let section: Value = section
@@ -952,12 +953,23 @@ impl Layout {
     if loxodrome_digest::module::fits(&self.whole(), &section).is_err() {
       return Ok(());
     }
-    for name in section["measures"].as_object().into_iter().flat_map(|all| all.keys()) {
-      if let Some(one) = self.measures.get_mut(name)
-        && one.edition.replace(loxodrome_digest::digest(module)).is_some()
-      {
-        return Err(format!("another module beside it measures {name} too"));
+    for (key, expected) in [("format", FORMAT), ("words_of_core", loxodrome_engine::rule::WORDS)] {
+      if section[key] != expected {
+        return Err(format!(
+          "Rebuild the measurements for {key} {expected}. The module declares {}.",
+          section[key]
+        ));
       }
+    }
+    let names = section["measures"].as_object().into_iter().flat_map(|all| all.keys());
+    for name in names.clone() {
+      if self.measures[name].edition.is_some() {
+        return Err(format!("Two modules measure {name}. Keep only one beside the schema."));
+      }
+    }
+    let edition = loxodrome_digest::digest(module);
+    for name in names {
+      self.measures[name].edition = Some(edition.clone());
     }
     Ok(())
   }

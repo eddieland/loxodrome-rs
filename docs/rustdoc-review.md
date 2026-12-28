@@ -160,17 +160,6 @@ axes before adding them.
 The old pages did not specify these cases. Do not assume that every
 failed operation returns an error or leaves its inputs intact.
 
-* [Discovery](../schema/src/layout.rs). A module declaring the right
-  `pairs` signature with an old `format` or `words_of_core` still gets
-  an edition. [Opening it](../engine/src/measures.rs) rejects either
-  old revision. The `Layout::take` doctest checks both cases and a
-  matching revision. A host must also check the exported functions.
-* [Schema](../schema/src/layout.rs). Load the park measurements with
-  `Layout::take`. Append `[0, 2, 1, b'X']`, an empty custom section named
-  X, to a copy. Loading that copy returned a duplicate error for
-  `closest` and replaced its edition. Discard the layout on error.
-  Also, `layout.is("other", "other")` returns true even when the table
-  does not exist. Check `layout.kinds` for membership.
 * [Module reader](../digest/src/module.rs). `imports(b"bad", "core")`
   and `exports(b"bad")` both return `Some(vec![])`. A host must still
   validate the module.
