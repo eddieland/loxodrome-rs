@@ -359,3 +359,13 @@ def test_emission_is_on_the_slide_even_when_a_helper_searches_for_pits(compiled:
     (compiled / "rules/post_apron.wasm").write_bytes(module)
     assert "post.apron" in hits(compiled, "search:Pit", "report:Slide")
     assert "post.apron" not in hits(compiled, "report:Pit")
+
+
+def test_compiled_helper_needs_no_source_but_checks_one_if_present(tmp_path: Path) -> None:
+    shutil.copyfile(PLAY / "schema.toml", tmp_path / "schema.toml")
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/swing_room.wasm").write_bytes(_module(PLAY / "rules/swing_room.py"))
+    assert list(hits(tmp_path, "Swing.seats")) == ["swing.room"]
+    assert hits(tmp_path, "measure:line_length")
+    (tmp_path / "words.py").write_text("raise AssertionError('do not import this')\n")
+    assert "other words" in find(tmp_path, "Swing.seats", status=2)

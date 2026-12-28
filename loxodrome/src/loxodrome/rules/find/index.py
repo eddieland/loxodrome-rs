@@ -37,11 +37,11 @@ def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Pa
             extra.append(module)
         else:
             rules.append(file)
+    cache = _Cache(schema)
     if reference:
         rules = [f for f in rules if f.resolve() != reference.resolve()]
         # Compare a draft even before it has a distinct id.
-        yield from expectations.sections(schema, [reference], extra_measures=extra)
-    cache = _Cache(schema.folder / ".lox-find.json")
+        yield from expectations.sections(schema, [reference], inspect=cache.read, extra_measures=extra)
     yield from expectations.sections(schema, rules, inspect=cache.read, extra_measures=extra)
     cache.save()
 
@@ -50,8 +50,9 @@ class _Cache:
     # Bump this when the shape or meaning of core.expectations changes.
     version = 2
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, schema: Schema) -> None:
+        self.path = schema.folder / ".lox-find.json"
+        self.from_toml = schema.file.suffix == ".toml"
         self.key = ""
         self.before: dict[str, str] = {}
         self.now: dict[str, str] = {}
@@ -70,6 +71,8 @@ class _Cache:
         digest = sha256(module).hexdigest()
         entry = self.before.get(digest)
         if entry is None:
+            if self.from_toml:
+                layout = _offline_layout(layout, module, measures)
             facts = json.loads(core.expectations(layout, module, measures))
             # The name is the only part of an example used by find.
             facts["examples"] = [{"name": e["name"]} for e in facts.get("examples", [])]
@@ -94,3 +97,19 @@ class _Cache:
                     temp.replace(self.path)
                 finally:
                     temp.unlink(missing_ok=True)
+
+
+def _offline_layout(layout: str, module: bytes, measures: list[bytes]) -> str:
+    # A TOML schema alone has no record of absent helper files. Their
+    # code is already in the rule. Keep every digest the folder DOES
+    # supply, including any explicit layout from compile.
+    built = json.loads(layout)
+    for file, digest in json.loads(core.rule_section(module)).get("words", {}).items():
+        built["words"].setdefault(file, digest)
+    # A flat build may have its measurement modules outside measures/.
+    for data in measures:
+        edition, names = core.measures_in(data)
+        for name in names:
+            if name in built["measures"] and not built["measures"][name].get("edition"):
+                built["measures"][name]["edition"] = edition
+    return json.dumps(built)
