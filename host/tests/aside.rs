@@ -550,3 +550,38 @@ fn native_capture_names_the_command_that_writes_kept_files() {
   assert_eq!(said.status.code(), Some(2));
   assert!(String::from_utf8_lossy(&said.stderr).contains("lox judge --keep FILE without --spill"));
 }
+
+#[test]
+fn preview_keeps_only_completed_runs_and_names_unreadable_modules() {
+  // Both orders of the example see 1 mm. The last two posts on the map give 4.8
+  // mm.
+  let edge = "(if (i32.gt_u (global.get $calls) (i32.const 2)) (then (f64.store (i32.const 16) (f64.const 4800))))";
+  let stop = format!("{edge} (if (i32.eq (global.get $calls) (i32.const 4)) (then unreachable))");
+  let rules = [
+    rule("post.ride", edge, 1),
+    rule("post.late", &stop, 1),
+    b"no section".to_vec(),
+  ];
+  let (ordinary, _) = judged("preview", 4, &rules);
+  assert!(ordinary.get("exact_preview").is_none());
+  for jobs in ["1", "2"] {
+    let (mut report, ok) = judged_granting("preview", 4, &rules, None, &["--preview-exact", "--jobs", jobs]);
+    assert!(!ok);
+    let preview = report.as_object_mut().unwrap().remove("exact_preview").unwrap();
+    assert_eq!(report, ordinary);
+    assert_eq!(preview["rules"].as_array().unwrap().len(), 1);
+    let ride = &preview["rules"][0];
+    assert_eq!(ride["rule"], "post.ride");
+    assert_eq!(ride["passes"], 2);
+    assert_eq!(ride["limits"][0]["changed"], 2);
+    assert_eq!(ride["changes"][1]["limits"][0]["measured"], 4.8);
+    let unavailable = preview["unavailable"].as_array().unwrap();
+    assert_eq!(unavailable.len(), 2);
+    assert!(unavailable.iter().any(|r| r["rule"] == "post.late"));
+    assert!(
+      unavailable
+        .iter()
+        .any(|r| r["file"].as_str().is_some_and(|s| s.ends_with("2.wasm")))
+    );
+  }
+}

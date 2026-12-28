@@ -1,12 +1,14 @@
-//! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
-//! [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE]
-//! [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`: checks the
-//! examples of each rule, judges the map, and prints the report, with `--text`
-//! as lines for people. The modules are rules, and the measurements that they
-//! call. `--cost` says on the error output what each rule asked of each of them
-//! on the map. `--jobs N` judges up to N whole rules at once on the same map.
-//! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
-//! `--packed` reads a LOXROW1 file instead of JSON.
+//! `lox-judge [--text] [--preview-exact] [--record-passes] [--cost] [--timings]
+//! [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets
+//! FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
+//! checks the examples of each rule, judges the map, and prints the report,
+//! with `--text` as lines for people. The modules are rules, and the
+//! measurements that they call. `--cost` says on the error output what each
+//! rule asked of each of them on the map. `--jobs N` judges up to N whole rules
+//! at once on the same map. `--rule-steps [ID=]N` lowers the aggregate guest
+//! fuel ceiling. `--preview-exact` shows which decisions would change on this
+//! map if all rounded quantities used full readings. Requires an in-memory
+//! report. `--packed` reads a LOXROW1 file instead of JSON.
 //! `--spill DIR` sends batches to scratch files before merging JSON.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
@@ -21,6 +23,8 @@
 //! and has what the others found. A file that cannot be read has no `rule`
 //! there. The command then ends with 1. A rule on trial never does that: what
 //! it says stands in `tried`.
+
+mod preview;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -37,7 +41,7 @@ use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--preview-exact] [--record-passes] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -71,25 +75,26 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
   given.retain(|one| one != "--record-passes");
   let record_passes = given.len() < before;
   let timings = given.iter().any(|one| one == "--timings");
+  let preview_exact = given.iter().any(|arg| arg == "--preview-exact");
   let has_budgets = given.iter().any(|one| one == "--budgets");
   let mut spill = None;
   let prepare = || {
     if let Some(dir) = crate::value_given(&mut given, "--spill")? {
+      if preview_exact {
+        return Err("--preview-exact needs the whole report in memory. Omit --spill.".into());
+      }
       if as_text {
         return Err("--spill needs JSON output".into());
       }
       spill = Some(Spill::new(dir)?);
     }
-    judge_files(given, sources, cost, record_passes, spill.as_mut())
+    judge_files(given, sources, cost, record_passes, spill.as_mut(), failed)
   };
   match prepare() {
     Ok(mut said) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
         return 3;
-      }
-      if let Some(stopped) = said["stopped"].as_array_mut() {
-        stopped.splice(0..0, failed);
       }
       let output = timings.then(|| Clock::start(false));
       let findings = !said["findings"][0].is_null() || spill.as_ref().is_some_and(Spill::has_findings);
@@ -280,6 +285,9 @@ pub(crate) fn lines(report: &Value) -> String {
   for table in absent {
     sums += &format!("The {table} table is absent from the map. Supply it or write \"{table}\": [] if it is empty.\n");
   }
+  if let Some(preview) = report.get("exact_preview") {
+    sums += &preview::lines(preview);
+  }
   out + &sums
 }
 
@@ -294,7 +302,7 @@ pub fn from_files(
   cost: bool,
   record_passes: bool,
 ) -> Result<Value, String> {
-  judge_files(given, sources, cost, record_passes, None)
+  judge_files(given, sources, cost, record_passes, None, Vec::new())
 }
 
 fn judge_files(
@@ -303,9 +311,12 @@ fn judge_files(
   cost: bool,
   record_passes: bool,
   spill: Option<&mut Spill>,
+  failed: Vec<Value>,
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
+  let preview_exact = given.iter().any(|arg| arg == "--preview-exact");
+  given.retain(|arg| arg != "--preview-exact");
   let jobs = workers(crate::value_given(&mut given, "--jobs")?.as_deref().unwrap_or("1"))?;
   let mut limits = BTreeMap::new();
   while let Some(value) = crate::value_given(&mut given, "--rule-steps")? {
@@ -343,6 +354,7 @@ fn judge_files(
     jobs,
     limits,
     spill,
+    preview_exact,
     record_passes,
   };
   let mut identity = None;
@@ -389,6 +401,14 @@ fn judge_files(
   if let Some(digest) = identity {
     report["map_digest"] = digest.into();
   }
+  if report["problems"][0]["fatal"] != true {
+    if let Some(stopped) = report["stopped"].as_array_mut() {
+      stopped.splice(0..0, failed);
+    }
+    if preview_exact {
+      preview::finish(&mut report);
+    }
+  }
   Ok(report)
 }
 
@@ -423,6 +443,7 @@ pub(crate) struct Options<'a> {
   pub jobs: usize,
   pub limits: BTreeMap<String, u64>,
   pub record_passes: bool,
+  pub preview_exact: bool,
 }
 
 fn text(name: &str) -> Result<String, String> {
@@ -476,6 +497,7 @@ pub(crate) fn judge(
     jobs,
     mut limits,
     spill,
+    preview_exact,
     record_passes,
   }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
@@ -490,6 +512,7 @@ pub(crate) fn judge(
     schema,
     measures: Vec::new(),
     settings: Vec::new(),
+    preview_exact,
   });
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
   for module in modules {
@@ -553,6 +576,8 @@ pub(crate) fn judge(
         }
         if let Some(pool) = &mut pool {
           pool.settings.push(beside);
+        } else if preview_exact {
+          loxodrome_engine::judge::preview::start(rule.number)?;
         }
         all.push(rule);
       }

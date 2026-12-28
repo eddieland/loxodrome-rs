@@ -1215,6 +1215,7 @@ fn timed_report(
   if let Some(clock) = before {
     clock.end("validation", None);
   }
+  let mut previews = Vec::new();
   let judging = timings.then(|| timing::Clock::start(false));
   let dir = spill.as_ref().map(|out| out.dir.clone());
   let mut answers = pool
@@ -1237,6 +1238,10 @@ fn timed_report(
       Ok(mut said) => {
         if let (Some(out), Some(batch)) = (&mut spill, output.batch) {
           said = out.commit(rule.is_on_trial(), batch, said)?;
+        }
+        if let Some(preview) = said.get_mut("exact_preview") {
+          preview["trial"] = rule.is_on_trial().into();
+          previews.push(preview.take());
         }
         all.add(said);
         notes.extend(output.notes.into_iter().map(|text| (rule.id().to_owned(), text)));
@@ -1262,6 +1267,9 @@ fn timed_report(
     .into_iter()
     .map(|(rule, text)| json!({ "rule": rule, "text": text }));
   let mut out = counts.said();
+  if !previews.is_empty() {
+    out["exact_preview"] = previews.into();
+  }
   out["builds"] = builds(rules);
   let missing = session::missing_tables(rules.iter().map(|r| (r.id().to_owned(), r.first_kinds())).collect());
   if !missing.is_empty() {

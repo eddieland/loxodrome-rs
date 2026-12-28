@@ -16,6 +16,7 @@ use crate::{Cost, Measures, Opened, Part, Rule};
 
 pub(crate) struct Pool<'a> {
   pub jobs: usize,
+  pub preview_exact: bool,
   pub schema: &'a str,
   // Share compiled code. Opaque engine handles and guest instances stay
   // on the thread that created them.
@@ -121,6 +122,9 @@ impl Pool<'_> {
         rule.lay(self.schema, plan.settings, profile)?;
         if plan.count {
           rule.count();
+        }
+        if self.preview_exact {
+          loxodrome_engine::judge::preview::start(rule.number)?;
         }
         session::select(held);
         let mut output = judge(&mut rule, passes, timings, dir);
