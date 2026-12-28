@@ -1,0 +1,154 @@
+# One country on one machine
+
+## Before changing the engine
+
+**The first failure was at five million, while loading.** At one million
+the process needed 5 GiB. At five and ten million I stopped the process
+when its RSS crossed 12 GiB on a 16 GiB machine. Neither got as far as
+connecting links. A straight line from one million suggests about 50 GiB
+at ten million. That last figure is an estimate. There is no report or
+rule timing for an interrupted run.
+
+Linux x86-64, EPYC 9V74, four CPUs by quota, Rust nightly 2026-12-26,
+release with LTO off. Native host at `aeb5d68` with clocks (`fb41bcf`).
+One fresh process per cell in the size sweep, seed 42. Durations in
+seconds. Load excludes links. Index time covers links and the spatial tree.
+Report includes final sorting, assembly and pretty JSON output. Total also
+includes Wasm compilation, examples, validation and teardown. CPU is user
+plus system across threads. The RSS guard polls every 50 ms.
+
+| Rows | Load | Index | 60 rules | Report | Wall | CPU | Peak MiB | Findings / gaps |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 100,000 | 3.531 | 0.022 | 0.746 | 0.005 | 4.805 | 4.787 | 538 | 1 / 3,000 |
+| 1,000,000 | 10.481 | 0.306 | 7.968 | 0.062 | 19.703 | 19.882 | 5,088 | 6 / 30,000 |
+| 5,000,000 | stopped | — | — | — | 20.110 | 20.018 | 12,300 | no report |
+| 10,000,000 | stopped | — | — | — | 17.982 | 17.586 | 12,313 | no report |
+
+At a million rows, reading took 53%, connecting and indexing 1.6%,
+judging 40% and finishing the report 0.3%. A second fresh run took 3.30 s
+at 100k and 25.97 s at 1M, with identical report bytes. Loading in
+particular varied (1.55 and 16.86 s). Treat small differences with caution.
+
+* The general reader holds the input string, a JSON value tree with an
+  allocation per coordinate array, aligned input batches and growing map
+  columns together. The map has grid coordinates and Earth-centred doubles
+  for every vertex. The report keeps all answers until it can sort them.
+* Projection can use more than one core. JSON decoding, link reversal,
+  the spatial tree, the rule loop and sorting are serial. At 1M
+  `post.clear` alone took 623 ms. A slow rule holds up every later one.
+  The host caps guest fuel per call and in aggregate, but the aggregate
+  allowance grows with the number of subjects. A stop discards all of
+  that rule's output and lets the next rule start.
+* Crossing two lines can test every pair of edges when boxes overlap.
+  Measuring every vertex against every opposite edge also has a quadratic
+  worst case. A search in a crowd can return the whole crowd for every row.
+  Even with an index there can be quadratically many actual answers.
+  Walking an entire connected chain afresh from each member is quadratic
+  in visits, with more work for a linear seen-list. These districts have
+  bounded networks. None of the timings measures a single giant component.
+
+## Repeat
+
+The [generator](full_size/park.py) writes ten paths, ten polygons along
+them, 36 posts, 30 signs, two corners, four surveyed chutes, four pits
+and four other lines per hundred rows. Paths have 10–200 vertices and
+split and rejoin. Towns and isolated districts span about 1,100 by 880 km.
+Three signs lack lettering measurements. The [builder](full_size/build.py)
+takes 22 park rules and writes 38 short rules and their examples under
+`target/full/country`. The host runs the examples in both orders.
+The oracle checks every planted key, all missing sign letters, trial
+results, stops, missing tables and unexpected schema findings.
+
+From the root, on Linux with the checkout toolchain, run the following.
+The run command inside the loop produces a report and a log when the
+map fits. Building modules and generating input are outside the clock.
+
+```sh
+export CARGO_PROFILE_RELEASE_LTO=false
+uv sync --locked
+.venv/bin/python bench/full_size/build.py
+cargo build --locked --release -p loxodrome-host
+for n in 100000 1000000 5000000 10000000; do
+  python3 bench/full_size/park.py target/full/$n.json "$n"
+  python3 bench/full_size/run.py target/full/$n.json target/full/base$n
+done
+python3 bench/full_size/table.py target/full/base{100000,1000000}.jsonl
+```
+
+### Baseline by rule
+
+Wall ms / CPU ms / process high water MiB so far / share of elapsed time.
+`links` is inside `load_including_links`. Each rule includes subject
+selection and collecting its output. The clocks go to stderr. Individual
+rules use thread CPU. Times rounded to 0.0 can be positive.
+
+| Stage or rule | base100000 | base1000000 |
+| --- | ---: | ---: |
+| `setup` | 455.1 / 449.2 / 20 / 9.5% | 339.1 / 339.0 / 20 / 1.7% |
+| `links` | 3.6 / 3.6 / 539 / 0.1% | 45.3 / 45.3 / 5088 / 0.2% |
+| `load_including_links` | 3534.2 / 3530.3 / 538 / 73.6% | 10526.3 / 10724.9 / 5088 / 53.4% |
+| `tree` | 18.1 / 18.1 / 538 / 0.4% | 260.6 / 260.5 / 5088 / 1.3% |
+| `validation` | 0.3 / 0.3 / 538 / 0.0% | 6.0 / 6.0 / 5088 / 0.0% |
+| `chute.band` | 21.2 / 21.2 / 538 / 0.4% | 251.5 / 251.4 / 5088 / 1.3% |
+| `chute.crossings` | 11.1 / 11.1 / 538 / 0.2% | 138.6 / 138.6 / 5088 / 0.7% |
+| `chute.enters` | 17.4 / 17.4 / 538 / 0.4% | 203.8 / 203.8 / 5088 / 1.0% |
+| `chute.landing` | 3.0 / 3.0 / 538 / 0.1% | 30.1 / 30.1 / 5088 / 0.2% |
+| `chute.shade` | 4.1 / 4.1 / 538 / 0.1% | 53.9 / 53.9 / 5088 / 0.3% |
+| `chute.steep` | 23.7 / 23.7 / 538 / 0.5% | 260.7 / 260.7 / 5088 / 1.3% |
+| `chute.surveys` | 5.0 / 5.0 / 538 / 0.1% | 59.2 / 59.1 / 5088 / 0.3% |
+| `chute.turns` | 6.3 / 6.3 / 538 / 0.1% | 62.9 / 62.9 / 5088 / 0.3% |
+| `frame.length` | 2.0 / 2.0 / 538 / 0.0% | 26.1 / 26.1 / 5088 / 0.1% |
+| `frame.posts` | 1.9 / 1.9 / 538 / 0.0% | 18.5 / 18.5 / 5088 / 0.1% |
+| `frame.sheet` | 2.1 / 2.1 / 538 / 0.0% | 20.1 / 20.1 / 5088 / 0.1% |
+| `net.tested` | 2.9 / 2.9 / 538 / 0.1% | 30.4 / 30.4 / 5088 / 0.2% |
+| `path.arrivals` | 5.2 / 5.2 / 538 / 0.1% | 55.2 / 55.2 / 5088 / 0.3% |
+| `path.branches` | 4.7 / 4.7 / 538 / 0.1% | 45.6 / 45.6 / 5088 / 0.2% |
+| `path.camber` | 4.2 / 4.2 / 538 / 0.1% | 43.7 / 43.3 / 5088 / 0.2% |
+| `path.change` | 6.0 / 6.0 / 538 / 0.1% | 60.4 / 60.4 / 5088 / 0.3% |
+| `path.chord` | 7.2 / 7.2 / 538 / 0.2% | 79.2 / 79.2 / 5088 / 0.4% |
+| `path.crest` | 6.0 / 6.0 / 538 / 0.1% | 60.3 / 60.3 / 5088 / 0.3% |
+| `path.detour` | 7.7 / 7.6 / 538 / 0.2% | 82.2 / 82.2 / 5088 / 0.4% |
+| `path.grade` | 4.1 / 4.1 / 538 / 0.1% | 41.9 / 41.9 / 5088 / 0.2% |
+| `path.headroom` | 4.2 / 4.2 / 538 / 0.1% | 42.3 / 42.3 / 5088 / 0.2% |
+| `path.join` | 8.2 / 8.2 / 538 / 0.2% | 90.3 / 90.3 / 5088 / 0.5% |
+| `path.lip` | 4.1 / 4.1 / 538 / 0.1% | 42.1 / 42.1 / 5088 / 0.2% |
+| `path.network` | 9.3 / 9.2 / 538 / 0.2% | 92.9 / 92.9 / 5088 / 0.5% |
+| `path.step` | 4.1 / 4.1 / 538 / 0.1% | 41.5 / 41.5 / 5088 / 0.2% |
+| `path.stretch` | 5.2 / 5.2 / 538 / 0.1% | 52.0 / 51.8 / 5088 / 0.3% |
+| `path.waymarks` | 6.4 / 6.4 / 538 / 0.1% | 63.1 / 63.1 / 5088 / 0.3% |
+| `path.width` | 4.6 / 4.2 / 538 / 0.1% | 41.8 / 41.8 / 5088 / 0.2% |
+| `pit.sand` | 1.7 / 1.7 / 538 / 0.0% | 18.0 / 18.0 / 5088 / 0.1% |
+| `pit.sides` | 3.4 / 3.4 / 538 / 0.1% | 32.0 / 32.0 / 5088 / 0.2% |
+| `pit.size` | 2.8 / 2.8 / 538 / 0.1% | 27.2 / 27.2 / 5088 / 0.1% |
+| `post.apron` | 38.0 / 38.0 / 538 / 0.8% | 392.5 / 392.5 / 5088 / 2.0% |
+| `post.capacity` | 16.9 / 16.9 / 538 / 0.4% | 160.0 / 160.0 / 5088 / 0.8% |
+| `post.clear` | 59.3 / 59.3 / 538 / 1.2% | 623.3 / 618.9 / 5088 / 3.2% |
+| `post.depth` | 18.1 / 18.1 / 538 / 0.4% | 176.5 / 176.6 / 5088 / 0.9% |
+| `post.load` | 16.2 / 16.2 / 538 / 0.3% | 159.5 / 159.5 / 5088 / 0.8% |
+| `post.near` | 9.9 / 9.9 / 538 / 0.2% | 106.5 / 106.5 / 5088 / 0.5% |
+| `post.pair` | 37.2 / 37.2 / 538 / 0.8% | 382.7 / 382.6 / 5088 / 1.9% |
+| `post.passage` | 26.2 / 26.2 / 538 / 0.5% | 278.2 / 278.2 / 5088 / 1.4% |
+| `post.room` | 37.7 / 37.7 / 538 / 0.8% | 389.2 / 389.2 / 5088 / 2.0% |
+| `post.span` | 19.6 / 19.6 / 538 / 0.4% | 208.1 / 208.0 / 5088 / 1.1% |
+| `sign.anchor` | 20.1 / 20.1 / 538 / 0.4% | 201.1 / 200.3 / 5088 / 1.0% |
+| `sign.clutter` | 34.1 / 34.1 / 538 / 0.7% | 408.6 / 408.2 / 5088 / 2.1% |
+| `sign.faces` | 12.4 / 12.4 / 538 / 0.3% | 144.1 / 144.1 / 5088 / 0.7% |
+| `sign.footing` | 12.2 / 12.2 / 538 / 0.3% | 148.8 / 148.8 / 5088 / 0.8% |
+| `sign.letter` | 17.8 / 17.8 / 538 / 0.4% | 217.0 / 216.9 / 5088 / 1.1% |
+| `sign.mount` | 12.8 / 12.8 / 538 / 0.3% | 129.3 / 129.3 / 5088 / 0.7% |
+| `sign.nearest` | 28.3 / 28.3 / 538 / 0.6% | 321.0 / 321.0 / 5088 / 1.6% |
+| `sign.panel` | 12.3 / 12.3 / 538 / 0.3% | 131.0 / 131.0 / 5088 / 0.7% |
+| `sign.projection` | 12.9 / 12.9 / 538 / 0.3% | 130.3 / 130.3 / 5088 / 0.7% |
+| `sign.setback` | 12.2 / 12.2 / 538 / 0.3% | 128.0 / 128.0 / 5088 / 0.6% |
+| `sign.visible` | 46.0 / 46.0 / 538 / 1.0% | 481.1 / 480.4 / 5088 / 2.4% |
+| `slide.approach` | 2.0 / 2.0 / 538 / 0.0% | 23.5 / 23.5 / 5088 / 0.1% |
+| `slide.gap` | 17.1 / 17.1 / 538 / 0.4% | 181.9 / 181.8 / 5088 / 0.9% |
+| `slide.offset` | 3.0 / 3.0 / 538 / 0.1% | 32.7 / 32.7 / 5088 / 0.2% |
+| `verge.area` | 7.4 / 7.4 / 538 / 0.2% | 71.7 / 71.7 / 5088 / 0.4% |
+| `verge.bed` | 4.4 / 4.4 / 538 / 0.1% | 45.5 / 45.5 / 5088 / 0.2% |
+| `verge.depth` | 4.1 / 4.1 / 538 / 0.1% | 42.0 / 42.0 / 5088 / 0.2% |
+| `verge.drain` | 4.1 / 4.1 / 538 / 0.1% | 44.6 / 44.6 / 5088 / 0.2% |
+| `verge.hedge` | 4.1 / 4.1 / 538 / 0.1% | 42.3 / 42.1 / 5088 / 0.2% |
+| `assemble` | 2.1 / 2.1 / 538 / 0.0% | 25.0 / 25.0 / 5088 / 0.1% |
+| `write` | 3.4 / 3.4 / 538 / 0.1% | 37.0 / 36.9 / 5088 / 0.2% |
+| `total` | 4805.1 / 4787.3 / 538 / 100.0% | 19702.8 / 19882.4 / 5088 / 100.0% |
