@@ -405,10 +405,10 @@ make test-wasm   # what a page loads, in Node
 ```
 
 ```bash
-make test-native # the same modules outside of a browser
+make test-native # native host, plus generated rules in Chromium
 ```
 
-Compare [generated rules](tests/random_rules/README.md) across Python, TypeScript and Rust with `make test-random-rules`. This also runs in `make test-native`.
+Compare [generated rules](tests/random_rules/README.md) across Python, TypeScript and Rust with `make test-random-rules`. Use `make test-everywhere seed=0 count=256` for the [rational reference and real Chromium](tests/everywhere/README.md). Both run in `make test-native`.
 
 ```bash
 make test-page   # drags a swing in Chromium and compares with Python

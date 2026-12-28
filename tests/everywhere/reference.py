@@ -78,6 +78,7 @@ class Park:
                 if target not in (self.pits if table == "chute" else self.posts):
                     self.findings.append(dict(key=self.cause(row, prop), subjects=[row["id"]], property=prop))
                     break
+        schema = sorted(self.findings, key=lambda f: f["key"])
         for row in subjects:
             self.first = row["id"]
             self.seen = {self.first}
@@ -88,7 +89,12 @@ class Park:
             except Gap as gap:
                 self.gap(gap)
             except Stop as stop:
-                return {"stop": stop.args[0], "subject": self.first}
+                return {
+                    "stop": stop.args[0],
+                    "subject": self.first,
+                    **({"findings": schema} if schema else {}),
+                    **({"partner": stop.args[1]} if len(stop.args) > 1 else {}),
+                }
             self.reads[self.first] = sorted(self.seen)
         return {
             "findings": sorted(self.findings, key=lambda f: f["key"]),
@@ -131,7 +137,11 @@ class Park:
         if value is None:
             return None
         scale = {"mm": 1000, "m": 1_000_000}[self.rows["units"]["pit"]["depth"]]
-        return Fraction(rounded(Fraction(value) * scale), 1000)
+        # The map contract specifies two binary64 roundings before the
+        # nearest whole micrometre. In particular 4.0005 mm falls below half.
+        count = Fraction.from_float(float(value))
+        product = Fraction.from_float(float(count * scale))
+        return Fraction(rounded(product), 1000)
 
     def judge(self, row: Row) -> None:
         r = self.r
@@ -199,7 +209,7 @@ class Park:
             rank = r["start"]
             for target in targets:
                 if target in pending:
-                    raise Stop("duplicate")
+                    raise Stop("duplicate", target)
                 rank += 1
                 if self.kind == "emit" and self.get(self.posts[target], "age_group", "post") is None:
                     rank += 1

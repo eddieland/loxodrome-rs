@@ -1,9 +1,10 @@
 // Batch the type checkers but build separate, ordinary modules. Check every
 // source before asking whether either translator supports it.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { promisify } from "node:util";
 import { constants, open, places, problems, told } from "../../typescript/project.mjs";
 import { read, Refused } from "../../typescript/read.mjs";
 import { written } from "../../typescript/scripts-in-node.mjs";
@@ -12,11 +13,9 @@ import { examples } from "./examples.mjs";
 import { limit, source, title } from "./print.mjs";
 
 export const folder = "target/random_rules/park";
-const schema = `${folder}/schema.toml`;
 const command = (name, args, options) => execFileSync(name, args, {
   encoding: "utf8", maxBuffer: 16 * 1024 * 1024, ...options,
 });
-const print = (what, ...args) => command("target/debug/lox-schema", [what, schema, ...args]);
 const json = path => JSON.parse(readFileSync(path, "utf8"));
 
 function prepare(r, suffix) {
@@ -45,13 +44,20 @@ export function interpret(python) {
 }
 
 export async function build(rules, suffix = "") {
+  return buildModules(folder, rules, r => prepare(r, suffix), { interpret, title, examples });
+}
+
+// Both generators share the toolchain, never the answer calculation.
+export async function buildModules(folder, rules, prepare, { interpret, title, examples }) {
+  const schema = `${folder}/schema.toml`;
+  const print = (what, ...args) => command("target/debug/lox-schema", [what, schema, ...args]);
   mkdirSync(`${folder}/rules`, { recursive: true });
   copyFileSync("tests/park/schema.toml", schema);
   const layout = JSON.parse(print("layout"));
   for (const [lang, suffix] of [["python", "py"], ["typescript", "ts"], ["rust", "rs"]]) {
     writeFileSync(`${folder}/kinds.${suffix}`, print(lang));
   }
-  const cases = rules.map(r => prepare(r, suffix));
+  const cases = rules.map(prepare);
   const python = cases.filter(c => c.langs.includes("py"));
   if (python.length) {
     command(".venv/bin/python", ["-m", "mypy", "--config-file=", "--strict", "--explicit-package-bases",
@@ -94,18 +100,19 @@ export async function build(rules, suffix = "") {
     project.close();
   }
   const rust = cases.filter(c => c.langs.includes("rs"));
-  if (rust.length) buildRust(rust);
+  if (rust.length) await buildRust(rust, folder, print, examples);
   return { layout, cases };
 }
 
 // A compiler crash, a checker failure or a new rejection of a supported
 // program must never be recorded as a polite refusal.
-export function compile(c, lang) {
+export function compile(c, lang, directory = folder, compiler = "target/debug/lox-compile") {
   const { base, refusal } = c;
   const wasm = `${base}.${lang}.wasm`;
   if (lang === "rs") return readFileSync(wasm);
-  const args = lang === "py" ? [`${base}.py`] : [`${base}.tree.json`, `${folder}/kinds.py`];
-  const result = refusal ? null : spawnSync("target/debug/lox-compile", [...args, `${base}.${lang}.json`, wasm], { encoding: "utf8" });
+  rmSync(wasm, { force: true });
+  const args = lang === "py" ? [`${base}.py`] : [`${base}.tree.json`, `${directory}/kinds.py`];
+  const result = refusal ? null : spawnSync(compiler, [...args, `${base}.${lang}.json`, wasm], { encoding: "utf8" });
   if (result?.error) throw result.error;
   const message = refusal ?? result.stderr.trim();
   if (c.r.family === "key" || c.r.family === "remainder") {
@@ -135,7 +142,7 @@ function dependencies(flags) {
 }
 
 let native, wasm;
-function buildRust(cases) {
+async function buildRust(cases, folder, print, examples) {
   const target = "wasm32-unknown-unknown";
   native ??= dependencies([]);
   wasm ??= dependencies(["--target", target, "--profile", "rule"]);
@@ -143,11 +150,17 @@ function buildRust(cases) {
   const modules = names => `pub mod kinds;\npub mod rules { loxodrome_rules::rules!(${names.join(", ")}); }\n`;
   writeFileSync(crate, modules(cases.map(c => c.name)) + "fn main() -> std::process::ExitCode { loxodrome_rules::say(&rules::all()) }\n");
   command("rustc", [...native, crate, "-o", says]);
-  for (const { base, name, r } of cases) {
-    writeFileSync(crate, modules([name]));
+  // Compile independent crates in small groups. Keep a separate input and
+  // output for each so the linker can never pick up its neighbour's rule.
+  async function link({ base, name, r }) {
+    const source = `${folder}/${name}.rs`, raw = `${base}.raw.wasm`;
+    writeFileSync(source, modules([name]));
     writeFileSync(`${base}.rs.json`, JSON.stringify({ ...JSON.parse(command(says, [name])), examples: examples(r, "rs") }));
-    command("rustc", [...wasm, "--target", target, "--crate-type=cdylib", "-Cpanic=abort", "-Copt-level=s",
-      "-Coverflow-checks=yes", crate, "-o", `${folder}/raw.wasm`], { env: { ...process.env, RULE: name } });
-    print("finish", `${base}.rs.json`, `${base}.toml`, `${folder}/raw.wasm`, `${base}.rs.wasm`);
+    rmSync(raw, { force: true });
+    rmSync(`${base}.rs.wasm`, { force: true });
+    await promisify(execFile)("rustc", [...wasm, "--target", target, "--crate-type=cdylib", "-Cpanic=abort", "-Copt-level=s",
+      "-Coverflow-checks=yes", source, "-o", raw], { env: { ...process.env, RULE: name } });
+    print("finish", `${base}.rs.json`, `${base}.toml`, raw, `${base}.rs.wasm`);
   }
+  for (let i = 0; i < cases.length; i += 4) await Promise.all(cases.slice(i, i + 4).map(link));
 }

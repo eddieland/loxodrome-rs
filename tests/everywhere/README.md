@@ -1,0 +1,39 @@
+# Does the same rule say the same thing?
+
+From the root of a trusted checkout, with the [build tools](../../CONTRIBUTING.md) and Chromium or Chrome on your path, run
+
+```sh
+make test-everywhere seed=0 count=256
+make test-everywhere seed=0 count=11008
+```
+
+Set `CHROMIUM` to the browser executable if necessary. No browser automation package, driver or server is needed. The first command also runs in `make test-native`. After building, use `node tests/everywhere/run.mjs --seed 0 --count 256 --json target/results.json` to keep the counts and times.
+
+One case is one [program](generate.mjs) on one park. Each seed gives eight parks, numbered 0 through 7. The next seed gives the next program. A partial final group starts at park 0. The two settings, source runs, languages and hosts never multiply the case count. Run `make test-everywhere seed=3 count=8` to try the first exact limit. In one park, (6,505 mm + 16 mm) / 8 gives 815.125 mm. It exceeds an exact 815 mm. With the default comparison the same reading would pass.
+
+## What runs
+
+* The [printers](print.mjs) spell the same description in Python, TypeScript and Rust. The [build](build.mjs) shares the toolchain of [random_rules](../random_rules/README.md). It type-checks the sources, builds individual WebAssembly modules and keeps the sources, settings and modules in `target/everywhere/park/rules/`.
+* [Plain Python](source.py) runs the function and [Node](../reference.mjs) runs TypeScript. The Rust library has no native map access. Its native build reads the declaration. Its rule body runs in WebAssembly.
+* [Wasmtime](native.rs) and [headless Chromium](chromium.mjs) run the same bytes of all three modules with the ordinary host and page engine. For every successful report a second run records the set of row ids read by each first subject. A link list loads its targets even when a loop breaks before reading their properties.
+* The [independent answer](reference.py) is a standalone standard-library Python program. It reads only the description, map and which limit to use. It calculates with fractions, follows the two binary64 conversions specified for survey input before rounding to micrometres and compares before converting numbers for JSON. The distance cases use a short part of the equator where longitude differences give the order. Co-located posts tie and the earlier id must get the earlier rank.
+* The [comparison](compare.mjs) keeps report order, repeated keys, measurements, limits, subjects, positions, gaps, causes, missing columns and row dependencies. A second profile with a low upper limit exposes measurements on the passing side of rounded limits. Stops discard the whole rule's answers. Schema findings survive a stop. Stopped rules have no dependency report.
+
+The summary separates completed agreements, matching duplicate-partner stops, [specified](../../RULES.md#where-the-languages-differ) overflow differences, refusals, unfinished comparisons and unexpected differences. The last three fail the command. An intermediate product of 2⁶³ followed by subtraction from itself is representable in both source runs. All three compiled rules must stop at that product. The overflow test also checks the same expression at zero and 2⁶².
+
+The generated modules exercise the execution APIs directly. They have no bundled examples, so the command line check for passing and failing examples is outside this comparison. The separate [two-rule test](order.mjs) uses both sorts of example and the native command line.
+
+This checks a small shared language. It cannot prove agreement for arbitrary rules, input data, geometric calculations, fuel budgets or machines. It observes row dependencies, not how often an individual field was fetched.
+
+The ordinary check also replays the small `*.case.json` files separately (`--regressions`). Try `node tests/everywhere/run.mjs --replay tests/everywhere/precision.case.json`. Both sources and the Python and Rust modules read 4503599627370497. The TypeScript module stops in both hosts when the intermediate product must convert to a floating point number for division.
+
+## Isolate a difference
+
+The runner writes the description and map for each mismatch under the build folder. Use only trusted cases. Replay and reduction generate, import and run code.
+
+```sh
+node tests/everywhere/run.mjs --shrink target/everywhere/park/failure-3-0.json
+node tests/everywhere/run.mjs --replay target/everywhere/park/small-3.json
+```
+
+Substitute the file from the failing run. The [reducer](shrink.mjs) removes rows, fields, link occurrences and arithmetic steps, and simplifies constants. It keeps the same comparison and differing field. It stops at a local minimum under these edits.

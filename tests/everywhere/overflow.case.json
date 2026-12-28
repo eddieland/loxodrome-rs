@@ -1,0 +1,11 @@
+{
+  "r": {"seed": 22, "family": "overflow", "limit": 0, "steps": [], "factor": 2147483648},
+  "park": {
+    "crs": "OGC:CRS84",
+    "slide": [{"id": "S", "geometry": [[0, 0], [1, 0]], "posts": ["P", "P", "P"]}],
+    "post": [{"id": "P", "geometry": [0, 0]}],
+    "net": [],
+    "chute": [],
+    "pit": []
+  }
+}

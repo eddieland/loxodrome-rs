@@ -1,0 +1,12 @@
+{
+  "r": {"seed": 3, "family": "units", "limit": 4, "steps": [], "offset": 0, "factor": 1, "exact": true},
+  "park": {
+    "crs": "OGC:CRS84",
+    "units": {"pit": {"depth": "mm"}},
+    "slide": [],
+    "post": [],
+    "net": [],
+    "chute": [{"id": "C", "geometry": [[0, 0, 0], [1000, 0, 0]], "into": "P"}],
+    "pit": [{"id": "P", "geometry": {"shell": [[0, 0], [8000, 0], [0, 7000]]}, "depth": 4.0005}]
+  }
+}

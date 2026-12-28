@@ -28,8 +28,10 @@ make test-frozen
 The first checks the Python package and `loxodrome-rs`, including distances
 and the types of `loxodrome.rules`. The second runs format, lint and type
 checks and the Rust and Python tests. The third builds the rules of
-`tests/park` in all languages and compares every host with Python. It takes
-some minutes the first time. The fourth packs the private JavaScript package
+`tests/park` in all languages and compares every host with Python. It also
+runs the [generated park tests](tests/everywhere/README.md) in headless
+Chromium. Install Chromium or Chrome, or set `CHROMIUM` to its executable.
+It takes some minutes the first time. The fourth packs the private JavaScript package
 and runs a consumer outside the checkout. It needs the `rust-docs` toolchain
 component for license texts. The last rebuilds the [frozen rules](tests/frozen)
 in all three languages and checks their answers. For edits to that folder,

@@ -16,7 +16,7 @@ def test_arithmetic() -> None:
 def test_millimetres() -> None:
     # The same survey reads 4.125 mm. At 4 mm the default passes and exact fails.
     r = dict(family="units", limit=4, factor=8, offset=1)
-    rows = {
+    rows: Row = {
         "crs": "OGC:CRS84",
         "units": {"pit": {"depth": "m"}},
         "chute": [{"id": "C", "geometry": [[0, 0, 0], [9000, 0, 0]], "into": "D"}],
@@ -25,6 +25,10 @@ def test_millimetres() -> None:
     }
     assert Park(r, rows, False, False).run()["passed"] == ["park.check/C"]
     assert Park(dict(r, exact=True), rows, False, True).run()["findings"][0]["measured"] == 4.125
+    rows["units"]["pit"]["depth"] = "mm"
+    rows["pit"][0]["depth"] = Fraction("4.0005")
+    exact = Park(dict(r, factor=1, offset=0, exact=True), rows, False, True).run()
+    assert exact["pass_readings"][0]["readings"][0]["measured"] == 4
 
 
 def test_rollback_and_short_circuit() -> None:

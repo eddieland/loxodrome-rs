@@ -36,6 +36,9 @@
   rustdoc::invalid_codeblock_attributes
 )]
 
+#[cfg(test)]
+#[path = "../../tests/everywhere/native.rs"]
+mod everywhere;
 pub mod fuzz;
 pub mod judging;
 pub mod keep;

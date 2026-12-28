@@ -12,7 +12,7 @@ why = "Check the threshold"
 `;
 }
 
-export function source(r, lang) {
+export function source(r, lang, kinds = "target.everywhere.park.kinds") {
   const { family, start, steps, factor } = r;
   const py = lang === "py", ts = lang === "ts";
   const spell = (python, script, rust) => py ? python : ts ? script : rust;
@@ -29,7 +29,7 @@ export function source(r, lang) {
   const statement = value => value + (py ? "" : ";");
   const variable = (value, mutable) => line(`v = ${value}`, `${mutable ? "let" : "const"} v = ${value};`,
     `let ${mutable ? "mut " : ""}v: i64 = ${value};`);
-  const remainder = (a, k) => spell(`${a} % ${k}`, `${a} - ${k} * Math.floor(${a} / ${k})`, `${a}.rem_euclid(${k})`);
+  const remainder = (a, k) => spell(`${a} % ${k}`, `${a} - ${k} * Math.floor(${a} / ${k})`, k > 0 ? `${a}.rem_euclid(${k})` : `-(-${a}).rem_euclid(${-k})`);
   const step = ({ op, k }) => {
     if (op === "mod") return statement("v = " + remainder("v", k));
     if (op === "floor") return statement("v = " + spell(`v // ${k}`, `Math.floor(v / ${k})`, `v.div_euclid(${k})`));
@@ -90,7 +90,7 @@ export function source(r, lang) {
   const body = indent(lines.join("\n"));
   const limit = `"${name(r)}"${units ? ", Length" : ""}`;
   if (py) return `from loxodrome.rules import AtMost, Length, Measured, emit, meters, mm, near, rule
-from target.everywhere.park.kinds import Chute, Frame, Post, Slide
+from ${kinds} import Chute, Frame, Post, Slide
 
 @rule("${id}", version=1, limit=AtMost(${limit}${r.exact ? ", exact=True" : ""})${pair ? ", each=Frame.posts" : ""}${near ? ", reach=meters(2)" : ""})
 def measure(it: ${kind}${pair ? ", post: Post" : ""}) -> Measured:
