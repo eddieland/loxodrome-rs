@@ -29,7 +29,8 @@ A finite sample cannot certify a maximum.
   (½ µm per coordinate per operand, at fixed fractions, also for a minimum).
   **F** means binary64 with **open** total error unless bounded below. P
   excludes floating evaluation of WGS84, plane distortion and survey error.
-  No geodesic accuracy follows. A **pin** is a chord fraction returned to
+  One ulp is the spacing between binary64 numbers at that magnitude.
+  The unit roundoff u is 2⁻⁵³. No geodesic accuracy follows. A **pin** is a chord fraction returned to
   the ellipsoid and rounded to the map grid (≤½ nanodegree per coordinate
   for final rounding alone). At a midpoint between ends of equal
   absolute latitude the longitude bisects the shorter angle. Round a
@@ -110,6 +111,36 @@ A finite sample cannot certify a maximum.
 
 The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
 (both strip joins). The hunt below uses invented drawings only.
+
+## Which to check first
+
+This order estimates exposure from the inputs each error needs. There
+is no user telemetry. A missing emission can conceal a breach without
+ever producing a pass key.
+
+1. **Half-unit heights.** Whole millimetre observations often have an
+   odd sum. A single ramp then averages to a half millimetre. A crossing
+   at a rational fraction can give the same tie. Check both band edges.
+2. **Symmetric or parallel designs.** Equal end costs can exchange the
+   two height readings. A constant clearance at a strict threshold
+   can put the entire walk on the wrong side. Neither needs a long line.
+3. **Drawings intended to touch.** Look for an end on an edge after
+   moving a drawing and for a neighbour exactly on an inclusive circle.
+   One missed contact can remove a survey check.
+4. **Searches at the declared reach.** A vertex or a station on a
+   linked line used to buy an extra fraction of a millimetre. Here
+   the right result is an open gap, even for an empty neighbourhood.
+5. **Very close stations and very narrow returns.** A half-grid pin
+   can change a second height read. Two crossings can occupy a single
+   pin. A bridge across a bay shorter than 100 µm can escape reach
+   between two supported endpoints. These need unusually fine detail.
+
+The converse errors included a low reading at the upper band edge, a
+low ramp mean, a low passage clearance, an extra crossing and a wrong
+second-survey height. The polar key and missing endpoint observation
+were identity and availability errors. The diagonal tie, survey tangent
+and repeated emission checks also guard against regressions seen
+during the repairs.
 
 ## Reproductions
 
@@ -282,30 +313,42 @@ does not certify long-arc tangencies.
 
 [data.py](../tests/hunt/data.py) checks all seven length units, including
 values on each side of a half base unit. It checks the ten park
-measurements, including equal drops and equidistant posts. It checks the four searches,
-height probes, empty lists and missing fields. It counts steps from
-the contract on a one-piece profile, exercises the cache, tests
-exhaustion one step short and tries expired tickets. The
+measurements, including equal drops and equidistant posts. It checks
+the four searches, height probes, empty lists and missing fields. It
+counts steps from the contract on a one-piece profile, tests the cache,
+checks exhaustion one step short and tries expired tickets. The
 strict share rule checks both sides of an exactly parallel walk. The
 math rule compares a square root followed by a logarithm with half the
 decimal logarithm. It exercises arithmetic gaps too. The mean and
-paired height rules test the two profile rounding examples above. The park crossing rule also
-checks the pin itself by reading the other survey at the foot from
-that pin, in both hemispheres and across the date line.
-The long run also tries 144 reflected pairs and all eight directions
-of a three-line chain beside a closed walk.
+paired height rules test the two profile rounding examples above.
+The park crossing rule also checks the pin itself by reading the other
+survey at the foot from that pin, in both hemispheres and across the
+date line. The long run also tries 144 reflected pairs and all eight
+directions of a three-line chain beside a closed walk.
 
 ## Repeating the hunt
 
 * `make hunt-grid` checks 100 drawings with a fixed seed, including
-  retraced bridges and a doubled shell. It took 14 seconds on this
+  retraced bridges and a doubled shell. It took 16.4 seconds on this
   checkout with an empty build directory and downloaded tools and
-  sources already available.
+  sources already available. The CI job has a two-minute timeout,
+  including setup. The local measurement excludes downloading the
+  toolchain and crates.
 * `make hunt` adds the hosts, direct words, 36 maps and checked pieces.
+  It took 57 seconds here after `make test-native`, the same order
+  as in CI. The GitHub runner has its own two-minute limit for this step.
 * `make hunt long=1` extends the grid to 4948 surveys, the rotation to
   all 360 whole degrees and the line to 4096 positions. It checks 413
   whole maps with a release build of the native judge. A failing
   whole map stays in `target/hunt/last.json`. All cases are invented.
+
+The final local long run took 3 min 16 s with the hosts built. All
+38 rules agreed across hosts. All 413 checked cuts matched their
+whole maps, including 334 with multiple pieces. The Python bodies
+also replayed 407 deliveries grouped by map. The other six cuts needed
+planner metadata and ran through the two checked workers. The separate
+`make test-native` survey-window test recorded 3450 surviving jobs on
+96 pairs, 1321 gaps and no false passes.
 
 ### Limits of this evidence
 
