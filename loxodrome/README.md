@@ -67,6 +67,14 @@ For a map of things to judge, use [`loxodrome.ext.tables`](https://github.com/ed
 
 For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md), `open_map(..., recover=True)` keeps schema findings on the map. `Judge.all(record_passes=True)` keeps each passing comparison key in `outcome.passed`, including emitted targets and replays. By default the attribute is `None`. For JSON use `lox judge . --json --record-passes`. Read `passed` and `tried.passed` separately. A missing key alone gives no verdict about a fix.
 
+## Skills for rule authors
+
+Run `lox skills` at your project's root to install the six agent skills from
+this package. Run it again after an upgrade. Local edits stop the update.
+Commit `.agents/skills/` including its hidden record and the links under
+`.claude/skills/`. Use `lox skills --check` to check the installed pages
+without writing. [Installation and discovery](https://github.com/eddieland/loxodrome-rs/blob/main/docs/skills.md).
+
 ## Rules on a map of your own
 
 The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
