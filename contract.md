@@ -651,3 +651,39 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 [Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A spot exactly at a drawn vertex needs just that observation on that side. Interpolation and rates need both ends of their edge. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
 
 In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.
+
+## Decision recordings
+
+[`lox record`](docs/first-difference.md) writes a separate file. The ordinary
+rule ABI, report and kept judgement formats are unchanged. Version 1 has
+an ASCII line `LOXDEC1 DIGEST` ending in LF followed by at most 64 MiB of
+UTF-8 JSON. DIGEST is the engine digest of those exact JSON bytes. The
+object contains `format`, `engine`, `key`, original `rows` text, `build`,
+`report` and `evidence`. The build contains source and settings texts,
+layout, budget, ordinary and observed modules and any measurements.
+Modules are base64. Replaying the saved pair requires the matching engine.
+Verify the file's origin separately.
+
+The private observation host instruments a copy of a build with lines.
+The copy calls `debug.decision(i64, i32, i64, i64) -> i64` with result
+bits, site and operands. It receives the original bits back. The site
+refers to the original instruction. The Rust recording feature can also
+send the location, operation, operands and result through
+`debug.quantity(i32, i32, f64, f64, f64)`. Rust builds marking empty
+returns at byte 56 carry `.debug_lox_nothing` with ASCII value `1`.
+No rule should supply its own probes.
+
+`evidence.events` retains execution order within the selected jobs.
+`call` starts at one. The kinds are read, compare, arithmetic, branch,
+return and exit. Operands are machine values, including temporary
+handles. The replay check uses resolved reads and comparison results
+because handle numbers can change. A branch reports its Wasm condition
+or table index. A branch to the end of a block can be the false arm of
+the author's condition. The engine's comparisons are in the ordered
+[readings and cases](docs/explain.md) of each occurrence. An absent
+precision on a quantity uses the usual rounding. The paired view
+makes precision explicit and retains the unrounded return where known.
+
+The observer refuses more than 32,768 events. The short comparison
+accepts at most 1,000 steps. Missing code is unknown. The comparison
+requires both deciding locations and makes no claim for a stopped job.

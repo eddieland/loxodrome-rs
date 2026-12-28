@@ -23,6 +23,8 @@ or [install the skills in your project](docs/skills.md).
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
 [Send one inspection file with `lox report`](docs/report-file.md) to filter the list, locate findings on a map and print a check sheet offline.
 [Publish versions to Louvre](docs/louvre.md) so readers can comment on a finding.
+[Find the first decision that changed a verdict](docs/first-difference.md) with `lox record` and `lox difference`. Step through both sources offline and save the smaller maps that reproduce it.
+
 [Keep and replay a judgement](docs/keep.md) with `lox judge --map map.json --keep run.lox` or `on.keep("run.lox", judges)`. Only the file and the installed package need to travel.
 
 [Find a counterexample with `lox fuzz`](docs/fuzz.md) on small maps drawn from your own schema, including maps cut at a coverage boundary. Both `lox try` and `lox fuzz` show how many branch sides they reached. The search clock starts after the build. To compare with a program that takes time to start, [keep it running across maps](docs/fuzz.md#compare-with-a-command).

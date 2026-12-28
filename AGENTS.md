@@ -19,6 +19,9 @@ Choose the page for the task. Open its references only as needed.
 | Trace a surprising result or stop | [lox-debug](skills/lox-debug/SKILL.md) |
 | Measure and speed up a correct rule | [lox-profile](skills/lox-profile/SKILL.md) |
 
+For a changed verdict, [record the same key on both revisions](docs/first-difference.md).
+Keep the two recordings private. Check the deciding lines before changing a rule.
+
 Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
