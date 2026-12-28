@@ -97,3 +97,43 @@ def test_posts_in_both_directions(tmp_path: Path) -> None:
                     outcomes = jobs[names[job["rule"]], job["first"]]
                     status = "no_verdict" if "gap" in outcomes else "findings" if "fail" in outcomes else "passed"
                     assert job["status"] == status, (rows, job)
+
+
+def test_damaged_frames_in_reverse_lists(tmp_path: Path) -> None:
+    rng = random.Random(34088)
+    use = Use(Path("tests/park"))
+    worker = Pieces(use.schema.layout, [module(use, "post.load", tmp_path)], record_passes=True)
+    with closing(Judge(use.schema, use.rule("post.load"))) as judge:
+        for _ in range(128):
+            posts = [{"id": p, "geometry": [0, 0]} for p in "PQR"]
+            rows: Row = {"crs": "OGC:CRS84", "post": posts, "slide": [], "net": []}
+            for k in range(rng.randint(1, 7)):
+                frame: Row = {
+                    "id": rng.choice(["F0", "F1", "F2", f"S{k}", ""]),
+                    "geometry": rng.choice([[[0, 0], [100, 200]], [], [[0, 0], [0, 200]]]),
+                }
+                if rng.random() < 0.95:
+                    frame["posts"] = rng.choices(["P", "Q", "R", "away"], k=rng.randrange(5))
+                if rng.random() < 0.95:
+                    frame["age_group"] = rng.choice([None, "toddlers", "all", "unknown"])
+                rows[rng.choice(["net", "slide"])].append(frame)
+            frames = rows["net"] + rows["slide"]
+            claims = Counter(f["id"] for f in frames)
+            expected: Answers = Counter()
+            for post in "PQR":
+                # An unreadable list could include any post. A known list
+                # on a rejected frame still tells us which posts it affects.
+                listed = [f for f in frames if post in f.get("posts", [])]
+                damaged = any(
+                    not f["id"]
+                    or claims[f["id"]] > 1
+                    or not f["geometry"]
+                    or f.get("age_group", "unknown") == "unknown"
+                    for f in listed
+                )
+                if damaged or any("posts" not in f for f in frames):
+                    outcome = "gap"
+                else:
+                    outcome = "fail" if sum(f["age_group"] != "all" for f in listed) >= 2 else "pass"
+                expected[outcome, f"post.load/{post}"] += 1
+            compare(use, [judge], worker, rows, expected)
