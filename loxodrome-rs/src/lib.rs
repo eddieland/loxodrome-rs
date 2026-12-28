@@ -53,7 +53,10 @@
 //!   bound that together fit within that budget.
 //! * Line comparisons measure **samples**. [`DensificationOptions`] controls
 //!   their spacing. Changing the distance algorithm leaves the samples on
-//!   great-circle arcs.
+//!   great-circle arcs. The sample cap can be bypassed on a path of zero-length
+//!   arcs. See [`densify_polyline`] before choosing a budget.
+//!   [`ChamferReduction::Max`] treats distances within 10⁻¹² m as tied. It can
+//!   differ from the Hausdorff maximum by a small amount.
 //!
 //! See [models and search](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Distances.md) and
 //! [how map coordinates differ](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Exact-positions.md).
