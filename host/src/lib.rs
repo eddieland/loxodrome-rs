@@ -194,26 +194,37 @@ fn value_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, 
     .ok_or_else(|| format!("{option} needs something after it"))
 }
 
-/// Extract the UTF-8 `rule` section. Parse and validate it separately.
-/// A readable section alone does not establish a usable module.
+/// Read the original UTF-8 declaration of a rule module. Check the
+/// WebAssembly, the declaration and the presence of a `judge` function.
+/// [`Rule::new`] also checks imports, signatures and the layout.
 ///
 /// ```
 /// use loxodrome_host::says;
 /// # let bytes = wat::parse_str(r#"(module (@custom "rule" "?"))"#).unwrap();
-/// let section = says(&bytes).unwrap();
-/// assert_eq!(section, "?");
-/// assert!(serde_json::from_str::<serde_json::Value>(&section).is_err());
-/// # let host = loxodrome_host::Host::new().unwrap();
-/// # assert!(loxodrome_host::Rule::new(&host, "{}", &bytes, &[]).is_err());
+/// assert!(says(&bytes).unwrap_err().contains("Rebuild"));
 /// ```
 ///
 /// # Errors
-/// The section is missing or its bytes are invalid UTF-8.
+/// The bytes are too long, the module or declaration is malformed,
+/// or the module lacks a rule section or a `judge` function.
 pub fn says(bytes: &[u8]) -> Result<String, String> {
-  let section = loxodrome_digest::module::section(bytes, "rule").ok_or("this module does not say which rule it is")?;
-  std::str::from_utf8(section)
-    .map(str::to_owned)
-    .map_err(|error| error.to_string())
+  let text = rule_section(bytes)?;
+  loxodrome_engine::rule::Section::parse(text)?;
+  Module::validate(Host::new()?.engine(), bytes)
+    .map_err(|error| format!("Rebuild the rule module. Invalid WebAssembly: {error}"))?;
+  if !loxodrome_digest::module::exports(bytes).is_some_and(|names| names.iter().any(|name| name == "judge")) {
+    return Err("Rebuild the rule module with an exported judge function.".into());
+  }
+  Ok(text.to_owned())
+}
+
+// Rule::new already compiles the module and checks the declaration against
+// its schema. Keep that path to a single validation.
+fn rule_section(bytes: &[u8]) -> Result<&str, String> {
+  short_enough(bytes)?;
+  let section = loxodrome_digest::module::section(bytes, "rule")
+    .ok_or("this module does not say which rule it is. Rebuild it with a rule section.")?;
+  std::str::from_utf8(section).map_err(|error| format!("Rebuild the rule with UTF-8 text. {error}"))
 }
 
 /// Counts from the most recent run. A stopped run can leave partial
@@ -477,13 +488,12 @@ impl Rule {
   /// Says why this is no rule, why it does not fit the schema, or which
   /// measurement it misses.
   pub fn new(host: &Host, schema: &str, bytes: &[u8], measures: &[Measures]) -> Result<Self, String> {
-    short_enough(bytes)?;
-    let section = says(bytes)?;
+    let section = rule_section(bytes)?;
     Self::saying(
       Module::new(&host.0, bytes).map_err(said)?,
       json!({"module":loxodrome_digest::digest(bytes)}),
       schema,
-      &section,
+      section,
       measures,
       host.1,
     )

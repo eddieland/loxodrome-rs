@@ -407,23 +407,25 @@ impl Unit {
 }
 
 impl Section {
-  /// Check rule section JSON against the layout. See [`crate::judge`].
+  /// Read a rule declaration before a layout is available. Use
+  /// [`Self::read`] to check the schema, dependencies and numbers too.
   ///
   /// # Errors
-  /// Bad JSON, reserved id, incompatible format, inputs or dependencies.
-  pub fn read(schema: &Schema, text: &str) -> Result<Self, String> {
+  /// Malformed rule JSON, reserved id, incompatible revisions or a
+  /// missing explanation of the rule or its limit.
+  pub fn parse(text: &str) -> Result<Self, String> {
     #[derive(Deserialize)]
     struct Form {
       format: u32,
     }
-    let wrong = |error: serde_json::Error| format!("this does not say what a rule is: {error}");
+    let wrong = |error: serde_json::Error| format!("Rebuild the rule. Its declaration is invalid: {error}");
     let Form { format } = serde_json::from_str(text).map_err(wrong)?;
     if format != FORMAT {
       return Err(format!(
         "Rule format {format} is unsupported, rebuild for format {FORMAT}."
       ));
     }
-    let mut section: Self = serde_json::from_str(text).map_err(wrong)?;
+    let section: Self = serde_json::from_str(text).map_err(wrong)?;
     let id = &section.rule.id;
     if id == "shared" {
       return Err("Choose another rule id because [shared] holds folder settings".into());
@@ -434,6 +436,27 @@ impl Section {
     if section.words_of_core != WORDS {
       return Err(format!("{id} requires other core words, rebuild for revision {WORDS}."));
     }
+    if section.rule.text.trim().is_empty() {
+      return Err(format!(
+        "{id} does not say what it measures: begin its file with a text"
+      ));
+    }
+    if section.rule.limit.why.trim().is_empty() {
+      return Err(format!("{id}: say with `why` where the limit comes from"));
+    }
+    if ![-1, 1].contains(&section.rule.limit.stricter) {
+      return Err(format!("{id}: `stricter` is 1 or -1"));
+    }
+    Ok(section)
+  }
+
+  /// Check rule section JSON against the layout. See [`crate::judge`].
+  ///
+  /// # Errors
+  /// Bad JSON, reserved id, incompatible format, inputs or dependencies.
+  pub fn read(schema: &Schema, text: &str) -> Result<Self, String> {
+    let mut section = Self::parse(text)?;
+    let id = &section.rule.id;
     if section.schema != schema.digest {
       return Err(format!(
         "{id} was built for another schema than {}, version {}, as it is now, so rebuild it.",
@@ -459,17 +482,6 @@ impl Section {
           "{id} was built with another edition of the measurement {name}, so rebuild it."
         ));
       }
-    }
-    if section.rule.text.trim().is_empty() {
-      return Err(format!(
-        "{id} does not say what it measures: begin its file with a text"
-      ));
-    }
-    if section.rule.limit.why.trim().is_empty() {
-      return Err(format!("{id}: say with `why` where the limit comes from"));
-    }
-    if ![-1, 1].contains(&section.rule.limit.stricter) {
-      return Err(format!("{id}: `stricter` is 1 or -1"));
     }
     section.rule.check_numbers(schema)?;
     Ok(section)
