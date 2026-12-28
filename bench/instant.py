@@ -216,7 +216,13 @@ def run(root: Path, env: dict[str, str], language: str, rows: int, turns: int, e
             assert len(keys) == len(findings) == expected
             if verify:
                 fresh = subprocess.check_output([*command, "--once"], cwd=root)
-                assert verdict(line) == verdict(fresh), (language, rows, i)
+                actual, expected_line = verdict(line), verdict(fresh)
+                if actual != expected_line:
+                    at = len(os.path.commonprefix([actual, expected_line]))
+                    raise AssertionError(
+                        f"{language} {rows} rows, turn {i}, byte {at}\n"
+                        f"live  {actual[at : at + 160]!r}\nfresh {expected_line[at : at + 160]!r}"
+                    )
             phases = stages(root, start, end, i == 0) if "SAVE_TIMES" in env else {}
             print(
                 json.dumps(

@@ -123,8 +123,11 @@ profile: ## Where a rule spends its time: make profile rule=FILE [map=FILE] [aga
 # In a folder of its own, because other flags mean that everything is built anew. The folders of this computer stay out.
 cargo_home = $(abspath $(or $(CARGO_HOME),$(HOME)/.cargo))
 lines_target = target/lines
+# A watch's private target appears in the line table of generated kinds.
+# Its random directory must not become part of the Wasm digest.
+private_lines = $(if $(filter /%,$(lines_target)), --remap-path-prefix=$(lines_target)=./target/lines)
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
-	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
+	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo$(private_lines)" \
 	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
 	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
