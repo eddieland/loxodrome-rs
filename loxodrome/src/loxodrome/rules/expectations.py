@@ -6,7 +6,7 @@ import ast
 import json
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,7 +29,13 @@ def rules(folder: Path) -> list[Path]:
     return found
 
 
-def sections(schema: Schema, files: list[Path]) -> Iterator[tuple[Path, Record]]:
+def sections(
+    schema: Schema,
+    files: list[Path],
+    *,
+    inspect: Callable[[str, bytes, list[bytes]], str] = core.expectations,
+    extra_measures: list[bytes] | None = None,
+) -> Iterator[tuple[Path, Record]]:
     """Stage sources once. Only compiled modules supply the dependencies."""
     inputs: dict[Path, tuple[str, list[bytes]]] = {}
     names: set[str] = set()
@@ -43,11 +49,18 @@ def sections(schema: Schema, files: list[Path]) -> Iterator[tuple[Path, Record]]
                     module = builds.module(file, use=use)
                 folder = schema.folder if file.suffix == ".wasm" else builds.root / use
                 if folder not in inputs:
-                    layout = printed("layout", folder / "schema.toml")
+                    layout = (
+                        json.dumps(schema.layout, sort_keys=True)
+                        if folder == schema.folder and schema.file.suffix == ".json"
+                        else printed("layout", folder / "schema.toml")
+                    )
                     measures = [p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm"))]
+                    if folder == schema.folder and extra_measures:
+                        measures.extend(extra_measures)
                     inputs[folder] = layout, measures
                 layout, measures = inputs[folder]
-                section = json.loads(core.expectations(layout, module, measures))
+                read = inspect if file.suffix == ".wasm" else core.expectations
+                section = json.loads(read(layout, module, measures))
             except (SyntaxError, ValueError, subprocess.CalledProcessError, SchemaError) as error:
                 raise SchemaError(f"{file}: {error}") from None
             name = section["rule"]["id"]
@@ -60,10 +73,14 @@ def sections(schema: Schema, files: list[Path]) -> Iterator[tuple[Path, Record]]
 class Schema:
     """The original layout, with inherited properties indexed by table and by slot."""
 
-    def __init__(self, side: str, path: Path) -> None:
+    def __init__(self, side: str, path: Path, *, compiled: bool = False) -> None:
         self.folder = path
         self.file = path / "schema.toml" if path.is_dir() else path
-        source = json.loads(printed("source", self.file))
+        if compiled:
+            self.file = path / "schema.json"
+            source = {"layout": json.loads(self.file.read_text(encoding="utf-8")), "lines": {}}
+        else:
+            source = json.loads(printed("source", self.file))
         self.side = side
         self.lines: dict[str, int] = source["lines"]
         self.layout: Record = source["layout"]

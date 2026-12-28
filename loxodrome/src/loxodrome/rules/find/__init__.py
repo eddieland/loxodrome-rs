@@ -7,9 +7,9 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from loxodrome.rules import expectations
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.expectations import Schema
+from loxodrome.rules.find import index
 from loxodrome.rules.find.uses import Use, dependencies, inventory
 from loxodrome.rules.fuzz.maps import Record
 
@@ -35,11 +35,11 @@ def run(args: argparse.Namespace) -> int:
     """Search the whole build. Empty answers are successful."""
     if not args.folder.is_dir():
         raise SchemaError(f"give a folder with a schema, got {args.folder}")
-    schema = Schema("", args.folder)
+    schema = index.schema_at(args.folder)
     query = _Query(schema, args)
     hits = []
     used: set[str] = set()
-    for file, section in expectations.sections(schema, expectations.rules(args.folder)):
+    for file, section in index.sections(schema):
         facts = dependencies(schema, file, section)
         if args.unused:
             used.update(u.name for u in facts if u.type in {"kind", "field", "link"})

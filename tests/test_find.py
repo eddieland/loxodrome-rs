@@ -136,3 +136,32 @@ def test_playground() -> None:
     assert "swing_room.py:18" in find(PLAY, "Swing.seats")
     assert not hits(PLAY, "Swing.seats", "--without", "limit:min_room_mm")
     assert "unknown find term" in find(PLAY, "oops:Swing", status=2)
+
+
+def test_flat_build_and_cache(compiled: Path) -> None:
+    from loxodrome.rules.load import printed
+
+    layout = compiled / "schema.json"
+    layout.write_text(printed("layout", compiled / "schema.toml"))
+    (compiled / "schema.toml").unlink()
+    for module in [*compiled.glob("rules/*.wasm"), *compiled.glob("measures/*.wasm")]:
+        module.rename(compiled / module.name)
+    answer = hits(compiled, "Pit.depth")
+    assert list(answer) == ["chute.drops"]
+    assert answer["chute.drops"]["file"].endswith(".wasm")
+    assert answer["chute.drops"]["line"] is None
+    index = compiled / ".lox-find.json"
+    before = index.stat().st_mtime_ns
+    assert hits(compiled, "Pit.depth") == answer and before == index.stat().st_mtime_ns
+    index.write_text("incomplete")
+    assert hits(compiled, "Pit.depth") == answer
+    assert json.loads(index.read_text())["entries"]
+
+    # Renames, replacements and deletions are visible without comparing mtimes.
+    slide = compiled / "chute_drops.wasm"
+    slide.write_bytes(_module(PARK / "rules/chute_ends.py"))
+    assert list(hits(compiled, "Pit.depth")) == ["chute.ends"]
+    slide.unlink()
+    assert not hits(compiled, "Pit.depth")
+    layout.write_text(printed("layout", PLAY / "schema.toml"))
+    assert "another schema" in find(compiled, "Pit.depth", status=2)
