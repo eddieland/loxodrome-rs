@@ -106,10 +106,12 @@ impl Body<'_, '_> {
           return Err(Problem::new(at, format!("write the name in {word} in quotes")));
         };
         let Some((slot, number)) = self.shared.numbers.iter().enumerate().find(|(_, n)| n.name == *key) else {
-          return Err(Problem::new(
-            at,
-            format!("no number named {key}. Declare it in numbers"),
-          ));
+          let advice = match (word, values, named) {
+            ("also", [_, value], []) => self.also_hint(key, value),
+            ("also", ..) => "Write `also(name, measurement)`".into(),
+            _ => "Declare it in numbers".into(),
+          };
+          return Err(Problem::new(at, format!("no number named {key}. {advice}")));
         };
         if !named.is_empty() || number.input != (word == "setting") {
           return Err(Problem::new(at, format!("wrong use of {key} in {word}")));
@@ -233,6 +235,35 @@ impl Body<'_, '_> {
       return Err(Problem::new(at, text));
     }
     self.simple(name, values, named, at, out)
+  }
+
+  /// Only on a failed lookup. The spelling alone must identify one name
+  /// before we check the reading and discard its code.
+  fn also_hint(&mut self, key: &str, value: &Expr) -> String {
+    let check = "Check the additional limits in `numbers`";
+    let letters = key.chars().count();
+    if !(4..=crate::LONGEST_WORD).contains(&letters) {
+      return check.into();
+    }
+    let mut near = self
+      .shared
+      .numbers
+      .iter()
+      .filter(|n| n.name.chars().count().abs_diff(letters) <= 1 && crate::distance(key, &n.name) == 1);
+    let number = match (near.next(), near.next()) {
+      (Some(n), None) if !n.input => n,
+      _ => return check.into(),
+    };
+    let Ok(kind) = self.value(value, &mut Vec::new()) else {
+      return "Cannot determine the type of the second argument to `also`".into();
+    };
+    if !matches!(kind, Type::Int | Type::Quantity(_)) {
+      return "`also` needs a quantity or a whole count".into();
+    }
+    if number.kind != kind {
+      return check.into();
+    }
+    format!("Did you mean `{}`?", number.name)
   }
 
   /// A function of Python that takes one value.
