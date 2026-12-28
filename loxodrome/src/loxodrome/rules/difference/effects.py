@@ -74,3 +74,50 @@ def _result(evidence: Record) -> list[Any]:
             for a in evidence.get("occurrences", [])
         ],
     ]
+
+
+def unchanged_reads(records: list[Record], sides: list[Record], field: tuple[str, str] | None) -> set[str]:
+    """When a line moved in plan and height, replay the two mixed drawings.
+
+    If exchanging just the horizontal positions preserves the original
+    answers on both sides, only the heights matter. If it swaps both
+    answers, only the positions matter. Discard reads which do not vary
+    in either experiment with the decisive part exchanged.
+    """
+    if not field or field[1] != "geometry":
+        return set()
+    from .record import observe
+
+    copies = [deepcopy(s["map"]) for s in sides]
+    lines: list[Any] = [
+        next(
+            (
+                r["geometry"]
+                for table in m.values()
+                if isinstance(table, list)
+                for r in table
+                if isinstance(r, dict) and r.get("id") == field[0] and "geometry" in r
+            ),
+            None,
+        )
+        for m in copies
+    ]
+    if not all(isinstance(line, list) and all(isinstance(p, list) and len(p) == 3 for p in line) for line in lines):
+        return set()
+    left, right = lines
+    if len(left) != len(right) or any(all(a[part] == b[part] for a, b in zip(left, right)) for part in (slice(2), 2)):
+        return set()
+    for a, b in zip(left, right):
+        a[:2], b[:2] = b[:2], a[:2]
+    mixed = [observe(r, json.dumps(m)) for r, m in zip(records, copies)]
+    originals = [r["evidence"] for r in records]
+    if list(map(_result, mixed)) == list(map(_result, originals)):
+        mixed.reverse()
+    elif list(map(_result, mixed)) != list(map(_result, reversed(originals))):
+        raise SchemaError("Changing the heights and the plan together left no unique explanation.")
+
+    def values(run: Record, op: str) -> list[Any]:
+        return [(e.get("id"), e.get("known"), e.get("value")) for e in run.get("events", []) if e["op"] == op]
+
+    operations = {e["op"] for e in originals[0].get("events", []) if e["kind"] == "read"}
+    return {op for op in operations if all(values(x, op) == values(y, op) for x, y in zip(originals, mixed))}

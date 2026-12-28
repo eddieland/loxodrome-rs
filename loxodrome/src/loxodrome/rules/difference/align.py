@@ -15,11 +15,11 @@ from .sites import declaration, verified
 Record = dict[str, Any]
 
 
-def decisions(before: Record, after: Record, effect: tuple[str, str] | None) -> Record:
+def decisions(before: Record, after: Record, effect: tuple[str, str] | None, ignored: set[str]) -> Record:
     """Pair by operation and subject, never by line."""
     steps = _pair(_events(before), _events(after))
     limits = _pair(_limits(before), _limits(after))
-    first, reason = _choose(before, after, steps, limits, effect)
+    first, reason = _choose(before, after, steps, limits, effect, ignored)
     # Centre the summary and shared scale on the limit that changed,
     # even when an earlier comparison happened to stay green.
     focus = [x for x in limits if x["before"] and x["after"] and x["before"]["result"] != x["after"]["result"]]
@@ -107,6 +107,7 @@ def _events(side: Record) -> list[Record]:
         if not calls or scoped or r["op"] in ("selector", "parent"):
             events.append(_reading(side, r))
     if not scoped:
+        previous: tuple[Any, ...] = ()
         for ev in calls:
             if stop and ev["call"] != stop["call"]:
                 continue
@@ -115,6 +116,7 @@ def _events(side: Record) -> list[Record]:
                     break
                 continue
             if ev["kind"] == "read":
+                previous = _key(ev)
                 if ev["op"].startswith("near_"):
                     # Distinguish the complete result from the portion the
                     # rule actually visited before its early return.
@@ -137,7 +139,10 @@ def _events(side: Record) -> list[Record]:
                     label = f"{op} · {ev['left']}, {ev['right']} → {ev['result']}"
                 else:
                     continue
-                events.append(dict(ev, label=label))
+                item = dict(ev, label=label)
+                if kind in ("branch", "compare"):
+                    item["preceding_read"] = previous
+                events.append(item)
     exit_event: Record = dict(
         stop or {},
         kind="exit",
@@ -192,6 +197,10 @@ def _pair(left: list[Record], right: list[Record]) -> list[Record]:
 
 def _identity(event: Record, precise: bool) -> tuple[Any, ...]:
     key = _key(event)
+    if event["kind"] in ("branch", "compare"):
+        return (*key, event.get("preceding_read"))
+    if precise and event["kind"] == "arithmetic":
+        return (*key, event.get("left"), event.get("right"), event.get("result"))
     if precise and event["kind"] == "read":
         place = [event.get(k) for k in ("at", "to", "from", "station")]
         return (*key, json.dumps(place, sort_keys=True))
@@ -232,7 +241,12 @@ def _summary(side: Record, limits: list[Record], name: str) -> str:
 
 
 def _choose(
-    before: Record, after: Record, steps: list[Record], limits: list[Record], effect: tuple[str, str] | None
+    before: Record,
+    after: Record,
+    steps: list[Record],
+    limits: list[Record],
+    effect: tuple[str, str] | None,
+    ignored: set[str],
 ) -> tuple[Record, str]:
     for step in limits:
         a, b = step["before"], step["after"]
@@ -297,6 +311,7 @@ def _choose(
             if s["kind"] == "read"
             and all(
                 s[k]
+                and s[k]["op"] not in ignored
                 and e["raw"] is not None
                 and s[k].get("unit", "") == e["unit"]
                 and s[k].get("value") == e["raw"]
@@ -314,7 +329,7 @@ def _choose(
             continue
         if (a.get("known"), a.get("value"), a.get("values")) == (b.get("known"), b.get("value"), b.get("values")):
             continue
-        if a["op"] in ("selector", "parent"):
+        if a["op"] in ignored or a["op"] in ("selector", "parent"):
             continue
         if effect and a.get("property") and (a.get("id"), a["property"]) != effect:
             continue
@@ -368,6 +383,8 @@ def _read_change(a: Record, b: Record) -> str:
     who = f" on {a['id']}" if a.get("id") else ""
     if a["op"] in ("geometry_height", "vertex_height"):
         prop = "height"
+    if a["op"] in ("line_length", "geometry_length"):
+        prop = "length"
     if a["op"] == "knows_height":
         return f"The height{who} is now " + ("known." if b.get("value") else "unknown.")
     if a["op"] == "area_holds":

@@ -106,3 +106,38 @@ def test_precision_can_come_from_a_constant_or_toml() -> None:
     side.update(rule_file="rule.toml", comparison={"max_tether_mm": "exact"})
     side["sources"]["rule.toml"] = 'max_tether_mm=1234\n[comparison]\nmax_tether_mm="exact"'
     assert declaration(side, "max_tether_mm", exact=True) == {"file": "rule.toml", "line": 3}
+
+
+def test_shorter_line_with_both_ends_raised(tmp_path: Path) -> None:
+    def chute(height: int, length: int) -> Record:
+        return {"chute": [{"id": "C", "geometry": [[0, 0, height + 1000], [length, 0, height]], "is_wet": False}]}
+
+    d = _pair_of_maps(tmp_path, "chute.grade/C", chute(0, 18000), chute(500, 16000))
+    step = d["steps"][d["first"]]
+    assert step["before"]["op"] == "line_length" and step["after"]["code"]["line"] == 12
+
+
+def test_moved_arithmetic_keeps_its_operands() -> None:
+    def multiply(line: int, factor: float, result: int) -> Record:
+        return {
+            "kind": "arithmetic",
+            "op": "f64.mul",
+            "left": 200000,
+            "right": factor,
+            "result": result,
+            "code": {"line": line},
+        }
+
+    steps = _pair(
+        [multiply(28, 2, 400000), multiply(29, 0.9, 180000)], [multiply(28, 0.9, 180000), multiply(29, 3, 600000)]
+    )
+    assert steps[0]["before"]["right"] == 2 and steps[0]["after"]["right"] == 3
+    assert steps[0]["after"]["code"]["line"] == 29
+
+
+def test_inserted_wet_guard_does_not_replace_the_depth_guard() -> None:
+    def guard(field: str, taken: bool) -> Record:
+        return {"kind": "branch", "op": "if", "preceding_read": ("read", "number_of", field), "taken": taken}
+
+    steps = _pair([guard("depth", True)], [guard("is_wet", False)])
+    assert steps[0]["after"] is None and steps[1]["before"] is None

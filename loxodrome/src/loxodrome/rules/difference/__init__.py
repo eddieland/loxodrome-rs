@@ -14,7 +14,7 @@ from loxodrome.rules.explain import _parts
 from loxodrome.rules.explain.facts import complete
 
 from .align import _limits, decisions
-from .effects import isolate
+from .effects import isolate, unchanged_reads
 
 Record = dict[str, Any]
 
@@ -110,7 +110,7 @@ def _compare(records: list[Record]) -> Record:
             raise SchemaError("Repeated links give different readings at the same key.")
         side.update(index=index, occurrence=answer, status=answer["status"])
     effect = isolate(records, sides)
-    info = decisions(sides[0], sides[1], effect)
+    info = decisions(sides[0], sides[1], effect, unchanged_reads(records, sides, effect))
     if effect:
         info["field"] = {"id": effect[0], "property": effect[1]}
     return dict(result, status="different", before=sides[0], after=sides[1], **info)
