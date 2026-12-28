@@ -9,7 +9,7 @@ from decimal import Decimal
 from html import escape
 from typing import Any
 
-from loxodrome.rules.brand import FAVICON, TITLE_MARK_SVG, palette
+from loxodrome.rules.brand import FAVICON, palette
 from loxodrome.rules.explain.page import _plan
 from loxodrome.rules.explain.text import STATUS, amount, condition
 
@@ -59,7 +59,7 @@ def page(data: Record) -> str:
 img-src data:; style-src 'sha256-{_hash(style)}'; script-src 'sha256-{_hash(_SCRIPT)}'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · {key}</title>{FAVICON}<style>{style}</style></head>
-<body><main><header><h1>{TITLE_MARK_SVG}{title}</h1><code>{key}</code></header>
+<body><main><header><h1>{title}</h1><code>{key}</code></header>
 <p class="reason">{escape(data["reason"])}</p>{body}</main><script>{_SCRIPT}</script></body></html>
 """
 
@@ -71,6 +71,10 @@ def _hash(text: str) -> str:
 def _reduction(data: Record) -> str:
     r = data["reduction"]
     size = f"{r['remaining']} of {r['original']} rows retained · {r['checks']} checks"
+    if r["checks"] == 1:
+        size = size.removesuffix("s")
+    if r.get("minimum"):
+        return size + " · Smallest set of row IDs preserving this key and decision."
     return size + (" · No single row can be dropped." if r["minimal"] else " · More rows may be removable.")
 
 
@@ -354,7 +358,9 @@ summary{cursor:pointer;padding:.85rem 0;font-weight:550}
 @media(max-width:410px){
   #prev,#next{padding:.2rem .45rem}
   #jump{max-width:5.5rem;line-height:1.15}
-  select{max-width:calc(100% - 12rem)}
+  nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.22rem}
+  #jump{margin:0}
+  select{max-width:none;width:100%;padding:.2rem .1rem}
 }
 @media print{
   nav{display:none}
