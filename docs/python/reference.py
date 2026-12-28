@@ -43,11 +43,13 @@ def commands(app: Sphinx, name: str, source: list[str]) -> None:
 
     with patch.dict(os.environ, COLUMNS="80"):
         root = help_text()
-        source[0] += "\n.. code-block:: text\n\n" + indent(root, "    ")
         # argparse prints the complete set of subcommands in braces in the usage line.
         choices = re.search(r"{([\w,-]+)}", root)
         if choices is None:
             raise ValueError("Could not find subcommands in lox --help")
-        for sub in choices[1].split(","):
+        subcommands = choices[1].split(",")
+        source[0] += "\n" + " · ".join(f"`{sub} <lox {sub}_>`_" for sub in subcommands) + "\n"
+        source[0] += "\n.. code-block:: text\n\n" + indent(root, "    ")
+        for sub in subcommands:
             title = f"lox {sub}"
             source[0] += f"\n{title}\n{'-' * len(title)}\n\n.. code-block:: text\n\n" + indent(help_text(sub), "    ")
