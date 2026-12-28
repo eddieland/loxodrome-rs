@@ -23,6 +23,7 @@ from loxodrome.rules.schema import Line, Schema
 
 from example.judge import judge
 from example.playground.kinds import Swing
+from example.playground.words import draw_swing
 from tests.park.kinds import Chute, Frame, Post
 
 USE = Use(Path("example/playground"))
@@ -63,12 +64,21 @@ def test_an_example_names_the_unexpected_crossing_gap() -> None:
     )
 
 
-def test_a_wrong_example_is_told_once() -> None:
+@pytest.mark.parametrize("seats", [2, 0], ids=["pass", "skip"])
+def test_a_wrong_example_does_not_claim_a_pass(seats: int) -> None:
+    rule = USE.rule("swing.room")
+    swing = draw_swing("A", mm(2400), seats)
+    for expected, missing in (
+        (fails("A", mm(1), at=(0, 0)), "finding"),
+        (no_verdict("A", "missing_value"), "missing_value"),
+    ):
+        wrong = Example("Room", [swing], expected)
+        [said] = check(USE.schema, _with(rule, examples=[wrong, *rule.examples]))
+        assert said == f"Room: no {missing} on A. Check whether the rule passed or skipped this comparison."
+
+
+def test_a_rule_needs_examples() -> None:
     rule = USE.rules[0]
-    passes = next(one for one in rule.examples if not one.expect)
-    wrong = _with(rule, examples=[Example(passes.name, passes.things, fails("A", mm(1), at=(0, 0))), *rule.examples])
-    [said] = check(USE.schema, wrong)
-    assert said == f"{passes.name}: no finding on A. It says: everything passes"
     assert check(USE.schema, _with(rule, examples=[])) == [
         "there is no example. Write one that passes and one that fails"
     ]

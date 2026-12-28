@@ -30,8 +30,8 @@ const HOMES: [[f64; 3]; 4] = [
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
 
-/// A small map, and what the rule says about it. Nothing after the map:
-/// everything passes.
+/// A small map and its expected findings and gaps. An empty list can
+/// mean a pass or a skipped comparison.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Example {
@@ -304,9 +304,9 @@ impl Example {
       told.push(format!("{count} things no verdict, {column} is not in the data"));
     }
     let told = if told.is_empty() {
-      "everything passes".to_owned()
+      "Check whether the rule passed or skipped this comparison.".to_owned()
     } else {
-      told.join("; ")
+      format!("It says: {}", told.join("; "))
     };
     let prefix = crate::judge::key_part(&rule.section.rule.id);
     for expected in &self.expect {
@@ -316,7 +316,7 @@ impl Example {
           let found = gaps
             .iter()
             .position(|one| one["key"] == key && one["reason"] == **reason);
-          gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. It says: {told}"))?);
+          gaps.swap_remove(found.ok_or_else(|| format!("no {reason} on {on}. {told}"))?);
         }
         Expected::Finding {
           on,
@@ -328,7 +328,7 @@ impl Example {
         } => {
           let key = format!("{prefix}/{on}");
           let found = findings.iter().position(|one| one["key"] == *key);
-          let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. It says: {told}"))?);
+          let found = findings.swap_remove(found.ok_or_else(|| format!("no finding on {on}. {told}"))?);
           let name = text(&found["limit"]["name"]);
           if let Some(expected) = limit
             && expected != name
@@ -396,7 +396,7 @@ impl Example {
       }
     }
     if !findings.is_empty() {
-      return Err(format!("a finding that is not expected. It says: {told}"));
+      return Err(format!("a finding that is not expected. {told}"));
     }
     if let Some(gap) = gaps.first() {
       let (key, reason, about) = (text(&gap["key"]), text(&gap["reason"]), text(&gap["about"]));
@@ -405,7 +405,7 @@ impl Example {
       ));
     }
     if absent {
-      return Err(format!("no verdict where one is expected. It says: {told}"));
+      return Err(format!("no verdict where one is expected. {told}"));
     }
     Ok(())
   }
