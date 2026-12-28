@@ -16,11 +16,39 @@ FOLDER = Path("tests/frozen")
 OUT = Path("target/frozen")
 
 
-def answers(report: dict[str, Any]) -> dict[str, Any]:
+def check_details(finding: dict[str, Any], rows: dict[str, Any]) -> None:
+    """Check the band and extra positions independently of the compact answer files."""
+    rule = finding["rule"]
+    # The only crossing in the maps is on an unstaffed chute. Its upper end is shared.headroom_mm.
+    upper = {"name": "room_mm", "value": 3000, "where": {}} if rule == "chute.band" else None
+    assert finding["limit"].get("upper") == upper, finding
+
+    def geometry(kind: str, subject: str) -> Any:
+        return next(row["geometry"] for row in rows[kind] if row["id"] == subject)
+
+    shown = {}
+    if rule == "post.near":
+        frame, post = finding["subjects"]
+        # The slide is horizontal. Each post lies between its ends in longitude.
+        start, end = geometry("slide", frame)
+        lon, _ = geometry("post", post)
+        assert start[1] == end[1] and start[0] <= lon <= end[0]
+        shown["near"] = {"lon_ndeg": lon, "lat_ndeg": start[1]}
+    elif rule in ("post.pair", "post.room"):
+        first, second = finding["subjects"]
+        label, post = ("other", second) if rule == "post.pair" else ("post", first)
+        lon, lat = geometry("post", post)
+        shown[label] = {"lon_ndeg": lon, "lat_ndeg": lat}
+    assert finding.get("shown", {}) == shown, finding
+
+
+def answers(report: dict[str, Any], rows: dict[str, Any]) -> dict[str, Any]:
     assert not report["problems"], report["problems"]
     out = {}
     for name, part in [("active", report), ("trial", report["tried"])]:
         assert not part["stopped"], part["stopped"]
+        for finding in part["findings"]:
+            check_details(finding, rows)
         out[name] = {
             "findings": sorted(
                 [
@@ -100,7 +128,7 @@ def main() -> None:
         for rows in maps:
             # The native judge runs the module's own examples first. Any mismatch stops that rule.
             report = json.loads(core.judge_files([str(schema), str(rows), *modules], {}, True))
-            got = answers(report)
+            got = answers(report, json.loads(rows.read_text()))
             expected = FOLDER / "expected" / rows.name
             want = json.loads(expected.read_text())
             if got != want:

@@ -18,7 +18,11 @@ Run `make test-frozen` to rebuild [the fixed sources](../tests/frozen).
 Each language has the same twelve rules. The three maps cover complete
 data, unknown fields with broken links, and a missing table. The test
 compares keys with repeats, subjects, values, units, limits, severity,
-positions, passes and gaps. It also runs the Python commands on a copy.
+positions, passes and gaps. It checks the upper end of the band against
+the shared clearance and the extra positions against the map coordinates.
+It also runs the Python commands on a copy.
+All three sets use the same native judge. This test covers the checkout.
+It cannot establish that separately packaged hosts agree.
 Some examples reach experimental features. Keep them under review too.
 
 Change the living park freely. For edits under `tests/frozen`, CI compares
