@@ -5,7 +5,7 @@ example compares two points on the equator. Expect about 111,195 metres
 and a forward bearing of 90 degrees at both ends.
 
 ```{include} ../../loxodrome/README.md
-:start-line: 8
+:start-after: "## Measure a distance"
 :end-before: "## Many at once"
 ```
 

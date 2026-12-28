@@ -5,7 +5,7 @@ The documentation changes leave the calculations and checks alone.
 
 ## Installing the package
 
-The [package README](../loxodrome/README.md) names a release that was absent
+The [package README](../loxodrome/README.md) used to name a release that was absent
 from PyPI when checked. The published package describes the distance tools.
 It cannot supply the rule tutorial as written. The manual uses a local wheel.
 

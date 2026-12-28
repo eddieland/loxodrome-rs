@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup, Tag
+from myst_parser.slugs import github_slugify
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "target/docs-site"
@@ -36,7 +37,11 @@ def links() -> None:
             if link.netloc:
                 assert tag.name == "a", url
                 if url.startswith(REPO):
-                    assert (ROOT / unquote(url.removeprefix(REPO))).is_file(), url
+                    file = ROOT / unquote(url.removeprefix(REPO).partition("#")[0])
+                    assert file.is_file(), url
+                    if link.fragment:
+                        titles = re.findall(r"^#{1,6} (.+)$", file.read_text(), re.MULTILINE)
+                        assert unquote(link.fragment) in {github_slugify(title) for title in titles}, url
                 else:
                     assert url == "https://github.com/pradyunsg/furo", url
                 continue
@@ -98,14 +103,55 @@ def examples(folder: Path, wheel: Path) -> None:
     assert (finding["key"], finding["measured"], finding["limit"]["value"]) == ("tree.load/B", 4, 3)
     assert finding["at"] == {"lon_ndeg": 10000, "lat_ndeg": 0}
     assert trials["gaps"][0]["reason"] == "missing_value"
-    assert (folder / "trees.html").stat().st_size
     for name in ("index", "distances", "rounding", "test", "read"):
         page(name, folder)
+    kept_run(folder, "trees.lox")
+    if os.environ.get("CHROMIUM"):
+        subprocess.run(["node", ROOT / "docs/python/report.mjs", folder / "trees.html"], check=True)
     settings = folder / "rules/tree_load.toml"
     settings.write_text(settings.read_text().replace("trial = true\n", ""))
     page("judge", folder)
     page("compare", folder)
     commands(folder)
+
+
+def kept_run(folder: Path, name: str) -> None:
+    """Check the archived answers away from the map, rule sources and loader."""
+    with TemporaryDirectory() as tmp:
+        shutil.copy(folder / name, tmp)
+        binary = folder / ".venv/bin"
+        line = subprocess.check_output([binary / "lox", "replay", name], cwd=tmp, text=True)
+        assert "Same answer" in line, line
+        subprocess.run(
+            [
+                binary / "python",
+                "-c",
+                """
+import sys
+from pathlib import Path
+from loxodrome.rules.keep import replay
+from loxodrome.rules.report import read_snapshot
+
+report = replay(sys.argv[1])
+if sys.argv[1] == "trees.lox":
+    trial = report["tried"]
+    assert trial["passed"] == ["tree.load/A"]
+    for page in ("trees.html", "replay.html"):
+        run = read_snapshot(Path(sys.argv[2]) / page)["run"]
+        assert not run["findings"]
+        for group in ("findings", "gaps"):
+            assert run["tried"][group] == trial[group]
+else:
+    assert [(f["key"], f["measured"]) for f in report["findings"]] == [
+        ("post.clear/10", 0), ("post.clear/20", 0)
+    ]
+""",
+                name,
+                folder,
+            ],
+            cwd=tmp,
+            check=True,
+        )
 
 
 def reference(folder: Path) -> None:
@@ -190,11 +236,13 @@ def main() -> None:
             project = Path(tmp) / name
             project.mkdir()
             shutil.copy(wheel, project)
-            shell(project, blocks("tutorial")[0].get_text())
+            for step in blocks("tutorial")[:2]:
+                shell(project, step.get_text())
         page("write", Path(tmp) / "landing")
         tables = Path(tmp) / "tables"
         shell(tables, extras.get_text())
         page("tables", tables)
+        kept_run(tables, "run.lox")
         shell(tables, "uv run lox check .")
         coverage(tables)
         reference(tables)

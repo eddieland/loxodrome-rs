@@ -25,6 +25,12 @@ every help block against the installed command. It checks local links,
 fragments and assets. Links to repository files resolve against the
 checkout. The theme credit is the one allowed third-party link.
 
+The checks replay both archives in empty folders and read the trial
+answers from both inspection files. To exercise the browser controls
+too, set `CHROMIUM` to the browser executable with Playwright available
+to Node, as for the repository’s page tests. This follows **Trial 2**,
+**Map** and **B** and checks the key, coordinates and measurement.
+
 To update the pins, edit [requirements.in](python/requirements.in) and
 run the command at the top of [requirements.txt](python/requirements.txt).
 Check search, both themes and the phone layout again.

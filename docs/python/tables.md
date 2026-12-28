@@ -4,6 +4,10 @@ Use the [wheel with the Arrow and Shapely extras](install.md).
 Follow the [first three commands](tutorial.md#install-the-wheel) in a fresh
 folder. Add the extras. Save these three files.
 
+The example shows how to move rows into a report. Its rule flags pairs
+within 300 mm. For a clearance check, search at least as far as the
+required clearance and return the measured distance.
+
 ```{include} ../tables.md
 :start-after: "Use `lox check .` to check the rules against their examples."
 :end-before: "`rules/chute_steep.py`"
@@ -25,14 +29,55 @@ Python blocks below.
 :end-before: "To [judge again without the original tables]"
 ```
 
-```python
-assert len(report.to_pylist()) == 2
-print(report.to_pylist()[0]["key"])
+```{include} ../tables.md
+:start-after: "needs only the base package."
+:end-before: "To use Shapely alone,"
 ```
 
-Both posts fail. They stand about 11 cm apart. Use `recover=True`
-to keep usable rows after a bad one. Read schema findings on `on.findings`
-before closing the map.
+```python
+rows = report.to_pylist()
+assert len(rows) == 2
+for row in rows:
+    assert row["measured"] == 0
+    assert row["limit_value"] == 1500
+    print(row["key"])
+```
+
+Move the second post about a metre east of the first. Record passes
+to check whether either post cleared the limit.
+
+```python
+from shapely import Point
+
+positions = [Point(120, 4), Point(120.000009, 4)]
+apart = Table(
+    {"id": [10, 20], "geometry": positions},
+    crs="OGC:CRS84",
+)
+with closing(open_map(park.schema, post=apart)) as on:
+    with closing(Judge(on.schema, park.rule("post.clear"))) as judge:
+        answer = judge.all(record_passes=True)
+
+assert not answer.findings and not answer.gaps
+assert answer.passed == []
+```
+
+## Map your columns
+
+- Give each row a unique id across all tables. Integer `2` and text
+  `"2"` collide. If two tables start at 1, give each a distinct
+  `prefix` on its `Table`. Leave the ids in links alone.
+- Declare units with a column suffix such as `depth_mm`, Arrow metadata
+  or `units={"depth": "mm"}`. They must agree. A schema display unit
+  does not supply the input unit.
+- Give table positions in WGS84 degrees, longitude first. Transform
+  projected data before declaring `crs="OGC:CRS84"`. A CRS label
+  cannot transform coordinates. JSON map rows use integer nanodegrees.
+
+The [worked conversion](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md#bring-in-the-rest)
+shows how to prefix linked rows and preserve missing values.
+Use `recover=True` to keep usable rows after a bad one. Read schema
+findings on `on.findings` before closing the map.
 
 [Table reference](extras.rst)
 
@@ -120,3 +165,23 @@ for result in (unassigned, unknown):
 
 The first row shows a finding on post 10. The second shows a gap
 on that same post. Post 20 has an age group in both runs.
+
+## Keep the original two posts
+
+A table can change before someone investigates a finding. Save a run
+while the original inputs are available. The archive contains the full
+map and compiled rules. Keep it private.
+
+```{include} ../keep.md
+:start-after: "## From an open map"
+:end-before: "## What travels"
+```
+
+Exit Python and replay the saved judgement from the shell.
+
+```bash
+uv run lox replay run.lox
+```
+
+Exit 0 means both findings were reproduced.
+See [replay exit codes and archive contents](read.md#keep-a-run-for-replay).

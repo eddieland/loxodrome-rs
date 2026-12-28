@@ -50,7 +50,7 @@ from loxodrome.rules import AtLeast, Example, Length, Measured, draw, fails, mm,
 
 @rule("post.clear", version=1, limit=AtLeast("min_room_mm", Length), reach=mm(300))
 def post_clear(post: Post) -> Measured:
-    """Check whether there is room around a post."""
+    """Flag a neighbour within 300 mm. Zero marks a close pair."""
     place = post.place()
     if len(near(Post, place, mm(300))) > 1:
         return Measured(mm(0)).at(place)
@@ -154,7 +154,15 @@ with closing(open_map(park.schema, post=points)) as on:
 
 To [judge again without the original tables](keep.md#from-an-open-map), call `on.keep("run.lox", [judge])` inside the block. Later, `lox replay run.lox` needs only the base package.
 
-`report.to_pylist()` gives two findings. The rule reports zero room when another post lies within 30 cm. The 1,500 mm in the report is the minimum room the rule compares with. To use Shapely alone, supply Python columns as below before running the judgement. Replace `report = to_arrow(judge.all(), geometry=True)` with `outcome = judge.all()` and read `outcome.findings` and `outcome.gaps`.
+`report.to_pylist()` gives two findings. **The zero is a flag.**
+The rule searches within 300 mm of each post. When it finds a neighbour,
+it returns a fixed zero to trigger a finding against the 1,500 mm limit.
+The actual separation here is about 110 mm. The rule never returns that distance.
+At one metre the search misses the other post. `Measured.nothing()` then
+produces no comparison and no passing key. This example cannot establish
+1,500 mm of clearance.
+
+To use Shapely alone, supply Python columns as below before running the judgement. Replace `report = to_arrow(judge.all(), geometry=True)` with `outcome = judge.all()` and read `outcome.findings` and `outcome.gaps`.
 
 ```python
 from shapely import Point

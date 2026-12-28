@@ -2,9 +2,49 @@
 
 Distances on the Earth, and rules on a map of your own, computed in Rust, for Python.
 
+## Choose a wheel
+
+Use a wheel built from this checkout or a matching wheel from a trusted
+builder. Record the source commit and wheel filename with your project.
+The older PyPI package covers distances only. The rules need a wheel
+that provides the `lox` command.
+
+The project targets CPython 3.10–3.14 on Linux (x86-64 or arm64,
+glibc 2.28 or newer) and macOS (Apple silicon). Check the wheel filename
+against your operating system, processor and Python.
+
+- `cp312-cp312` needs CPython 3.12. A local build usually matches one
+  Python minor version. `cp310-cp310` needs CPython 3.10.
+- `cp311-abi3` covers CPython 3.11–3.14 in the project’s test range.
+- A local build can require a newer system. For example,
+  `manylinux_2_35_x86_64` needs x86-64 Linux with glibc 2.35 or newer.
+
+## Build from source
+
+Skip this step if you have a compatible wheel. A first build takes extra
+time. Start at the root of a [source checkout](https://github.com/eddieland/loxodrome-rs/blob/main/README.md)
+with uv, rustup and a C compiler.
+
 ```bash
-pip install loxodrome==0.1.0
+cd loxodrome
+uv build --wheel --python 3.12 --out-dir dist
 ```
+
+The wheel is in `loxodrome/dist/` relative to the checkout root. Without
+`--out-dir dist`, uv uses `dist/` at the workspace root.
+
+## Start an empty project
+
+Put only the matching `.whl` in an empty folder and run these commands
+there with uv. This example uses CPython 3.12. Match the Python minor
+version to your wheel. A wheel recipient needs no Rust.
+
+```bash
+uv init --bare --python '==3.12.*'
+uv add ./*.whl
+```
+
+## Measure a distance
 
 ```python
 from loxodrome import Point, geodesic_with_bearings, hausdorff
@@ -33,7 +73,7 @@ Latitude comes first, in degrees, on WGS84. A value out of range raises an error
 ## Many at once
 
 ```bash
-pip install loxodrome[vectorized]
+uv add 'loxodrome[vectorized]'
 ```
 
 ```python
@@ -50,7 +90,7 @@ print(vz.geodesic_distance_batch(origins, destinations).to_numpy())
 ## With Shapely
 
 ```bash
-pip install loxodrome[shapely]
+uv add 'loxodrome[shapely]'
 ```
 
 ```python
@@ -69,18 +109,10 @@ For [a nightly park run](https://github.com/eddieland/loxodrome-rs/blob/main/doc
 
 ## Rules on a map of your own
 
-The release targets CPython 3.10–3.14 on Linux (glibc 2.28+, x86-64 or arm64) and macOS (Apple silicon).
-Start in an empty directory. `uv init` gives `uv add` a project to write to.
-
-From the source root with rustup and uv, run `cd loxodrome && uv build --wheel --out-dir dist` to put the wheel in `loxodrome/dist/`.
-Without `--out-dir dist`, uv writes to `dist/` at the workspace root. In the new project below, replace `loxodrome==0.1.0` with the path to the wheel.
-Match its filename to your system. `cp310-cp310` is for CPython 3.10 only. `cp311-abi3` covers 3.11–3.14.
-A local build can require a newer system than the release wheels. For example, `manylinux_2_35_x86_64`
-requires x86-64 Linux with glibc 2.35 or newer. Add `--python 3.12` to `uv add` to select that interpreter.
+[Choose a wheel](#choose-a-wheel) and [start an empty project](#start-an-empty-project)
+first. Stay in that folder.
 
 ```bash
-uv init --bare
-uv add loxodrome==0.1.0
 mkdir rules data
 ```
 
@@ -149,8 +181,8 @@ No Rust, Node, make or source checkout is needed.
 ```bash
 uv run lox try rules/tree_load.py
 uv run lox fuzz rules/tree_load.py
-uv run lox judge . --json
-uv run lox explain tree.load/B
+uv run lox judge . --map data/rows.json --json
+uv run lox explain tree.load/B --map data/rows.json
 uv run lox compile rules/tree_load.py
 uv run lox profile rules/tree_load.py --map data/rows.json
 ```

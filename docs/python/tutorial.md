@@ -5,17 +5,22 @@ in place of hyphens. By the end you will have a map you can open in a browser. O
 
 ## Install the wheel
 
-Use a current **project wheel** with the `lox` command. The older package
-on PyPI only covers distances. If you need to build the wheel, follow
-[the build steps](install.md) first.
+The ten minutes start with uv and a project wheel. The PyPI distance
+package lacks the rule commands. [Check the wheel or build one first](install.md).
 
-Put the matching `.whl` in this folder. Use a shell on Linux or macOS
-with uv. These steps use a CPython 3.12 wheel. Match the Python major and minor numbers to
-yours so uv can resolve the optional extras too.
+```{include} ../../loxodrome/README.md
+:start-after: "that provides the `lox` command."
+:end-before: "## Build from source"
+```
+
+```{include} ../../loxodrome/README.md
+:start-after: "## Start an empty project"
+:end-before: "## Measure a distance"
+```
+
+Make the two directories beside the wheel.
 
 ```bash
-uv init --bare --python '==3.12.*'
-uv add ./*.whl
 mkdir rules data
 ```
 

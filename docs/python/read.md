@@ -11,6 +11,41 @@ uv run lox explain tree.load/B --map data/rows.json --report run.json
 Check the build and the measurement. B has four apples, one over the
 limit. Open `trees.html` to see the location.
 
+## Keep a run for replay
+
+A JSON report records answers. It cannot restore the inputs. To repeat
+the trial, run it again while you still have the same map, rules and
+settings. Include the original profile if you used one. Save the archive
+during the judgement.
+
+```{include} ../keep.md
+:start-after: "## What travels"
+:end-before: "[Format 1]"
+```
+
+```bash
+uv run lox judge . --map data/rows.json \
+  --record-passes --keep trees.lox
+```
+
+`--keep` preserves the usual [judge exit status](judge.md).
+To replay elsewhere you need only the archive and the base wheel.
+These commands also work in the original project.
+
+```bash
+uv run lox replay trees.lox
+uv run lox explain tree.load/B trees.lox
+uv run lox report trees.lox --out replay.html
+```
+
+```{include} ../keep.md
+:start-after: "## Check the replay"
+:end-before: "[Report](report-file.md)"
+```
+
+Expect `Same answer` and exit 0 from replay. B still breaks the limit.
+Check the trial tab in `replay.html` just as in `trees.html`.
+
 ## Read the JSON in order
 
 1. Check `problems` and `stopped` before trusting a verdict.
