@@ -5,3 +5,6 @@ why = "Nobody walks into it"
 except = [
   { where = { age_group = "toddlers" }, max_gap_mm = 200 },
 ]
+
+[comparison]
+max_gap_mm = "rounded"

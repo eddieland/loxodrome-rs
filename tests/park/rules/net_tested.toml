@@ -8,3 +8,6 @@ except = [
   { where = { corner = "new" }, min_weight_kg = 80, off = false },
   { where = { corner = "new", age_group = "toddlers" }, min_weight_kg = 20 },
 ]
+
+[comparison]
+min_weight_kg = "rounded"

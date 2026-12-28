@@ -2,3 +2,6 @@ severity = "error"
 min_clearance_mm = 1500
 range = [1200, 1800]
 why = "Leave headroom under each crossing of a water chute."
+
+[comparison]
+min_clearance_mm = "rounded"

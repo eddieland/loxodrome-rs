@@ -1,3 +1,6 @@
 severity = "info"
 max_total_mm = 1500
 why = "As good as any"
+
+[comparison]
+max_total_mm = "rounded"

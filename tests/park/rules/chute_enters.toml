@@ -1,3 +1,6 @@
 severity = "warning"
 max_drop_mm = 800
 why = "One has to see where it ends"
+
+[comparison]
+max_drop_mm = "rounded"

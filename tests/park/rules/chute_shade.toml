@@ -1,3 +1,6 @@
 severity = "info"
 max_turn_deg = 120
 why = "Metal gets hot at noon"
+
+[comparison]
+max_turn_deg = "rounded"

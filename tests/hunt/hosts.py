@@ -67,7 +67,7 @@ EXAMPLES=[
         '''from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, heights, mm, rule
 from tests.park.kinds import Chute
 
-@rule("hunt.mean",version=1,limit=AtMost("max_height_mm", Length))
+@rule("hunt.mean",version=1,limit=AtMost("max_height_mm", Length, exact=False))
 def hunt_mean(chute: Chute) -> Measured:
     """Limit the average height of a survey."""
     return Measured(heights(chute).mean())
@@ -84,7 +84,7 @@ EXAMPLES=[
         '''from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, height_above, meters, mm, near, rule
 from tests.park.kinds import Chute
 
-@rule("hunt.paired",version=1,limit=AtLeast("min_above_mm", Length),reach=meters(1))
+@rule("hunt.paired",version=1,limit=AtLeast("min_above_mm", Length, exact=False),reach=meters(1))
 def hunt_paired(chute: Chute) -> Measured:
     """Check the height difference at the first paired station."""
     if chute.is_wet:

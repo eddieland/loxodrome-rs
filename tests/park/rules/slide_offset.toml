@@ -1,3 +1,6 @@
 severity = "warning"
 max_offset_mm = 1000
 why = "Keep each support within a metre of the slide."
+
+[comparison]
+max_offset_mm = "rounded"

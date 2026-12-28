@@ -1,3 +1,6 @@
 severity = "error"
 max_drop_mm = 1500
 why = "Knees"
+
+[comparison]
+max_drop_mm = "rounded"

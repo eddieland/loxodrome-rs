@@ -7,3 +7,7 @@ except = [{ any = [{ staffed = true }, { has_rail = true }], max_end_mm = 450 }]
 [numbers]
 min_run_mm = { value = 1000, range = [500, 1500], why = "Exclude short steps" }
 max_end_mm = { value = 300, range = [100, 500], why = "One step down" }
+
+[comparison]
+max_start_mm = "rounded"
+max_end_mm = "rounded"

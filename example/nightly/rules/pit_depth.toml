@@ -1,3 +1,6 @@
 severity = "warning"
 min_depth_mm = 300
 why = "Ask for the inspection record below this depth of sand."
+
+[comparison]
+min_depth_mm = "rounded"

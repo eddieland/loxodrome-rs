@@ -6,3 +6,6 @@ except = [{ where = { staffed = true }, level_mm = 1200, room_mm = 2800 }]
 
 [numbers]
 room_mm = "headroom_mm"
+
+[comparison]
+level_mm = "rounded"
