@@ -775,8 +775,8 @@ pub fn emit_begin(other: i32, along: i32) -> i32 {
       let Some(p) = s.place(along).filter(|p| Some(&p.thing) == s.call.named.first()) else {
         return s.bad_answer("the emission place must be on the judged thing");
       };
-      // Match crossings' own identity, including a second visit to the
-      // same grid position. Drawn vertices need no geographic coordinates.
+      // Keep the public station format. Two distinct interior crossings
+      // on one edge can share a pin. Duplicate emissions then stop the rule.
       Some(if p.part == 0. {
         p.index.to_string()
       } else {

@@ -117,6 +117,25 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   stopped checking under 100 µm. Subdivide until proved, charging for
   sideways rounding, or leave a gap. See `even_a_short_bridge_must_fit_the_reach`.
 
+* **A passing height inside the forbidden band**. Give unstaffed chute A
+  vertices (0,0,73) and (18,0,1743), and B (10,−1,0) and (10,1,0).
+  At the crossing, 73 + 1670 × 1113/2004 = 1000.5 mm. The rounded
+  fraction gave 1000499.9999999999 µm. `chute.band/A@B` passed at
+  1000 instead of breaking at 1001. Weight the observations as integers
+  before division. See `an_interpolated_half_millimetre_stays_on_the_tie`.
+* **False survey gap during the hunt**. At the north pole test the
+  horizontal edge (−9999998,−1000033) to (9999998,−1000033) in µm.
+  Squaring a large area in the first distance repair put that edge a bit
+  inside a disk of radius 1000033 µm. Divide with integer quotient and
+  remainder on edges of integral length. See
+  `a_closed_disk_can_be_tangent_near_the_pole`. The earlier diagonal
+  tie at squared distance 50 remains covered by `shapes_are_so_far_apart`.
+
+* **Unwarranted finding on the upper edge**. With A (0,0,217), (17,0,4947)
+  and the same B, the height is 2999.5 mm. The old native judge reported
+  2999. Integer weights restore the pass at 3000. See `bands` in
+  [maps.py](../tests/hunt/maps.py) for both sides and unknowns.
+
 ## Independent checks
 
 [earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,
@@ -134,16 +153,26 @@ unscreened sweep checks the projection itself (0.718 µm absolute at the
 origin in this experiment). Binary64 and decimal can choose neighbouring
 grid cells there. Numeric test thresholds are diagnostic, never a waiver
 for a different verdict. They are not guaranteed error bounds.
-* **A passing height inside the forbidden band**. Give unstaffed chute A
-  vertices (0,0,73) and (18,0,1743), and B (10,−1,0) and (10,1,0).
-  At the crossing, 73 + 1670 × 1113/2004 = 1000.5 mm. The rounded
-  fraction gave 1000499.9999999999 µm. `chute.band/A@B` passed at
-  1000 instead of breaking at 1001. Weight the observations as integers
-  before division. See `an_interpolated_half_millimetre_stays_on_the_tie`.
-* **False survey gap during the hunt**. At the north pole test the
-  horizontal edge (−9999998,−1000033) to (9999998,−1000033) in µm.
-  Squaring a large area in the first distance repair put that edge a bit
-  inside a disk of radius 1000033 µm. Divide with integer quotient and
-  remainder on edges of integral length. See
-  `a_closed_disk_can_be_tangent_near_the_pole`. The earlier diagonal
-  tie at squared distance 50 remains covered by `shapes_are_so_far_apart`.
+
+[park.py](../tests/hunt/park.py) computes verdicts independently on
+the synthetic family in [maps.py](../tests/hunt/maps.py). Its formulae
+are specific to those maps, including two-point height surveys and the
+park's current limits. The boundary cases check all three states of a
+link sheet, reverse multiplicity, a missing table, missing survey heights,
+equal levels, selector alternatives and both open band ends. A partial
+survey can lose answers but cannot add a pass. A checked partition with
+all evidence must give every answer, including gaps and multiplicities.
+
+[hosts.py](../tests/hunt/hosts.py) generates three small rules, compiles
+them alongside all 31 park rules and runs the native judge, interpreted
+Python and [WebAssembly](../tests/hunt/page.mjs). Native and page workers
+also judge the cut map and join in reverse reply order. Compare decisions
+by key, outcome, count, value, unit, bound and gap cause. For compiled
+hosts compare full findings, gaps, passes and trials too. Host agreement
+alone cannot catch a common engine error. The reference checks exercise
+specific branches of every rule, not every possible completion.
+
+[windows.py](../tests/hunt/windows.py) checks ordinary and optional
+searches against a central chart, local edges and an independent angular
+subdivision for long arcs with more than 1 m of clearance either way.
+It does not certify long-arc tangencies.
