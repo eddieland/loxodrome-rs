@@ -1,17 +1,42 @@
-//! Short names for a schema and for a file with words, by which a rule says
-//! what it was built for. `contract.md` defines them, for programs in other
-//! languages.
+//! Recognise a changed park layout or module across builds.
+//!
+//! Use [`digest`] for bytes, [`Reader`] for a stream, [`of_layout`] for
+//! layout JSON and [`module::Fault`] to decode a stopped call. The short
+//! identifiers detect accidental changes. They cannot authenticate a
+//! download. A module still needs validation by its host.
+//!
+//! ```
+//! use std::io::Read;
+//!
+//! use loxodrome_digest::{Reader, digest};
+//!
+//! let mut park = Reader::new(&b"gate,bench"[..]);
+//! let mut first = [0; 4];
+//! park.read_exact(&mut first).unwrap();
+//! assert_eq!(park.digest(), digest("gate"));
+//! ```
+//!
+//! See [the shared contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md) and
+//! [how to replay a run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/keep.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 use serde_json::Value;
 
 pub mod module;
 
-/// No number in a layout is as large. From here on programs do not agree on how
-/// a whole number is written.
+/// Exclusive magnitude limit 2⁵³ for exact whole counts in the layout.
+/// Above it adjacent integers can become the same floating-point value.
 pub const LARGEST: f64 = 9_007_199_254_740_992.0;
 
-/// FNV-1a of 64 bits. It is for changes that people make, not for somebody who
-/// wants to deceive.
+/// 64-bit FNV-1a over the exact bytes, returned as 16 lower-case hex
+/// digits. Linear time, constant working space. Empty input gives
+/// `cbf29ce484222325`. Line endings and byte order matter.
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
   format!("{:016x}", extend(OFFSET, bytes.as_ref()))
 }
@@ -28,12 +53,13 @@ fn extend(hash: u64, bytes: &[u8]) -> u64 {
 pub struct Reader<R>(R, u64);
 
 impl<R> Reader<R> {
-  /// Start at the first byte read through this wrapper.
+  /// Wrap the input at its current position. Construction performs no read.
   pub fn new(input: R) -> Self {
     Self(input, OFFSET)
   }
 
-  /// Digest of exactly the bytes read so far.
+  /// Read the current 16-digit value without consuming input. Only bytes
+  /// returned by successful reads count. Empty reads leave it unchanged.
   pub fn digest(&self) -> String {
     format!("{:016x}", self.1)
   }
@@ -47,7 +73,23 @@ impl<R: std::io::Read> std::io::Read for Reader<R> {
   }
 }
 
-/// The digest of a schema, from its layout as JSON.
+/// Digest a copy of the layout with object keys sorted. Kind and property
+/// order still matters. Ignore top-level `digest`, `version`, `words` and
+/// `measures`, kind class names and kind and property descriptions. Omit
+/// empty, null and false object values. Array entries stay in place.
+/// Whole numbers with magnitude below [`LARGEST`] use integer spelling.
+/// This allocates a copy and a canonical string. It does no schema validation.
+///
+/// ```
+/// use loxodrome_digest::of_layout;
+/// use serde_json::json;
+/// let mut park = json!({"name":"park","version":1,"kinds":[{"name":"gate"}]});
+/// let first = of_layout(&park);
+/// park["version"] = json!(2);
+/// assert_eq!(of_layout(&park), first);
+/// park["kinds"][0]["name"] = json!("bench");
+/// assert_ne!(of_layout(&park), first);
+/// ```
 pub fn of_layout(layout: &Value) -> String {
   digest(meaning(layout))
 }

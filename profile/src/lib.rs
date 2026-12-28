@@ -1,9 +1,40 @@
-//! Where rules spend their time on a map: the same for a rule in every
-//! language, by the names and lines that its author wrote.
+//! Find where compiled rules spend time on an invented map or a kept run.
 //!
-//! It joins what is there: the host counts, wasmtime says which functions run,
-//! the build leaves the lines in a module, and a viewer draws the flame graph.
-//! Nothing of this is in a host that nobody looks at.
+//! Use [`Profile`] for timing, [`Counter`] for repeatable counts and
+//! [`branches::Branches`] for untested choices. Use the ordinary host for
+//! verdicts. A profiling copy can stop even after the original finishes.
+//!
+//! Start with an empty park to measure the cost of opening it separately.
+//!
+//! ```
+//! use std::path::Path;
+//! use std::time::Duration;
+//!
+//! use loxodrome_profile::Profile;
+//! # fn main() -> Result<(), String> {
+//! # let mut layout = serde_json::json!({"format":3,"crs":"OGC:CRS84","name":"park",
+//! #     "version":1,"limits_by":[],"quantities":{},"kinds":[]});
+//! # layout["digest"] = serde_json::json!(loxodrome_digest::of_layout(&layout));
+//! # let layout = layout.to_string();
+//! let mut profile = Profile::new(&layout, &[], &[], 1)?;
+//! profile.look_at("garden", r#"{"crs":"OGC:CRS84"}"#, 1, Duration::ZERO)?;
+//! let (report, _) = profile.finish(Path::new("."), &[]);
+//! assert_eq!(report["map"]["maps"], 1);
+//! assert_eq!(report["map"]["things"], 0);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! See [profiling](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Profiling.md),
+//! [explaining a key](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) and
+//! [testing generated maps](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 pub mod branches;
 pub mod command;
@@ -37,10 +68,12 @@ use crate::measure::{Hosts, Measured, Rules};
 use crate::report::{ms, round};
 pub use crate::table::table;
 
-/// Form of the JSON. Another one whenever a name in it changes its meaning.
+/// Report format revision. Check this before comparing fields
+/// across runs. A field may keep its name but change meaning.
 pub const FORMAT: u32 = 1;
 
-/// Rules that are looked at, one map after the other.
+/// Measurements accumulate across maps on this thread. Create a new
+/// instance to start a separate comparison.
 pub struct Profile {
   schema: String,
   rules: Vec<(Rules, Option<String>)>,
@@ -50,16 +83,19 @@ pub struct Profile {
   runs: usize,
 }
 
-/// A rule: the bytes of its module, best with lines, and those of an older one.
+/// Current rule bytes followed by an optional previous build for
+/// alternating timed runs. Retain line information for source attribution.
 pub type Module<'a> = (&'a [u8], Option<&'a [u8]>);
 
 impl Profile {
-  /// `schema` is what `lox-schema layout` prints, and `measures` are modules
-  /// with its measurements. Each rule judges each map at least `runs` times,
-  /// and more often if it is quick.
+  /// Compile rule pairs and measurement modules against layout JSON.
+  /// Use an empty slice for no rules. A zero run count becomes one. A
+  /// successful fast rule can run up to 500 times per timing sample, in
+  /// addition to separate passes for counts and source attribution.
   ///
   /// # Errors
-  /// Says which module is no rule of this schema.
+  /// Host initialisation or compilation failed, or the modules do not
+  /// match the layout and available measurements.
   pub fn new(schema: &str, modules: &[Module<'_>], measures: &[Vec<u8>], runs: usize) -> Result<Self, String> {
     let hosts = Hosts::new()?;
     let measures = Measured::new(&hosts, schema, measures)?;
@@ -74,19 +110,22 @@ impl Profile {
     })
   }
 
-  /// Let single rules take more than others: `budgets.toml`.
+  /// Apply reviewed multipliers by rule id before collecting samples.
+  /// An absent entry uses the ordinary allowance.
   pub fn allow(&mut self, budgets: &Budgets) {
     for (rules, _) in &mut self.rules {
       rules.allow(budgets);
     }
   }
 
-  /// Judge a map, or a piece of one, of which there are `maps`. `read` is how
-  /// long it took to get the rows.
+  /// Open one JSON map or piece. `maps` is the total planned number of
+  /// maps or pieces. `read` adds the caller's input time to the opening
+  /// time. The profiler releases the new map after use. Select any prior
+  /// map again before resuming other work.
   ///
   /// # Errors
-  /// Says what is wrong with the rows. A rule that stops judges no other map,
-  /// and what it did until then is in the report.
+  /// Fatal layout or row error. A stopped rule is recorded in the report
+  /// and skipped on subsequent maps. Other rules continue.
   pub fn look_at(&mut self, name: &str, rows: &str, maps: usize, read: Duration) -> Result<(), String> {
     let begin = Instant::now();
     let map = open_map(&self.schema, rows)?;
@@ -108,9 +147,14 @@ impl Profile {
     Ok(())
   }
 
-  /// What was seen: a report as JSON, which [`table`] prints, and a file for a
-  /// viewer. The files of the rules lie in `source`. `before` are older
-  /// reports, each with its name.
+  /// Return the report for [`table`] and the flame graph data. Use
+  /// `source` as the rule source directory and `before` for named
+  /// older reports. No files are written. Rules appear slowest first.
+  /// Read `stopped` before comparing costs. An interrupted rule gets a
+  /// null cost.
+  ///
+  /// Durations in milliseconds round to four significant digits in
+  /// [`round`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/report.rs).
   pub fn finish(&self, source: &Path, before: &[(String, Value)]) -> (Value, Value) {
     let mut out = json!({
       "format": FORMAT,

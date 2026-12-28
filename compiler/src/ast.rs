@@ -2,18 +2,25 @@
 
 use crate::Problem;
 
-/// A place in a file, counted from 1.
+/// Location within one input file. File indices start at zero.
+/// Line and column start at one for parsed source. A default span
+/// has zeros throughout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
+  /// One-based source line. The top of a file is line 1.
   pub line: u32,
+  /// One-based starting column. Python counts Unicode scalar values.
+  /// The TypeScript reader supplies its own offsets.
   pub column: u32,
-  /// Characters on this line.
+  /// Width on this line in the reader's column units.
   pub length: u32,
-  /// Number of the file.
+  /// Zero-based input index. The rule itself is file zero.
   pub file: u32,
 }
 
 impl Span {
+  /// First character of the rule file. Parsers can replace the file
+  /// number before attributing a diagnostic to an import.
   pub const TOP: Self = Self {
     line: 1,
     column: 1,

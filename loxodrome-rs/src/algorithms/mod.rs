@@ -11,13 +11,17 @@ mod spherical;
 pub use geographiclib::Geographiclib;
 pub use spherical::Spherical;
 
-/// Strategy for computing geodesic distance between two points.
+/// Choose the surface used to compare points. A custom implementation
+/// must validate inputs and return finite nonnegative metres. Sampling
+/// still follows a sphere.
 ///
-/// Implementations take latitude/longitude in degrees and return meter
-/// distances. This trait stays minimal to remain FFI-friendly and to keep
-/// algorithm swaps lightweight. Implementors are expected to perform input
-/// validation where necessary and surface [`GeodistError`] when coordinates or
-/// intermediate values are invalid.
+/// ```
+/// use loxodrome_rs::{Ellipsoid, GeodesicAlgorithm, Geographiclib, Point};
+/// let earth = Geographiclib::from_ellipsoid(Ellipsoid::wgs84())?;
+/// let gate = Point::new(12.0, 30.0)?;
+/// assert_eq!(earth.geodesic_distances(&[(gate, gate)])?, [0.0]);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 pub trait GeodesicAlgorithm {
   /// Compute geodesic distance between two points in degrees.
   ///
@@ -29,22 +33,19 @@ pub trait GeodesicAlgorithm {
   /// when the calculation cannot be completed.
   fn geodesic_distance(&self, p1: Point, p2: Point) -> Result<Distance, GeodistError>;
 
-  /// Lower bound in meters on surface distance per radian of central
-  /// angle between the geodetic directions. Zero disables pruning.
+  /// Lower bound in metres per radian of geodetic central angle.
+  /// Return zero when unsure. Too high a bound can drop the nearest
+  /// point from an indexed search. For axes a ≥ b, use b²/a.
+  /// See [the pruning argument](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Distances.md).
   fn minimum_radius_m(&self) -> f64 {
     0.0
   }
 
-  /// Compute distances for multiple point pairs using the same strategy.
-  ///
-  /// Accepts `(origin, destination)` tuples in degrees and returns a `Vec` of
-  /// meters in the same order. The default implementation iterates sequentially
-  /// and short-circuits on the first error.
+  /// Metres in input order. The default visits each pair once and
+  /// allocates the result. Empty input gives an empty vector.
   ///
   /// # Errors
-  ///
-  /// Propagates the first [`GeodistError`] reported by
-  /// [`Self::geodesic_distance`].
+  /// The first failing pair aborts the batch. No partial vector is returned.
   fn geodesic_distances(&self, pairs: &[(Point, Point)]) -> Result<Vec<f64>, GeodistError> {
     pairs
       .iter()

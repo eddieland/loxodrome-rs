@@ -10,18 +10,37 @@ use crate::constants::EARTH_RADIUS_METERS;
 use crate::distance::{great_circle_angle_rad, initial_direction};
 use crate::{GeodistError, Point, VertexValidationError};
 
-/// Options controlling polyline densification.
+/// Split each nonzero spherical arc into equal angles. For each positive
+/// step take the ceiling of length divided by step in matching units.
+/// Use the larger subdivision count, at least one. Defaults are 100 m,
+/// 0.1° and 50,000 samples. The metre step always uses the default
+/// sphere, even for an ellipsoidal comparison.
 ///
-/// At least one of [`max_segment_length_m`] or [`max_segment_angle_deg`] must
-/// be provided to bound spacing between emitted samples. [`sample_cap`] limits
-/// the total number of generated points to guard against runaway densification.
+/// Use finite positive steps. The code checks presence only. Zero,
+/// negatives and NaN do not constrain spacing. Positive infinity adds
+/// no subdivisions. A tiny step can overflow the sample count before
+/// the cap check. Check the scale before accepting untrusted settings.
+///
+/// ```
+/// use loxodrome_rs::{DensificationOptions, Point, densify_polyline};
+/// let path = [Point::new(0.0, 0.0)?, Point::new(0.0, 0.001)?];
+/// let opts = DensificationOptions {
+///   max_segment_length_m: Some(50.0),
+///   max_segment_angle_deg: None,
+///   sample_cap: 4,
+/// };
+/// assert_eq!(densify_polyline(&path, opts)?.len(), 4);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DensificationOptions {
-  /// Maximum allowed chord length per subsegment in meters.
+  /// Arc spacing in metres. `None` leaves only the angle constraint.
   pub max_segment_length_m: Option<f64>,
-  /// Maximum allowed angular separation per subsegment in degrees.
+  /// Central angle in degrees. `None` leaves only the metre constraint.
   pub max_segment_angle_deg: Option<f64>,
-  /// Hard cap on the number of emitted samples across the flattened geometry.
+  /// Budget for all parts of one input, including endpoints.
+  /// Clipping happens later. Leave room for one plus the sum of the
+  /// subdivision counts per part.
   pub sample_cap: usize,
 }
 
@@ -63,11 +82,8 @@ impl DensificationOptions {
   }
 }
 
-/// Flattened samples for a (multi)polyline with part offsets preserved.
-///
-/// Samples are stored contiguously in traversal order, while `part_offsets`
-/// records the start index of each component polyline to avoid re-allocating
-/// nested vectors.
+/// Samples in part order, with offsets into one contiguous allocation.
+/// Clipping retains the part numbers but renumbers samples within them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FlattenedPolyline {
   samples: Vec<Point>,
@@ -75,32 +91,39 @@ pub struct FlattenedPolyline {
 }
 
 impl FlattenedPolyline {
-  /// Return the sampled points across all parts.
+  /// Borrow the generated positions in order, including inserted points.
   pub fn samples(&self) -> &[Point] {
     &self.samples
   }
 
-  /// Total number of emitted samples.
+  /// Total sample count across parts after any clipping.
   pub const fn len(&self) -> usize {
     self.samples.len()
   }
 
-  /// True when no samples are present.
+  /// True only when no samples remain across all parts. Public clipping
+  /// returns an error before handing back such a result.
   pub const fn is_empty(&self) -> bool {
     self.samples.is_empty()
   }
 
-  /// Number of component parts in the flattened polyline.
+  /// Count original parts including those left empty by a clip.
   pub const fn part_count(&self) -> usize {
     self.part_offsets.len().saturating_sub(1)
   }
 
-  /// Offsets delimiting each part within the flattened samples.
+  /// Half-open bounds for each part. The last entry equals [`Self::len`].
+  /// Adjacent equal entries mean no surviving samples in that part.
   pub fn part_offsets(&self) -> &[usize] {
     &self.part_offsets
   }
 
-  /// Map a flat sample index back to its originating part and index.
+  /// Scan the offsets for the zero-based part and index within that part.
+  /// Both refer to the current samples.
+  ///
+  /// # Errors
+  /// [`GeodistError::InvalidDistance`] carries the index as `f64`
+  /// when it is at least [`Self::len`].
   pub fn part_and_index(&self, flat_index: usize) -> Result<(usize, usize), GeodistError> {
     if flat_index >= self.samples.len() {
       return Err(GeodistError::InvalidDistance(flat_index as f64));
@@ -119,9 +142,12 @@ impl FlattenedPolyline {
     Err(GeodistError::InvalidDistance(flat_index as f64))
   }
 
-  /// Clip samples to a bounding box while preserving part offsets.
+  /// Copy the samples inside or on the box in linear time. Keep the
+  /// part order. No crossing points are added at the box edges, so
+  /// a segment can cross the entire box without leaving a sample.
   ///
-  /// Empty outputs return [`GeodistError::EmptyPointSet`].
+  /// # Errors
+  /// [`GeodistError::EmptyPointSet`] if nothing survives.
   pub fn clip(&self, bounding_box: &crate::BoundingBox) -> Result<Self, GeodistError> {
     let mut filtered = Vec::new();
     let mut offsets = Vec::with_capacity(self.part_offsets.len());
@@ -153,25 +179,46 @@ impl FlattenedPolyline {
   }
 }
 
-/// Densify a single polyline into ordered samples.
+/// Sample successive short great-circle arcs, retaining the ends of
+/// nonzero arcs. Exact consecutive duplicate coordinates collapse.
+/// Distinct coordinates for one physical point can leave just one
+/// sample. At a vanishing antipodal tangent the calculation starts
+/// north. Work and storage scale with input and output combined.
+/// See [`DensificationOptions`] for rounding and limits.
 ///
-/// Collapses consecutive duplicate vertices, validates latitude/longitude
-/// ranges, and inserts intermediate samples along great-circle arcs according
-/// to the provided [`DensificationOptions`]. Returns an error if the input is
-/// degenerate after de-duplication, if no spacing knobs are configured, or if
-/// densification would exceed the configured sample cap.
+/// # Errors
+/// Neither step supplied, an invalid vertex, fewer than two coordinates
+/// after deduplication or a predicted count over the cap. For an
+/// all-zero arc path the lone sample bypasses the cap check.
+///
+/// # Panics
+/// A subdivision sum that exceeds `usize` can overflow before the
+/// cap check. Extreme requests can also exceed vector capacity.
 pub fn densify_polyline(vertices: &[Point], options: DensificationOptions) -> Result<Vec<Point>, GeodistError> {
   densify_polyline_with_geometry(vertices, options, &GreatCircleGeometry)
 }
 
-/// Densify a MultiLineString-structured collection of polylines, returning
-/// flattened samples and part offsets.
+/// Sample each path separately as in [`densify_polyline`].
+/// No edge joins two parts. Check the cumulative cap before emitting
+/// each part. A failure discards earlier output.
 ///
-/// Each part is validated independently with part indices threaded through
-/// errors for caller context. Offsets in the returned [`FlattenedPolyline`]
-/// reference the starting index of each part within the flattened samples.
-/// Returns [`GeodistError::SampleCapExceeded`] when the accumulated emission
-/// would cross the configured cap.
+/// ```
+/// use loxodrome_rs::{BoundingBox, Point, densify_multiline};
+/// let a = vec![Point::new(0.0, 2.0)?, Point::new(0.0, 2.0001)?];
+/// let b = vec![Point::new(0.0, 0.0)?, Point::new(0.0, 0.0001)?];
+/// let walk = densify_multiline(&[a, b], Default::default())?;
+/// let kept = walk.clip(&BoundingBox::new(-1.0, 1.0, -1.0, 1.0)?)?;
+/// assert_eq!(kept.part_offsets(), &[0, 0, 2]);
+/// assert_eq!(kept.part_and_index(0)?, (1, 0));
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
+///
+/// # Errors
+/// An empty list or a bad part as in [`densify_polyline`].
+/// The cap covers the whole list, even for zero-length arcs.
+///
+/// # Panics
+/// As for [`densify_polyline`], including overflow across parts.
 pub fn densify_multiline(
   parts: &[Vec<Point>],
   options: DensificationOptions,

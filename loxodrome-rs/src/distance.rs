@@ -33,11 +33,11 @@ impl EcefPoint {
   }
 }
 
-/// Distance plus forward and reverse bearings for a geodesic path.
-///
-/// Bearings are measured clockwise from north in degrees and normalized to
-/// `[0, 360)`. The stored distance is a validated meter measurement that
-/// matches the model used to compute the bearings.
+/// Surface distance and two **forward** headings clockwise from north.
+/// Read degrees modulo 360. A tiny negative angle can round to 360
+/// when shifted by a turn. Coincident points give three zeroes.
+/// At a pole the reference meridian matters. At antipodes more than
+/// one shortest route can exist.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GeodesicSolution {
   distance: Distance,
@@ -46,32 +46,40 @@ pub struct GeodesicSolution {
 }
 
 impl GeodesicSolution {
-  /// Distance traveled along the geodesic in meters.
+  /// Unrounded metres along the chosen surface.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
 
-  /// Initial bearing (forward azimuth) in degrees, normalized to `[0, 360)`.
+  /// Departure heading in degrees. East is 90°. Zero also denotes coincidence.
   pub const fn initial_bearing_deg(&self) -> f64 {
     self.initial_bearing_deg
   }
 
-  /// Final bearing (reverse azimuth) in degrees, normalized to `[0, 360)`.
+  /// Forward heading on arrival in degrees. Add 180° modulo 360 for
+  /// the return direction on the same path, except at coincidence.
   pub const fn final_bearing_deg(&self) -> f64 {
     self.final_bearing_deg
   }
 }
 
-/// Compute great-circle (geodesic) distance between two geographic points in
-/// degrees using the default spherical algorithm.
+/// Shorter great-circle arc on the [default sphere](crate::EARTH_RADIUS_METERS).
+/// Constant work and space. Equal positions give zero even with different
+/// longitudes at a pole or ±180° at the same latitude. The range is zero
+/// through π times the radius in metres. See [accuracy](crate#what-accuracy-can-i-quote).
 ///
-/// Uses the WGS84 mean radius and validates inputs before calculating the
-/// haversine arc length.
+/// ```
+/// use loxodrome_rs::{EARTH_RADIUS_METERS, Point, geodesic_distance};
+/// let gate = Point::new(0.0, 0.0)?;
+/// let pond = Point::new(0.0, 0.001)?;
+/// let expected = EARTH_RADIUS_METERS * 0.001_f64.to_radians();
+/// assert!((geodesic_distance(gate, pond)?.meters() - expected).abs() < 1e-6);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-///
-/// Returns [`GeodistError`] when either coordinate is invalid or when the
-/// resulting meter value cannot be represented as a [`Distance`].
+/// Invalid latitude or longitude, as for [`Point::new`], or an invalid metre
+/// result.
 pub fn geodesic_distance(p1: Point, p2: Point) -> Result<Distance, GeodistError> {
   geodesic_distance_with(&Spherical::default(), p1, p2)
 }
@@ -92,61 +100,64 @@ pub fn geodesic_distance_with<A: GeodesicAlgorithm>(
   algorithm.geodesic_distance(p1, p2)
 }
 
-/// Compute geodesic distance using a custom spherical radius.
-///
-/// Inputs are degrees; `radius_meters` must be finite and positive.
+/// Scale the shorter spherical angle by a finite positive radius in
+/// metres. A unit radius gives the numerical angle in radians.
+/// Coincidence and the date line work as in [`geodesic_distance`].
 ///
 /// # Errors
-///
-/// Returns [`GeodistError::InvalidRadius`] for non-finite or non-positive
-/// radii and propagates point validation or distance construction errors
-/// surfaced while computing the geodesic.
+/// A nonpositive or non-finite radius, invalid coordinates or an
+/// overflowing product.
 pub fn geodesic_distance_on_radius(radius_meters: f64, p1: Point, p2: Point) -> Result<Distance, GeodistError> {
   let strategy = Spherical::with_radius(radius_meters)?;
   geodesic_distance_with(&strategy, p1, p2)
 }
 
-/// Compute geodesic distance on a reference ellipsoid.
+/// Metres on the supplied ellipsoid. To amortise setup across pairs
+/// keep a [`Geographiclib`] solver. Equal positions give zero. Either
+/// date-line spelling works. See the [WGS84 checks](crate#what-accuracy-can-i-quote).
 ///
-/// Inputs are degrees; the ellipsoid axes are validated before solving the
-/// ellipsoidal inverse geodesic.
+/// ```
+/// use loxodrome_rs::{Ellipsoid, Point, geodesic_distance_on_ellipsoid};
+/// let a = Point::new(0.0, 0.0)?;
+/// let b = Point::new(0.0, 1.0)?;
+/// let metres = geodesic_distance_on_ellipsoid(Ellipsoid::wgs84(), a, b)?.meters();
+/// assert!((metres - 111_319.490_793_273_57).abs() < 1e-6);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-///
-/// Returns [`GeodistError::InvalidEllipsoid`] when axes are not valid or any
-/// point validation or distance construction error encountered during
-/// calculation.
+/// Invalid axes, invalid coordinates or an invalid distance from the solver.
 pub fn geodesic_distance_on_ellipsoid(ellipsoid: Ellipsoid, p1: Point, p2: Point) -> Result<Distance, GeodistError> {
   let strategy = Geographiclib::from_ellipsoid(ellipsoid)?;
   geodesic_distance_with(&strategy, p1, p2)
 }
 
-/// Compute straight-line (ECEF chord) distance between two 3D geographic
-/// points.
+/// Straight chord in metres between WGS84 positions, possibly through
+/// the Earth. Provide both signed ellipsoidal heights. With a missing height
+/// use a surface calculation only if height can be ignored.
 ///
-/// Uses the WGS84 ellipsoid and treats altitude as meters above the reference
-/// ellipsoid surface. Inputs are degrees for latitude/longitude and meters for
-/// altitude.
+/// ```
+/// use loxodrome_rs::{Point3D, geodesic_distance_3d};
+/// let ground = Point3D::new(0.0, 0.0, -1.0)?;
+/// let tower = Point3D::new(0.0, 0.0, 12.0)?;
+/// assert_eq!(geodesic_distance_3d(ground, tower)?.meters(), 13.0);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-///
-/// Returns [`GeodistError`] when coordinates or altitude are invalid, or when
-/// a valid [`Distance`] cannot be constructed.
+/// As for [`geodesic_distance_3d_on_ellipsoid`].
 pub fn geodesic_distance_3d(p1: Point3D, p2: Point3D) -> Result<Distance, GeodistError> {
   geodesic_distance_3d_on_ellipsoid(Ellipsoid::wgs84(), p1, p2)
 }
 
-/// Compute straight-line (ECEF chord) distance between two 3D points using a
-/// custom ellipsoid.
-///
-/// Inputs are degrees for latitude/longitude and meters for altitude. The
-/// ellipsoid defines the reference axes for converting to ECEF.
+/// Convert both positions to Earth-centred Cartesian metres and take
+/// their Euclidean distance. Identical coordinates give zero at ordinary
+/// scales. Trigonometric rounding can leave a tiny positive chord at
+/// a pole or between ±180°.
 ///
 /// # Errors
-///
-/// Returns [`GeodistError`] when point validation fails, the ellipsoid axes
-/// are invalid, or when the resulting meter value is not representable as a
-/// [`Distance`].
+/// Invalid axes, invalid coordinates, non-finite height or invalid
+/// distance, including overflow while squaring a difference.
 pub fn geodesic_distance_3d_on_ellipsoid(
   ellipsoid: Ellipsoid,
   p1: Point3D,
@@ -160,16 +171,20 @@ pub fn geodesic_distance_3d_on_ellipsoid(
   Distance::from_meters(meters)
 }
 
-/// Compute geodesic distances for many point pairs in a single call.
+/// Apply [`geodesic_distance`] in order. Linear time and output space.
+/// An empty slice succeeds with no distances.
 ///
-/// Accepts a slice of `(origin, destination)` tuples and returns a `Vec` of
-/// meter distances in the same order. Validation is performed for every point;
-/// the first invalid coordinate returns an error and short-circuits.
+/// ```
+/// use loxodrome_rs::{Point, geodesic_distances};
+/// let a = Point::new(90.0, 3.0)?;
+/// let b = Point::new(90.0, -7.0)?;
+/// assert_eq!(geodesic_distances(&[(a, b), (b, b)])?, [0.0, 0.0]);
+/// assert!(geodesic_distances(&[])?.is_empty());
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-///
-/// Returns the first [`GeodistError`] encountered while validating or
-/// computing a pair.
+/// The first invalid pair aborts the batch and discards earlier distances.
 pub fn geodesic_distances(pairs: &[(Point, Point)]) -> Result<Vec<f64>, GeodistError> {
   geodesic_distances_with(&Spherical::default(), pairs)
 }
@@ -188,28 +203,30 @@ pub fn geodesic_distances_with<A: GeodesicAlgorithm>(
   algorithm.geodesic_distances(pairs)
 }
 
-/// Compute distance and bearings using the default spherical model.
+/// As [`geodesic_distance`], with forward headings in degrees.
+/// A vanishing tangent at opposite points selects north at departure.
+/// See [`GeodesicSolution`] before comparing angles across north.
 ///
-/// Returns the forward and reverse bearings in degrees alongside a validated
-/// meter distance, using the WGS84 mean radius.
+/// ```
+/// use loxodrome_rs::{Point, geodesic_with_bearings};
+/// let trip = geodesic_with_bearings(Point::new(0.0, 179.9)?, Point::new(0.0, -179.9)?)?;
+/// assert_eq!(trip.initial_bearing_deg(), 90.0);
+/// assert_eq!(trip.final_bearing_deg(), 90.0);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-///
-/// Returns [`GeodistError`] when either point is invalid or if the derived
-/// distance cannot be represented.
+/// As for [`geodesic_distance`].
 pub fn geodesic_with_bearings(p1: Point, p2: Point) -> Result<GeodesicSolution, GeodistError> {
   geodesic_with_bearings_on_radius(Spherical::default().radius_meters(), p1, p2)
 }
 
-/// Compute distance and bearings using a custom spherical radius.
-///
-/// Bearings are normalized to `[0, 360)` and measured clockwise from north.
+/// Changing the positive radius scales the arc in metres. The
+/// headings follow [`geodesic_with_bearings`]. A product that
+/// underflows to zero also sets both headings to zero.
 ///
 /// # Errors
-///
-/// Returns [`GeodistError::InvalidRadius`] when `radius_meters` is NaN,
-/// infinite, or non-positive, or any validation or distance construction error
-/// while computing the geodesic.
+/// As for [`geodesic_distance_on_radius`].
 pub fn geodesic_with_bearings_on_radius(
   radius_meters: f64,
   p1: Point,
@@ -219,15 +236,12 @@ pub fn geodesic_with_bearings_on_radius(
   geodesic_with_bearings_inner(strategy.radius_meters(), p1, p2)
 }
 
-/// Compute distance and bearings on a reference ellipsoid.
-///
-/// Bearings follow the same conventions as [`geodesic_with_bearings`].
+/// Forward headings and metres along one shortest path. See
+/// [`GeodesicSolution`] for coincidence and [the four reference
+/// checks](crate#what-accuracy-can-i-quote) for numerical accuracy.
 ///
 /// # Errors
-///
-/// Returns [`GeodistError::InvalidEllipsoid`] when ellipsoid parameters are
-/// not valid or any point validation or distance construction error
-/// encountered while computing the geodesic.
+/// As for [`geodesic_distance_on_ellipsoid`].
 pub fn geodesic_with_bearings_on_ellipsoid(
   ellipsoid: Ellipsoid,
   p1: Point,

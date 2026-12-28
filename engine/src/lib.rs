@@ -1,10 +1,38 @@
-//! Points, lines, areas, links between things and typed columns.
+//! Read a park map, measure its drawings and turn rule answers into findings.
 //!
-//! Nothing here knows what a thing is. A schema, as plain data, numbers the
-//! kinds and their properties; the core keeps the columns, follows links, and
-//! measures. Names serve to read [`rows`] and to say what is wrong with them.
-//! A [`rule`] is plain data too, and [`judge`] does everything around the
-//! measuring, which is all that a rule does itself, in whatever language.
+//! Start with [`Schema`](schema::Schema), [`Map`](map::Map) and
+//! [`Session`](session::Session). The [`judge`] example puts them together.
+//! Use `loxodrome-host` to load and run a WebAssembly rule. The engine can
+//! also judge measurements from ordinary Rust. It does not load modules.
+//!
+//! A gate and a bench straddle the date line. The straight chord between
+//! them is short. It ignores heights.
+//!
+//! ```
+//! use loxodrome_engine::frame::{chord_m, ecef};
+//! use loxodrome_engine::grid::NDEG;
+//!
+//! let gate = ecef(0, 180 * NDEG - 5_000);
+//! let bench = ecef(0, -180 * NDEG + 5_000);
+//! assert!((1.11..1.12).contains(&chord_m(gate, bench)));
+//! ```
+//!
+//! [Map rows](rows) give **longitude, latitude** in whole nanodegrees.
+//! [`ecef`](frame::ecef) takes **latitude first**. Keep longitude in
+//! [−180°, 180°) and latitude in [−90°, 90°]. Use zero longitude at a pole.
+//! Planar measurements are local. Keep each drawing within 20 km of its
+//! first vertex. For long walks on the ellipsoid use `loxodrome-rs`.
+//!
+//! See [surveyed lines](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md),
+//! [rejected rows](https://github.com/eddieland/loxodrome-rs/blob/main/docs/bad-rows.md) and
+//! [reports](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 /// Engine release recorded by kept runs.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

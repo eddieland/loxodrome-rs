@@ -1,9 +1,46 @@
-//! What there is on a map: kinds, properties, units, links, choices, and what
-//! may be unknown.
+//! Read a park schema and print the layout shared by the hosts and rule
+//! authors.
 //!
-//! A person writes it as a TOML file. [`Layout`] is the same as plain data, and
-//! the only thing that everybody else reads: the engine, a page, and whoever
-//! prints types for a language. Nothing here knows a kind by name.
+//! Start with [`Layout`], [`Kind`], [`Property`] and [`Measure`]. This
+//! crate checks declarations. Use `loxodrome-engine` to read actual rows
+//! and `loxodrome-host` to judge them.
+//!
+//! ```
+//! use loxodrome_schema::read;
+//! # fn main() -> Result<(), String> {
+//! let park = read(
+//!   "park.toml",
+//!   r#"
+//! name = "park"
+//! version = 1
+//! crs = "OGC:CRS84"
+//!
+//! [kind.Gate]
+//! about = "Entrance to the garden."
+//!
+//! [kind.Gate.steps]
+//! about = "Steps on the approach."
+//! holds = "whole number"
+//! "#,
+//! )?;
+//! assert_eq!(park.kinds["gate"].properties["steps"].holds, "int");
+//! assert!(park.json().contains(&park.digest()));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! [`read`] needs only the TOML. [`open`] also looks for neighbouring
+//! source and measurement files. Use [`print()`] to regenerate kinds.
+//! See [surveyed geometry](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md),
+//! [changes to a schema](https://github.com/eddieland/loxodrome-rs/blob/main/docs/schema-change.md) and
+//! [the build contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 mod budgets;
 mod layout;
@@ -21,13 +58,18 @@ pub use budgets::{Budget, MOST, budgets, how_to_ask, read as read_budgets, times
 pub use layout::{Held, Kind, Layout, Measure, Property};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
 
-/// Read a schema, and what lies beside it: `words.py`, and `words.` with any
-/// other ending, and in the folder `measures` built modules of measurements.
-/// One of these that does not fit any more counts as not built: whoever needs
-/// it says so.
+/// Load the schema and digest neighbouring `words.*` files. Read
+/// `measures/*.wasm` in path order. A missing directory is fine.
+/// [`Layout::take`] records editions for matching declarations. Files
+/// without a matching `measures` section contribute no editions.
+///
+/// A recorded [`Measure::edition`] identifies the bytes found here.
+/// Discovery accepts old format and core revisions. The engine checks
+/// both when it [opens the module](../loxodrome_engine/measures/fn.open_measures.html).
 ///
 /// # Errors
-/// As [`read`], if a file cannot be read, and if two modules measure the same.
+/// As for [`read`]. Also reports file and directory errors or two
+/// matching modules that export the same measurement.
 pub fn open(file: &str) -> Result<Layout, String> {
   let text = |path: &Path| fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()));
   let mut layout = read(file, &text(Path::new(file))?)?;
@@ -63,11 +105,14 @@ pub fn open(file: &str) -> Result<Layout, String> {
   Ok(layout)
 }
 
-/// Print a schema: as `layout`, which is plain data, or for a language of
-/// rules.
+/// Use `layout` for numbered JSON, or `python`, `rust` or `typescript`
+/// for generated source. These forms read neighbouring files as [`open`]
+/// does. `source` reads just this file and returns JSON with `layout` and
+/// the source `lines` for review. No file is written.
 ///
 /// # Errors
-/// As [`open`], and if there is no such form.
+/// Unknown format, unreadable input or invalid schema. Loading neighbours
+/// can also fail as for [`open`].
 pub fn print(what: &str, file: &str) -> Result<String, String> {
   // A proposal needs no generated files, helpers or measurement modules.
   if what == "source" {
@@ -87,10 +132,13 @@ pub fn print(what: &str, file: &str) -> Result<String, String> {
   }
 }
 
-/// Read a schema from its text. `file` is only for messages.
+/// Check TOML in memory. The file name labels diagnostics only.
+/// Inherited columns and units are resolved before returning. For
+/// measurement editions and helper digests use [`open`] instead.
 ///
 /// # Errors
-/// Says the file, the line, and what to write instead.
+/// Malformed TOML or an inconsistent declaration. Diagnostics identify
+/// the file and, where available, its one-based line.
 pub fn read(file: &str, text: &str) -> Result<Layout, String> {
   source(file, text).map(|(layout, _)| layout)
 }

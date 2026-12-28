@@ -1,7 +1,4 @@
-//! The schema, as `lox-schema layout` prints it.
-//!
-//! It numbers kinds and properties, and everybody uses those numbers. Names
-//! are for data, for limits by place, and for messages.
+#![doc = include_str!("docs/schema-overview.md")]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -11,24 +8,26 @@ use serde_json::Value;
 pub use crate::FORMAT;
 use crate::map::{self, Holds, Shape};
 
-/// Most kinds with things of their own: one number is for what is not there.
 const KINDS: usize = crate::map::NOT_HERE as usize;
-
-/// A named selector value. A known absence is distinct from every text,
-/// including the empty string and the word "false".
+#[doc = include_str!("docs/schema-Answer.md")]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[serde(untagged)]
 pub enum Answer {
+  #[doc = "Literal selector, including an empty string. Booleans use `\"true\"` or\n`\"false\"`."]
   Text(String),
+  /// Known absence. An unknown value instead leaves several choices open.
   None,
 }
-
-/// A schema.
+#[doc = include_str!("docs/schema-Schema.md")]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Schema {
+  #[doc = "Layout generation, checked against [`FORMAT`] independently of the park\nversion."]
   pub format: u32,
+  /// Only `OGC:CRS84`. Map positions put longitude first.
   pub crs: String,
+  /// Identifies the park schema in diagnostics. Does not prove compatibility.
   pub name: String,
+  /// Revision chosen by the schema author. Use the digest to match rules.
   pub version: u32,
   /// Stands for everything here that a rule can depend on.
   pub digest: String,
@@ -38,76 +37,82 @@ pub struct Schema {
   /// Measurements that modules of their own make.
   #[serde(default)]
   pub measures: HashMap<String, Measure>,
+  #[doc = "Selectors that may change a limit by place. Empty means no local\nselectors."]
   pub limits_by: Vec<String>,
   /// Named defaults reviewed once for the folder.
   #[serde(default)]
   pub shared: BTreeMap<String, crate::settings::Shared>,
+  /// Conversion factors by quantity and unit, relative to the base count.
   pub quantities: HashMap<String, HashMap<String, f64>>,
+  #[doc = "Declaration order, including abstract bases. Use [`Schema::tables`] for\nrows."]
   pub kinds: Vec<Kind>,
   /// Of all kinds, by number.
   #[serde(skip)]
   pub properties: Vec<Property>,
-  /// Place in `kinds` of each kind with a number.
   #[serde(skip)]
   tables: Vec<usize>,
 }
-
-/// A measurement. What it takes and gives is compared by
-/// [`loxodrome_digest::module`].
+#[doc = "Check argument types and order with [`fits`](../../loxodrome_digest/module/fn.fits.html)."]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Measure {
   /// The digest of the module that has it, if it was built.
   pub edition: Option<String>,
 }
-
-/// A kind of thing.
+#[doc = "A row declaration or an abstract base. Inherited properties are\navailable through [`Schema::of`]."]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Kind {
-  /// Its name in the data.
+  /// Table name for a concrete kind, selector name for a base.
   pub name: String,
-  /// Its number in the core. A kind that others are a sort of has none: things
-  /// are of one of those.
+  #[doc = "Its number in the core. A kind that others are a sort of has none: things\nare of one of those."]
   pub number: Option<u8>,
+  #[doc = "Drawing inherited or declared here. Defaults to [`Shape::None`] for a\nbase."]
   #[serde(skip)]
   pub shape: Shape,
   /// Kinds that it is a sort of, the nearest first.
   pub is: Vec<String>,
-  /// Those that it declares itself.
   properties: Vec<Property>,
 }
-
-/// What is known about a thing.
+/// One global column, possibly inherited by several tables.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Property {
+  /// Zero-based index across all declarations. Inherited columns keep it.
   pub number: usize,
+  /// Unqualified key in a row. [`Property::column`] adds the declaring kind.
   pub name: String,
   /// Name of the kind that declares it.
   #[serde(skip)]
   pub of: String,
+  /// Storage type, or the target kind when `link` is nonempty.
   #[serde(rename = "type")]
   pub holds: String,
+  #[doc = "Input scale, including `m`, `mm` or `um` for heights. Plain lines have\nnone."]
   pub unit: Option<String>,
+  #[doc = "Allows known absence for a choice or single link. A missing value can\nstill be unknown."]
   pub optional: bool,
+  #[doc = "An absent required drawing or integer gives schema evidence before rules\nrun."]
   #[serde(default)]
   pub required: bool,
+  /// Common nonempty height reference for surveyed lines. No datum conversion.
   pub datum: Option<String>,
   pub(crate) severity: Option<crate::rule::Severity>,
   pub(crate) height_severity: Option<crate::rule::Severity>,
+  /// Allowed spellings for a restricted text. `None` supplies no such list.
   pub choices: Option<Vec<String>>,
   /// Empty, `one` or `several`.
   pub link: String,
+  /// Minimum count for a link list. Zero permits a known empty list.
   pub at_least: u32,
+  #[doc = "Forward column from which to rebuild incoming links, if this is a reverse\nlink."]
   pub reverse_of: Option<String>,
   /// Numbers of the kinds that it links to.
   #[serde(skip)]
   pub to: Vec<u8>,
 }
-
 impl Property {
   pub(crate) fn can_be_none(&self) -> bool {
     self.optional && (self.choices.is_some() || self.link == "one")
   }
-
+  /// True for a point, polygon or any line type, never for a link to that name.
   pub fn geometry(&self) -> bool {
     self.link.is_empty()
       && matches!(
@@ -123,18 +128,13 @@ impl Property {
       _ => 0,
     }
   }
-
   /// Kind and name, as in the data.
   pub fn column(&self) -> String {
     format!("{}.{}", self.of, self.name)
   }
 }
-
 impl Schema {
-  /// Read a schema.
-  ///
-  /// # Errors
-  /// Says what does not fit. A text that `lox-schema` printed fits.
+  #[doc = include_str!("docs/schema-read.md")]
   pub fn read(text: &str) -> Result<Self, String> {
     #[derive(Deserialize)]
     struct Form {
@@ -246,8 +246,7 @@ impl Schema {
     self.tables.iter().map(|&at| &self.kinds[at])
   }
 
-  /// Numbers of the kinds that a kind covers: its own, or those that are a sort
-  /// of it.
+  /// Expand a base or concrete kind to table numbers in layout order.
   ///
   /// # Errors
   /// Says that there is no such kind.
@@ -260,7 +259,8 @@ impl Schema {
     Ok(found)
   }
 
-  /// The properties of a kind, those of the kinds that it is a sort of first.
+  /// Scan the global property list in declaration order for this table and
+  /// its bases. An unknown number yields no properties.
   pub fn of(&self, kind: u8) -> impl Iterator<Item = &Property> {
     let kind = self.tables.get(usize::from(kind)).map(|&at| &self.kinds[at]);
     let has = move |one: &&Property| kind.is_some_and(|kind| kind.name == one.of || kind.is.contains(&one.of));
@@ -345,7 +345,7 @@ impl Schema {
     self.of(kind).find(|p| p.link == "one" && p.to.contains(&kind))
   }
 
-  /// Name of a kind by its number.
+  /// Concrete table name, or the empty string for an unknown number.
   pub fn table(&self, kind: u8) -> &str {
     let at = self.tables.get(usize::from(kind));
     at.map_or("", |&at| self.kinds[at].name.as_str())

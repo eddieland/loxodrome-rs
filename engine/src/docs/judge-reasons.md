@@ -1,0 +1,13 @@
+| Number | Reason |
+| --- | --- |
+| 0 | `missing_value` |
+| 1 | `missing_link` |
+| 2 | `missing_thing` |
+| 3 | `missing_height` |
+| 4 | `too_short` |
+| 5 | `not_in_data` |
+| 6 | [`SAID`] |
+| 7 | `beyond_reach` |
+| 8 | `arithmetic` |
+| 9 | `cannot_measure` |
+| 10 | `horizon` |

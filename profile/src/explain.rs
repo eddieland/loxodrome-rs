@@ -30,7 +30,26 @@ thread_local! {
   static CURRENT:RefCell<Option<Observer>> = const {RefCell::new(None)};
 }
 
-/// Run a single compiled rule or look up a schema finding. The rule comes
+/// Use a report key such as `gate.steps/west` and a positive budget
+/// multiplier. Check `status` even on success. A refused map returns
+/// `refused`. Without a rule, only a matching schema finding can be
+/// explained.
+///
+/// ```
+/// use loxodrome_profile::explain;
+/// use serde_json::json;
+/// # fn main() -> Result<(), String> {
+/// # let mut layout = json!({"format":3,"crs":"OGC:CRS84","name":"park",
+/// #     "version":1,"limits_by":[],"quantities":{},"kinds":[]});
+/// # layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
+/// # let layout = layout.to_string();
+/// let answer = explain::run(&layout, "{}", "gate.steps/west", &[], &json!({}), 1)?;
+/// assert_eq!(answer["status"], "refused");
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The rule comes
 /// first, followed by its measurement modules. Settings include their text
 /// and local source paths.
 ///
@@ -47,7 +66,8 @@ pub fn run(
   inspect(layout, rows, key, modules, files, times, false)
 }
 
-/// Explain a kept key, optionally trying a single different cell on a copy.
+/// `changed` replaces the whole stored snapshot. Supply a complete
+/// edited snapshot even for a one-cell change. `None` uses the kept one.
 ///
 /// # Errors
 /// As [run], and for malformed snapshots.
