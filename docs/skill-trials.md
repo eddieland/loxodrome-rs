@@ -52,3 +52,15 @@ review must leave any further differences open.
 All six implementations gave the agreed answers. The difference was
 the evidence. All three guided reviews took longer. Two correctly
 withheld sign-off. Only the hull review was ready to close.
+
+## Explain a verdict
+
+Explain the cases from a schema alone. No implementation required.
+
+| Task and check | Alone | With skill | Mistakes |
+| --- | --- | --- | --- |
+| Pear tubs. Unknown size selects five or eight. Four passes, six is a gap, nine fails. Missing count and retired mean gap and skip. | yes / 55 / 61855 | yes / 11 / 3220 | None |
+| Piers and ships. Distinguish an absent or empty starting table, missing list and missing destination table by report fields. | yes / 45 / 65652 | yes / 40 / 34911 | None |
+| Desk loans on trial. Explain four, three, unknown and excluded, empty versus absent passes and exit zero. | yes / 36 / 45374 | yes / 30 / 11410 | None |
+
+No accuracy gain. All three guided answers took less reading.
