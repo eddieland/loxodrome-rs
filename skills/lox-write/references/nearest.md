@@ -32,15 +32,32 @@ about = "From the entrance, with heights above the park datum."
 
 ```python
 from loxodrome.rules import (
-    AtLeast, Example, Input, Length, Measured, draw, emit, fails,
-    meters, mm, near, no_verdict, rule, setting,
+    AtLeast,
+    Example,
+    Input,
+    Length,
+    Measured,
+    draw,
+    emit,
+    fails,
+    meters,
+    mm,
+    near,
+    no_verdict,
+    rule,
+    setting,
 )
 
 from bank.kinds import Gauge, Walk
 
 
-@rule("gauge.deck", version=1, limit=AtLeast("min_height_mm", Length),
-      reach=meters(5), numbers=[Input("radius_m", Length)])
+@rule(
+    "gauge.deck",
+    version=1,
+    limit=AtLeast("min_height_mm", Length),
+    reach=meters(5),
+    numbers=[Input("radius_m", Length)],
+)
 def gauge_deck(gauge: Gauge) -> Measured:
     """Is the nearest boardwalk high enough at its entrance?"""
     for walk in near(Walk, gauge, setting("radius_m", Length)):
