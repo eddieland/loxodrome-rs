@@ -10,7 +10,7 @@ from typing import Any
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.explain import _parts
 
-from .record import replay
+from .record import observe, replay
 
 Record = dict[str, Any]
 _BUDGET = 128
@@ -82,7 +82,28 @@ def shrink(records: list[Record], result: Record, compare: Callable[[list[Record
     best["reduction"] = dict(
         original=len(ids), remaining=len(retained), checks=checked, minimal=minimal, minimum=minimum
     )
+    # The judge only draws things it actually read. Also ask for accepted
+    # rows kept solely to satisfy links, projected in that same frame.
+    if len(retained) <= 32:
+        for record, name in zip(records, ("before", "after")):
+            _context(record, best[name], names)
     return best
+
+
+def _context(record: Record, side: Record, names: list[str]) -> None:
+    answer = side["occurrence"]
+    if not answer.get("origin"):
+        return
+    rows = side["map"]
+    shown = {item["id"] for item in answer["things"]}
+    extra = sorted({r["id"] for n in names for r in rows.get(n) or []} - shown)
+    if not extra:
+        return
+    current = observe(record, json.dumps(rows, ensure_ascii=False), context=extra)
+    projected = current["occurrences"][side["index"]]
+    if projected["origin"] != answer["origin"] or projected["status"] != answer["status"]:
+        raise SchemaError("The map frame or answer changed while drawing the remaining rows.")
+    answer["things"] = projected["things"]
 
 
 def _issues(record: Record) -> set[str]:

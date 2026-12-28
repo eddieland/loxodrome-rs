@@ -128,12 +128,13 @@ def replay(record: Record, rows: str) -> Record:
     return {"engine": engine, "report": report, "evidence": evidence}
 
 
-def observe(record: Record, rows: str) -> Record:
+def observe(record: Record, rows: str, *, context: list[str] | None = None) -> Record:
     """Run the selected key on a candidate map, with its saved settings and budgets."""
     built = record["build"]
     modules = [_decode(built["observed"]), *map(_decode, built["measures"].values())]
+    files = built["files"] if not context else {**built["files"], "context": context}
     result: Record = json.loads(
-        core.decisions(built["layout"], rows, record["key"], modules, json.dumps(built["files"]), built["times"])
+        core.decisions(built["layout"], rows, record["key"], modules, json.dumps(files), built["times"])
     )
     return result
 

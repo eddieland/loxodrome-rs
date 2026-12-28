@@ -189,7 +189,12 @@ fn inspect(
                 .collect();
             }
           }
-          scene(answer);
+          let context = if matches!(input, Input::Decisions) {
+            files["context"].as_array().map_or(&[][..], Vec::as_slice)
+          } else {
+            &[]
+          };
+          scene(answer, context);
           if let Some(key) = answer["gap"]["cause"].as_str()
             && let Some(row) = findings.iter().find(|f| f["key"] == key)
           {
@@ -586,7 +591,7 @@ fn link(_: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()
 
 // Freeze only accepted rows. Rejected geometry is never a drawing.
 // Keep nanodegrees for surveying and the judge's east/north frame for SVG.
-fn scene(answer: &mut Value) {
+fn scene(answer: &mut Value, context: &[Value]) {
   let mut ids = Vec::new();
   let mut add = |v: &Value| {
     if let Some(id) = v.as_str()
@@ -612,6 +617,11 @@ fn scene(answer: &mut Value) {
       Some("link_at" | "parent") => add(&r["value"]),
       _ => {}
     }
+  }
+  // A reduced witness can need other rows to satisfy links. Append
+  // them after the subjects so the original local frame stays fixed.
+  for id in context.iter().take(32) {
+    add(id);
   }
   session::with(|s| {
     let Some(map) = s.map() else { return };

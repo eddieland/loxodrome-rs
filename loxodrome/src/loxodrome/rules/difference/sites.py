@@ -59,7 +59,7 @@ def _python(text: str, name: str, exact: bool) -> int | None:
                 call = field.value
                 if field.arg != "limit" or not isinstance(call, ast.Call):
                     continue
-                if any(isinstance(a, ast.Constant) and a.value == name for a in call.args):
+                if call.args and isinstance(call.args[0], ast.Constant) and call.args[0].value == name:
                     option = next((k.value for k in call.keywords if k.arg == "exact"), None)
                     if not exact or not option:
                         candidates.append(call.lineno)
@@ -130,5 +130,15 @@ def _foreign(text: str, name: str, exact: bool, rust: bool) -> int | None:
                 return None
             close = tokens.index(")", i, end)
             options = [j for j in range(i, min(end, close + 3)) if tokens[j] == "exact"]
-            candidates.append(options[0] if exact and len(options) == 1 else i)
+            if exact and options:
+                j = options[0]
+                if len(options) != 1:
+                    return None
+                if rust and tokens[j - 1 : j + 3] != [".", "exact", "(", ")"]:
+                    return None
+                if not rust and (tokens[j + 1] != ":" or tokens[j + 2] not in ("true", "false")):
+                    return None
+                candidates.append(j)
+            else:
+                candidates.append(i)
     return text.count("\n", 0, positions[candidates[0]]) + 1 if len(candidates) == 1 else None

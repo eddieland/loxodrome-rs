@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from loxodrome.rules.difference import compare
+from loxodrome.rules.difference import compare, evidence
 from loxodrome.rules.difference.record import capture, compile_rule, load
 from loxodrome.rules.difference.sites import declaration
 
@@ -31,6 +31,10 @@ def test_profile_difference_retains_a_referenced_post(runs: tuple[Record, Record
     assert result["status"] == "different", result["reason"]
     step = result["steps"][result["first"]]
     assert step["kind"] == "limit"
+    [comparison] = evidence(before)["comparisons"]
+    assert comparison["raw"] == 1658.614 and comparison["comparison"] == "rounded"
+    assert comparison["limit"] == 1500 and comparison["result"] == "pass"
+    assert {r["id"] for r in result["after"]["occurrence"]["things"]} == {"P", "C", "Q"}
     assert step["before"]["code"]["layer"] == "schema"
     assert step["after"]["code"]["line"] == 3
     assert step["after"]["measured"] == 1659
@@ -84,6 +88,12 @@ def test_cli_in_an_empty_directory(tmp_path: Path) -> None:
     assert data["status"] == "different"
     assert "room.toml:3" in (tmp_path / "one.html").read_text()
     assert json.loads((tmp_path / "small/before.json").read_text()) == data["before"]["map"]
+    mismatch = subprocess.run(
+        [lox, "record", "post.clear/P", RULE, "--map", PARK / "results.json", "--out", tmp_path / "wrong", "--json"],
+        capture_output=True,
+        text=True,
+    )
+    assert mismatch.returncode == 2 and json.loads(mismatch.stdout)["status"] == "cannot tell"
     lost = load(first)
     second.write_bytes(second.read_bytes()[:-1])
     failure = subprocess.run([lox, "difference", first, second, "--json"], capture_output=True, text=True)

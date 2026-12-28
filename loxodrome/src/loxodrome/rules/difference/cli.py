@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 from loxodrome.rules import build
 from loxodrome.rules.errors import SchemaError
 
-from . import compare, uncertain
+from . import compare, evidence, uncertain
 from .record import capture, compile_rule, load, save
 from .view import page, terminal
 
@@ -23,19 +24,30 @@ def run(args: argparse.Namespace) -> int:
             assert rows is not None
             _separate([args.out], [rows, args.profile, args.rule, args.rule.with_suffix(".toml")])
             built = compile_rule(args.rule, make=args.make)
+            use = args.rule.parent.parent
+            base = Path(".") if args.rule.suffix == ".py" else use
             _separate(
-                [args.out], [Path(f) for f in built["sources"]] + [Path(f["file"]) for f in built["files"].values()]
+                [args.out],
+                [
+                    *(base / f for f in built["sources"]),
+                    *(Path(f["file"]) for f in built["files"].values()),
+                    use / "budgets.toml",
+                    *(use / "measures" / name for name in built["measures"]),
+                ],
             )
             record = capture(built, args.key, rows, args.profile)
+            observed = evidence(record)
             save(args.out, record)
-            evidence = record["evidence"]
             print(
-                json.dumps(evidence, ensure_ascii=False, allow_nan=False, indent=2)
+                json.dumps(observed, ensure_ascii=False, allow_nan=False, indent=2)
                 if args.json
-                else f"{args.key} · {evidence['status']} · {args.out}"
+                else f"{args.key} · {observed['status']} · {args.out}"
             )
-            return 0 if evidence["status"] not in ("refused", "stopped") else 2
-        except (ValueError, SchemaError) as error:
+            return 0
+        except (OSError, ValueError, SchemaError, subprocess.CalledProcessError) as error:
+            if args.json:
+                print(json.dumps(uncertain(str(error), args.key)))
+                return 2
             raise SchemaError(f"cannot tell — {error}") from None
 
     maps = [args.maps / name for name in ("before.json", "after.json")] if args.maps else []

@@ -208,7 +208,7 @@ def _summary(side: Record, limits: list[Record], name: str) -> str:
     if gap := answer.get("gap"):
         missing = answer.get("missing", {})
         prop = missing.get("property")
-        return _gap(gap) + (f" · {prop}" if prop else "")
+        return _gap(gap) + (f" · {prop}" if prop and prop != gap["about"] else "")
     for step in limits:
         event = step[name]
         if event and event["result"] == side["status"]:
@@ -228,7 +228,7 @@ def _summary(side: Record, limits: list[Record], name: str) -> str:
             where = "above" if delta > 0 else "below"
             by = f"{abs(delta)} {unit}".strip()
             return f"{value} is {by} {where} the {limit} limit."
-    return STATUS[side["status"]] + ". No passing comparison was recorded."
+    return STATUS[side["status"]].rstrip(".") + "."
 
 
 def _choose(
@@ -261,6 +261,31 @@ def _choose(
                 event["code"] = event["upper_setting" if high else "setting"]
             old, new = (amount(e["upper" if high else "limit"], e["unit"]) for e in (a, b))
             return step, f"The reading stayed the same. The limit changed from {old} to {new}."
+    # A blocked read that ended the job is stronger evidence than some
+    # other value that happened to change earlier on the same drawing.
+    for name in ("before", "after"):
+        side = before if name == "before" else after
+        if side["status"] != "gap":
+            continue
+        gap = side["occurrence"].get("gap", {})
+        site = side["occurrence"].get("code") or {}
+        blocked = [
+            step
+            for step in steps
+            if step["kind"] == "read"
+            and step["before"]
+            and step["after"]
+            and step[name].get("known") is False
+            and step[name].get("code") == {k: site.get(k) for k in ("file", "line")}
+            and step["before"].get("known") != step["after"].get("known")
+        ]
+        if site and len(blocked) == 1:
+            step = blocked[0]
+            entry = step[name]
+            if (gap.get("cause") or "").startswith("schema.missing_target/"):
+                which = "now" if name == "after" else "previously"
+                return step, f"{entry['id']}.{entry['property']} {which} points to missing {gap['about']}."
+            return step, _read_change(step["before"], step["after"])
     # Earlier readings of another vertex or a passing limit can also vary.
     for limit in limits:
         a, b = limit["before"], limit["after"]
@@ -307,17 +332,28 @@ def _choose(
                 "The calculation changed the reading."
             )
     if {before["status"], after["status"]} == {"no_comparison", "gap"}:
-        events = {}
+        # Align the guard with the read which ran in its place. Both
+        # must be unique in the unmatched part of the executed path.
+        choice: Record = {"kind": "branch"}
+        indices = []
         for side, name in [(before, "before"), (after, "after")]:
-            candidates = [s[name] for s in steps if s[name]]
+            other = "after" if name == "before" else "before"
+            candidates = [(i, s[name]) for i, s in enumerate(steps) if s[name] and not s[other]]
             if side["status"] == "no_comparison":
-                guards = [e for e in candidates if e["kind"] == "branch"]
-                events[name] = (guards or candidates)[-1]
+                candidates = [(i, e) for i, e in candidates if e["kind"] == "branch"]
             else:
-                events[name] = candidates[-1]
-        choice: Record = {"kind": "exit", **events}
-        steps.append(choice)
-        return choice, "One path ended without a comparison. The other needed a missing value."
+                candidates = [(i, e) for i, e in candidates if e["kind"] == "read" and e.get("known") is False]
+            # A single null guard can compile to several Wasm tests.
+            # Use its final transfer only when all have the same location.
+            if not candidates or any(e.get("code") != candidates[-1][1].get("code") for _, e in candidates):
+                raise SchemaError("The skipped guard or missing read could not be placed uniquely.")
+            index, event = candidates[-1]
+            indices.append(index)
+            choice[name] = event
+        for index in sorted(indices, reverse=True):
+            steps.pop(index)
+        steps.insert(min(indices), choice)
+        return choice, "One path stopped at the guard. The other reached a missing value first."
     if (before["status"] == "not_judged" or after["status"] == "not_judged") and before.get("link"):
         choice = {"kind": "link"}
         for side, name in [(before, "before"), (after, "after")]:
@@ -332,6 +368,8 @@ def _read_change(a: Record, b: Record) -> str:
     who = f" on {a['id']}" if a.get("id") else ""
     if a["op"] in ("geometry_height", "vertex_height"):
         prop = "height"
+    if a["op"] == "knows_height":
+        return f"The height{who} is now " + ("known." if b.get("value") else "unknown.")
     if a["op"] == "area_holds":
         where = "inside" if b["value"] else "outside"
         return f"The tested point is now {where} {a['id']}."
@@ -343,6 +381,8 @@ def _read_change(a: Record, b: Record) -> str:
         return f"The {prop}{who} is now unknown."
     if a.get("known") is False:
         return f"The {prop}{who} is now known."
+    if a.get("known") and b.get("known") and b.get("value") is None:
+        return f"{a['id']}.{prop} is now explicitly null."
     if a.get("value") is not None and b.get("value") is not None:
         old, new = (amount(e["value"], e.get("unit", ""), True) for e in (a, b))
         return f"The {prop}{who} changed from {old} to {new}."

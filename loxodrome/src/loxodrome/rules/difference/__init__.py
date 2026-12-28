@@ -13,10 +13,26 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.explain import _parts
 from loxodrome.rules.explain.facts import complete
 
-from .align import decisions
+from .align import _limits, decisions
 from .effects import isolate
 
 Record = dict[str, Any]
+
+
+def evidence(record: Record) -> Record:
+    """The original observed jobs and the engine's comparisons in occurrence order."""
+    side = _side(record)
+    comparisons: list[Record] = []
+    for index, answer in enumerate(side["occurrences"]):
+        side.update(index=index, occurrence=answer)
+        comparisons.extend(dict(item, occurrence=index) for item in _limits(side))
+    return {
+        **record["evidence"],
+        "format": 1,
+        "engine": record["engine"],
+        "key": record["key"],
+        "comparisons": comparisons,
+    }
 
 
 def compare(before: Record, after: Record) -> Record:
