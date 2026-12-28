@@ -121,6 +121,8 @@ def test_commands(tmp_path: Path) -> None:
                     passing.append((occurrence["status"], reading["measured"], reading["unit"]))
                 if args[0] == "bin.fill/F":
                     drift = answer.get("warning", "")
+                if "--rule" in args:
+                    assert not answer.get("warning")
             else:
                 assert "801 mm" in text
         if command == "find" and "--like" not in args:

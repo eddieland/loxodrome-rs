@@ -17,6 +17,8 @@ With an installed wheel, use `lox` directly.
 - **New project.** Make a folder such as `park/` with `schema.toml`
   and `rules/` inside. Work there. Use `from kinds import Bin` as in the
   [complete example](skills/lox-write/references/bin.md).
+  From the root, `uv run --locked --directory park lox check .`
+  runs inside `park/` with the same imports.
 - **Existing package.** Start where its imports begin. For
   `from example.playground.kinds import Swing`, stay at the archive root.
   Use `example/playground` in place of `.` and prefix the paths too.

@@ -61,6 +61,9 @@ Here A passes at 800 mm. The short list in `try` (`map.nearly_fail`)
 can show the reading before rounding and omits other passes.
 For an expected skip, check the row and look for `off`
 or `no_comparison`. A missing row or rule needs investigation.
+With `each`, a known empty list can schedule zero jobs. Explain on
+the first id can say `not_judged`. Check the list and all link keys
+before concluding there was nothing to compare.
 
 Match the union of full keys, including both ends, targets and stations.
 Keep repeated occurrences. For each, compare finding, pass, gap and
@@ -75,6 +78,19 @@ inequalities. Ask which should stand. Keep a regression example and
 the original difference even after fixing it. Reconcile every row
 against recorded decisions. A zero net change in counts proves little.
 
+## Check a compiled file
+
+Judge takes the source folder. To check an exported Python rule against
+the saved build, stay in that folder and name the module explicitly.
+Read any `warning` even if the key gives the same verdict.
+
+```sh
+lox compile rules/bin_fill.py --out compiled/bin_fill.wasm
+lox explain 'bin.fill/B' . --rule compiled/bin_fill.wasm --map map.json --report port.json --json
+```
+
+This checks one key. Replay the kept run to compare the whole report.
+
 ## Compare more maps
 
 If a trusted adapter called old.py reads one map on standard input
@@ -83,6 +99,11 @@ and prints a JSON array of findings, run this too.
 ```sh
 lox fuzz rules/bin_fill.py --against 'cmd:python old.py' --seed 17 --cases 12
 ```
+
+For a script with fixed rows, put the adapter outside the rule. Feed
+the supplied rows into the old calculation. Check it against the
+frozen input first. Record any maps the old inputs cannot represent.
+Keep these cases open. Never turn them into an empty list of faults.
 
 Return `key`, `measured` and `unit` per finding. Write progress to stderr.
 For slow startup use the `stream:` prefix instead. Read one request per
