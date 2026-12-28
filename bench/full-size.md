@@ -162,3 +162,20 @@ is space. The native command drops input text before judging. For large
 mixed maps, put `units` before the tables. Rows needing recovery, an edit
 header, a coverage window or a late unit declaration can force a retry
 with the general reader and its original peak.
+
+## Packed input
+
+On the same rows with one worker the [packed reader](../docs/tables.md#packed-snapshots-for-the-native-judge)
+cut loading excluding links from 10.12 s (batched JSON) to 1.29 s at
+1M. The entire process took 10.31 s and peaked at 618 MiB. At 100k the
+figures were 0.075 s loading, 1.21 s total and 79 MiB. Both outputs
+matched the original JSON reports with `cmp`. These runs shared the
+machine with a separate serial job. The input comes straight from the
+generator. No JSON conversion is in the timed command.
+
+```sh
+n=1000000
+python3 -m bench.full_size.packed target/full/$n.lox "$n"
+python3 bench/full_size/run.py target/full/$n.lox target/full/pack$n target/release/lox-judge --packed
+cmp target/full/base$n.report target/full/pack$n.report
+```

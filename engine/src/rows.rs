@@ -3,6 +3,8 @@
 //! unit.
 
 mod named;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod packed;
 mod refusal;
 #[cfg(not(target_arch = "wasm32"))]
 mod snapshot;

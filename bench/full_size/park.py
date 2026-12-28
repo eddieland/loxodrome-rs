@@ -200,6 +200,11 @@ def generate(path: Path, size: int, seed: int, night: int, edits: bool) -> None:
                     sep = ",\n"
             out.write("]")
         out.write("}\n")
+    oracle(path, districts, planted)
+
+
+def oracle(path: Path, districts: int, planted: dict[int, str]) -> None:
+    """Write exact keys and gap count without consulting any rule."""
     expected = [
         key + ("@C" + key.split("/C")[1][:-2] + "01#12" if key.startswith("chute.") else "") for key in planted.values()
     ]

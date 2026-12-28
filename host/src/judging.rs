@@ -1,9 +1,10 @@
-//! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--budgets FILE]
-//! [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`:
-//! checks the examples of each rule, judges the map, and prints the report,
-//! with `--text` as lines for people. The
+//! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
+//! [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json
+//! MODULE.wasm…`: checks the examples of each rule, judges the map, and prints
+//! the report, with `--text` as lines for people. The
 //! modules are rules, and the measurements that they call. `--cost` says on the
 //! error output what each rule asked of each of them on the map.
+//! `--packed` reads a LOXROW1 file instead of JSON.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
@@ -31,7 +32,7 @@ use serde_json::{Value, json};
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -230,6 +231,11 @@ pub fn from_files(
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
+  let packed = given.iter().any(|one| one == "--packed");
+  given.retain(|one| one != "--packed");
+  if packed && !sources.is_empty() {
+    return Err("--packed is for compiled modules with lox-judge".into());
+  }
   let asked = (budgets_given(&mut given)?, grants_given(&mut given)?);
   let profile = profile_given(&mut given)?;
   let [schema, rows, modules @ ..] = given.as_slice() else {
@@ -239,21 +245,36 @@ pub fn from_files(
     schema,
     rows,
     (modules, sources),
-    (cost, timings),
+    Options {
+      cost,
+      timings,
+      packed,
+      record_passes,
+    },
     &asked,
     &profile,
-    record_passes,
   )
+}
+
+struct Options {
+  cost: bool,
+  timings: bool,
+  packed: bool,
+  record_passes: bool,
 }
 
 fn run(
   schema: &str,
   map_file: &str,
   (modules, sources): (&[String], &BTreeMap<String, String>),
-  (cost, timings): (bool, bool),
+  Options {
+    cost,
+    timings,
+    packed,
+    record_passes,
+  }: Options,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
-  record_passes: bool,
 ) -> Result<Value, String> {
   let start = || timings.then(|| Clock::start(false));
   let setup = start();
@@ -335,36 +356,41 @@ fn run(
     clock.end("setup", None);
   }
   let load = start();
-  let data = match text(map_file) {
-    Ok(text) => text,
-    Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
-  };
-  // A source run can travel separately from the map. Identify the bytes
-  // actually read, including a refused map, before returning the result.
-  let digest = (!sources.is_empty()).then(|| loxodrome_digest::digest(data.as_bytes()));
-  let identify = |mut report: Value| {
-    if let Some(value) = digest {
-      report["map_digest"] = value.into();
-    }
-    report
-  };
-  let map = match rows::open(layout, &data, || {
+  let before_links = || {
     let links = start();
     move || {
       if let Some(clock) = links {
         clock.end("links", None);
       }
     }
-  }) {
-    Ok(map) => map,
-    Err(error) => {
-      return Ok(identify(crate::refused(
-        rows::refused(&schema, &data, &error),
-        record_passes,
-      )));
+  };
+  let mut digest = None;
+  let map = if packed {
+    let opened = fs::File::open(map_file)
+      .map_err(|error| format!("{map_file}: {error}"))
+      .and_then(|file| rows::packed::open(layout, std::io::BufReader::new(file), before_links));
+    match opened {
+      Ok(map) => map,
+      Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
+    }
+  } else {
+    let data = match text(map_file) {
+      Ok(text) => text,
+      Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
+    };
+    // Identify the exact bytes even on a refusal, then release the text.
+    digest = (!sources.is_empty()).then(|| loxodrome_digest::digest(data.as_bytes()));
+    match rows::open(layout, &data, before_links) {
+      Ok(map) => map,
+      Err(error) => {
+        let mut report = crate::refused(rows::refused(&schema, &data, &error), record_passes);
+        if let Some(value) = digest {
+          report["map_digest"] = value.into();
+        }
+        return Ok(report);
+      }
     }
   };
-  drop(data);
   if let Some(clock) = load {
     clock.end("load_including_links", None);
     let tree = Clock::start(false);
@@ -403,7 +429,10 @@ fn run(
       );
     }
   }
-  Ok(identify(said))
+  if let Some(value) = digest {
+    said["map_digest"] = value.into();
+  }
+  Ok(said)
 }
 
 /// A rule that says what its examples expect.
