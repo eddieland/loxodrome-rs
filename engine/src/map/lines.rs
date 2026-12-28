@@ -53,38 +53,45 @@ impl Survey {
 
 #[derive(Default, Debug)]
 pub(super) struct Lines {
-  slots: Vec<Slot>,
   heights: Vec<i64>,
   missing: Vec<u64>,
   pub(crate) failures: BTreeMap<Thing, Vec<Failure>>,
 }
 
-#[derive(Default, Debug, Clone, Copy)]
-struct Slot {
-  property: usize,
-  length_um: f64,
-  first_z: usize,
+// The geometry property belongs to the table. All point rows share
+// the same zero length. Only surveyed lines need a height offset.
+#[derive(Default, Debug)]
+pub(super) struct Plans {
+  property: Option<usize>,
+  point: bool,
+  lengths: Vec<f64>,
+  first_z: Vec<usize>,
 }
 
-impl Lines {
-  pub(super) fn store(&mut self, t: Thing, p: &Property, plan: &[crate::frame::Ecef], z: &[i64]) {
-    let meters: f64 = plan.windows(2).map(|edge| chord_m(edge[0], edge[1])).sum();
-    let slot = Slot {
-      property: p.number,
-      length_um: meters * 1e6,
-      first_z: if z.is_empty() { usize::MAX } else { self.heights.len() },
-    };
-    if self.slots.len() <= t as usize {
-      self.slots.resize(t as usize + 1, Slot::default());
+impl Plans {
+  pub(super) fn store(&mut self, row: usize, p: &Property, plan: &[crate::frame::Ecef], z: &[i64], lines: &mut Lines) {
+    self.property = Some(p.number);
+    self.point = p.holds == "point";
+    let at = if self.point { 0 } else { row };
+    if self.lengths.len() <= at {
+      self.lengths.resize(at + 1, 0.0);
     }
-    self.slots[t as usize] = slot;
+    let meters: f64 = plan.windows(2).map(|edge| chord_m(edge[0], edge[1])).sum();
+    self.lengths[at] = meters * 1e6;
+    if p.survey() == 0 {
+      return;
+    }
+    if self.first_z.len() <= row {
+      self.first_z.resize(row + 1, usize::MAX);
+    }
+    self.first_z[row] = if z.is_empty() { usize::MAX } else { lines.heights.len() };
     for &height in z {
       if height == ABSENT {
-        let i = self.heights.len();
-        self.missing.resize(i / 64 + 1, 0);
-        self.missing[i / 64] |= 1 << (i % 64);
+        let i = lines.heights.len();
+        lines.missing.resize(i / 64 + 1, 0);
+        lines.missing[i / 64] |= 1 << (i % 64);
       }
-      self.heights.push(height);
+      lines.heights.push(height);
     }
   }
 }
@@ -93,7 +100,8 @@ impl Lines {
 #[derive(Clone, Copy)]
 pub struct Line<'a> {
   map: &'a Map,
-  slot: &'a Slot,
+  plans: &'a Plans,
+  row: usize,
   thing: Thing,
 }
 
@@ -101,13 +109,13 @@ impl Line<'_> {
   /// Sum of plan chords, in micrometers.
   #[inline]
   pub fn length_um(self) -> f64 {
-    self.slot.length_um
+    self.plans.lengths[self.row]
   }
 
   /// Whole micrometers, only for a sound survey with an observation here.
   #[inline]
   pub fn height_um(self, index: usize) -> Option<i64> {
-    if self.map.failure(self.thing, self.slot.property).is_some() {
+    if self.map.failure(self.thing, self.plans.property?).is_some() {
       return None;
     }
     self.height(index)
@@ -115,10 +123,11 @@ impl Line<'_> {
 
   pub(crate) fn height(self, index: usize) -> Option<i64> {
     let lines = &self.map.lines;
-    if self.slot.first_z == usize::MAX || index >= self.map.count[self.thing as usize] as usize {
+    let first = *self.plans.first_z.get(self.row)?;
+    if first == usize::MAX || index >= self.map.count[self.thing as usize] as usize {
       return None;
     }
-    let i = self.slot.first_z + index;
+    let i = first + index;
     if lines
       .missing
       .get(i / 64)
@@ -132,17 +141,23 @@ impl Line<'_> {
 
 impl Map {
   pub(crate) fn geometry_property(&self, t: Thing) -> Option<usize> {
-    let slot = self.lines.slots.get(t as usize)?;
-    self.geometry(t, slot.property).map(|_| slot.property)
+    let plans = &self.tables.get(usize::from(self.kind(t)))?.plans;
+    (self.count[t as usize] > 0).then_some(plans.property?)
   }
 
   /// The named plan, only for a live owner of this exact property.
   #[inline]
   pub fn geometry(&self, t: Thing, property: usize) -> Option<Line<'_>> {
-    let slot = self.lines.slots.get(t as usize)?;
-    (slot.property == property && self.kind(t) != super::NOT_HERE && self.count[t as usize] > 0).then_some(Line {
+    let k = usize::from(self.kind(t));
+    let plans = &self.tables.get(k)?.plans;
+    if plans.property != Some(property) || self.count[t as usize] == 0 {
+      return None;
+    }
+    let row = if plans.point { 0 } else { self.rows[t as usize] as usize };
+    Some(Line {
       map: self,
-      slot,
+      plans,
+      row,
       thing: t,
     })
   }

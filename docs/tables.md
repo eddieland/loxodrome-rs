@@ -246,6 +246,45 @@ A Python rule compiles to WebAssembly and must give the same answer in hosts tha
 
 [Input examples that fail](../tests/test_tables.py) · [Timings and design choices](../bench/tables.md)
 
+## Packed snapshots for the native judge
+
+For repeated full runs from a typed source, `lox-judge --packed` reads
+one file directly into map columns. See the [example exporter](../bench/full_size/packed.py)
+and [large map guide](large-maps.md). This is a strict, global CRS84
+snapshot. Supply complete tables and forward links. Omit a table only
+when unknown. Use ordinary JSON for windows, edits and recovering bad
+cells. Truncated frames, duplicate ids or malformed values refuse the
+whole file. Link resolution and reverse coverage still belong to the
+engine.
+
+All integers and IEEE doubles are little-endian. A string is a u32 byte
+count then that many UTF-8 bytes. Ids and link targets obey the usual id
+rules. Use this order.
+
+1. Write the eight ASCII bytes `LOXROW1\n` (the last is LF) and the 16
+   ASCII hex digits of the layout digest.
+2. Write a u32 frame byte count (at most 8 MiB), a u8 concrete kind
+   number and zero to 8,192 complete rows. The count includes the kind.
+   Repeat for more rows or other kinds. A frame with only the kind
+   supplies an empty table. Keep each table in source order.
+3. Each row starts with its id string. Visit inherited and local fields
+   together by increasing layout property number, skipping reverse links.
+   For geometry write a u32 vertex count and i64 pairs (longitude,
+   latitude) in nanodegrees. Use zero vertices only for an absent optional
+   drawing. Add an i64 height **in micrometres** to each surveyed vertex.
+   Use i64 minimum for an unmeasured optional sample.
+4. Every other field has a u8 tag. Zero is unknown. One means explicitly
+   empty for an optional value or a list. Two introduces a value. A link
+   is a u32 count followed by that many id strings (one for a single
+   link). A text is a string. All numbers use f64, including flags
+   (0 or 1), whole numbers and quantities (whole base units). Apply the
+   [contract's rounding](../contract.md) at export.
+5. End with a zero u32 count and immediate EOF. Never concatenate snapshots.
+
+To [keep a packed input](keep.md#packed-maps-and-workers), use
+`lox judge --packed --map map.lox --keep run.lox`. Give the resulting
+run to replay or to the Arrow exporter below.
+
 ## Export a kept map
 
 ```python

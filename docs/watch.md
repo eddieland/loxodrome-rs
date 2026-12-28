@@ -21,3 +21,8 @@ A `missing_table` change names a table in `key` and lists the affected rule ids 
 
 Watch polls file metadata every 40 ms (200 ms for helpers and measures) and
 waits one quiet interval. A limit edit reuses the open map and saved readings.
+
+Changing the map bytes reopens the map and invalidates the saved readings
+for the entire rule. Separate `--once` processes keep the previous comparison
+on disk. They do not share a live map. See the [second-night experiment](../bench/full-size.md#second-night)
+for the measured costs of both kinds of reuse.

@@ -34,6 +34,24 @@ To [publish the inspection](louvre.md), try `lox report run.lox --to louvre --dr
 first. Remove `--dry-run` to send the page. The archive stays local. Any
 omissions to fit the page leave the kept report and offline HTML unchanged.
 
+## Packed maps and workers
+
+```sh
+lox judge . --map map.lox --packed --jobs 4 --keep run.lox
+lox replay run.lox --jobs 2
+```
+
+Use `--packed` when judging a [LOXROW1 map](tables.md#packed-snapshots-for-the-native-judge).
+The archive stores the usual snapshot and the digest of the original packed
+bytes. Replay needs only the archive. Choose `--jobs N` or `--jobs auto`
+independently on either command. One worker is the default.
+
+Format 1 limits the uncompressed snapshot and report to 256 MiB each and
+the map to two million live rows and 32 million cells. Only refused JSON
+input can be kept verbatim. Capture and replay need the complete report
+in memory and refuse `--spill`. For larger runs use
+[the nightly command](large-maps.md) and retain the inputs separately.
+
 ## From an open map
 
 With `park` and `points` from [Two posts](tables.md#two-posts), keep the

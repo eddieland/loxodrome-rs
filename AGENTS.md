@@ -51,6 +51,8 @@ Exit codes for `lox judge` and `lox-judge` in priority order are 2 for setup or 
 
 ## If it is slow
 
+For a [large nightly run](docs/large-maps.md), give the native `lox-judge` compiled modules and `--jobs auto --timings`. Read each rule’s time and step count on stderr. A cap set by `--rule-steps ID=N` can leave a whole-rule `budget` gap.
+
 Profile a representative map. A small one can finish too quickly for line timings. Look for the busiest lines, slowest things, calls to the engine and any suggestions under `Try next`. Change one thing at a time. Look for `finds the same` on the next run. If the change in results is intentional, give the rule a new `version`. Use `json=1` for machine-readable output.
 
 ## Which one to copy

@@ -128,4 +128,22 @@ If either side of an edit has rejected rows, reconsider all subjects. A repair c
 
 ## Threads
 
-The engine stores maps and temporary values on one thread. So a rule in the native host belongs to the thread that opened it, and its type does not let it go to another one. To judge on several threads, open the map and the rules on each.
+A rule, its guest and its temporary drawings stay on their opening thread.
+For `lox-judge --jobs N`, the main thread checks examples and settings once.
+A worker opens its own handles for the same compiled modules. The engine
+lends all workers one set of map columns and one spatial tree. While
+the map is lent out, edits are unavailable. Whole rules keep their own
+subject order, guest fuel and evidence for profile notes. The host merges
+their answers in module order.
+
+`--rule-steps ID=N` can lower the whole-rule allowance. On exhaustion
+the report marks the rule stopped and gives a single open budget gap.
+`--timings` shows the calls, charged steps and time for each rule by id.
+On Linux x86-64 it also shows CPU time and process peak RSS to date.
+
+For JSON output, `--spill DIR` writes sorted scratch files every 4,096
+first subjects and at rule end. Only a successful rule commits its files.
+A stable merge reads up to 32 runs at once per list, including any recorded
+passes. One first subject can still produce a large batch. The engine also
+holds validation findings in memory. See the
+[measurements](https://github.com/eddieland/loxodrome-rs/blob/main/bench/full-size.md).

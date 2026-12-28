@@ -13,10 +13,38 @@ pub const LARGEST: f64 = 9_007_199_254_740_992.0;
 /// FNV-1a of 64 bits. It is for changes that people make, not for somebody who
 /// wants to deceive.
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
-  let hash = bytes.as_ref().iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+  format!("{:016x}", extend(OFFSET, bytes.as_ref()))
+}
+
+const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+fn extend(hash: u64, bytes: &[u8]) -> u64 {
+  bytes.iter().fold(hash, |hash, byte| {
     (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-  });
-  format!("{hash:016x}")
+  })
+}
+
+/// Identify a packed input during loading without reading the file twice.
+pub struct Reader<R>(R, u64);
+
+impl<R> Reader<R> {
+  /// Start at the first byte read through this wrapper.
+  pub fn new(input: R) -> Self {
+    Self(input, OFFSET)
+  }
+
+  /// Digest of exactly the bytes read so far.
+  pub fn digest(&self) -> String {
+    format!("{:016x}", self.1)
+  }
+}
+
+impl<R: std::io::Read> std::io::Read for Reader<R> {
+  fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    let n = self.0.read(buf)?;
+    self.1 = extend(self.1, &buf[..n]);
+    Ok(n)
+  }
 }
 
 /// The digest of a schema, from its layout as JSON.

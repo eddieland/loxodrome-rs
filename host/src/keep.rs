@@ -9,7 +9,7 @@ use loxodrome_engine::map::Map;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::{VERSION, rows, session};
 #[cfg(feature = "replay")]
-pub use native::replay_file;
+pub use native::{replay_command, replay_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -18,9 +18,10 @@ use crate::judging::{self, Module};
 const MIB: usize = 1 << 20;
 const MAX_HEADER: usize = 64 * 1024;
 const MAX_BYTES: usize = 512 * MIB;
+const MAX_MAP: usize = 256 * MIB;
 const FIXED: [(&str, usize); 6] = [
   ("schema", 4 * MIB),
-  ("map", 256 * MIB),
+  ("map", MAX_MAP),
   ("profile", MIB),
   ("budgets", MIB),
   ("settings", 4 * MIB),
@@ -89,6 +90,16 @@ fn slot(n: usize) -> (String, usize) {
   }
 }
 
+fn check_map_size(bytes: usize) -> Result<(), String> {
+  if bytes > MAX_MAP {
+    return Err(format!(
+      "The kept map is too large. Format 1 allows {} MiB before compression. Omit --keep to judge it.",
+      MAX_MAP / MIB
+    ));
+  }
+  Ok(())
+}
+
 /// Limit for inflation, checked before allocating space for any part.
 ///
 /// # Errors
@@ -109,6 +120,16 @@ struct Settings {
 /// A compiled rule or measurement, its diagnostic label, source digest and
 /// optional settings from beside the module.
 pub type Build = (String, Vec<u8>, Option<String>, String);
+
+/// Only capture opens a packed file. Replay always uses the stored snapshot.
+pub enum Input<'a> {
+  /// Original JSON input, saved verbatim on refusal.
+  Rows(&'a str),
+  /// A global LOXROW1 snapshot.
+  Packed(&'a std::path::Path),
+  /// The map already selected by the caller.
+  Selected,
+}
 
 /// The original evidence and answer. No filesystem lookup during replay.
 pub struct Run {
@@ -135,6 +156,31 @@ impl Run {
     passes: bool,
     modules: Vec<Build>,
   ) -> Result<Self, String> {
+    Self::capture_with(
+      schema,
+      data.map_or(Input::Selected, Input::Rows),
+      profile,
+      budgets,
+      passes,
+      modules,
+      1,
+    )
+  }
+
+  /// As [Self::capture], with an explicit map source and worker count.
+  /// Scheduling does not change what travels in the file.
+  ///
+  /// # Errors
+  /// As [Self::capture]. Format 1 cannot store a refused binary input.
+  pub fn capture_with(
+    schema: String,
+    input: Input<'_>,
+    profile: String,
+    budgets: String,
+    passes: bool,
+    modules: Vec<Build>,
+    jobs: usize,
+  ) -> Result<Self, String> {
     let modules = modules
       .into_iter()
       .map(|(name, bytes, source, beside)| Module {
@@ -159,43 +205,60 @@ impl Run {
       },
     };
     let layout = Schema::read(&run.schema)?;
-    if let Some(text) = data {
-      let mut map = Map::new(layout)?;
-      run.settings.map_digest = digest(text.as_bytes());
-      match rows::edit(&mut map, text) {
-        Ok(_) => {
-          run.map = map.snapshot()?;
-          run.report = run.judge(|| Ok(Some(map)))?;
-        }
-        Err(error) => {
-          run.settings.refused = true;
-          run.map = text.to_owned();
-          run.report = run.judge(|| Err(rows::refused(&run.schema, text, &error)))?;
+    match input {
+      Input::Rows(text) => {
+        run.settings.map_digest = digest(text.as_bytes());
+        match rows::open(layout, text, || || ()) {
+          Ok(map) => {
+            run.map = map.snapshot()?;
+            run.report = run.judge(jobs, || Ok(Some(map)))?;
+          }
+          Err(error) => {
+            run.settings.refused = true;
+            run.map = text.to_owned();
+            run.report = run.judge(jobs, || Err(rows::refused(&run.schema, text, &error)))?;
+          }
         }
       }
-    } else {
-      run.map = session::with(|s| {
-        let map = s.map().ok_or("No map is open.")?;
-        if map.schema.digest != layout.digest {
-          return Err("The open map belongs to a different schema.".into());
-        }
-        map.snapshot()
-      })?;
-      run.settings.map_digest = digest(run.map.as_bytes());
-      run.report = run.judge(|| Ok(None))?;
+      Input::Packed(path) => {
+        let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut input = loxodrome_digest::Reader::new(std::io::BufReader::new(file));
+        let map = rows::packed::open(layout, &mut input, || || ()).map_err(|why| {
+          format!("Cannot keep a refused packed map. Format 1 can only save refused JSON input. {why}")
+        })?;
+        run.settings.map_digest = input.digest();
+        run.map = map.snapshot()?;
+        // Packed bytes can fit even when the stored snapshot cannot.
+        check_map_size(run.map.len())?;
+        run.report = run.judge(jobs, || Ok(Some(map)))?;
+      }
+      Input::Selected => {
+        run.map = session::with(|s| {
+          let map = s.map().ok_or("No map is open.")?;
+          if map.schema.digest != layout.digest {
+            return Err("The open map belongs to a different schema.".into());
+          }
+          map.snapshot()
+        })?;
+        run.settings.map_digest = digest(run.map.as_bytes());
+        run.report = run.judge(jobs, || Ok(None))?;
+      }
     }
     Ok(run)
   }
 
-  fn judge(&self, input: impl FnOnce() -> Result<Option<Map>, Value>) -> Result<Value, String> {
+  fn judge(&self, jobs: usize, input: impl FnOnce() -> Result<Option<Map>, Value>) -> Result<Value, String> {
     let asked = (loxodrome_schema::read_budgets(&self.budgets)?, u32::MAX);
     let mut report = judging::judge(
       &self.schema,
       &self.settings.modules,
-      false,
+      judging::Options {
+        jobs,
+        record_passes: self.settings.record_passes,
+        ..Default::default()
+      },
       &asked,
       &self.profile,
-      self.settings.record_passes,
       input,
     )?;
     report["map_digest"] = self.settings.map_digest.clone().into();
@@ -207,6 +270,7 @@ impl Run {
   /// # Errors
   /// A part or the complete run is too large.
   pub fn pack(&self) -> Result<(String, Vec<u8>), String> {
+    check_map_size(self.map.len())?;
     let options = serde_json::to_vec(&self.settings).map_err(|e| e.to_string())?;
     let report = self.report.to_string();
     let fixed = [
@@ -297,16 +361,24 @@ impl Run {
   /// # Errors
   /// Malformed snapshots, incompatible schemas or setup failures.
   pub fn replay(&self) -> Result<Value, String> {
+    self.replay_with(1)
+  }
+
+  /// As [Self::replay], with a local choice of worker count.
+  ///
+  /// # Errors
+  /// As [Self::replay].
+  pub fn replay_with(&self, jobs: usize) -> Result<Value, String> {
     let schema = Schema::read(&self.schema)?;
     if self.settings.refused {
       let mut map = Map::new(schema)?;
-      self.judge(|| {
+      self.judge(jobs, || {
         rows::edit(&mut map, &self.map).map_err(|e| rows::refused(&self.schema, &self.map, &e))?;
         Ok(Some(map))
       })
     } else {
       let map = Map::from_snapshot(schema, &self.map)?;
-      self.judge(|| Ok(Some(map)))
+      self.judge(jobs, || Ok(Some(map)))
     }
   }
 
@@ -381,6 +453,13 @@ mod tests {
   use serde_json::{Value, json};
 
   use super::{Run, length};
+
+  #[test]
+  fn packed_capture_checks_the_expanded_map_limit() {
+    assert!(super::check_map_size(256 * super::MIB).is_ok());
+    let error = super::check_map_size(256 * super::MIB + 1).unwrap_err();
+    assert!(error.contains("256 MiB before compression"));
+  }
 
   #[test]
   fn fixed_members_and_bounded_lengths() {

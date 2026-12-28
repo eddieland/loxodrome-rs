@@ -84,6 +84,7 @@ fn judged_granting(name: &str, posts: usize, rules: &[Vec<u8>], budgets: Option<
   }
   let said = command.output().expect("it runs");
   let report: Value = serde_json::from_slice(&said.stdout).expect("it prints a report");
+  assert!(said.stdout == format!("{report:#}\n").as_bytes());
   let stopped = report["stopped"] != json!([]);
   let code = if stopped {
     1
@@ -352,6 +353,84 @@ fn a_profile_that_does_not_fit() {
 }
 
 #[test]
+fn parallel_rules_keep_order_discard_stops_and_check_examples() {
+  let third = "(if (i32.eq (global.get $calls) (i32.const 3)) (then unreachable))";
+  let rules = [
+    rule("post.z", third, 1),
+    rule("post.ok", "", 1),
+    rule("post.a", third, 1),
+    rule("post.example", "", 3),
+  ];
+  let serial = judged_granting("parallel", 100, &rules, None, &["--record-passes"]);
+  let parallel = judged_granting(
+    "parallel",
+    100,
+    &rules,
+    None,
+    &["--record-passes", "--jobs", "3", "--timings"],
+  );
+  assert_eq!(serial, parallel);
+  assert_eq!(serial.0["findings"].as_array().unwrap().len(), 100);
+  assert_eq!(serial.0["stopped"][1]["rule"], "post.z");
+  assert_eq!(serial.0["stopped"][2]["rule"], "post.a");
+}
+
+#[test]
+fn an_aggregate_cap_opens_one_gap_and_leaves_every_other_rule_alone() {
+  let runaway = "(if (i32.gt_u (global.get $calls) (i32.const 2)) (then (loop $again (br $again))))";
+  let rules = [rule("post.bad", runaway, 1), rule("post.sound", "", 1)];
+  for workers in ["1", "2"] {
+    let (result, ok) = judged_granting(
+      "capped",
+      5,
+      &rules,
+      None,
+      &["--jobs", workers, "--rule-steps", "post.bad=20000"],
+    );
+    assert!(!ok);
+    assert_eq!(
+      result["gaps"],
+      json!([{"rule":"post.bad","key":"post.bad","subjects":[],"reason":"budget","about":null}])
+    );
+    assert_eq!(result["stopped"][0]["rule"], "post.bad");
+    assert!(result["stopped"][0]["why"].as_str().unwrap().contains("3 calls"));
+    let findings = result["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 5);
+    assert!(findings.iter().all(|f| f["rule"] == "post.sound"));
+  }
+}
+
+#[test]
+fn disk_batches_preserve_report_bytes_and_throw_away_a_late_stop() {
+  let late = "(if (i32.gt_u (global.get $calls) (i32.const 4097)) (then unreachable))";
+  let rules = [
+    rule("post.bad", late, 1),
+    rule("post.good", "", 1),
+    rule("post.new", "", 1),
+  ];
+  let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("batches");
+  fs::create_dir_all(&dir).unwrap();
+  beside(
+    "spilled",
+    "profile.toml",
+    "[\"post.new\"]\ntrial = true\nwhy = \"To see what it finds\"\n",
+  );
+  let normal = judged_granting("spilled", 4100, &rules, None, &["--record-passes"]);
+  let spilled = judged_granting(
+    "spilled",
+    4100,
+    &rules,
+    None,
+    &["--record-passes", "--spill", dir.to_str().unwrap(), "--jobs", "2"],
+  );
+  assert!(normal == spilled);
+  assert_eq!(spilled.0["findings"].as_array().unwrap().len(), 4100);
+  assert_eq!(spilled.0["tried"]["findings"].as_array().unwrap().len(), 4100);
+  assert_eq!(spilled.0["stopped"][0]["rule"], "post.bad");
+  assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+}
+
+#[test]
 fn keep_generated_parks_and_refusals() {
   use loxodrome_host::fuzz::Fuzzer;
   use loxodrome_host::keep::Run;
@@ -412,8 +491,37 @@ fn native_replay_grants_the_stored_budget_and_checks_the_entire_stream() {
   let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/native.lox");
   fs::write(path, &bytes).unwrap();
   assert!(replay_file(path).unwrap().0);
+  let replay = |extra: &[&str]| {
+    Command::new(env!("CARGO_BIN_EXE_lox-judge"))
+      .args(["--replay", path])
+      .args(extra)
+      .output()
+      .unwrap()
+  };
+  let parallel = replay(&["--jobs", "2"]);
+  assert!(parallel.status.success());
+  assert!(String::from_utf8_lossy(&parallel.stdout).contains("Same answer"));
+  for (args, why) in [
+    (&["--spill", "."][..], "Omit --spill"),
+    (&["--packed"][..], "saved map"),
+    (&["--jobs", "0"][..], "--jobs needs"),
+  ] {
+    let result = replay(args);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains(why));
+  }
   fs::write(path, &bytes[..bytes.len() - 1]).unwrap();
   assert!(replay_file(path).is_err());
   fs::write(path, [&bytes[..], b"extra"].concat()).unwrap();
   assert!(replay_file(path).is_err());
+}
+
+#[test]
+fn native_capture_names_the_command_that_writes_kept_files() {
+  let said = Command::new(env!("CARGO_BIN_EXE_lox-judge"))
+    .args(["--keep", "run.lox", "--jobs", "2", "--packed", "--spill", "."])
+    .output()
+    .unwrap();
+  assert_eq!(said.status.code(), Some(2));
+  assert!(String::from_utf8_lossy(&said.stderr).contains("lox judge --keep FILE without --spill"));
 }
