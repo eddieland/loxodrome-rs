@@ -103,7 +103,6 @@ struct Part {
   /// Where the second half is. The first one follows this part.
   second: usize,
 }
-
 /// Where everything on a map lies. After an edit it is made anew.
 #[derive(Debug, Default)]
 pub struct Tree {
@@ -113,6 +112,8 @@ pub struct Tree {
 }
 
 impl Tree {
+  /// Index every live drawing with positions. Scans the id space, then
+  /// partitions bounding boxes. Prefer [`Map::tree`] to share this work.
   pub fn new(map: &Map) -> Self {
     let mut high = Vec::new();
     let mut things = Vec::new();
@@ -126,8 +127,7 @@ impl Tree {
     halve(&mut things, &high, &mut parts);
     Self { things, high, parts }
   }
-
-  /// Everything that can be so near to some positions, and more.
+  #[doc = include_str!("docs/nearby-around.md")]
   pub fn around(&self, positions: &[Ecef], within_m: f64) -> Vec<Thing> {
     let mut found = Vec::new();
     if !positions.is_empty() && !self.things.is_empty() {
@@ -222,14 +222,14 @@ fn small_and_large_trees_match_an_exhaustive_box_search() {
 /// Positions in a plane, and whether the last one is joined to the first.
 pub type Shape = (Vec<PlanePoint>, bool);
 
-/// The shape of a thing.
+/// Project the drawing to micrometres. The flag closes an area. A missing
+/// drawing gives an empty vector. Use the same frame for both operands.
 pub fn shape(map: &Map, frame: &LocalFrame, thing: Thing) -> Shape {
   (frame.project_all(map.ecef(thing)), map.is_area(thing))
 }
 
 /// Both searches and direct distances use this test. A single point needs
-/// only the closest edge of a line, so it can reuse the projection and boxes
-/// used to find a pin.
+#[doc = "only the closest edge of a line, so it can reuse the projection and boxes\nused to find a pin."]
 pub(crate) fn to_thing_um(map: &Map, frame: &LocalFrame, own: &Shape, other: Thing, within: f64) -> Option<f64> {
   if let [here] = own.0.as_slice()
     && !map.is_area(other)
@@ -240,8 +240,7 @@ pub(crate) fn to_thing_um(map: &Map, frame: &LocalFrame, own: &Shape, other: Thi
   apart_um(own, &shape(map, frame, other), within)
 }
 
-/// How far two shapes are apart, in micrometers: 0 if they meet or one lies in
-/// the other. `None` if that is more than `within`, or one has no positions.
+#[doc = include_str!("docs/nearby-apart_um.md")]
 pub fn apart_um(one: &Shape, other: &Shape, within: f64) -> Option<f64> {
   let (first, second) = (*one.0.first()?, *other.0.first()?);
   let is_in = |area: &Shape, point| area.1 && in_ring(&area.0, point);
@@ -254,11 +253,12 @@ pub fn apart_um(one: &Shape, other: &Shape, within: f64) -> Option<f64> {
   nearest(other, one, within, &mut best);
   best
 }
-
 /// Whether nothing of the first shape is farther from the second than `most`,
 /// in micrometers. For the inside of an area it can say no where a longer look
 /// would say yes, and never the other way round. It looks at the border, and
 /// takes from `most` how deep the inside can lie.
+/// Use nonempty drawings in one frame and a nonnegative limit. This is
+/// directional. A long segment may require repeated subdivision.
 pub fn is_within(one: &Shape, other: &Shape, most: f64) -> bool {
   let edges = |(points, is_closed): &Shape| -> Vec<[PlanePoint; 2]> {
     let last = points.len() - usize::from(!is_closed && points.len() > 1);

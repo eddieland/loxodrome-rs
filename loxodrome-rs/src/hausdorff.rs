@@ -14,7 +14,8 @@ use crate::{BoundingBox, Distance, Ellipsoid, GeodistError, Point, Point3D};
 const MIN_INDEX_CANDIDATE_SIZE: usize = 32;
 const MAX_NAIVE_CROSS_PRODUCT: usize = 4_000;
 
-/// Directed Hausdorff result including the realizing pair of points.
+/// One source and its nearest candidate. Both indices are zero-based
+/// in the original inputs, even after a bounding-box filter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HausdorffDirectedWitness {
   distance: Distance,
@@ -23,7 +24,7 @@ pub struct HausdorffDirectedWitness {
 }
 
 impl HausdorffDirectedWitness {
-  /// Directed Hausdorff distance in meters.
+  /// Largest nearest-neighbour distance from the source in metres.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
@@ -52,7 +53,8 @@ impl HausdorffDirectedWitness {
   }
 }
 
-/// Symmetric Hausdorff result containing both directed witnesses.
+/// Both directed maxima. Use [`Self::a_to_b`] to find an observation
+/// in the first survey poorly represented in the second.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HausdorffWitness {
   distance: Distance,
@@ -61,17 +63,18 @@ pub struct HausdorffWitness {
 }
 
 impl HausdorffWitness {
-  /// Maximum distance across both directed evaluations in meters.
+  /// Greater of the two directed maxima in metres. Both witnesses survive a
+  /// tie.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
 
-  /// Directed witness from the first argument to the second.
+  /// Use a source index in the first input and a target index in the second.
   pub const fn a_to_b(&self) -> HausdorffDirectedWitness {
     self.a_to_b
   }
 
-  /// Directed witness from the second argument back to the first.
+  /// Reverse the roles. The source belongs to the second input.
   pub const fn b_to_a(&self) -> HausdorffDirectedWitness {
     self.b_to_a
   }
@@ -88,10 +91,8 @@ impl HausdorffWitness {
   }
 }
 
-/// Directed Hausdorff witness across densified polylines.
-///
-/// Part/index fields reference the densified sample order within the supplied
-/// MultiLineString inputs.
+/// The worst source sample and its closest match. Indices refer to
+/// the resulting samples. Use the coordinates to draw the actual pair.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolylineDirectedWitness {
   distance: Distance,
@@ -104,37 +105,41 @@ pub struct PolylineDirectedWitness {
 }
 
 impl PolylineDirectedWitness {
-  /// Directed Hausdorff distance in meters.
+  /// Largest nearest-neighbour distance between retained samples in metres.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
 
-  /// Zero-based part index for the origin polyline.
+  /// Zero-based input part, counting even parts emptied by clipping of the
+  /// farthest sample.
   pub const fn source_part(&self) -> usize {
     self.source_part
   }
 
-  /// Sample index within the origin part after densification.
+  /// Zero-based farthest sample within its part after sampling and clipping.
   pub const fn source_index(&self) -> usize {
     self.source_index
   }
 
-  /// Zero-based part index for the candidate polyline.
+  /// Zero-based input part, counting even parts emptied by clipping of the
+  /// nearest sample.
   pub const fn target_part(&self) -> usize {
     self.target_part
   }
 
-  /// Sample index within the candidate part after densification.
+  /// Zero-based nearest sample within its part after sampling and clipping.
   pub const fn target_index(&self) -> usize {
     self.target_index
   }
 
-  /// Coordinate of the realizing origin sample.
+  /// Latitude and longitude in degrees of the farthest sample, possibly between
+  /// vertices.
   pub const fn source_coord(&self) -> Point {
     self.source_coord
   }
 
-  /// Coordinate of the realizing candidate sample.
+  /// Latitude and longitude in degrees of the nearest sample, possibly between
+  /// vertices.
   pub const fn target_coord(&self) -> Point {
     self.target_coord
   }
@@ -161,7 +166,8 @@ impl PolylineDirectedWitness {
   }
 }
 
-/// Symmetric Hausdorff witness over densified polylines.
+/// Keep both one-way results even when they give the same number.
+/// The nearest neighbours need not be mutual.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolylineHausdorffWitness {
   distance: Distance,
@@ -170,17 +176,18 @@ pub struct PolylineHausdorffWitness {
 }
 
 impl PolylineHausdorffWitness {
-  /// Maximum distance across both directed evaluations in meters.
+  /// Greater of the two directed maxima in metres. Both witnesses survive a
+  /// tie.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
 
-  /// Directed witness from the first argument to the second.
+  /// Use a source index in the first input and a target index in the second.
   pub const fn a_to_b(&self) -> PolylineDirectedWitness {
     self.a_to_b
   }
 
-  /// Directed witness from the second argument back to the first.
+  /// Reverse the roles. The source belongs to the second input.
   pub const fn b_to_a(&self) -> PolylineDirectedWitness {
     self.b_to_a
   }
@@ -205,15 +212,28 @@ struct DirectedHausdorffMeters {
   candidate_index: usize,
 }
 
-/// Directed Hausdorff distance from set `a` to set `b` using the default
-/// spherical geodesic, returning the realizing witness pair.
+/// For each point of `a` measure to the nearest point of `b` on the
+/// default sphere. Keep the largest distance. An exact tie keeps the
+/// first origin and the first candidate. See [`hausdorff`] for costs.
 ///
-/// Inputs are in degrees. Returns the maximum, over all points in `a`, of the
-/// minimum distance to any point in `b` alongside the origin/candidate indices.
+/// ```
+/// use loxodrome_rs::{Point, hausdorff_directed};
+/// let gate = Point::new(0.0, 0.0)?;
+/// let post = Point::new(0.0, 0.001)?;
+/// let forward = hausdorff_directed(&[gate, post], &[gate])?;
+/// assert_eq!((forward.origin_index(), forward.candidate_index()), (1, 0));
+/// assert_eq!(
+///   hausdorff_directed(&[gate], &[gate, post])?
+///     .distance()
+///     .meters(),
+///   0.0
+/// );
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when either slice is empty, or any
-/// validation error surfaced by [`Point::validate`].
+/// [`GeodistError::EmptyPointSet`] for either empty side, otherwise a
+/// coordinate or distance error as for [`crate::geodesic_distance`].
 pub fn hausdorff_directed(a: &[Point], b: &[Point]) -> Result<HausdorffDirectedWitness, GeodistError> {
   hausdorff_directed_with(&Spherical::default(), a, b)
 }
@@ -242,15 +262,29 @@ pub fn hausdorff_directed_with<A: GeodesicAlgorithm>(
   hausdorff_directed_positioned_with(algorithm, &origins, &candidates)
 }
 
-/// Symmetric Hausdorff distance between sets `a` and `b`.
+/// Compare both directions on the default sphere and return the
+/// larger maximum in metres. Equal sets give zero regardless of
+/// order or repeated points. An exact tie picks the earliest source,
+/// then earliest candidate in that direction.
 ///
-/// Computes the directed Hausdorff distance in both directions with the
-/// default spherical geodesic and returns the larger of the two along with
-/// both witnesses.
+/// Each pass scans all pairs if either set has fewer than 32 points
+/// or there are at most 4,000 pairs. Otherwise an R-tree orders
+/// candidates by chord distance. Storage grows linearly with input.
+/// The search may still measure every pair. See [the bound and
+/// tests](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/surface.rs).
+///
+/// ```
+/// use loxodrome_rs::{Point, hausdorff};
+/// let gate = Point::new(0.0, 180.0)?;
+/// let copy = Point::new(0.0, -180.0)?;
+/// let both = hausdorff(&[gate, gate], &[copy])?;
+/// assert_eq!(both.distance().meters(), 0.0);
+/// assert_eq!(both.a_to_b().origin_index(), 0);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when either slice is empty, or any
-/// validation error surfaced by [`Point::validate`].
+/// As for [`hausdorff_directed`] in either direction.
 pub fn hausdorff(a: &[Point], b: &[Point]) -> Result<HausdorffWitness, GeodistError> {
   hausdorff_with(&Spherical::default(), a, b)
 }
@@ -272,29 +306,24 @@ pub fn hausdorff_with<A: GeodesicAlgorithm>(
   HausdorffWitness::new(forward, reverse)
 }
 
-/// Directed Hausdorff distance from set `a` to set `b` using ECEF chord
-/// distance, returning the realizing witness pair.
-///
-/// Inputs are 3D geographic points expressed in degrees/meters. Returns the
-/// maximum, over all points in `a`, of the minimum straight-line distance to
-/// any point in `b`.
+/// Take the worst nearest match from `a` to `b` in metres. Use straight Earth
+/// chords on WGS84. Both heights must be known. See
+/// [`crate::geodesic_distance_3d`] for rounding. See [`hausdorff`] for costs
+/// and exact ties.
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when either slice is empty, or any
-/// validation error surfaced by [`Point3D::validate`].
+/// An empty side, invalid height, coordinates or distance.
 pub fn hausdorff_directed_3d(a: &[Point3D], b: &[Point3D]) -> Result<HausdorffDirectedWitness, GeodistError> {
   hausdorff_directed_3d_on_ellipsoid(Ellipsoid::wgs84(), a, b)
 }
 
-/// Directed 3D Hausdorff distance using a custom ellipsoid for ECEF conversion.
-///
-/// Validates inputs and picks an evaluation strategy (naive vs indexed)
-/// matching the 2D implementation.
+/// Take the worst nearest match from `a` to `b` in metres. Use straight Earth
+/// chords on the supplied ellipsoid. Both heights must be known. See
+/// [`crate::geodesic_distance_3d`] for rounding. See [`hausdorff`] for costs
+/// and exact ties.
 ///
 /// # Errors
-/// Propagates the same validation and empty-set errors as
-/// [`hausdorff_directed_3d`]. Returns [`GeodistError::InvalidEllipsoid`] when
-/// ellipsoid axes are not ordered or finite.
+/// An empty side, invalid axes, height, coordinates or distance.
 pub fn hausdorff_directed_3d_on_ellipsoid(
   ellipsoid: Ellipsoid,
   a: &[Point3D],
@@ -314,25 +343,24 @@ pub fn hausdorff_directed_3d_on_ellipsoid(
   hausdorff_directed_3d_from_ecef(&ecef_a, &ecef_b)
 }
 
-/// Symmetric 3D Hausdorff distance between sets `a` and `b`.
-///
-/// Computes the directed Hausdorff distance in both directions using the
-/// default ellipsoid and returns the larger witness plus both legs.
+/// Take the larger worst nearest match over both directions in metres. Use
+/// straight Earth chords on WGS84. Both heights must be known. See
+/// [`crate::geodesic_distance_3d`] for rounding. See [`hausdorff`] for costs
+/// and exact ties.
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when either slice is empty, or any
-/// validation error surfaced by [`Point3D::validate`].
+/// An empty side, invalid height, coordinates or distance.
 pub fn hausdorff_3d(a: &[Point3D], b: &[Point3D]) -> Result<HausdorffWitness, GeodistError> {
   hausdorff_3d_on_ellipsoid(Ellipsoid::wgs84(), a, b)
 }
 
-/// Symmetric 3D Hausdorff distance using a custom ellipsoid.
-///
-/// Delegates to [`hausdorff_directed_3d_on_ellipsoid`] in each direction.
+/// Take the larger worst nearest match over both directions in metres. Use
+/// straight Earth chords on the supplied ellipsoid. Both heights must be known.
+/// See [`crate::geodesic_distance_3d`] for rounding. See [`hausdorff`] for
+/// costs and exact ties.
 ///
 /// # Errors
-/// Propagates the same validation and empty-set errors as
-/// [`hausdorff_3d`].
+/// An empty side, invalid axes, height, coordinates or distance.
 pub fn hausdorff_3d_on_ellipsoid(
   ellipsoid: Ellipsoid,
   a: &[Point3D],
@@ -343,11 +371,16 @@ pub fn hausdorff_3d_on_ellipsoid(
   HausdorffWitness::new(forward, reverse)
 }
 
-/// Directed Hausdorff distance between densified polylines.
+/// Take the largest nearest distance from `a` to `b` in metres. Both sampling
+/// and distance use the default sphere. Each side has its own sample cap.
+/// Inserted points count in the witness indices. See [`crate::hausdorff`] for
+/// search costs.
 ///
-/// Accepts MultiLineString inputs (`Vec<Vec<Point>>`), densifies them using
-/// `options`, and computes the directed Hausdorff witness between the emitted
-/// samples.
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -356,8 +389,16 @@ pub fn hausdorff_directed_polyline(
   hausdorff_directed_polyline_with(&Spherical::default(), a, b, options)
 }
 
-/// Directed Hausdorff distance between densified polylines using a custom
-/// geodesic algorithm.
+/// Take the largest nearest distance from `a` to `b` in metres. Only distances
+/// between samples use the supplied algorithm. The samples still follow the
+/// default sphere. Each side has its own sample cap. Inserted points count in
+/// the witness indices. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), a solver error or an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -367,10 +408,24 @@ pub fn hausdorff_directed_polyline_with<A: GeodesicAlgorithm>(
   hausdorff_directed_polyline_internal(algorithm, a, b, options, None)
 }
 
-/// Symmetric Hausdorff distance between densified polylines.
+/// Compare both directions and take the larger nearest-distance maximum in
+/// metres. Both sampling and distance use the default sphere. Each side has its
+/// own sample cap. Inserted points count in the witness indices. See
+/// [`crate::hausdorff`] for search costs.
 ///
-/// Executes directed evaluation in both directions with the default spherical
-/// geodesic and returns the dominant witness plus both legs.
+/// ```
+/// use loxodrome_rs::{Point, hausdorff_polyline};
+/// let path = [vec![Point::new(0.0, 0.0)?, Point::new(0.0, 0.001)?]];
+/// let same = hausdorff_polyline(&path, &path, Default::default())?;
+/// assert_eq!(same.distance().meters(), 0.0);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -379,8 +434,17 @@ pub fn hausdorff_polyline(
   hausdorff_polyline_with(&Spherical::default(), a, b, options)
 }
 
-/// Symmetric Hausdorff distance between densified polylines using a custom
-/// geodesic algorithm.
+/// Compare both directions and take the larger nearest-distance maximum in
+/// metres. Only distances between samples use the supplied algorithm. The
+/// samples still follow the default sphere. Each side has its own sample cap.
+/// Inserted points count in the witness indices. See [`crate::hausdorff`] for
+/// search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), a solver error or an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -390,14 +454,13 @@ pub fn hausdorff_polyline_with<A: GeodesicAlgorithm>(
   hausdorff_polyline_internal(algorithm, a, b, options, None)
 }
 
-/// Directed Hausdorff distance after clipping both sets by a bounding box.
-///
-/// Points outside `bounding_box` are discarded prior to the directed distance
-/// calculation.
+/// Take the worst nearest match from `a` to `b` in metres. Use the default
+/// sphere. Filter both sides by inclusive latitude and longitude before
+/// validation. Indices keep their original values. See [`hausdorff`] for costs
+/// and exact ties.
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when filtering removes all points
-/// from either slice, or any validation error surfaced by [`Point::validate`].
+/// An empty side after filtering, invalid coordinates or distance.
 pub fn hausdorff_directed_clipped(
   a: &[Point],
   b: &[Point],
@@ -430,14 +493,23 @@ pub fn hausdorff_directed_clipped_with<A: GeodesicAlgorithm>(
   hausdorff_directed_positioned_with(algorithm, &filtered_a, &filtered_b)
 }
 
-/// Symmetric Hausdorff distance after clipping both sets by a bounding box.
+/// Take the larger worst nearest match over both directions in metres. Use the
+/// default sphere. Filter both sides by inclusive latitude and longitude before
+/// validation. Indices keep their original values. See [`hausdorff`] for costs
+/// and exact ties.
 ///
-/// Filters inputs using `bounding_box` and computes the symmetric Hausdorff
-/// distance with the default spherical geodesic.
+/// ```
+/// use loxodrome_rs::{BoundingBox, Point, hausdorff_clipped};
+/// let gate = Point::new(0.0, 0.0)?;
+/// let remote = Point::new(2.0, 1.0)?;
+/// let park = BoundingBox::new(-1.0, 1.0, -1.0, 1.0)?;
+/// let pair = hausdorff_clipped(&[remote, gate], &[gate], park)?;
+/// assert_eq!(pair.a_to_b().origin_index(), 1);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when filtering removes all points
-/// from either slice, or any validation error surfaced by [`Point::validate`].
+/// An empty side after filtering, invalid coordinates or distance.
 pub fn hausdorff_clipped(
   a: &[Point],
   b: &[Point],
@@ -471,8 +543,16 @@ pub fn hausdorff_clipped_with<A: GeodesicAlgorithm>(
   hausdorff_positioned(algorithm, &filtered_a, &filtered_b)
 }
 
-/// Directed Hausdorff distance between densified polylines after bounding box
-/// clipping.
+/// Take the largest nearest distance from `a` to `b` in metres. Both sampling
+/// and distance use the default sphere. Filter samples after applying the cap.
+/// A crossing can disappear if no sample lies inside or on the box. Indices
+/// count retained samples. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -482,8 +562,17 @@ pub fn hausdorff_directed_polyline_clipped(
   hausdorff_directed_polyline_clipped_with(&Spherical::default(), a, b, options, bounding_box)
 }
 
-/// Directed polyline Hausdorff distance with custom geodesic algorithm after
-/// bounding box clipping.
+/// Take the largest nearest distance from `a` to `b` in metres. Only distances
+/// between samples use the supplied algorithm. The samples still follow the
+/// default sphere. Filter samples after applying the cap. A crossing can
+/// disappear if no sample lies inside or on the box. Indices count retained
+/// samples. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -494,8 +583,17 @@ pub fn hausdorff_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   hausdorff_directed_polyline_internal(algorithm, a, b, options, Some(bounding_box))
 }
 
-/// Symmetric Hausdorff distance between densified polylines after clipping to
-/// a bounding box.
+/// Compare both directions and take the larger nearest-distance maximum in
+/// metres. Both sampling and distance use the default sphere. Filter samples
+/// after applying the cap. A crossing can disappear if no sample lies inside or
+/// on the box. Indices count retained samples. See [`crate::hausdorff`] for
+/// search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -505,8 +603,17 @@ pub fn hausdorff_polyline_clipped(
   hausdorff_polyline_clipped_with(&Spherical::default(), a, b, options, bounding_box)
 }
 
-/// Symmetric polyline Hausdorff distance with custom geodesic algorithm and
-/// bounding box clipping.
+/// Compare both directions and take the larger nearest-distance maximum in
+/// metres. Only distances between samples use the supplied algorithm. The
+/// samples still follow the default sphere. Filter samples after applying the
+/// cap. A crossing can disappear if no sample lies inside or on the box.
+/// Indices count retained samples. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -517,15 +624,14 @@ pub fn hausdorff_polyline_clipped_with<A: GeodesicAlgorithm>(
   hausdorff_polyline_internal(algorithm, a, b, options, Some(bounding_box))
 }
 
-/// Directed 3D Hausdorff distance after clipping points to a bounding box.
-///
-/// Bounding is performed on latitude/longitude; altitude does not participate
-/// in the clipping filter.
+/// Take the worst nearest match from `a` to `b` in metres. Use straight Earth
+/// chords on WGS84. Both heights must be known. See
+/// [`crate::geodesic_distance_3d`] for rounding. Filter both sides by inclusive
+/// latitude and longitude before validation. Indices keep their original
+/// values. See [`hausdorff`] for costs and exact ties.
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when filtering removes all points
-/// from either slice, or any validation error surfaced by
-/// [`Point3D::validate`].
+/// An empty side after filtering, invalid height, coordinates or distance.
 pub fn hausdorff_directed_clipped_3d(
   a: &[Point3D],
   b: &[Point3D],
@@ -534,15 +640,15 @@ pub fn hausdorff_directed_clipped_3d(
   hausdorff_directed_clipped_3d_on_ellipsoid(Ellipsoid::wgs84(), a, b, bounding_box)
 }
 
-/// Directed 3D Hausdorff distance on a custom ellipsoid after clipping points.
-///
-/// Applies the same bounding semantics as [`hausdorff_directed_clipped_3d`] but
-/// allows callers to select the ellipsoid used for the ECEF projection.
+/// Take the worst nearest match from `a` to `b` in metres. Use straight Earth
+/// chords on the supplied ellipsoid. Both heights must be known. See
+/// [`crate::geodesic_distance_3d`] for rounding. Filter both sides by inclusive
+/// latitude and longitude before validation. Indices keep their original
+/// values. See [`hausdorff`] for costs and exact ties.
 ///
 /// # Errors
-/// Propagates validation and empty-set errors from
-/// [`hausdorff_directed_3d_on_ellipsoid`] and reports
-/// [`GeodistError::InvalidEllipsoid`] when axes are malformed.
+/// An empty side after filtering, invalid axes, height, coordinates or
+/// distance.
 pub fn hausdorff_directed_clipped_3d_on_ellipsoid(
   ellipsoid: Ellipsoid,
   a: &[Point3D],
@@ -562,15 +668,14 @@ pub fn hausdorff_directed_clipped_3d_on_ellipsoid(
   hausdorff_directed_3d_from_ecef(&ecef_a, &ecef_b)
 }
 
-/// Symmetric 3D Hausdorff distance after bounding box clipping.
-///
-/// Filters both sets with `bounding_box` on latitude/longitude and returns the
-/// dominant directed distance using the default ellipsoid.
+/// Take the larger worst nearest match over both directions in metres. Use
+/// straight Earth chords on WGS84. Both heights must be known. See
+/// [`crate::geodesic_distance_3d`] for rounding. Filter both sides by inclusive
+/// latitude and longitude before validation. Indices keep their original
+/// values. See [`hausdorff`] for costs and exact ties.
 ///
 /// # Errors
-/// Returns [`GeodistError::EmptyPointSet`] when filtering removes all points
-/// from either slice, or any validation error surfaced by
-/// [`Point3D::validate`].
+/// An empty side after filtering, invalid height, coordinates or distance.
 pub fn hausdorff_clipped_3d(
   a: &[Point3D],
   b: &[Point3D],
@@ -579,14 +684,15 @@ pub fn hausdorff_clipped_3d(
   hausdorff_clipped_3d_on_ellipsoid(Ellipsoid::wgs84(), a, b, bounding_box)
 }
 
-/// Symmetric 3D Hausdorff distance on a custom ellipsoid after bounding.
-///
-/// Delegates to [`hausdorff_directed_clipped_3d_on_ellipsoid`] in both
-/// directions, honoring the provided ellipsoid for ECEF conversion.
+/// Take the larger worst nearest match over both directions in metres. Use
+/// straight Earth chords on the supplied ellipsoid. Both heights must be known.
+/// See [`crate::geodesic_distance_3d`] for rounding. Filter both sides by
+/// inclusive latitude and longitude before validation. Indices keep their
+/// original values. See [`hausdorff`] for costs and exact ties.
 ///
 /// # Errors
-/// Propagates the same validation, empty-set, and ellipsoid errors as
-/// [`hausdorff_directed_clipped_3d_on_ellipsoid`].
+/// An empty side after filtering, invalid axes, height, coordinates or
+/// distance.
 pub fn hausdorff_clipped_3d_on_ellipsoid(
   ellipsoid: Ellipsoid,
   a: &[Point3D],

@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use crate::report::Way;
 use crate::stack::Stacks;
 
-/// The command that opens such a file, without its name. It shows the file in a
-/// browser and sends it nowhere: <https://www.speedscope.app>.
+/// Append the path of the flame graph JSON to this command. It starts
+/// the [Speedscope viewer](https://www.speedscope.app) in a browser.
 pub const VIEWER: &str = "npx speedscope";
 
 /// All rules in one file, each as a profile with its name. A rule comes with

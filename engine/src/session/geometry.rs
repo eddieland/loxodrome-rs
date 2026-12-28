@@ -111,6 +111,9 @@ fn or_none(answer: Option<Option<f64>>) -> f64 {
   number(answer.map(|one| one.unwrap_or(f64::INFINITY)))
 }
 
+/// Follow plan chords by a finite count in micrometres. −2 means
+/// outside the path, −1 unavailable. See [`crate::geometry::place_along`]
+/// for the 1 µm snap to drawn vertices.
 pub fn place_along(line: i32, after: f64) -> i32 {
   handle(with(|session| {
     let line = session.touch(line).filter(|_| after.is_finite())?;
@@ -120,11 +123,15 @@ pub fn place_along(line: i32, after: f64) -> i32 {
   }))
 }
 
-/// In micrometers.
+/// Horizontal micrometres to the place or its nearest point on the
+/// line. NaN if the measurement is unavailable.
 pub fn length_before(line: i32, place: i32) -> f64 {
   number(with(|session| session.at(line, place, geometry::length_before)))
 }
 
+/// Clockwise degrees in [0, 360) from north at the first place.
+/// Positive infinity for equal projections. NaN for invalid places or
+/// a chord over 20 km.
 pub fn direction_deg(place: i32, towards: i32) -> f64 {
   or_none(with(|session| {
     let answer = geometry::direction_deg(&session.place(place)?, &session.place(towards)?);
@@ -132,15 +139,19 @@ pub fn direction_deg(place: i32, towards: i32) -> f64 {
   }))
 }
 
+/// Clockwise degrees in [0, 360) on the outgoing edge, or the last
+/// distinct edge at the end. NaN if no direction can be read.
 pub fn line_direction_deg(line: i32, place: i32) -> f64 {
   number(with(|session| session.at(line, place, geometry::line_direction_deg)))
 }
 
+/// Signed degrees in (−180, 180]. Right is positive. A reversal gives +180°.
 pub fn turn_deg(before: f64, after: f64) -> f64 {
   geometry::turn_deg(before, after)
 }
 
-/// In micrometers.
+/// Signed micrometres from the infinite directed line. Left is positive.
+/// Equal projected endpoints give positive infinity. NaN if unavailable.
 pub fn left_of(begin: i32, end: i32, place: i32) -> f64 {
   or_none(with(|session| {
     let (begin, end) = (session.place(begin)?, session.place(end)?);
@@ -150,16 +161,20 @@ pub fn left_of(begin: i32, end: i32, place: i32) -> f64 {
 }
 
 /// In micrometers, without making a place on the map grid.
+/// Inside a filled area gives zero. NaN when unavailable.
 pub fn distance_to_thing(place: i32, thing: i32) -> f64 {
   number(with(|s| s.at(thing, place, geometry::distance_to_thing)))
 }
 
 /// Distance to the outline, also from inside an area.
+/// Micrometres before pin rounding. NaN when unavailable.
 pub fn border_distance(area: i32, spot: i32) -> f64 {
   number(with(|s| s.at(area, spot, geometry::border_distance)))
 }
 
 /// As for a search around the first thing. Both drawings count as reads.
+/// Horizontal micrometres. Touching or overlapping drawings give zero.
+/// NaN when unavailable. See [`crate::geometry::thing_distance`].
 pub fn thing_distance(one: i32, other: i32) -> f64 {
   number(with(|s| {
     let (one, other) = (s.touch(one)?, s.touch(other)?);
@@ -169,6 +184,8 @@ pub fn thing_distance(one: i32, other: i32) -> f64 {
   }))
 }
 
+/// Nearest place on the closed border. Ties favour the first edge.
+/// Returns −1 when no projection is available.
 pub fn border_nearest(area: i32, place: i32) -> i32 {
   handle(with(|session| {
     let near = session.at(area, place, geometry::border_nearest)?;
@@ -176,7 +193,9 @@ pub fn border_nearest(area: i32, place: i32) -> i32 {
   }))
 }
 
-/// The number of a list with those of the places.
+/// List of place handles in the first drawing's order, empty for no
+/// contact or −1 for an unavailable drawing. See
+/// [`crate::geometry::crossings`].
 pub fn crossings(one: i32, other: i32) -> i32 {
   handle(with(|session| {
     let (one, other) = (session.touch(one)?, session.touch(other)?);
@@ -187,6 +206,8 @@ pub fn crossings(one: i32, other: i32) -> i32 {
   }))
 }
 
+/// List of self contacts in walking order, once per rounded pin. Empty
+/// for a simple path or −1 when unavailable.
 pub fn own_crossings(one: i32) -> i32 {
   handle(with(|session| {
     let one = session.touch(one)?;
@@ -333,6 +354,10 @@ impl Session {
 
 /// The number of a list with things that are so near to a place, in
 /// micrometers, seen from above. `kinds` is a list with numbers of kinds.
+/// Results come nearest first. A permitted negative radius gives an
+/// empty list. −1 signals failure. Check [`super::near_error`] and
+/// [`super::why`]. The requested radius must fit the rule's reach, allowing 0.5
+/// µm.
 pub fn near_place(place: i32, kinds: i32, within: f64) -> i32 {
   around_place(place, kinds, within, false)
 }
@@ -365,7 +390,8 @@ fn around_place(place: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
   }))
 }
 
-/// The same around a thing, without the thing itself.
+/// As [`near_place`] around the entire drawing, excluding the thing itself.
+/// Use a radius in micrometres. Returns −1 on failure.
 pub fn near_thing(thing: i32, kinds: i32, within: f64) -> i32 {
   around_thing(thing, kinds, within, false)
 }

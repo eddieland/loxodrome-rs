@@ -1,13 +1,4 @@
-//! Geometry that behaves the same everywhere on Earth and on every platform.
-//!
-//! Positions become Earth-centered Cartesian coordinates, so the antimeridian
-//! and the poles need no special case and a meter is a meter at any latitude.
-//! Rules then work in a plane that touches the ellipsoid at the first position
-//! of what is judged, on an integer micrometer grid.
-//!
-//! Floating point is used only for the projection and the way back, with a
-//! pinned `sin`, `cos` and `atan2`; every other step is a basic IEEE 754
-//! operation or integer math.
+#![doc = include_str!("docs/frame-overview.md")]
 
 use crate::grid::{GridPosition, NDEG};
 
@@ -35,14 +26,15 @@ fn latitude(ndeg: i64) -> (f64, f64) {
   (cos.copysign(ndeg as f64), sin)
 }
 
-/// Sine and cosine of an angle in degrees.
+/// Return sine first, then cosine. Uses the pinned libm on radians.
+/// No angle reduction by the caller is needed. Nonfinite inputs give NaNs.
 pub fn sin_cos_deg(degrees: f64) -> (f64, f64) {
   let radians = degrees.to_radians();
   (libm::sin(radians), libm::cos(radians))
 }
 
 /// Place a grid position on the ellipsoid. Height is ignored on purpose:
-/// horizontal distance and height difference are separate questions.
+#[doc = include_str!("docs/frame-ecef.md")]
 pub fn ecef(lat_ndeg: i64, lon_ndeg: i64) -> Ecef {
   let (sin_lat, cos_lat) = latitude(lat_ndeg);
   let (sin_lon, cos_lon) = sin_cos(lon_ndeg);
@@ -55,7 +47,8 @@ pub fn ecef(lat_ndeg: i64, lon_ndeg: i64) -> Ecef {
   ]
 }
 
-/// Straight-line distance in meters.
+/// Straight Euclidean distance in metres. Equal finite points give zero.
+/// Long chords pass below the surface.
 pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
   let [dx, dy, dz] = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   (dx * dx + dy * dy + dz * dz).sqrt()
@@ -85,7 +78,8 @@ pub struct LocalFrame {
 }
 
 impl LocalFrame {
-  /// Build the frame at a grid position.
+  /// Use the grid position as the origin. Longitude sets the east axis,
+  /// including at a pole. Use zero there for a consistent frame.
   pub fn at(position: GridPosition) -> Self {
     let (sin_lat, cos_lat) = latitude(position.lat_ndeg);
     let (sin_lon, cos_lon) = sin_cos(position.lon_ndeg);
@@ -97,7 +91,13 @@ impl LocalFrame {
     }
   }
 
-  /// Project to the plane and snap to its micrometer grid.
+  /// Return [east, north] in whole micrometres. Round halves away from
+  /// zero, at most 0.5 µm per axis in this last step. Near a tie, map
+  /// points use angular differences to avoid subtracting Earth-sized radii.
+  /// The plane distorts long distances. Seven roughly 200 m examples differ
+  /// from WGS84 geodesics by less than 0.01 mm in
+  /// [the comparison test](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/frame.rs).
+  /// This test gives no bound at 20 km.
   pub fn project(&self, point: Ecef) -> PlanePoint {
     let d = [
       point[0] - self.origin[0],
@@ -142,7 +142,8 @@ impl LocalFrame {
     [east, north]
   }
 
-  /// Project a whole line.
+  /// Apply [`Self::project`] in order. One allocation for a nonempty slice,
+  /// linear work. Empty input stays empty.
   pub fn project_all(&self, points: &[Ecef]) -> Vec<PlanePoint> {
     points.iter().map(|&point| self.project(point)).collect()
   }
@@ -187,8 +188,7 @@ pub(crate) fn arc_middle(a: Ecef, b: Ecef) -> Ecef {
   [x * scale, y * scale, z * scale]
 }
 
-/// Distance from a point to an edge in micrometers, and the nearest point of
-/// the edge as an exact fraction of it.
+#[doc = include_str!("docs/frame-nearest_on_segment.md")]
 pub fn nearest_on_segment(point: PlanePoint, edge: &[PlanePoint]) -> (f64, i128, i128) {
   let product = |x: i64, y: i64| i128::from(x) * i128::from(y);
   let (dx, dy) = (edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]);
@@ -224,12 +224,21 @@ pub(crate) fn altitude(twice_area: i128, length2: i128) -> f64 {
 }
 
 /// Distance between two plane points in micrometers.
+/// Equal inputs give zero. The square root keeps fractional units.
+///
+/// # Panics
+/// Differences outside `i64` overflow in checked builds.
 pub fn plane_distance_um(a: PlanePoint, b: PlanePoint) -> f64 {
   let (dx, dy) = ((a[0] - b[0]) as f64, (a[1] - b[1]) as f64);
   (dx * dx + dy * dy).sqrt()
 }
 
 /// Smallest distance from a point to a polyline in micrometers.
+/// Positive infinity for no points. A singleton counts as a point.
+/// Scans consecutive segments without closing the path.
+///
+/// # Panics
+/// If the initial coordinate difference overflows `i64` in a checked build.
 pub fn distance_to_line_um(point: PlanePoint, line: &[PlanePoint]) -> f64 {
   let mut best = line
     .first()
@@ -256,6 +265,14 @@ pub fn distance_to_line_um(point: PlanePoint, line: &[PlanePoint]) -> f64 {
 /// The point lies on the chord, then moves straight down or up to the
 /// ellipsoid. Interpolating latitude and longitude instead would leave the
 /// segment: by meters on a long one, and by much more near a pole.
+/// Use `0 ≤ numerator ≤ denominator` with positive denominator and
+/// a local chord. Endpoints are exact. Interior pins round to nanodegrees.
+/// A symmetric midpoint rounds longitude ties away from zero and maps
+/// +180° to −180°. A pole has longitude zero for an interior pin.
+///
+/// # Panics
+/// Debug builds check the fraction. Use valid [`GridPosition`] inputs to
+/// avoid integer overflow.
 pub fn along_segment(a: GridPosition, b: GridPosition, numerator: i128, denominator: i128) -> GridPosition {
   debug_assert!(0 <= numerator && numerator <= denominator && denominator > 0);
   if numerator == 0 {

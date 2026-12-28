@@ -7,46 +7,60 @@ use serde_json::{Value, json};
 /// Units of a quantity, and what each one counts in the smallest.
 pub type Units = IndexMap<String, f64>;
 
-/// A schema. The code of words and measurements is not in it: that lies beside
-/// the rules.
+/// Resolved declarations in numbering order. Load through [`crate::read`]
+/// or [`crate::open`]. Manually edited fields bypass consistency checks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
+  /// Schema identity in diagnostics and generated headings. Part of the digest.
   pub name: String,
+  /// Author's revision, independent of the layout format and excluded from the
+  /// digest.
   pub version: u32,
+  /// `OGC:CRS84` means longitude, then latitude in map rows.
   pub crs: String,
+  /// Names allowed in local exceptions. Empty disables place selectors.
   pub limits_by: Vec<String>,
   /// Numbers that several limits may name.
   pub shared: IndexMap<String, loxodrome_engine::settings::Shared>,
+  /// Factors from a named unit to its smallest count. For length, one
+  /// millimetre is 1,000 micrometres.
   pub quantities: IndexMap<String, Units>,
   /// By the name in the data, such as `rope_net`.
   pub kinds: IndexMap<String, Kind>,
-  /// Files with words for rules, beside the schema, and what stands for the
-  /// text of each.
+  /// Digests of adjacent `words.*` files, sorted by file name.
+  /// Empty when loaded from TOML alone.
   pub words: IndexMap<String, String>,
-  /// Measurements that modules of their own make, by name.
+  /// Custom measurements by name. A declaration alone cannot supply a
+  /// module edition.
   pub measures: IndexMap<String, Measure>,
 }
 
-/// What a measurement takes and gives.
+/// A signature checked against WebAssembly metadata. Argument order
+/// matters even when the names change.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Measure {
+  /// Explanation for authors. Excluded from the signature check.
   pub about: String,
-  /// A name for each, in their order.
+  /// Up to eight named arguments in call order. A list counts as one.
   pub takes: IndexMap<String, Held>,
+  /// One scalar or list result in the engine's base units.
   pub gives: Held,
-  /// It can give none. That is an answer, and not the same as unknown.
+  /// Allow an explicitly absent result. An unknown read still gives a gap.
   pub optional: bool,
-  /// Stands for the bytes of the module that has it, if that was built.
+  /// Digest of the module bytes found by [`Layout::take`]. `None` leaves
+  /// callers unable to link this measurement. Even with a digest, the
+  /// engine can reject the module's format or core revision.
   pub edition: Option<String>,
 }
 
-/// Something that goes into a measurement or comes out.
+/// The scalar type of an argument or result, plus its cardinality.
+/// A list travels through the host as one handle, even for numbers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Held {
-  /// The class of a kind, a quantity, one of [`SHAPES`], `Place`, or one of
-  /// [`COUNTED`].
+  /// Kind class or quantity name, `Thing`, `Point`, `Line`, `Area`, `Place`,
+  /// `number`, `whole number` or `yes or no`.
   pub what: String,
-  /// Any number of them.
+  /// True for a list of this type, which can be empty. False for one value.
   pub list: bool,
 }
 
@@ -66,7 +80,17 @@ pub const COUNTED: [&str; 3] = ["number", "whole number", "yes or no"];
 const MOST: usize = 8;
 
 impl Held {
-  /// As data: its name, or `{"list": "Place"}`.
+  /// Encode a scalar as a JSON string and a list as an object with a `list`
+  /// key.
+  ///
+  /// ```
+  /// use loxodrome_schema::Held;
+  /// let gates = Held {
+  ///   what: "Gate".into(),
+  ///   list: true,
+  /// };
+  /// assert_eq!(gates.said()["list"], "Gate");
+  /// ```
   pub fn said(&self) -> Value {
     if self.list {
       json!({ "list": self.what })
@@ -77,24 +101,28 @@ impl Held {
 }
 
 impl Measure {
-  /// What it takes and gives, as a module says it too.
+  /// Return the ordered argument types, result type and `may_be_none` flag.
+  /// Argument names, description and module edition are excluded.
   pub fn said(&self) -> Value {
     let takes: Vec<Value> = self.takes.values().map(Held::said).collect();
     json!({ "takes": takes, "gives": self.gives.said(), "may_be_none": self.optional })
   }
 }
 
-/// A kind of thing.
+/// One class in the schema. A base kind with descendants has no rows
+/// of its own. Concrete descendants inherit its properties.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Kind {
   /// Its name in code, such as `RopeNet`.
   pub class: String,
   /// `point`, `line`, `area` or `none`.
   pub shape: String,
+  /// Description for generated kinds. Editing this leaves numbering intact.
   pub about: String,
   /// Kinds that it is too, the nearest first.
   pub is: Vec<String>,
-  /// Those of the kinds that it is come first.
+  /// Columns in declaration order with inherited columns first. Look up by
+  /// unqualified property name.
   pub properties: IndexMap<String, Property>,
 }
 
@@ -116,25 +144,36 @@ impl Kind {
   }
 }
 
-/// What is known about a thing.
+/// One row field or derived reverse link, with the declaration that
+/// determines validation and the rule-facing type.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Property {
   /// The kind that declares it.
   pub of: String,
-  /// A quantity, `float`, `int`, `bool`, `str`, or the kind that it links to.
+  /// Stored type, including `point`, `polygon`, `line`, `line_z` and
+  /// `line_maybe_z`. For a link, the target kind.
   pub holds: String,
+  /// Absence of this drawing or integer yields validation evidence.
   pub required: bool,
+  /// Shared vertical reference on surveyed lines. Heights are never shifted.
   pub datum: Option<String>,
+  /// Level for a bad drawing or missing required value, if declared.
   pub severity: Option<String>,
+  /// Level for invalid height evidence, separate from the plan.
   pub height_severity: Option<String>,
+  /// `m`, `mm` or `um` for surveyed heights. A plain line has no height unit.
   pub unit: Option<String>,
   /// A thing can have none. That is an answer, and not the same as unknown.
   pub optional: bool,
+  /// Allowed spellings for restricted text. `None` leaves text unrestricted.
   pub choices: Option<Vec<String>>,
   /// Empty, `one` or `several`.
   pub link: String,
+  /// Minimum number of links. Zero permits a known empty list.
   pub at_least: u32,
+  /// Forward field that supplies these incoming links, if derived.
   pub reverse_of: Option<String>,
+  /// Description for authors. Omitted from the layout digest.
   pub about: String,
 }
 
@@ -710,7 +749,8 @@ impl Layout {
     !held.list && (self.quantities.contains_key(&held.what) || COUNTED[..2].contains(&held.what.as_str()))
   }
 
-  /// Whether a kind is another one, or that one itself.
+  /// Compare table names or search the first kind's bases. Equal names
+  /// return true even if undeclared. Check `kinds` to test membership.
   pub fn is(&self, kind: &str, other: &str) -> bool {
     kind == other
       || self
@@ -719,9 +759,10 @@ impl Layout {
         .is_some_and(|kind| kind.is.iter().any(|base| base == other))
   }
 
-  /// A short name for what a rule can depend on. What is printed carries it, so
-  /// that anybody can tell what is stale. The order of kinds and properties
-  /// counts, because it gives the numbers. Texts for people do not.
+  /// Fingerprint the numbered layout. Reordering kinds or properties
+  /// can change column numbers and invalidates old modules. Changing
+  /// `version` or a description alone leaves this value unchanged.
+  /// Check [`Self::declared`] separately for custom measurements.
   pub fn digest(&self) -> String {
     loxodrome_digest::of_layout(&self.said())
   }
@@ -748,9 +789,9 @@ impl Layout {
       .collect()
   }
 
-  /// Stands for what each measurement takes and gives, which the digest of the
-  /// schema leaves out. What was built from other declarations is not to get a
-  /// section with these.
+  /// Fingerprint custom measurement names and signatures in sorted
+  /// name order. [`Measure::said`] preserves argument order. Changing
+  /// a module body leaves this digest alone but changes its edition.
   pub fn declared(&self) -> String {
     let mut all: serde_json::Map<_, _> = self
       .measures
@@ -761,7 +802,8 @@ impl Layout {
     loxodrome_digest::digest(Value::from(all).to_string())
   }
 
-  /// As JSON, for the engine and for hosts.
+  /// Pretty layout JSON including digests and module editions, with a
+  /// trailing newline. Builds the complete value and a string in memory.
   pub fn json(&self) -> String {
     serde_json::to_string_pretty(&self.whole()).unwrap_or_default() + "\n"
   }
@@ -839,10 +881,69 @@ impl Layout {
     layout
   }
 
-  /// Take the edition of each measurement of a built module, if it fits.
+  /// Discover measurements from the first `measures` section. A missing
+  /// section, unreadable JSON or a [declaration mismatch](../loxodrome_digest/module/fn.fits.html)
+  /// returns `Ok(())` without updating any editions. The check covers
+  /// the schema reference, argument and result types, optionality and
+  /// unit factors. A module may declare a subset of the measurements.
+  ///
+  /// On a match, each listed name gets the digest of the complete module.
+  /// Discovery does not check `format`, `words_of_core` or executable
+  /// exports. [`open_measures`](../loxodrome_engine/measures/fn.open_measures.html)
+  /// checks both revisions, the declarations and the recorded digest.
+  /// The host then checks the functions when it loads the WebAssembly.
+  ///
+  /// Here a park counter has the right signature and an old revision.
+  /// The test builds just the metadata needed for both checks.
+  ///
+  /// ```
+  /// # use loxodrome_schema::read;
+  /// # use loxodrome_engine::{FORMAT, rule::WORDS, measures::{open_measures, drop_measures}};
+  /// # use serde_json::json;
+  /// # fn main() -> Result<(), String> {
+  /// # let park = read("park.toml", r#"
+  /// # name = "park"
+  /// # version = 1
+  /// # crs = "OGC:CRS84"
+  /// # [measure.pairs]
+  /// # about = "Pairs of seats on a beam."
+  /// # takes = { seats = "whole number" }
+  /// # gives = "whole number"
+  /// # "#)?;
+  /// # let module = |format, words| {
+  /// #     let section = json!({"schema":null, "format":format, "words_of_core":words,
+  /// #         "measures":{"pairs":park.measures["pairs"].said()}});
+  /// #     let body = format!("\x08measures{section}");
+  /// #     let mut bytes = b"\0asm\x01\0\0\0\0".to_vec();
+  /// #     let mut n = body.len();
+  /// #     while n >= 128 {
+  /// #         bytes.push((n as u8) | 128);
+  /// #         n >>= 7;
+  /// #     }
+  /// #     bytes.push(n as u8);
+  /// #     bytes.extend_from_slice(body.as_bytes());
+  /// #     bytes
+  /// # };
+  /// # let mut layout = park.clone();
+  /// # layout.take(b"no section")?;
+  /// # assert!(layout.measures["pairs"].edition.is_none());
+  /// # let current = module(FORMAT, WORDS);
+  /// # layout.take(&current)?;
+  /// # drop_measures(open_measures(&layout.json(), &current)?);
+  /// for bytes in [module(FORMAT - 1, WORDS), module(FORMAT, WORDS - 1)] {
+  ///   let mut layout = park.clone();
+  ///   layout.take(&bytes)?;
+  ///   assert!(layout.measures["pairs"].edition.is_some());
+  ///   let error = open_measures(&layout.json(), &bytes).unwrap_err();
+  ///   assert!(error.contains("Rebuild"));
+  /// }
+  /// # Ok(())
+  /// # }
+  /// ```
   ///
   /// # Errors
-  /// Says which one another module has too.
+  /// A matching export already has an edition. Earlier changes, including
+  /// the replacement of that edition, are not rolled back.
   pub fn take(&mut self, module: &[u8]) -> Result<(), String> {
     let section = loxodrome_digest::module::section(module, "measures");
     let section: Value = section

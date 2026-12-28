@@ -13,16 +13,24 @@ const MIN_INDEX_CANDIDATE_SIZE: usize = 32;
 const MAX_NAIVE_CROSS_PRODUCT: usize = 4_000;
 const WITNESS_TOLERANCE_M: f64 = 1e-12;
 
-/// Reduction applied to per-origin nearest-neighbor distances.
+/// Reduce nearest distances over **samples**. More samples on one
+/// stretch give it more weight. The result stays in metres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ChamferReduction {
+  /// Average the source distances. For two directions, average the
+  /// two means with equal weight even for unequal sample counts.
   #[default]
   Mean,
+  /// Add distances in sample order. The symmetric result halves the
+  /// sum of the two directional totals.
   Sum,
+  /// Keep a worst pair. Maxima within 10⁻¹² m use the earlier
+  /// sample indices. The larger directional result wins.
   Max,
 }
 
-/// Directed Chamfer result with an optional witness.
+/// One comparison from source samples to their nearest targets.
+/// Only a maximum has a single pair that explains it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChamferDirectedResult {
   distance: Distance,
@@ -30,19 +38,20 @@ pub struct ChamferDirectedResult {
 }
 
 impl ChamferDirectedResult {
-  /// Aggregated distance (mean/sum/max) from the origin polyline to the
-  /// candidate polyline.
+  /// Metres after reducing the source samples in order.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
 
-  /// Realizing witness when `reduction="max"`.
+  /// Present only for [`ChamferReduction::Max`]. The indices refer to
+  /// samples after any clipping.
   pub const fn witness(&self) -> Option<PolylineDirectedWitness> {
     self.witness
   }
 }
 
-/// Symmetric Chamfer result containing both directions.
+/// Both directions with equal weight for mean and sum. See
+/// [`ChamferReduction`] for how to combine them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChamferResult {
   distance: Distance,
@@ -51,23 +60,32 @@ pub struct ChamferResult {
 }
 
 impl ChamferResult {
-  /// Aggregated Chamfer distance across both directions.
+  /// Metres after combining both directions. A sum is halved too.
   pub const fn distance(&self) -> Distance {
     self.distance
   }
 
-  /// Directed result from the first argument to the second.
+  /// First path as source. Only its retained samples contribute terms.
   pub const fn a_to_b(&self) -> ChamferDirectedResult {
     self.a_to_b
   }
 
-  /// Directed result from the second argument back to the first.
+  /// Second path as source. Its sample count can differ.
   pub const fn b_to_a(&self) -> ChamferDirectedResult {
     self.b_to_a
   }
 }
 
-/// Directed Chamfer distance between densified polylines.
+/// Reduce nearest distances from `a` to `b` in metres. Both sampling and
+/// distance use the default sphere. Each side has its own sample cap. Inserted
+/// points count in the witness indices. See [`crate::hausdorff`] for search
+/// costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -77,7 +95,16 @@ pub fn chamfer_directed_polyline(
   chamfer_directed_polyline_with(&Spherical::default(), a, b, options, reduction)
 }
 
-/// Directed Chamfer distance with a custom geodesic algorithm.
+/// Reduce nearest distances from `a` to `b` in metres. Only distances between
+/// samples use the supplied algorithm. The samples still follow the default
+/// sphere. Each side has its own sample cap. Inserted points count in the
+/// witness indices. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), a solver error or an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -88,7 +115,24 @@ pub fn chamfer_directed_polyline_with<A: GeodesicAlgorithm>(
   chamfer_directed_polyline_internal(algorithm, a, b, options, reduction, None)
 }
 
-/// Symmetric Chamfer distance between densified polylines.
+/// Combine both directions as in [`ChamferReduction`] in metres. Both sampling
+/// and distance use the default sphere. Each side has its own sample cap.
+/// Inserted points count in the witness indices. See [`crate::hausdorff`] for
+/// search costs.
+///
+/// ```
+/// use loxodrome_rs::{ChamferReduction, Point, chamfer_polyline};
+/// let path = [vec![Point::new(0.0, 0.0)?, Point::new(0.0, 0.001)?]];
+/// let same = chamfer_polyline(&path, &path, Default::default(), ChamferReduction::Mean)?;
+/// assert_eq!(same.distance().meters(), 0.0);
+/// # Ok::<(), loxodrome_rs::GeodistError>(())
+/// ```
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -98,7 +142,16 @@ pub fn chamfer_polyline(
   chamfer_polyline_with(&Spherical::default(), a, b, options, reduction)
 }
 
-/// Symmetric Chamfer distance with a custom geodesic algorithm.
+/// Combine both directions as in [`ChamferReduction`] in metres. Only distances
+/// between samples use the supplied algorithm. The samples still follow the
+/// default sphere. Each side has its own sample cap. Inserted points count in
+/// the witness indices. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), a solver error or an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -109,8 +162,16 @@ pub fn chamfer_polyline_with<A: GeodesicAlgorithm>(
   chamfer_polyline_internal(algorithm, a, b, options, reduction, None)
 }
 
-/// Directed Chamfer distance between densified polylines after bounding box
-/// clipping.
+/// Reduce nearest distances from `a` to `b` in metres. Both sampling and
+/// distance use the default sphere. Filter samples after applying the cap. A
+/// crossing can disappear if no sample lies inside or on the box. Indices count
+/// retained samples. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -121,8 +182,17 @@ pub fn chamfer_directed_polyline_clipped(
   chamfer_directed_polyline_internal(&Spherical::default(), a, b, options, reduction, Some(bounding_box))
 }
 
-/// Directed Chamfer distance with custom geodesic algorithm after bounding box
-/// clipping.
+/// Reduce nearest distances from `a` to `b` in metres. Only distances between
+/// samples use the supplied algorithm. The samples still follow the default
+/// sphere. Filter samples after applying the cap. A crossing can disappear if
+/// no sample lies inside or on the box. Indices count retained samples. See
+/// [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -134,8 +204,16 @@ pub fn chamfer_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   chamfer_directed_polyline_internal(algorithm, a, b, options, reduction, Some(bounding_box))
 }
 
-/// Symmetric Chamfer distance between densified polylines after bounding box
-/// clipping.
+/// Combine both directions as in [`ChamferReduction`] in metres. Both sampling
+/// and distance use the default sphere. Filter samples after applying the cap.
+/// A crossing can disappear if no sample lies inside or on the box. Indices
+/// count retained samples. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -146,7 +224,17 @@ pub fn chamfer_polyline_clipped(
   chamfer_polyline_internal(&Spherical::default(), a, b, options, reduction, Some(bounding_box))
 }
 
-/// Symmetric Chamfer distance with custom geodesic algorithm and clipping.
+/// Combine both directions as in [`ChamferReduction`] in metres. Only distances
+/// between samples use the supplied algorithm. The samples still follow the
+/// default sphere. Filter samples after applying the cap. A crossing can
+/// disappear if no sample lies inside or on the box. Indices count retained
+/// samples. See [`crate::hausdorff`] for search costs.
+///
+/// # Errors
+/// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance or overflowing total.
+///
+/// # Panics
+/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],

@@ -9,6 +9,7 @@ publish = false
 [lib]
 name = "loxodrome_python"
 crate-type = ["cdylib"]
+# Cargo skips cdylib doctests. The engine runs the shared coordinate example.
 doctest = false
 test = false
 

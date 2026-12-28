@@ -9,7 +9,9 @@ use crate::{GeodistError, Point, RingOrientation, VertexValidationError, geodesi
 
 const RING_CLOSURE_TOLERANCE_DEG: f64 = 1e-9;
 
-/// A polygon consisting of an exterior ring and zero or more interior holes.
+/// One exterior and zero or more holes. The comparison uses all the
+/// outlines, with no samples in the filled interior. The constructor
+/// checks ring order and one point per hole. Check topology separately.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Polygon {
   pub(crate) exterior: Vec<Point>,
@@ -17,15 +19,33 @@ pub struct Polygon {
 }
 
 impl Polygon {
-  /// Construct a validated polygon (boundary-only) from rings.
+  /// Supply latitude, longitude in degrees. Repeat the first position.
+  /// After removing consecutive repeats each ring needs at least four
+  /// entries. The last coordinate may differ from the first by at most
+  /// 10⁻⁹ degrees per axis. The code keeps this difference.
+  ///
+  /// Draw the exterior counterclockwise and holes clockwise on a flat
+  /// longitude, latitude plot. The test does not unwrap the date line.
+  /// A zero signed area counts as clockwise. Only a hole's first vertex
+  /// is tested against the exterior. Edges may still cross and holes
+  /// may overlap. Each hole adds a scan of the exterior.
+  ///
+  /// ```
+  /// use loxodrome_rs::{Point, Polygon, hausdorff_boundary};
+  /// let gate = Point::new(0.0, 0.0)?;
+  /// let pond = Polygon::new(
+  ///   vec![gate, Point::new(0.0, 0.001)?, Point::new(0.001, 0.0)?, gate],
+  ///   vec![],
+  /// )?;
+  /// let same = hausdorff_boundary(&pond, &pond, Default::default())?;
+  /// assert_eq!(same.distance().meters(), 0.0);
+  /// # Ok::<(), loxodrome_rs::GeodistError>(())
+  /// ```
   ///
   /// # Errors
-  /// - [`GeodistError::DegeneratePolyline`] when a ring is too short or not
-  ///   closed.
-  /// - [`GeodistError::InvalidVertex`] when coordinates are out of bounds.
-  /// - [`GeodistError::InvalidRingOrientation`] when orientation is wrong.
-  /// - [`GeodistError::InvalidBoundingBox`] when a hole lies outside the
-  ///   exterior ring.
+  /// An invalid vertex, short or open ring, wrong orientation or failed
+  /// first-point test. The last case gives [`GeodistError::InvalidBoundingBox`]
+  /// with all four fields zero.
   pub fn new(exterior: Vec<Point>, holes: Vec<Vec<Point>>) -> Result<Self, GeodistError> {
     let exterior = normalize_ring(exterior, RingOrientation::CounterClockwise, None)?;
     let mut normalized_holes = Vec::with_capacity(holes.len());
@@ -42,10 +62,14 @@ impl Polygon {
     })
   }
 
-  /// Densify boundary rings, returning flattened samples and part offsets.
+  /// Part zero is the exterior. Holes follow in input order. The cap
+  /// covers all rings together, including repeated closing positions.
   ///
-  /// Parts are ordered as exterior then each hole in sequence. Sample cap
-  /// applies to the flattened result.
+  /// # Errors
+  /// As for [`densify_multiline`](crate::densify_multiline).
+  ///
+  /// # Panics
+  /// Extreme steps can overflow counts as in [`densify_multiline`](crate::densify_multiline).
   pub fn densify_boundaries(&self, options: DensificationOptions) -> Result<FlattenedPolyline, GeodistError> {
     let mut parts = Vec::with_capacity(1 + self.holes.len());
     parts.push(self.exterior.clone());
@@ -54,7 +78,8 @@ impl Polygon {
   }
 }
 
-/// Directed Hausdorff witness over polygon boundaries with part-level payloads.
+/// Farthest source sample and its nearest target across all rings.
+/// Each index is local to the sampled ring, starting at zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundaryDirectedWitness {
   distance: crate::Distance,
@@ -67,36 +92,45 @@ pub struct BoundaryDirectedWitness {
 }
 
 impl BoundaryDirectedWitness {
+  /// Largest nearest-neighbour distance from the source in metres.
   pub const fn distance(&self) -> crate::Distance {
     self.distance
   }
 
+  /// Zero-based ring (0 exterior, then holes) of the farthest sample.
   pub const fn source_part(&self) -> usize {
     self.source_part
   }
 
+  /// Zero-based farthest sample within its part after sampling.
   pub const fn source_index(&self) -> usize {
     self.source_index
   }
 
+  /// Zero-based ring (0 exterior, then holes) of the nearest sample.
   pub const fn target_part(&self) -> usize {
     self.target_part
   }
 
+  /// Zero-based nearest sample within its part after sampling.
   pub const fn target_index(&self) -> usize {
     self.target_index
   }
 
+  /// Latitude and longitude in degrees of the farthest sample, possibly between
+  /// vertices.
   pub const fn source_coord(&self) -> Point {
     self.source_coord
   }
 
+  /// Latitude and longitude in degrees of the nearest sample, possibly between
+  /// vertices.
   pub const fn target_coord(&self) -> Point {
     self.target_coord
   }
 }
 
-/// Symmetric Hausdorff witness over polygon boundaries.
+/// Keep both directions. Different holes can account for each maximum.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundaryHausdorffWitness {
   distance: crate::Distance,
@@ -105,20 +139,31 @@ pub struct BoundaryHausdorffWitness {
 }
 
 impl BoundaryHausdorffWitness {
+  /// Greater of the two directed maxima in metres. Both witnesses survive a
+  /// tie.
   pub const fn distance(&self) -> crate::Distance {
     self.distance
   }
 
+  /// Use a source index in the first input and a target index in the second.
   pub const fn a_to_b(&self) -> BoundaryDirectedWitness {
     self.a_to_b
   }
 
+  /// Reverse the roles. The source belongs to the second input.
   pub const fn b_to_a(&self) -> BoundaryDirectedWitness {
     self.b_to_a
   }
 }
 
-/// Compute symmetric Hausdorff distance between polygon boundaries.
+/// Larger of the two [`hausdorff_boundary_directed`] distances in metres.
+/// Both passes resample both polygons. The cap applies per polygon.
+///
+/// # Errors
+/// Either directed comparison fails.
+///
+/// # Panics
+/// As for [`Polygon::densify_boundaries`].
 pub fn hausdorff_boundary(
   a: &Polygon,
   b: &Polygon,
@@ -135,7 +180,15 @@ pub fn hausdorff_boundary(
   })
 }
 
-/// Compute directed Hausdorff distance between polygon boundaries.
+/// For each outline sample of `a` take the nearest outline sample of
+/// `b` on the default sphere. Return the largest distance. All rings
+/// compete equally. See [`crate::hausdorff`] for ties and search costs.
+///
+/// # Errors
+/// A sampling failure or invalid distance.
+///
+/// # Panics
+/// As for [`Polygon::densify_boundaries`].
 pub fn hausdorff_boundary_directed(
   a: &Polygon,
   b: &Polygon,

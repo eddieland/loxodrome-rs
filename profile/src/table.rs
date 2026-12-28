@@ -62,7 +62,9 @@ fn cut(text: &str, longest: usize) -> String {
   text.chars().take(longest - 1).chain(['…']).collect()
 }
 
-/// Everything, and for one rule alone also its details.
+/// Render the JSON report from [`crate::Profile::finish`] as plain text.
+/// One rule gets a detailed breakdown. An empty list still gets a map
+/// summary. Pass the report, not the flame graph.
 pub fn table(report: &Value) -> String {
   let mut out = String::new();
   let map = &report["map"];

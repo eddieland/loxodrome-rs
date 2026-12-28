@@ -12,32 +12,41 @@ use crate::judge::{self, MetThere, on};
 use crate::map::Map;
 use crate::schema::Schema;
 use crate::{rows, session};
-
+/// Summary of one job. Read [`Answer::said`] for all comparisons.
+/// A gap takes priority even if another link gave a finding.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
+  /// At least one failed comparison and no overriding gap.
   Findings,
+  /// Completed without a finding or gap. This includes zero comparisons.
   Passed,
+  /// Incomplete evidence or a stopped rule. Check [`Answer::reason`].
   NoVerdict,
 }
-
 /// One answer per first thing. A job with several links may have both
 /// findings and engine gaps. In that case keep both under `said`.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Answer {
+  /// Copy of the source job position, used to restore order after delivery.
   pub ordinal: usize,
+  /// Zero-based source rule index, independent of the worker's handles.
   pub rule: usize,
+  /// Original id, even when the row never reached this worker.
   pub first: String,
+  /// Outcome for the entire first subject, including all its links.
   pub status: Status,
+  /// Machine-readable cause of a missing verdict, if any.
   pub reason: Option<String>,
+  /// Ids that could account for the gap. Empty when the cause needs no row.
   pub missing: Vec<String>,
+  #[doc = "Engine findings, gaps and requested keys. Can be absent on success\nwhen there are no recorded passes."]
   pub said: Option<Value>,
   stopped: Option<String>,
   met: MetThere,
   #[serde(skip_serializing_if = "Option::is_none")]
   check: Option<String>,
 }
-
 impl Answer {
   /// The error that stopped this rule on the worker, if there was one.
   pub fn stopped(&self) -> Option<&str> {
@@ -64,7 +73,6 @@ impl Answer {
     self
   }
 }
-
 impl Job {
   fn answer(&self, status: Status) -> Answer {
     Answer {
@@ -96,30 +104,30 @@ impl Job {
     (!missing.is_empty()).then(|| self.gap("missing_rows", missing))
   }
 }
-
 /// Evidence and all answers of one worker.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Receipt {
+  /// Stamp copied from the manifest. Do not reuse across cuts.
   pub run: String,
+  /// Cell responsible for all answers here.
   pub owner: Owner,
+  /// Digests of the rows actually received, by source id.
   pub have: Inventory,
+  /// Include passes and blocked jobs so a lost result cannot pass silently.
   pub answers: Vec<Answer>,
   tag: String,
 }
-
-/// The worker judges only the pairs in `todo` (manifest job index, local
-/// thing). Append each answer to the receipt and drop the selected map.
+#[doc = include_str!("docs/replies-Work.md")]
 #[derive(Serialize, Debug)]
 pub struct Work {
+  #[doc = "Selected thread-local handle. Release with [`session::drop_map`] after\njudging."]
   pub map: i32,
+  /// Pairs of manifest job index and worker-local thing number still to judge.
   pub todo: Vec<(usize, i32)>,
+  #[doc = "Already accounts for blocked work. Append one answer for each pair in\n`todo`."]
   pub receipt: Receipt,
 }
-
-/// Validate before opening the piece. A missing owner is itself a job.
-///
-/// # Errors
-/// Rejects unplanned, repeated, stale or unreadable rows and a changed plan.
+#[doc = include_str!("docs/replies-prepare.md")]
 pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]) -> Result<Work, String> {
   if piece.rules != stamp(&rules) || piece.tag != piece.signature() {
     return Err("changed manifest or rules".into());
@@ -179,22 +187,15 @@ pub fn prepare(layout: &str, rules: &[Inputs], piece: &Manifest, rows: &[String]
 thread_local! {
   static LINKS: RefCell<BTreeSet<usize>> = const {RefCell::new(BTreeSet::new())};
 }
-
-/// Piece hosts wrap both link words, also in measurement modules. Even
-/// counting an empty reverse list has to be covered.
+#[doc = include_str!("docs/replies-observe_link.md")]
 pub fn observe_link(property: i32) {
   LINKS.with_borrow_mut(|all| all.insert(property as usize));
 }
-
 /// Discard observations from an earlier, possibly aborted module check.
 pub fn checking() {
   LINKS.take();
 }
-
-/// Begin a checked run for one rule on the selected piece.
-///
-/// # Errors
-/// Refuses a module that read a link it didn't describe on the examples.
+#[doc = include_str!("docs/replies-begin.md")]
 pub fn begin(number: i32, rule: &Inputs) -> Result<(), String> {
   check_links(rule)?;
   judge::judge_reads(number, 1);
@@ -213,9 +214,7 @@ fn check_links(rule: &Inputs) -> Result<(), String> {
   }
   Ok(())
 }
-
-/// Drain a single job, including evidence used to write profile notes.
-/// A stopped job contributes no partial measurements.
+#[doc = include_str!("docs/replies-finish.md")]
 pub fn finish(number: i32, rule: &Inputs, job: &Job, tag: &str, error: Option<String>) -> Answer {
   finish_job(number, rule, job, error).seal(tag)
 }
@@ -282,20 +281,23 @@ fn finish_job(number: i32, rule: &Inputs, job: &Job, error: Option<String>) -> A
   answer.met = met;
   answer
 }
-
 /// What a whole-map host would hear from one rule.
 #[derive(Default, Serialize)]
 pub struct Heard {
+  /// Rule key from the source inputs.
   pub id: String,
+  /// Whether the run treated this rule as a trial.
   pub trial: bool,
+  /// Combined engine output for the rule, in report order.
   pub said: Value,
+  /// Profile diagnostics after combining observations across pieces.
   pub notes: Vec<String>,
+  /// Failure that stopped the rule, if any. Discard partial conclusions.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub why: Option<String>,
   #[serde(skip)]
   met: MetThere,
 }
-
 impl Heard {
   fn add(&mut self, answer: &Answer, job: &Job, piece: &Manifest, rule: &Inputs) {
     if let Some(why) = &answer.stopped {
@@ -336,21 +338,19 @@ impl Heard {
     }
   }
 }
-
 /// All answers, and inputs to the host's usual report assembly.
 #[derive(Serialize)]
 pub struct Merged {
+  /// Replies in source order, including gaps for missing work.
   pub jobs: Vec<Answer>,
+  /// One contribution per source rule for assembling the report.
   pub heard: Vec<Heard>,
+  /// Schema evidence from the source, counted once across pieces.
   pub findings: Vec<Value>,
+  /// Affected rule ids grouped by omitted starting table.
   pub missing_tables: BTreeMap<String, Vec<String>>,
 }
-
-/// Check replies against the original plan. Retain the original order of
-/// occurrences with equal keys, regardless of delivery order.
-///
-/// # Errors
-/// Rejects stale, duplicate and misplaced evidence, including for passes.
+#[doc = include_str!("docs/replies-merge.md")]
 pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receipt>) -> Result<Merged, String> {
   if plan.tag != plan.signature() || plan.rules != rules || rules.len() != numbers.len() {
     return Err("another set of rules".into());

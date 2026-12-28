@@ -10,10 +10,14 @@ pub const NDEG: i64 = 1_000_000_000;
 /// this distance a plane shortens a length by a few parts in 1,000,000.
 pub const MAX_EXTENT_M: f64 = 20_000.0;
 
-/// A position on the grid.
+/// Exact angular coordinates. This struct does no validation.
+/// Row arrays put longitude first, unlike the field order here.
+#[doc = include_str!("grid-to-point.md")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {
+  /// North positive, −90 × [`NDEG`] through 90 × [`NDEG`], inclusive.
   pub lat_ndeg: i64,
+  /// East positive in [−180°, 180°), scaled by [`NDEG`]. Zero at either pole.
   pub lon_ndeg: i64,
 }

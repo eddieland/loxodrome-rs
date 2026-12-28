@@ -17,13 +17,14 @@ pub struct Watch {
   pub link: fn(&mut Store<State>, &mut Linker<State>) -> Done,
   /// The rule has started, for a map or an example.
   pub started: fn(&mut Store<State>, Instance) -> Done,
-  /// Before a judgement of a thing, or of a link with both ends.
+  /// First and second thing numbers before the guest call. The second is
+  /// −1 for a single subject.
   pub begin: fn([i32; 2]),
   /// After it: the same two, and what `judge` gave if it did not stop.
   /// Inspect the guest memory before the next call can overwrite it.
   pub end: fn([i32; 2], Option<i32>, &[u8]),
   /// Replay just the failed call in a fresh instance, before its map is closed.
   pub replay: Option<Replay>,
-  /// Which example failed, by index in the rule declaration.
+  /// Zero-based declaration index, even when one example has several drawings.
   pub failed_example: fn(usize),
 }

@@ -1,11 +1,11 @@
-//! Everything around the judgement of a thing, for rules from any language.
+//! Compare measurements against the limits in force on the selected map.
 //!
-//! The host asks which things there are, and for each one [`judge_begin`] and
-//! [`judge_at`]. Then its rule measures, with the words of [`session`], and the
-//! host says what came of it: [`judge_measured`], [`judge_gap`], or nothing.
-//! The core knows the limit and the severity that hold there, and makes the
-//! finding or the "no verdict" of it. Nothing here can tell from which language
-//! a rule came.
+//! ## Judge two park gates
+//!
+//! In production, take the layout JSON from `lox-schema layout` and the
+//! `rule` section from the compiled rule. Here we build both so the whole
+//! example runs with just `loxodrome-engine`, `loxodrome-digest` and
+#![doc = include_str!("docs/judge-overview.md")]
 
 pub mod explain;
 pub mod pieces;
@@ -25,8 +25,8 @@ use crate::schema::{Answer, Kind, Property, Schema};
 use crate::session::{self, Destination, Emission, Failure, Label, Slot, Unknown, with};
 use crate::settings::{self, Settings};
 
-/// Why there is no verdict, by the number that a module says. [`SAID`] is none
-/// of them, and only holds its place.
+/// Codes for [`judge_gap`]. The empty slot forwards a saved reason.
+#[doc = include_str!("docs/judge-reasons.md")]
 pub const REASONS: [&str; 11] = [
   "missing_value",
   "missing_link",
@@ -202,12 +202,14 @@ fn answered<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -
   })
 }
 
-/// Read what a rule says, for maps on this schema. Gives its number. `file` is
-/// the file beside the rule, if it is newer than what the rule was built with,
-/// and `profile` lies on top. Both are TOML, and empty if there is none.
+/// Read layout and rule section JSON. Pass empty strings for absent TOML
+/// overrides. Apply the side file first and the profile last. Keep the
+/// handle on this thread and release it with [`drop_rule`]. See the
+/// [gate example](crate::judge) for the call order.
 ///
 /// # Errors
-/// Says what does not fit.
+/// Rejects an incompatible layout or module declaration, unresolved
+/// kinds or properties, and inconsistent settings.
 pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Result<i32, String> {
   let schema = Arc::new(Schema::read(layout)?);
   let section = Section::read(&schema, source)?;
@@ -227,12 +229,10 @@ pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Resul
   })
 }
 
-/// What a host needs to run the module of a rule: the numbers for its globals,
-/// the names for what its answer means, and how many `texts` it compares. The
-/// numbers of these belong to the open map: see [`rule_texts`].
-///
-/// # Errors
-/// Says that it is not open.
+/// Kind masks are decimal strings to avoid rounding 64-bit integers.
+/// Also return the number of text constants. Resolve their indices
+#[doc = "on the selected map with [`rule_texts`].\n\n# Errors"]
+/// The rule is closed or a declaration does not match its layout.
 pub fn rule_facts(number: i32) -> Result<Value, String> {
   on(number, |rule| {
     let section = &rule.section;
@@ -304,12 +304,13 @@ pub(crate) fn numbers_of(texts: &[String]) -> Vec<i32> {
   })
 }
 
-/// Number of each text of a rule on the selected map, below 0 for one that the
-/// map does not have. A host asks before it judges a map, also for a rule
-/// without texts: a map without things of its kind would seem to pass.
+/// Check the selected map against the rule's schema even if no text
+/// needs translating. Return map text numbers in declaration order.
+/// Missing literals get [`ABSENT`] minus their index. For missing tables
+/// see [`session::missing_tables`].
 ///
 /// # Errors
-/// Says that the rule is not open, or that it cannot judge this map.
+/// No such rule, no map or a different layout digest.
 pub fn rule_texts(number: i32) -> Result<Vec<i32>, String> {
   on(number, |rule| {
     rule
@@ -333,8 +334,7 @@ pub fn rule_notes(number: i32) -> Result<Vec<String>, String> {
   notes_for(number, None)
 }
 
-/// Indices of the effective exceptions met on the selected map, including off.
-///
+#[doc = "Indices of the effective exceptions met on the selected map, including off.\n"]
 /// # Errors
 /// The rule is not open.
 pub fn met_exceptions(number: i32) -> Result<Vec<usize>, String> {
@@ -379,7 +379,8 @@ fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, Stri
   })
 }
 
-/// Say no more about a rule, and free it.
+/// Release this thread's rule slot. Unknown handles are ignored. Returns
+/// zero. Discard the handle because a later rule may use that slot.
 pub fn drop_rule(number: i32) -> i32 {
   RULES.with_borrow_mut(|all| {
     if let Some(one) = usize::try_from(number).ok().and_then(|number| all.get_mut(number)) {
@@ -389,21 +390,24 @@ pub fn drop_rule(number: i32) -> i32 {
   })
 }
 
-/// Begin with a thing. Gives how many things [`judge_at`] has for it: 1, or as
-/// many as it has links. -1 if the rule cannot judge on this map: see
-/// [`judge_said`].
+/// Start one subject. Visit [`judge_at`] once for a single argument
+/// or once per link. On −1 read the error with [`judge_said`].
+/// A count of zero leaves no calls for this subject.
 pub fn judge_begin(rule: i32, thing: i32) -> i32 {
   on(rule, |rule| Ok(rule.begin(thing))).unwrap_or(-1)
 }
 
 /// The thing at the other end of a link, -1 if the rule takes one thing only,
 /// and -2 if there is nothing to measure.
+/// Use each zero-based index below [`judge_begin`]'s result once.
+#[doc = "A disabled comparison, a replay or an unavailable link can give −2.\n\n# Panics"]
+/// Link lookup requires the same live selected map throughout the call.
 pub fn judge_at(rule: i32, thing: i32, at: i32) -> i32 {
   on(rule, |rule| Ok(rule.at(thing, at))).unwrap_or(NEXT)
 }
 
-/// A finding shows this place as well, under a label of the rule. -1 if that
-/// cannot be: see [`judge_said`].
+/// Add a pin using the zero-based index of a declared label. Returns
+/// zero on success and −1 on failure. See [`judge_said`].
 pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
   let shown = answered(rule, |rule| {
     let label = usize::try_from(label).ok().and_then(|at| rule.section.labels.get(at));
@@ -413,18 +417,12 @@ pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
   shown.map_or(-1, |()| 0)
 }
 
-/// The same with a name that the rule did not say before.
-///
-/// # Errors
-/// Says that it is no place.
+#[doc = "Add a pin by label text.\n\n# Errors\nThe rule or position is unavailable."]
 pub fn judge_shows_said(rule: i32, label: &str, place: i32) -> Result<(), String> {
   answered(rule, |rule| rule.show(label.to_owned(), place))
 }
 
-/// The rule measured this, in the smallest unit, and a finding points at
-/// `place`. Below 0, at the first position of what is judged. Gives 1 for a
-/// finding, 0 if it passes, 2 if which limit holds hangs on what nobody knows,
-/// -1 if that cannot be: see [`judge_said`].
+#[doc = include_str!("docs/judge-judge_measured.md")]
 pub fn judge_measured(rule: i32, value: f64, place: i32) -> i32 {
   answered(rule, |rule| {
     if with(|s| !s.call.emitted.is_empty()) {
@@ -467,9 +465,10 @@ pub fn judge_emitted(rule: i32) -> i32 {
   .unwrap_or(-1)
 }
 
-/// The rule has no verdict. `about` says what `subject` is: 0 a text, 1 a
+/// Use [`REASONS`] for the code. `about` tags `subject` as 0 a text, 1 a
 /// thing, 2 a thing that lacks `property`. If the reason is [`SAID`], it is the
 /// number of what a measurement said. -1 if that cannot be: see [`judge_said`].
+/// Use a global property number with tag 2. Zero means accepted.
 pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32) -> i32 {
   let noted = answered(rule, |rule| {
     let (first, _) = rule.now.ok_or("a gap without a judgement")?;
@@ -493,10 +492,7 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
   noted.map_or(-1, |()| 0)
 }
 
-/// The same with words.
-///
-/// # Errors
-/// Says that there is no such reason.
+#[doc = "Discard emissions and record a gap.\n\n# Errors\nUnknown reason or no active judgement."]
 pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String> {
   answered(rule, |rule| {
     let all = || REASONS.iter().filter(|name| !name.is_empty()).copied();
@@ -518,6 +514,8 @@ pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String
 
 /// Collect the keys of passing comparisons. Set before starting the run.
 /// Like findings, these are drained by judge_said, even on error.
+/// Nonzero starts a new collection. Zero discards it. Returns zero, or
+/// −1 for a closed rule.
 pub fn judge_passes(rule: i32, yes: i32) -> i32 {
   on(rule, |r| {
     r.passed = (yes != 0).then(Vec::new);
@@ -527,6 +525,7 @@ pub fn judge_passes(rule: i32, yes: i32) -> i32 {
 }
 
 /// Opt into retaining measurements on one map. Zero clears and disables it.
+/// A nonzero value starts a fresh cache. Returns zero or −1 for a closed rule.
 pub fn judge_remember(rule: i32, yes: i32) -> i32 {
   on(rule, |r| {
     r.cache = (yes != 0).then(reuse::Cache::default);
@@ -536,13 +535,13 @@ pub fn judge_remember(rule: i32, yes: i32) -> i32 {
 }
 
 /// Transfer retained measurements when reopening the same module with new
-/// settings. Returns 1 for unchanged inputs, 0 for a fresh start, -1 for
-/// invalid handles.
+#[doc = "settings. Returns 1 for unchanged inputs, 0 for a fresh start, -1 for\ninvalid handles."]
 pub fn judge_reuse(previous: i32, next: i32) -> i32 {
   reuse::transfer(previous, next)
 }
 
 /// Record a completed call with no applicable measurement.
+/// Does not add a passing key. Zero means accepted. On −1 read [`judge_said`].
 pub fn judge_nothing(rule: i32) -> i32 {
   answered(rule, |r| {
     if r.blocked() {
@@ -558,7 +557,8 @@ pub fn judge_nothing(rule: i32) -> i32 {
   .map_or(-1, |()| 0)
 }
 
-/// Remember from now on what each judgement reads, or no longer.
+/// Nonzero starts a fresh list of reads. [`judge_said`] returns sorted,
+#[doc = "distinct thing numbers. Zero stops recording. Returns −1 for a closed rule,\nzero otherwise."]
 pub fn judge_reads(rule: i32, yes: i32) -> i32 {
   let set = on(rule, |rule| {
     rule.reads = (yes != 0).then(Vec::new);
@@ -612,20 +612,20 @@ pub fn judge_leave(number: i32) {
   with(session::Session::leave);
 }
 
-/// Everything that a rule said since the last time.
+/// Finish the last subject and drain this batch. Findings and gaps are
+/// sorted by key. Empty results are arrays. `passed` and `reads` appear
+/// only when requested. Sorting costs up to O(n log n).
 ///
 /// # Errors
-/// Says what the rule or its host did wrong.
+/// An invalid handle or a retained rule, measurement or host error. A
+/// failed final read also drains the accumulated results.
 pub fn judge_said(number: i32) -> Result<Value, String> {
   answers(number, true)
 }
 
 /// Drain a batch after a complete first subject. Only commit it after
 /// [`judge_said`] confirms that the entire rule succeeded. Leave any
-/// pending rule error for that final check, just like an in-memory run.
-///
-/// # Errors
-/// The rule is not open.
+#[doc = "pending rule error for that final check, just like an in-memory run.\n\n# Errors\nThe rule is not open."]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn judge_batch(number: i32) -> Result<Value, String> {
   answers(number, false)
