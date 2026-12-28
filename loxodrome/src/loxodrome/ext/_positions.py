@@ -31,19 +31,33 @@ class Positions:
     heights: Any
 
 
-def shapely_positions(values: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
+def python_positions(values: Sequence[Any], kind: type[Thing], table: Table) -> Positions:
     """Read the coordinate sequences, avoiding operations that flatten a shape."""
-    shapely = import_module("shapely")
     where = f"{kind.table}.{table.geometry}"
-    if table.crs != "OGC:CRS84":
-        raise SchemaError(f"{where}: declare crs='OGC:CRS84', got {table.crs!r}")
-
-    shapes = (shapely_shape(g, kind, shapely, f"{where} row {i}") for i, g in enumerate(values))
+    shapes = (_shape(g, kind, f"{where} row {i}") for i, g in enumerate(values))
     return sequences(shapes, kind, table)
 
 
-def shapely_shape(g: Any, kind: type[Thing], shapely: Any, at: str) -> Any:
+def _shape(g: Any, kind: type[Thing], at: str) -> Any:
     """Read one geometry without dropping extra parts or measures."""
+    if g is None or np.ma.is_masked(g):
+        raise SchemaError(f"{at}: missing geometry or coordinate")
+    if isinstance(g, (list, tuple, np.ndarray)):
+        try:
+            coords = np.asarray(g)
+        except (ValueError, TypeError, OverflowError):
+            raise SchemaError(f"{at}: expected a sequence of XY or XYZ positions") from None
+        if kind.shape == "point" and coords.ndim == 1:
+            coords = coords[None, :]
+        elif kind.shape == "point":
+            raise SchemaError(f"{at}: expected one point")
+        if coords.ndim != 2 or coords.shape[1] not in (2, 3) or coords.dtype.kind not in "iuf":
+            raise SchemaError(f"{at}: expected numeric XY or XYZ positions")
+        return coords.astype(np.float64, copy=False)
+
+    from .shapely import _coordinates
+
+    shapely = import_module("shapely")
     if not isinstance(g, shapely.Geometry) or g.is_empty:
         raise SchemaError(f"{at}: missing or empty geometry")
     if g.geom_type != SHAPES[kind.shape]:
@@ -52,11 +66,9 @@ def shapely_shape(g: Any, kind: type[Thing], shapely: Any, at: str) -> Any:
         raise SchemaError(f"{at}: M is not a height")
     if (srid := shapely.get_srid(g)) != 0:
         raise SchemaError(f"{at}: unexpected SRID {srid}")
-    if kind.shape == "area":
-        if g.interiors:
-            raise SchemaError(f"{at}: a ring with a hole needs another representation")
-        g = g.exterior
-    return np.asarray(g.coords)
+    if kind.shape == "area" and g.interiors:
+        raise SchemaError(f"{at}: a ring with a hole needs another representation")
+    return _coordinates(g)
 
 
 def wkb_positions(values: Iterable[bytes], kind: type[Thing], table: Table) -> Positions:
@@ -101,6 +113,12 @@ def sequences(shapes: Iterable[Any], kind: type[Thing], table: Table) -> Positio
     parts = []
     starts = [0]
     for i, part in enumerate(shapes):
+        if dim == 3 and part.shape[1] == 2 and kind.shape == "line":
+            raise SchemaError(
+                f"{kind.table}.{table.geometry} row {i}: expected XYZ, got XY. "
+                "Older Shapely cannot tell an XY line from one with all heights unknown. "
+                "Use rows with null heights or the original XYZ coordinates with NaN."
+            )
         if part.shape[1] != dim:
             raise SchemaError(
                 f"{kind.table}.{table.geometry} row {i}: Z differs from declaration, set z='m' or 'mm' for XYZ"
@@ -170,12 +188,9 @@ def geometry_rows(data: Any, kind: type[Thing], table: Table, prop: Property) ->
     if table.z not in (None, "m", "mm"):
         raise SchemaError(f"{where}: set z='m' or 'mm' for XYZ")
     if isinstance(data, Mapping):
-        if table.crs != "OGC:CRS84":
-            raise SchemaError(f"{where}: declare crs='OGC:CRS84', got {table.crs!r}")
-        shapely = import_module("shapely")
         for g in data[table.geometry]:
             try:
-                yield _drawing(shapely_shape(g, kind, shapely, where), kind.shape, table, prop)
+                yield _drawing(_shape(g, kind, where), kind.shape, table, prop)
             except SchemaError:
                 yield []
         return

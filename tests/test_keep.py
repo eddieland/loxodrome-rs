@@ -281,7 +281,7 @@ def test_arrow_export_keeps_null_meanings_and_whole_vertices(tmp_path: Path) -> 
             {"id": "bad", "geometry": []},
         ],
         "net": [],
-        "chute": [{"id": "C", "geometry": [[120000000001, 0, 0], [120000000002, 0, None]]}],
+        "chute": [{"id": "C", "geometry": [[120000000001, 0, None], [120000000002, 0, 0], [120000000003, 0, None]]}],
     }
     file = tmp_path / "columns.lox"
     with closing(Map.of_rows(park.schema, rows)) as on:
@@ -295,7 +295,7 @@ def test_arrow_export_keeps_null_meanings_and_whole_vertices(tmp_path: Path) -> 
     assert json.loads(posts.schema.metadata[b"loxodrome"])["omitted"][0]["finding"]["row"] == 3
     vertices = tables["chute"]["geometry"]
     assert vertices.type.value_type.value_type == pa.int64()
-    assert vertices.to_pylist() == [[[120000000001, 0, 0], [120000000002, 0, None]]]
+    assert vertices.to_pylist() == [[[120000000001, 0, None], [120000000002, 0, 0], [120000000003, 0, None]]]
 
 
 def test_strict_tables_keep_the_supplied_columns_and_source_ids(tmp_path: Path) -> None:

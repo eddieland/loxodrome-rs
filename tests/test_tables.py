@@ -58,14 +58,56 @@ def test_do_not_guess(kind: str, data: Table, message: str) -> None:
         open_map(schema, **{kind: data})
 
 
-def test_required_heights_reject_nan() -> None:
+@pytest.mark.parametrize("heights", [(math.nan, 900), (900, math.nan)])
+def test_required_heights_reject_nan(heights: tuple[float, float]) -> None:
     survey = Use(Path("tests/survey")).schema
-    data = table(s.LineString([(0, 0, 900), (0.00002, 0, math.nan)]), z="mm")
+    data = table(s.LineString([(0, 0, heights[0]), (0.00002, 0, heights[1])]), z="mm")
     with pytest.raises(SchemaError, match="chute.geometry row 0.*height"):
         open_map(survey, chute=data)
     with closing(open_map(survey, chute=data, recover=True)) as on:
         [problem] = on.findings
         assert problem["rule"] == "schema.height" and problem["found"] == 1
+
+
+@pytest.mark.parametrize("coords", [[], [(0, 0, math.nan)]])
+def test_short_lines_are_not_drawings(coords: list[tuple[float, ...]]) -> None:
+    data = table(coords, z="mm")
+    with pytest.raises(SchemaError, match="row 0"):
+        open_map(schema, chute=data)
+    with closing(open_map(schema, chute=data, recover=True)) as on:
+        assert [f["rule"] for f in on.findings] == ["schema.geometry"]
+
+
+@pytest.mark.parametrize("shape", [s.LineString, list])
+def test_do_not_invent_or_drop_z(shape: Any) -> None:
+    xy = table(shape([(0, 0), (0.00002, 0)]), z="mm")
+    xyz = table(shape([(0, 0, math.nan), (0.00002, 0, 900)]))
+    for data in (xy, xyz):
+        with pytest.raises(SchemaError, match="row 0.*Z"):
+            open_map(schema, chute=data)
+        with closing(open_map(schema, chute=data, recover=True)) as on:
+            assert on.findings
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_point_and_closed_ring_coordinates(recover: bool) -> None:
+    with closing(
+        open_map(
+            schema,
+            post=table((1, 2)),
+            pit=Table({"id": [2], "geometry": [[*ring, ring[0]]]}, crs="OGC:CRS84"),
+            recover=recover,
+        )
+    ) as on:
+        assert not on.findings
+        assert sorted(core.position_count(i) for i in range(2)) == [1, 4]
+
+
+def test_do_not_flatten_a_polygon_with_a_missing_first_height() -> None:
+    shell = [(*p, z) for p, z in zip(ring, [math.nan, 1, 2, 3])]
+    for shape in (s.Polygon(shell), [*shell, shell[0]]):
+        with pytest.raises(SchemaError, match="row 0.*Z"):
+            open_map(schema, pit=table(shape))
 
 
 def test_null_empty_absent_and_zero() -> None:
