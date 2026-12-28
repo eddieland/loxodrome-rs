@@ -20,6 +20,7 @@ pub(super) struct Reading<'a> {
   pub exact: bool,
 }
 
+#[derive(PartialEq)]
 pub(super) struct Breach {
   pub slot: usize,
   pub held: Held,

@@ -226,7 +226,7 @@ impl Rule {
     if let Some(missing) = missing {
       note["missing"] = missing;
     }
-    if let Ok(readings) = Self::readings(&self.section.rule, &self.unit, &self.settings, None) {
+    if let Ok(readings) = Self::readings(&self.section.rule, &self.unit, &self.settings, None, false) {
       self.describe(trace, &mut note, &readings, None, false);
     }
     trace.reads.attach(&mut note, emitted);

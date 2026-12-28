@@ -9,6 +9,8 @@
 
 pub mod explain;
 pub mod pieces;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod preview;
 mod reuse;
 mod verdict;
 
@@ -83,7 +85,7 @@ type Target<'a> = (&'a Destination, &'a [Thing]);
 
 /// What holds for a thing: the limit in its unit, the exception that set it,
 /// and how bad it is to break it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Held {
   limit: f64,
   upper: Option<(f64, Option<usize>)>,
@@ -157,6 +159,8 @@ pub(crate) struct Rule {
   /// Everything that was read, if somebody wants to know.
   reads: Option<Vec<Thing>>,
   trace: Option<Box<explain::Trace>>,
+  #[cfg(not(target_arch = "wasm32"))]
+  preview: Option<Box<preview::Preview>>,
   /// What the host did wrong, or the rule.
   wrong: Option<String>,
   /// Did examples show a pass and a failure at each edge?
@@ -655,6 +659,8 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
       reads.sort_unstable();
       reads.dedup();
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let preview = rule.preview.take();
     let passed = rule.passed.as_mut().map(std::mem::take);
     let mut pass_readings = std::mem::take(&mut rule.pass_readings);
     let mut findings = std::mem::take(&mut rule.findings);
@@ -689,6 +695,10 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
     said["findings"] = Value::Array(findings);
     said["gaps"] = Value::Array(gaps);
     said["not_in_data"] = json!(not_in_data);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(preview) = preview {
+      said["exact_preview"] = preview.report(&rule.section.rule.id, &said);
+    }
     if let Some(reads) = reads {
       said["reads"] = json!(reads);
     }
@@ -876,6 +886,8 @@ impl Rule {
       not_in_data: BTreeMap::new(),
       reads: None,
       trace: None,
+      #[cfg(not(target_arch = "wasm32"))]
+      preview: None,
       wrong: None,
       edges: BTreeMap::new(),
     })
@@ -1348,6 +1360,7 @@ impl Rule {
     unit: &'a Unit,
     own: &'a Settings,
     value: Option<f64>,
+    full: bool,
   ) -> Result<Vec<verdict::Reading<'a>>, String> {
     let mut readings = Vec::new();
     let primary = (
@@ -1384,6 +1397,7 @@ impl Rule {
       } else {
         reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?
       };
+      let exact = exact || full && !unit.of.is_empty();
       let scale = if exact { unit.factor } else { 1. };
       let value = if exact {
         raw
@@ -1419,13 +1433,20 @@ impl Rule {
     let drawn = self.is_drawn();
     let own = if drawn { &self.own } else { &self.settings };
     let rule = &self.section.rule;
-    let readings = Self::readings(rule, &self.unit, own, Some(value))?;
+    let readings = Self::readings(rule, &self.unit, own, Some(value), false)?;
     let checking = drawn && (!own.numbers.is_empty() || rule.limit.break_at);
     let bound = with(|s| s.call.bound.take());
     if bound.as_ref().is_some_and(|b| b.at_horizon) && rule.horizon.is_none() {
       return Err("declare the horizon on the rule".into());
     }
     let verdict = self.verdict(&readings, bound.as_ref());
+    #[cfg(not(target_arch = "wasm32"))]
+    if !drawn && let Some(mut preview) = self.preview.take() {
+      preview.observe(self, value, &readings, bound.as_ref(), &verdict, emitted, || {
+        saved.clone().unwrap_or_else(|| pin(first, place)).is_some()
+      });
+      self.preview = Some(preview);
+    }
     let evidence = if self.trace.is_some() {
       self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
     } else {
