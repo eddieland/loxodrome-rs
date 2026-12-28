@@ -24,6 +24,7 @@ import it and Ruff can edit it. The wheel builds Python.
 3. Work out the answers by hand first. At **each** edge give a pass and
    a failure. Use adjacent whole values for counts and rounded limits.
    For exact limits put both within one named unit of the edge.
+   Use `judge --preview-exact` to spot rounding changes. Other maps can differ.
    Repeat for exceptions. Omit a needed field.
    Check the key, reading and pin. No findings alone cannot prove a pass.
 4. Copy the [complete Python rule and settings](references/bin.md) if needed.

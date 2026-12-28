@@ -17,6 +17,7 @@ description: Move an existing check from another system to loxodrome. Match its 
    TOML. Match the old answers first where possible. Keep a failing case
    for each conflict. Follow [the comparison procedure](references/compare.md)
    for the whole map, generated cases and later engine changes.
+   Use `judge --preview-exact` to review which verdicts depend on rounding on this map.
 4. Show a person every difference. Record their decision and reason beside
    each key. Fix the rule, input or expectation they identified. Repeat the
    comparison. Never approve a difference yourself.

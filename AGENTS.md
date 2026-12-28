@@ -27,6 +27,7 @@ Rebuild the schema and modules together.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
-Use `uv run --locked lox` from the root for Python. For park examples,
-language differences, Rust, TypeScript, custom measurements and large
-nightly runs see [RULES.md](RULES.md).
+Use `uv run --locked lox` from the root for Python. Add `--preview-exact`
+to `judge` to [check rounding on one map](docs/exact-limits.md#preview-a-map).
+For park examples, language differences, Rust, TypeScript, custom
+measurements and large nightly runs see [RULES.md](RULES.md).

@@ -579,6 +579,13 @@ optional `bound` and the distinct active `limits` across all cases and
 ends. Each limit gives `value` and, for a band, `upper` as numbers.
 Omit an empty `pass_readings` list. Apply the same rules to `tried`.
 
+The optional [exact preview](docs/exact-limits.md#preview-a-map) on
+a native judgement adds `exact_preview` only on request. It observes
+completed readings before sorting. The one-based `occurrence` counts
+measurements in that rule's run, including those whose verdict stays
+the same. Preserve repeated keys. Discard a stopped rule's preview.
+This diagnostic leaves the module, settings and kept runs unchanged.
+
 In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).
 
 `example_open` makes a map and selects it. The host drops it, and selects its own again.

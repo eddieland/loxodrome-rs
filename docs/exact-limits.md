@@ -53,3 +53,43 @@ would change, including bands, additional limits, exceptions and
 profiles. Test saved runs with and without adjacent settings.
 The warnings and short list of near passes in `lox try` cannot do
 this. Until then an unmarked limit rounds. Counts stay whole.
+
+## Preview a map
+
+Run this in a trusted rule folder. Use the same `--profile FILE` as
+usual. Python rules are imported. Ruff works on copies.
+
+```sh
+lox judge . --map map.json --preview-exact
+lox judge . --map map.json --preview-exact --json
+```
+
+For Rust and TypeScript sources in a checkout, use
+`make judge use=FOLDER map=FILE preview_exact=1`. Add `json=1` for JSON.
+Make takes one source per stem in Python, Rust, TypeScript order.
+You can also put compiled `.wasm` rules and adjacent settings in `rules/`.
+With a module alone you may not know whether rounding was deliberate.
+
+A gate 1234.2 mm wide passes a maximum of 1234 mm today. The preview
+shows the key, both widths, the maximum and the change from pass to
+finding. It switches **all rounded quantity limits together**, including
+explicit rounding. Counts and exact limits stay as they are. It uses the
+reading the rule returned, with the same exceptions and bounds. It cannot
+undo rounding inside the rule or check how revised examples would run.
+
+Read `exact_preview.unavailable` first. Stopped rules and modules missing
+a readable rule section have no comparison. Look for the file name if
+there is no rule id. In `exact_preview.rules` check trial status, passes,
+gaps and missing columns. On a rounded limit, `changed: null`
+means no readings. Zero means no changes **on this map only**.
+Test other maps and both sides of each edge before you
+[choose exact](numbers.md#full-readings).
+
+Each entry in `changes` pairs one key and reading number with the
+`before` and `exact` verdicts. Keep repeats. A finding can move to
+another limit. A change of display precision alone does not count.
+The nested `limits` show which comparisons changed, including each
+effective value at either end of a link. Each limit counts that reading once.
+
+The ordinary verdicts and exit code still apply. Preview a fresh run in
+memory, without `--keep` or `--spill`.
