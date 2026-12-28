@@ -19,7 +19,15 @@
 //! }
 //!
 //! assert!(opening(mm(899.0), false).is_ok()); // Measured, even if too narrow.
+//! assert!(opening(mm(899.0), true).is_ok()); // Skipped, no comparison.
 //! ```
+//!
+//! Neither `is_ok()` nor a bare [`example`] proves a pass. In the
+//! playground's `swing_room` example “The seats are gone”, a beam with
+//! zero seats returns [`nothing`] without emitting. That gives no finding,
+//! gap or passing key. A beam with two seats and enough room also gives
+//! no finding or gap. Turn on pass recording and look for
+//! `swing.room/A` on the two-seat beam.
 //!
 //! ## Put a rule on the map
 //!

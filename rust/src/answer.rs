@@ -61,8 +61,8 @@ pub const fn measured<T: Value>(value: T) -> Measured<T> {
   }
 }
 
-/// Skip the comparison or finish after emitting candidates. This creates
-/// no passing comparison key by itself. For missing data return a gap.
+/// Finish after emitting candidates. Without emissions there is no pass.
+/// Return a gap for missing data. See [`crate::example`].
 ///
 /// # Errors
 /// Always returns `Ok`.
