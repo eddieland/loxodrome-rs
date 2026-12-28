@@ -38,14 +38,18 @@ export function constants(source) {
 }
 
 /** Open the project of a file such as `tsconfig.json`. */
-export function open(config) {
+export function open(config, shared) {
   if (!existsSync(config)) {
     console.error(`there is no ${config} in ${process.cwd()}: run this in the folder that has it`);
     process.exit(1);
   }
-  const api = new API();
-  const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
-  return { program, checker, close: () => api.close() };
+  const api = shared ?? new API();
+  const snapshot = api.createSnapshot({
+    openProjects: [resolve(config)],
+    ...(shared && { fileNotifications: { invalidateAll: true } }),
+  });
+  const { program, checker } = snapshot.getProjects()[0];
+  return { program, checker, close: () => shared ? snapshot.dispose() : api.close() };
 }
 
 export function told(path, start, text) {

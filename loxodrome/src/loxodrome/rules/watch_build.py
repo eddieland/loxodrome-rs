@@ -16,7 +16,7 @@ from pathlib import Path
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.fuzz.builds import Builds
+from loxodrome.rules.fuzz.builds import Builds, TreeReader
 from loxodrome.rules.load import printed
 
 
@@ -72,6 +72,10 @@ class Compiler:
             if proc.stdin:
                 with suppress(BrokenPipeError):
                     proc.stdin.close()
+            # Let an idle checker reap its child processes on EOF.
+            if self.file.suffix == ".ts":
+                with suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=0.25)
             if proc.poll() is None:
                 with suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -88,9 +92,14 @@ class Compiler:
         """Run one clean import and return only a completed build."""
         if self.worker and self.worker.poll() is not None:
             self.close()
-        warm = self.live and sys.platform == "linux" and self.file.suffix == ".py"
+        typescript = self.live and self.file.suffix == ".ts" and Path("node_modules/typescript").is_dir()
+        if typescript and base != self.staged:
+            # Also replace the checker when any helper or tool changes.
+            self.close()
+        warm = typescript or (self.live and sys.platform == "linux" and self.file.suffix == ".py")
         refresh = (
-            self.file.is_file()
+            not typescript
+            and self.file.is_file()
             and self.staged == base
             and self.worker is not None
             and self.files == _snapshot(self.work / "source")
@@ -123,7 +132,8 @@ class Compiler:
                     self.close()
                 failed = status not in (b"+", b"*")
                 if status == b"+" and output.is_file():
-                    self.files = _snapshot(self.work / "source")
+                    if not typescript:
+                        self.files = _snapshot(self.work / "source")
                     self.staged = base
             else:
                 failed = proc.wait() != 0
@@ -187,8 +197,17 @@ def _snapshot(root: Path) -> dict[str, tuple[int, int, int]]:
     return files(root)
 
 
-def _compile(work: Path, file: Path, rebuild: bool, *, refresh: bool = False, warm: bool = False) -> int:
+def _compile(
+    work: Path,
+    file: Path,
+    rebuild: bool,
+    *,
+    refresh: bool = False,
+    warm: bool = False,
+    reader: TreeReader | None = None,
+) -> int:
     builds = Builds(work)
+    builds.reader = reader
     try:
         if refresh:
             shutil.copyfile(file, builds.root / file)
@@ -246,6 +265,19 @@ def _serve(work: Path, file: Path) -> None:
 if __name__ == "__main__":
     work, file = Path(sys.argv[1]), Path(sys.argv[2])
     if sys.argv[3] == "warm":
-        _serve(work, file)
+        if file.suffix == ".ts":
+            from loxodrome.rules.watch_typescript import Reader
+
+            with Reader() as read:
+                reply = os.dup(1)
+                os.dup2(2, 1)
+                while request := os.read(0, 1):
+                    os.ftruncate(2, 0)
+                    os.lseek(2, 0, os.SEEK_SET)
+                    status = _compile(work, file, request == b"1", reader=read)
+                    sys.stderr.flush()
+                    os.write(reply, b"+" if status == 0 else b"-")
+        else:
+            _serve(work, file)
     else:
         sys.exit(_compile(work, file, sys.argv[3] == "1"))
