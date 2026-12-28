@@ -1,7 +1,6 @@
 from typing import Any
 
-from loxodrome.rules import AtLeast, Example, Measured, draw, fails, no_verdict, rule
-from loxodrome.rules.rule import Drawn
+from loxodrome.rules import AtLeast, Drawn, Example, Measured, draw, fails, no_verdict, rule
 
 from tests.park.kinds import Corner, Net, Weight
 

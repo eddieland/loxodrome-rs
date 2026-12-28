@@ -1,0 +1,27 @@
+{
+  "active": {
+    "findings": [
+      ["frame.sheet", "frame.sheet/B", ["B"], 0, "", 0, "warning", 40000, 0],
+      ["post.room", "post.room/P@R", ["P", "R"], 0, "mm", 1500, "warning", 0, 0],
+      ["schema.missing_target", "schema.missing_target/R@posts", ["R"], 0, "values", 1, "error", 0, 0]
+    ],
+    "gaps": [
+      ["frame.posts", "frame.posts/N", ["N"], "missing_link", "posts"],
+      ["frame.sheet", "frame.sheet/N", ["N"], "missing_value", "pages"],
+      ["net.tested", "net.tested/N", ["N"], "missing_value", "tested_with"],
+      ["post.load", "post.load/P", ["P"], "unknown_incoming", "N"],
+      ["post.near", "post.near/B", ["B"], "missing_link", "posts"],
+      ["post.near", "post.near/N", ["N"], "missing_link", "posts"],
+      ["post.near", "post.near/R/Q", ["R", "Q"], "schema", "Q"],
+      ["post.room", "post.room/P@N", ["P", "N"], "missing_link", "N"]
+    ],
+    "passed": ["frame.posts/B", "frame.posts/R", "frame.sheet/R"],
+    "not_in_data": {}
+  },
+  "trial": {
+    "findings": [],
+    "gaps": [],
+    "passed": [],
+    "not_in_data": {}
+  }
+}

@@ -52,21 +52,31 @@ pub fn with_coverage(mut given: Vec<String>, coverage: Option<Coverage>) -> u8 {
   let before = given.len();
   given.retain(|one| one != "--json");
   let as_json = given.len() < before;
-  let budgets = budgets_given(&mut given);
-  let [schema, rows, module, measures @ ..] = given.as_slice() else {
+  let Some(told) = inspect(given, coverage) else {
     eprintln!("usage: lox-try [--json] [--budgets FILE] SCHEMA.json MAP.json RULE.wasm [MEASURES.wasm…]");
     return 2;
   };
-  let mut told = Told::default();
-  if let Err(error) = budgets.and_then(|budgets| told.look_at(schema, rows, module, measures, &budgets, coverage)) {
-    told.wrong(error);
-  }
+  let told = Told(told);
   if as_json {
     println!("{:#}", told.0);
   } else {
     told.print();
   }
   u8::from(told.0["wrong"].is_array())
+}
+
+/// Check one compiled rule without printing. Returns None for missing
+/// arguments.
+pub fn inspect(mut given: Vec<String>, coverage: Option<Coverage>) -> Option<Value> {
+  let budgets = budgets_given(&mut given);
+  let [schema, rows, module, measures @ ..] = given.as_slice() else {
+    return None;
+  };
+  let mut told = Told::default();
+  if let Err(error) = budgets.and_then(|budgets| told.look_at(schema, rows, module, measures, &budgets, coverage)) {
+    told.wrong(error);
+  }
+  Some(told.0)
 }
 
 /// What there is to say: `rule`, `map`, and the lists `wrong` and `look`.
@@ -165,8 +175,10 @@ impl Told {
       self.look("no map was given, so only the examples were tried. Add --map FILE");
       return Ok(());
     }
-    open_map(&schema, &rows)?;
-    self.look_at_map(&tried, &mut rule)
+    let map = open_map(&schema, &rows)?;
+    let result = self.look_at_map(&tried, &mut rule);
+    loxodrome_engine::session::drop_map(map);
+    result
   }
 
   /// Small changes that the examples have to notice.

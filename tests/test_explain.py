@@ -356,7 +356,9 @@ def test_other_readings_bounds_and_strict_limits(tmp_path: Path) -> None:
     both = one("chute.run/b", RIDES, "finding")
     assert not both["changes"] and [c["delta"] for c in both["together"]] == [-1, -1]
     end = one("chute.run/c", RIDES, "finding")
-    assert end["readings"][1]["code"]["line"] == 17
+    source = (PARK / "rules/chute_run.py").read_text().splitlines()
+    line = end["readings"][1]["code"]["line"]
+    assert line > 0 and 'also("max_end_mm", chute.geometry.height_at(chute.end()))' in source[line - 1]
     assert end["changes"][0]["name"] == "max_end_mm"
     staffed = one("chute.run/d", RIDES, "pass")
     assert "has_rail" not in json.dumps(staffed["reads"])
@@ -642,6 +644,7 @@ def languages() -> None:
             "example/playground",
             "tests/park",
             "tests/survey",
+            "tests/frozen",
             "typescript",
         ):
             shutil.copytree(

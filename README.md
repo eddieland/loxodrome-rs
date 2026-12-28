@@ -146,6 +146,16 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 ## Rules
 
+Before writing a set of rules, see [what stays stable](docs/rule-stability.md)
+and [how older sources fared](docs/rule-history.md).
+For an old rule, [review the changes](docs/rule-changes.md).
+Run `lox upgrade FOLDER` for a diff. Add `--write` to apply it.
+
+For [a folder of Python rules](docs/many-rules.md), use
+`lox check FOLDER`, `lox compile FOLDER --out DIR`, `lox try FOLDER`
+or `lox judge FOLDER --map FILE --json`. Check `stopped` before using
+a partial result.
+
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 
 By default a quantity rounds to the unit in its limit name. Use `AtMost("max_gap_mm", Length, exact=True)` to flag 1500.3 mm against 1500 mm. See [full readings and the map grid](docs/numbers.md#full-readings).
@@ -357,7 +367,9 @@ target/debug/lox-judge page/schema.json example/data/playground.json page/swing_
 | 4 | At least one regular finding. |
 | 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](docs/results.md) before claiming a pass. |
 
-Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
+Trial results in `tried` never set the status. A source that fails to build counts
+as an active stop even if its settings request a trial.
+For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.
 
 The engine adds each broken promise once to `findings` with a `schema.` rule,

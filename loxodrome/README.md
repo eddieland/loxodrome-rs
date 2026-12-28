@@ -191,6 +191,10 @@ uv run lox compile rules/tree_load.py
 uv run lox profile rules/tree_load.py --map data/rows.json
 ```
 
+- For [a folder of Python rules](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md),
+  run `lox compile . --out built` or `lox try . --json`. Check `stopped` in `try` and `judge` for
+  sources set aside. Both commands can still report the working rules. Keep ids unique.
+- Run `lox upgrade .` for a preview of edits to older examples. Add `--write` to apply them.
 - `try` checks the types, formats and lints the source, compiles it, tests the examples and tries the map. Fix
   `wrong` and consider `look`. Write examples by hand first. A finding needs `fails`, a pass needs no third argument.
 - [`fuzz`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/fuzz.md) draws small maps from your schema and prints a reduced example when a check fails.
@@ -212,7 +216,8 @@ uv run lox profile rules/tree_load.py --map data/rows.json
 ### Read and write results
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
-4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+4 for findings and 0 otherwise, in that order. Loaded trials do not affect the status.
+A file that fails to build counts as an active stop even if its settings request a trial.
 Read the report on stdout with `--json`. A refused map always prints JSON.
 Look up each rule’s version and digests in `builds`. Use `lox explain KEY --report run.json` to compare builds.
 

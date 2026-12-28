@@ -1,0 +1,11 @@
+{
+  "crs": "OGC:CRS84",
+  "slide": [
+    {"id": "S", "geometry": [[0, 0], [20000, 0]], "pages": 1, "posts": ["P"]}
+  ],
+  "net": [],
+  "chute": [
+    {"id": "C", "geometry": [[0, 0, null], [20000, 0, null]], "is_wet": false, "into": "H"}
+  ],
+  "pit": []
+}

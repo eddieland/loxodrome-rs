@@ -1,0 +1,10 @@
+severity = "error"
+min_weight_kg = 200
+range = [10, 500]
+why = "Three children and their bags"
+except = [
+  { where = { age_group = "toddlers" }, min_weight_kg = 50 },
+  { where = { corner = "old" }, off = true },
+  { where = { corner = "new" }, min_weight_kg = 80, off = false },
+  { where = { corner = "new", age_group = "toddlers" }, min_weight_kg = 20 },
+]

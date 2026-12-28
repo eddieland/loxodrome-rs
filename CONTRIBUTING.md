@@ -22,15 +22,19 @@ make lint test
 ```bash
 make test-native
 make test-package
+make test-frozen
 ```
 
 The first checks the Python package and `loxodrome-rs`, including distances
 and the types of `loxodrome.rules`. The second runs format, lint and type
 checks and the Rust and Python tests. The third builds the rules of
 `tests/park` in all languages and compares every host with Python. It takes
-some minutes the first time. The last packs the private JavaScript package
+some minutes the first time. The fourth packs the private JavaScript package
 and runs a consumer outside the checkout. It needs the `rust-docs` toolchain
-component for license texts. CI runs these checks on each pull request.
+component for license texts. The last rebuilds the [frozen rules](tests/frozen)
+in all three languages and checks their answers. For edits to that folder,
+[append a change and give the repair](docs/rule-changes.md).
+CI runs these checks on each pull request.
 `make help` lists the rest.
 
 Run `make docs` for the Rust reference, including optional features.
@@ -74,7 +78,7 @@ cd loxodrome && uv run maturin develop && uv run pytest -q tests/test_ops.py
 - **No language of rules is built in.** The engine and its hosts see numbers and the data of [`contract.md`](contract.md), and need neither Python nor a compiler. A rule in any language gives the same answers in each host.
 - **Easy to read comes before fast,** in rules above all.
 - What nobody knows is never guessed. A rule that lacks a value says so.
-- Backward compatibility is not a project goal. Keep one current contract for maps, modules and reports. Update readers, writers, examples and documentation together. Use `format` and `words_of_core` to diagnose a mismatched build.
+- Keep one current contract for maps, modules and reports. For a change to a [promise to rule authors](docs/rule-stability.md), show the break, explain the repair and automate edits where possible. Update readers, writers, examples and documentation together. Use `format` and `words_of_core` to diagnose a mismatched build.
 - Keep one contract across all hosts. Change `format` when the data changes meaning and `words_of_core` when an engine word changes meaning. Refuse a mismatch with one sentence explaining what to rebuild.
 
 ## Conventions

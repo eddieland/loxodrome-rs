@@ -1,0 +1,9 @@
+{
+  "crs": "OGC:CRS84",
+  "post": [{"id": "P", "geometry": [0, 0]}],
+  "net": [{"id": "N", "geometry": [[0, 0], [10000, 0]]}],
+  "slide": [
+    {"id": "R", "geometry": [[0, 0], [10000, 0]], "pages": 1, "posts": ["Q"]},
+    {"id": "B", "geometry": [[40000, 0], [50000, 0]], "pages": 0, "posts": []}
+  ]
+}

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import json
 import sys
 import types
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
@@ -49,7 +51,10 @@ class Loaded:
 
         A declaration that does not fit raises SchemaError.
         """
-        said = section(schema, self.rule, self.examples, self.measures)
+        try:
+            said = section(schema, self.rule, self.examples, self.measures)
+        except (TypeError, AttributeError, ValueError) as error:
+            raise SchemaError(f"{self.file}: cannot read the rule or its examples. {told(error)}") from None
         try:
             return core.fill_settings(schema.layout, said, self.settings)
         except ValueError as wrong:
@@ -65,20 +70,58 @@ class Use:
     and malformed declarations raise SchemaError.
     """
 
-    def __init__(self, folder: Path, only: Path | None = None) -> None:
+    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
         self.folder = folder
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
-        found = [file for file in files(folder / "rules") if only in (None, file)]
-        #: Loaded rules, ordered by source file name.
-        self.rules = [Loaded(self.module(f"rules/{file.name}"), file) for file in found]
         budgets = _budgets(folder)
-        for one in self.rules:
-            one.times, _ = budgets.get(one.rule.id, (1, ""))
-        names = [one.rule.id for one in self.rules]
-        for twice in {name for name in names if names.count(name) > 1}:
-            raise SchemaError(f"two rules are called {twice}")
+        self.ids: dict[Path, str] = {}
+        loaded = []
+        for file in files(folder / "rules"):
+            if only is not None and only != file:
+                continue
+            if errors is None or file not in errors:
+                try:
+                    one = Loaded(self.module(f"rules/{file.name}"), file)
+                except (SchemaError, OSError, ValueError) as error:
+                    if errors is None:
+                        raise
+                    errors[file] = str(error)
+                else:
+                    one.times, _ = budgets.get(one.rule.id, (1, ""))
+                    self.ids[file] = one.rule.id
+                    loaded.append(one)
+                    continue
+            # Do not execute a rejected file just to find out which id it claims.
+            if (declared := _declared_id(file)) is not None:
+                self.ids[file] = declared
+        by_id: dict[str, list[Path]] = {}
+        for file, name in self.ids.items():
+            by_id.setdefault(name, []).append(file)
+        for name, group in by_id.items():
+            if len(group) == 1:
+                continue
+            paths = ", ".join(map(str, group))
+            reason = f"two rules are called {name}: {paths}" if len(group) == 2 else f"duplicate id {name}: {paths}"
+            if errors is None:
+                raise SchemaError(reason)
+            for file in group:
+                errors[file] = f"{reason}. {errors[file]}" if file in errors else reason
+        #: Loaded rules, ordered by source file name.
+        self.rules = [one for one in loaded if errors is None or one.file not in errors]
+
+    @classmethod
+    def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
+        """Load all good sources. Imported helpers can change size and back within one second."""
+        # Ignore old timestamp-based bytecode, even for same-size edits.
+        with TemporaryDirectory() as cache:
+            previous = sys.pycache_prefix
+            try:
+                sys.pycache_prefix = cache
+                return cls(folder, errors=errors)
+            finally:
+                sys.pycache_prefix = previous
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
@@ -177,11 +220,38 @@ def _name(file: Path) -> str:
     return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
 
 
+def _declared_id(file: Path) -> str | None:
+    """Recover a single literal @rule id when validation or import failed."""
+    try:
+        body = ast.parse(file.read_bytes(), filename=str(file)).body
+    except (OSError, SyntaxError, ValueError):
+        return None
+    names = {"rule", "loxodrome.rules.rule"}
+    for node in body:
+        if isinstance(node, ast.ImportFrom) and node.module == "loxodrome.rules":
+            names.update(item.asname for item in node.names if item.name == "rule" and item.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == "loxodrome":
+            names.update(f"{item.asname or 'rules'}.rule" for item in node.names if item.name == "rules")
+        elif isinstance(node, ast.Import):
+            names.update(f"{item.asname}.rule" for item in node.names if item.name == "loxodrome.rules" and item.asname)
+    ids: list[str] = []
+    for node in body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        for call in node.decorator_list:
+            if not isinstance(call, ast.Call) or ast.unparse(call.func) not in names:
+                continue
+            arg = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "id"), None)
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                ids.append(arg.value)
+    return ids[0] if len(ids) == 1 else None
+
+
 def _import(file: Path) -> types.ModuleType:
     name = _name(file)
     try:
         return importlib.import_module(name)
     except SchemaError:
         raise
-    except Exception as wrong:
+    except (Exception, SystemExit) as wrong:
         raise SchemaError(f"{file} does not load. {told(wrong)}") from wrong
