@@ -127,10 +127,62 @@ same maximum, 1,000 µm passes and both larger readings fail.
 An exact comparison still inherits survey and calculation errors.
 See [the comparison choices](exact-limits.md).
 
+## Which callers could reach the input errors?
+
+These checks used the park at `e55fac8` and the same inputs after the
+fixes. Python names here refer to `loxodrome.rules.core`. Run the
+[Python checks](../tests/test_results.py) and the
+[command checks](../tests/test_commands.py) with `uv run --locked pytest`.
+
+* **Vertices.** Draw two single points in one batch. In Rust, index 1
+  of the first point read the next point with `Map::position` and
+  panicked with `Place::drawn`. Both now return a `Result`. Python's
+  `place_on` already returned −1 for that index. A slide naming itself
+  as a post exposed a different error to both languages. After the
+  link check, `ecef` and `position_count` still counted the rejected
+  slide. They now give an empty slice and zero. The command has no
+  vertex argument. It reports the link error and keeps its original pin.
+* **Declarations.** Give `[]` to `settings::fill`, `fill_settings` or
+  `fill_for_compiler`, or use that file with `lox-schema fill`. All
+  reached the panic. Python now raises `ValueError` and the command
+  names the file and exits with 2. A WebAssembly header and a `rule`
+  section containing `?` reached `says` and Python's `rule_section`.
+  Both now reject it. The judge already stopped that module. Loading
+  against a schema still checks the imports and signatures.
+* **Starting tables.** Give a rule on gates only
+  `{"crs":"OGC:CRS84"}`. Rust and Python `rule_texts` used to succeed.
+  They now ask for the gate table. Supply `"gate": []` for a known
+  empty one. The judge can still run other tables and list missing
+  ones separately in `missing_tables`.
+* **No source files.** Passing `&[]` to `compile` or
+  `compile_with_lines` reached a panic. Both now ask for the rule
+  file first. Python's command entry point and `lox-compile` already
+  returned usage status 2 before reaching the compiler.
+* **Measurements.** Change just `format` or `words_of_core` from 3 to 2.
+  Rust discovery, Python `print_schema` and `lox-schema layout` used to
+  assign an edition. All now ask for a rebuild. Give a second module
+  the same measurement and a different digest. All three refused it,
+  but only a Rust caller could reuse the partly changed layout. A
+  failed `Layout::take` now preserves every edition. Rust alone also
+  exposes `layout.is("other", "other")`, now false for an unknown kind.
+* **Plane arithmetic.** The Rust helper `plane_distance_um` takes a
+  floating-point square root. The diagonal from [0, 0] to [1, 1] is
+  √2 µm. Subtracting opposite signed 64-bit extremes panicked in a
+  checked build and gave 1 µm in release. The difference is now taken
+  as an unsigned integer first. Neither Python nor the command takes
+  arbitrary plane coordinates.
+
+For a map file, `lox judge` and `lox try` give the path and a repair
+on the error stream. A row number counts from one in the supplied
+table, including earlier rejected rows. An empty file has no row.
+A cut JSON row gets its table, row, line and column when recoverable.
+A short packed file identifies the header or frame. A missing value
+still gives a gap. The command names the subject being judged since
+the missing value can belong to a linked row.
+
 ## Findings to settle before release
 
-These checks describe the current code. The documentation branch leaves
-its behaviour and public surface alone. The distance checks use invented
+The remaining distance checks use invented
 `Point::new(latitude, longitude)` pairs in degrees.
 
 | Previous claim or assumption | Small check and result |
@@ -235,5 +287,5 @@ tried the same task after each change.
   west gate gave a finding.
 * For the [park measurements](../tests/park/measures/lib.rs), change
   only `format` from 3 to 2 in a copy of the `measures` section. Repeat
-  with only `words_of_core` set to 2. With one file at a time, `open` found
-  the edition in all three cases. Only the original passed `open_measures`.
+  with only `words_of_core` set to 2. With one file at a time, only the
+  original now passes both discovery and `open_measures`.
