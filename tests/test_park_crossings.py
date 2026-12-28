@@ -116,3 +116,35 @@ def test_crossing_surveys() -> None:
                         assert math.isnan(actual)
                     else:
                         assert math.isclose(actual, wanted, abs_tol=1e-9), (rows, t, wanted, actual)
+
+
+def _side(line: int) -> int:
+    side = core.list_new()
+    core.list_add(side, line)
+    return side
+
+
+def test_contact_at_equal_fractions() -> None:
+    schema = schema_at(Path("tests/park"))
+    rng = random.Random(539)
+    for _ in range(160):
+        m, n = rng.randint(3, 12), rng.randint(3, 12)
+        shift = rng.choice([0, 1])
+        first = [(0, 0), (64, 0)]
+        second = [(m, m), (64 - n + shift, -n)]
+        # The lines always cross. Matching stations reach the same
+        # northing at m/(m+n). Do their eastings agree there too?
+        t = Fraction(m, m + n)
+        together = 64 * t == m + (64 - n + shift - m) * t
+        for turn in range(4):
+            rows = [
+                {"id": name, "geometry": _draw(turn, line, [None, None])}
+                for name, line in [("L", first), ("R", second)]
+            ]
+            with closing(Map.of_rows(schema, {"crs": "OGC:CRS84", "chute": rows})):
+                core.begin(0, -1)
+                profile = core.along_open(0, _side(0), _side(1))
+                trim = core.along_stat(profile, 4, 0) / 7
+                for section in (profile, core.along_slice(profile, 1, trim, 0)):
+                    minimum = core.reading_length(core.along_read(section, 0, 0), 0)
+                    assert math.isfinite(minimum) and (minimum == 0) == together, (rows, t, minimum)
