@@ -23,6 +23,8 @@ def main() -> int:
         made.add_argument("use", type=Path, help="folder with schema.toml and rules/")
         return made
 
+    upgrade = command("upgrade", "Show changes to old rule examples without importing code")
+    upgrade.add_argument("--write", action="store_true", help="apply the displayed edits")
     one = command("check", "Check the schema, and every rule with its examples")
     one.add_argument("rule", nargs="*", help="only these rules")
     command("said", "Print what a rule says about itself, as JSON").add_argument("rule", help="its id or its file")
@@ -48,6 +50,10 @@ def main() -> int:
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
+        if given.command == "upgrade":
+            from loxodrome.rules.upgrade import run as apply_edits
+
+            return apply_edits(given.use, given.write)
         if given.command == "replay":
             from loxodrome.rules import keep
 
@@ -95,12 +101,19 @@ def main() -> int:
 def _check(given: argparse.Namespace) -> int:
     from loxodrome.rules.check import check
 
-    use = Use(given.use)
+    errors: dict[Path, str] = {}
+    use = Use(given.use) if given.rule else Use.collect(given.use, errors)
     rules = [use.rule(id) for id in given.rule] if given.rule else use.rules
     schema = use.schema
     print(f"schema {schema.name} {schema.version}: {len(schema.kinds)} kinds, {len(schema.properties)} properties")
-    failed = 0
+    for file, why in errors.items():
+        print(f"FAILS {file}: {why}")
+    failed = len(errors)
     for rule in rules:
+        if not isinstance(rule.examples, (list, tuple)):
+            print(f"FAILS {rule.file}: give a list of examples in EXAMPLES")
+            failed += 1
+            continue
         wrong = check(use.schema, rule)
         failed += bool(wrong)
         print(f"{'FAILS' if wrong else 'ok   '} {rule.rule.id}: {len(rule.examples)} examples")

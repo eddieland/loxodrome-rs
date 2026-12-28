@@ -22,7 +22,7 @@ Python can open one table per kind. Supply coordinates, Shapely objects or Arrow
 
 **The examples come before a map, and the caller sees to it.** `lox-judge`, `example/judge.py` and the page do. Whoever uses a library calls `check` first.
 
-**A rule on trial counts for nothing.** What it says stands in `tried`. That part never makes a command fail. See `a_rule_on_trial_is_seen_and_blocks_nobody` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs).
+**A loaded trial reports under `tried`.** That part never makes a command fail. If the source fails to build, the file counts as an active stop even when its settings request a trial. See `a_rule_on_trial_is_seen_and_blocks_nobody` in [aside.rs](https://github.com/eddieland/loxodrome-rs/blob/main/host/tests/aside.rs).
 
 Read `builds` once per rule id for the version, loaded module digest and any source digest. For both findings and gaps, use `key` and `subjects`. The same fields reach the Arrow table for both statuses. The engine records each link target in the piece plan so even a missing reply can name the links. Rebuild plans before exchanging work with updated workers.
 

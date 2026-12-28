@@ -54,6 +54,18 @@ fn run(given: &[&str]) -> Result<(), String> {
     let shown = |number: usize| tree["files"][number]["path"].as_str().unwrap_or("kinds.ts").to_owned();
     return write(out, made, shown);
   }
+  let files = sources(rule)?;
+  let shown = |number: usize| files.get(number).map_or(String::new(), |(name, _)| path(name));
+  write(out, made(&files, &said, times, build), shown)
+}
+
+/// The complete Python inputs in compiler order, including generated kinds and
+/// local helpers.
+///
+/// # Errors
+/// The source or an imported file cannot be read.
+pub fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
+  let text = |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
   let source = Path::new(rule);
   let display = if source.is_absolute() {
     let cwd = env::current_dir().map_err(|error| error.to_string())?;
@@ -78,8 +90,7 @@ fn run(given: &[&str]) -> Result<(), String> {
     }
     at += 1;
   }
-  let shown = |number: usize| files.get(number).map_or(String::new(), |(name, _)| path(name));
-  write(out, made(&files, &said, times, build), shown)
+  Ok(files)
 }
 
 /// `shown` gives the name of a file by its number.

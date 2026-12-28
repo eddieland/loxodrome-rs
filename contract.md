@@ -2,6 +2,9 @@
 
 A rule can come from any language. The engine sees only what is on this page: data that the rule says about itself, and, if it is compiled, a WebAssembly module with that data in it. [`page/rules.mjs`](page/rules.mjs) is a host for modules in a page, [`host/`](host/src/lib.rs) one outside of it, and [`loxodrome/src/loxodrome/rules/run.py`](loxodrome/src/loxodrome/rules/run.py) one for functions in Python.
 
+For [promises to rule authors](docs/rule-stability.md), keep the source,
+examples, schema and settings. Rebuild compiled modules against this contract.
+
 ## What it says about itself
 
 JSON, in the custom section `rule` of a module. Quantities are written with their unit. **The engine refuses a name that is not on this page**, at every place: passed over, it could lose a finding. So a new name needs no new `format`, since an engine from before it refuses it, but a name that now means something else does.
@@ -510,11 +513,18 @@ these ids as well as `need` and the manifest's rejected rows. A missing delivery
 from `need` still prevents the job from running.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
-4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+4 for findings and 0 otherwise, in that order. Loaded trials do not affect the status.
 
 **If something goes wrong, there is no answer.** `judge_begin`, `judge_shows`, `judge_measured`, `judge_emitted` and `judge_gap` give -1 if the engine refuses what they got, and then `judge_said` is an error that says why. If the module stops, or its answer cannot be read, the host calls `judge_said` too and throws away what it gives, or it would come with the next map.
 
 ### Reports
+
+In [Python folder builds](docs/many-rules.md), the source command can set a file
+aside before loading a module. Its `stopped` entry has `file`, `why` and `rule`
+(null if the id is unknown). Files with duplicate ids are all set aside.
+The builder checks literal ids even when a file fails type checking.
+Build failures count as active stops even if the file requests a trial.
+The judge still runs the other modules. A refused map takes precedence.
 
 Optional top-level `missing_tables` maps each absent concrete starting table to the sorted, distinct ids of its rules, including trials. Omit it when there are none. An explicit `[]` supplies a table. Use the source map even when a checked plan has no jobs. The notice adds no verdict and leaves exit status unchanged.
 

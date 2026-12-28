@@ -1,0 +1,22 @@
+{
+  "crs": "OGC:CRS84",
+  "units": {"net": {"tested_with": "kg"}, "pit": {"depth": "mm"}},
+  "post": [
+    {"id": "P", "geometry": [0, 0], "age_group": "all"},
+    {"id": "Q", "geometry": [7000, 0], "age_group": null}
+  ],
+  "net": [
+    {"id": "N", "geometry": [[0, 0], [10000, 0]], "corner": null, "pages": 1, "posts": ["P"], "age_group": "all", "tested_with": 199}
+  ],
+  "slide": [
+    {"id": "S%/#@", "geometry": [[0, 10000], [30000, 10000]], "pages": 1, "posts": ["P", "P", "Q"], "age_group": "toddlers"}
+  ],
+  "corner": [],
+  "chute": [
+    {"id": "A", "geometry": [[0, 0, 2500], [20000, 0, 500]], "into": "H", "is_wet": false, "staffed": false, "has_rail": false},
+    {"id": "B", "geometry": [[10000, -10000, 0], [10000, 10000, 0]], "into": "H", "is_wet": true, "staffed": true}
+  ],
+  "pit": [
+    {"id": "H", "geometry": {"shell": [[15000, -5000], [25000, -5000], [25000, 5000], [15000, 5000]]}, "depth": 0}
+  ]
+}

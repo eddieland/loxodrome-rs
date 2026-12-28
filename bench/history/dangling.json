@@ -1,0 +1,18 @@
+{
+  "crs": "OGC:CRS84",
+  "units": {"net": {"tested_with": "kg"}},
+  "corner": [],
+  "net": [
+    {"id": "N", "geometry": [[0, 0], [20000, 0]], "age_group": null, "tested_with": 80, "corner": "new", "posts": ["P"]}
+  ],
+  "slide": [
+    {"id": "S", "geometry": [[0, 30000], [20000, 30000]], "age_group": null, "posts": ["Q"]}
+  ],
+  "post": [
+    {"id": "P", "geometry": [0, 0], "age_group": null}
+  ],
+  "chute": [
+    {"id": "C", "geometry": [[0, 0, 1000], [20000, 0, 1000]], "is_wet": false, "into": "H"}
+  ],
+  "pit": []
+}

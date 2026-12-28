@@ -51,7 +51,12 @@ pub fn command(given: Vec<String>) -> u8 {
 
 /// As [command], with digests supplied by the builder for this invocation's
 /// modules.
-pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) -> u8 {
+pub fn with_sources(given: Vec<String>, sources: &BTreeMap<String, String>) -> u8 {
+  with_build(given, sources, Vec::new())
+}
+
+/// As [with_sources], including files the builder set aside before judging.
+pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, failed: Vec<Value>) -> u8 {
   if given == ["--help"] || given == ["-h"] {
     println!("{USAGE}");
     return 0;
@@ -82,6 +87,9 @@ pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) 
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
         return 3;
+      }
+      if let Some(stopped) = said["stopped"].as_array_mut() {
+        stopped.splice(0..0, failed);
       }
       let output = timings.then(|| Clock::start(false));
       let findings = !said["findings"][0].is_null() || spill.as_ref().is_some_and(Spill::has_findings);

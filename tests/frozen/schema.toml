@@ -1,0 +1,127 @@
+crs = "OGC:CRS84"
+# What no single example has: kinds of kinds, links, parts of parts, and limits that depend on them.
+
+name = "garden"
+version = 2
+limits_by = ["corner", "age_group", "staffed", "has_rail", "is_wet"]
+
+[shared]
+passage_mm = { of = "Length", value = 1500, range = [500, 2000], why = "Walking space around a post" }
+headroom_mm = { of = "Length", value = 3000, range = [1500, 4000], why = "Space to pass underneath" }
+
+[quantity.Weight]
+units = { g = 1, kg = 1000 }
+
+[quantity.Angle]
+units = { mdeg = 1, deg = 1000 }
+
+[kind.Corner]
+about = "A part of the park."
+
+[kind.Corner.part_of]
+link = "Corner"
+may_be_none = true
+about = "The corner that it lies in."
+
+[kind.Frame]
+about = "What hangs between posts."
+
+[kind.Frame.geometry]
+holds = "line"
+required = true
+about = "The frame as surveyed in the park."
+
+[kind.Frame.corner]
+link = "Corner"
+may_be_none = true
+about = "Where it stands."
+
+[kind.Frame.age_group]
+choice = ["toddlers", "all"]
+may_be_none = true
+about = "Who it is made for."
+
+[kind.Frame.pages]
+holds = "whole number"
+about = "Number of pages in the installation sheet."
+
+[kind.Frame.posts]
+links = "Post"
+at_least = 1
+about = "What carries it."
+
+[kind.Net]
+is = "Frame"
+about = "A net to climb."
+
+[kind.Net.tested_with]
+holds = "Weight"
+unit = "kg"
+about = "The weight that hung from it."
+
+[kind.Slide]
+is = "Frame"
+about = "A way down."
+
+[kind.Post]
+about = "It stands in the ground."
+
+[kind.Post.geometry]
+holds = "point"
+required = true
+about = "The post as surveyed in the park."
+
+[kind.Post.age_group]
+choice = ["toddlers", "all"]
+may_be_none = true
+about = "Who may lean on it."
+
+[kind.Post.carries]
+links = "Frame"
+reverse = "posts"
+about = "What hangs from it."
+
+[kind.Pit]
+about = "Where one lands."
+
+[kind.Pit.geometry]
+holds = "polygon"
+required = true
+about = "The pit as surveyed in the park."
+
+[kind.Pit.depth]
+holds = "Length"
+unit = "mm"
+may_be_none = true
+about = "How deep the sand is, if there is any."
+
+[kind.Chute]
+about = "A way down into a pit, drawn from the top."
+
+[kind.Chute.geometry]
+holds = "line_maybe_z"
+required = true
+unit = "mm"
+datum = "park-bench-1"
+about = "The chute as surveyed in the park."
+
+[kind.Chute.corner]
+link = "Corner"
+may_be_none = true
+about = "The part of the park that the ride belongs to."
+
+[kind.Chute.into]
+link = "Pit"
+about = "Where it leads."
+
+[kind.Chute.is_wet]
+holds = "yes or no"
+about = "Whether water runs down on it."
+
+[kind.Chute.staffed]
+holds = "yes or no"
+about = "An attendant helps riders down."
+
+[kind.Chute.has_rail]
+holds = "yes or no"
+about = "There is a handrail at the exit."

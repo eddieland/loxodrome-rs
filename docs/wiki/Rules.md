@@ -2,6 +2,15 @@
 
 A rule judges one thing or one link at a time. It can return one measurement or emit one for each target or crossing. The engine decides whether each value breaks a limit and writes the finding. Start with [[A tour]] to see one run, or [[Debug a rule]] if the result surprised you. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md) covers writing the rule.
 
+See [what stays stable for authors](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-stability.md)
+and [which old rules still build](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-history.md).
+
+Run `lox upgrade FOLDER` to preview [repairs](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-changes.md)
+and add `--write` to apply them.
+
+[Build a folder together](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md)
+to reuse unchanged Python modules and see which files failed.
+
 ## Where does a finding get its position?
 
 The rule can point anywhere it has a valid place. In `post.clear` it chooses the closest point on the net. In `swing.room` it makes no choice.

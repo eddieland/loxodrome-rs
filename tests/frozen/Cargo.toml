@@ -1,0 +1,20 @@
+[package]
+name = "frozen"
+description = "A fixed sample of rule sources."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+path = "lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "frozen-says"
+path = "say.rs"
+
+[dependencies]
+loxodrome-rules = { path = "../../rust" }
+
+[build-dependencies]
+loxodrome-schema = { path = "../../schema" }

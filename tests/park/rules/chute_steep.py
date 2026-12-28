@@ -1,5 +1,4 @@
-from loxodrome.rules import AtMost, Example, Length, Measured, draw, fails, meters, mm, no_verdict, rule
-from loxodrome.rules.rule import Drawn
+from loxodrome.rules import AtMost, Drawn, Example, Length, Measured, draw, fails, meters, mm, no_verdict, rule
 
 from tests.park.kinds import Chute
 
