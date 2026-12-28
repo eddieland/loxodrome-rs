@@ -90,3 +90,22 @@ All final repairs passed, including a separate omitted-list map.
 Two first-draft agents used the field name as a gap reason before
 correcting it. The revision spells out the reason. It saved reading
 on all three tasks. The rack repair still took a second longer.
+
+## Profile a rule
+
+Measure before editing and afterwards on 600 starting rows and 80
+targets. Reduce calls and show that passes, gaps and findings match.
+I also compared reports on a map with both inputs missing and an empty
+list. Only build metadata could change.
+
+| Task | Alone | With skill | What changed |
+| --- | --- | --- | --- |
+| Total the price of pears per cart. | yes / 60 / 22326 | yes / 57 / 33546 | Both cached price. Guided read more. |
+| Count hulls whose draught exceeds dock depth. | yes / 98 / 35195 | yes / 61 / 24468 | Both kept the first draught read before depth. |
+| Sum excess pages over the per-book quota on a rack. | yes / 50 / 35298 | yes / 43 / 25699 | Both read each page count once. |
+
+No wrong final answers. In both groups engine calls per thing fell
+from 121 to 93 on carts and docks, and from 146 to 93 on racks.
+All six reports matched their baselines apart from builds. Some
+paired timings were inconclusive. The trial does not show that
+guided code runs faster.
