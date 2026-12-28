@@ -1,0 +1,9 @@
+severity = "warning"
+low_mm = 1500
+why = "Bottom of the forbidden opening"
+
+[numbers]
+high_mm = { value = 2000, range = [1700, 2200], why = "Top of the opening" }
+span_mm = { value = 4000, why = "Search span" }
+stop_mm = { value = 1500, why = "Stop before the end" }
+bars = { value = 2, why = "Two bars fit" }

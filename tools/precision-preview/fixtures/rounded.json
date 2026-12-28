@@ -1,0 +1,54 @@
+{
+  "format": 1, "key": "gate.clear/A@B#0:4:0", "rule": "gate.clear", "version": 1,
+  "map": "demo.json", "profile": "short.toml", "trial": false, "status": "pass",
+  "occurrences": [
+    {
+      "subjects": ["A", "B"], "status": "pass",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1500},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    },
+    {
+      "subjects": ["A", "B"], "status": "finding",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1500},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1500},
+        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    },
+    {
+      "subjects": ["A", "B"], "status": "pass",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1800},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    },
+    {
+      "subjects": ["A", "B"], "status": "pass",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "measured": 1800},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    }
+  ]
+}

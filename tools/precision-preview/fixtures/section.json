@@ -1,0 +1,13 @@
+{
+  "format": 3,
+  "rule": {
+    "id": "gate.clear",
+    "version": 1,
+    "limit": {"name": "low_mm", "upper": "high_mm", "of": "Length", "stricter": 1},
+    "numbers": [
+      {"name": "span_mm", "of": "Length", "stricter": 0},
+      {"name": "stop_mm", "of": "Length", "stricter": 1, "break_at": true},
+      {"name": "bars", "of": null, "stricter": 1}
+    ]
+  }
+}

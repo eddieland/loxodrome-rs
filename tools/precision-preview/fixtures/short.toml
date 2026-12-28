@@ -1,0 +1,4 @@
+["gate.clear"]
+version = 1
+why = "Short demonstration gate"
+high_mm = 1800

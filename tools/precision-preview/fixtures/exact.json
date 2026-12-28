@@ -1,0 +1,54 @@
+{
+  "format": 1, "key": "gate.clear/A@B#0:4:0", "rule": "gate.clear", "version": 1,
+  "map": "demo.json", "profile": "short.toml", "trial": false, "status": "finding",
+  "occurrences": [
+    {
+      "subjects": ["A", "B"], "status": "finding",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "exact", "measured": 1500.3},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "exact", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    },
+    {
+      "subjects": ["A", "B"], "status": "pass",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "exact", "measured": 1500},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "exact", "measured": 1499.97},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    },
+    {
+      "subjects": ["A", "B"], "status": "pass",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "exact", "measured": 1800},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "exact", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    },
+    {
+      "subjects": ["A", "B"], "status": "finding",
+      "readings": [
+        {"name": "low_mm", "unit": "mm", "sense": "band", "comparison": "exact", "measured": 1799.6},
+        {"name": "stop_mm", "unit": "mm", "sense": "below", "comparison": "exact", "measured": 1400},
+        {"name": "bars", "unit": "", "sense": "at_most", "comparison": "count", "measured": 1}
+      ],
+      "ends": [{"id": "A", "cases": [{"when": {}, "limits": [
+        {"name": "low_mm", "value": 1500, "upper": {"name": "high_mm", "value": 1800}},
+        {"name": "stop_mm", "value": 1500}, {"name": "bars", "value": 2}
+      ]}]}]
+    }
+  ]
+}
