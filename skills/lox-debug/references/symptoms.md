@@ -11,16 +11,22 @@
 | Wrong value | Compare the unrounded read with the rounded comparison. Check plan versus height, distance to an area versus its border and declared units. |
 | Right reading, wrong result | Inspect the winning layer and `where`. Check the report's build and notes for changed source, settings or profiles. |
 
-To check build drift on a saved report, supply the original map and
-settings. Read warnings even when the explanation succeeds.
+To check for a changed build, use the report you saved earlier
+(`original.json` here). Keep it unchanged. Supply the original map and
+settings. Explain runs the current rule and compares the two builds.
+Read `warning` even on exit 0. Check the old verdict in the saved report.
 
 ```sh
-lox judge . --map map.json --json --record-passes > original.json
 lox explain 'bin.fill/F' . --map map.json --report original.json --json
+```
+
+To reproduce a fuzz failure, use the failing seed.
+
+```sh
 lox fuzz rules/bin_fill.py --seed 17 --json
 ```
 
-For fuzz keep the seed and exact JSON. For a timeout save `last.map`
+Keep the seed and exact JSON. For a timeout save `last.map`
 and `last.index`. Repeat with more seconds. Keep coverage for a window
 and the selected id for a selection failure. A reduced example can lose
 those details. Test renamed ties, missing fields and reversed rows.

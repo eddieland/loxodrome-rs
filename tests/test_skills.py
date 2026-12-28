@@ -68,9 +68,27 @@ def _examples(root: Path) -> list[list[str]]:
     return commands
 
 
+def _earlier_report(folder: Path) -> bytes:
+    """Judge the same map when an open bin could hold 750 mm."""
+    folder.mkdir()
+    _examples(folder)
+    settings = folder / "rules/bin_fill.toml"
+    settings.write_text(settings.read_text().replace("max_level_mm = 700", "max_level_mm = 750"))
+    rule = folder / "rules/bin_fill.py"
+    # At 751 mm an open bin spills. With no flag the verdict is unknown.
+    rule.write_text(rule.read_text().replace("mm(701)", "mm(751)").replace("mm(750)", "mm(751)"))
+    report = _run(folder, "judge", ".", "--map", "map.json", "--json", "--record-passes", status=4)
+    assert "bin.fill/F" in json.loads(report)["passed"]
+    return report.encode()
+
+
 def test_commands(tmp_path: Path) -> None:
     commands = _examples(tmp_path)
     assert commands
+    saved = tmp_path / "original.json"
+    earlier = _earlier_report(tmp_path / "earlier")
+    saved.write_bytes(earlier)
+    drift = ""
     shutil.copyfile(tmp_path / "schema.toml", tmp_path / "proposed.toml")
     shutil.copyfile(FIXTURES / "old.py", tmp_path / "old.py")
     for file in (tmp_path / "rules").glob("*.py"):
@@ -94,13 +112,33 @@ def test_commands(tmp_path: Path) -> None:
             assert "bin.fill" in (tmp_path / args[args.index("--out") + 1]).read_text()
         if command == "explain":
             if "--json" in args:
-                assert json.loads(text)["status"] == {"bin.fill/B": "finding", "bin.fill/F": "gap"}[args[0]]
+                answer = json.loads(text)
+                assert answer["status"] == {"bin.fill/B": "finding", "bin.fill/F": "gap"}[args[0]]
+                if args[0] == "bin.fill/F":
+                    drift = answer.get("warning", "")
             else:
                 assert "801 mm" in text
         if command == "find" and "--like" not in args:
             assert "bin.fill" in text
         if command == "watch":
             assert not any(json.loads(text)["examples"].values())
+    assert saved.read_bytes() == earlier
+    assert "module" in drift
+
+
+def test_old_checker_keys(tmp_path: Path) -> None:
+    _examples(tmp_path)
+    path = tmp_path / "map.json"
+    rows = json.loads(path.read_text())
+    ids = ["East 1", "Mølle", "A+B:2", "%/@#", "%2F", "/"]
+    rows["bin"] = [dict(id=name, geometry=[0, 0], level=801, open_top=False) for name in ids]
+    path.write_text(json.dumps(rows))
+    report = json.loads(_run(tmp_path, "judge", ".", "--map", "map.json", "--json", status=4))
+    old = subprocess.check_output([sys.executable, FIXTURES / "old.py"], input=path.read_bytes(), timeout=10)
+    # Spaces and non-ASCII occur in schema.invalid_id/<id>@id. Compare only the id part.
+    parts = sorted(item["key"].split("/", 1)[1].split("@", 1)[0] for item in report["findings"])
+    assert parts == sorted(["East 1", "Mølle", "A+B:2", "%25%2F%40%23", "%252F", "%2F"])
+    assert sorted(item["key"] for item in json.loads(old)) == ["bin.fill/" + part for part in parts]
 
 
 def test_gap_example(tmp_path: Path) -> None:
