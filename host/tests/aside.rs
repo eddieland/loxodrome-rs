@@ -455,6 +455,31 @@ fn keep_generated_parks_and_refusals() {
   }
 }
 
+#[test]
+fn replay_preserves_the_unconverted_reading_in_an_overflow_diagnostic() {
+  use loxodrome_host::keep::Run;
+
+  let layout = loxodrome_schema::open(SCHEMA).unwrap().json();
+  // The example has one post. On the second post compute 10^19 µm
+  // for a limit in mm. Replay compares the whole stop message.
+  let module = rule(
+    "post.size",
+    "(if (local.get 0) (then (f64.store (i32.const 16) (f64.mul (f64.const 1e12) (f64.const 1e7)))))",
+    1,
+  );
+  let rows = r#"{"crs":"OGC:CRS84","post":[{"id":"A","geometry":[0,0]},{"id":"B","geometry":[1,0]}]}"#;
+  let modules = vec![("size.wasm".into(), module, None, String::new())];
+  let run = Run::capture(layout, Some(rows), String::new(), String::new(), true, modules).unwrap();
+  let (line, bytes) = run.pack().unwrap();
+  let opened = Run::open(&line, &bytes).unwrap();
+  let fresh = opened.replay().unwrap();
+  assert_eq!(
+    fresh["stopped"][0]["why"],
+    "post.size: it measured 10000000000000000000, which is no number that one can compare"
+  );
+  assert!(opened.compare(&fresh).0);
+}
+
 #[cfg(feature = "replay")]
 #[test]
 fn native_replay_grants_the_stored_budget_and_checks_the_entire_stream() {

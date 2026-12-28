@@ -1379,19 +1379,19 @@ impl Rule {
       });
 
     for (name, unit, direction, break_at, exact, default, upper, reading) in std::iter::once(primary).chain(others) {
-      let value = if value.is_none() {
+      let raw = if value.is_none() {
         0.
       } else {
         reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?
       };
       let scale = if exact { unit.factor } else { 1. };
       let value = if exact {
-        value
+        raw
       } else {
-        crate::rows::whole(value / unit.factor)
+        crate::rows::whole(raw / unit.factor)
       };
       if !value.is_finite() || (value / scale).abs() >= crate::rows::TOO_LARGE {
-        return Err(format!("it measured {value}, which is no number that one can compare"));
+        return Err(format!("it measured {raw}, which is no number that one can compare"));
       }
       readings.push(verdict::Reading {
         name,
