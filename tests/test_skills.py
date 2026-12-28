@@ -89,6 +89,7 @@ def test_commands(tmp_path: Path) -> None:
     earlier = _earlier_report(tmp_path / "earlier")
     saved.write_bytes(earlier)
     drift = ""
+    passing = []
     shutil.copyfile(tmp_path / "schema.toml", tmp_path / "proposed.toml")
     shutil.copyfile(FIXTURES / "old.py", tmp_path / "old.py")
     for file in (tmp_path / "rules").glob("*.py"):
@@ -113,7 +114,11 @@ def test_commands(tmp_path: Path) -> None:
         if command == "explain":
             if "--json" in args:
                 answer = json.loads(text)
-                assert answer["status"] == {"bin.fill/B": "finding", "bin.fill/F": "gap"}[args[0]]
+                assert answer["status"] == {"bin.fill/A": "pass", "bin.fill/B": "finding", "bin.fill/F": "gap"}[args[0]]
+                if args[0] == "bin.fill/A":
+                    [occurrence] = answer["occurrences"]
+                    [reading] = occurrence["readings"]
+                    passing.append((occurrence["status"], reading["measured"], reading["unit"]))
                 if args[0] == "bin.fill/F":
                     drift = answer.get("warning", "")
             else:
@@ -124,6 +129,14 @@ def test_commands(tmp_path: Path) -> None:
             assert not any(json.loads(text)["examples"].values())
     assert saved.read_bytes() == earlier
     assert "module" in drift
+    assert passing == [("pass", 800, "mm")]
+
+
+def test_port_coordinates(tmp_path: Path) -> None:
+    """Use the documented adapter outside the rule, before opening a map."""
+    _examples(tmp_path)
+    point = subprocess.check_output([sys.executable, "positions.py"], cwd=tmp_path, text=True)
+    assert json.loads(point) == [26949, 36175]
 
 
 def test_old_checker_keys(tmp_path: Path) -> None:

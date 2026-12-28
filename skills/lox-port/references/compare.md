@@ -1,8 +1,35 @@
 # Compare the answers
 
-Substitute your file, kind, field, question and map throughout. Start
-in the schema folder. Keep the old input and output before adapting
-units, ids or coordinates. Write down the conversion.
+## Prepare the map
+
+Keep the old input and output before adapting units, ids or coordinates.
+Write down the conversion. Keep zero. Omit unknown fields, including
+any codes the owner confirms mean unmeasured. Keep explicit none where
+allowed. Give `[]` for a known empty list or table. Preserve repeats.
+
+For local offsets from a known landmark, use the experimental Python
+helper `position` while preparing rows. It resets the current judgement.
+Here the origin is 0° east, 0° north and the point is 3 m east, 4 m north.
+
+`positions.py`
+
+```python
+import json
+
+from loxodrome.rules import meters, position
+
+print(json.dumps(position(0, 0, meters(3), meters(4))))
+```
+
+This gives longitude then latitude in integer nanodegrees for
+`"crs":"OGC:CRS84"`. Use one origin and offsets within 20 km.
+For projected coordinates transform from the survey's CRS first.
+Check ties and search edges again on the map grid.
+
+## Compare one map
+
+Start in the folder with `schema.toml` and `rules/` for imports from
+`kinds`. Substitute your file, kind, field, question and map throughout.
 
 ```sh
 lox find . Bin.level
@@ -18,12 +45,21 @@ lox try rules/bin_fill.py --map map.json --json
 lox said . bin.fill
 lox judge . --map map.json --record-passes --keep port.lox --json > port.json
 lox replay port.lox
+lox explain 'bin.fill/A' port.lox --json
 lox fuzz rules/bin_fill.py --seed 17
 ```
 
 Read the engine version from replay on the build machine or the
 `engine` field on the first JSON line of the kept run. The rule's own
 version, package version and `words_of_core` are different facts.
+Protect the kept run like the original map. It contains every row.
+
+For rounded limits, `passed` records keys. Keep the same rounding.
+To check a passing reading use the explain command above on the kept
+run. Check `status`, `readings` and pin for **each occurrence** in
+`occurrences`. Here A passes
+at 800 mm. For an expected skip, check the row and look for `off`
+or `no_comparison`. A missing row or rule needs investigation.
 
 Match the union of full keys, including both ends, targets and stations.
 Keep repeated occurrences. For each, compare finding, pass, gap and
