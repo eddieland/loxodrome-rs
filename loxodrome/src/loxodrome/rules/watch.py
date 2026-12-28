@@ -154,6 +154,7 @@ class _Watch:
         self.tools = {str(p): _stamp(p) for p in tools}
         self.dirs: dict[Path, Stamp | None] = {}
         self.paths: list[str] = []
+        self.packages: set[Path] = set()
         self.map_stamp: Stamp | None = None
         self.raw = ""
         self.opened: int | None = None
@@ -165,9 +166,15 @@ class _Watch:
 
     def inputs(self) -> Record:
         # Discover additions and removals without walking the tree on every tick.
-        if not self.dirs or any(_stamp(p) != stamp for p, stamp in self.dirs.items()):
+        packages = {Path(Path(p).parts[0]) for p in self.compiler.imports if len(Path(p).parts) > 1}
+        if packages != self.packages or not self.dirs or any(_stamp(p) != stamp for p, stamp in self.dirs.items()):
             self.paths = [str(p / "__init__.py") for p in self.use.parents]
             self.dirs.clear()
+            self.packages = packages
+            # A namespace can gain an initializer or a previously absent
+            # optional import. Track the package as well as loaded modules.
+            for package in packages:
+                self.scan(package, (".py",))
             if self.file.suffix == ".py" and self.use != Path("."):
                 # The compiler can also import helpers from the command directory.
                 self.dirs[Path(".")] = _stamp(".")

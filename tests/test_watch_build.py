@@ -12,7 +12,7 @@ from tests.test_watch import LOX, MAP, RULE, SETTINGS, Record, limit, park, watc
 
 
 def _fresh(root: Path) -> Record:
-    command = [LOX, "watch", RULE, "--map", MAP, "--once", "--json"]
+    command: list[Path | str] = [LOX, "watch", RULE, "--map", MAP, "--once", "--json"]
     result = subprocess.run(command, cwd=root, capture_output=True)
     assert result.returncode in (0, 1), result.stderr
     return dict(json.loads(result.stdout)["judge"])
@@ -139,4 +139,10 @@ def test_imported_package_beside_the_park(tmp_path: Path) -> None:
         helper.write_text("REVISION = 6\n")
         changed = answer()
         assert len(changed["examples"]) == 6
+        assert changed["judge"] == _fresh(tmp_path)
+        # A namespace can acquire an initializer without changing any
+        # of the previously imported files.
+        (package / "__init__.py").write_text("from . import constants\nconstants.REVISION = 7\n")
+        changed = answer()
+        assert len(changed["examples"]) == 7
         assert changed["judge"] == _fresh(tmp_path)
