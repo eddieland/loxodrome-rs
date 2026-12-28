@@ -1,5 +1,4 @@
-from loxodrome.rules import Below, Example, Measured, draw, fails, no_verdict, rule
-from loxodrome.rules.rule import Drawn
+from loxodrome.rules import Below, Drawn, Example, Measured, draw, fails, no_verdict, rule
 
 from tests.park.kinds import Post, Slide
 
