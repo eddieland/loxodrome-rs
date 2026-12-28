@@ -135,6 +135,8 @@ pub fn geodesic_distance_on_ellipsoid(ellipsoid: Ellipsoid, p1: Point, p2: Point
 /// Straight chord in metres between WGS84 positions, possibly through
 /// the Earth. Provide both signed ellipsoidal heights. With a missing height
 /// use a surface calculation only if height can be ignored.
+/// At either pole, equal heights and different longitudes can give a
+/// tiny positive chord through rounding in the Cartesian coordinates.
 ///
 /// ```
 /// use loxodrome_rs::{Point3D, geodesic_distance_3d};

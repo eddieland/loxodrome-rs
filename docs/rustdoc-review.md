@@ -152,9 +152,11 @@ The updates below describe the fixes. The distance checks use invented
 | [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
 | [A readable rule section means a rule](../host/src/lib.rs) | A WebAssembly header with just a `rule` custom section containing `?` makes `says` return `Ok("?")`. `Rule::new` rejects it. |
 
-Two further cases concern distances. The 3D chord from
-`(90,0,0)` to `(90,180,0)` was about 7.84 × 10⁻¹⁰ m. The two surface
-positions coincide. `Ellipsoid::new(f64::MAX, f64::MAX)` used to accept
+Two further cases concern distances. At either pole, the 3D chord between
+longitudes 0° and 180° at height zero was about 7.84 × 10⁻¹⁰ m through
+rounding. The two surface positions coincide.
+
+`Ellipsoid::new(f64::MAX, f64::MAX)` used to accept
 axes for which `mean_radius()` returned infinity. Construction and
 validation now reject a non-finite `2a + b` sum.
 

@@ -17,11 +17,11 @@ The choice of surface matters. One degree along the equator is 111,195 m on the 
 
 For an arc longer than a quarter turn, the sphere also measures how far the second point lies from the antipode of the first. Close to half a turn the haversine alone can round to one and lose that distance.
 
-Bearings count clockwise from north in degrees. At either pole, all longitudes identify the same point. For coincident points the distance and both bearings are zero, including in a batch. See `different_coordinates_of_one_point_are_zero` in `distance.rs`.
+Bearings count clockwise from north in degrees. On the surface, all longitudes at the same pole identify one point. Coincident surface points give zero distance and zero bearings, including in a batch. See `different_coordinates_of_one_point_are_zero` in `distance.rs`.
 
 180° east and 180° west name the same meridian. For points on either side, the sphere adds their offsets from it to keep even a tiny separation.
 
-**With heights**, `geodesic_distance_3d` takes the straight line in space. For distant points that line can pass through the ground.
+**With heights**, `geodesic_distance_3d` takes the straight line in space. For distant points that line can pass through the ground. At either pole, converting equal heights and different longitudes to Cartesian coordinates can leave a tiny chord through rounding. On WGS84 at height zero, longitudes 0° and 180° gave about 7.84 × 10⁻¹⁰ m.
 
 ## Hausdorff distance
 
@@ -45,7 +45,7 @@ A line is turned into points first ([`polyline.rs`](https://github.com/eddieland
 
 The rings of a polygon are measured in the same way ([`polygon.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/polygon.rs)). What lies inside does not count. Close both rings. Draw the outer ring counterclockwise and a hole clockwise. That check works in degrees as if they were flat, so a ring across the line where the date changes can be refused.
 
-**Chamfer distance** takes the mean, the sum or the largest of the same nearest distances. The largest is the Hausdorff distance again. With the mean and the sum there is no witness, because no single pair explains the answer.
+**Chamfer distance** takes the mean, the sum or the largest of the same nearest distances. For the maximum, Chamfer treats distances within 10⁻¹² m as tied and keeps the earlier pair. Its result can therefore differ slightly from Hausdorff. With the mean and the sum there is no witness, because no single pair explains the answer.
 
 ## If you change it
 

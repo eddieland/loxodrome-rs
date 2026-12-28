@@ -109,7 +109,9 @@ def geodesic_distance_3d(origin: Point3D, destination: Point3D) -> Meters:
     """Return the straight chord between two Point3D positions in metres.
 
     Both heights count. On a long journey this line can pass through Earth.
-    For travel on the surface, use two Points and a surface distance.
+    At either pole, different longitudes at the same height can give
+    a tiny positive chord through rounding. For travel on the surface,
+    use two Points and a surface distance.
     """
     return float(_loxodrome_rs.geodesic_distance_3d(origin._handle, destination._handle))
 
