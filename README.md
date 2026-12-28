@@ -36,7 +36,7 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 - `rust/`: rules in Rust on the same schema.
 - `typescript/`: rules in TypeScript on the same schema.
 - `page/`: judges with such modules in a browser. It needs neither Python nor the compiler. `index.html` is the example, and `show.html` takes any schema, map and rules (`make show`).
-- `host/`: judges with the same modules outside of a browser, in Rust, with limits on memory and steps. It needs neither of them either.
+- `host/`: judges with the same modules outside of a browser, in Rust, with limits on memory and steps. It needs neither of them either. See [large nightly runs on one machine](docs/large-maps.md) and the [sixty-rule benchmark](bench/full-size.md).
 - `profile/`: says where a rule spends its time, by the names and lines that its author wrote: `make profile rule=FILE map=FILE`.
 - [`contract.md`](contract.md): what a rule from any other language has to give, and what a host does with it.
 - `example/`: a playground with one kind, one rule and one small map.
