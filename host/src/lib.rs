@@ -7,8 +7,14 @@
 pub mod fuzz;
 pub mod judging;
 pub mod keep;
+#[cfg(test)]
+#[path = "../../bench/full_size/nights.rs"]
+mod nights;
+mod parallel;
 pub mod pieces;
 mod running;
+mod spill;
+mod timing;
 pub mod trying;
 mod watch;
 
@@ -222,6 +228,9 @@ pub struct Rule {
   asked: Asked,
   watch: Option<Watch>,
   times: u32,
+  // Optional ceiling on a full run, applied after examples.
+  step_limit: Option<u64>,
+  batch: Option<spill::Batch>,
   /// What its examples are called.
   examples: Vec<String>,
   /// `number` means something on this thread only.
@@ -468,6 +477,8 @@ impl Rule {
       asked: Asked::default(),
       watch,
       times: 1,
+      step_limit: None,
+      batch: None,
       examples: examples.collect(),
       here: PhantomData,
     })
@@ -708,7 +719,10 @@ impl Rule {
       ..Asked::default()
     };
     self.running.expect(things.len());
-    for thing in things {
+    if let Some(steps) = self.step_limit {
+      self.running.cap(steps);
+    }
+    for (index, thing) in things.into_iter().enumerate() {
       let thing = thing as i32;
       for at in 0..judge::judge_begin(self.number, thing) {
         let other = judge::judge_at(self.number, thing, at);
@@ -723,6 +737,11 @@ impl Rule {
           }
           return Err(why);
         }
+      }
+      if let Some(batch) = &mut self.batch
+        && ((index + 1).is_multiple_of(4096) || index + 1 == self.asked.things)
+      {
+        batch.add(judge::judge_batch(self.number)?)?;
       }
     }
     Ok(())
@@ -871,11 +890,25 @@ fn absent(part: &Part) -> Vec<i32> {
 #[derive(Default)]
 struct Sums {
   passed: Option<Vec<Value>>,
-  pass_readings: Vec<Value>,
+  // A spilled list has no rows left in memory but still needs its field
+  // in the report. A rule with no recorded readings omits it entirely.
+  pass_readings: Option<Vec<Value>>,
   findings: Vec<Value>,
   gaps: Vec<Value>,
   stopped: Vec<Value>,
   not_in_data: std::collections::BTreeMap<String, u64>,
+}
+
+fn sort_key(field: &str, one: &Value) -> Vec<String> {
+  let names: &[&str] = match field {
+    "findings" | "pass_readings" => &["key"],
+    "gaps" => &["rule", "key", "reason", "about"],
+    _ => return vec![one.as_str().unwrap_or_default().to_owned()],
+  };
+  names
+    .iter()
+    .map(|name| one[name].as_str().unwrap_or_default().to_owned())
+    .collect()
 }
 
 impl Sums {
@@ -891,8 +924,8 @@ impl Sums {
       && let Some(more) = said["passed"].as_array_mut()
     {
       keys.append(more);
-      if let Some(values) = said["pass_readings"].as_array_mut() {
-        self.pass_readings.append(values);
+      if let Some(values) = said.get_mut("pass_readings").and_then(Value::as_array_mut) {
+        self.pass_readings.get_or_insert_default().append(values);
       }
     }
     for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
@@ -904,23 +937,15 @@ impl Sums {
   }
 
   fn said(mut self) -> Value {
-    let by = |names: &'static [&str]| {
-      move |one: &Value| {
-        let texts = names
-          .iter()
-          .map(|name| one[name].as_str().unwrap_or_default().to_owned());
-        texts.collect::<Vec<_>>()
-      }
-    };
-    self.findings.sort_by_cached_key(by(&["key"]));
-    self.gaps.sort_by_cached_key(by(&["rule", "key", "reason", "about"]));
+    self.findings.sort_by_cached_key(|one| sort_key("findings", one));
+    self.gaps.sort_by_cached_key(|one| sort_key("gaps", one));
     let mut report = json!({});
     if let Some(mut keys) = self.passed {
       keys.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
       report["passed"] = Value::Array(keys);
-      if !self.pass_readings.is_empty() {
-        self.pass_readings.sort_by_cached_key(by(&["key"]));
-        report["pass_readings"] = self.pass_readings.into();
+      if let Some(mut readings) = self.pass_readings {
+        readings.sort_by_cached_key(|one| sort_key("pass_readings", one));
+        report["pass_readings"] = Value::Array(readings);
       }
     }
     report["findings"] = Value::Array(self.findings);
@@ -989,6 +1014,18 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
 /// # Errors
 /// As [report_open].
 pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
+  timed_report(rules, profile, record_passes, false, None, None)
+}
+
+fn timed_report(
+  rules: &mut [Rule],
+  profile: &str,
+  record_passes: bool,
+  timings: bool,
+  pool: Option<&parallel::Pool<'_>>,
+  mut spill: Option<&mut spill::Spill>,
+) -> Result<Value, String> {
+  let before = timings.then(|| timing::Clock::start(false));
   let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
   let validation = loxodrome_engine::session::validation(profile)?;
   counts.findings = validation.findings;
@@ -996,16 +1033,51 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
   ids.extend(validation.ids);
   let mut notes = loxodrome_engine::settings::strangers(profile, &ids)?;
   notes.extend(validation.notes);
+  if let Some(clock) = before {
+    clock.end("validation", None);
+  }
+  let judging = timings.then(|| timing::Clock::start(false));
+  let dir = spill.as_ref().map(|out| out.dir.clone());
+  let mut answers = pool
+    .map(|pool| pool.run(rules, profile, record_passes, timings, dir.as_deref()))
+    .transpose()?
+    .map(Vec::into_iter);
   for rule in rules.iter_mut() {
+    let output = match &mut answers {
+      Some(answers) => answers.next().ok_or("missing worker result")?,
+      None => parallel::judge(rule, record_passes, timings, dir.as_deref()),
+    };
+    if let Some(costs) = output.costs {
+      rule.costs = Some(costs);
+    }
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
-    match rule.all_recording(record_passes) {
-      Ok(said) => {
+    if let Some(error) = output.batch.as_ref().and_then(|batch| batch.error.as_ref()) {
+      return Err(error.clone());
+    }
+    match output.said {
+      Ok(mut said) => {
+        if let (Some(out), Some(batch)) = (&mut spill, output.batch) {
+          said = out.commit(rule.is_on_trial(), batch, said)?;
+        }
         all.add(said);
-        notes.extend(rule.notes().into_iter().map(|text| (rule.id().to_owned(), text)));
+        notes.extend(output.notes.into_iter().map(|text| (rule.id().to_owned(), text)));
       }
-      Err(why) => all.stopped.push(json!({ "rule": rule.id(), "why": why })),
+      Err(why) => {
+        if output.exhausted {
+          // A whole-rule gap is distinct from a completed comparison.
+          all.gaps.push(
+            json!({"rule": rule.id(), "subjects": [], "key": judge::result_key(rule.id(), [], []),
+            "reason":"budget", "about":null}),
+          );
+        }
+        all.stopped.push(json!({ "rule": rule.id(), "why": why }));
+      }
     }
   }
+  if let Some(clock) = judging {
+    clock.end("rules", None);
+  }
+  let finish = timings.then(|| timing::Clock::start(false));
   notes.sort();
   let notes = notes
     .into_iter()
@@ -1025,6 +1097,9 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
       map.sources(&mut out["tried"]);
     }
   });
+  if let Some(clock) = finish {
+    clock.end("assemble", None);
+  }
   Ok(out)
 }
 

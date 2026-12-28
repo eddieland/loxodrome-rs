@@ -64,29 +64,67 @@ pub(crate) fn candidate(positions: &[Ecef], other: &[Ecef], within_m: f64) -> bo
     .meets(&Extent::of(other))
 }
 
-/// The things of a part of the tree.
+// Both ends of a point box are identical. Keep just one copy of that
+// coordinate. Wider boxes keep their exact upper corner in a side array.
+#[derive(Debug, Clone, Copy)]
+struct Item {
+  low: Ecef,
+  upper: u32,
+  thing: Thing,
+}
+
+impl Item {
+  fn new(thing: Thing, bounds: Extent, high: &mut Vec<Ecef>) -> Self {
+    let upper = if bounds.low.map(f64::to_bits) == bounds.high.map(f64::to_bits) {
+      u32::MAX
+    } else {
+      high.push(bounds.high);
+      (high.len() - 1) as u32
+    };
+    Self {
+      low: bounds.low,
+      upper,
+      thing,
+    }
+  }
+
+  fn bounds(self, high: &[Ecef]) -> Extent {
+    Extent {
+      low: self.low,
+      high: high.get(self.upper as usize).copied().unwrap_or(self.low),
+    }
+  }
+}
+
+/// Only interior nodes need a box. The leaves test the items directly.
 #[derive(Debug)]
 struct Part {
   around: Extent,
-  /// Where the second half is. The first one follows. 0 if it has no halves.
+  /// Where the second half is. The first one follows this part.
   second: usize,
 }
 
 /// Where everything on a map lies. After an edit it is made anew.
 #[derive(Debug, Default)]
 pub struct Tree {
-  things: Vec<(Extent, Thing)>,
+  things: Vec<Item>,
+  high: Vec<Ecef>,
   parts: Vec<Part>,
 }
 
 impl Tree {
   pub fn new(map: &Map) -> Self {
-    let all = 0..map.ids.count() as Thing;
-    let there = all.filter(|&thing| map.kind(thing) != crate::map::NOT_HERE && !map.ecef(thing).is_empty());
-    let mut things: Vec<_> = there.map(|thing| (Extent::of(map.ecef(thing)), thing)).collect();
+    let mut high = Vec::new();
+    let mut things = Vec::new();
+    for thing in 0..map.ids.count() as Thing {
+      let positions = map.ecef(thing);
+      if map.kind(thing) != crate::map::NOT_HERE && !positions.is_empty() {
+        things.push(Item::new(thing, Extent::of(positions), &mut high));
+      }
+    }
     let mut parts = Vec::new();
-    halve(&mut things, &mut parts);
-    Self { things, parts }
+    halve(&mut things, &high, &mut parts);
+    Self { things, high, parts }
   }
 
   /// Everything that can be so near to some positions, and more.
@@ -100,13 +138,18 @@ impl Tree {
     found
   }
 
-  fn search(&self, wanted: &Extent, at: usize, things: &[(Extent, Thing)], found: &mut Vec<Thing>) {
-    let part = &self.parts[at];
-    if !part.around.meets(wanted) {
+  fn search(&self, wanted: &Extent, at: usize, things: &[Item], found: &mut Vec<Thing>) {
+    if things.len() <= LEAF {
+      found.extend(
+        things
+          .iter()
+          .filter(|one| one.bounds(&self.high).meets(wanted))
+          .map(|one| one.thing),
+      );
       return;
     }
-    if part.second == 0 {
-      found.extend(things.iter().filter(|one| one.0.meets(wanted)).map(|one| one.1));
+    let part = &self.parts[at];
+    if !part.around.meets(wanted) {
       return;
     }
     let (first, second) = things.split_at(things.len() / 2);
@@ -116,29 +159,64 @@ impl Tree {
 }
 
 /// Bring what lies together into the same half.
-fn halve(things: &mut [(Extent, Thing)], parts: &mut Vec<Part>) {
-  let Some((first, rest)) = things.split_first() else {
-    return;
-  };
-  let mut around = first.0;
-  rest.iter().for_each(|one| around.add(&one.0));
-  let own = parts.len();
-  parts.push(Part { around, second: 0 });
+fn halve(things: &mut [Item], high: &[Ecef], parts: &mut Vec<Part>) {
   if things.len() <= LEAF {
     return;
   }
+  let mut around = things[0].bounds(high);
+  for item in &things[1..] {
+    around.add(&item.bounds(high));
+  }
+  let own = parts.len();
+  parts.push(Part { around, second: 0 });
   let long = |axis: &usize| around.high[*axis] - around.low[*axis];
   let axis = (0..3).max_by(|one, other| long(one).total_cmp(&long(other)));
   let axis = axis.unwrap_or_default();
   let half = things.len() / 2;
   things.select_nth_unstable_by(half, |one, other| {
-    let middle = one.0.middle(axis).total_cmp(&other.0.middle(axis));
-    middle.then(one.1.cmp(&other.1))
+    let middle = one
+      .bounds(high)
+      .middle(axis)
+      .total_cmp(&other.bounds(high).middle(axis));
+    middle.then(one.thing.cmp(&other.thing))
   });
   let (one, other) = things.split_at_mut(half);
-  halve(one, parts);
+  halve(one, high, parts);
   parts[own].second = parts.len();
-  halve(other, parts);
+  halve(other, high, parts);
+}
+
+#[test]
+fn small_and_large_trees_match_an_exhaustive_box_search() {
+  for n in [0, 1, LEAF, LEAF + 1, 2 * LEAF + 1, 257] {
+    let mut tree = Tree::default();
+    let boxes: Vec<_> = (0..n)
+      .map(|i| {
+        let at = [(i % 17) as f64, (i % 5) as f64, (i % 7) as f64];
+        if i % 3 == 0 {
+          Extent::of(&[at])
+        } else {
+          Extent::of(&[at, [at[0] + 2.0, at[1], at[2] + 0.1]])
+        }
+      })
+      .collect();
+    for (i, &bounds) in boxes.iter().enumerate() {
+      tree.things.push(Item::new(i as Thing, bounds, &mut tree.high));
+    }
+    halve(&mut tree.things, &tree.high, &mut tree.parts);
+    for bounds in &boxes {
+      let mut got = Vec::new();
+      tree.search(bounds, 0, &tree.things, &mut got);
+      got.sort_unstable();
+      let want: Vec<_> = boxes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.meets(bounds))
+        .map(|(i, _)| i as Thing)
+        .collect();
+      assert_eq!(got, want);
+    }
+  }
 }
 
 /// Positions in a plane, and whether the last one is joined to the first.

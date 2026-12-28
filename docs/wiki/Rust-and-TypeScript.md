@@ -1,6 +1,6 @@
 # Rust and TypeScript
 
-Choose the [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts) version of `post.clear`. Both use generated types for posts and frames. Both produce a module the same host can run. [[A tour]] builds it. Here is how each toolchain gets there. [AGENTS.md](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#the-words) has the rule vocabulary.
+Choose the [Rust](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.rs) or [TypeScript](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/post_clear.ts) version of `post.clear`. Both use generated types for posts and frames. Both produce a module the same host can run. [[A tour]] builds it. Here is how each toolchain gets there. [RULES.md](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md#the-words) has the rule vocabulary.
 
 ## Rust
 

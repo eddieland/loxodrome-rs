@@ -279,6 +279,19 @@ impl Session {
     self.clear();
     self.open as i32
   }
+  /// Lend the selected map to concurrent readers. Edits are unavailable
+  /// until all readers and the loan itself are dropped.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn share(&self) -> Option<crate::map::Shared> {
+    self.map().map(Map::share)
+  }
+
+  /// Select a shared snapshot with fresh scratch space on this thread.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn hold_shared(&mut self, shared: &crate::map::Shared) -> i32 {
+    self.hold_map(Map::reader(shared))
+  }
+
   /// Free a map.
   pub fn drop_map(&mut self, number: i32) {
     if number == self.selected() {
@@ -300,7 +313,11 @@ impl Session {
     self.map_epoch
   }
   /// The selected map, to change it. What was measured on it is gone then.
+  /// Returns None while another reader holds a loan.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
+    if !self.map()?.exclusive() {
+      return None;
+    }
     self.revision += 1;
     self.map_epoch += 1;
     self.clear();

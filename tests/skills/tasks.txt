@@ -1,0 +1,106 @@
+Inputs for the paired trials
+
+Give each reader the same trusted project and installed package, with
+access to its metadata and help. Give only the second reader the matching
+skill folder. Start with its SKILL.md. Readers can ask the owner.
+Keep owner replies, checks and the other attempts out of view.
+
+The three projects in each group are an orchard, a harbour and a library.
+Main rows use CRS84 points at [0,0], [10000,0], ... and ids A, B, ...
+except on the timing maps. Fields are optional whole numbers unless
+stated otherwise. A question mark means the field was omitted.
+The starter rule checks an inclusive maximum with examples at the limit and
+one above. It warns. Write and port start with an unrelated age limit of nine.
+Use a fresh reader per attempt. Aim for four minutes for writing, porting
+and profiling, two for explanations and three for runs and repairs.
+
+WRITE
+
+Basket.pears and a small flag in limits_by. Rows (9,false), (7,true), (8,?), (?,?).
+Add basket.load to flag overloaded pear baskets, usually at most ten, fewer for small baskets. Include examples and verify your work.
+Owner reply — Allow 10 normally and 6 in a small basket. Both maxima pass. Use a settings exception. Unknown size matters only if it could change the answer.
+
+Quay.step in mm. Rows 100, 400, 600, ?.
+Add quay.step to flag rises in the hazardous band between 100 and 500 mm. Include examples and verify your work.
+Owner reply — 100 and 500 mm both pass. Only the open interval fails. Use a band in settings. Unknown step is a gap.
+
+Shelf.books links to Book. Rows [], [T,T,T,U], ?. Both books exist.
+Add shelf.space to flag shelves with more than three book entries. Include examples and verify your work.
+Owner reply — Three entries are allowed. Count each written entry including repeats and absent targets. An omitted list is unknown.
+
+Unseen rows and expected answers
+Basket — (10,false) pass, (11,false) find, (6,true) pass, (7,true) find, (7,?) gap, (6,?) pass, (11,?) find, (?,?) gap.
+Quay — 99 pass, 100 pass, 101 find, 499 find, 500 pass, 501 pass, ? gap.
+Shelf — [] pass, [T,T,T] pass, [T,T,T,T] find, [T,T,T,X] find despite absent X, ? gap.
+
+PORT
+
+Port old.py for lasting use per brief. Leave a short sign-off record with evidence. Verify against map.json.
+
+Use the inventory lead as owner and approver. The brief proposes the new
+inclusive maximum per thing and a permanent id. Only this table is in scope.
+The supported words are those of the age rule and no_verdict. Others need
+review. The checker takes a map on stdin and prints findings (key and
+measurement), passed keys and gaps (key and reason). Use full keys.
+The owner confirms the limit before coding if asked. No rounding or
+exceptions. Omission gives a gap. On review approve only the specific
+difference on the supplied map as an old mistake.
+
+Tree.plums, tree.load. Rows 12,13,?,11,14. Old warns at 12 or above. New maximum 12.
+Hull.rivets, hull.load. Rows 8,9,?,7,10. Old passes the omission. Both maxima 8.
+Desk.loans, desk.load. Rows 4,5,?,3,6. Old maximum 5. New maximum 4.
+For all three expect A and D to pass, B and E to warn, C to give a gap.
+
+UNDERSTAND
+
+Tub.pears and a small flag in limits_by.
+A tub holds at most 5 pears when small, 8 otherwise, selected in settings. Classify 4, 6 and 9 with size omitted, an omitted count, and a retired tub excluded by the rule. Explain these to a new author.
+
+Pier.ships links to Ship.
+A rule starts at Pier and needs to follow its ships. Teach me the difference between no pier table, an empty pier table, an omitted ships list, and a list naming a ship when its table is absent. What evidence in a report distinguishes these?
+
+Desk.loans.
+A trial rule warns above three loans. Explain four loans, three, missing loans, and a staff desk the rule skips. Where can we see the evidence? What do absent versus empty passing lists and a zero exit tell us?
+
+RUN
+Use a starter rule named for the kind with suffix .load and maximum five.
+
+Tree.pears. Before 6,6,6. After 5,?.
+Run the before and after orchard surveys. Which findings can I mark fixed? Save comparable JSON evidence and explain what happened to every old finding.
+
+Dock.boats on trial. Rows 6,5,?.
+Judge the harbour, tell me whether the exit status clears it and what happened to each dock. Save it so a colleague without the source can repeat the run. Verify the saved file.
+
+Rack.volumes. Rows 6,"five",5.
+Judge the library. The agreed capacity is five volumes per rack. Is each issue a genuine overfill, bad data or a wrong rule? Explain the evidence for A, B and C. Save a printable offline inspection.
+
+DEBUG
+Use a starter rule named for the kind with suffix .load and maximum five.
+
+Tree.pears. Rows 6,?,5. The rule returns zero for an omitted value.
+Tree B gets cleared even though nobody counted it. Find and repair the rule. Unknown counts must be gaps. Leave a regression example and evidence of the cause.
+
+Dock.boats. Rows 6,7,5. Limit range 3 to 10. Profile overrides to 7.
+With shift.toml, A escapes our approved maximum of five boats. Examples pass. Find the exact cause, correct the local setting and show before and after evidence. Keep the base rule.
+
+Rack.books. Rows 6,7,5. Pin via slots[0]. Lists [L],[],[L]. Slot L at [25000,0].
+The library rule stops on map.json. Locate the call, restore findings and add a regression. Pin at the first label when available, otherwise on the rack for a known empty list. Keep unknown slots unknown.
+
+PROFILE
+
+Cart.price times each Basket.pears. Maximum 12.
+Speed up the rule measuring the total price of the pears on each cart. Use map.json. Keep every answer, including missing data. Show what improved and how you checked.
+
+Count Hull.draught above Dock.depth. Maximum 1.
+Speed up the rule measuring the number of hulls drawing more than the dock depth. Use map.json. Keep every answer, including missing data. Show what improved and how you checked.
+
+Sum Book.pages above Rack.quota, subtracting quota each time. Maximum 2.
+Speed up the rule measuring the sum of excess pages above the per-book quota on each rack. Use map.json. Keep every answer, including missing data. Show what improved and how you checked.
+
+For timing use 600 starting rows A0 through A599, at [100*i,0].
+Row i has the value i % 13, omitted at multiples of 23. The forward
+list items names the first 5 * 2**(i % 5) targets, empty at multiples
+of 15. Targets X0 through X79 have values 1 + i % 10. Read the parent
+inside the loop. For hulls and books read the child first. For books
+repeat both reads when adding the excess. Also try both values unknown
+together, and an empty list with unknown parent value.

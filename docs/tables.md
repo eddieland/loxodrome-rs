@@ -182,6 +182,38 @@ Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use t
 
 Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. Keep the results of rules on trial separate.
 
+## When the first height is unknown
+
+On `line_maybe_z`, NaN means the height was not measured. It can come first,
+last or anywhere in between. A measured zero stays zero. A `line_z` needs
+a measurement at every vertex.
+
+Older Shapely builds with GEOS before 3.12 can report XY when the first
+height is NaN. Give the reader the original shape or GeoDataFrame.
+It can still read later measurements. Saving the shape as WKB first can
+lose every height. The reader cannot restore heights missing from the file.
+
+Those builds cannot tell a line with all heights unknown from a line
+without Z. If you declare `z`, the reader refuses an XY line. With
+`recover=True` look for `schema.height`. Use the original XYZ coordinates
+or give [rows](in-and-out.md) with `null` for each unknown height.
+If the source is XY throughout, omit `z`.
+
+For plain coordinates install `loxodrome[vectorized]` for NumPy.
+Give one pair for a point, a sequence of positions for a line or one
+closed ring for a polygon. Only lines can carry heights in a map.
+Here both heights are unknown. Replace the second NaN with `900` for
+a measured end 900 mm above the datum.
+
+```python
+import math
+
+path = [(0, 0, math.nan), (0.00002, 0, math.nan)]
+lines = Table({"id": [30], "geometry": [path]}, crs="OGC:CRS84", z="mm")
+with closing(open_map(park.schema, chute=lines)) as on:
+    assert not on.findings
+```
+
 ## Keep the other rows
 
 The default is strict. For a [nightly run](in-and-out.md) use
@@ -249,6 +281,45 @@ pq.write_table(report, "report.parquet")
 A Python rule compiles to WebAssembly and must give the same answer in hosts that have neither Python nor GEOS. Shapely operations use a plane and may discard heights, and they are outside the rule language. For a Shapely calculation, do it before opening the map, in a suitable projected CRS if it measures distance or area. Declare the result as a property in the schema, supply its column with units and a null policy, and give the engine WGS84 geometry. For a computation that must run inside every host, use an engine measurement or [a measurement module](../README.md#measurements-for-all-three).
 
 [Input examples that fail](../tests/test_tables.py) · [Timings and design choices](../bench/tables.md)
+
+## Packed snapshots for the native judge
+
+For repeated full runs from a typed source, `lox-judge --packed` reads
+one file directly into map columns. See the [example exporter](../bench/full_size/packed.py)
+and [large map guide](large-maps.md). This is a strict, global CRS84
+snapshot. Supply complete tables and forward links. Omit a table only
+when unknown. Use ordinary JSON for windows, edits and recovering bad
+cells. Truncated frames, duplicate ids or malformed values refuse the
+whole file. Link resolution and reverse coverage still belong to the
+engine.
+
+All integers and IEEE doubles are little-endian. A string is a u32 byte
+count then that many UTF-8 bytes. Ids and link targets obey the usual id
+rules. Use this order.
+
+1. Write the eight ASCII bytes `LOXROW1\n` (the last is LF) and the 16
+   ASCII hex digits of the layout digest.
+2. Write a u32 frame byte count (at most 8 MiB), a u8 concrete kind
+   number and zero to 8,192 complete rows. The count includes the kind.
+   Repeat for more rows or other kinds. A frame with only the kind
+   supplies an empty table. Keep each table in source order.
+3. Each row starts with its id string. Visit inherited and local fields
+   together by increasing layout property number, skipping reverse links.
+   For geometry write a u32 vertex count and i64 pairs (longitude,
+   latitude) in nanodegrees. Use zero vertices only for an absent optional
+   drawing. Add an i64 height **in micrometres** to each surveyed vertex.
+   Use i64 minimum for an unmeasured optional sample.
+4. Every other field has a u8 tag. Zero is unknown. One means explicitly
+   empty for an optional value or a list. Two introduces a value. A link
+   is a u32 count followed by that many id strings (one for a single
+   link). A text is a string. All numbers use f64, including flags
+   (0 or 1), whole numbers and quantities (whole base units). Apply the
+   [contract's rounding](../contract.md) at export.
+5. End with a zero u32 count and immediate EOF. Never concatenate snapshots.
+
+To [keep a packed input](keep.md#packed-maps-and-workers), use
+`lox judge --packed --map map.lox --keep run.lox`. Give the resulting
+run to replay or to the Arrow exporter below.
 
 ## Export a kept map
 

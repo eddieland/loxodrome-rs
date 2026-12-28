@@ -1,6 +1,7 @@
 """The core, as Python sees it: numbers in and numbers out. `engine/src/session.rs` says what each one does."""
 
 from collections.abc import Sequence
+from pathlib import Path
 
 WORDS_OF_CORE: int
 MAX_EXTENT_M: float
@@ -21,12 +22,14 @@ class Kept:
         budgets: str,
         passes: bool,
         modules: list[tuple[str, bytes, str | None, str]],
-        rows: str | None,
+        rows: str | Path | None,
+        *,
+        jobs: str = "1",
     ) -> Kept: ...
     def pack(self) -> tuple[str, bytes]: ...
     def output(self, text: bool) -> tuple[int, str]: ...
     def explain(self, id: str, key: str, changed: str | None) -> str: ...
-    def replay(self) -> tuple[bool, str, str]: ...
+    def replay(self, *, jobs: str = "1") -> tuple[bool, str, str]: ...
     @property
     def schema(self) -> str: ...
     @property

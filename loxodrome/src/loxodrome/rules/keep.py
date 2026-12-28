@@ -62,9 +62,9 @@ def replay(path: Path | str) -> dict[str, Any]:
     return _report(_again(open_run(Path(path)))[2])
 
 
-def command(path: Path) -> int:
+def command(path: Path, jobs: str = "1") -> int:
     """Compare the full answers, even when no rule reported a finding."""
-    same, line, _ = _again(open_run(path))
+    same, line, _ = _again(open_run(path), jobs)
     print(line)
     return 0 if same else 1
 
@@ -96,6 +96,8 @@ def open_run(path: Path) -> core.Kept:
     try:
         with path.open("rb") as stream:
             header = stream.readline(65537)
+            if header == b"LOXROW1\n":
+                raise SchemaError("This is a packed map. Give replay the run saved by lox judge --packed --keep.")
             if not header.endswith(b"\n"):
                 raise SchemaError("Invalid kept run manifest.")
             line = header[:-1].decode("utf-8")
@@ -131,7 +133,13 @@ def from_files(
             (str(path), path.read_bytes(), sources.get(str(path)), _text(path.with_suffix(".toml"))) for path in modules
         ]
         run = core.Kept.capture(
-            _text(layout), _text(args.profile), _text(budgets), args.record_passes, builds, rows.read_bytes().decode()
+            _text(layout),
+            _text(args.profile),
+            _text(budgets),
+            args.record_passes,
+            builds,
+            rows if args.packed else rows.read_bytes().decode(),
+            jobs=args.jobs,
         )
         _write(args.keep, run)
         status, output = run.output(not (args.json or args.record_passes))
@@ -165,9 +173,9 @@ def _text(path: Path | None) -> str:
     return path.read_bytes().decode() if path and path.is_file() else ""
 
 
-def _again(run: core.Kept) -> tuple[bool, str, str]:
+def _again(run: core.Kept, jobs: str = "1") -> tuple[bool, str, str]:
     try:
-        return run.replay()
+        return run.replay(jobs=jobs)
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
 
