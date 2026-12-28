@@ -168,9 +168,9 @@ fixes. Python names here refer to `loxodrome.rules.core`. Run the
 * **Plane arithmetic.** The Rust helper `plane_distance_um` takes a
   floating-point square root. The diagonal from [0, 0] to [1, 1] is
   √2 µm. Subtracting opposite signed 64-bit extremes panicked in a
-  checked build and gave 1 µm in release. The difference is now taken
-  as an unsigned integer first. Neither Python nor the command takes
-  arbitrary plane coordinates.
+  checked build and gave 1 µm in release. A checked subtraction now falls
+  back to the unsigned difference on overflow. Neither Python nor
+  the command takes arbitrary plane coordinates.
 
 For a map file, `lox judge` and `lox try` give the path and a repair
 on the error stream. A row number counts from one in the supplied

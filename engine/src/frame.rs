@@ -225,10 +225,17 @@ pub(crate) fn altitude(twice_area: i128, length2: i128) -> f64 {
 
 /// Distance between two plane points in micrometers.
 /// Equal inputs give zero. The square root keeps fractional units.
-/// Take each difference as an unsigned integer before converting to
-/// floating point, even at opposite ends of the coordinate range.
+/// Subtract before converting to floating point so neighbours stay
+/// distinct, even at opposite ends of the coordinate range.
 pub fn plane_distance_um(a: PlanePoint, b: PlanePoint) -> f64 {
-  let (dx, dy) = (a[0].abs_diff(b[0]) as f64, a[1].abs_diff(b[1]) as f64);
+  // Projected coordinates fit the signed subtraction. Keep the wider
+  // conversion out of the nearest-edge loop.
+  #[cold]
+  fn wide(a: i64, b: i64) -> f64 {
+    a.abs_diff(b) as f64
+  }
+  let delta = |x: i64, y: i64| x.checked_sub(y).map_or_else(|| wide(x, y), |d| d as f64);
+  let (dx, dy) = (delta(a[0], b[0]), delta(a[1], b[1]));
   (dx * dx + dy * dy).sqrt()
 }
 
