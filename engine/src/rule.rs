@@ -221,18 +221,7 @@ pub(crate) fn check_value(
 
 pub(crate) fn check_names<'a>(primary: &'a str, numbers: impl IntoIterator<Item = &'a Number>) -> Result<(), String> {
   let reserved = [
-    "comparison",
-    "range",
-    "severity",
-    "trial",
-    "when",
-    "why",
-    "version",
-    "numbers",
-    "except",
-    "where",
-    "any",
-    "off",
+    "range", "severity", "trial", "when", "why", "version", "numbers", "except", "where", "any", "off",
   ];
   if reserved.contains(&primary) || primary.trim().is_empty() {
     return Err(format!(

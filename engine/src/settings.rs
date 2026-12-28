@@ -162,7 +162,11 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let file = parsed(file)?;
   let mut table = file.get_ref().clone();
   let mut comparison = BTreeMap::new();
-  if let Some(choices) = table.remove("comparison") {
+  // A count could already be named comparison. Its value belongs to
+  // the limit. Other limits in that rule can set their mode in code.
+  if name != "comparison"
+    && let Some(choices) = table.remove("comparison")
+  {
     let choices = choices
       .get_ref()
       .as_table()

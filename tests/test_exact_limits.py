@@ -171,6 +171,14 @@ room_mm = {value = 1501, why = "Room above"}
         source.said(SCHEMA)
 
 
+def test_an_existing_count_can_still_be_called_comparison() -> None:
+    rule = copy(PARK.rule("frame.posts"))
+    rule.rule = copy(rule.rule)
+    rule.rule.limit = AtMost("comparison")
+    rule.settings = rule.settings.replace("max_posts", "comparison")
+    assert not check(SCHEMA, rule)
+
+
 def test_counts_are_unchanged() -> None:
     rule = PARK.rule("frame.posts")
     rows = json.loads(Path("tests/park/tethers.json").read_text())
