@@ -425,12 +425,12 @@ Writing provisional batches is charged to the rules.
 
 The original reader with clocks took 3.81 s and 31.29 s on the two
 smaller maps in a fresh recheck before this sweep. All successful
-reports passed the oracle. `cmp` matched
-the original bytes at 100k and 1M, and the first complete serial JSON
-reports at 5M and 10M. Three additional 10k seeds (0, 137, 8192)
-matched in JSON and packed form. JSON recovery from a bad quantity,
-a missing link target and an invalid outline matched the original
-including recorded passes. A truncated packed file was refused.
+reports passed the oracle. `cmp` matched the original bytes at 100k
+and 1M, and the first complete serial JSON reports at 5M and 10M.
+Three 10k maps with seeds 0, 137 and 8192 matched in JSON and packed
+form. JSON recovery from a bad quantity, a missing link target and an
+invalid outline matched the original including recorded passes. The
+reader refused a truncated packed file.
 
 At 10M, loading took 38.2%, indexing 11.7%, judging 46.9% and
 finishing the report 1.9%. The rest includes setup and teardown.
@@ -465,6 +465,28 @@ Here `base` means the serial JSON report saved by the commands in
 [Repeat](#repeat). Use the current binary for a complete serial reference.
 To reproduce the original failure, build the host at `fb41bcf` separately
 and preserve its two completed reports.
+
+### One worker and a late stop at 10M
+
+For a direct comparison, change only `--jobs` on the final 10M command.
+Both reports were byte-identical.
+
+| Workers | Judging s | Wall s | CPU s | Peak MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 81.22 | 99.16 | 98.98 | 3,937 |
+| 4 | 21.88 | 46.62 | 104.76 | 3,998 |
+
+Four workers sped up judging by 3.71× and the whole process by 2.13×.
+The extra workers shared the map. Loading still used one core.
+
+With four workers I also added `--rule-steps sign.letter=7500000000`.
+The rule stopped after 1,475,188 of 3,000,000 calls, past 360 complete
+batches. It took 0.98 s against 1.82 s normally. The process finished
+in 42.77 s with exit 1. The benchmark checker expects exit 4 for an
+uncapped run, so I checked the stopped report separately. One whole-rule
+`budget` gap replaced all the letter gaps and one stop named the rule.
+Every other field matched the full run, including all 60 findings. No
+scratch files remained.
 
 ### Rechecking the second night
 
