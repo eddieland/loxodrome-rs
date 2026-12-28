@@ -14,7 +14,7 @@ _WEIGHT = {"id": 3, "title": 4, "message": 3, "why": 2, "comment": 2, "example":
 _COMMON = frozenset(
     (
         "a an and are as at be by do does for from how if in is it its of on or "
-        "that the there this to was what where with"
+        "that the there this to was what where with not around every no between"
     ).split()
 )
 _SETTING = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'|(#.*)""")
@@ -84,6 +84,23 @@ class Corpus:
         for lines in documents.values():
             counts.update({word for line in lines for word in self.words[line]})
         self.weight = {word: 1 + math.log((1 + len(documents)) / (1 + n)) for word, n in counts.items()}
+
+    def vector(self, rule: str) -> dict[str, float]:
+        """The most prominent occurrence of each stem."""
+        result: dict[str, float] = {}
+        for line in self.documents[rule]:
+            for word in self.words[line]:
+                result[word] = max(result.get(word, 0), self.weight[word] * _WEIGHT[line.field])
+        return result
+
+    def spelling(self, rule: str, stem: str) -> str:
+        """Show a word as the author wrote it."""
+        for line in sorted(self.documents[rule], key=lambda line: -_WEIGHT[line.field]):
+            if stem in self.words[line]:
+                for word in re.findall(r"[^\W_]+", line.text):
+                    if _stem(word.casefold()) == stem:
+                        return str(word)
+        return stem
 
     def search(self, query: str, rule: str) -> tuple[float, Line] | None:
         """Best supporting line first, with some credit for other query words elsewhere."""

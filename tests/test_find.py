@@ -192,3 +192,24 @@ def test_ranked_names_and_settings_survive_compilation(compiled: Path) -> None:
     assert example["excerpt"]["field"] == "example" and example["excerpt"]["text"] == "In two halves"
     assert list(hits(compiled, "--words", "post room"))[0] == "post.room"
     assert not hits(compiled, "--words", "unicycle")
+
+
+def test_like_a_draft_with_the_same_id(invented: Path) -> None:
+    draft = invented / "rules/draft.py"
+    for suffix in (".py", ".toml"):
+        shutil.copyfile(invented / ("rules/repair" + suffix), draft.with_suffix(suffix))
+    near = hits(invented, "--like", "draft.py")
+    assert list(near)[0] == "post.repair"
+    match = near["post.repair"]
+    assert match["score"] == 1 and "Corner.rank" in match["similarity"]["uses"]
+    assert "repairs" in match["similarity"]["words"] and "both say" in match["reason"]
+    answer = subprocess.check_output([LOX, "find", "--like", draft, "--json"], text=True)
+    assert json.loads(answer)["rules"][0]["file"].endswith("repair.py")
+    assert "no rule file" in find(invented, "--like", "absent.py", status=2)
+
+
+def test_like_excludes_the_query_and_combines_evidence(compiled: Path) -> None:
+    near = hits(compiled, "--like", "post_room.wasm")
+    assert "post.room" not in near and 0 < len(near) <= 5
+    assert all(r["similarity"]["use_score"] or r["similarity"]["word_score"] for r in near.values())
+    assert hits(compiled, "Post.carries", "--like", "post_room.wasm").keys() == {"post.load"}

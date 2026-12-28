@@ -9,7 +9,7 @@ from pathlib import Path
 
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.expectations import Schema
-from loxodrome.rules.find import index, words
+from loxodrome.rules.find import alike, index, words
 from loxodrome.rules.find.uses import Use, dependencies, inventory
 from loxodrome.rules.fuzz.maps import Record
 
@@ -21,27 +21,51 @@ _LIMITS = (
 def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Register find with the installed CLI."""
     parser = commands.add_parser("find", help=__doc__, description=__doc__, allow_abbrev=False)
-    parser.add_argument("folder", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build")
+    parser.add_argument(
+        "folder", nargs="?", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build"
+    )
     parser.add_argument("terms", nargs="*", metavar="TERM", help="require each use, e.g. Swing Swing.seats judge:Swing")
     parser.add_argument("--any", nargs="+", default=[], metavar="TERM", help="also require at least one of these uses")
     parser.add_argument("--without", action="append", default=[], metavar="TERM", help="exclude this use (repeatable)")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--only", nargs="+", metavar="TERM", help="allow only these map fields, links or kinds")
     group.add_argument("--words", metavar="TEXT", help="rank the words of rules, settings and examples")
+    group.add_argument("--like", type=Path, metavar="RULE", help="five nearest rules by compiled use and words")
     group.add_argument("--unused", action="store_true", help="list kinds, links and fields no rule can use")
     parser.add_argument("--json", action="store_true", help="print structured matches with paths and evidence")
 
 
 def run(args: argparse.Namespace) -> int:
     """Search the whole build. Empty answers are successful."""
+    if not args.folder:
+        if not args.like:
+            raise SchemaError("give a rule folder or --like RULE")
+        parent = args.like.resolve().parent if args.like.is_file() else Path.cwd()
+        args.folder = parent.parent if parent.name == "rules" else parent
     if not args.folder.is_dir():
         raise SchemaError(f"give a folder with a schema, got {args.folder}")
     schema = index.schema_at(args.folder)
     query = _Query(schema, args)
     if args.words is not None and not words.tokens(args.words):
         raise SchemaError("give --words some words to search for")
-    entries = list(index.sections(schema))
-    corpus = words.Corpus({s["rule"]["id"]: words.lines(f, s, schema.file) for f, s in entries}) if args.words else None
+    reference = None
+    if args.like:
+        options = [args.like, args.folder / args.like, args.folder / "rules" / args.like]
+        reference = next((file.resolve() for file in options if file.is_file()), None)
+        if not reference:
+            raise SchemaError(f"no rule file {args.like}")
+    entries = list(index.sections(schema, reference))
+    corpus = None
+    draft = None
+    if args.words or reference:
+        documents = {}
+        if reference:
+            _, section = entries.pop(0)
+            documents[""] = words.lines(reference, section, schema.file)
+            draft = dependencies(schema, reference, section)
+        for file, section in entries:
+            documents[section["rule"]["id"]] = words.lines(file, section, schema.file)
+        corpus = words.Corpus(documents)
     hits: list[Record] = []
     used: set[str] = set()
     for file, section in entries:
@@ -62,7 +86,14 @@ def run(args: argparse.Namespace) -> int:
         title = rule["text"].splitlines()[0] if rule["text"] else rule["id"]
         reasons = list(dict.fromkeys(_reason(m) for m in matched))
         score, excerpt = None, None
-        if corpus:
+        similarity = None
+        if corpus and draft is not None:
+            similarity = alike.compare(corpus, draft, facts, rule["id"])
+            score = similarity.score()
+            if not score:
+                continue
+            reasons.insert(0, similarity.reason())
+        elif corpus:
             result = corpus.search(args.words, rule["id"])
             if not result:
                 continue
@@ -77,12 +108,15 @@ def run(args: argparse.Namespace) -> int:
                 line=line,
                 reason=" / ".join(reasons) or title,
                 score=score,
+                similarity=asdict(similarity) if similarity else None,
                 excerpt=asdict(excerpt) if excerpt else None,
                 matches=[asdict(u) for u in matched],
                 uses=[asdict(u) for u in facts],
             )
         )
     hits.sort(key=lambda hit: (-(hit["score"] or 0), hit["id"]))
+    if reference:
+        hits = hits[:5]
     unused = []
     if args.unused:
         unused = [asdict(u) for u in inventory(schema) if u.name not in used and query.includes(u)]

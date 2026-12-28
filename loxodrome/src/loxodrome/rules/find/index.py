@@ -24,7 +24,7 @@ def schema_at(folder: Path) -> Schema:
         raise SchemaError(f"{folder}/schema.json: invalid compiled schema ({e})") from None
 
 
-def sections(schema: Schema) -> Iterator[tuple[Path, Record]]:
+def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Path, Record]]:
     """Accept rules/ or the flat directory written by lox compile."""
     files = expectations.rules(schema.folder)
     if not files:
@@ -37,6 +37,10 @@ def sections(schema: Schema) -> Iterator[tuple[Path, Record]]:
             extra.append(module)
         else:
             rules.append(file)
+    if reference:
+        rules = [f for f in rules if f.resolve() != reference.resolve()]
+        # Compare a draft even before it has a distinct id.
+        yield from expectations.sections(schema, [reference], extra_measures=extra)
     cache = _Cache(schema.folder / ".lox-find.json")
     yield from expectations.sections(schema, rules, inspect=cache.read, extra_measures=extra)
     cache.save()
