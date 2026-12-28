@@ -25,7 +25,7 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 | A kind, including inherited uses | `Swing` |
 | A field anywhere, on the judged thing, or reached from it | `Swing.seats`, `direct:Swing.seats`, `via:Pit.depth` |
 | A link in either direction, outwards or back | `Frame.posts`, `forward:Frame.posts`, `reverse:Frame.posts` (also `Post.carries`) |
-| A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute` |
+| A drawing or a height operation | `geometry:line_maybe_z`, `height`, `height:Chute`, `height:park-bench-1` |
 | A measurement, search or search target | `measure:sand`, `measure:crossings`, `search:near_if_covered`, `search:Frame` |
 | A named setting, shared value or limit | `setting:min_run_mm`, `setting:passage_mm`, `limit:max_end_mm` |
 | The first subject, a judged link or a possible subject of a finding | `judge:Frame`, `judge:Frame.posts`, `report:Post` |
@@ -38,7 +38,8 @@ drawing pins too. Either name covers a reverse traversal.
 **Always** means on entry to the compiled judgement, assuming it runs.
 **On a branch** means control flow can bypass the site, including early exits
 for missing data. **Possible** includes computed operands and inferred routes.
-Several routes can fit the same compiled field. A cycle has a finite example
+Profiles like `heights` and `height_above` share a compiled call and can
+match together. Several routes can fit the same compiled field. A cycle has a finite example
 path. Older and Rust modules can leave the type of an extra subject uncertain.
 The analysis cannot prove a path is feasible or predict a verdict. It uses
 the built settings. External profiles and actual rows are outside the search.

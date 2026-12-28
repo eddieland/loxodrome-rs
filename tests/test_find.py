@@ -400,3 +400,40 @@ def test_like_draft_beside_schema(invented: Path) -> None:
 
 def test_like_rejects_an_unrelated_source_schema() -> None:
     assert "another schema" in find(PLAY, "--like", str(PARK / "rules/post_room.py"), status=2)
+
+
+def test_computed_search_keeps_every_drawn_target(compiled: Path) -> None:
+    """Exercise the output of the scanner's computed_target_does_not_become_an_empty_search test."""
+    from loxodrome.rules.find import index
+    from loxodrome.rules.find.uses import dependencies
+
+    schema = index.schema_at(compiled)
+    file, section = next((f, s) for f, s in index.sections(schema) if f.stem == "post_room")
+    section["uncertain"] = ["near"]
+    section["search"] = []
+    section["kinds"] = []
+    for site in section["sites"]:
+        site.pop("target", None)
+    uses = dependencies(schema, file, section)
+    targets = {u.target for u in uses if u.type == "search" and u.when == "possible"}
+    assert targets == {"Chute", "Pit", "Post", "Slide", "Net"}
+    assert {"Frame.geometry", "Pit.geometry", "Chute.geometry", "Post.geometry"} <= {
+        u.name for u in uses if u.type == "field"
+    }
+
+
+def test_height_profile_on_a_named_survey(tmp_path: Path) -> None:
+    shutil.copyfile("tests/survey/schema.toml", tmp_path / "schema.toml")
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules/climb.py").write_text('''from loxodrome.rules import AtMost, Length, Measured, heights, rule
+from kinds import Chute
+
+@rule("chute.high",version=1,limit=AtMost("max_mm", Length))
+def high(chute: Chute) -> Measured:
+    """How high is the top?"""
+    return Measured(heights(chute).max().value)
+''')
+    (tmp_path / "rules/climb.toml").write_text('severity = "error"\nmax_mm = 2000\nwhy = "Easy to climb"\n')
+    query = hits(tmp_path, "geometry:line_z", "height:Chute.descent", "measure:heights")
+    assert "chute.high" in query
+    assert hits(tmp_path, "height:park-bench-1")

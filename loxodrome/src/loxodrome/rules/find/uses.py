@@ -19,6 +19,8 @@ _INTERNAL = {
     "name",
     "kind",
     "rule_input",
+    "along_budget",
+    "along_steps",
     "rule_also",
     "rule_bound",
     "search_bound",
@@ -56,6 +58,7 @@ class Use:
     direction: str = ""
     target: str = ""
     on: str = ""
+    datum: str = ""
 
 
 def inventory(schema: Schema) -> list[Use]:
@@ -105,6 +108,7 @@ class _Rule:
         direction: str = "",
         target: str = "",
         on: str = "",
+        datum: str = "",
     ) -> None:
         file, line = self.file, site.get("line")
         if site.get("file") and self.file.suffix != ".wasm":
@@ -115,7 +119,7 @@ class _Rule:
         if self.file.suffix == ".wasm":
             line = None
         self.found.append(
-            Use(what, name, site["when"], path, site.get("via", "judge"), str(file), line, direction, target, on)
+            Use(what, name, site["when"], path, site.get("via", "judge"), str(file), line, direction, target, on, datum)
         )
 
     def collect(self) -> list[Use]:
@@ -246,11 +250,15 @@ class _Rule:
                 self.add("kind", self.classes[kind], dict(when="possible", via="compiled kind"))
 
         for kind in paths:
-            for p in schema.fields[kind].values():
-                if p["type"] in GEOMETRY and p["number"] not in self.fields:
-                    # The default pin and drawing methods need no property global.
-                    self.fields[p["number"]].append(dict(when="possible", via="drawing or pin"))
+            # An inherited judgement can use a drawing introduced on a
+            # concrete table. Neither the default pin nor owner methods
+            # necessarily import a property global.
+            for table in sorted(schema.below(kind)):
+                for p in schema.fields[table].values():
+                    if p["type"] in GEOMETRY and p["number"] not in self.fields:
+                        self.fields[p["number"]].append(dict(when="possible", via="drawing or pin"))
         self.reports(paths)
+        self.profiles()
 
         for number, sites in self.fields.items():
             prop = schema.slots[number]
@@ -276,7 +284,23 @@ class _Rule:
                         self.add("geometry", prop["type"], site, full)
                         if prop.get("datum"):
                             for word in sorted(self.words.keys() & _HEIGHT):
-                                self.add("height", name, _best(self.words[word]), full)
+                                height = _best(self.words[word])
+                                if len(receivers) > 1:
+                                    height = height | {"when": "possible"}
+                                self.add("height", name, height, full, on=on, datum=prop["datum"])
+
+    def profiles(self) -> None:
+        # All four operations compile to the same call. The selector may
+        # be computed, so keep the possible names and require a survey for Z.
+        if not (sites := self.words.get("along_open")):
+            return
+        site = _best(sites) | {"when": "possible", "via": "along_open"}
+        for name in ("nearest_gap", "paired_gap"):
+            self.add("measure", name, site)
+        if any(self.schema.slots[n].get("datum") for n in self.fields):
+            for name in ("heights", "height_above"):
+                self.add("measure", name, site)
+            self.words["geometry_height"].append(site)
 
     def reports(self, paths: dict[str, list[tuple[str, ...]]]) -> None:
         for word in ("emit", "name"):

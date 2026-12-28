@@ -258,7 +258,11 @@ class _Query:
         if u.type == "search":
             return name == u.name or key in self.related.get(u.target, set())
         if u.type == "height":
-            return name == "height" or cat == "height" and (key == u.name or key == u.name.partition(".")[0])
+            return (
+                name == "height"
+                or cat == "height"
+                and (name == u.datum or self.fields.get(key, key) == u.name or key in self.related[u.on])
+            )
         return name == u.name
 
     def covers(self, term: str, u: Use) -> bool:
