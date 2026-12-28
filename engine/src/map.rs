@@ -524,7 +524,30 @@ impl Map {
 
   // JSON batches have aligned, typed columns by construction. Their ids
   // have already been checked across all tables of the edit.
-  pub(crate) fn add_rows(&mut self, batch: &Batch<'_>, mut defects: Defects) -> Vec<Thing> {
+  pub(crate) fn add_rows(&mut self, batch: &Batch<'_>, defects: Defects) -> Vec<Thing> {
+    self.insert_rows(batch, defects, 0)
+  }
+
+  // A batch in a fresh snapshot. Keep the table's original row numbers.
+  // On error the reader must discard the entire unfinished map.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn append(&mut self, batch: &Batch<'_>) -> Result<(), String> {
+    self.fits(batch)?;
+    if let Some(id) = batch.ids.iter().find(|id| !self.new_row_id(id)) {
+      return Err(format!("{id} appears twice"));
+    }
+    if self.lat_ndeg.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
+      return Err("too many positions".into());
+    }
+    let offset = self.tables[usize::from(batch.kind)].things.len();
+    self.insert_rows(batch, Defects::default(), offset);
+    if let Some(row) = self.omitted.first() {
+      return Err(format!("{}: {}", row.id, row.finding["detail"]));
+    }
+    Ok(())
+  }
+
+  fn insert_rows(&mut self, batch: &Batch<'_>, mut defects: Defects, offset: usize) -> Vec<Thing> {
     self.tree.take();
     self.projected.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
@@ -604,8 +627,8 @@ impl Map {
         table.things.push(thing);
         self.kinds[at] = batch.kind;
       }
-      if self.rows[at] as usize != row {
-        self.source_rows.insert(thing, row);
+      if self.rows[at] as usize != row + offset {
+        self.source_rows.insert(thing, row + offset);
       } else if !self.source_rows.is_empty() {
         self.source_rows.remove(&thing);
       }

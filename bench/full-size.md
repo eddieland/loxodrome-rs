@@ -152,3 +152,13 @@ rules use thread CPU. Times rounded to 0.0 can be positive.
 | `assemble` | 2.1 / 2.1 / 538 / 0.0% | 25.0 / 25.0 / 5088 / 0.1% |
 | `write` | 3.4 / 3.4 / 538 / 0.1% | 37.0 / 36.9 / 5088 / 0.2% |
 | `total` | 4805.1 / 4787.3 / 538 / 100.0% | 19702.8 / 19882.4 / 5088 / 100.0% |
+
+## Bound temporary JSON storage
+
+With 2,048 rows per batch, peak MiB fell from 538 to 132 at 100k and
+from 5,088 to 794 at 1M. Both reports matched with `cmp`. The first two
+wall times (2.47 and 21.37 s) overlapped a Rust test build. The gain here
+is space. The native command drops input text before judging. For large
+mixed maps, put `units` before the tables. Rows needing recovery, an edit
+header, a coverage window or a late unit declaration can force a retry
+with the general reader and its original peak.

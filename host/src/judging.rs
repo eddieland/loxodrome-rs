@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use loxodrome_engine::map::Map;
 use loxodrome_engine::rows;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::session::{drop_map, with};
@@ -260,7 +259,7 @@ fn run(
   let setup = start();
   let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
   let schema = text(schema)?;
-  let mut map = Schema::read(&schema).and_then(Map::new)?;
+  let layout = Schema::read(&schema)?;
   strangers(profile, &[])?;
   let host = Host::new()?;
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
@@ -342,13 +341,14 @@ fn run(
   };
   // A source run can travel separately from the map. Identify the bytes
   // actually read, including a refused map, before returning the result.
+  let digest = (!sources.is_empty()).then(|| loxodrome_digest::digest(data.as_bytes()));
   let identify = |mut report: Value| {
-    if !sources.is_empty() {
-      report["map_digest"] = loxodrome_digest::digest(data.as_bytes()).into();
+    if let Some(value) = digest {
+      report["map_digest"] = value.into();
     }
     report
   };
-  if let Err(error) = rows::edit_observed(&mut map, &data, || {
+  let map = match rows::open(layout, &data, || {
     let links = start();
     move || {
       if let Some(clock) = links {
@@ -356,11 +356,15 @@ fn run(
       }
     }
   }) {
-    return Ok(identify(crate::refused(
-      rows::refused(&schema, &data, &error),
-      record_passes,
-    )));
-  }
+    Ok(map) => map,
+    Err(error) => {
+      return Ok(identify(crate::refused(
+        rows::refused(&schema, &data, &error),
+        record_passes,
+      )));
+    }
+  };
+  drop(data);
   if let Some(clock) = load {
     clock.end("load_including_links", None);
     let tree = Clock::start(false);

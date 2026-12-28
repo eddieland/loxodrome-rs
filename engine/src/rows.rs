@@ -4,6 +4,8 @@
 
 mod named;
 mod refusal;
+#[cfg(not(target_arch = "wasm32"))]
+mod snapshot;
 use std::collections::{BTreeMap, HashSet};
 
 pub use refusal::{fatal, refused};
@@ -345,6 +347,31 @@ pub(crate) fn whole(count: f64) -> f64 {
 
 /// Things that changed, and those that rows came for.
 pub type Changed = (Vec<Thing>, Vec<Thing>);
+
+/// Open a native JSON snapshot, batching clean rows on large mixed maps.
+/// Observe link rebuilding as in [edit_observed]. A failed attempt never
+/// becomes visible to a caller.
+///
+/// # Errors
+/// As [Map::new] or [edit].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce() -> F) -> Result<Map, String> {
+  let mut map = Map::new(schema)?;
+  if text.len() >= 1 << 20 && map.schema.properties.iter().any(|p| !p.geometry()) {
+    if snapshot::read(&mut map, text).is_some() {
+      map.edit = 1;
+      let after_links = before_links();
+      map.connect();
+      after_links();
+      return Ok(map);
+    }
+    let schema = (*map.schema).clone();
+    drop(map);
+    map = Map::new(schema)?;
+  }
+  edit_observed(&mut map, text, before_links)?;
+  Ok(map)
+}
 
 /// Add, replace and take away things, and connect them. If it does not fit,
 /// the map stays as it was.
