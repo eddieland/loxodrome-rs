@@ -1,11 +1,12 @@
 # Judge a map
 
 Use the [tree folder](tutorial.md). Remove `trial = true` from
-`rules/tree_load.toml` when you want the finding to count. Leave it out for the comparison that follows.
+`rules/tree_load.toml` when you want the finding to count.
 Keep the map and the settings with your result.
 
 ```bash
-uv run lox judge . --map data/rows.json --json --record-passes > active.json
+uv run lox judge . --map data/rows.json \
+  --json --record-passes > active.json
 ```
 
 Exit **4** is expected here. B broke the limit. Look for `tree.load/B`

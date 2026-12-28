@@ -13,7 +13,14 @@ Owners = Mapping[str, tuple[int, int] | list[int]]
 
 
 class Pieces:
-    """One set per thread. Bad examples, settings or deliveries raise ValueError."""
+    """Distribute a snapshot across jobs. Create one instance per thread.
+
+    Give the schema layout as JSON, the compiled modules as bytes and
+    the optional profile as TOML text. Use `files` for settings overrides
+    and `times` for rule budget multipliers. Use the same inputs and
+    `record_passes` flag for all workers and the join. Invalid examples,
+    settings or deliveries can raise ValueError.
+    """
 
     def __init__(
         self,
@@ -44,6 +51,10 @@ class Pieces:
         return receipt
 
     def join(self, plan: Record, replies: Iterable[Record]) -> Record:
-        """Get jobs in source order and the report, including any holes in delivery."""
+        """Combine receipts for a cut plan. Read both jobs and report in the result.
+
+        Jobs follow source order. Check for missing deliveries before counting
+        a disappearance as a fix.
+        """
         jobs, report = json.loads(self._rules.join(json.dumps(plan), json.dumps(list(replies))))
         return {"jobs": jobs, "report": report}

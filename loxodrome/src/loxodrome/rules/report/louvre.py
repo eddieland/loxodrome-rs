@@ -50,9 +50,17 @@ def publish(
     allow_http: bool = False,
     dry_run: bool = False,
 ) -> Published | None:
-    """Publish a trusted lox report file. A dry run describes the page and returns None.
+    """Send a trusted inspection file to Louvre and return its receipt.
 
-    Set LOUVRE_TOKEN or LOUVRE_TOKEN_FILE. Raises PublishError on failure.
+    Give the HTML report path and server address. Supply an existing
+    `artifact_id` to add a version, or omit it to create a new artifact.
+    The optional title replaces the default. Keep `allow_http` off for
+    remote destinations. A dry run describes the page and returns None
+    without contacting the server.
+
+    A live request needs the Louvre extra and a token in LOUVRE_TOKEN
+    or LOUVRE_TOKEN_FILE. PublishError means confirmation failed. Check
+    for an existing version before retrying.
     """
     try:
         data = read_snapshot(Path(report))

@@ -22,7 +22,7 @@ def load_stubs(src: Path) -> None:
         file = src / "loxodrome" / path
         exec(compile("from __future__ import annotations\n" + file.read_text(), str(file), "exec"), vars(stub))
     # __init__ converts this constant to float at import. Never publish a dummy value.
-    sys.modules["loxodrome._loxodrome_rs"].EARTH_RADIUS_METERS = float("nan")
+    vars(sys.modules["loxodrome._loxodrome_rs"])["EARTH_RADIUS_METERS"] = float("nan")
 
 
 def commands(app: Sphinx, name: str, source: list[str]) -> None:

@@ -32,7 +32,11 @@ __all__ = (
 
 @dataclass(frozen=True, slots=True)
 class GeodesicResult:
-    """Result of a geodesic computation including distance and bearings."""
+    """Distance in metres and the forward direction at each end.
+
+    Angles run clockwise from true north in degrees. The final bearing
+    points along the route at arrival. Coincident points give three zeros.
+    """
 
     distance_m: Meters
     initial_bearing_deg: float
@@ -41,7 +45,12 @@ class GeodesicResult:
 
 @dataclass(frozen=True, slots=True)
 class HausdorffDirectedWitness:
-    """Directed Hausdorff witness containing the realizing pair indices."""
+    """The worst nearest match in one direction.
+
+    `distance_m` is the separation in metres. Use `origin_index` in the source
+    and `candidate_index` in the target. Both are zero-based positions in
+    the original inputs, before clipping.
+    """
 
     distance_m: Meters
     origin_index: int
@@ -50,7 +59,11 @@ class HausdorffDirectedWitness:
 
 @dataclass(frozen=True, slots=True)
 class HausdorffWitness:
-    """Symmetric Hausdorff witness with per-direction details."""
+    """The larger distance in metres, with the worst pair in each direction.
+
+    For `b_to_a`, look up the origin in B and the candidate in A.
+    The two directions can have different distances.
+    """
 
     distance_m: Meters
     a_to_b: HausdorffDirectedWitness
@@ -58,11 +71,15 @@ class HausdorffWitness:
 
 
 def geodesic_distance(origin: Point, destination: Point) -> Meters:
-    """Compute the great-circle distance between two points in meters.
+    """Return the shorter great-circle distance from origin to destination in metres.
 
-    Uses the WGS84 mean-radius sphere; expect ~0.3–0.5% error versus a true
-    ellipsoid. Prefer :func:`geodesic_distance_on_ellipsoid` for accuracy-
-    sensitive work or compliance with geodesy references.
+    Uses the mean Earth radius. The difference from WGS84 varies with
+    latitude and direction. Use :func:`geodesic_distance_on_ellipsoid`
+    for an ellipsoidal surface.
+
+    >>> from loxodrome import Point, geodesic_distance
+    >>> round(geodesic_distance(Point(0, 0), Point(0, 1)))
+    111195
     """
     return float(_loxodrome_rs.geodesic_distance(origin._handle, destination._handle))
 
@@ -72,7 +89,12 @@ def geodesic_distance_on_ellipsoid(
     destination: Point,
     ellipsoid: Ellipsoid | None = None,
 ) -> Meters:
-    """Compute the ellipsoidal geodesic distance between two points in meters."""
+    """Return the shortest surface distance between two Points in metres.
+
+    Omit `ellipsoid` for WGS84. To use another model, give an Ellipsoid
+    with both axes in metres. One degree along the equator on WGS84 is
+    about 111,319 metres.
+    """
     model = ellipsoid or Ellipsoid.wgs84()
     return float(
         _loxodrome_rs.geodesic_distance_on_ellipsoid(
@@ -84,16 +106,19 @@ def geodesic_distance_on_ellipsoid(
 
 
 def geodesic_distance_3d(origin: Point3D, destination: Point3D) -> Meters:
-    """Compute straight-line (ECEF chord) distance between two 3D points in meters."""
+    """Return the straight chord between two Point3D positions in metres.
+
+    Both heights count. On a long journey this line can pass through Earth.
+    For travel on the surface, use two Points and a surface distance.
+    """
     return float(_loxodrome_rs.geodesic_distance_3d(origin._handle, destination._handle))
 
 
 def geodesic_with_bearings(origin: Point, destination: Point) -> GeodesicResult:
-    """Compute great-circle distance and bearings between two points.
+    """Measure the shorter great-circle arc from origin to destination.
 
-    Uses a mean-radius sphere; prefer
-    :func:`geodesic_with_bearings_on_ellipsoid` for tighter agreement with
-    reference ellipsoids.
+    Return metres and forward bearings in degrees clockwise from north on
+    the mean-radius sphere. For the return trip, swap the two Points.
     """
     solution = _loxodrome_rs.geodesic_with_bearings(origin._handle, destination._handle)
 
@@ -109,7 +134,11 @@ def geodesic_with_bearings_on_ellipsoid(
     destination: Point,
     ellipsoid: Ellipsoid | None = None,
 ) -> GeodesicResult:
-    """Compute ellipsoidal distance and bearings between two points."""
+    """Return metres and forward bearings in degrees clockwise from north.
+
+    The route runs from origin to destination on WGS84 unless you supply
+    another Ellipsoid. For coincident points both bearings are zero.
+    """
     model = ellipsoid or Ellipsoid.wgs84()
     solution = _loxodrome_rs.geodesic_with_bearings_on_ellipsoid(
         origin._handle,
@@ -125,7 +154,12 @@ def geodesic_with_bearings_on_ellipsoid(
 
 
 def hausdorff_directed(a: Iterable[Point], b: Iterable[Point]) -> HausdorffDirectedWitness:
-    """Directed Hausdorff distance and witness from set `a` to set `b`."""
+    """For each point of a, find its nearest point in b. Return the worst pair.
+
+    Use this direction to ask how well b covers a. Only the supplied
+    points count. Distances are spherical, in metres. Either input being
+    empty raises EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_directed(
         a=[it._handle for it in a],
         b=[it._handle for it in b],
@@ -139,7 +173,17 @@ def hausdorff_directed(a: Iterable[Point], b: Iterable[Point]) -> HausdorffDirec
 
 
 def hausdorff(a: Iterable[Point], b: Iterable[Point]) -> HausdorffWitness:
-    """Symmetric Hausdorff distance and witnesses between two point sets."""
+    """Measure how far apart two point sets are in metres on the sphere.
+
+    Take the larger of the two directed distances. Only the supplied points
+    count, so sample lines first. EmptyPointSetError means a or b was empty.
+
+    >>> from loxodrome import Point, hausdorff
+    >>> a, b = Point(0, 0), Point(0, 1)
+    >>> match = hausdorff([a, b], [a])
+    >>> match.a_to_b.origin_index, match.b_to_a.distance_m
+    (1, 0.0)
+    """
     witness = _loxodrome_rs.hausdorff(
         a=[it._handle for it in a],
         b=[it._handle for it in b],
@@ -165,7 +209,12 @@ def hausdorff_directed_clipped(
     b: Iterable[Point],
     bounding_box: BoundingBox,
 ) -> HausdorffDirectedWitness:
-    """Directed Hausdorff witness after clipping both sets to a bounding box."""
+    """Find the worst nearest match from a to b inside the box.
+
+    Filter both inputs before measuring spherical distances in metres.
+    Indices refer to the original inputs. An empty side after clipping
+    raises EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_directed_clipped(
         [it._handle for it in a],
         [it._handle for it in b],
@@ -180,7 +229,11 @@ def hausdorff_directed_clipped(
 
 
 def hausdorff_clipped(a: Iterable[Point], b: Iterable[Point], bounding_box: BoundingBox) -> HausdorffWitness:
-    """Symmetric Hausdorff witness after clipping both sets to a bounding box."""
+    """Compare both directions after clipping a and b to the same box.
+
+    Return spherical metres and indices in the original inputs. If
+    either side has no points in the box, raise EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_clipped(
         [it._handle for it in a],
         [it._handle for it in b],
@@ -203,7 +256,10 @@ def hausdorff_clipped(a: Iterable[Point], b: Iterable[Point], bounding_box: Boun
 
 
 def hausdorff_directed_3d(a: Iterable[Point3D], b: Iterable[Point3D]) -> HausdorffDirectedWitness:
-    """Directed 3D Hausdorff witness using the ECEF chord metric."""
+    """Find the worst nearest match from a to b using straight chords in metres.
+
+    Both heights count. An empty input raises EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_directed_3d(
         a=[it._handle for it in a],
         b=[it._handle for it in b],
@@ -217,7 +273,11 @@ def hausdorff_directed_3d(a: Iterable[Point3D], b: Iterable[Point3D]) -> Hausdor
 
 
 def hausdorff_3d(a: Iterable[Point3D], b: Iterable[Point3D]) -> HausdorffWitness:
-    """Symmetric 3D Hausdorff witness using the ECEF chord metric."""
+    """Return the larger of the two directed chord distances in metres.
+
+    Use Point3D values with a common height datum in both sets.
+    An empty a or b raises EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_3d(
         a=[it._handle for it in a],
         b=[it._handle for it in b],
@@ -243,7 +303,11 @@ def hausdorff_directed_clipped_3d(
     b: Iterable[Point3D],
     bounding_box: BoundingBox,
 ) -> HausdorffDirectedWitness:
-    """Directed 3D Hausdorff witness after clipping points by latitude/longitude."""
+    """Clip a and b by latitude and longitude, then measure from a to b.
+
+    Use straight chords in metres, including height, for nearest matches.
+    An empty side after clipping raises EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_directed_clipped_3d(
         [it._handle for it in a],
         [it._handle for it in b],
@@ -258,7 +322,11 @@ def hausdorff_directed_clipped_3d(
 
 
 def hausdorff_clipped_3d(a: Iterable[Point3D], b: Iterable[Point3D], bounding_box: BoundingBox) -> HausdorffWitness:
-    """Symmetric 3D Hausdorff witness after clipping points by latitude/longitude."""
+    """Compare both directions by chord distance in metres within the box.
+
+    Height affects distance only. The box filters both inputs by latitude
+    and longitude. An empty side after clipping raises EmptyPointSetError.
+    """
     witness = _loxodrome_rs.hausdorff_clipped_3d(
         [it._handle for it in a],
         [it._handle for it in b],
@@ -290,7 +358,15 @@ def hausdorff_polygon_boundary(
     max_segment_angle_deg: float | None = 0.1,
     sample_cap: int = 50_000,
 ) -> float:
-    """Symmetric Hausdorff distance over polygon boundaries."""
+    """Estimate the symmetric distance between sampled boundaries in metres.
+
+    Give two closed exteriors and their respective holes as for Polygon.
+    All rings contribute. The result depends on the sample spacing, even
+    for the same outline. Supply a positive arc length in metres, a central
+    angle in degrees or both. The tighter bound controls each segment.
+    Invalid rings, no spacing bound or an exceeded sample cap can raise
+    InvalidGeometryError. Return only the distance.
+    """
     polygon_a = Polygon(exterior_a, holes_a)
     polygon_b = Polygon(exterior_b, holes_b)
 

@@ -50,29 +50,48 @@ class Limit:
 
 
 class AtMost(Limit):
-    """The largest allowed value: `AtMost("max_gap_mm", Length)`, or `AtMost("max_frames")` for a whole number."""
+    """Allow the named maximum and everything below it.
+
+    Use `AtMost("max_apples")` for a count or `AtMost("max_gap_mm", Length)`
+    for millimetres. Set the number in the matching TOML file. Passing a
+    number instead of a quantity type raises SchemaError.
+    """
 
 
 class AtLeast(Limit):
-    """The smallest allowed value."""
+    """Allow the named minimum and everything above it.
+
+    Omit `of` for a whole count. For `AtLeast("min_room_mm", Length)` the
+    engine rounds the measured length to millimetres before comparison.
+    """
 
     stricter = -1
 
 
 class Below(AtMost):
-    """The measurement must be below this value. Equality fails."""
+    """Require less than the named setting. Equality fails.
+
+    Omit `of` for counts or supply the quantity type named by the unit suffix.
+    """
 
     break_at = True
 
 
 class Above(AtLeast):
-    """The measurement must be above this value. Equality fails."""
+    """Require more than the named setting. Equality fails.
+
+    Omit `of` for counts or supply the quantity type named by the unit suffix.
+    """
 
     break_at = True
 
 
 class Band(Limit):
-    """Fail strictly between the two named values in the same unit."""
+    """Fail strictly between the lower and upper settings. Both ends pass.
+
+    Give the lower name first. Both settings need the same unit, as in
+    `Band("level_mm", "room_mm", Length)`. Omit `of` for whole counts.
+    """
 
     def __init__(self, name: str, upper: str, of: type[Quantity] | None = None) -> None:
         super().__init__(name, of)
@@ -80,7 +99,11 @@ class Band(Limit):
 
 
 class Input(Limit):
-    """A number used while measuring. Changing it requires another call to the rule."""
+    """Declare an input in a rule's `numbers`.
+
+    Read it with `setting` and the same quantity type, or omit the type
+    for counts. A change to this setting requires a fresh measurement.
+    """
 
     stricter = 0
 
@@ -108,13 +131,22 @@ def setting(name: str, of: type[_Q]) -> _Q: ...
 
 
 def setting(name: str, of: type[_Q] | None = None) -> _Q | int:
-    """Read a declared input in base units."""
+    """Read a named Input during a judgement.
+
+    Omit `of` to get a count or give the declared quantity type, for
+    example `setting("min_run_mm", Length)`. An undeclared name, a limit
+    or a mismatched type raises SchemaError.
+    """
     value = core.rule_input(_slot(name, of, False))
     return of.of_base(value) if of else int(value)
 
 
 def also(name: str, value: Value) -> None:
-    """Measure once against an additional limit, at the same place."""
+    """Supply a measurement for an additional limit at the same place.
+
+    Give its declared name and a whole count or a matching finite quantity.
+    A repeated reading, wrong type or unknown name raises SchemaError.
+    """
     of = type(value) if isinstance(value, Quantity) else None
     slot = _slot(name, of, True)
     if of is None and type(value) is not int:
@@ -167,13 +199,22 @@ def rule(
     reach: Length | None = None,
     horizon: Value | None = None,
 ) -> Callable[[_Judge], _Judge]:
-    """Make a function a rule. It judges each thing of the kind that is the type of its parameter.
+    """Declare which things a Python function measures and how to compare its result.
 
-    `id` is the name in reports, and stays when the function gets another one.
-    For a rule on a link the function takes both ends, and `each=Slide.ladders`
-    says which link. The function stays as it is and can be called by hand.
-    `reach` is how far from what it judges it looks with `near`. Whoever
-    judges only a part of a map needs that much around it.
+    The first annotated parameter selects the kind. For a link, give both
+    ends as parameters and name the forward property in `each`. Keep one
+    decorated function per file and put the numeric settings in a TOML file
+    with the same stem. The decorator returns the original function.
+
+    :param id: Unique name used in reports, for example `"tree.load"`.
+    :param version: Rule revision. Change it when the meaning changes.
+    :param limit: Comparison for the main measurement.
+    :param numbers: Additional limits and inputs for `also` and `setting`.
+    :param each: Link to judge once per occurrence, such as `Slide.posts`.
+    :param reach: Maximum search extent from the judged subject, as a Length.
+    :param horizon: Declared stopping distance or number of steps for a bounded search.
+    :raises SchemaError: For an invalid declaration, including missing rule text
+        or a function whose annotations do not identify the subjects.
     """
 
     def note(judge: _Judge) -> _Judge:
@@ -254,7 +295,12 @@ def _judged(judge: Judge, each: Any) -> tuple[type[Thing], Property | None]:
 
 
 class Measured:
-    """What a rule measured. The run compares it with the limit."""
+    """A whole count or quantity for the engine to compare with the rule's limit.
+
+    Return `Measured(tree.apples)` for a count. Use `Measured.nothing()`
+    to skip the main comparison. Methods such as `at` update this object
+    and return it, so they can be chained.
+    """
 
     __slots__ = ("value", "place", "shown", "_bound")
 
@@ -265,18 +311,31 @@ class Measured:
         self._bound: tuple[int, int, int] | typing.Literal["search"] | None = None
 
     def so_far(self) -> Measured:
-        """Give a lower bound from completed searches after near_if_covered returned None."""
+        """Use completed searches as a lower bound after `near_if_covered` returned None.
+
+        Without an uncovered search the bound is invalid and raises SchemaError
+        when sent. Never count an uncovered search as empty.
+        """
         if self._bound is not None or self.value is None:
             raise SchemaError("give one bound on a measurement")
         self._bound = "search"
         return self
 
     def lower_bound(self, reason: str, about: Thing) -> Measured:
-        """The full value may be higher. Say why and where."""
+        """Report a minimum when completing the work could only increase the value.
+
+        Give a gap reason and the affected thing. If the bound cannot settle
+        the comparison, the reader sees that gap. An invalid reason, a second
+        bound or a missing measurement raises SchemaError.
+        """
         return self._limit(1, reason, about)
 
     def upper_bound(self, reason: str, about: Thing) -> Measured:
-        """The full value may be lower. Say why and where."""
+        """Report a maximum when completing the work could only decrease the value.
+
+        Give the gap reason and the affected thing as for `lower_bound`.
+        Only one bound is allowed. A second raises SchemaError.
+        """
         return self._limit(-1, reason, about)
 
     def _limit(self, direction: int, reason: str, about: Thing) -> Measured:
@@ -302,30 +361,48 @@ class Measured:
 
     @classmethod
     def nothing(cls) -> Measured:
-        """There is nothing to measure here, so it passes, whatever the limit is."""
+        """Finish without a main comparison.
+
+        This contributes no passing key. Measurements already sent with
+        `emit` still count. Use a gap for a required reading you cannot obtain.
+        """
         return cls(None)
 
     def at(self, place: Ground) -> Measured:
-        """Where a finding points. Without it, at the first position of what is judged."""
+        """Pin a finding to this place. The default is the subject's first position.
+
+        Use a place from the current judgement. A coordinate tuple or other
+        value that is not a Ground raises SchemaError.
+        """
         self.place = _place(place)
         return self
 
     def show(self, **places: Ground) -> Measured:
-        """Other places that a finding shows."""
+        """Label extra places on the finding, for example `.show(end=line.end())`.
+
+        Each keyword value must be a Ground or the call raises SchemaError.
+        """
         for name, place in places.items():
             self.shown[name] = _place(place)
         return self
 
 
 def logarithm(value: float, thing: Thing) -> float:
-    """Take the natural logarithm. A nonpositive argument gives an arithmetic gap on this thing."""
+    """Return the natural logarithm of a positive number.
+
+    For zero or negative input raise NoVerdict with an arithmetic gap
+    about `thing`.
+    """
     if value <= 0.0:
         raise NoVerdict("arithmetic", thing)
     return log(value)
 
 
 def square_root(value: float, thing: Thing) -> float:
-    """Take the square root. A negative argument gives an arithmetic gap on this thing."""
+    """Return the nonnegative square root.
+
+    A negative input raises NoVerdict with an arithmetic gap about `thing`.
+    """
     if value < 0.0:
         raise NoVerdict("arithmetic", thing)
     return sqrt(value)
@@ -390,7 +467,10 @@ def _place(given: Ground) -> Ground:
 
 
 class Drawn:
-    """One thing of an example."""
+    """One example row. Use `draw` with a generated kind and a unique string id.
+
+    Positions here are local offsets in metres. Named values follow the schema.
+    """
 
     def __init__(self, kind: type[Thing], id: str, values: dict[str, Any]) -> None:
         self.kind = kind
@@ -399,9 +479,15 @@ class Drawn:
 
 
 def draw(kind: type[Thing], id: str, positions: list[tuple[float, float]] | None = None, /, **values: Any) -> Drawn:
-    """Draw a thing in meters east and north. Name its geometry like any other property.
+    """Put an example row at local offsets in metres east and north.
 
-    For a plan drawing you can also pass the vertices as the third argument.
+    Use a generated kind and a unique id. A point takes one pair, for
+    example `draw(Tree, "A", [(0, 0)], apples=3)`. A line takes ordered
+    vertices. An area closes itself. With a named drawing use its column
+    name in `values`. Heights follow the declared survey unit.
+
+    Omit unknown properties. Passing both a positional drawing and the
+    same named geometry, or several positions for a point, raises SchemaError.
     """
     from loxodrome.rules.drawing import GeoLineMaybeZ, Geometry, GeoPoint, GeoPolygon
 
@@ -423,10 +509,13 @@ def draw(kind: type[Thing], id: str, positions: list[tuple[float, float]] | None
 
 
 class Example:
-    """A small map and what the rule says about it. Nothing after the map: everything passes.
+    """Name a small map and list its expected findings and gaps.
 
-    It is judged at several places on the Earth, and turned there. With `north_up` it is not, for a rule that compares
-    with north.
+    Give `things` as drawings or groups of drawings. Put one `fails` or
+    `no_verdict` after them per expected answer. With neither, expect no
+    findings or gaps. A skipped comparison also satisfies that expectation.
+    Set `north_up=True` for a rule that depends on north. Otherwise the
+    test can turn the example at different locations.
     """
 
     def __init__(
@@ -465,15 +554,22 @@ class Expected:
 
 
 def fails(on: str, value: Value, *, at: tuple[float, float], **shown: tuple[float, float]) -> Expected:
-    """A finding: on which thing or link ("A/B"), what it measured, and where it points, in meters.
+    """Expect a finding on a subject, link or emitted key.
 
-    Places that it shows can stand here too, by their names in `show`.
+    Use `"A"` or `"A/B"` without the rule prefix. Give a count or a
+    quantity such as `mm(299)`. The pin `at` and any named places from
+    `show` are local (east, north) pairs in metres. Use `.breaking(name)`
+    to check which of several limits broke.
     """
     return Expected(on, value, at, "", shown)
 
 
 def no_verdict(on: str, reason: str) -> Expected:
-    """No verdict on this thing, and why."""
+    """Expect a gap on a subject or pair. Give the reason exactly as reported.
+
+    For example, `no_verdict("C", "missing_value")` expects a missing
+    property. It differs from a rule that deliberately measures nothing.
+    """
     return Expected(on, None, None, reason)
 
 

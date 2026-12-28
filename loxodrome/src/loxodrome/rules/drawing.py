@@ -10,7 +10,7 @@ class Surveyed(Ground):
     """A vertex with a measured height."""
 
     def height_um(self) -> int:
-        """The recorded whole micrometers."""
+        """Return whole micrometres. A missing reading raises NoVerdict."""
         height = core.vertex_height(self._n, 1)
         if height != height:
             raise NoVerdict("missing_height", core.id_of(core.place_thing(self._n)))
@@ -26,7 +26,7 @@ class Geometry:
 
 
 class GeoPoint(Geometry):
-    """One position."""
+    """One named point property. Use `place()` for a pin on a measurement."""
 
     def place(self) -> Ground:
         """The point itself."""
@@ -34,7 +34,7 @@ class GeoPoint(Geometry):
 
 
 class GeoLine(Geometry):
-    """One ordered path."""
+    """An ordered path read from a named property. Distances ignore height."""
 
     def length(self) -> Length:
         """Seen from above."""
@@ -55,7 +55,11 @@ class _Survey(GeoLine):
         return core.knows_height(self._n, place._n) == 1
 
     def height_at(self, place: Ground) -> Length:
-        """Interpolate on this survey. An unknown sample leaves a gap."""
+        """Interpolate the height on this survey as a Length.
+
+        A missing required sample raises NoVerdict with reason `missing_height`.
+        Use `knows_height` to check before reading.
+        """
         height = core.geometry_height(self._n, place._n)
         if height != height:
             raise NoVerdict("missing_height", core.id_of(core.place_thing(place._n)))
@@ -63,7 +67,10 @@ class _Survey(GeoLine):
 
 
 class GeoLineZ(_Survey):
-    """One path with heights throughout."""
+    """A named line with heights throughout, read from a generated property.
+
+    Use `height_at` between vertices and `height_um` on a surveyed end.
+    """
 
     def start(self) -> Surveyed:
         """Its first vertex."""
@@ -78,13 +85,17 @@ class MaybeSurveyed(Ground):
     """A vertex with an optional height."""
 
     def height_um(self) -> int | None:
-        """The height when surveyed."""
+        """Return whole micrometres or None when the vertex lacks a height."""
         h = core.vertex_height(self._n, 2)
         return None if h != h else int(h)
 
 
 class GeoLineMaybeZ(_Survey):
-    """The survey can leave out heights."""
+    """A named line with optional heights.
+
+    Use `knows_height` before interpolation when a missing observation
+    should let the rule take another path.
+    """
 
     def start(self) -> MaybeSurveyed:
         """Its first vertex."""
@@ -96,7 +107,7 @@ class GeoLineMaybeZ(_Survey):
 
 
 class GeoPolygon(Geometry):
-    """One shell."""
+    """One shell. It closes automatically and includes its boundary."""
 
     def holds(self, place: Ground) -> bool:
         """Including all rims."""

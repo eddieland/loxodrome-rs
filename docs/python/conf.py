@@ -19,6 +19,7 @@ autodoc_typehints_format = "short"
 autodoc_typehints = "signature"
 add_module_names = False
 python_maximum_signature_line_length = 72
+toc_object_entries_show_parents = "hide"
 myst_heading_anchors = 3
 html_theme = "furo"
 html_title = project

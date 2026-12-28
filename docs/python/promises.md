@@ -5,6 +5,18 @@ promises before a rule asks for a value. A problem in a header can
 invalidate the whole map. A missing observation can leave other checks
 free to run.
 
+## When the data breaks a promise
+
+```{include} ../bad-rows.md
+:start-after: "# Judge what the park can tell us"
+:end-before: "Run `make test-native`"
+```
+
+```{include} ../bad-rows.md
+:start-after: "## Where to stop"
+:end-before: "Give each rejected occurrence"
+```
+
 ## When the survey ends
 
 ```{include} ../coverage.md

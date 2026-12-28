@@ -6,11 +6,11 @@ hide-toc: true
 
 ```{image} ../brand/logo.svg
 :class: salmon only-light
-:alt: A salmon leaps over contour lines
+:alt: A salmon leaps over a wave
 ```
 ```{image} ../brand/logo-dark.svg
 :class: salmon only-dark
-:alt: A salmon leaps over contour lines
+:alt: A salmon leaps over a wave
 ```
 
 loxodrome measures distances on Earth and checks maps against rules you write in Python.
@@ -21,7 +21,7 @@ It cannot tell you whether the map matches the ground.
 
 ## Measure a distance
 
-Give latitude first, then longitude, in degrees.
+[Install the wheel](install.md). Give latitude first, then longitude, in degrees.
 
 ```python
 import loxodrome as lox
@@ -71,6 +71,7 @@ distances
 
 geometry
 rules
+kinds
 maps
 extras
 ```

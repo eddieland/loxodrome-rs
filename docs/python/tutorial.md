@@ -1,7 +1,7 @@
 # Find a heavy branch in ten minutes
 
-Start with an empty folder. By the end you will have a map you can open
-in a browser. One tree has too many apples. One has no count.
+Start with an empty folder named `orchard`. Use underscores
+in place of hyphens. By the end you will have a map you can open in a browser. One tree has too many apples. One has no count.
 
 ## Install the wheel
 
@@ -10,7 +10,7 @@ on PyPI only covers distances. If you need to build the wheel, follow
 [the build steps](install.md) first.
 
 Put the matching `.whl` in this folder. Use a shell on Linux or macOS
-with uv. These steps use a CPython 3.12 wheel. Match both digits to
+with uv. These steps use a CPython 3.12 wheel. Match the Python major and minor numbers to
 yours so uv can resolve the optional extras too.
 
 ```bash
@@ -40,8 +40,9 @@ They import Python code. Ruff may format and fix your files.
 uv run lox try rules/tree_load.py
 ```
 
-This creates `kinds.py` for the import of `Tree`. Check the three examples.
-Fix any `wrong` before going on.
+This creates `kinds.py` for the import of `Tree`. Look for `3 examples` and
+`nothing is wrong that a machine can see`. A missed branch is a path
+the examples did not take. Fix any `wrong` before going on.
 
 ## Find B on the map
 

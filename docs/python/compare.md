@@ -1,36 +1,64 @@
 # Compare two runs
 
-Use [Judge a map](judge.md) to save `active.json` with `trial = true` removed and
-`--record-passes` enabled. The tutorial’s `run.json` is a trial and lacks
-pass keys. Leave the schema, rule and settings
-alone. Change B to three apples in a new copy of the map.
+## Save the first run
+
+Start in the [tree folder](tutorial.md). The tutorial’s `run.json` is a
+trial and lacks pass keys. Remove `trial = true` from `rules/tree_load.toml`
+and record the active verdicts. Expect [exit 4](judge.md) for B.
+
+```{include} judge.md
+:start-after: "Keep the map and the settings with your result."
+:end-before: "Exit **4**"
+```
+
+## Change only the map
+
+Keep the schema, rule and settings fixed. Change B to three apples in a
+new copy. Run each Python block with `uv run python` in the same folder.
+Return to the shell between blocks.
 
 ```python
 import json
-from pathlib import Path
 
-rows = json.loads(Path("data/rows.json").read_text())
+with open("data/rows.json") as source:
+    rows = json.load(source)
+
 rows["tree"][1]["apples"] = 3
-Path("next.json").write_text(json.dumps(rows))
+with open("next.json", "w") as target:
+    json.dump(rows, target)
 ```
 
 ```bash
-uv run lox judge . --map next.json --json --record-passes > next-run.json
+uv run lox judge . --map next.json \
+  --json --record-passes > next-run.json
 ```
 
+## Match the same key
+
+Check `problems` and `stopped` in both reports first.
 Compare **active** keys. Keep repeated occurrences. A missing finding alone
 proves nothing. B might have been deleted or left without a count.
 
+```{include} ../results.md
+:start-after: "at that coarser level."
+:end-before: "| Where | How to opt in |"
+```
+
 ```python
 import json
-from pathlib import Path
 
-before = json.loads(Path("active.json").read_text())
-after = json.loads(Path("next-run.json").read_text())
+with open("active.json") as source:
+    before = json.load(source)
+
+with open("next-run.json") as source:
+    after = json.load(source)
+
 key = "tree.load/B"
-assert [f["key"] for f in before["findings"]] == [key]
+[warning] = before["findings"]
+assert warning["key"] == key
 assert after["passed"].count(key) == 1
-assert after["gaps"][0]["key"] == "tree.load/C"
+[gap] = after["gaps"]
+assert gap["key"] == "tree.load/C"
 ```
 
 B now passes. C still has no verdict. For other maps, check `builds`

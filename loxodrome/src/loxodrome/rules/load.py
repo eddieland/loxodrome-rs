@@ -1,4 +1,4 @@
-"""Finds the schema and the rules of one use: a folder with `schema.toml` and `rules/`."""
+"""Read a folder containing `schema.toml` and `rules/`."""
 
 from __future__ import annotations
 
@@ -16,27 +16,39 @@ from loxodrome.rules.schema import Schema, schema_of
 
 
 class Loaded:
-    """A rule file."""
+    """A trusted rule module and its source path.
+
+    Use `Use.rule` to obtain one. The file must declare exactly one rule
+    or loading raises SchemaError. Examples come from uppercase `EXAMPLES`.
+    """
 
     def __init__(self, module: types.ModuleType, file: Path) -> None:
+        #: Path to the rule's Python file.
         self.file = file
+        #: Digest of the source bytes if the file exists.
         self.source = core.digest(file.read_bytes()) if file.is_file() else None
         found = rules_in(module)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
         [self.rule] = found
+        #: Decorated measuring function.
         self.judge: Judge = self.rule.judge
+        #: Examples declared by the module, in source order.
         self.examples: list[Example] = getattr(module, "EXAMPLES", [])
-        #: How many times the usual budget it may take: `budgets.toml` beside the schema.
+        #: Budget multiplier from `budgets.toml` beside the schema.
         self.times = 1
         #: Names of the measurements that it can ask for.
         self.measures = named_in(module)
-        #: The file beside it, with its limit, and what stands there.
+        #: Path to the TOML file with the limit, severity and reason.
         self.beside = file.with_suffix(".toml")
+        #: Text of that file, empty if the file is absent.
         self.settings = self.beside.read_text(encoding="utf-8") if self.beside.is_file() else ""
 
     def said(self, schema: Schema) -> str:
-        """What the rule says about itself, as the core reads it: `engine/src/rule.rs`."""
+        """Return the rule declaration as JSON for this schema, including settings.
+
+        A declaration that does not fit raises SchemaError.
+        """
         said = section(schema, self.rule, self.examples, self.measures)
         try:
             return core.fill_settings(schema.layout, said, self.settings)
@@ -45,13 +57,21 @@ class Loaded:
 
 
 class Use:
-    """A schema with its rules, and where its files are. Or with one of them, if another may be broken."""
+    """Load a folder with schema.toml and Python rules.
+
+    Pass `Path(".")` from the project root. To isolate a broken neighbour
+    set `only` to one source path under the same folder. Loading generates
+    kinds.py and imports trusted code. Invalid schemas, duplicate rule ids
+    and malformed declarations raise SchemaError.
+    """
 
     def __init__(self, folder: Path, only: Path | None = None) -> None:
         self.folder = folder
         python_folder(folder)
+        #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
         found = [file for file in files(folder / "rules") if only in (None, file)]
+        #: Loaded rules, ordered by source file name.
         self.rules = [Loaded(self.module(f"rules/{file.name}"), file) for file in found]
         budgets = _budgets(folder)
         for one in self.rules:
@@ -61,11 +81,15 @@ class Use:
             raise SchemaError(f"two rules are called {twice}")
 
     def module(self, file: str) -> types.ModuleType:
-        """Import a file of this use."""
+        """Import a trusted Python file relative to this project folder."""
         return _import(self.folder / file)
 
     def rule(self, id: str) -> Loaded:
-        """A rule by its id, or by its file."""
+        """Look up a loaded rule by report id or file path.
+
+        For example, `park.rule("tree.load")` returns a Loaded object.
+        An unknown name raises SchemaError.
+        """
         for one in self.rules:
             if one.rule.id == id or one.file == Path(id):
                 return one
@@ -89,7 +113,11 @@ def files(folder: Path) -> list[Path]:
 
 
 def schema_at(folder: Path) -> Schema:
-    """The schema of a use, without its rules. Prints `kinds.py` from `schema.toml` first if that changed."""
+    """Load the folder's schema and generate kinds.py when needed.
+
+    Run from a directory where the generated module can be imported.
+    Invalid schema declarations raise SchemaError. No rule files are loaded.
+    """
     file, kinds = folder / "schema.toml", folder / "kinds.py"
     if not file.is_file():
         raise SchemaError(f"{folder} has no schema.toml")

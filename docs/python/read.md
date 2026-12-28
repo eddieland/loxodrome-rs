@@ -21,4 +21,11 @@ limit. Open `trees.html` to see the location.
 4. Read `tried` separately. This is where the trial puts B and C.
    Trial findings do not affect the exit code.
 
+## Which rows were checked?
+
+```{include} ../results.md
+:start-after: "whether judged whole or in pieces."
+:end-before: "## Which build ran?"
+```
+
 [A missing finding needs more evidence](compare.md).
