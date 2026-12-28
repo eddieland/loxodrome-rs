@@ -220,6 +220,13 @@ impl Piece {
     }
   }
 
+  // Trimming may exclude the minimum. Recomputing it from rounded
+  // endpoints can also move an exact crossing off the origin.
+  fn foot(&self, curve: Curve, lo: f64, hi: f64) -> Option<(f64, f64)> {
+    let (t, value) = curve.foot()?;
+    (self.fraction(lo) < t && t < self.fraction(hi)).then_some((self.start + (self.end - self.start) * t, value))
+  }
+
   fn rate(&self, curve: Curve, after: f64, incoming: bool) -> f64 {
     curve.change(self.fraction(after), incoming) / (self.end - self.start)
   }
@@ -483,8 +490,8 @@ impl Profile {
         }
       };
       see(lo, c.value(0.));
-      if let Some((t, value)) = c.foot() {
-        see(lo + (hi - lo) * t, value);
+      if let Some((after, value)) = p.foot(curve, lo, hi) {
+        see(after, value);
       }
       see(hi, c.value(1.));
       // Weight the change in mean. This keeps a single ramp (or
@@ -528,7 +535,8 @@ impl Profile {
   pub fn readings(&self) -> Answer<Vec<Reading>> {
     let mut result = Vec::with_capacity(self.count() + 1);
     self.each(|piece, lo, hi, curve| {
-      let c = self.track.pieces[piece].clip(curve, lo, hi);
+      let p = &self.track.pieces[piece];
+      let c = p.clip(curve, lo, hi);
       if result.is_empty() {
         result.push(Reading {
           value: c.value(0.),
@@ -536,12 +544,8 @@ impl Profile {
           piece,
         });
       }
-      if let Some((t, value)) = c.foot() {
-        result.push(Reading {
-          value,
-          after: lo + (hi - lo) * t,
-          piece,
-        });
+      if let Some((after, value)) = p.foot(curve, lo, hi) {
+        result.push(Reading { value, after, piece });
       }
       result.push(Reading {
         value: c.value(1.),

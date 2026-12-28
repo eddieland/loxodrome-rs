@@ -53,13 +53,18 @@ impl Curve {
     let whole = dot(d, d);
     if along > 0.0 && along < whole {
       let t = along / whole;
-      // For a perpendicular distance the signed component crossed zero.
-      // Re-evaluating it at the rounded fraction can lose that zero.
-      let value = if self.a[1] == 0. && self.b[1] == 0. {
-        0.
-      } else {
-        self.value(t)
-      };
+      let [x, y] = self.a;
+      let [u, v] = self.b;
+      let mut value = self.value(t);
+      // Interpolating at a rounded fraction can lose a zero or invent one.
+      // At possible contact use the triangle height |a × b| / |b - a|.
+      // Subtract the same rounded product inside both fused operations:
+      // even when xv and yu round alike, their remainders can differ.
+      let product = x * v;
+      if value == 0. || product == y * u {
+        let cross = libm::fma(x, v, -product) - libm::fma(y, u, -product);
+        value = cross.abs() / whole.sqrt();
+      }
       Some((t, value))
     } else {
       None

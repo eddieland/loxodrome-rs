@@ -113,3 +113,73 @@ fn verdict(rise: f64, direction: i32, low: f64, band: bool, strict: bool, lip: u
     _ => unreachable!(),
   }
 }
+
+#[test]
+fn crossing_banks_fail_a_strict_zero_minimum() {
+  // Both eastings run from 0 to 334 µm. Northings coincide at 221/332.
+  let gap = check_paired_gap([3, 0], [0, 2], [3, -1], true);
+  assert_eq!(gap, 0.);
+  // The displacement changes from -3 to +8 steps on both axes.
+  let diagonal = check_paired_gap([5008, 0], [939, 303], [2504, -808], true);
+  assert_eq!(diagonal, 0.);
+}
+
+#[test]
+fn a_close_miss_fails_a_zero_maximum() {
+  // On the plane the two end displacements are (x,y) and (-u,-v).
+  // xv - yu = 1 µm², so no fraction puts the banks together. Both
+  // products round to the same f64.
+  let (x, y) = (556_597_451_i64, 552_871_600_i64);
+  let (u, v) = (1_066_446_017_i64, 1_059_307_251_i64);
+  assert_eq!(x * v - y * u, 1);
+  let gap = check_paired_gap(
+    [8_247_337, -14_837_890],
+    [5_000_000, 5_000_002],
+    [-1_332_711, -24_417_942],
+    false,
+  );
+  let distance = 1. / ((x + u) as f64).hypot((y + v) as f64);
+  assert!((gap - distance).abs() < 1e-22, "{gap} vs {distance}");
+}
+
+fn check_paired_gap(end: [i64; 2], start: [i64; 2], finish: [i64; 2], above: bool) -> f64 {
+  use crate::session::{
+    along_open, along_read, along_slice, along_stat, along_walk, list_add, list_at, list_new, reading_length,
+  };
+  let layout = schema();
+  let section = json!({
+    "format":3, "words_of_core":3, "schema":layout["digest"], "words":{},
+    "properties":[], "kinds":[], "texts":[], "labels":[], "files":[], "examples":[],
+    "rule":{"id":"line.banks","version":1,"kind":"line","text":"Check the paired gap.","numbers":[],
+      "limit":{"name":"gap_mm","value":{"count":0,"unit":"mm","of":"Length"},
+        "stricter":if above {-1} else {1},"exact":true,"break_at":above,"why":"Contact"}}
+  });
+  let rule = open_rule(&layout.to_string(), &section.to_string(), "", "").unwrap();
+  let mut map = crate::tests::open();
+  let vertex = |[x, y]: [i64; 2]| json!([x, y, null]);
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[vertex([0,0]),vertex(end)]},
+    {"id":"B","plan":[vertex(start),vertex(finish)]}
+  ]});
+  crate::rows::edit(&mut map, &rows.to_string()).unwrap();
+  let handle = with(|s| s.hold_map(map));
+  assert_eq!(judge_begin(rule, 0), 1);
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  let side = |id| {
+    let list = list_new();
+    list_add(list, id);
+    list
+  };
+  let profile = along_open(0, side(0.), side(1.));
+  let minimum = reading_length(along_read(profile, 0, 0.), 0);
+  let middle = along_slice(profile, 1, along_stat(profile, 4, 0.) / 7., 0.);
+  let trimmed = reading_length(along_read(middle, 0, 0.), 0);
+  assert_eq!(trimmed, minimum);
+  let interior = reading_length(list_at(along_walk(profile), 1) as i32, 0);
+  assert_eq!(judge_measured(rule, minimum, -1), 1, "gap {minimum} µm");
+  assert_eq!(judge_said(rule).unwrap()["findings"].as_array().unwrap().len(), 1);
+  assert_eq!(interior, minimum);
+  drop_rule(rule);
+  drop_map(handle);
+  minimum
+}
