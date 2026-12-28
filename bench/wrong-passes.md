@@ -172,6 +172,15 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   Form the signed area exactly before division, as for a single foot.
   See `parallel_banks_at_a_limit_have_nothing_below_it`.
 
+* **Wrong polar station key**. Interpolate halfway between (0,89999999999)
+  and (90000000000,89999999998). At horizontal radii in ratio 1 to 2
+  the meridian is atan(2), or 63434948823 nanodegrees. The old pin
+  gave 63434762835. Compute the small angle from the pole before
+  converting to radians. The displacement is tiny but the longitude
+  appears in emission keys. This was an identity error. No breach
+  was established for this example. See
+  `the_meridian_of_a_polar_pin_comes_from_the_colatitudes`.
+
 ## Independent checks
 
 [earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,

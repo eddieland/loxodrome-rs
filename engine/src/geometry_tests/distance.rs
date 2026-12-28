@@ -213,3 +213,18 @@ fn interpolating_a_link_cannot_create_reach() {
   assert_eq!(reason(), Some((crate::judge::BEYOND_REACH, 1)));
   assert_eq!(all(near_place(middle, wanted, M - 111.)), [1, 0]);
 }
+
+#[test]
+fn the_meridian_of_a_polar_pin_comes_from_the_colatitudes() {
+  for pole in [-90_000_000_000_i64, 90_000_000_000] {
+    let mut map = open();
+    let rows = json!({"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,pole-pole.signum(),0],[90_000_000_000_i64,pole-2*pole.signum(),0]]}
+    ]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    judge(map);
+    let middle = place_along(0, crate::session::line_length(0) / 2.);
+    // The two horizontal radii are in ratio 1:2. atan(2), to a nanodegree.
+    assert_eq!(crate::session::place_lon_ndeg(middle), 63_434_948_823.);
+  }
+}

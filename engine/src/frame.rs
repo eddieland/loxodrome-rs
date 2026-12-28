@@ -24,6 +24,17 @@ fn sin_cos(ndeg: i64) -> (f64, f64) {
   sin_cos_deg(ndeg as f64 / NDEG as f64)
 }
 
+// Near a pole the horizontal radius depends on a very small angle.
+// Subtract in nanodegrees before converting to radians, so a pin made
+// between different meridians keeps the ratio of their radii.
+fn latitude(ndeg: i64) -> (f64, f64) {
+  if ndeg.abs() <= 45 * NDEG {
+    return sin_cos(ndeg);
+  }
+  let (sin, cos) = sin_cos(90 * NDEG - ndeg.abs());
+  (cos.copysign(ndeg as f64), sin)
+}
+
 /// Sine and cosine of an angle in degrees.
 pub fn sin_cos_deg(degrees: f64) -> (f64, f64) {
   let radians = degrees.to_radians();
@@ -33,7 +44,7 @@ pub fn sin_cos_deg(degrees: f64) -> (f64, f64) {
 /// Place a grid position on the ellipsoid. Height is ignored on purpose:
 /// horizontal distance and height difference are separate questions.
 pub fn ecef(lat_ndeg: i64, lon_ndeg: i64) -> Ecef {
-  let (sin_lat, cos_lat) = sin_cos(lat_ndeg);
+  let (sin_lat, cos_lat) = latitude(lat_ndeg);
   let (sin_lon, cos_lon) = sin_cos(lon_ndeg);
   let e2 = FLATTENING * (2.0 - FLATTENING);
   let normal = SEMI_MAJOR_M / (1.0 - e2 * sin_lat * sin_lat).sqrt();
@@ -62,7 +73,7 @@ pub struct LocalFrame {
 impl LocalFrame {
   /// Build the frame at a grid position.
   pub fn at(position: GridPosition) -> Self {
-    let (sin_lat, cos_lat) = sin_cos(position.lat_ndeg);
+    let (sin_lat, cos_lat) = latitude(position.lat_ndeg);
     let (sin_lon, cos_lon) = sin_cos(position.lon_ndeg);
     Self {
       position,
