@@ -346,8 +346,10 @@ A module can import `natural_log(value: f64) -> f64` to calculate the natural lo
 
 Search reach is stored in whole micrometers. Allow half a micrometer
 for this rounding. A pin between vertices may move when placed back
-on the map grid. Allow 200 µm for such a pin within the 1 mm piece
-margin. Charge the full offset of a drawn vertex or linked drawing.
+on the map grid. Within the 1 mm piece margin, accept a displaced pin
+up to 200 µm beyond reach only if the station before rounding is proved
+within reach. Reserve 2 nm for rounding in that proof. Charge the full
+offset of a drawn vertex or linked drawing.
 This does not enlarge the search radius or the survey window. A negative
 radius gives an empty search.
 

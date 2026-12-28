@@ -196,3 +196,20 @@ fn a_touch_survives_a_change_of_longitude_at_a_half_step() {
     assert_eq!(all(near_thing(0, kinds(&[0]), 0.)), [1]);
   }
 }
+
+#[test]
+fn interpolating_a_link_cannot_create_reach() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,0],[0,2,0]]},
+    {"id":"B","plan":[[1,0,0],[1,2,0]]}
+  ]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  may_look(1.);
+  let middle = place_along(1, crate::session::line_length(1) / 2.);
+  let wanted = kinds(&[0]);
+  assert_eq!(near_place(middle, wanted, M), -1);
+  assert_eq!(reason(), Some((crate::judge::BEYOND_REACH, 1)));
+  assert_eq!(all(near_place(middle, wanted, M - 111.)), [1, 0]);
+}

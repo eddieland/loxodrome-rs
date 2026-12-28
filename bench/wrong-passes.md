@@ -67,7 +67,7 @@ A finite sample cannot certify a maximum.
 | `area_size`, `geometry_size` | Same fill in m², border zero. Count both lobes of a bow tie, a twice-drawn loop zero. Empty has no answer. | Simple ring exact twice-area in µm² then F conversion and division (≤3u relative). Crossing cuts exact, F positive sum as for length with additional conversion and product error. |
 | `crossings` | First drawing order, including end touches, overlap vertices and area borders. Collapsed line can touch at first height. No contacts gives empty. | Exact predicate, pin output. One grid step can miss. Distinct stations survive a common pin. Emitting duplicate keys stops. |
 | `own_crossings` | First encounter once per place. Ignore empty edges and ordinary adjacent corners including seam. Exact reversals any length. Otherwise shared run >100 µm and drift ≤100 µm. | Exact grid test with stated return allowance. Once per map pin. |
-| `near_place`, `near_thing` | Inclusive direct distance then id. Place includes its owner, thing excludes itself. Empty complete table answers empty. Missing table blocks. Rejected candidates limit usable prefix. Invalid reach stops, excessive linked offset gives beyond_reach. | P and F. Negative radius gives empty. Reach rounds to whole µm (½ µm allowance). Interpolated pins have 200 µm extra for grid displacement. Never infer absence outside coverage. |
+| `near_place`, `near_thing` | Inclusive direct distance then id. Place includes its owner, thing excludes itself. Empty complete table answers empty. Missing table blocks. Rejected candidates limit usable prefix. Invalid reach stops, excessive linked offset gives beyond_reach. | P and F. Negative radius gives empty. Reach rounds to whole µm (½ µm allowance). A pin may lie up to 200 µm beyond reach only with an in-reach station (2 nm proof margin). Never infer absence outside coverage. |
 | `near_place_if_covered`, `near_thing_if_covered`, `search_bound` | Same, but −2 for uncovered disk, pending gap. Only explicit lower bound on completed searches can settle it. | As near. No prefix at survey edge. |
 | covers, incoming_m | Simple shell, no holes, explicit closing copy allowed. Corners ≤600 km from first. Central-section arcs, snapped central chart. Whole footprint plus radius inside each table window. Zero-radius boundary point covered, touching line or area gets gap. | Exact chart membership. Bow <½ µm uses snapped segment with positive tangency. Otherwise reserve 2 µm, refine ambiguity to ≤1 mm bow then gap. |
 | `along_open` paired_gap, nearest_gap | [Chain](../docs/wiki/Along-a-line.md) order, flip to join. Pair smaller total end chords, then smaller (latitude, longitude) ends. Both closed retain directions. Closed first pairs greater second start, closed second reverses for smaller first start. Pair by chord fractions or measure to entire opposite side. | P and F in first bank start plane. Empty, disconnected, upright or beyond 20 km gives too_short. Ties can change the entire pairing. |
@@ -153,6 +153,13 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   angular differences. This is a second evaluation, with the same grid
   and comparison. See
   `a_touch_survives_a_change_of_longitude_at_a_half_step`.
+
+* **Reach at an interpolated place**. Draw parallel lines from y = 0
+  to 2 with x = 0 and 1. Interpolating the second at its middle still
+  let the whole radius through after the vertex fix. Its actual pin
+  displacement is zero. Before using the grid allowance require proof
+  that the unpinned station fits the budget. A genuine crossing still
+  gets its reach. See `interpolating_a_link_cannot_create_reach`.
 
 ## Independent checks
 

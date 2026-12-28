@@ -55,8 +55,33 @@ impl Session {
     } else {
       &[]
     };
-    judged == place.thing
-      || is_here(&place.ecef) && drawn.iter().all(is_here) && is_within(shape_of, &shape(map, frame, judged), most)
+    if judged == place.thing {
+      return true;
+    }
+    if !is_here(&place.ecef) || !drawn.iter().all(is_here) {
+      return false;
+    }
+    let mut target = shape(map, frame, judged);
+    if is_within(shape_of, &target, most) {
+      return true;
+    }
+    // A crossing can move off the judged line when pinned. An arbitrary
+    // spot on a linked line does not earn the same extra reach. Check
+    // that its station *before* pinning was within the original budget.
+    if place.part == 0. || most < 0.002 || !is_within(shape_of, &target, most + GRID_UM) {
+      return false;
+    }
+    let line = map.ecef(place.thing);
+    let a = frame.project(line[place.index]);
+    let b = frame.project(line[(place.index + 1) % line.len()]);
+    // Reuse the point containment test in nanometres. On a 40 km
+    // edge, rounding the fraction and product costs <0.02 nm per
+    // coordinate. Reserve 2 nm for that and both integer roundings.
+    let station = [0, 1].map(|i| a[i] * 1000 + ((b[i] - a[i]) as f64 * place.part * 1000.).round() as i64);
+    for point in &mut target.0 {
+      *point = point.map(|v| v * 1000);
+    }
+    is_within(&(vec![station], false), &target, most * 1000. - 2.)
   }
 
   /// Measure something on a thing at a place.
@@ -222,10 +247,7 @@ impl Session {
     let frame = home.plane_from(from);
     // Whoever judges a part of a map brings what lies within reach of what is
     // judged, and no more.
-    // Only an interpolated pin went back through the map grid.
-    // A linked drawing or drawn vertex must pay its full offset.
-    let pin = if from.part > 0. { GRID_UM } else { 0. };
-    if !self.is_by_judged(map, &frame, (from, &own), left + pin) {
+    if !self.is_by_judged(map, &frame, (from, &own), left) {
       self.not_known(BEYOND_REACH, from.thing);
       return None;
     }
