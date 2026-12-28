@@ -80,12 +80,64 @@ def test_pairs_across_cuts(tmp_path: Path) -> None:
             for polar in [False, True]:
                 for posts in _posts(rng, polar):
                     rows = {"crs": "OGC:CRS84", "post": posts}
-                    expected = _pairs(posts, polar)
-                    with closing(Map.of_rows(use.schema, rows)):
-                        said = judge.all(record_passes=True)
-                        assert _answers(said.passed or [], said.findings, said.gaps) == expected, rows
-                    cut = worker.cut(json.dumps(rows), [[0], [0]])
-                    replies = [worker.work(p, data) for p, data in zip(cut["plan"]["pieces"], cut["rows"])]
-                    report = worker.join(cut["plan"], reversed(replies))["report"]
-                    assert not report["stopped"]
-                    assert _answers(report["passed"], report["findings"], report["gaps"]) == expected, rows
+                    _compare(use, judge, worker, rows, _pairs(posts, polar))
+
+
+def _compare(use: Use, judge: Judge, worker: Pieces, rows: Row, expected: Answers) -> None:
+    with closing(Map.of_rows(use.schema, rows)):
+        said = judge.all(record_passes=True)
+        assert _answers(said.passed or [], said.findings, said.gaps) == expected, rows
+    cut = worker.cut(json.dumps(rows), [[0], [0]])
+    replies = [worker.work(p, data) for p, data in zip(cut["plan"]["pieces"], cut["rows"])]
+    report = worker.join(cut["plan"], reversed(replies))["report"]
+    assert not report["stopped"]
+    assert _answers(report["passed"], report["findings"], report["gaps"]) == expected, rows
+
+
+def _branches(rng: random.Random) -> Row:
+    corners = list("ABCDE"[: rng.randint(1, 5)])
+    rows: Row = {"crs": "OGC:CRS84", "post": [{"id": "P", "geometry": [0, 0]}], "corner": [], "net": [], "slide": []}
+    for name in corners:
+        parent = rng.choice([*corners, None, None, "?"])
+        rows["corner"].append({"id": name} if parent == "?" else {"id": name, "part_of": parent})
+    for i in range(rng.randint(1, 4)):
+        x = rng.randrange(-3000, 3000)
+        frame: Row = {"id": f"F{i}", "geometry": [[x, 0], [x, 1000]], "posts": ["P"]}
+        if rng.randrange(5):
+            frame["corner"] = rng.choice([*corners, None])
+        rows[rng.choice(["net", "slide"])].append(frame)
+    return rows
+
+
+def _depth(rows: Row, limit: int) -> str:
+    # Explore all branches together. At an unknown continuation or the
+    # horizon, try both ending now and extending beyond the limit.
+    parents = {c["id"]: c.get("part_of", "?") for c in rows["corner"]}
+    tips = {f.get("corner", "?") for f in rows["slide"] + rows["net"]}
+    open_end = False
+    for depth in range(1, 5):
+        open_end |= "?" in tips
+        tips -= {"?", None}
+        if not tips:
+            return "gap" if open_end else "pass"
+        if depth > limit:
+            return "fail"
+        # Reaching the fourth corner ends the search before asking for
+        # its parent.
+        if depth < 4:
+            tips = {parents[c] for c in tips}
+    return "gap"
+
+
+def test_horizon_and_unfinished_branches(tmp_path: Path) -> None:
+    rng = random.Random(391)
+    use = Use(Path("tests/park"))
+    module = _module(use, "post.depth", tmp_path)
+    for limit in range(1, 5):
+        profile = f'["post.depth"]\nversion=1\nwhy="Park survey"\nmax_levels={limit}'
+        worker = Pieces(use.schema.layout, [module], profile, record_passes=True)
+        with closing(Judge(use.schema, use.rule("post.depth"), profile)) as judge:
+            for _ in range(64):
+                rows = _branches(rng)
+                expected = Counter({(_depth(rows, limit), "post.depth/P"): 1})
+                _compare(use, judge, worker, rows, expected)
