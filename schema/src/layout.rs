@@ -47,8 +47,9 @@ pub struct Measure {
   pub gives: Held,
   /// Allow an explicitly absent result. An unknown read still gives a gap.
   pub optional: bool,
-  /// Digest of the built module bytes. `None` leaves callers unable to
-  /// link this measurement.
+  /// Digest of the module bytes found by [`Layout::take`]. `None` leaves
+  /// callers unable to link this measurement. Even with a digest, the
+  /// engine can reject the module's format or core revision.
   pub edition: Option<String>,
 }
 
@@ -880,9 +881,65 @@ impl Layout {
     layout
   }
 
-  /// Record a matching module's byte digest on each exported measurement.
-  /// Missing, malformed or incompatible declarations are silently skipped.
-  /// Success alone does not prove that an edition was installed.
+  /// Discover measurements from the first `measures` section. A missing
+  /// section, unreadable JSON or a [declaration mismatch](../loxodrome_digest/module/fn.fits.html)
+  /// returns `Ok(())` without updating any editions. The check covers
+  /// the schema reference, argument and result types, optionality and
+  /// unit factors. A module may declare a subset of the measurements.
+  ///
+  /// On a match, each listed name gets the digest of the complete module.
+  /// Discovery does not check `format`, `words_of_core` or executable
+  /// exports. [`open_measures`](../loxodrome_engine/measures/fn.open_measures.html)
+  /// checks both revisions, the declarations and the recorded digest.
+  /// The host then checks the functions when it loads the WebAssembly.
+  ///
+  /// Here a park counter has the right signature and an old revision.
+  /// The test builds just the metadata needed for both checks.
+  ///
+  /// ```
+  /// # use loxodrome_schema::read;
+  /// # use loxodrome_engine::{FORMAT, rule::WORDS, measures::{open_measures, drop_measures}};
+  /// # use serde_json::json;
+  /// # fn main() -> Result<(), String> {
+  /// # let park = read("park.toml", r#"
+  /// # name = "park"
+  /// # version = 1
+  /// # crs = "OGC:CRS84"
+  /// # [measure.pairs]
+  /// # about = "Pairs of seats on a beam."
+  /// # takes = { seats = "whole number" }
+  /// # gives = "whole number"
+  /// # "#)?;
+  /// # let module = |format, words| {
+  /// #     let section = json!({"schema":null, "format":format, "words_of_core":words,
+  /// #         "measures":{"pairs":park.measures["pairs"].said()}});
+  /// #     let body = format!("\x08measures{section}");
+  /// #     let mut bytes = b"\0asm\x01\0\0\0\0".to_vec();
+  /// #     let mut n = body.len();
+  /// #     while n >= 128 {
+  /// #         bytes.push((n as u8) | 128);
+  /// #         n >>= 7;
+  /// #     }
+  /// #     bytes.push(n as u8);
+  /// #     bytes.extend_from_slice(body.as_bytes());
+  /// #     bytes
+  /// # };
+  /// # let mut layout = park.clone();
+  /// # layout.take(b"no section")?;
+  /// # assert!(layout.measures["pairs"].edition.is_none());
+  /// # let current = module(FORMAT, WORDS);
+  /// # layout.take(&current)?;
+  /// # drop_measures(open_measures(&layout.json(), &current)?);
+  /// for bytes in [module(FORMAT - 1, WORDS), module(FORMAT, WORDS - 1)] {
+  ///   let mut layout = park.clone();
+  ///   layout.take(&bytes)?;
+  ///   assert!(layout.measures["pairs"].edition.is_some());
+  ///   let error = open_measures(&layout.json(), &bytes).unwrap_err();
+  ///   assert!(error.contains("Rebuild"));
+  /// }
+  /// # Ok(())
+  /// # }
+  /// ```
   ///
   /// # Errors
   /// A matching export already has an edition. Earlier changes, including

@@ -59,9 +59,13 @@ pub use layout::{Held, Kind, Layout, Measure, Property};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
 
 /// Load the schema and digest neighbouring `words.*` files. Read
-/// `measures/*.wasm` in path order. Ignore incompatible or stale
-/// measurement declarations. A missing measurements directory is fine.
-/// Check [`Measure::edition`] before linking a rule.
+/// `measures/*.wasm` in path order. A missing directory is fine.
+/// [`Layout::take`] records editions for matching declarations. Files
+/// without a matching `measures` section contribute no editions.
+///
+/// A recorded [`Measure::edition`] identifies the bytes found here.
+/// Discovery accepts old format and core revisions. The engine checks
+/// both when it [opens the module](../loxodrome_engine/measures/fn.open_measures.html).
 ///
 /// # Errors
 /// As for [`read`]. Also reports file and directory errors or two

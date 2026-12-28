@@ -205,6 +205,9 @@ fn text(bytes: &mut &[u8]) -> Option<String> {
 /// Check the measurement declarations in section JSON against layout JSON.
 /// A schema-independent module must declare `schema: null` and use no
 /// properties or kinds. A module need only implement a subset of the layout.
+/// This check ignores `format`, `words_of_core` and the module's byte digest.
+/// The engine checks all three when opening measurements. A match here
+/// says nothing about the functions the WebAssembly actually exports.
 ///
 /// # Errors
 /// Missing measurements or schema, incompatible digest, unknown measurement,

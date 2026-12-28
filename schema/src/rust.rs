@@ -58,7 +58,7 @@ fn measures(out: &mut String, layout: &Layout) {
     let raws = takes(&|own, held| format!("{own}: {}", raw(held)));
     let _ = write!(
       out,
-      "\n/// {}\n///\n/// # Errors\n/// Nobody knows.\npub fn {name}({}) -> loxodrome_rules::Known<{}> {{\n  \
+      "\n/// {}\n///\n/// # Errors\n/// A missing reading or an unusable drawing can leave a gap. Propagate its reason with `?`.\npub fn {name}({}) -> loxodrome_rules::Known<{}> {{\n  \
        printed::measured(|| measure::{name}({}))\n}}\n",
       one.about,
       takes(&|own, held| format!("{own}: {}", held_as(held, true))),
@@ -246,7 +246,7 @@ fn one_kind(out: &mut String, layout: &Layout, table: &str, kind: &Kind) {
       }
       let _ = write!(
         out,
-        "\n  /// {}\n  ///\n  /// # Errors\n  /// Nobody knows.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
+        "\n  /// {}\n  ///\n  /// # Errors\n  /// An omitted value, incomplete link or missing target leaves a gap. Propagate it with `?`.\n  pub fn {name}(self) -> loxodrome_rules::Known<{gives}> {{\n    {read}\n  }}\n",
         one.about
       );
     }

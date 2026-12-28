@@ -19,14 +19,14 @@ that item. A body alone says nothing about accuracy.
 | --- | ---: | ---: | ---: | ---: |
 | loxodrome-rules | 216 | 45 | 0 | 15 |
 | loxodrome-rs | 242 | 51 | 11 | 17 |
-| loxodrome-engine | 471 | 130 | 0 | 11 |
+| loxodrome-engine | 471 | 130 | 0 | 12 |
 | loxodrome-host | 125 | 9 | 0 | 9 |
 | loxodrome-compiler | 18 | 5 | 0 | 2 |
 | loxodrome-digest | 27 | 10 | 0 | 4 |
 | loxodrome-profile | 31 | 0 | 0 | 3 |
-| loxodrome-schema | 63 | 17 | 0 | 3 |
+| loxodrome-schema | 63 | 17 | 0 | 4 |
 | loxodrome-python | 1 | 0 | 0 | shared |
-| **Nine libraries** | **1,194** | **267** | **11** | **64** |
+| **Nine libraries** | **1,194** | **267** | **11** | **66** |
 | park | 274 | 125 | 122 | 1 |
 | park-measures | 154 | 37 | 26 | 1 |
 | playground | 32 | 6 | 5 | 1 |
@@ -42,9 +42,9 @@ that item. A body alone says nothing about accuracy.
   [playground](../example/playground/lib.rs) and
   [survey](../tests/survey/lib.rs) for those contracts.
 * The original four fence lines enclosed one JSON block and a single
-  compile-fail test. Rustdoc now shows 73 blocks, including two JSON
-  blocks, two TOML blocks and one shared Rust example printed twice.
-  Of the 68 tests, 63 run. Four compile without running
+  compile-fail test. Rustdoc now shows 76 blocks, including two JSON
+  blocks, three TOML blocks and one shared Rust example printed twice.
+  Of the 70 tests, 65 run. Four compile without running
   because they need WebAssembly imports. The host still tests a required
   compiler error. None are ignored. Cargo skips the Python `cdylib`.
   The engine runs [the same example](../engine/src/grid-to-point.md).
@@ -71,7 +71,9 @@ second pass.
 cross-crate reference left as a literal Rust path in the HTML.
 
 On this four-core Linux workspace, medians of three offline runs with
-dependencies built gave these wall times. These are estimates for CI.
+dependencies built gave these wall times for the 68 tests at `7a11edf`.
+The two later tests for comparison units and module revisions are
+outside this estimate.
 A clean runner can spend additional time compiling optional features.
 
 | Work | Time | Added to the combined check |
@@ -90,8 +92,8 @@ alone adds the full check time.
 To check the ordinary WebAssembly builds, use the same input maps and
 the pinned toolchain. Run `make test-native` on both revisions. Save the
 first set of outputs and compare the second set with `cmp`. All 38
-matched the baseline at `15904d5`. The merge of `1838b09` did not change
-any Rust files.
+matched the baseline at `15904d5`. The merges of `1838b09` and `8b3aa14`
+did not change any Rust files.
 
 * `page/engine.wasm` and `page/pieces.wasm`
 * `tests/park/measures/park-measures.wasm`
@@ -110,6 +112,20 @@ expects the three slowest calls for `post_near.py` all to use the
 without edits. In the passing run the third long-slide call took
 2.634 µs. Use the step and position counts as well as the ranking
 when investigating this test.
+
+## Which reading decides a limit?
+
+**Current engine.** Send the reading in base units. The engine divides
+by the limit's unit factor and rounds halves away from zero before
+comparing. For a 1 mm maximum, 1,499 µm passes and 1,500 µm fails.
+The [gate doctest](../engine/src/docs/judge-judge_measured.md) checks
+both return codes and the reported 2 mm.
+
+**Proposed exact default.** The separate `rules/exact-limits` proposal
+would compare the full reading with no automatic allowance. At the
+same maximum, 1,000 µm would pass and both larger readings would fail.
+This checkout has no switch to select that behaviour. An exact
+comparison would still inherit survey and calculation errors.
 
 ## Findings to settle before release
 
@@ -147,6 +163,11 @@ failed operation returns an error or leaves its inputs intact.
 
 * [Compiler](../compiler/src/lib.rs). `compile(&[], &json!({}), 1)`
   panics at `swap_remove(0)`. Supply the rule as the first file.
+* [Discovery](../schema/src/layout.rs). A module declaring the right
+  `pairs` signature with an old `format` or `words_of_core` still gets
+  an edition. [Opening it](../engine/src/measures.rs) rejects either
+  old revision. The `Layout::take` doctest checks both cases and a
+  matching revision. A host must also check the exported functions.
 * [Schema](../schema/src/layout.rs). Load the park measurements with
   `Layout::take`. Append `[0, 2, 1, b'X']`, an empty custom section named
   X, to a copy. Loading that copy returned a duplicate error for
@@ -219,3 +240,19 @@ tried the same task after each change.
   Removing the count in the second program gave one `missing_value`
   gap and no pass. We also exposed the reason numbers, exact keys and
   the `main` wrapper that was missing from the visible example.
+
+## Repeat the setup checks
+
+* Follow [Copy the playground](../rust/src/lib.rs) from a clean checkout.
+  The copied `orchard` crate passed its doctest. Its seven examples ran
+  on the host. The map gave one finding and one gap in four judgements.
+  Leaving `playground::` in `say.rs` failed to compile. Leaving the new
+  package out of `Cargo.lock` stopped the locked build.
+* Copy the visible dependencies and program from `report_recording` on
+  [the host page](../host/src/lib.rs) into a sibling project. The program
+  ran offline with the cached dependencies. The east gate passed and the
+  west gate gave a finding.
+* For the [park measurements](../tests/park/measures/lib.rs), change
+  only `format` from 3 to 2 in a copy of the `measures` section. Repeat
+  with only `words_of_core` set to 2. With one file at a time, `open` found
+  the edition in all three cases. Only the original passed `open_measures`.
