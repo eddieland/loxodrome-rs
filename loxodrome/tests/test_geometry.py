@@ -1,10 +1,20 @@
 from __future__ import annotations
 
 import math
+import sys
 
 import pytest
 
-from loxodrome import BoundingBox, Ellipsoid, InvalidGeometryError, LineString, Point, Point3D
+from loxodrome import (
+    BoundingBox,
+    Ellipsoid,
+    InvalidEllipsoidError,
+    InvalidGeometryError,
+    LineString,
+    Point,
+    Point3D,
+    _loxodrome_rs,
+)
 from loxodrome.geometry import Polygon
 
 
@@ -159,3 +169,75 @@ def test_linestring_densify_returns_expected_samples() -> None:
     assert len(samples) == 101
     assert samples[0].to_tuple() == start
     assert samples[-1].to_tuple() == pytest.approx(end)
+
+
+def test_the_whole_hole_must_stay_strictly_inside() -> None:
+    shell = [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
+    for lon in (2.0, 1.0):
+        hole = [(0.2, 0.2), (0.8, 0.2), (0.8, lon), (0.2, 0.2)]
+        with pytest.raises(InvalidGeometryError) as error:
+            Polygon(shell, [hole])
+        assert str(error.value) == "keep hole 1 strictly inside the exterior without touching or crossing it"
+
+    notched = [(0, 0), (0, 3), (3, 3), (3, 2), (1, 2), (1, 1), (3, 1), (3, 0), (0, 0)]
+    valid = [(0.1, 0.1), (0.3, 0.1), (0.3, 0.3), (0.1, 0.1)]
+    with pytest.raises(InvalidGeometryError, match="keep hole 2 strictly inside"):
+        Polygon(notched, [valid, [(0.5, 0.5), (2, 0.5), (2, 2.5), (0.5, 0.5)]])
+
+
+def test_zero_area_has_no_orientation() -> None:
+    line = [(0.2, 0.2), (0.4, 0.4), (0.8, 0.8), (0.2, 0.2)]
+    with pytest.raises(InvalidGeometryError, match="draw ring 1 with nonzero area"):
+        Polygon([(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)], [line])
+    with pytest.raises(InvalidGeometryError, match="draw the exterior ring with nonzero area"):
+        Polygon(line)
+
+
+def test_rejects_an_overflowing_mean_radius() -> None:
+    with pytest.raises(InvalidEllipsoidError) as error:
+        Ellipsoid(sys.float_info.max, sys.float_info.max)
+    assert str(error.value) == "ellipsoid mean radius overflows. Use smaller axes in metres so 2a + b is finite"
+
+
+@pytest.mark.parametrize("step", [0.0, -1.0, math.nan, math.inf, -math.inf])
+def test_every_enabled_step_must_be_finite_and_positive(step: float) -> None:
+    line = LineString([(0, 0), (0, 1)])
+    for field, length, angle in [("max_segment_length_m", step, None), ("max_segment_angle_deg", 100.0, step)]:
+        with pytest.raises(InvalidGeometryError) as error:
+            line.densify(length, angle)
+        assert str(error.value) == f"set {field} to a finite positive number or use None"
+        with pytest.raises(InvalidGeometryError) as settings:
+            _loxodrome_rs.DensificationOptions(length, angle)
+        assert str(settings.value) == str(error.value)
+
+
+def test_a_collapsed_arc_still_needs_one_sample() -> None:
+    line = LineString([(90, 0), (90, 10)])
+    with pytest.raises(InvalidGeometryError) as error:
+        line.densify(sample_cap=0)
+    assert str(error.value) == "sample_cap=0 cannot hold 1 sample. Increase sample_cap to at least 1"
+    assert line.densify(sample_cap=1) == [Point(90, 0)]
+    part = _loxodrome_rs.LineString(line.to_tuple())
+    options = _loxodrome_rs.DensificationOptions(sample_cap=1)
+    with pytest.raises(InvalidGeometryError, match="part 1"):
+        _loxodrome_rs.hausdorff_polyline([part, part], [part], options)
+
+
+@pytest.mark.parametrize("cap", [2, 2 * sys.maxsize + 1])
+def test_impossible_sample_counts_fail_before_allocation(cap: int) -> None:
+    line = LineString([(0, 0), (0, 1)])
+    with pytest.raises(InvalidGeometryError) as error:
+        line.densify(1e-300, None, cap)
+    problem = "sample_cap=2 cannot hold the requested samples" if cap == 2 else "too many samples to store"
+    assert str(error.value) == f"{problem}. Split the path or use a larger step"
+    part = _loxodrome_rs.LineString([(0, 0), (0, 1), (0, 0)])
+    options = _loxodrome_rs.DensificationOptions(1e-300, None, cap)
+    with pytest.raises(InvalidGeometryError, match="use a larger step"):
+        _loxodrome_rs.hausdorff_polyline([part], [part], options)
+
+
+def test_sample_count_must_fit_in_a_vector() -> None:
+    line = LineString([(0, 0), (0, 1)])
+    cap = 2 * sys.maxsize + 1
+    with pytest.raises(InvalidGeometryError, match="too many samples to store"):
+        line.densify(None, 4.0 / cap, cap)

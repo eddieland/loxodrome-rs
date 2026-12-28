@@ -378,9 +378,6 @@ pub fn hausdorff_3d_on_ellipsoid(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -396,9 +393,6 @@ pub fn hausdorff_directed_polyline(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -423,9 +417,6 @@ pub fn hausdorff_directed_polyline_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -442,9 +433,6 @@ pub fn hausdorff_polyline(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -550,9 +538,6 @@ pub fn hausdorff_clipped_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -570,9 +555,6 @@ pub fn hausdorff_directed_polyline_clipped(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -591,9 +573,6 @@ pub fn hausdorff_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -611,9 +590,6 @@ pub fn hausdorff_polyline_clipped(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],

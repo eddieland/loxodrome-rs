@@ -137,11 +137,11 @@ The updates below describe the fixes. The distance checks use invented
 
 | Previous claim or assumption | Small check and result |
 | --- | --- |
-| [A hole outside its exterior is rejected](../loxodrome-rs/src/polygon.rs) | Close the exterior `[(0,0),(0,1),(1,1),(1,0),(0,0)]`. Give the clockwise hole `[(0.2,0.2),(0.8,0.2),(0.8,2),(0.2,0.2)]`. Construction succeeds. Only the first vertex is tested. Zero signed area also passes the clockwise test. |
-| [A sample cap always limits the output](wiki/Distances.md#lines) | With default steps and cap 0, `densify_polyline` on `[(90,0),(90,10)]` returns one point. These distinct coordinates describe a single position. The empty segment list takes an early return. |
-| Spacing bounds the distance between samples | Set the metre step to `Some(0.0)` and the angular step to `None`. From `(0,0)` to `(0,1)` the sampler emits only the two endpoints. NaN and negative steps are also ignored. |
-| The [cap is checked before a request can grow too large](../loxodrome-rs/src/polyline.rs) | The same line with metre step `1e-300` and cap 2 panics in a checked build. The split count saturates at `usize::MAX`, then adding the endpoint overflows before the comparison. |
-| [Bearings are below 360°](../loxodrome-rs/src/distance.rs) | From `(0,0)` to `(1,-1e-16)`, `geodesic_with_bearings` returned an initial 360°. Adding a turn to a tiny negative angle rounds up. Compare modulo 360. |
+| [A hole outside its exterior is rejected](../loxodrome-rs/src/polygon.rs) | Close the exterior `[(0,0),(0,1),(1,1),(1,0),(0,0)]`. Give the clockwise hole `[(0.2,0.2),(0.8,0.2),(0.8,2),(0.2,0.2)]`. The old first-vertex check accepted this hole. The constructor now rejects it, contact with the exterior, edges across a concavity and zero signed area. |
+| [A sample cap always limits the output](wiki/Distances.md#lines) | With default steps and cap 0, `densify_polyline` on `[(90,0),(90,10)]` used to return one point. This now exceeds the cap. Cap 1 still allows these coordinates for a single position. |
+| Spacing bounds the distance between samples | Set the metre step to `Some(0.0)` and the angular step to `None`. From `(0,0)` to `(0,1)` the sampler used to emit just the endpoints. Both steps now reject zero, negatives, NaN and infinity. Use `None` to disable one. |
+| The [cap is checked before a request can grow too large](../loxodrome-rs/src/polyline.rs) | The same line with metre step `1e-300` and cap 2 used to overflow when adding the endpoint. Counts now saturate across segments and parts. The sampler checks the cap and reserves space before emitting each part. |
+| [Bearings are below 360°](../loxodrome-rs/src/distance.rs) | From `(0,0)` to `(1,-1e-16)`, `geodesic_with_bearings` returned an initial 360°. Both the sphere and WGS84 now return 0° when adding a turn rounds up to 360°. |
 | [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Chamfer treats maxima within 10⁻¹² m as tied. |
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. The [crate example](../rust/src/lib.rs) explains why a bare example accepts both a skip and a pass. Turn on pass recording to distinguish them. |
 | [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A compile-only native call to `run` with `Ok(measured(1_i64))` used to reach a write to address 16. Both `run` and `printed::made` could install the module panic hook. Native builds now forbid unsafe code and refuse both calls before the callback or hook. Build for `wasm32-unknown-unknown` to run a module. |
@@ -152,11 +152,11 @@ The updates below describe the fixes. The distance checks use invented
 | [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
 | [A readable rule section means a rule](../host/src/lib.rs) | A WebAssembly header with just a `rule` custom section containing `?` makes `says` return `Ok("?")`. `Rule::new` rejects it. |
 
-Two further numerical limits matter at the edges. The 3D chord from
+Two further cases concern distances. The 3D chord from
 `(90,0,0)` to `(90,180,0)` was about 7.84 × 10⁻¹⁰ m. The two surface
-positions coincide. And `Ellipsoid::new(f64::MAX, f64::MAX)` passes
-validation but `mean_radius()` returns positive infinity. It checks the
-axes before adding them.
+positions coincide. `Ellipsoid::new(f64::MAX, f64::MAX)` used to accept
+axes for which `mean_radius()` returned infinity. Construction and
+validation now reject a non-finite `2a + b` sum.
 
 ## Other traps for maintainers
 

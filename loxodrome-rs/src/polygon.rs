@@ -11,7 +11,7 @@ const RING_CLOSURE_TOLERANCE_DEG: f64 = 1e-9;
 
 /// One exterior and zero or more holes. The comparison uses all the
 /// outlines, with no samples in the filled interior. The constructor
-/// checks ring order and one point per hole. Check topology separately.
+/// checks orientation and containment. Supply simple, disjoint holes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Polygon {
   pub(crate) exterior: Vec<Point>,
@@ -26,9 +26,10 @@ impl Polygon {
   ///
   /// Draw the exterior counterclockwise and holes clockwise on a flat
   /// longitude, latitude plot. The test does not unwrap the date line.
-  /// A zero signed area counts as clockwise. Only a hole's first vertex
-  /// is tested against the exterior. Edges may still cross and holes
-  /// may overlap. Each hole adds a scan of the exterior.
+  /// Use simple rings with nonzero signed area. Each hole must lie
+  /// strictly inside the exterior. Every hole edge is checked against
+  /// every exterior edge, including the short closing edge if needed.
+  /// Check self-intersections and overlap between holes separately.
   ///
   /// ```
   /// use loxodrome_rs::{Point, Polygon, hausdorff_boundary};
@@ -43,16 +44,18 @@ impl Polygon {
   /// ```
   ///
   /// # Errors
-  /// An invalid vertex, short or open ring, wrong orientation or failed
-  /// first-point test. The last case gives [`GeodistError::InvalidBoundingBox`]
-  /// with all four fields zero.
+  /// An invalid vertex, short or open ring, zero area, wrong orientation
+  /// or a hole that touches, crosses or lies outside the exterior.
+  /// Hole numbers start at one.
   pub fn new(exterior: Vec<Point>, holes: Vec<Vec<Point>>) -> Result<Self, GeodistError> {
     let exterior = normalize_ring(exterior, RingOrientation::CounterClockwise, None)?;
     let mut normalized_holes = Vec::with_capacity(holes.len());
 
     for (idx, hole) in holes.into_iter().enumerate() {
       let normalized = normalize_ring(hole, RingOrientation::Clockwise, Some(idx + 1))?;
-      ensure_hole_inside_exterior(&normalized, &exterior)?;
+      if !strictly_inside(&normalized, &exterior) {
+        return Err(GeodistError::HoleOutsideExterior { part_index: idx + 1 });
+      }
       normalized_holes.push(normalized);
     }
 
@@ -67,9 +70,6 @@ impl Polygon {
   ///
   /// # Errors
   /// As for [`densify_multiline`](crate::densify_multiline).
-  ///
-  /// # Panics
-  /// Extreme steps can overflow counts as in [`densify_multiline`](crate::densify_multiline).
   pub fn densify_boundaries(&self, options: DensificationOptions) -> Result<FlattenedPolyline, GeodistError> {
     let mut parts = Vec::with_capacity(1 + self.holes.len());
     parts.push(self.exterior.clone());
@@ -161,9 +161,6 @@ impl BoundaryHausdorffWitness {
 ///
 /// # Errors
 /// Either directed comparison fails.
-///
-/// # Panics
-/// As for [`Polygon::densify_boundaries`].
 pub fn hausdorff_boundary(
   a: &Polygon,
   b: &Polygon,
@@ -186,9 +183,6 @@ pub fn hausdorff_boundary(
 ///
 /// # Errors
 /// A sampling failure or invalid distance.
-///
-/// # Panics
-/// As for [`Polygon::densify_boundaries`].
 pub fn hausdorff_boundary_directed(
   a: &Polygon,
   b: &Polygon,
@@ -279,6 +273,9 @@ fn ensure_orientation(
   part_index: Option<usize>,
 ) -> Result<(), GeodistError> {
   let area2 = signed_area(vertices);
+  if area2 == 0.0 {
+    return Err(GeodistError::ZeroAreaRing { part_index });
+  }
   let is_ccw = area2 > 0.0;
   match expected {
     RingOrientation::CounterClockwise if !is_ccw => Err(GeodistError::InvalidRingOrientation {
@@ -295,44 +292,44 @@ fn ensure_orientation(
   }
 }
 
-fn ensure_hole_inside_exterior(hole: &[Point], exterior: &[Point]) -> Result<(), GeodistError> {
-  // Use first vertex as a witness; rings are simple in this increment.
-  let witness = hole
-    .first()
-    .ok_or(GeodistError::DegeneratePolyline { part_index: None })?;
-  if point_in_ring(witness, exterior) {
-    Ok(())
-  } else {
-    Err(GeodistError::InvalidBoundingBox {
-      min_lat: 0.0,
-      max_lat: 0.0,
-      min_lon: 0.0,
-      max_lon: 0.0,
-    })
-  }
+// Include the closing edge when the endpoints agree only to the closure
+// tolerance.
+fn edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> {
+  ring.iter().copied().zip(ring.iter().copied().cycle().skip(1))
 }
 
-fn point_in_ring(point: &Point, ring: &[Point]) -> bool {
-  let mut intersects = false;
-  for edge in ring.windows(2) {
-    let (p1, p2) = (edge[0], edge[1]);
-    let intersects_edge = ((p1.lat > point.lat) != (p2.lat > point.lat))
-      && (point.lon < (p2.lon - p1.lon) * (point.lat - p1.lat) / (p2.lat - p1.lat + f64::EPSILON) + p1.lon);
-    if intersects_edge {
-      intersects = !intersects;
+fn side(a: Point, b: Point, p: Point) -> f64 {
+  (b.lon - a.lon) * (p.lat - a.lat) - (b.lat - a.lat) * (p.lon - a.lon)
+}
+
+fn intersect(a: Point, b: Point, c: Point, d: Point) -> bool {
+  // Inclusive bounds catch contact, including collinear overlap.
+  let overlap = |x: f64, y: f64, u: f64, v: f64| x.min(y) <= u.max(v) && u.min(v) <= x.max(y);
+  let straddle = |x: f64, y: f64| (x <= 0.0 && y >= 0.0) || (y <= 0.0 && x >= 0.0);
+  overlap(a.lon, b.lon, c.lon, d.lon)
+    && overlap(a.lat, b.lat, c.lat, d.lat)
+    && straddle(side(a, b, c), side(a, b, d))
+    && straddle(side(c, d, a), side(c, d, b))
+}
+
+fn strictly_inside(hole: &[Point], exterior: &[Point]) -> bool {
+  // A connected ring that never meets the exterior stays on one side.
+  // Count crossings of the eastward ray from its first point.
+  let p = hole[0];
+  let mut inside = false;
+  for (a, b) in edges(exterior) {
+    if edges(hole).any(|(c, d)| intersect(a, b, c, d)) {
+      return false;
+    }
+    if (a.lat > p.lat) != (b.lat > p.lat) && (side(a, b, p) > 0.0) == (b.lat > a.lat) {
+      inside = !inside;
     }
   }
-  intersects
+  inside
 }
 
 fn signed_area(vertices: &[Point]) -> f64 {
-  let mut sum = 0.0;
-  for window in vertices.windows(2) {
-    let (x1, y1) = (window[0].lon, window[0].lat);
-    let (x2, y2) = (window[1].lon, window[1].lat);
-    sum += x1 * y2 - x2 * y1;
-  }
-  sum
+  edges(vertices).map(|(a, b)| side(vertices[0], a, b)).sum()
 }
 
 #[cfg(test)]
@@ -374,19 +371,64 @@ mod tests {
     assert!(matches!(result, Err(GeodistError::InvalidRingOrientation { .. })));
   }
 
+  fn ring(coords: &[(f64, f64)]) -> Vec<Point> {
+    coords.iter().map(|&(lat, lon)| Point::new(lat, lon).unwrap()).collect()
+  }
+
+  #[test]
+  fn the_whole_hole_must_stay_strictly_inside() {
+    for lon in [2.0, 1.0] {
+      let hole = ring(&[(0.2, 0.2), (0.8, 0.2), (0.8, lon), (0.2, 0.2)]);
+      let err = Polygon::new(ccw_square(), vec![hole]).unwrap_err();
+      assert_eq!(
+        err.to_string(),
+        "keep hole 1 strictly inside the exterior without touching or crossing it"
+      );
+    }
+    // The top edge crosses a notch even though all vertices are inside.
+    let shell = ring(&[
+      (0., 0.),
+      (0., 3.),
+      (3., 3.),
+      (3., 2.),
+      (1., 2.),
+      (1., 1.),
+      (3., 1.),
+      (3., 0.),
+      (0., 0.),
+    ]);
+    let hole = ring(&[(0.5, 0.5), (2., 0.5), (2., 2.5), (0.5, 0.5)]);
+    let valid = ring(&[(0.1, 0.1), (0.3, 0.1), (0.3, 0.3), (0.1, 0.1)]);
+    assert_eq!(
+      Polygon::new(shell, vec![valid, hole]),
+      Err(GeodistError::HoleOutsideExterior { part_index: 2 })
+    );
+  }
+
+  #[test]
+  fn zero_area_has_no_orientation() {
+    let line = ring(&[(0.2, 0.2), (0.4, 0.4), (0.8, 0.8), (0.2, 0.2)]);
+    let err = Polygon::new(ccw_square(), vec![line.clone()]).unwrap_err();
+    assert_eq!(err.to_string(), "draw ring 1 with nonzero area");
+    assert_eq!(
+      Polygon::new(line, vec![]).unwrap_err().to_string(),
+      "draw the exterior ring with nonzero area"
+    );
+  }
+
   #[test]
   fn rejects_hole_outside_exterior() {
     let exterior = ccw_square();
     let mut hole = cw_square();
     hole.iter_mut().for_each(|p| p.lat += 5.0);
     let result = Polygon::new(exterior, vec![hole]);
-    assert!(matches!(result, Err(GeodistError::InvalidBoundingBox { .. })));
+    assert_eq!(result, Err(GeodistError::HoleOutsideExterior { part_index: 1 }));
   }
 
   #[test]
   fn accepts_ccw_exterior_and_cw_hole() {
     let exterior = ccw_square();
-    let hole = cw_square();
+    let hole = ring(&[(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8), (0.2, 0.2)]);
     let polygon = Polygon::new(exterior.clone(), vec![hole.clone()]).unwrap();
     let samples = polygon
       .densify_boundaries(DensificationOptions {
@@ -401,7 +443,7 @@ mod tests {
   #[test]
   fn boundary_hausdorff_maps_part_indices() {
     let exterior = ccw_square();
-    let hole = cw_square();
+    let hole = ring(&[(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8), (0.2, 0.2)]);
     let polygon = Polygon::new(exterior.clone(), vec![hole.clone()]).unwrap();
     let shifted = Polygon::new(
       exterior

@@ -28,7 +28,9 @@ class Ellipsoid:
 
     Both axes must be finite and positive. The major axis must be at least
     as long as the minor axis. Bad dimensions raise InvalidGeometryError.
-    Use `Ellipsoid.wgs84()` for Earth.
+    If twice the major axis plus the minor axis overflows, the mean
+    radius is invalid and raises InvalidEllipsoidError. Use smaller
+    axes in metres, or `Ellipsoid.wgs84()` for Earth.
     """
 
     __slots__ = ("_handle",)
@@ -363,10 +365,11 @@ class Polygon:
 
     Repeat the first vertex at the end of each ring. Supply Point objects or
     pairs. Draw the exterior counterclockwise and holes clockwise with east
-    to the right. Bad coordinates, short or open rings and wrong winding
-    raise InvalidGeometryError. A hole whose first vertex lies outside can
-    raise InvalidBoundingBoxError. Check the rest of the hole and any
-    self-intersections separately.
+    to the right. Use simple rings with nonzero area. Keep every hole
+    strictly inside the exterior, including its edges. These checks use
+    flat longitude and latitude. Invalid rings or contact with the
+    exterior raise InvalidGeometryError. Check self-intersections and
+    overlap between holes separately.
     """
 
     __slots__ = ("_handle",)
@@ -419,8 +422,9 @@ class LineString:
 
         Give a positive maximum step in metres, a positive central angle in
         degrees, or both. The tighter bound wins. Use None to disable a
-        bound. A nonpositive step can silently leave an arc unsampled.
-        Two absent bounds or too many samples raise InvalidGeometryError.
+        bound. Each supplied step must be finite and positive. Even a
+        path of zero length needs one sample. Invalid or missing steps
+        and counts above the cap or storage limit raise InvalidGeometryError.
 
         >>> from loxodrome import LineString
         >>> line = LineString([(0, 0), (0, 1)])

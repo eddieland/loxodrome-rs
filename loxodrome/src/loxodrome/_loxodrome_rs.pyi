@@ -31,16 +31,16 @@ class InvalidRadiusError(GeodistError):
     """The native kernel rejected a sphere radius in metres."""
 
 class InvalidEllipsoidError(GeodistError):
-    """The native kernel rejected a pair of ellipsoid axes."""
+    """The native kernel rejected reversed axes or overflow in the mean radius."""
 
 class InvalidBoundingBoxError(GeodistError):
-    """A native bounds check failed, for example on the first vertex of a hole."""
+    """The native kernel rejected bounding box coordinates."""
 
 class EmptyPointSetError(GeodistError):
     """A point set was empty, possibly after clipping to a box."""
 
 class InvalidGeometryError(GeodistError):
-    """A Python geometry or batch failed validation, including coordinate range checks."""
+    """A geometry, step, sample count or batch failed validation."""
 
 class Ellipsoid:
     semi_major_axis_m: float

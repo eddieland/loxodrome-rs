@@ -170,3 +170,11 @@ def test_distance_result_list_path() -> None:
     result = vz.geodesic_distance_batch(batch, batch)
     assert isinstance(result.distance_m, np.ndarray)
     assert result.to_python() == pytest.approx(result.distance_m.tolist())
+
+
+@pytest.mark.parametrize("ellipsoid", [None, Ellipsoid.wgs84()])
+def test_north_in_a_batch_rounds_to_zero(ellipsoid: Ellipsoid | None) -> None:
+    origins = vz.points_from_coords([(0.0, 0.0)])
+    destinations = vz.points_from_coords([(1.0, -1e-16)])
+    _, initial, final = vz.geodesic_with_bearings_batch(origins, destinations, ellipsoid=ellipsoid).to_python()
+    assert initial == final == [0.0]

@@ -14,10 +14,10 @@
 //! | [`InvalidAltitudeError`] | Non-finite height in metres |
 //! | [`InvalidDistanceError`] | Invalid distance or no spacing option in the settings constructor |
 //! | [`InvalidRadiusError`] | Nonpositive or non-finite sphere radius |
-//! | [`InvalidEllipsoidError`] | Bad or reversed axes in metres |
-//! | [`InvalidBoundingBoxError`] | Reversed latitude interval or a rejected hole |
+//! | [`InvalidEllipsoidError`] | Reversed axes or overflow in the mean radius |
+//! | [`InvalidBoundingBoxError`] | Reversed latitude interval |
 //! | [`EmptyPointSetError`] | No points on one side, possibly after filtering |
-//! | [`InvalidGeometryError`] | Bad path, orientation, vertex or sample budget |
+//! | [`InvalidGeometryError`] | Bad ring, hole, vertex, spacing or sample count |
 //! | [`InvalidPolygonError`] | Registered for callers. The current error mapping sends wrong orientation to `InvalidGeometryError`. |
 #![expect(
   missing_docs,
@@ -337,7 +337,10 @@ pub struct Ellipsoid {
 #[pymethods]
 impl Ellipsoid {
   /// Create a new ellipsoid from semi-major/minor axes in meters.
-  #[cfg_attr(doc, doc = "# Errors\nAxes must be finite, positive and supplied largest first.")]
+  #[cfg_attr(
+    doc,
+    doc = "# Errors\nSee [`crate::Ellipsoid::new`] for axis and mean radius checks."
+  )]
   #[new]
   pub fn new(semi_major_axis_m: f64, semi_minor_axis_m: f64) -> PyResult<Self> {
     let ellipsoid = map_geodist_result(types::Ellipsoid::new(semi_major_axis_m, semi_minor_axis_m))?;
@@ -433,10 +436,7 @@ pub struct Point3D {
 }
 
 /// Polygon boundary wrapper.
-#[cfg_attr(
-  doc,
-  doc = "See [`crate::Polygon`] for the first-vertex hole test and the closure tolerance."
-)]
+#[cfg_attr(doc, doc = "See [`crate::Polygon`] for hole containment and the closure tolerance.")]
 #[cfg_attr(doc, deny(missing_docs))]
 #[pyclass(frozen, from_py_object)]
 #[derive(Debug, Clone)]
@@ -533,7 +533,7 @@ impl Polyline {
   /// Densify the LineString into samples honoring spacing knobs and caps.
   #[cfg_attr(
     doc,
-    doc = "# Errors\nAn invalid path, missing step or too many samples.\n\n# Panics\nExtreme counts can overflow as in [`crate::densify_polyline`]."
+    doc = "# Errors\nAn invalid path, missing or invalid spacing, or too many samples."
   )]
   #[pyo3(signature = (max_segment_length_m = Some(100.0), max_segment_angle_deg = Some(0.1), sample_cap = 50_000))]
   pub fn densify(
@@ -574,7 +574,7 @@ impl Polyline {
 impl PyDensificationOptions {
   #[cfg_attr(
     doc,
-    doc = "Set metre and degree steps and a sample count. Use finite positive steps.\n\n# Errors\nBoth steps are absent."
+    doc = "Set metre and degree steps and a sample count. Use finite positive steps.\n\n# Errors\nBoth steps are absent or a supplied step is not finite and positive."
   )]
   #[new]
   #[pyo3(signature = (max_segment_length_m = Some(100.0), max_segment_angle_deg = Some(0.1), sample_cap = 50_000))]
@@ -734,7 +734,6 @@ impl BoundingBox {
   }
 }
 
-#[allow(unreachable_patterns)]
 fn map_geodist_error(err: types::GeodistError) -> PyErr {
   let message = err.to_string();
 
@@ -746,13 +745,16 @@ fn map_geodist_error(err: types::GeodistError) -> PyErr {
     types::GeodistError::InvalidRadius(_) => InvalidRadiusError::new_err(message),
     types::GeodistError::InvalidEllipsoid { .. } => InvalidEllipsoidError::new_err(message),
     types::GeodistError::InvalidBoundingBox { .. } => InvalidBoundingBoxError::new_err(message),
-    types::GeodistError::InvalidRingOrientation { .. } => InvalidGeometryError::new_err(message),
     types::GeodistError::EmptyPointSet => EmptyPointSetError::new_err(message),
-    types::GeodistError::MissingDensificationKnob
+    types::GeodistError::InvalidRingOrientation { .. }
+    | types::GeodistError::HoleOutsideExterior { .. }
+    | types::GeodistError::ZeroAreaRing { .. }
+    | types::GeodistError::InvalidDensificationStep(_)
+    | types::GeodistError::SampleStorageExceeded
+    | types::GeodistError::MissingDensificationKnob
     | types::GeodistError::DegeneratePolyline { .. }
     | types::GeodistError::InvalidVertex { .. }
     | types::GeodistError::SampleCapExceeded { .. } => InvalidGeometryError::new_err(message),
-    _ => GeodistError::new_err(message),
   }
 }
 
@@ -808,17 +810,17 @@ fn map_densification_options_parts(
   max_segment_angle_deg: Option<f64>,
   sample_cap: usize,
 ) -> PyResult<polyline::DensificationOptions> {
-  if max_segment_length_m.is_none() && max_segment_angle_deg.is_none() {
-    return Err(InvalidDistanceError::new_err(
-      "polyline densification requires max_segment_length_m or max_segment_angle_deg",
-    ));
-  }
-
-  Ok(polyline::DensificationOptions {
+  let options = polyline::DensificationOptions {
     max_segment_length_m,
     max_segment_angle_deg,
     sample_cap,
-  })
+  };
+  options.validate().map_err(|error| match error {
+    // Preserve the settings constructor's exception for two absent steps.
+    types::GeodistError::MissingDensificationKnob => InvalidDistanceError::new_err(error.to_string()),
+    _ => map_geodist_error(error),
+  })?;
+  Ok(options)
 }
 
 fn map_densification_options(handle: Option<&PyDensificationOptions>) -> PyResult<polyline::DensificationOptions> {

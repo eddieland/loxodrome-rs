@@ -34,8 +34,8 @@ __all__ = (
 class GeodesicResult:
     """Distance in metres and the forward direction at each end.
 
-    Angles run clockwise from true north in degrees. The final bearing
-    points along the route at arrival. Coincident points give three zeros.
+    Bearings lie in ``[0, 360)`` degrees clockwise from true north. The final
+    bearing points along the route at arrival. Coincident points give three zeros.
     """
 
     distance_m: Meters
@@ -364,8 +364,8 @@ def hausdorff_polygon_boundary(
     All rings contribute. The result depends on the sample spacing, even
     for the same outline. Supply a positive arc length in metres, a central
     angle in degrees or both. The tighter bound controls each segment.
-    Invalid rings, no spacing bound or an exceeded sample cap can raise
-    InvalidGeometryError. Return only the distance.
+    Use finite positive steps. Invalid rings, invalid steps and counts
+    above the cap raise InvalidGeometryError. Return only the distance.
     """
     polygon_a = Polygon(exterior_a, holes_a)
     polygon_b = Polygon(exterior_b, holes_b)

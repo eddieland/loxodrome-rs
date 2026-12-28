@@ -28,7 +28,7 @@ pub enum GeodistError {
   /// Radii must be finite and strictly positive.
   InvalidRadius(f64),
   /// Ellipsoid axes must be finite, positive, and ordered (semi-major >=
-  /// semi-minor).
+  /// semi-minor). The sum `2a + b` must be finite.
   InvalidEllipsoid {
     /// Equatorial radius supplied in metres.
     semi_major: f64,
@@ -38,7 +38,7 @@ pub enum GeodistError {
   /// Bounding boxes must have ordered latitudes within valid ranges. Longitudes
   /// may wrap the antimeridian (`min_lon > max_lon`).
   InvalidBoundingBox {
-    /// Southern latitude in degrees. All fields are zero for a rejected hole.
+    /// Southern latitude in degrees.
     min_lat: f64,
     /// Northern latitude in degrees.
     max_lat: f64,
@@ -46,6 +46,16 @@ pub enum GeodistError {
     min_lon: f64,
     /// Eastern longitude in degrees.
     max_lon: f64,
+  },
+  /// A hole touches, crosses or lies outside the exterior.
+  HoleOutsideExterior {
+    /// One for the first hole, then two and so on.
+    part_index: usize,
+  },
+  /// A ring with zero signed area has no orientation.
+  ZeroAreaRing {
+    /// None for the exterior, one for the first hole, then two and so on.
+    part_index: Option<usize>,
   },
   /// Polygon rings must follow orientation conventions (CCW exterior, CW
   /// holes).
@@ -61,6 +71,10 @@ pub enum GeodistError {
   EmptyPointSet,
   /// Both spacing fields are `None`. Supply a finite positive step.
   MissingDensificationKnob,
+  /// The named spacing field must be finite and strictly positive when set.
+  InvalidDensificationStep(&'static str),
+  /// The requested samples cannot fit in a vector, even with this cap.
+  SampleStorageExceeded,
   /// Too few coordinates after removing repeats, no parts or an open ring.
   DegeneratePolyline {
     /// Zero-based part, or none for a single line, exterior or absent list.
@@ -77,7 +91,8 @@ pub enum GeodistError {
   },
   /// The predicted total for this line or through this part exceeds the cap.
   SampleCapExceeded {
-    /// Number of samples through the offending part, including endpoints.
+    /// Number through the offending part, including endpoints.
+    /// Counts above `usize::MAX` are reported as `usize::MAX`.
     expected: usize,
     /// Maximum number allowed for one side, including all parts.
     cap: usize,
@@ -107,6 +122,12 @@ impl fmt::Display for GeodistError {
       Self::InvalidAltitude(value) => write!(f, "invalid altitude {value}; expected finite meters"),
       Self::InvalidDistance(value) => write!(f, "invalid distance {value}; expected finite meters >= 0"),
       Self::InvalidRadius(value) => write!(f, "invalid radius {value}; expected finite meters > 0"),
+      Self::InvalidEllipsoid { semi_major, semi_minor } if !(2.0 * semi_major + semi_minor).is_finite() => {
+        write!(
+          f,
+          "ellipsoid mean radius overflows. Use smaller axes in metres so 2a + b is finite"
+        )
+      }
       Self::InvalidEllipsoid { semi_major, semi_minor } => write!(
         f,
         "invalid ellipsoid axes a={semi_major}, b={semi_minor}; expected finite meters with a >= b > 0"
@@ -120,6 +141,16 @@ impl fmt::Display for GeodistError {
         f,
         "invalid bounding box [{min_lat}, {max_lat}] x [{min_lon}, {max_lon}]; expected finite degrees with min_lat <= max_lat and longitudes in [{MIN_LON_DEGREES}, {MAX_LON_DEGREES}]"
       ),
+      Self::HoleOutsideExterior { part_index } => {
+        write!(
+          f,
+          "keep hole {part_index} strictly inside the exterior without touching or crossing it"
+        )
+      }
+      Self::ZeroAreaRing { part_index } => match part_index {
+        Some(index) => write!(f, "draw ring {index} with nonzero area"),
+        None => write!(f, "draw the exterior ring with nonzero area"),
+      },
       Self::InvalidRingOrientation {
         part_index,
         expected,
@@ -139,6 +170,10 @@ impl fmt::Display for GeodistError {
         f,
         "polyline densification requires at least one knob: set max_segment_length_m (default 100 m) and/or max_segment_angle_deg (default 0.1 deg)"
       ),
+      Self::InvalidDensificationStep(field) => {
+        write!(f, "set {field} to a finite positive number or use None")
+      }
+      Self::SampleStorageExceeded => write!(f, "too many samples to store. Split the path or use a larger step"),
       Self::DegeneratePolyline { part_index } => match part_index {
         Some(index) => write!(f, "polyline part {index} must contain at least two distinct vertices"),
         None => write!(f, "polyline must contain at least two distinct vertices"),
@@ -168,13 +203,26 @@ impl fmt::Display for GeodistError {
         expected,
         cap,
         part_index,
-      } => match part_index {
-        Some(index) => write!(
-          f,
-          "densification exceeds sample_cap={cap}; expected {expected} samples (part {index})"
-        ),
-        None => write!(f, "densification exceeds sample_cap={cap}; expected {expected} samples"),
-      },
+      } => {
+        write!(f, "sample_cap={cap} cannot hold ")?;
+        if *expected == usize::MAX {
+          write!(f, "the requested samples")?;
+        } else if *expected == 1 {
+          write!(f, "1 sample")?;
+        } else {
+          write!(f, "{expected} samples")?;
+        }
+        if let Some(index) = part_index {
+          write!(f, " (part {index})")?;
+        }
+        if *expected == usize::MAX {
+          write!(f, ". Split the path or use a larger step")
+        } else if *expected == 1 {
+          write!(f, ". Increase sample_cap to at least 1")
+        } else {
+          write!(f, ". Increase sample_cap to {expected} or use a larger step")
+        }
+      }
     }
   }
 }
@@ -183,7 +231,7 @@ impl fmt::Display for GeodistError {
 /// There is no unwrapping at the date line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingOrientation {
-  /// Required for holes. A zero sum also falls in this branch.
+  /// Negative signed area, required for holes.
   Clockwise,
   /// Positive signed area, required for the outer ring.
   CounterClockwise,
@@ -359,8 +407,9 @@ impl Ellipsoid {
   /// Use finite axes in metres with `0 < b ≤ a`.
   ///
   /// # Errors
-  /// [`GeodistError::InvalidEllipsoid`] for nonpositive, reversed or non-finite
-  /// axes.
+  /// [`GeodistError::InvalidRadius`] for nonpositive or non-finite axes.
+  /// [`GeodistError::InvalidEllipsoid`] for reversed axes or a non-finite
+  /// sum `2a + b` in the mean radius.
   pub fn new(semi_major_axis_m: f64, semi_minor_axis_m: f64) -> Result<Self, GeodistError> {
     validate_ellipsoid(semi_major_axis_m, semi_minor_axis_m)?;
     Ok(Self {
@@ -379,10 +428,9 @@ impl Ellipsoid {
 
   /// Arithmetic mean of the three radii, `(2a + b) / 3` metres.
   /// This differs from the rounded [`crate::EARTH_RADIUS_METERS`].
-  /// The intermediate sum can overflow to infinity for very large axes.
   ///
   /// # Errors
-  /// As for [`Self::new`]. Only the inputs are checked.
+  /// As for [`Self::new`], including overflow of the sum.
   pub fn mean_radius(&self) -> Result<f64, GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)?;
     Ok((2.0 * self.semi_major_axis_m + self.semi_minor_axis_m) / 3.0)
@@ -391,7 +439,7 @@ impl Ellipsoid {
   /// Check an externally supplied pair before using it as radii.
   ///
   /// # Errors
-  /// As for [`Self::new`]. A sphere passes.
+  /// As for [`Self::new`].
   pub fn validate(&self) -> Result<(), GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)
   }
@@ -525,7 +573,7 @@ fn validate_radius(value: f64) -> Result<(), GeodistError> {
 fn validate_ellipsoid(semi_major: f64, semi_minor: f64) -> Result<(), GeodistError> {
   validate_radius(semi_major)?;
   validate_radius(semi_minor)?;
-  if semi_major < semi_minor {
+  if semi_major < semi_minor || !(2.0 * semi_major + semi_minor).is_finite() {
     return Err(GeodistError::InvalidEllipsoid { semi_major, semi_minor });
   }
   Ok(())
@@ -618,6 +666,22 @@ mod tests {
     let ellipsoid = Ellipsoid::wgs84();
     let radius = ellipsoid.mean_radius().unwrap();
     assert!(radius > 6_300_000.0);
+  }
+
+  #[test]
+  fn rejects_an_overflowing_mean_radius() {
+    let model = Ellipsoid {
+      semi_major_axis_m: f64::MAX,
+      semi_minor_axis_m: f64::MAX,
+    };
+    let error = Ellipsoid::new(f64::MAX, f64::MAX).unwrap_err();
+    assert!(matches!(error, GeodistError::InvalidEllipsoid { .. }));
+    assert_eq!(
+      error.to_string(),
+      "ellipsoid mean radius overflows. Use smaller axes in metres so 2a + b is finite"
+    );
+    assert_eq!(model.validate(), Err(error.clone()));
+    assert_eq!(model.mean_radius(), Err(error));
   }
 
   #[test]

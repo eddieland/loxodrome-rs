@@ -34,8 +34,8 @@ impl EcefPoint {
 }
 
 /// Surface distance and two **forward** headings clockwise from north.
-/// Read degrees modulo 360. A tiny negative angle can round to 360
-/// when shifted by a turn. Coincident points give three zeroes.
+/// Headings lie in `[0, 360)` degrees. North rounds to 0° even if
+/// adding a turn gives 360°. Coincident points give three zeroes.
 /// At a pole the reference meridian matters. At antipodes more than
 /// one shortest route can exist.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -370,7 +370,7 @@ pub fn normalize_bearing(mut degrees: f64) -> f64 {
   if degrees < 0.0 {
     degrees += 360.0;
   }
-  degrees
+  if degrees == 360.0 { 0.0 } else { degrees }
 }
 
 /// Compute spherical distance and bearings in degrees using the provided
@@ -447,6 +447,20 @@ pub fn geodetic_to_ecef(point: Point3D, ellipsoid: &Ellipsoid) -> Result<EcefPoi
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn north_rounded_to_a_full_turn_is_zero() {
+    let a = Point::new(0.0, 0.0).unwrap();
+    let b = Point::new(1.0, -1e-16).unwrap();
+    for result in [
+      geodesic_with_bearings(a, b).unwrap(),
+      geodesic_with_bearings_on_ellipsoid(Ellipsoid::wgs84(), a, b).unwrap(),
+    ] {
+      assert_eq!(result.initial_bearing_deg(), 0.0);
+      assert_eq!(result.final_bearing_deg(), 0.0);
+    }
+    assert!(normalize_bearing(-1e-10) > 359.0);
+  }
 
   #[test]
   fn resolves_a_small_angle_from_the_antipode() {

@@ -83,9 +83,6 @@ impl ChamferResult {
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -102,9 +99,6 @@ pub fn chamfer_directed_polyline(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), a solver error or an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -130,9 +124,6 @@ pub fn chamfer_directed_polyline_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -149,9 +140,6 @@ pub fn chamfer_polyline(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), a solver error or an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -169,9 +157,6 @@ pub fn chamfer_polyline_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -190,9 +175,6 @@ pub fn chamfer_directed_polyline_clipped(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -211,9 +193,6 @@ pub fn chamfer_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -232,9 +211,6 @@ pub fn chamfer_polyline_clipped(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance or overflowing total.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn chamfer_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
