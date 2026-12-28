@@ -1,6 +1,8 @@
 //! One trusted source module at a time. The normal host still starts a
 //! fresh Wasm instance, runs the comparisons and assembles the report.
 
+mod split;
+
 use loxodrome_engine::judge;
 use serde_json::Value;
 
@@ -188,6 +190,42 @@ about = "Centre."
       assert_eq!(edited, rule.watched_report("")?);
       loxodrome_engine::session::drop_map(map);
     }
+    Ok(())
+  }
+
+  #[test]
+  fn full_watch_and_next_edit_across_worker_boundaries() -> Result<(), String> {
+    let (layout, mut live) = module("")?;
+    let (_, mut fresh) = module("")?;
+    let park = |offset: usize| {
+      let rows: Vec<_> = (0..16384)
+        .map(|i| {
+          let x = if i == 8192 { 8191 * 40000 + offset } else { i * 40000 };
+          json!({"id":format!("P{i}"),"geometry":[x, 0]})
+        })
+        .collect();
+      json!({"crs":"OGC:CRS84","post":rows}).to_string()
+    };
+    let near = park(1000);
+    let away = park(40000);
+    let map = open_map(&layout, &near)?;
+    live.follow(true);
+    live.lay(&layout, "", "")?;
+    let expected = report_open(std::slice::from_mut(&mut fresh), "")?;
+    let got = live.watched_report("")?;
+    assert_eq!(expected.to_string(), got.to_string());
+    assert_eq!(live.asked().judged, 16384);
+    assert_eq!(live.asked().steps, fresh.asked().steps);
+    assert_eq!(live.asked().words, fresh.asked().words);
+    live.lay(&layout, "", "")?;
+    assert!(live.patch_map(&near, &away));
+    let edited = live.watched_report("")?;
+    assert_eq!(live.asked().judged, 2);
+    let other = open_map(&layout, &away)?;
+    let expected = report_open(std::slice::from_mut(&mut fresh), "")?;
+    assert_eq!(expected.to_string(), edited.to_string());
+    loxodrome_engine::session::drop_map(other);
+    loxodrome_engine::session::drop_map(map);
     Ok(())
   }
 }

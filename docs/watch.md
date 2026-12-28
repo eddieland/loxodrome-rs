@@ -46,8 +46,13 @@ An addition, removal, reordered id, coverage change or uncertain input can
 require a full load. Watch also reloads periodically to release old geometry.
 A changed rule body still runs on every subject. Rust and custom measurement
 modules can carry state between calls, so watch reuses the map but asks
-those modules again. Memory growth, a stop or a doubtful fuel total also
-requires a fresh judgement. `--once` runs a full check.
+those modules again.
+
+For at least 8,192 subjects, a full run of an independent rule with its
+original settings can use up to four Wasm instances on one shared map.
+The host joins consecutive batches in subject order and checks their
+combined fuel. Memory growth, a stop or a doubtful fuel total requires
+a fresh serial judgement. `--once` runs a full check.
 
 See [save timings](../bench/instant.md) and the
 [second-night experiment](../bench/full-size.md#second-night).
