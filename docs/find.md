@@ -33,7 +33,7 @@ Give all the terms that must hold. Add one group with `--any` and repeat
 `--unused` lists kinds, fields and links with no candidate rule.
 `--only Chute` allows only map fields and links of chutes. Give individual
 columns instead for a smaller set. Count selectors, reverse links and possible
-drawing pins too.
+drawing pins too. Either name covers a reverse traversal.
 
 **Always** means on entry to the compiled judgement, assuming it runs.
 **On a branch** means control flow can bypass the site, including early exits

@@ -369,3 +369,21 @@ def test_compiled_helper_needs_no_source_but_checks_one_if_present(tmp_path: Pat
     assert hits(tmp_path, "measure:line_length")
     (tmp_path / "words.py").write_text("raise AssertionError('do not import this')\n")
     assert "other words" in find(tmp_path, "Swing.seats", status=2)
+
+
+def test_only_counts_a_reverse_link_once(compiled: Path) -> None:
+    fields = ["Frame.age_group", "Post.geometry", "Frame.geometry"]
+    assert "post.load" not in hits(compiled, "--only", *fields)
+    for name in ["Post.carries", "reverse:Frame.posts"]:
+        result = hits(compiled, "--only", name, *fields)
+        assert "post.load" in result
+        assert len(result["post.load"]["reason"]) < 115
+    assert "post.load" not in hits(compiled, "--only", "forward:Frame.posts", *fields)
+    assert "net.tested" not in hits(compiled, "--only", "Slide", "Corner", "Net.tested_with")
+
+
+def test_repeated_link_shows_one_path_but_keeps_the_evidence(compiled: Path) -> None:
+    answer = hits(compiled, "Corner.part_of")["net.tested"]
+    assert "Net -> corner -> part_of" in answer["reason"]
+    assert "part_of -> part_of" not in answer["reason"]
+    assert any(u["path"][-2:] == ["part_of", "part_of"] for u in answer["matches"])

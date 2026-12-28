@@ -84,7 +84,7 @@ def run(args: argparse.Namespace) -> int:
         source = first.file if first and first.line else str(file)
         line = first.line if first and first.line else _line(file, rule["id"])
         title = rule["text"].splitlines()[0] if rule["text"] else rule["id"]
-        reasons = list(dict.fromkeys(_reason(m) for m in matched))
+        reasons = _reasons(matched, only=bool(args.only))
         score, excerpt = None, None
         similarity = None
         if corpus and draft is not None:
@@ -153,6 +153,28 @@ def _table(columns: list[str], rows: list[tuple[str, str, str]]) -> None:
         print(f"{a:<{width}}  {b:<{why}}  {c}")
 
 
+_WHEN = {"always": "always", "branch": "on a branch", "possible": "possible"}
+
+
+def _reasons(matches: list[Use], *, only: bool) -> list[str]:
+    """Show a sample path for a cycle and keep every route in matches."""
+    if only:
+        inputs: dict[str, list[str]] = {}
+        for u in matches:
+            if u.type in {"field", "link"} and u.on:
+                inputs.setdefault(u.when, []).append(u.name)
+        if inputs:
+            return [", ".join(dict.fromkeys(names)) + f" ({_WHEN[when]})" for when, names in inputs.items()]
+    examples: dict[tuple[str, str, str, bool], str] = {}
+    for u in matches:
+        key = u.type, u.name, u.direction, len(u.path) <= 2
+        examples.setdefault(key, _reason(u))
+    reasons = list(dict.fromkeys(examples.values()))
+    if len(reasons) > 2:
+        return [*reasons[:2], f"+{len(reasons) - 2} more"]
+    return reasons
+
+
 def _reason(u: Use) -> str:
     path = " -> ".join(u.path)
     reason = path or u.name
@@ -169,7 +191,7 @@ def _reason(u: Use) -> str:
         reason = u.type + " " + reason
     if u.via not in {"judge", "judgement"}:
         reason += " via " + u.via
-    return reason + " (" + {"always": "always", "branch": "on a branch", "possible": "possible"}[u.when] + ")"
+    return reason + f" ({_WHEN[u.when]})"
 
 
 class _Query:
@@ -178,10 +200,9 @@ class _Query:
         self.names: dict[str, str] = {
             key.lower(): v["class"] for k, v in schema.kinds.items() for key in (k, v["class"])
         }
-        self.related = {
-            v["class"]: {w["class"] for n, w in schema.kinds.items() if schema.below(k) & schema.below(n)}
-            for k, v in schema.kinds.items()
-        }
+        tables = {kind["class"]: schema.below(key) for key, kind in schema.kinds.items()}
+        self.related = {a: {b for b in tables if tables[a] & tables[b]} for a in tables}
+        self.included = {a: {b for b in tables if tables[b] <= tables[a]} for a in tables}
         self.fields: dict[str, str] = {
             schema.kinds[k]["class"] + "." + n: schema.kinds[p["owner"]]["class"] + "." + n
             for k, props in schema.fields.items()
@@ -268,7 +289,14 @@ class _Query:
             matched.extend(any_of)
         if self.args.only:
             inputs = [u for u in facts if u.type in {"field", "link"}]
-            if any(not any(self.covers(t, u) for t in self.args.only) for u in inputs):
+            # The two names for a reverse traversal describe one input.
+            allowed = set()
+            for u in inputs:
+                for term in self.args.only:
+                    owner = u.on or u.name.partition(".")[0]
+                    if self.matches(term, u) or owner in self.included.get(self.names.get(term.lower(), ""), set()):
+                        allowed.add((u.path, u.direction))
+            if any((u.path, u.direction) not in allowed for u in inputs):
                 return None
             matched.extend(inputs)
         return list(dict.fromkeys(matched))
