@@ -81,15 +81,14 @@ impl Map {
     self.made.add()
   }
 
-  /// A missing height stays missing. Fractional micrometres round to the
-  /// nearest integer, halves away from zero.
-  /// Put a place at the end of such a line, with its height in whole
-  /// micrometers. Gives how many there are now, `None` if there is no such
-  /// line.
+  /// Append a vertex and return the new count, or `None` for an unknown
+  /// line. A missing height stays missing. Fractional micrometres round
+  /// to the nearest integer, halves away from zero.
   ///
   /// # Errors
-  /// If the place lies too far from the first one, as on a map: no thing is
-  /// larger, and what measures relies on it.
+  /// [`TooShort`] if the chord from the first vertex exceeds 20 km.
+  /// The line stays unchanged. The total path can be longer.
+  ///
   /// # Panics
   /// If a forged or stale place indexes beyond a live temporary line.
   pub fn lengthen(&mut self, line: Thing, place: &Place) -> Option<Known<usize>> {

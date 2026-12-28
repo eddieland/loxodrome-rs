@@ -130,21 +130,22 @@ pub fn open_map(schema: &str, rows: &str) -> Result<i32, String> {
 /// uses the ordinary allowance.
 pub type Budgets = std::collections::BTreeMap<String, loxodrome_schema::Budget>;
 
-/// Take an option with the name of a file with budgets out of what a command
-/// was given. None are there without it.
+/// Remove the first `--budgets` and its file name, even on failure.
+/// An absent option gives an empty map.
 ///
 /// # Errors
-/// As [`budgets`](../loxodrome_schema/fn.budgets.html), and if there is no such file.
+/// The argument is missing or fails the file check. Reading the file
+/// can also fail as in [`budgets`](../loxodrome_schema/fn.budgets.html).
 pub fn budgets_given(given: &mut Vec<String>) -> Result<Budgets, String> {
   let file = file_given(given, "--budgets")?;
   file.map_or_else(|| Ok(Budgets::new()), |file| loxodrome_schema::budgets(&file))
 }
 
-/// Take `--profile` with the name of a file out of what a command was given,
-/// and read it. Empty without it.
+/// Remove the first `--profile` and its file name, even on failure.
+/// Return the UTF-8 text without parsing it. Absence gives `""`.
 ///
 /// # Errors
-/// There is no such file, or it cannot be read.
+/// The argument is missing or the file cannot be read as UTF-8.
 pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
   let file = file_given(given, "--profile")?;
   file.map_or_else(
@@ -153,8 +154,8 @@ pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
   )
 }
 
-/// Removes the first flag and its argument even on a parse error.
-/// Absence gives `u32::MAX`.
+/// Cap the budget multiplier for this run. Remove the first `--grants`
+/// and its value even on failure. Absence gives `u32::MAX`.
 ///
 /// ```
 /// use loxodrome_host::grants_given;
@@ -162,11 +163,10 @@ pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
 /// assert_eq!(grants_given(&mut args), Ok(2));
 /// assert_eq!(args, ["gate.wasm"]);
 /// ```
-/// Take `--grants` out of what a command was given: how many times the usual
-/// budget a rule may ask for at most in this run. Without it, any.
 ///
 /// # Errors
-/// It is no whole number from 1.
+/// Missing argument or a value outside 1 through 4,294,967,295.
+/// Use decimal digits with no surrounding whitespace.
 pub fn grants_given(given: &mut Vec<String>) -> Result<u32, String> {
   let Some(times) = value_given(given, "--grants")? else {
     return Ok(u32::MAX);
@@ -216,17 +216,20 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
     .map_err(|error| error.to_string())
 }
 
-/// What a rule was asked the last time that it judged a map.
+/// Counts from the most recent run. A stopped run can leave partial
+/// counts. Check the report before comparing costs.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Asked {
-  /// Things of its kind on the map.
+  /// Starting subjects, including rejected ids that need a gap.
   pub things: usize,
-  /// Things or links that the module was asked about. The others the engine
-  /// settles by itself: the rule is off there, or something is not known.
+  /// Calls made to the module. One subject can have many links or
+  /// none. An exception can switch off a call before it starts.
   pub judged: usize,
-  /// Where it had nothing to measure.
+  /// Calls that returned no reading and emitted no candidates.
+  /// These count as neither passes nor findings.
   pub nothing: usize,
-  /// Where it gave no verdict, or nobody knows which limit holds.
+  /// Unresolved answers during calls, including blocked reads and
+  /// uncertain limits. One call can emit more than one gap.
   pub no_verdict: usize,
   /// Steps of the module, without the first call, which can do more. Each word
   /// counts as 5,000.

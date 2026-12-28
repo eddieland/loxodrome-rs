@@ -33,9 +33,9 @@ pub const NOT_HERE: u8 = u8::MAX;
 pub const UNKNOWN: f64 = f64::NAN;
 /// Positive infinity encodes known absence, distinct from [`UNKNOWN`].
 pub const EMPTY: f64 = f64::INFINITY;
-/// A text that the data does not have.
+/// Omitted text. There is no entry to look up in the string pool.
 pub const TEXT_UNKNOWN: u32 = u32::MAX;
-/// A text that the data says is empty.
+/// Explicit absence. The literal empty string has its own pool index.
 pub const TEXT_EMPTY: u32 = u32::MAX - 1;
 /// An id mentioned only in links. Even a rejected or removed row has
 /// already used its id and cannot identify a second anonymous occurrence.
@@ -347,8 +347,8 @@ impl Map {
     let first = self.first.get(at).map_or(0, |&first| first as usize);
     first..first + self.count.get(at).map_or(0, |&count| count as usize)
   }
-  /// Borrow the plan vertices in Cartesian metres. Empty for a missing
-  /// thing or one without positions. Never includes survey height.
+  /// Plan vertices in Cartesian metres, without survey height. Empty if none.
+  #[doc = "Check [`Self::kind`] for live rows. A wrong-kind link can hide a row\nwhile keeping its positions."]
   pub fn ecef(&self, thing: Thing) -> &[Ecef] {
     if thing >= made::FIRST {
       return self.made.get(thing).map_or(&[], |line| &line.ecef);
@@ -882,9 +882,9 @@ impl Map {
     self.tables[usize::from(kind)] = Table::default();
   }
 
-  /// Take things off the map. Links to them stay, and lead nowhere.
-  ///
-  /// Returns those that were there.
+  /// Remove live rows once in the given order. Skip repeats and unknown
+  /// ids. Return the removed handles. Incoming links remain. Call
+  /// [`Self::connect`] before judging again.
   pub fn remove(&mut self, ids: &[&str]) -> Vec<Thing> {
     self.tree.take();
     self.projected.take();
@@ -893,11 +893,11 @@ impl Map {
     gone
   }
 
-  /// Compare links with the kinds that they may lead to, and turn them around
-  /// for the properties that are the reverse of another. Call it once
-  /// everything is in, and after each change.
+  /// Check targets and rebuild reverse links after loading or editing rows.
+  /// A link to the wrong kind hides the source row from [`Self::things`].
+  /// A missing target can leave a gap or a validation finding.
   ///
-  /// Returns the things whose reverse links changed.
+  /// Returns the handles whose reverse links changed.
   pub fn connect(&mut self) -> Vec<Thing> {
     let mut changed = Vec::new();
     let layout = std::mem::take(&mut self.layout);
