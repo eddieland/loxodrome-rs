@@ -1,6 +1,7 @@
 """The Makefile and the Python command use the same compiler and reports."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -73,6 +74,28 @@ def test_describe_and_types_preserve_an_unrecognized_kinds_file(tmp_path: Path) 
         assert result.returncode == 2 and not result.stdout, result
         assert "kinds.py differs from the schema" in result.stderr, result
         assert "Move it aside" in result.stderr and "lox check ." in result.stderr, result
+
+
+def test_check_refreshes_same_size_bytecode_in_one_second(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    python = lox.with_name("python")
+    schema = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    park = Path("tests/park/schema.toml").read_text()
+    read = "import kinds; print(kinds.SCHEMA.version)"
+    schema.write_text(park)
+    subprocess.run([lox, "check", "."], cwd=tmp_path, check=True)
+    before = kinds.stat()
+    for flag in ([], ["-O"]):
+        assert subprocess.check_output([python, *flag, "-c", read], cwd=tmp_path).strip() == b"2"
+
+    schema.write_text(park.replace("version = 2", "version = 3"))
+    subprocess.run([lox, "check", "."], cwd=tmp_path, check=True)
+    # Simulate a same-second refresh without depending on the speed of the build machine.
+    assert kinds.stat().st_size == before.st_size
+    os.utime(kinds, ns=(before.st_atime_ns, before.st_mtime_ns))
+    for flag in ([], ["-O"]):
+        assert subprocess.check_output([python, *flag, "-c", read], cwd=tmp_path).strip() == b"3"
 
 
 def test_hyphen_in_python_folder_is_diagnosed_before_import(tmp_path: Path) -> None:

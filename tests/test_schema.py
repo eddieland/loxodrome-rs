@@ -197,7 +197,7 @@ version = 1
 crs = "OGC:CRS84"
 
 [kind.Telescope]
-about = "An instrument in the catalog."
+about = "A telescope in the park observatory."
 """
 
 

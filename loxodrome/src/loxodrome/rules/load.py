@@ -268,6 +268,10 @@ def _install(kinds: Path, previous: bytes | None, content: bytes, mode: int, cac
             output.write(content)
             if saved is not None:
                 os.fchmod(output.fileno(), mode)
+        # A later import can accept old bytecode for a same-size edit in the same second.
+        # Use.collect temporarily redirects Python's cache away from this folder.
+        for suffix in ("", ".opt-1", ".opt-2"):
+            (cache / f"kinds.{sys.implementation.cache_tag}{suffix}.pyc").unlink(missing_ok=True)
     except (OSError, SchemaError) as error:
         if created is not None and kinds.exists() and os.path.samestat(kinds.lstat(), created):
             kinds.unlink()
