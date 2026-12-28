@@ -1,0 +1,225 @@
+"""Find rules by what they can use."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from loxodrome.rules import expectations
+from loxodrome.rules.errors import SchemaError
+from loxodrome.rules.expectations import Schema
+from loxodrome.rules.find.uses import Use, dependencies, inventory
+from loxodrome.rules.fuzz.maps import Record
+
+_LIMITS = (
+    "Possible uses include computed operands, drawing pins and ambiguous paths. No map or external profile was run."
+)
+
+
+def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register find with the installed CLI."""
+    parser = commands.add_parser("find", help=__doc__, description=__doc__, allow_abbrev=False)
+    parser.add_argument("folder", type=Path, metavar="FOLDER", help="trusted rule sources or a compiled build")
+    parser.add_argument("terms", nargs="*", metavar="TERM", help="require each use, e.g. Swing Swing.seats judge:Swing")
+    parser.add_argument("--any", nargs="+", default=[], metavar="TERM", help="also require at least one of these uses")
+    parser.add_argument("--without", action="append", default=[], metavar="TERM", help="exclude this use (repeatable)")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--only", nargs="+", metavar="TERM", help="allow only these map fields, links or kinds")
+    group.add_argument("--unused", action="store_true", help="list kinds, links and fields no rule can use")
+    parser.add_argument("--json", action="store_true", help="print structured matches with paths and evidence")
+
+
+def run(args: argparse.Namespace) -> int:
+    """Search the whole build. Empty answers are successful."""
+    if not args.folder.is_dir():
+        raise SchemaError(f"give a folder with a schema, got {args.folder}")
+    schema = Schema("", args.folder)
+    query = _Query(schema, args)
+    hits = []
+    used: set[str] = set()
+    for file, section in expectations.sections(schema, expectations.rules(args.folder)):
+        facts = dependencies(schema, file, section)
+        if args.unused:
+            used.update(u.name for u in facts if u.type in {"kind", "field", "link"})
+            for fact in facts:
+                if fact.type == "kind":
+                    used.update(query.related[fact.name])
+            continue
+        matched = query.select(facts)
+        if matched is None:
+            continue
+        rule = section["rule"]
+        first = matched[0] if matched else None
+        source = first.file if first and first.line else str(file)
+        line = first.line if first and first.line else _line(file, rule["id"])
+        title = rule["text"].splitlines()[0] if rule["text"] else rule["id"]
+        reason = " / ".join(dict.fromkeys(_reason(m) for m in matched)) or title
+        hits.append(
+            dict(
+                id=rule["id"],
+                title=title,
+                file=source,
+                line=line,
+                reason=reason,
+                matches=[asdict(u) for u in matched],
+                uses=[asdict(u) for u in facts],
+            )
+        )
+    hits.sort(key=lambda hit: hit["id"])
+    unused = []
+    if args.unused:
+        unused = [asdict(u) for u in inventory(schema) if u.name not in used and query.includes(u)]
+    if args.json:
+        print(
+            json.dumps(
+                dict(format=1, rules=hits, unused=unused, limitations=_LIMITS), ensure_ascii=False, allow_nan=False
+            )
+        )
+    elif args.unused:
+        _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
+    else:
+        _table(["RULE", "WHY", "OPEN"], [(r["id"], r["reason"], _at(r)) for r in hits])
+    return 0
+
+
+def _line(file: Path, text: str) -> int | None:
+    if file.suffix == ".wasm":
+        return None
+    return next((i for i, s in enumerate(file.read_text(encoding="utf-8").splitlines(), 1) if text in s), 1)
+
+
+def _at(hit: Record) -> str:
+    return str(hit["file"]) + (f":{hit['line']}" if hit["line"] else "")
+
+
+def _table(columns: list[str], rows: list[tuple[str, str, str]]) -> None:
+    if not rows:
+        print("No matches.")
+        return
+    width = max(len(row[0]) for row in [*rows, columns])
+    why = min(72, max(len(row[1]) for row in [*rows, columns]))
+    for a, b, c in [columns, *rows]:
+        print(f"{a:<{width}}  {b:<{why}}  {c}")
+
+
+def _reason(u: Use) -> str:
+    path = " -> ".join(u.path)
+    reason = path or u.name
+    if u.type == "link":
+        reason += f" ({u.direction})"
+    elif u.type in {"judge", "report"}:
+        reason = ("judges " if u.type == "judge" else "can report on ") + reason
+    elif u.type in {"field", "height", "geometry"}:
+        reason = "can read " + reason
+    elif u.type == "kind":
+        if u.via == "judgement":
+            reason = "judges " + reason
+    elif u.type != "search":
+        reason = u.type + " " + reason
+    if u.via not in {"judge", "judgement"}:
+        reason += " via " + u.via
+    return reason + " (" + {"always": "always", "branch": "on a branch", "possible": "possible"}[u.when] + ")"
+
+
+class _Query:
+    def __init__(self, schema: Schema, args: argparse.Namespace) -> None:
+        self.args = args
+        self.names: dict[str, str] = {
+            key.lower(): v["class"] for k, v in schema.kinds.items() for key in (k, v["class"])
+        }
+        self.related = {
+            v["class"]: {w["class"] for n, w in schema.kinds.items() if schema.below(k) & schema.below(n)}
+            for k, v in schema.kinds.items()
+        }
+        self.fields: dict[str, str] = {
+            schema.kinds[k]["class"] + "." + n: schema.kinds[p["owner"]]["class"] + "." + n
+            for k, props in schema.fields.items()
+            for n, p in props.items()
+        }
+        for term in [*args.terms, *args.any, *args.without, *(args.only or [])]:
+            prefix, colon, key = term.partition(":")
+            if colon and (
+                not key
+                or prefix
+                not in {
+                    "judge",
+                    "report",
+                    "kind",
+                    "field",
+                    "link",
+                    "forward",
+                    "reverse",
+                    "direct",
+                    "via",
+                    "geometry",
+                    "height",
+                    "measure",
+                    "search",
+                    "setting",
+                    "limit",
+                }
+            ):
+                raise SchemaError(f"unknown find term {term}")
+
+    def matches(self, term: str, u: Use) -> bool:
+        cat, _, name = term.rpartition(":")
+        owner, dot, field = name.partition(".")
+        one = self.names.get(owner.lower(), owner)
+        key = one + dot + field
+        if not cat:
+            if dot:
+                cat = "link" if u.direction else "field"
+            elif one in self.related:
+                cat = "kind"
+        if cat in {"forward", "reverse"}:
+            if u.direction != cat:
+                return False
+        elif cat in {"direct", "via"}:
+            if u.type not in {"field", "link"} or (cat == "direct") != (len(u.path) == 2):
+                return False
+        elif cat and cat != u.type:
+            return False
+        if u.type in {"kind", "judge", "report"} and not dot:
+            return key in self.related.get(u.name, set())
+        if u.type in {"field", "link"} or (cat == "judge" and dot):
+            return self.fields.get(key, key) == u.name and (not u.on or one in self.related[u.on])
+        if u.type == "search":
+            return name == u.name or key in self.related.get(u.target, set())
+        if u.type == "height":
+            return name == "height" or cat == "height" and (key == u.name or key == u.name.partition(".")[0])
+        return name == u.name
+
+    def covers(self, term: str, u: Use) -> bool:
+        return self.matches(term, u) or self.names.get(term.lower()) in self.related.get(
+            u.name.partition(".")[0], set()
+        )
+
+    def includes(self, u: Use) -> bool:
+        return (
+            all(self.covers(t, u) for t in self.args.terms)
+            and (not self.args.any or any(self.covers(t, u) for t in self.args.any))
+            and not any(self.covers(t, u) for t in self.args.without)
+        )
+
+    def select(self, facts: list[Use]) -> list[Use] | None:
+        if any(self.matches(t, u) for t in self.args.without for u in facts):
+            return None
+        matched = []
+        for term in self.args.terms:
+            part = [u for u in facts if self.matches(term, u)]
+            if not part:
+                return None
+            matched.extend(part)
+        if self.args.any:
+            any_of = [u for u in facts if any(self.matches(t, u) for t in self.args.any)]
+            if not any_of:
+                return None
+            matched.extend(any_of)
+        if self.args.only:
+            inputs = [u for u in facts if u.type in {"field", "link"}]
+            if any(not any(self.covers(t, u) for t in self.args.only) for u in inputs):
+                return None
+            matched.extend(inputs)
+        return list(dict.fromkeys(matched))

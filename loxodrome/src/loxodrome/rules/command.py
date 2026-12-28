@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import build, fuzz
+from loxodrome.rules import build, find, fuzz
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
@@ -36,6 +36,7 @@ def main() -> int:
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
     build.arguments(commands)
+    find.arguments(commands)
     fuzz.arguments(commands)
     # argparse would echo the value of an unrecognised option in its error.
     if sys.argv[1:2] == ["report"] and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in sys.argv[2:]):
@@ -54,6 +55,8 @@ def main() -> int:
             from loxodrome.rules.schema_change import run
 
             return run(given.old, given.new, given.json)
+        if given.command == "find":
+            return find.run(given)
         if given.command == "fuzz":
             return fuzz.run(given)
         if given.command in ("try", "judge", "report", "profile", "compile"):
