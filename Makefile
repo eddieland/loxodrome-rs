@@ -154,8 +154,12 @@ measures: ## Build the measurements that rules of the park call
 
 # Both CI checks use the same prerequisite. In "make lint test" it runs once.
 .PHONY: docs check-docs
+# Rustdoc copies trait comments into the generated kinds. Their links need
+# the rule pages on disk first. Cargo reuses all nine libraries in the second pass.
+rustdoc = RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo doc --locked --lib --all-features --no-deps
 docs: ## Build Rust reference pages in target/doc, including optional APIs
-	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo doc --locked --workspace --lib --all-features --no-deps
+	$(rustdoc) -p 'loxodrome-*'
+	$(rustdoc) --workspace
 	@echo "Open target/doc/loxodrome_rules/index.html or target/doc/loxodrome_rs/index.html"
 
 check-docs: docs

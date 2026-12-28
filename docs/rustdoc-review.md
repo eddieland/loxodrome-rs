@@ -61,6 +61,12 @@ The rules job already runs `make lint test test-native`. Both `lint`
 and `test` depend on `check-docs`, so that invocation builds the pages
 and runs doctests once. The remaining Cargo test step uses `--tests`
 to avoid a second doctest run. Rustdoc checks links within each crate.
+
+Build the libraries before the fixtures. Otherwise rustdoc can copy the
+text of a trait method into a generated kind before its links exist.
+For example, `park::kinds::Chute` lost the link to `Place::distance_to`
+when both crates built at once. Cargo reuses the libraries on the
+second pass.
 [The local page check](../.github/scripts/rustdoc.py) also catches a
 cross-crate reference left as a literal Rust path in the HTML.
 
@@ -70,9 +76,9 @@ A clean runner can spend additional time compiling optional features.
 
 | Work | Time | Added to the combined check |
 | --- | ---: | ---: |
-| Previous doctest step on `1838b09` | 1.71 s | — |
-| `make check-docs` with current pages | 5.58 s | 3.87 s |
-| Same check with pages rebuilt | 7.23 s | 5.52 s |
+| Previous doctest step on `1838b09` | 1.09 s | — |
+| `make check-docs` with current pages | 5.05 s | 3.96 s |
+| Same check with pages rebuilt | 6.45 s | 5.36 s |
 
 The baseline used `cargo test --locked --doc --features loxodrome-host/replay`.
 For the last row a fresh unused `--cfg` in `RUSTDOCFLAGS` forced rustdoc
@@ -122,6 +128,7 @@ its behaviour and public surface alone. The distance checks use invented
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. A bare example cannot distinguish this case from a pass. |
 | [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A native caller can supply `run` a judge returning `Ok(measured(1_i64))`. The safe entry point then writes to address 16. `printed::made` also installs a hook that writes to module memory on panic. This finding follows from the call paths. Do not execute these cases natively. |
 | [A bad vertex index panics](../engine/src/map.rs) | Put two gates in one batch with positions `[0,0]` and `[30000,0]` in nanodegrees, longitude first. `map.position(first, 1)` returned the second gate. Check the index against `map.ecef(first).len()` before use. An absent thing can also start at offset zero. |
+| [A missing row has no positions](../engine/src/map.rs) | Give gate A at `[0,0]` a link that must name a path. Point it to gate B instead. After `connect`, A has kind `NOT_HERE` and is absent from `things`, but `ecef(A)` still has one vertex for diagnostics. |
 | [Bad settings input gives an error](../engine/src/settings.rs) | With the gate layout, `settings::fill(&layout, "[]", "")` panicked on a mutable JSON index. Validate the outer object first. |
 | [The rule text lookup detects a missing table](../engine/src/judge.rs) | Open the gate layout and supply only `{"crs":"OGC:CRS84"}`. `rule_texts` can succeed with no gates. It compares layout digests. Ask `session::missing_tables` separately. |
 | [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
