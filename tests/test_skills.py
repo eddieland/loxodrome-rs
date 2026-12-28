@@ -237,3 +237,42 @@ EXAMPLES = [{examples}
 ]
 ''')
         _run(tmp_path, "try", f"rules/{name}.py")
+
+
+def test_warning_and_error_share_one_edge(tmp_path: Path) -> None:
+    """Two comparisons are due on each row, including the shared edge and an unknown value."""
+    _examples(tmp_path)
+    choices = (SKILLS / "lox-write/references/choices.md").read_text()
+    rules = tmp_path / "rules"
+    source = (rules / "bin_fill.py").read_text().split("EXAMPLES =")[0]
+    source = source.replace("import AtMost,", "import Band, Below,")
+    for name, word, level, settings, failures in (
+        (
+            "fill",
+            "Band",
+            "warning",
+            'low_mm = 100\n[numbers]\nhigh_mm = { value = 500, why = "Stop here" }',
+            (101, 499),
+        ),
+        ("stop", "Below", "error", "high_mm = 500", (500,)),
+    ):
+        [limit] = re.findall(rf"`({word}\(.*?\))`", choices)
+        rule = source.replace('AtMost("max_level_mm", Length)', limit).replace("bin.fill", f"bin.{name}")
+        examples = []
+        for depth in (100, 101, 499, 500):
+            expect = f', fails("X", mm({depth}), at=(0, 0))' if depth in failures else ""
+            examples.append(f'Example("{depth}", [draw(Bin, "X", [(0, 0)], level=mm({depth}))]{expect})')
+        (rules / f"bin_{name}.py").write_text(rule + "EXAMPLES = [" + ",\n".join(examples) + "]\n")
+        (rules / f"bin_{name}.toml").write_text(f'severity = "{level}"\nwhy = "Room for grain."\n{settings}\n')
+    rows = json.loads((tmp_path / "map.json").read_text())
+    rows["bin"][0]["level"] = 499
+    rows["bin"][1]["level"] = 500
+    del rows["bin"][2]["level"]
+    (tmp_path / "map.json").write_text(json.dumps(rows))
+    report = json.loads(_run(tmp_path, "judge", ".", "--map", "map.json", "--record-passes", "--json", status=4))
+    assert report["passed"] == ["bin.fill/B", "bin.stop/A"]
+    assert [(f["key"], f["severity"]) for f in report["findings"]] == [
+        ("bin.fill/A", "warning"),
+        ("bin.stop/B", "error"),
+    ]
+    assert [g["key"] for g in report["gaps"]] == ["bin.fill/F", "bin.stop/F"]

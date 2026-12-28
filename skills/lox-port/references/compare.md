@@ -56,9 +56,10 @@ Protect the kept run like the original map. It contains every row.
 
 For rounded limits, `passed` records keys. Keep the same rounding.
 To check a passing reading use the explain command above on the kept
-run. Check `status`, `readings` and pin for **each occurrence** in
-`occurrences`. Here A passes
-at 800 mm. For an expected skip, check the row and look for `off`
+run. Check `status`, `readings` and pin for each entry in `occurrences`.
+Here A passes at 800 mm. The short list in `try` (`map.nearly_fail`)
+can show the reading before rounding and omits other passes.
+For an expected skip, check the row and look for `off`
 or `no_comparison`. A missing row or rule needs investigation.
 
 Match the union of full keys, including both ends, targets and stations.

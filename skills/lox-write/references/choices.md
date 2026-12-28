@@ -1,7 +1,8 @@
 # What to measure
 
 - `AtMost` (≤) and `AtLeast` (≥) pass on equality. `Below` (<) and
-  `Above` (>) fail on equality.
+  `Above` (>) fail on equality. With `Above("min_gap_mm", Length)`
+  and a limit of 1500, 1500.3 mm rounds to 1500 and fails.
 - Counts stay whole in either mode. Use plain integers in `fails`.
   For a ban use `AtMost("max_bags")` and set the maximum to zero.
 - By default the engine rounds a quantity to the nearest unit in the
@@ -19,6 +20,10 @@
   give `high_mm = { value = 500, why = "Free above this level" }`.
   In `[comparison]` name the first end. Both ends use the same reading.
   For a count omit `Length`. Test both ends and both inner neighbours.
+  For a warning inside the band and an error from the upper edge,
+  use two files and ids. Give the error rule `Below("high_mm", Length)`.
+  At the upper edge the warning check passes and the error fires. Check both
+  keys on every row, including two gaps for an unknown reading.
 - A missing field means unknown. Read it directly to let the engine give
   a gap. Use `Measured.nothing()` only for an intentional skip.
   In an optional choice or link a known none is `None` in Python,
