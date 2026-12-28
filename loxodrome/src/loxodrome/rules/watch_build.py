@@ -60,6 +60,7 @@ class Compiler:
     def __init__(self, work: Path, file: Path) -> None:
         self.work, self.file = work, file
         self.live = False
+        self.reusable = True
         self.staged: bytes | None = None
         self.imports: set[str] = set()
         self.files: dict[str, tuple[int, int, int]] = {}
@@ -93,7 +94,9 @@ class Compiler:
         """Run one clean import and return only a completed build."""
         if self.worker and self.worker.poll() is not None:
             self.close()
-        typescript = self.live and self.file.suffix == ".ts" and Path("node_modules/typescript").is_dir()
+        typescript = (
+            self.live and self.reusable and self.file.suffix == ".ts" and Path("node_modules/typescript").is_dir()
+        )
         if typescript and base != self.staged:
             # Also replace the checker when any helper or tool changes.
             self.close()

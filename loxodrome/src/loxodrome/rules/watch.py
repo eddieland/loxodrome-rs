@@ -187,7 +187,7 @@ class _Watch:
             for name in ("rules", "measures"):
                 self.scan(self.use / name, (*suffixes, ".wasm"))
             if self.file.suffix == ".ts":
-                self.paths.extend(["tsconfig.json", "package.json", "package-lock.json"])
+                self.paths.extend(["package.json", "package-lock.json"])
                 self.scan(Path("typescript"), (".mjs", ".ts"))
                 self.paths.extend(["node_modules/.package-lock.json", "node_modules/typescript/package.json"])
             if self.file.suffix == ".rs" or (self.use / "measures/Cargo.toml").is_file():
@@ -195,8 +195,15 @@ class _Watch:
                 for crate in ("engine", "rust", "loxodrome-rs", "schema", "digest"):
                     self.scan(Path(crate), (".rs", ".toml"))
         paths = [*self.paths, *self.compiler.imports, str(self.file), str(self.settings), str(self.use / "schema.toml")]
+        reusable = True
+        if self.file.suffix == ".ts":
+            from loxodrome.rules.watch_typescript import project
+
+            configs, reusable = project()
+            paths.extend(configs)
         parents = set(self.use.parents) | {Path(p).parent for p in self.compiler.imports}
         return dict(
+            reusable=reusable,
             sources={p: _stamp(p) for p in paths},
             folders={**self.dirs, **{p: _stamp(p) for p in parents}},
             tools={p: _stamp(p) for p in self.tools},
@@ -233,7 +240,10 @@ class _Watch:
                 self.rebuild = True
         base = fingerprint([p for p in sources if p != str(self.file)], self.rebuild)
         key = base + fingerprint([str(self.file)], False)
-        module = self.compiler.cache.get(key)
+        if not current["reusable"]:
+            self.compiler.close()
+        self.compiler.reusable = current["reusable"]
+        module = self.compiler.cache.get(key) if self.compiler.reusable else None
         if module is None:
             try:
                 module = self.compiler.build(self.rebuild, base, self._retire if self.file in changed else None)
@@ -242,7 +252,7 @@ class _Watch:
                 module = self.compiler.build(self.rebuild, base)
         # A second save can land between reading the key and copying the project.
         after = self.inputs()
-        if any(after[k] != current[k] for k in ("sources", "folders", "tools")):
+        if any(after[k] != current[k] for k in ("sources", "folders", "tools", "reusable")):
             self.compiler.staged = None
             raise _Changed
         if self.module is None or module.layout != self.layout or self.module.measures != module.measures:
@@ -257,7 +267,8 @@ class _Watch:
             self.checked = None
             self.module = module
         self.sources = sources
-        self.compiler.keep(key, module)
+        if self.compiler.reusable:
+            self.compiler.keep(key, module)
 
     def _retire(self) -> None:
         # A new source edition needs a new guest. Free large sets of
@@ -285,7 +296,7 @@ class _Watch:
     def evaluate(self, current: Record) -> Record:
         if current["tools"] != self.tools:
             raise SchemaError("The installed tools changed. Restart lox watch.")
-        if not self.sources or current["sources"] != self.sources:
+        if not current["reusable"] or not self.sources or current["sources"] != self.sources:
             self.compile(current)
         assert self.module is not None
         settings = _read(self.settings, current["settings"])

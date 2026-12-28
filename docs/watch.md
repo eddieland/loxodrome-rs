@@ -30,7 +30,9 @@ On Linux a Python compiler keeps the library imports warm. Each rule
 import runs in a fresh child on a private copy, including on same-size edits.
 In a checkout with the locked Node dependencies, TypeScript keeps its
 checker open and takes a new snapshot for every edited rule. Declarations
-still run in a separate process with a time limit. Rust keeps a private
+still run in a separate process with a time limit. With inherited settings
+or custom import paths the checker and module are rebuilt on each save.
+Rust keeps a private
 Cargo target directory, including the usual optimization and overflow checks.
 The watcher remembers up to four successful Wasm builds by input contents.
 A change to the installed engine requires restarting the watcher.
