@@ -60,6 +60,7 @@ class Compiler:
         self.work, self.file = work, file
         self.live = False
         self.staged: bytes | None = None
+        self.imports: set[str] = set()
         self.files: dict[str, tuple[int, int, int]] = {}
         self.worker: subprocess.Popen[bytes] | None = None
         self.cache: OrderedDict[bytes, Module] = OrderedDict()
@@ -69,7 +70,8 @@ class Compiler:
         if (proc := self.worker) is not None:
             self.worker = None
             if proc.stdin:
-                proc.stdin.close()
+                with suppress(BrokenPipeError):
+                    proc.stdin.close()
             if proc.poll() is None:
                 with suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -84,6 +86,8 @@ class Compiler:
 
     def build(self, rebuild: bool, base: bytes) -> Module:
         """Run one clean import and return only a completed build."""
+        if self.worker and self.worker.poll() is not None:
+            self.close()
         warm = self.live and sys.platform == "linux" and self.file.suffix == ".py"
         refresh = (
             self.file.is_file()
@@ -130,6 +134,8 @@ class Compiler:
         if failed or not output.exists():
             message = log.read_text(encoding="utf-8", errors="replace").strip()
             raise SchemaError(message.replace(str(self.work / "source") + "/", "") or f"could not build {self.file}")
+        if self.file.suffix == ".py":
+            self.imports.update(json.loads((self.work / "imports").read_bytes()))
         folder = self.work / "source" / self.file.parent.parent
         layout = printed("layout", folder / "schema.toml")
         measures = tuple(p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm")))
@@ -192,7 +198,20 @@ def _compile(work: Path, file: Path, rebuild: bool, *, refresh: bool = False, wa
                 shutil.rmtree(builds.root)
             builds.stage(file.parent.parent, measures=True if rebuild else None)
         before = _snapshot(builds.root) if warm else {}
+        # An example may import another package from the checkout. A
+        # timestamp-based pyc can hide an edit within the same second.
+        loaded = set(sys.modules)
+        sys.pycache_prefix = str(work / "bytecode")
         (work / "rule.wasm").write_bytes(builds.module(file))
+        if file.suffix == ".py":
+            paths = []
+            for name in sys.modules.keys() - loaded:
+                filename = getattr(sys.modules[name], "__file__", None)
+                if filename and Path(filename).is_absolute():
+                    path = Path(filename)
+                    if path.is_relative_to(builds.origin) and not path.is_relative_to(work):
+                        paths.append(str(path.relative_to(builds.origin)))
+            (work / "imports").write_text(json.dumps(paths), encoding="utf-8")
         if warm and before != _snapshot(builds.root):
             # Discard the private copy on the next request.
             return 2

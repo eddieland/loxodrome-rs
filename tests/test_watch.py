@@ -216,7 +216,7 @@ EXAMPLES = [
     session = watch._Watch(tmp_path / "work", source, MAP, profile)
     (tmp_path / "work").mkdir()
     reads = opens = 0
-    read, edit = Path.read_text, core.edit
+    read, edit = watch._read, core.edit
 
     def read_text(path: Path, *args: Any, **kwargs: Any) -> str:
         nonlocal reads
@@ -228,7 +228,7 @@ EXAMPLES = [
         opens += 1
         return edit(data)
 
-    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(watch, "_read", read_text)
     monkeypatch.setattr(core, "edit", load)
 
     def check(calls: int, findings: int) -> None:

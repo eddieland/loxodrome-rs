@@ -62,7 +62,10 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
     previous = None
     while True:
         current = watch.inputs()
-        if state is None and current == previous:
+        # A transient helper can appear and disappear during a build.
+        # Directory generations matter for that race, but an unrelated
+        # rename between builds should not print a second verdict.
+        if state is None and previous is not None and current == dict(previous, folders=current["folders"]):
             # Check the rule and its settings often. Sweep helpers less often.
             for _ in range(5):
                 time.sleep(POLL)
@@ -75,6 +78,8 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
                 continue
         try:
             result = watch.evaluate(current)
+        except _Changed:
+            continue
         except (SchemaError, ValueError, OSError) as error:
             result = {"build": {"error": str(error)}}
         report = result.get("judge", {})
@@ -83,7 +88,9 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
         line = json.dumps(dict(result, diff=changes), ensure_ascii=False) if machine else _text(result, changes)
         # A large diff can take longer than the next save. Settle even the
         # final output before moving the comparison point forward.
-        if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
+        if state is None and (
+            dict(current, folders={}) != dict(watch.inputs(), folders={}) or Path(".git/index.lock").exists()
+        ):
             continue
         previous = current
         if good:
@@ -101,11 +108,25 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
             return int(bool(report["stopped"]))
 
 
-def _stamp(path: Path | str) -> Stamp | None:
+class _Changed(Exception):
+    """A read crossed a save. Drop the entire turn, including its cache entry."""
+
+
+def _read(path: Path, expected: Stamp | None) -> str:
+    # A symlink can switch twice while the path has identical stamps at
+    # both ends of a turn. Check the actual file that supplied the bytes.
+    with path.open(encoding="utf-8") as stream:
+        data = stream.read()
+        if _stamp(stream.fileno()) != expected:
+            raise _Changed
+        return data
+
+
+def _stamp(path: Path | str | int) -> Stamp | None:
     try:
         s = os.stat(path)
         return s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
 
 
@@ -147,6 +168,10 @@ class _Watch:
         if not self.dirs or any(_stamp(p) != stamp for p, stamp in self.dirs.items()):
             self.paths = [str(p / "__init__.py") for p in self.use.parents]
             self.dirs.clear()
+            if self.file.suffix == ".py" and self.use != Path("."):
+                # The compiler can also import helpers from the command directory.
+                self.dirs[Path(".")] = _stamp(".")
+                self.paths.extend(str(p) for p in Path(".").glob("*.py"))
             # Include the whole private tree copied by Builds.stage. Only
             # the kinds beside schema.toml are generated. A nested file of
             # the same name can be a helper imported by the rule.
@@ -162,8 +187,14 @@ class _Watch:
                 self.paths.extend(["Cargo.lock", "Cargo.toml", "Makefile", "rust-toolchain.toml", ".cargo/config.toml"])
                 for crate in ("engine", "rust", "loxodrome-rs", "schema", "digest"):
                     self.scan(Path(crate), (".rs", ".toml"))
-        paths = [*self.paths, str(self.file), str(self.settings), str(self.use / "schema.toml")]
-        return dict(sources={p: _stamp(p) for p in paths}, tools={p: _stamp(p) for p in self.tools}, **self.primary())
+        paths = [*self.paths, *self.compiler.imports, str(self.file), str(self.settings), str(self.use / "schema.toml")]
+        parents = set(self.use.parents) | {Path(p).parent for p in self.compiler.imports}
+        return dict(
+            sources={p: _stamp(p) for p in paths},
+            folders={**self.dirs, **{p: _stamp(p) for p in parents}},
+            tools={p: _stamp(p) for p in self.tools},
+            **self.primary(),
+        )
 
     def primary(self) -> Record:
         return dict(
@@ -177,15 +208,16 @@ class _Watch:
 
     def scan(self, folder: Path, suffixes: tuple[str, ...]) -> None:
         self.dirs[folder] = _stamp(folder)
-        with suppress(FileNotFoundError), os.scandir(folder) as entries:
+        with suppress(FileNotFoundError, NotADirectoryError), os.scandir(folder) as entries:
             for entry in entries:
-                if entry.is_dir(follow_symlinks=False) and folder != self.use and entry.name != "__pycache__":
+                if entry.is_dir(follow_symlinks=False) and folder != self.use:
                     self.scan(Path(entry.path), suffixes)
                 elif entry.name.startswith("words.") or entry.name.endswith(suffixes):
                     if folder != self.use or Path(entry.name).stem != "kinds":
                         self.paths.append(entry.path)
 
-    def compile(self, sources: Record) -> None:
+    def compile(self, current: Record) -> None:
+        sources = current["sources"]
         changed = {Path(p) for p in self.sources.keys() | sources.keys() if self.sources.get(p) != sources.get(p)}
         if self.sources and Path("Makefile").is_file():
             if any(p.suffix == ".wasm" for p in changed):
@@ -196,11 +228,16 @@ class _Watch:
         key = base + fingerprint([str(self.file)], False)
         module = self.compiler.cache.get(key)
         if module is None:
-            module = self.compiler.build(self.rebuild, base)
-            # A second save can land between reading the key and copying the project.
-            if self.inputs()["sources"] != sources:
-                self.compiler.staged = None
-                raise SchemaError("inputs changed during build")
+            try:
+                module = self.compiler.build(self.rebuild, base)
+            except BrokenPipeError:
+                self.compiler.close()
+                module = self.compiler.build(self.rebuild, base)
+        # A second save can land between reading the key and copying the project.
+        after = self.inputs()
+        if any(after[k] != current[k] for k in ("sources", "folders", "tools")):
+            self.compiler.staged = None
+            raise _Changed
         if self.module is None or module.layout != self.layout or self.module.measures != module.measures:
             measures = [core.Measures(module.layout, data) for data in module.measures]
         else:
@@ -235,12 +272,12 @@ class _Watch:
         if current["tools"] != self.tools:
             raise SchemaError("The installed tools changed. Restart lox watch.")
         if not self.sources or current["sources"] != self.sources:
-            self.compile(current["sources"])
+            self.compile(current)
         assert self.module is not None
-        settings = self.settings.read_text(encoding="utf-8")
+        settings = _read(self.settings, current["settings"])
         section = self.module.section
-        override = self.override.read_text(encoding="utf-8") if current["override"] else settings
-        profile = self.profile.read_text(encoding="utf-8") if self.profile else ""
+        override = _read(self.override, current["override"]) if current["override"] else settings
+        profile = _read(self.profile, current["profile"]) if self.profile else ""
         self._select(settings, override)
         examples = []
         trial = False
@@ -256,7 +293,7 @@ class _Watch:
         if self.opened is not None:
             core.select(self.opened)
         if self.map_stamp != current["rows"] or not current["rows"]:
-            data = self.rows.read_text(encoding="utf-8")
+            data = _read(self.rows, current["rows"])
             if not self.map_stamp or data != self.raw:
                 if not (
                     self.opened is not None
