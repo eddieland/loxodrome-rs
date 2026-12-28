@@ -32,8 +32,12 @@ In a checkout with the locked Node dependencies, TypeScript keeps its
 checker open and takes a new snapshot for every edited rule. Declarations
 still run in a separate process with a time limit. With inherited settings
 or custom import paths the checker and module are rebuilt on each save.
-Rust keeps a private
-Cargo target directory, including the usual optimization and overflow checks.
+
+Rust keeps a private Cargo target with the usual optimization and overflow
+checks. After an interrupted build or an edit that preserves an old file
+time, watch discards that target. The next Rust build can take as long as
+the first.
+
 The watcher remembers up to four successful Wasm builds by input contents.
 A change to the installed engine requires restarting the watcher.
 A limit edit can reuse the open map and saved readings. The new settings

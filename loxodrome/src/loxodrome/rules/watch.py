@@ -138,6 +138,7 @@ class _Watch:
         self.override = Path("target/try", self.use, self.settings.name)
         self.sources: Record = {}
         self.compiler = Compiler(work, file)
+        self.cargo: tuple[int, Record] | None = None
         self.fresh = False
         self.module: Module | None = None
         self.active: Module | None = None
@@ -230,6 +231,22 @@ class _Watch:
                     if folder != self.use or Path(entry.name).stem != "kinds":
                         self.paths.append(entry.path)
 
+    def _prepare_target(self, sources: Record) -> None:
+        # Cargo and schema build scripts can judge freshness by mtime.
+        # Keep the private target only for input changes visibly newer
+        # than its last completed build. Failed or racing builds do not
+        # establish a comparison point, even if an undo hits the Wasm cache.
+        target = self.work / "cargo"
+        previous, self.cargo = self.cargo, None
+        if not target.exists():
+            return
+        if previous:
+            finished, old = previous
+            changed = (p for p in old.keys() | sources.keys() if old.get(p) != sources.get(p))
+            if all((stamp := sources.get(p)) and stamp[1] > finished for p in changed):
+                return
+        shutil.rmtree(target)
+
     def compile(self, current: Record) -> None:
         sources = current["sources"]
         changed = {Path(p) for p in self.sources.keys() | sources.keys() if self.sources.get(p) != sources.get(p)}
@@ -244,7 +261,9 @@ class _Watch:
             self.compiler.close()
         self.compiler.reusable = current["reusable"]
         module = self.compiler.cache.get(key) if self.compiler.reusable else None
+        built = module is None
         if module is None:
+            self._prepare_target(sources)
             try:
                 module = self.compiler.build(self.rebuild, base, self._retire if self.file in changed else None)
             except BrokenPipeError:
@@ -255,6 +274,8 @@ class _Watch:
         if any(after[k] != current[k] for k in ("sources", "folders", "tools", "reusable")):
             self.compiler.staged = None
             raise _Changed
+        if built and (self.work / "cargo").is_dir():
+            self.cargo = time.time_ns(), sources
         if self.module is None or module.layout != self.layout or self.module.measures != module.measures:
             measures = [core.Measures(module.layout, data) for data in module.measures]
         else:

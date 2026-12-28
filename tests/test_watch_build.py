@@ -146,3 +146,22 @@ def test_imported_package_beside_the_park(tmp_path: Path) -> None:
         changed = answer()
         assert len(changed["examples"]) == 7
         assert changed["judge"] == _fresh(tmp_path)
+
+
+def test_private_cargo_target_needs_a_newer_input(tmp_path: Path) -> None:
+    session = watch._Watch(tmp_path, RULE.with_suffix(".rs"), MAP, None)
+    target = tmp_path / "cargo"
+    target.mkdir()
+    key = str(session.file)
+    previous = {key: (1, 1, 1, 80)}
+    session.cargo = (20, previous)
+    session._prepare_target({key: (1, 21, 21, 80)})
+    assert target.is_dir()
+    # A different inode with the original mtime can fool Cargo.
+    session.cargo = (20, previous)
+    session._prepare_target({key: (2, 1, 21, 80)})
+    assert not target.exists()
+    # An interrupted build may leave an incomplete target.
+    target.mkdir()
+    session._prepare_target(previous)
+    assert not target.exists()
