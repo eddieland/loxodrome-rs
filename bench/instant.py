@@ -143,8 +143,11 @@ def rss(pid: int) -> int:
     return pages(pid) * os.sysconf("SC_PAGE_SIZE") // 1024
 
 
-def measure(proc: subprocess.Popen[bytes]) -> tuple[bytes, int, int]:
+def measure(proc: subprocess.Popen[bytes], sample_memory: bool) -> tuple[bytes, int, int]:
     """Drain the pipe until a complete verdict arrives, sampling memory in parallel."""
+    assert proc.stdout is not None
+    if not sample_memory:
+        return proc.stdout.readline(), monotonic_ns(), 0
     peak = 0
     done = threading.Event()
 
@@ -157,7 +160,6 @@ def measure(proc: subprocess.Popen[bytes]) -> tuple[bytes, int, int]:
     thread = threading.Thread(target=sample)
     thread.start()
     try:
-        assert proc.stdout is not None
         line = proc.stdout.readline()
         return line, monotonic_ns(), peak
     finally:
@@ -173,7 +175,17 @@ def verdict(line: bytes) -> bytes:
     return report + b', "diff": ' + changes
 
 
-def run(root: Path, env: dict[str, str], language: str, rows: int, turns: int, edits: int, verify: bool) -> None:
+def run(
+    root: Path,
+    env: dict[str, str],
+    language: str,
+    rows: int,
+    turns: int,
+    edits: int,
+    verify: bool,
+    *,
+    sample_memory: bool,
+) -> None:
     """Collect a cold answer followed by independent, novel rule and snapshot edits."""
     source = RULE.with_suffix(f".{language}")
     rule = source.read_text()
@@ -204,7 +216,7 @@ def run(root: Path, env: dict[str, str], language: str, rows: int, turns: int, e
                 start = monotonic_ns()
                 proc = subprocess.Popen(command, env=env, cwd=root, stdout=subprocess.PIPE)
             assert proc is not None
-            line, end, peak = measure(proc)
+            line, end, peak = measure(proc, sample_memory)
             answer = json.loads(line)
             assert "judge" in answer and not answer["judge"]["stopped"] and not answer["judge"]["problems"], line[:2000]
             findings = answer["judge"]["findings"]
@@ -231,10 +243,10 @@ def run(root: Path, env: dict[str, str], language: str, rows: int, turns: int, e
                         rows=rows,
                         event=event,
                         wall=(end - start) / 1e6,
-                        MiB=peak / 1024,
                         calls=answer["calls"],
                         findings=len(keys),
                         sha256=hashlib.sha256(verdict(line)).hexdigest(),
+                        **({"MiB": peak / 1024} if sample_memory else {}),
                         **phases,
                     )
                 ),
@@ -254,7 +266,7 @@ def table() -> None:
         groups[row["language"], row["rows"], row["event"]].append(row)
     if not groups:
         return
-    columns = ["wall", "MiB", "calls"] + [key for key in PHASES if key in row]
+    columns = [key for key in ("wall", "MiB", "calls", *PHASES) if key in row]
     print("language rows event N", *columns)
     for key, data in groups.items():
         values = []
@@ -274,6 +286,7 @@ def main() -> None:
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--phases", action="store_true")
     parser.add_argument("--verify", action="store_true", help="compare every answer with --once outside the clock")
+    parser.add_argument("--no-rss", action="store_true", help="time only the pipe, without sampling memory")
     parser.add_argument("--table", action="store_true")
     args = parser.parse_args()
     if args.table:
@@ -294,7 +307,16 @@ def main() -> None:
                 with TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     env = checkout(root, args.phases)
-                    run(root, env, language, n, args.turns, args.edits if n % 100 == 0 else 0, args.verify)
+                    run(
+                        root,
+                        env,
+                        language,
+                        n,
+                        args.turns,
+                        args.edits if n % 100 == 0 else 0,
+                        args.verify,
+                        sample_memory=not args.no_rss,
+                    )
 
 
 if __name__ == "__main__":
