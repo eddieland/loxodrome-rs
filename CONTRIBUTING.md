@@ -17,10 +17,11 @@ make lint test
 ```bash
 make test-native
 make test-package
+make test-frozen
 ```
 
-The first is about the Python package and `loxodrome-rs`: all of distances, and the types of `loxodrome.rules`. The second is the rest, except that no compiled rule runs. The third builds the rules of `tests/park` in all languages and compares every host with Python; it takes some minutes the first time. The last packs the private JavaScript package and runs a consumer outside the checkout. It needs the
-`rust-docs` toolchain component for license texts. CI runs these checks on each pull request. `make help` lists the rest.
+The first is about the Python package and `loxodrome-rs`: all of distances, and the types of `loxodrome.rules`. The second is the rest, except that no compiled rule runs. The third builds the rules of `tests/park` in all languages and compares every host with Python; it takes some minutes the first time. The fourth packs the private JavaScript package and runs a consumer outside the checkout. It needs the
+`rust-docs` toolchain component for license texts. The last rebuilds the [frozen rules](tests/frozen) in all three languages and checks their answers. For edits to that folder, [append a change and give the repair](docs/rule-changes.md). CI runs these checks on each pull request. `make help` lists the rest.
 
 One test in seconds:
 

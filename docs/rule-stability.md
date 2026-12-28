@@ -2,7 +2,8 @@
 
 Keep source, settings, schema and examples together. Rebuild everything else.
 The [park comparison](rule-history.md) shows why. A stable promise can change.
-It takes a failing test, a note explaining the change and a way to update old rules.
+It takes a [frozen test](../tests/frozen), a [change note and a repair](rule-changes.md).
+Run `lox upgrade FOLDER` to preview mechanical edits.
 
 ## Stable
 

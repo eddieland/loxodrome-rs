@@ -1,0 +1,5 @@
+trial = true
+severity = "info"
+min_apart_mm = 1000
+range = [500, 1500]
+why = "Leave a passage between each pair of posts."

@@ -5,6 +5,9 @@ A rule judges one thing or one link at a time. It can return one measurement or 
 See [what stays stable for authors](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-stability.md)
 and [which old rules still build](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-history.md).
 
+Run `lox upgrade FOLDER` to preview [repairs](https://github.com/eddieland/loxodrome-rs/blob/main/docs/rule-changes.md)
+and add `--write` to apply them.
+
 ## Where does a finding get its position?
 
 The rule can point anywhere it has a valid place. In `post.clear` it chooses the closest point on the net. In `swing.room` it makes no choice.

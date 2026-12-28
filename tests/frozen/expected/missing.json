@@ -1,0 +1,21 @@
+{
+  "active": {
+    "findings": [
+      ["schema.missing_target", "schema.missing_target/C@into", ["C"], 0, "values", 1, "error", 0, 0]
+    ],
+    "gaps": [
+      ["chute.ends", "chute.ends/C", ["C"], "schema", "H"],
+      ["chute.grade", "chute.grade/C", ["C"], "missing_height", "C"],
+      ["chute.run", "chute.run/C", ["C"], "missing_height", "C"],
+      ["post.near", "post.near/S/P", ["S", "P"], "missing_table", "post"]
+    ],
+    "passed": ["frame.posts/S", "frame.sheet/S"],
+    "not_in_data": {}
+  },
+  "trial": {
+    "findings": [],
+    "gaps": [],
+    "passed": [],
+    "not_in_data": {}
+  }
+}

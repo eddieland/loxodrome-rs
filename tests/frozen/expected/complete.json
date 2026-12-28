@@ -1,0 +1,30 @@
+{
+  "active": {
+    "findings": [
+      ["chute.band", "chute.band/A@B", ["A", "B"], 1500, "mm", 1000, "error", 10000, 0],
+      ["chute.ends", "chute.ends/A", ["A"], 500, "mm", 300, "error", 20000, 0],
+      ["chute.grade", "chute.grade/A", ["A"], 898, "", 500, "error", 0, 0],
+      ["chute.run", "chute.run/A", ["A"], 2500, "mm", 2000, "error", 0, 0],
+      ["frame.posts", "frame.posts/S%25%2F%23%40", ["S%/#@"], 3, "", 2, "warning", 0, 10000],
+      ["net.tested", "net.tested/N", ["N"], 199, "kg", 200, "error", 0, 0],
+      ["pit.size", "pit.size/H", ["H"], 123, "", 400, "warning", 15000, -5000],
+      ["post.near", "post.near/S%25%2F%23%40/P", ["S%/#@", "P"], 1106, "mm", 200, "error", 0, 0],
+      ["post.near", "post.near/S%25%2F%23%40/P", ["S%/#@", "P"], 1106, "mm", 200, "error", 0, 0],
+      ["post.near", "post.near/S%25%2F%23%40/Q", ["S%/#@", "Q"], 1106, "mm", 200, "error", 7000, 0],
+      ["post.room", "post.room/Q@N", ["Q", "N"], 0, "mm", 1500, "warning", 7000, 0]
+    ],
+    "gaps": [
+      ["chute.grade", "chute.grade/B", ["B"], "cannot_measure", "B"]
+    ],
+    "passed": ["chute.run/B", "frame.posts/N", "frame.sheet/N", "frame.sheet/S%25%2F%23%40", "post.load/P", "post.load/Q", "post.near/N/P"],
+    "not_in_data": {}
+  },
+  "trial": {
+    "findings": [
+      ["post.pair", "post.pair/P@Q", ["P", "Q"], 779, "mm", 1000, "info", 0, 0]
+    ],
+    "gaps": [],
+    "passed": [],
+    "not_in_data": {}
+  }
+}

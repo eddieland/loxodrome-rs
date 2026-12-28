@@ -147,6 +147,8 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 Before writing a set of rules, see [what stays stable](docs/rule-stability.md)
 and [how older sources fared](docs/rule-history.md).
+For an old rule, [review the changes](docs/rule-changes.md).
+Run `lox upgrade FOLDER` for a diff. Add `--write` to apply it.
 
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 

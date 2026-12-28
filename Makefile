@@ -159,6 +159,7 @@ lint: types measures ## Check format, lints and types
 	uv sync -q --locked
 	uv run lox check example/playground
 	uv run lox check tests/park
+	uv run lox check tests/frozen
 	uv run lox check tests/survey
 	uv run lox check example/nightly
 	uv run ruff check
@@ -370,3 +371,17 @@ test-geometry: page/engine.wasm types ## Check the park survey with all three co
 	$(call script,tests/survey,chute_drop,target/chute_drop.ts.wasm)
 	$(call script,tests/survey,chute_exit,target/chute_exit.ts.wasm)
 	node tests/geometry.mjs
+
+# One implementation per language. Keep the compiled files apart too.
+fixed = tests/frozen
+fixtures = $(sort $(basename $(notdir $(wildcard $(fixed)/rules/*.toml))))
+frozen = target/frozen
+
+.PHONY: test-frozen
+test-frozen: node_modules/.package-lock.json ## Build the frozen rules unchanged and check their examples and maps
+	@mkdir -p $(frozen)
+	@$(schema) typescript $(fixed)/schema.toml > $(fixed)/kinds.ts
+	@uv sync -q --locked
+	$(foreach name,$(fixtures),$(call rust,$(fixed),$(name),$(frozen)/$(name).rs.wasm,$(frozen)) && ) true
+	$(foreach name,$(fixtures),$(call typescript,$(fixed),$(name),$(frozen)/$(name).ts.wasm,$(frozen)/$(name)) && ) true
+	.venv/bin/python -m tests.frozen_rules
