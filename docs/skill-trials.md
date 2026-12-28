@@ -72,3 +72,21 @@ No accuracy gain. All three guided answers took less reading.
 | Compare two pear surveys. Save both JSON reports with passes. Only A cleared. B became unknown and C vanished. | yes / 24 / 10113 | yes / 19 / 8535 | None |
 | Judge three docks on trial. Explain exit zero, warning, pass and gap. Save and verify an archive. | yes / 20 / 6312 | yes / 16 / 8614 | None. More reading with help. |
 | Inspect three racks offline. Trace six against five, text instead of a count, and equality. Check exit 4 and HTML. | no / 30 / 16415 | yes / 21 / 21977 | Alone, lost the status by running a listing afterwards. Both diagnoses and pages were right. More reading with help. |
+
+## Debug a rule
+
+The first draft cost more time and reading on every task. I replaced
+the long JSON walkthrough with a short trace and moved the symptom
+table to a reference. Three fresh agents tried the revision against
+the original checks and controls.
+
+| Task and check | Alone | First draft | Revision |
+| --- | --- | --- | --- |
+| Trace an uncounted tree that passed as zero. Make it a gap and add a regression. | yes / 30 / 16423 | yes / 36 / 21350 | yes / 24 / 7182 |
+| Explain why examples pass. Correct only the dock profile from seven to five and show both traces. | yes / 25 / 15101 | yes / 42 / 16832 | yes / 20 / 7057 |
+| Trace a rack stop to indexing an empty list. Pin at the first label or the rack. Keep an omitted list unknown. | yes / 36 / 20619 | yes / 38 / 24076 | yes / 37 / 12411 |
+
+All final repairs passed, including a separate omitted-list map.
+Two first-draft agents used the field name as a gap reason before
+correcting it. The revision spells out the reason. It saved reading
+on all three tasks. The rack repair still took a second longer.
