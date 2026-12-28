@@ -206,34 +206,13 @@ def cases(long: bool) -> None:
         y = draw([(1000000, -2000000), (3000000, step), (5000000, -step), (6000000, 3000000)])
         ring = draw([(-1000000, -3000000), (7000000, -3000000), (7000000, 2000000), (2000000, 2000000)])
 
-        # Choose integer rows before calling the engine. Within 10 nm
-        # of a plane half-step binary and decimal can choose adjacent
-        # grids. Exercise those separately against the projection bound.
-        def stable(pt: e.Row, origins: list[e.Row]) -> e.Row:
-            for n in range(50):
-                candidate = (
-                    (pt[0] + n * (1001 if abs(pt[1]) > 89900000000 else 1) + 180000000000) % 360000000000
-                    - 180000000000,
-                    pt[1] + n,
-                )
-                if all(not e.ambiguous(o, candidate) and not e.ambiguous(candidate, o) for o in origins):
-                    return candidate
-            raise AssertionError(pt)
-
-        x[-1] = stable(x[-1], [x[0]])
-        origins = [x[0], x[-1]]
-        y = [stable(pt, origins) for pt in y]
-        x[1] = stable(x[1], origins)
-        ring[0] = stable(ring[0], origins + y[:1])
-        ring[-1] = stable(ring[-1], origins + ring[:1] + y[:1])
-        ring[1:3] = [stable(pt, origins + [ring[0], ring[-1]]) for pt in ring[1:3]]
         result = test_case(x, y, ring, i % 4 == 0)
         # Reversal changes walking direction, never the topology of these wide crossings.
         assert result == test_case(x[::-1], y, ring[::-1])
         assert result == test_case(x[:1] + x, y, ring)
         test_case(
-            [stable(v, [x[0]]) for v in draw([(0, 0), (10000000, 0), (2000000, step)])],
-            [stable(v, [x[0]]) for v in draw([(0, step), (9000000, 2 * step)])],
+            draw([(0, 0), (10000000, 0), (2000000, step)]),
+            draw([(0, step), (9000000, 2 * step)]),
             [ring[j] for j in (0, 2, 3, 1)],
         )
     print("Grid, topology and profiles agree")

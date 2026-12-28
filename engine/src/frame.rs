@@ -53,6 +53,7 @@ pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
 /// Plane that touches the ellipsoid at one position.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocalFrame {
+  position: GridPosition,
   origin: Ecef,
   east: [f64; 3],
   north: [f64; 3],
@@ -64,6 +65,7 @@ impl LocalFrame {
     let (sin_lat, cos_lat) = sin_cos(position.lat_ndeg);
     let (sin_lon, cos_lon) = sin_cos(position.lon_ndeg);
     Self {
+      position,
       origin: ecef(position.lat_ndeg, position.lon_ndeg),
       east: [-sin_lon, cos_lon, 0.0],
       north: [-sin_lat * cos_lon, -sin_lat * sin_lon, cos_lat],
@@ -78,10 +80,41 @@ impl LocalFrame {
       point[2] - self.origin[2],
     ];
     let along = |axis: [f64; 3]| axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
-    [
-      (along(self.east) * 1e6).round() as i64,
-      (along(self.north) * 1e6).round() as i64,
-    ]
+    let um = [self.east, self.north].map(|axis| along(axis) * 1e6);
+    // Subtraction of two Earth-sized coordinates can lose nanometres.
+    // At a rounding boundary recompute from the original angular steps.
+    // Keep synthetic points (e.g. a split survey arc) off the map grid.
+    if um.iter().any(|x| (x - x.round()).abs() >= 0.48) {
+      let at = to_grid(point);
+      if ecef(at.lat_ndeg, at.lon_ndeg) == point {
+        return self.displacement(at).map(|m| (m * 1e6).round() as i64);
+      }
+    }
+    um.map(|v| v.round() as i64)
+  }
+
+  /// The same dot products without subtracting two rounded radii.
+  fn displacement(&self, at: GridPosition) -> [f64; 2] {
+    let a = self.position.lat_ndeg;
+    let b = at.lat_ndeg;
+    let radians = |n: i64| (n as f64 / NDEG as f64).to_radians();
+    let lat = radians(b - a);
+    let lon = radians((at.lon_ndeg - self.position.lon_ndeg + 180 * NDEG).rem_euclid(360 * NDEG) - 180 * NDEG);
+    let e2 = FLATTENING * (2. - FLATTENING);
+    // Evaluate cos near a pole from the small angle to the axis.
+    let cos = |ndeg: i64| libm::sin(radians(90 * NDEG - ndeg.abs()));
+    let (sa, sb) = (libm::sin(radians(a)), libm::sin(radians(b)));
+    let root = |s: f64| (1. - e2 * s * s).sqrt();
+    let (ra, rb) = (root(sa), root(sb));
+    let normal = SEMI_MAJOR_M / rb;
+    // Write sin(b) - sin(a) as a product. Rationalising ra - rb
+    // gives the difference of N sin(latitude), N the normal radius.
+    let ds = 2. * libm::cos(radians(a + b) / 2.) * libm::sin(lat / 2.);
+    let change = normal * ds * (1. + e2 * sa * (sa + sb) / (ra * (ra + rb)));
+    let half = libm::sin(lon / 2.);
+    let east = normal * cos(b) * libm::sin(lon);
+    let north = normal * (libm::sin(lat) + 2. * sa * cos(b) * half * half) - e2 * cos(a) * change;
+    [east, north]
   }
 
   /// Project a whole line.

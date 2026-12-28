@@ -177,3 +177,22 @@ fn a_post_on_the_search_circle_is_found_in_both_directions() {
     assert_eq!(thing_distance(line, p), 1411.);
   }
 }
+
+#[test]
+fn a_touch_survives_a_change_of_longitude_at_a_half_step() {
+  let y = 60_000_020_000_i64;
+  for x in [0, 40_000, -179_000_000_000_i64] {
+    let mut map = open();
+    let rows = json!({"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[x,y+10000,0],[x-40000,y,0]]},
+      {"id":"B","plan":[[x-30000,y,0],[x-50000,y,0]]}
+    ]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    judge(map);
+    may_look(1.);
+    // The northings at the three ends round to -1114122 µm.
+    assert_eq!(all(crate::session::crossings(0, 1)).len(), 1);
+    assert_eq!(thing_distance(0, 1), 0.);
+    assert_eq!(all(near_thing(0, kinds(&[0]), 0.)), [1]);
+  }
+}

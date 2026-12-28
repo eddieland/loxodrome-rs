@@ -149,6 +149,27 @@ def bands(rows: Rows, answers: Answers) -> None:
 
 
 def boundaries(h: Hosts) -> None:
+    y = 60000020000
+    for a, b, count in [
+        ([(0, y + 10000), (-40000, y)], [(-30000, y), (-50000, y)], 1),
+        ([(40000, y + 10000), (20000, y - 10000), (0, y + 10000)], [(40000, y - 20000), (10000, y)], 1),
+    ]:
+        # A missed touch hides a required height survey. An invented
+        # second crossing exceeds the generated count limit.
+        probe = dict(
+            crs=CRS,
+            slide=[dict(id="S", geometry=b)],
+            net=[],
+            post=[],
+            pit=[],
+            chute=[dict(id="C", geometry=[[*q, None] for q in a], is_wet=False)],
+        )
+        result = h.compare(probe)
+        expected = p.contacts(park.drawing(a[0], a), park.drawing(a[0], b))
+        assert len(expected) == count
+        park.expect(result, "hunt.hits/C", count > 1, count)
+        findings = [k for k in result.elements() if k[1].startswith("chute.surveys/C@S#")]
+        assert len(findings) == count and all(k[0] == "finding" and k[2] == 1 for k in findings)
     rows = limits()
     bands(rows, h.compare(rows))
     rows["chute"] = [

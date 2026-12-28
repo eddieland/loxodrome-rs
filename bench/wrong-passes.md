@@ -141,6 +141,19 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   on each side. A slope or average still needs both ends. See
   `one_observation_suffices_for_a_spot_but_not_a_rate`.
 
+* **Missed end touch and extra crossing**. Let y = 60000020000. Draw
+  (0,y+10000) to (−40000,y) against (−30000,y) to (−50000,y). In the
+  first plane all three northings round to −1114122 µm. Subtracting
+  rounded Earth coordinates took −1114122.499289… to the other cell.
+  The old engine found no crossing and a gap of 0.49999955 µm. Moving
+  the drawing west by 179° restored the touch. In the opposite direction
+  the same error added a second crossing of (40000,y+10000),
+  (20000,y−10000), (0,y+10000) against (40000,y−20000), (10000,y).
+  Within 20 nm of a half-step compute the displacement from the original
+  angular differences. This is a second evaluation, with the same grid
+  and comparison. See
+  `a_touch_survives_a_change_of_longitude_at_a_half_step`.
+
 ## Independent checks
 
 [earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,
@@ -151,12 +164,10 @@ double edges. [profiles.py](../tests/hunt/profiles.py) fits polynomials
 through three samples, compares every pair of sites and integrates by
 completing the square. These modules do not load the engine.
 
-[check.py](../tests/hunt/check.py) calls the public words. For exact
-grid comparisons it chooses rows before opening a map, moving a vertex
-if a projected coordinate falls within 10 nm of a half µm. A separate
-unscreened sweep checks the projection itself (0.718 µm absolute at the
-origin in this experiment). Binary64 and decimal can choose neighbouring
-grid cells there. Numeric test thresholds are diagnostic, never a waiver
+[check.py](../tests/hunt/check.py) calls the public words, including
+coordinates less than 10 nm from a half µm. A separate sweep checks the
+projection itself (0.718 µm absolute at the origin in this experiment).
+Numeric test thresholds are diagnostic, never a waiver
 for a different verdict. They are not guaranteed error bounds.
 
 [park.py](../tests/hunt/park.py) computes verdicts independently on
