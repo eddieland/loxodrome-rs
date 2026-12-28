@@ -59,6 +59,8 @@ class Compiler:
     def __init__(self, work: Path, file: Path) -> None:
         self.work, self.file = work, file
         self.live = False
+        self.staged: bytes | None = None
+        self.files: dict[str, tuple[int, int, int]] = {}
         self.worker: subprocess.Popen[bytes] | None = None
         self.cache: OrderedDict[bytes, Module] = OrderedDict()
 
@@ -80,9 +82,16 @@ class Compiler:
                 proc.stdout.close()
             proc.wait()
 
-    def build(self, rebuild: bool) -> Module:
+    def build(self, rebuild: bool, base: bytes) -> Module:
         """Run one clean import and return only a completed build."""
         warm = self.live and sys.platform == "linux" and self.file.suffix == ".py"
+        refresh = (
+            self.file.is_file()
+            and self.staged == base
+            and self.worker is not None
+            and self.files == _snapshot(self.work / "source")
+        )
+        self.staged = None
         output = self.work / "rule.wasm"
         output.unlink(missing_ok=True)
         log = self.work / "diagnostics"
@@ -103,12 +112,15 @@ class Compiler:
         try:
             if warm:
                 assert proc.stdin and proc.stdout
-                proc.stdin.write(b"1" if rebuild else b"0")
+                proc.stdin.write(b"F" if refresh else b"1" if rebuild else b"0")
                 proc.stdin.flush()
                 status = proc.stdout.read(1)
                 if not status:
                     self.close()
-                failed = status != b"+"
+                failed = status not in (b"+", b"*")
+                if status == b"+" and output.is_file():
+                    self.files = _snapshot(self.work / "source")
+                    self.staged = base
             else:
                 failed = proc.wait() != 0
                 self.close()
@@ -153,13 +165,37 @@ def fingerprint(paths: list[str], rebuild: bool) -> bytes:
     return digest.digest()
 
 
-def _compile(work: Path, file: Path, rebuild: bool) -> int:
+def _snapshot(root: Path) -> dict[str, tuple[int, int, int]]:
+    """Detect writes from an import, including new packages and helper files."""
+
+    def files(folder: Path) -> dict[str, tuple[int, int, int]]:
+        entries: dict[str, tuple[int, int, int]] = {}
+        with os.scandir(folder) as children:
+            for child in children:
+                stat = child.stat(follow_symlinks=False)
+                entries[child.path] = (stat.st_ino, stat.st_ctime_ns, stat.st_size)
+                if child.is_dir(follow_symlinks=False):
+                    entries.update(files(Path(child.path)))
+        return entries
+
+    return files(root)
+
+
+def _compile(work: Path, file: Path, rebuild: bool, *, refresh: bool = False, warm: bool = False) -> int:
     builds = Builds(work)
     try:
-        if builds.root.exists():
-            shutil.rmtree(builds.root)
-        builds.stage(file.parent.parent, measures=True if rebuild else None)
+        if refresh:
+            shutil.copyfile(file, builds.root / file)
+            builds.prepared.add(file.parent.parent)
+        else:
+            if builds.root.exists():
+                shutil.rmtree(builds.root)
+            builds.stage(file.parent.parent, measures=True if rebuild else None)
+        before = _snapshot(builds.root) if warm else {}
         (work / "rule.wasm").write_bytes(builds.module(file))
+        if warm and before != _snapshot(builds.root):
+            # Discard the private copy on the next request.
+            return 2
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
         print(problem, file=sys.stderr)
         return 1
@@ -180,12 +216,12 @@ def _serve(work: Path, file: Path) -> None:
             os.dup2(2, 1)
             with open(os.devnull) as empty:
                 os.dup2(empty.fileno(), 0)
-            status = _compile(work, file, request == b"1")
+            status = _compile(work, file, request == b"1", refresh=request == b"F", warm=True)
             sys.stderr.flush()
             sys.stdout.flush()
             os._exit(status)
         _, code = os.waitpid(pid, 0)
-        os.write(1, b"+" if code == 0 else b"-")
+        os.write(1, {0: b"+", 2: b"*"}.get(os.waitstatus_to_exitcode(code), b"-"))
 
 
 if __name__ == "__main__":

@@ -273,6 +273,8 @@ def main() -> None:
     if args.table:
         table()
         return
+    if args.phases and Path("loxodrome/src/loxodrome/rules/watch_build.py").exists():
+        parser.error("--phases needs the original worker at d33cd87. Omit --phases for live timings.")
     if args.verify and args.phases:
         parser.error("use --verify separately from --phases")
     if not (0 <= args.turns <= 1000 and 0 <= args.edits <= 1000):

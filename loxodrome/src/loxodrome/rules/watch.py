@@ -145,9 +145,13 @@ class _Watch:
         if not self.dirs or any(_stamp(p) != stamp for p, stamp in self.dirs.items()):
             self.paths = [str(p / "__init__.py") for p in self.use.parents]
             self.dirs.clear()
-            self.scan(self.use, (".toml", ".rs", self.file.suffix))
-            self.scan(self.use / "rules", (self.file.suffix, ".toml"))
-            self.scan(self.use / "measures", (".wasm", ".rs", ".toml"))
+            # Include the whole private tree copied by Builds.stage. Only
+            # the kinds beside schema.toml are generated. A nested file of
+            # the same name can be a helper imported by the rule.
+            suffixes = (".toml", ".py", ".ts", ".rs")
+            self.scan(self.use, suffixes)
+            for name in ("rules", "measures"):
+                self.scan(self.use / name, (*suffixes, ".wasm"))
             if self.file.suffix == ".ts":
                 self.paths.extend(["tsconfig.json", "package.json", "package-lock.json"])
                 self.scan(Path("typescript"), (".mjs", ".ts"))
@@ -176,7 +180,7 @@ class _Watch:
                 if entry.is_dir(follow_symlinks=False) and folder != self.use and entry.name != "__pycache__":
                     self.scan(Path(entry.path), suffixes)
                 elif entry.name.startswith("words.") or entry.name.endswith(suffixes):
-                    if entry.name not in ("kinds.py", "kinds.ts") and Path(entry.path) != self.profile:
+                    if folder != self.use or Path(entry.name).stem != "kinds":
                         self.paths.append(entry.path)
 
     def compile(self, sources: Record) -> None:
@@ -186,12 +190,14 @@ class _Watch:
                 self.rebuild = False
             elif any(p.name == "schema.toml" or self.use / "measures" in p.parents for p in changed):
                 self.rebuild = True
-        key = fingerprint(list(sources), self.rebuild)
+        base = fingerprint([p for p in sources if p != str(self.file)], self.rebuild)
+        key = base + fingerprint([str(self.file)], False)
         module = self.compiler.cache.get(key)
         if module is None:
-            module = self.compiler.build(self.rebuild)
+            module = self.compiler.build(self.rebuild, base)
             # A second save can land between reading the key and copying the project.
             if self.inputs()["sources"] != sources:
+                self.compiler.staged = None
                 raise SchemaError("inputs changed during build")
         if self.module is None or module.layout != self.layout or self.module.measures != module.measures:
             measures = [core.Measures(module.layout, data) for data in module.measures]
