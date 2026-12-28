@@ -140,3 +140,43 @@ median / p95 sizes in bytes were 41,904 / 42,947 for Python,
 3,001,998 / 3,002,696 for Rust and 40,978 / 41,985 for TypeScript.
 Count the files under `target/decision-final/evidence/LANGUAGE/*/*.rec`.
 The Rust line information is particularly expensive.
+
+## Check all the park bytes
+
+The custom measurement module embeds the build path in a Rust panic
+location. Building in two different directories first produced different
+digests for that input, which then changed the rules using it. To hold
+the input fixed, build in the same absolute directory for both revisions
+or remap that prefix when building the reference module. These were
+the reference commands here, from the reference tree after `make measures`.
+
+```sh
+cargo rustc --locked --lib --profile rule --target wasm32-unknown-unknown \
+  -p park-measures -- --remap-path-prefix=/workspace/baseline/target=/workspace/loxodrome-rs/target
+cargo run -q --locked -p loxodrome-schema -- measures tests/park/schema.toml \
+  measures/lib.rs target/wasm32-unknown-unknown/rule/park_measures.wasm \
+  tests/park/measures/park-measures.wasm
+cmp tests/park/measures/park-measures.wasm /workspace/loxodrome-rs/tests/park/measures/park-measures.wasm
+```
+
+Run the [byte check](decision_bytes.py) in each clean tree with its own
+extension, the same command path and installed TypeScript dependencies.
+Build rules after matching the measurement bytes. The script can reuse
+the ordinary Rust modules from `make test-native`. If changing inputs,
+start with fresh build directories. For each module compare the original
+Wasm and the ordinary report with pass recording on `tests/park/results.json`.
+The script keeps stops because the park includes deliberately faulty rules.
+
+```sh
+/workspace/loxodrome-rs/.venv/bin/python /workspace/loxodrome-rs/bench/decision_bytes.py
+diff -qr /workspace/baseline/target/plain-park /workspace/loxodrome-rs/target/plain-park
+```
+
+The run split the script by language using `--languages py ts`,
+`--languages ts` and `--languages rs`.
+Of 100 park sources, all 32 Python, 33 Rust and 34 buildable TypeScript
+modules and their 99 reports matched byte for byte. This includes five
+intentional stops. The remaining TypeScript fixture, `slide_early.ts`,
+calls a measurement before judgement. Its compile refusal matched too.
+This is one pass over the fixtures with the same tooling and map. It
+does not prove byte stability for every project or compiler version.
