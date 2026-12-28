@@ -64,3 +64,11 @@ Explain the cases from a schema alone. No implementation required.
 | Desk loans on trial. Explain four, three, unknown and excluded, empty versus absent passes and exit zero. | yes / 36 / 45374 | yes / 30 / 11410 | None |
 
 No accuracy gain. All three guided answers took less reading.
+
+## Run and review
+
+| Task and check | Alone | With skill | What went wrong |
+| --- | --- | --- | --- |
+| Compare two pear surveys. Save both JSON reports with passes. Only A cleared. B became unknown and C vanished. | yes / 24 / 10113 | yes / 19 / 8535 | None |
+| Judge three docks on trial. Explain exit zero, warning, pass and gap. Save and verify an archive. | yes / 20 / 6312 | yes / 16 / 8614 | None. More reading with help. |
+| Inspect three racks offline. Trace six against five, text instead of a count, and equality. Check exit 4 and HTML. | no / 30 / 16415 | yes / 21 / 21977 | Alone, lost the status by running a listing afterwards. Both diagnoses and pages were right. More reading with help. |
