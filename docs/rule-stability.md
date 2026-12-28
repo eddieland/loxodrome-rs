@@ -34,7 +34,10 @@ of an omitted table, and `schema` for a rejected read with a schema cause.
 
 **Commands.** Keep `lox judge FOLDER --map FILE --json`. In priority order,
 exit 2 means usage or setup, 3 a refused map, 1 a rule set aside, 4 findings,
-0 otherwise. Trial results do not count. Keep `findings`, `gaps`, `stopped`
+0 otherwise. Once a trial loads, its findings and stops appear in `tried`
+and do not affect the exit code. A file that fails to build goes in the
+main `stopped` list even if its settings say `trial = true`.
+Keep `findings`, `gaps`, `stopped`
 and their counterparts in `tried`. A rule finding gives `rule`, `key`,
 `subjects`, `measured`, `unit`, `severity`, `limit.value` and `at`
 (`lon_ndeg`, `lat_ndeg`). A gap gives `rule`, `key`, `subjects`, `reason`

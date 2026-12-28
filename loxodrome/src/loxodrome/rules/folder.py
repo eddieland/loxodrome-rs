@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
@@ -52,8 +53,12 @@ class Folder:
         said = Path(f"{base}.said.json")
         said.write_text(declared + "\n", encoding="utf-8")
         flags = ["--lines"] if lines else []
-        if core.command("compile", [*flags, str(file), str(said), str(module), str(one.times)]):
-            raise SchemaError("compilation failed, see compiler diagnostic")
+        # Replace the module only after compilation. A blocked output path is a setup error.
+        with TemporaryDirectory(dir=module.parent) as temporary:
+            built = Path(temporary) / module.name
+            if core.command("compile", [*flags, str(file), str(said), str(built), str(one.times)]):
+                raise SchemaError("compilation failed, see compiler diagnostic")
+            built.replace(module)
         stamp.write_text(key + _digest(module))
 
     def stopped(self) -> list[dict[str, str | None]]:

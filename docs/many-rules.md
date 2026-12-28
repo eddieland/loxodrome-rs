@@ -14,9 +14,16 @@ lox judge nursery --map nursery/data/trays.json --json
 directory can also hold files from a previous build. `try` gives a report
 per rule in `rules`. Both `try` and `judge` list build failures in
 `stopped`, with `file`, `why` and the rule id if known. They still run the
-good rules. A duplicate id sets aside every file with that id. Read stderr
-for compiler diagnostics. Exit 1 means the result is incomplete. A refused
-map still takes precedence. Fix the build before using `--keep`.
+good rules. A duplicate id sets aside every file with that id. Use a
+literal id in `@rule` so the builder can still see it after a type error.
+If the file cannot be parsed or the id needs evaluation, the builder may
+have no id to compare. Read stderr for compiler diagnostics.
+
+In `judge`, a failed build counts as an active stop even if the settings
+request a trial. Only a loaded trial reports under `tried`. An incomplete
+build returns 1 with or without `--spill`. A refused map takes precedence
+and returns 3. A setup failure such as a blocked cache path returns 2.
+Fix the build before using `--keep`.
 
 ## What changed
 

@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -91,21 +92,84 @@ def test_spill_with_a_broken_source(garden: Path) -> None:
     assert json.loads(run(garden, *command, code=3))["problems"][0]["fatal"]
 
 
-def test_duplicate_and_bad_settings(garden: Path) -> None:
+def judge_both(garden: Path, code: int = 1) -> dict[str, Any]:
+    command = ["judge", ".", "--map", "map.json", "--json", "--record-passes", "--jobs", "2"]
+    (garden / "spill").mkdir(exist_ok=True)
+    report: dict[str, Any] = json.loads(run(garden, *command, code=code))
+    assert json.loads(run(garden, *command, "--spill", "spill", code=code)) == report
+    return report
+
+
+@pytest.mark.parametrize("bad_type", [False, True])
+def test_duplicate(garden: Path, bad_type: bool) -> None:
     path = garden / "rules/c.py"
-    original = path.read_text()
-    path.write_text(original.replace("swing.c", "swing.a"))
-    command = ["judge", ".", "--map", "map.json", "--json"]
-    report = json.loads(run(garden, *command, code=1))
+    source = path.read_text().replace("swing.c", "swing.a")
+    path.write_text(source + ('\nx: int = "bad"\n' if bad_type else ""))
+    report = judge_both(garden)
     assert list(report["builds"]) == ["swing.b"]
     assert [s["file"] for s in report["stopped"]] == ["rules/a.py", "rules/c.py"]
     assert all("swing.a" in s["why"] for s in report["stopped"])
     assert [s["rule"] for s in report["stopped"]] == ["swing.a", "swing.a"]
-    path.write_text(original)
-    path.with_suffix(".toml").write_text("[")
-    report = json.loads(run(garden, *command, code=1))
+    assert report["findings"] and report["passed"] and report["gaps"]
+    if bad_type:
+        assert "assignment" in report["stopped"][1]["why"]
+        assert "1 built, 0 reused, 2 set aside" in run(garden, "compile", ".", "--out", "out", code=1)
+        tried = json.loads(run(garden, "try", ".", "--json", code=1))
+        assert [item["rule"]["id"] for item in tried["rules"]] == ["swing.b"]
+
+
+def test_rejected_source_keeps_its_id_without_running(garden: Path) -> None:
+    source = (garden / "rules/a.py").read_text()
+    source = source.replace(", rule\n", ", rule as declare\n").replace('@rule(\n    "swing.a"', '@declare(id="swing.a"')
+    (garden / "rules/c.py").write_text(source + '\nx: int = "bad"\nwith open("ran", "w"):\n    pass\n')
+    report = judge_both(garden)
+    assert not (garden / "ran").exists()
+    assert list(report["builds"]) == ["swing.b"]
+    assert [stop["rule"] for stop in report["stopped"]] == ["swing.a", "swing.a"]
+
+
+def test_bad_settings(garden: Path) -> None:
+    (garden / "rules/c.toml").write_text("[")
+    report = judge_both(garden)
     assert list(report["builds"]) == ["swing.a", "swing.b"]
     assert report["stopped"][0]["rule"] == "swing.c"
+
+
+@pytest.mark.parametrize("trial", [False, True])
+def test_exit_during_import(garden: Path, trial: bool) -> None:
+    if trial:
+        for settings in (garden / "rules").glob("*.toml"):
+            settings.write_text("trial = true\n" + settings.read_text())
+        # Once loaded, a trial that fails its examples only stops under tried.
+        settings = garden / "rules/c.toml"
+        settings.write_text(settings.read_text().replace("1200", "1250"))
+        loaded = judge_both(garden, code=0)
+        assert not loaded["stopped"] and loaded["tried"]["findings"]
+        assert [s["rule"] for s in loaded["tried"]["stopped"]] == ["swing.c"]
+    (garden / "rules/c.py").write_text("raise SystemExit(0)\n")
+    report = judge_both(garden)
+    assert list(report["builds"]) == ["swing.a", "swing.b"]
+    [stop] = report["stopped"]
+    assert stop["file"] == "rules/c.py" and "SystemExit" in stop["why"]
+    assert not report["tried"]["stopped"]
+    healthy = report["tried"] if trial else report
+    assert healthy["findings"] and healthy["passed"] and healthy["gaps"]
+
+
+@pytest.mark.parametrize("suffix", ["cache", "said.json", "wasm"])
+def test_output_error_is_a_setup_failure(garden: Path, suffix: str) -> None:
+    blocked = Path(f"target/try/a.{suffix}")
+    (garden / blocked).mkdir(parents=True)
+    (garden / "spill").mkdir()
+    for flags in ([], ["--spill", "spill"]):
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", "judge", ".", "--map", "map.json", "--json", *flags],
+            cwd=garden,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2
+        assert not result.stdout and str(blocked) in result.stderr
 
 
 def test_invalid_examples(garden: Path) -> None:

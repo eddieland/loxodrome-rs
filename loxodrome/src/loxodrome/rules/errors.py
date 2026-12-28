@@ -73,7 +73,7 @@ NEAREST = (
 )
 
 
-def told(wrong: Exception) -> str:
+def told(wrong: Exception | SystemExit) -> str:
     """A mistake in a file of the user: the last line of theirs that ran, and what Python says."""
     here = Path(__file__).parent
     lines = [line for line in traceback.extract_tb(wrong.__traceback__) if Path(line.filename).parent != here]

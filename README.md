@@ -365,7 +365,9 @@ target/debug/lox-judge page/schema.json example/data/playground.json page/swing_
 | 4 | At least one regular finding. |
 | 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](docs/results.md) before claiming a pass. |
 
-Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
+Trial results in `tried` never set the status. A source that fails to build counts
+as an active stop even if its settings request a trial.
+For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.
 
 The engine adds each broken promise once to `findings` with a `schema.` rule,

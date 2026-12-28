@@ -173,7 +173,7 @@ def run(args: argparse.Namespace) -> int:
             else:
                 target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
                 _make(target, f"rule={file}", *([f"trying={out}"] if directory else []))
-        except (OSError, ValueError, SchemaError, subprocess.CalledProcessError) as error:
+        except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
             if not batch:
                 raise
             batch.errors[file] = str(error)

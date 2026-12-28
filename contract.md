@@ -513,7 +513,7 @@ these ids as well as `need` and the manifest's rejected rows. A missing delivery
 from `need` still prevents the job from running.
 
 The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 for a rule set aside,
-4 for findings and 0 otherwise, in that order. Trial rules do not affect the status.
+4 for findings and 0 otherwise, in that order. Loaded trials do not affect the status.
 
 **If something goes wrong, there is no answer.** `judge_begin`, `judge_shows`, `judge_measured`, `judge_emitted` and `judge_gap` give -1 if the engine refuses what they got, and then `judge_said` is an error that says why. If the module stops, or its answer cannot be read, the host calls `judge_said` too and throws away what it gives, or it would come with the next map.
 
@@ -522,6 +522,8 @@ The judge commands return 2 for usage or setup errors, 3 for a refused map, 1 fo
 In [Python folder builds](docs/many-rules.md), the source command can set a file
 aside before loading a module. Its `stopped` entry has `file`, `why` and `rule`
 (null if the id is unknown). Files with duplicate ids are all set aside.
+The builder checks literal ids even when a file fails type checking.
+Build failures count as active stops even if the file requests a trial.
 The judge still runs the other modules. A refused map takes precedence.
 
 Optional top-level `missing_tables` maps each absent concrete starting table to the sorted, distinct ids of its rules, including trials. Omit it when there are none. An explicit `[]` supplies a table. Use the source map even when a checked plan has no jobs. The notice adds no verdict and leaves exit status unchanged.
