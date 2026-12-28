@@ -2290,3 +2290,74 @@ fn exact_limits_keep_the_side_of_every_edge_including_a_fraction_of_a_micrometre
     }
   }
 }
+
+// Run a real example. Keep the rule's unit, the expected unit and the
+// measured value independent, as they are in a compiled rule.
+fn exact_example(unit: &str, value: Value, tolerance: Value, measured: f64) -> String {
+  let mut schema = on();
+  schema["quantities"]["Length"]["tick"] = json!(1.1);
+  let schema = signed(schema);
+  let mut section = section();
+  section["schema"] = schema["digest"].clone();
+  section["rule"]["limit"] = json!({
+    "name":format!("min_width_{unit}"),"value":{"of":"Length","unit":unit,"count":2000},
+    "stricter":-1,"why":"width","exact":true
+  });
+  section["rule"]["exceptions"] = json!([]);
+  let line = json!({"kind":"line","id":"l","values":{"plan":[[0,0,null],[3,0,null]]}});
+  section["examples"] = json!([{"name":"width","things":[line,{"kind":"thing","id":"a"}],
+    "expect":[{"on":"a","value":value,"tolerance":tolerance,"at":[0,0]}]}]);
+  let rule = open_rule(&schema.to_string(), &section.to_string(), "", "").unwrap();
+  let map = example_open(rule, 0).unwrap();
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
+  assert_eq!(judge_measured(rule, measured, place_on(0, 0)), 1);
+  let result = example_differs(rule, 0).unwrap();
+  // The same drawing can also be inspected as an ordinary map.
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
+  assert_eq!(judge_measured(rule, measured, place_on(0, 0)), 1);
+  let report = judge_said(rule).unwrap();
+  let finding = &report["findings"][0];
+  assert!(finding.get("base").is_none());
+  if unit == "tick" && measured == 33. {
+    assert_eq!(finding["measured"], 30);
+  }
+  drop_rule(rule);
+  crate::session::drop_map(map);
+  result
+}
+
+#[test]
+fn exact_example_includes_both_tolerance_endpoints_and_no_more() {
+  let mm = |count: f64| json!({"of":"Length","unit":"mm","count":count});
+  for sign in [-1., 1.] {
+    let check = |value| exact_example("mm", mm(sign * 1500.1), mm(0.2), sign * value);
+    assert_eq!(check(1_500_300.), "");
+    assert_eq!(check(1_499_900.), "");
+    assert!(check(1_500_300_f64.next_up()).contains("mm measured"));
+    assert!(check(1_499_900_f64.next_down()).contains("mm measured"));
+  }
+}
+
+#[test]
+fn exact_example_checks_the_original_value_in_a_fractional_unit() {
+  for (unit, count) in [("tick", 30), ("um", 33)] {
+    let value = json!({"of":"Length","unit":unit,"count":count});
+    let check = |base| exact_example("tick", value.clone(), Value::Null, base);
+    assert_eq!(check(33.), "");
+    for next in [33_f64.next_down(), 33_f64.next_up()] {
+      assert!(check(next).contains("30 expected"));
+    }
+  }
+}
+
+#[test]
+fn exact_example_accepts_the_endpoint_of_a_fractional_base_interval() {
+  let ticks = |count: i32| json!({"of":"Length","unit":"tick","count":count});
+  let check = |base| exact_example("tick", ticks(30), ticks(1), base);
+  // One tick is 1.1 base units. Subtracting 33 from 34.1 gives a
+  // slightly larger number, even at the upper end of the interval.
+  assert_eq!(check(34.1), "");
+  assert_eq!(check(31.9), "");
+  assert!(check(34.1_f64.next_up()).contains("30 expected"));
+  assert!(check(31.9_f64.next_down()).contains("30 expected"));
+}

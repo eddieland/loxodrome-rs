@@ -307,6 +307,24 @@ fn unrounded(schema: &Schema, value: &Value) -> Result<Option<(f64, String)>, St
   Ok(Some((one.count * factor, one.of)))
 }
 
+/// Display a reading without changing its side of a whole threshold.
+pub(crate) fn named_count(value: f64, scale: f64) -> f64 {
+  let count = value / scale;
+  // A custom unit can itself have a fractional factor. Preserve equality
+  // and the side of a whole threshold when converting back for display.
+  let nearest = count.round();
+  let edge = nearest * scale;
+  if edge == value {
+    nearest
+  } else if count != nearest {
+    count
+  } else if value > edge {
+    count.next_up()
+  } else {
+    count.next_down()
+  }
+}
+
 impl Unit {
   /// The unit that the name of a limit ends in.
   fn of(schema: &Schema, limit: &Limit) -> Result<Self, String> {
@@ -343,14 +361,14 @@ impl Unit {
     }
   }
 
-  /// Examples can expect a fraction of the named unit, even a computed
-  /// fraction of the smallest unit. Settings still take whole numbers.
-  pub fn expected(&self, schema: &Schema, value: &Value) -> Result<f64, String> {
+  /// An example can expect a fraction of the smallest unit. Keep it
+  /// in that unit, just like the measurement. Settings stay whole.
+  pub fn expected_base(&self, schema: &Schema, value: &Value) -> Result<f64, String> {
     if let Some((base, of)) = unrounded(schema, value)?
       && of == self.of
       && base.is_finite()
     {
-      return Ok(base / self.factor);
+      return Ok(base);
     }
     self.count(schema, value)
   }

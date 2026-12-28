@@ -68,20 +68,7 @@ pub(super) fn number(value: f64) -> Value {
 
 impl Reading<'_> {
   pub(super) fn count(&self) -> f64 {
-    let count = self.value / self.scale;
-    // A custom unit can itself have a fractional factor. Preserve equality
-    // and the side of a whole threshold when converting back for display.
-    let nearest = count.round();
-    let edge = nearest * self.scale;
-    if edge == self.value {
-      nearest
-    } else if count != nearest {
-      count
-    } else if self.value > edge {
-      count.next_up()
-    } else {
-      count.next_down()
-    }
+    crate::rule::named_count(self.value, self.scale)
   }
 
   pub(super) fn comparison(&self) -> &'static str {

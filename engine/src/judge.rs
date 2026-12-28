@@ -148,6 +148,9 @@ pub(crate) struct Rule {
   passed: Option<Vec<Value>>,
   pass_readings: Vec<Value>,
   findings: Vec<Value>,
+  /// Index before sorting, and the unconverted reading. Only drawn
+  /// examples need these. Never add them to a public report.
+  example_values: Vec<(usize, f64)>,
   gaps: Vec<Value>,
   gap_start: usize,
   not_in_data: BTreeMap<String, u32>,
@@ -618,7 +621,7 @@ pub fn judge_leave(number: i32) {
 /// # Errors
 /// Says what the rule or its host did wrong.
 pub fn judge_said(number: i32) -> Result<Value, String> {
-  answers(number, true)
+  answers(number, Output::Report { last: true })
 }
 
 /// Drain a batch after a complete first subject. Only commit it after
@@ -629,10 +632,19 @@ pub fn judge_said(number: i32) -> Result<Value, String> {
 /// The rule is not open.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn judge_batch(number: i32) -> Result<Value, String> {
-  answers(number, false)
+  answers(number, Output::Report { last: false })
 }
 
-fn answers(number: i32, last: bool) -> Result<Value, String> {
+enum Output {
+  Report { last: bool },
+  Example,
+}
+
+pub(crate) fn example_answers(number: i32) -> Result<Value, String> {
+  answers(number, Output::Example)
+}
+
+fn answers(number: i32, output: Output) -> Result<Value, String> {
   on(number, |rule| {
     rule.finish();
     let mut reads = rule.reads.replace(Vec::new());
@@ -646,10 +658,17 @@ fn answers(number: i32, last: bool) -> Result<Value, String> {
     let passed = rule.passed.as_mut().map(std::mem::take);
     let mut pass_readings = std::mem::take(&mut rule.pass_readings);
     let mut findings = std::mem::take(&mut rule.findings);
+    for (index, base) in rule.example_values.drain(..) {
+      if matches!(output, Output::Example) {
+        findings[index]["base"] = json!(base);
+      }
+    }
     let mut gaps = std::mem::take(&mut rule.gaps);
     rule.gap_start = 0;
     let not_in_data = std::mem::take(&mut rule.not_in_data);
-    if last && let Some(wrong) = rule.wrong.take() {
+    if !matches!(output, Output::Report { last: false })
+      && let Some(wrong) = rule.wrong.take()
+    {
       if let Some(cache) = &mut rule.cache {
         *cache = reuse::Cache::default();
       }
@@ -851,6 +870,7 @@ impl Rule {
       passed: None,
       pass_readings: Vec::new(),
       findings: Vec::new(),
+      example_values: Vec::new(),
       gaps: Vec::new(),
       gap_start: 0,
       not_in_data: BTreeMap::new(),
@@ -1471,6 +1491,7 @@ impl Rule {
     };
     let held = breach.held;
     let reading = &readings[breach.slot];
+    let example_base = (drawn && reading.exact).then_some(reading.value);
     let (name, unit, count) = (
       reading.name.to_owned(),
       reading.unit.to_owned(),
@@ -1518,6 +1539,9 @@ impl Rule {
       && let Some(bound) = bound
     {
       finding["bound"] = if bound.direction == 1 { "lower" } else { "upper" }.into();
+    }
+    if let Some(base) = example_base {
+      self.example_values.push((self.findings.len(), base));
     }
     self.findings.push(finding);
     Ok(1)

@@ -148,7 +148,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
 /// # Errors
 /// Says what the rule or its host did wrong.
 pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
-  let said = crate::judge::judge_said(rule)?;
+  let said = crate::judge::example_answers(rule)?;
   on(rule, |rule| {
     let (example, home) = rule.example(number)?;
     let mut differs = example.differs(rule, home, &said).err();
@@ -343,14 +343,14 @@ impl Example {
             .find(|n| n.name == name)
             .map_or(&rule.unit, |n| &n.unit);
           let exact = found["limit"]["comparison"] == "exact";
-          let count = if exact {
-            unit.expected(&rule.schema, value)?
+          let expected = if exact {
+            unit.expected_base(&rule.schema, value)?
           } else {
             unit.count(&rule.schema, value)?
           };
           let tolerance = match tolerance {
             Some(value) => {
-              let distance = unit.expected(&rule.schema, value)?;
+              let distance = unit.expected_base(&rule.schema, value)?;
               if !exact || distance <= 0. {
                 return Err(format!("{on}: use a positive tolerance only for an exact quantity"));
               }
@@ -358,10 +358,16 @@ impl Example {
             }
             None => 0.,
           };
-          if !found["measured"]
-            .as_f64()
-            .is_some_and(|m| (m - count).abs() <= tolerance)
-          {
+          let measured = if exact { &found["base"] } else { &found["measured"] };
+          // A fractional base unit can make subtracting the readings
+          // overshoot an inclusive endpoint. Form both endpoints once.
+          let accepted = expected - tolerance..=expected + tolerance;
+          if !measured.as_f64().is_some_and(|m| accepted.contains(&m)) {
+            let count = if exact {
+              crate::rule::named_count(expected, unit.factor)
+            } else {
+              expected
+            };
             let unit = &unit.name;
             return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
           }
