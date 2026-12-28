@@ -6,10 +6,11 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from loxodrome.rules import Schema, SchemaError, core
-from loxodrome.rules.load import schema_at
+from loxodrome.rules.load import printed, schema_at
 from loxodrome.rules.quantities import Quantity
 from loxodrome.rules.schema import Thing, schema_of
 
@@ -188,6 +189,189 @@ def test_any_text_can_stand_in_the_schema(tmp_path: Path) -> None:
     assert (schema.name, schema.version) == ('a\\U""" \u0301', 16)
     assert odd in next(one.choices for one in schema.properties if one.name == "age_group" and one.choices)
     assert next(one.about for one in schema.properties if one.name == "maker") == 'x a\\U""" \u0301'
+
+
+CATALOG = """
+name = "observatory"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Telescope]
+about = "An instrument in the catalog."
+"""
+
+
+@pytest.mark.parametrize("sentinel", [b"# local catalog\n", b"\xff", b""])
+def test_load_preserves_an_unrecognized_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sentinel: bytes) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    (tmp_path / "schema.toml").write_text(CATALOG)
+    kinds = tmp_path / "kinds.py"
+    kinds.write_bytes(sentinel)
+    with pytest.raises(SchemaError, match=r"kinds.py.*Move it aside.*lox check"):
+        schema_at(tmp_path)
+    assert kinds.read_bytes() == sentinel
+    assert "kinds" not in sys.modules
+
+
+def test_matching_output_needs_no_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    file.write_text(CATALOG)
+    kinds = tmp_path / "kinds.py"
+    compatible = printed("python", file).replace("\n", "\r\n").encode()
+    kinds.write_bytes(compatible)
+    assert schema_at(tmp_path).version == 1
+    assert kinds.read_bytes() == compatible
+    monkeypatch.delitem(sys.modules, "kinds")
+    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    with pytest.raises(SchemaError, match="Move it aside"):
+        schema_at(tmp_path)
+    assert kinds.read_bytes() == compatible
+
+
+def test_preserve_edits_even_with_a_generated_heading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    (tmp_path / "schema.toml").write_text(CATALOG)
+    kinds = tmp_path / "kinds.py"
+    assert schema_at(tmp_path).version == 1
+    monkeypatch.delitem(sys.modules, "kinds")
+    edited = kinds.read_bytes() + b"# local catalog\n"
+    kinds.write_bytes(edited)
+    with pytest.raises(SchemaError, match="Move it aside"):
+        schema_at(tmp_path)
+    assert kinds.read_bytes() == edited
+    kinds.rename(tmp_path / "saved")
+    assert schema_at(tmp_path).version == 1
+    monkeypatch.delitem(sys.modules, "kinds")
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_cache_write_failure_leaves_the_catalog_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    receipt = tmp_path / "__pycache__" / "kinds.py.sha256"
+    if existing:
+        file.write_text(CATALOG)
+        assert schema_at(tmp_path).version == 1
+        monkeypatch.delitem(sys.modules, "kinds")
+    before = {path: path.read_bytes() for path in (kinds, receipt) if path.exists()}
+    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    replace = Path.replace
+
+    def guarded(path: Path, target: Path) -> Path:
+        if target == receipt:
+            raise PermissionError("read-only cache")
+        return replace(path, target)
+
+    with patch.object(Path, "replace", guarded), pytest.raises(PermissionError, match="read-only cache"):
+        schema_at(tmp_path)
+    assert "kinds" not in sys.modules
+    assert {path: path.read_bytes() for path in (kinds, receipt) if path.exists()} == before
+    assert schema_at(tmp_path).version == 2
+    monkeypatch.delitem(sys.modules, "kinds")
+
+
+def test_refresh_respects_permissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    file.write_text(CATALOG)
+    schema_at(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds")
+    original = kinds.read_bytes()
+    kinds.chmod(0o444)
+    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    with pytest.raises(SchemaError, match="read-only"):
+        schema_at(tmp_path)
+    assert kinds.read_bytes() == original
+    kinds.chmod(0o600)
+    assert schema_at(tmp_path).version == 2
+    assert kinds.stat().st_mode & 0o777 == 0o600
+    monkeypatch.delitem(sys.modules, "kinds")
+
+
+@pytest.mark.parametrize("second_save", [False, True])
+def test_refresh_preserves_a_concurrent_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_save: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    file.write_text(CATALOG)
+    schema_at(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds")
+    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    rename = Path.rename
+
+    def save(path: Path, target: Path) -> Path:
+        if path != kinds:
+            return rename(path, target)
+        path.write_bytes(b"first save")
+        result = rename(path, target)
+        if second_save:
+            path.write_bytes(b"second save")
+        return result
+
+    with patch.object(Path, "rename", save), pytest.raises(SchemaError) as error:
+        schema_at(tmp_path)
+    assert "kinds" not in sys.modules
+    if second_save:
+        [saved] = tmp_path.glob("__pycache__/kinds-*/original")
+        assert str(saved) in str(error.value)
+        assert saved.read_bytes() == b"first save"
+        assert kinds.read_bytes() == b"second save"
+    else:
+        assert kinds.read_bytes() == b"first save"
+
+
+def test_generation_without_links_preserves_an_open_writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    with patch("os.link", side_effect=OSError("links unsupported")):
+        file.write_text(CATALOG)
+        assert schema_at(tmp_path).version == 1
+        monkeypatch.delitem(sys.modules, "kinds")
+        with kinds.open("ab") as writer:
+            file.write_text(CATALOG.replace("version = 1", "version = 2"))
+            assert schema_at(tmp_path).version == 2
+            monkeypatch.delitem(sys.modules, "kinds")
+            writer.write(b"# late save")
+    [saved] = tmp_path.glob("__pycache__/kinds-*/original")
+    assert saved.read_bytes().endswith(b"# late save")
+    assert kinds.read_bytes() == printed("python", file).encode()
+
+
+def test_failed_rename_keeps_the_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    file = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    receipt = tmp_path / "__pycache__" / "kinds.py.sha256"
+    file.write_text(CATALOG)
+    assert schema_at(tmp_path).version == 1
+    monkeypatch.delitem(sys.modules, "kinds")
+    before = (kinds.read_bytes(), receipt.read_bytes())
+    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    with (
+        patch.object(Path, "rename", side_effect=PermissionError("busy")),
+        pytest.raises(PermissionError, match="busy"),
+    ):
+        schema_at(tmp_path)
+    assert (kinds.read_bytes(), receipt.read_bytes()) == before
+    assert "kinds" not in sys.modules
+    assert schema_at(tmp_path).version == 2
+    monkeypatch.delitem(sys.modules, "kinds")
 
 
 def test_an_older_schema_is_not_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -61,6 +61,20 @@ def test_build_in_the_schema_directory(tmp_path: Path) -> None:
     assert failed.returncode == 2 and "--map FILE" in failed.stderr
 
 
+def test_describe_and_types_preserve_an_unrecognized_kinds_file(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    (tmp_path / "schema.toml").write_bytes(Path("tests/park/schema.toml").read_bytes())
+    kinds = tmp_path / "kinds.py"
+    original = b"# Local declarations\r\nCATALOG = ('telescope',)\r\n"
+    kinds.write_bytes(original)
+    for command in ("describe", "types"):
+        result = subprocess.run([lox, command, "."], cwd=tmp_path, capture_output=True, text=True)
+        assert kinds.read_bytes() == original, command
+        assert result.returncode == 2 and not result.stdout, result
+        assert "kinds.py differs from the schema" in result.stderr, result
+        assert "Move it aside" in result.stderr and "lox check ." in result.stderr, result
+
+
 def test_hyphen_in_python_folder_is_diagnosed_before_import(tmp_path: Path) -> None:
     folder = tmp_path / "water-park"
     (folder / "rules").mkdir(parents=True)

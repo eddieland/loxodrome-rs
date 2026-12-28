@@ -5,10 +5,13 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 import sys
 import types
+from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from stat import S_IMODE
+from tempfile import TemporaryDirectory, mkdtemp
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
@@ -156,7 +159,7 @@ def files(folder: Path) -> list[Path]:
 
 
 def schema_at(folder: Path) -> Schema:
-    """Load the folder's schema and generate kinds.py when needed.
+    """Load the folder's schema and generate kinds.py without replacing local edits.
 
     Run from a directory where the generated module can be imported.
     Invalid schema declarations raise SchemaError. No rule files are loaded.
@@ -165,7 +168,12 @@ def schema_at(folder: Path) -> Schema:
     if not file.is_file():
         raise SchemaError(f"{folder} has no schema.toml")
     text = printed("python", file)
-    stale = not kinds.is_file() or kinds.read_text(encoding="utf-8") != text
+    content = text.encode("utf-8")
+    try:
+        previous = kinds.read_bytes()
+    except FileNotFoundError:
+        previous = None
+    stale = previous is None or previous.replace(b"\r\n", b"\n") != content
     name = _name(kinds)
     layout = printed("layout", file)
     if name in sys.modules:
@@ -174,7 +182,7 @@ def schema_at(folder: Path) -> Schema:
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         if stale:
-            kinds.write_text(text, encoding="utf-8")
+            _generate(kinds, previous, content)
         module = types.ModuleType(name)
         module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)
@@ -201,6 +209,74 @@ def printed(what: str, file: Path) -> str:
         return core.print_schema(what, file.as_posix())
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
+
+
+def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
+    # A generated heading alone cannot tell us whether someone edited the body.
+    cache = kinds.parent / "__pycache__"
+    receipt = cache / "kinds.py.sha256"
+    if kinds.is_symlink() or (
+        previous is not None and (not receipt.is_file() or receipt.read_bytes() != sha256(previous).digest())
+    ):
+        raise SchemaError(
+            f"{kinds} differs from the schema. Move it aside and run lox check {kinds.parent} to regenerate it."
+        )
+    cache.mkdir(exist_ok=True)
+    mode = 0o666
+    if previous is not None:
+        mode = S_IMODE(kinds.stat().st_mode)
+        if not mode & 0o222:
+            raise SchemaError(f"{kinds} is read-only. Check its permissions before regenerating it.")
+        with kinds.open("r+b"):  # Check actual write access without truncating.
+            pass
+    with TemporaryDirectory(dir=cache) as folder:
+        # Stage the rollback before changing either file.
+        rollback = Path(folder) / "previous"
+        if receipt.exists():
+            rollback.write_bytes(receipt.read_bytes())
+        stamp = Path(folder) / "digest"
+        stamp.write_bytes(sha256(content).digest())
+        stamp.replace(receipt)
+        try:
+            _install(kinds, previous, content, mode, cache)
+        except (OSError, SchemaError):
+            if rollback.exists():
+                rollback.replace(receipt)
+            else:
+                receipt.unlink()
+            raise
+
+
+def _install(kinds: Path, previous: bytes | None, content: bytes, mode: int, cache: Path) -> None:
+    saved = None
+    if previous is not None:
+        # Keep the displaced inode. Even an editor holding it open can still save to it.
+        saved = Path(mkdtemp(prefix="kinds-", dir=cache)) / "original"
+        try:
+            kinds.rename(saved)
+        except OSError:
+            saved.parent.rmdir()
+            raise
+    created = None
+    try:
+        if saved is not None and (
+            saved.is_symlink() or saved.read_bytes() != previous or S_IMODE(saved.stat().st_mode) != mode
+        ):
+            raise SchemaError(f"{kinds} changed during generation.")
+        with open(kinds, "xb", opener=lambda path, flags: os.open(path, flags, mode)) as output:
+            created = os.fstat(output.fileno())
+            output.write(content)
+            if saved is not None:
+                os.fchmod(output.fileno(), mode)
+    except (OSError, SchemaError) as error:
+        if created is not None and kinds.exists() and os.path.samestat(kinds.lstat(), created):
+            kinds.unlink()
+        if saved is not None:
+            if kinds.exists() or kinds.is_symlink():
+                raise SchemaError(f"Could not refresh {kinds}. Recover the displaced file from {saved}.") from error
+            saved.rename(kinds)
+            saved.parent.rmdir()
+        raise
 
 
 def _budgets(folder: Path) -> dict[str, tuple[int, str]]:

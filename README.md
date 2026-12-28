@@ -81,6 +81,18 @@ about = "From the ground to the beam. None: it hangs from a tree."
 
 `kinds.py` beside it is printed from it by `lox check`, so run that after a change. A page is built with the schema and the modules: `make page` after a change of either. Never change or commit `kinds.py`.
 
+The loader refreshes a changed schema automatically when the bytes of
+`kinds.py` still match its last generation recorded in `__pycache__`.
+If they differ or that record is gone, it leaves the file alone.
+This includes stale files generated before upgrading to this version.
+Close editors and stop other writers before generation. Refresh needs
+exclusive access and a writable file. Each refresh keeps the old file
+in `__pycache__/kinds-*/original` until cache cleanup. Look there for
+late saves before clearing the cache. This cannot coordinate other
+writers or make the source and cache changes atomic across a crash.
+Move the old file to a safe unused name outside the rules folder, run
+`lox check <folder>` again and compare the two before discarding anything.
+
 What rules ask again and again is a function beside them, as in [`words.py`](example/playground/words.py), [`words.rs`](example/playground/words.rs) and [`words.ts`](example/playground/words.ts).
 
 ## A map
