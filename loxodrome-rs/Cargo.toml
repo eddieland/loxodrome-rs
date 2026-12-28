@@ -1,8 +1,20 @@
 [package]
+description = "Measure distances and bearings on Earth and compare sets of points, paths and polygon boundaries."
+license = "MIT"
 name = "loxodrome-rs"
 version = "0.1.0"
 edition = "2024"
+repository = "https://github.com/eddieland/loxodrome-rs"
+readme = "README.md"
+keywords = ["geodesy", "distance", "hausdorff", "chamfer", "wgs84"]
+categories = ["science::geo"]
+include = ["src/**", "README.md", "LICENSE", "benches/*.rs"]
+# Only the release owner removes this after reviewing docs/publishing-crates.md.
 publish = false
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
