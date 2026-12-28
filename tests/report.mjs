@@ -2,10 +2,10 @@
 // nor access to its parent's origin, even after switching views and printing.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
@@ -127,6 +127,28 @@ sys.stdout.buffer.write(page(sample(data, 0) if limited else data, embedded=True
     "--profile", profile, "--out", out, "--time", "The next night"]);
   assert.equal(again.status, 4, again.stderr.toString());
   assert.deepEqual(await embedded(), words);
+  // Give the Python report command just this rule, without the park's
+  // deliberately broken foreign modules.
+  const park = join(folder, "park");
+  mkdirSync(join(park, "rules"), { recursive: true });
+  copyFileSync("tests/park/schema.toml", join(park, "schema.toml"));
+  copyFileSync("tests/park/rules/post_tether.toml", join(park, "rules/post_tether.toml"));
+  writeFileSync(join(park, "rules/post_tether.py"),
+    readFileSync("tests/park/rules/post_tether.py", "utf8").replace("tests.park.kinds", "park.kinds"));
+  const tether = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", resolve("tests/park/tethers.json"),
+    "--record-passes", "--out", out], { cwd: folder });
+  assert.equal(tether.status, 4, tether.stderr.toString());
+  await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+  await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  for (const [set, value] of [["Findings", "1500.253 mm"], ["Passes", "1499.696 mm"]]) {
+    await report.locator(`[data-set=${set}]`).click();
+    await report.locator("#rule").selectOption("post.tether");
+    for (const view of ["#list", "#detail"]) {
+      const seen = await report.locator(view).innerText();
+      assert.ok(seen.includes(value) && seen.includes("(exact)"), seen);
+      await report.locator("#switch").click();
+    }
+  }
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

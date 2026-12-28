@@ -48,7 +48,7 @@ function blocks() {
   for (const [part,items] of [[run,sets.Passes],[run.tried,trialPasses]]) {
     if (!items?.length) continue;
     const rows=[];
-    for (let i=0;i<items.length;i+=3) rows.push(html`<div class="keys">${items.slice(i,i+3).map(f=>html`<code>${f.key}</code>`)}</div>`);
+    for (let i=0;i<items.length;i+=3) rows.push(html`<div class="keys">${items.slice(i,i+3).map(f=>html`<code>${f.key}${f.readings?" · "+passText(f):""}</code>`)}</div>`);
     add((part===run?"Passes":"Trial passes")+" · "+included(items.length,size(part.counts.passed)),rows);
   }
   if (omitted || printOmissions()) {

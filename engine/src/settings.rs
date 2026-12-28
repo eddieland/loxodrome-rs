@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use toml::de::{DeTable, DeValue};
 
-use crate::rule::{Declared, Exception, Number, Section, Severity, Unit, check_names};
+use crate::rule::{Comparison, Declared, Exception, Number, Section, Severity, Unit, check_names};
 use crate::schema::{Answer, Schema};
 
 /// Times at which a rule can run, the earliest first.
@@ -84,6 +84,7 @@ fn reference<'a>(schema: &'a Schema, key: &str, name: &str, unit: &Unit) -> Resu
 pub(crate) struct Settings {
   pub severity: Severity,
   pub limit: f64,
+  pub exact: bool,
   pub numbers: Vec<Number>,
   /// The first numbers have slots. Upper ends follow them.
   slots: usize,
@@ -133,6 +134,8 @@ struct Except {
 
 /// Replace the settings in rule section JSON with the side file's TOML.
 /// Supply the layout JSON as `schema`. Profiles apply later.
+/// Keep each saved comparison unless the file selects another one under
+/// `[comparison]`. A choice in the rule's source must agree with the file.
 #[doc = "\n# Errors\nInvalid layout, declaration, units, limits or exception settings.\n"]
 /// # Panics
 /// If the section is a non-null JSON scalar or array, indexing its
@@ -159,7 +162,33 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   }
   check_names(&name, &numbers)?;
   let file = parsed(file)?;
-  let mut lines = Lines::of(file.get_ref(), &name, &numbers, false)?;
+  let mut table = file.get_ref().clone();
+  // Unmarked source and old modules round to the named unit. An
+  // adjacent file can replace a value without changing the comparison
+  // already saved in a module. Kept runs also reapply this file.
+  let mut comparison: BTreeMap<String, Comparison> = match rule.get("comparison") {
+    Some(value) => serde_json::from_value(value.clone()).map_err(|e| e.to_string())?,
+    None => BTreeMap::new(),
+  };
+  // A count could already be named comparison. Its value belongs to
+  // the limit. Other limits in that rule can set their mode in code.
+  if name != "comparison"
+    && let Some(choices) = table.remove("comparison")
+  {
+    let choices = choices
+      .get_ref()
+      .as_table()
+      .ok_or("Give each limit a choice under [comparison]")?;
+    for (key, value) in choices {
+      let mode = match value.get_ref().as_str() {
+        Some("exact") => Comparison::Exact,
+        Some("rounded") => Comparison::Rounded,
+        _ => return Err(format!("Choose exact or rounded for {}", key.get_ref())),
+      };
+      comparison.insert(key.get_ref().to_string(), mode);
+    }
+  }
+  let mut lines = Lines::of(&table, &name, &numbers, false)?;
   if let Some(key) = &lines.shared {
     let entry = reference(&schema, key, &name, &unit)?;
     if lines.range.is_some() || lines.why.is_some() {
@@ -228,7 +257,14 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   {
     return Err(format!("{name} = {beyond} lies outside of its own range"));
   }
+  let exact = rule["limit"].get("exact").cloned();
   rule["limit"] = json!({ "name": name, "value": plain(limit), "shared":lines.shared, "stricter": rule["limit"]["stricter"], "upper":rule["limit"]["upper"],"break_at":rule["limit"]["break_at"] == true, "why": why });
+  if let Some(exact) = exact {
+    if !exact.is_boolean() {
+      return Err(format!("Give exact as true or false for {name}"));
+    }
+    rule["limit"]["exact"] = exact;
+  }
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
@@ -254,11 +290,17 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       }
     }
   }
-  if slots != numbers.len() || rule.get("horizon").is_some() {
+  rule["comparison"] = json!(comparison);
+  if !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
     declared.check_numbers(&schema)?;
     let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
     Settings::of(&schema, &declared, &unit, &kinds)?;
+  }
+  // After checking for conflicts we can keep the original representation
+  // of rules which chose rounding throughout.
+  if comparison.values().all(|mode| matches!(mode, Comparison::Rounded)) {
+    rule.as_object_mut().unwrap().remove("comparison");
   }
   Ok(said.to_string())
 }
@@ -303,7 +345,28 @@ impl Settings {
   #[doc = "What a rule says about itself. `kinds` are those that it judges, on both\nends of a link."]
   pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
-    let numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
+    let mut numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
+    let mut choices = rule.comparison.clone();
+    let mut comparison = |name: &str, declared: Option<bool>| -> Result<bool, String> {
+      let choice = choices.remove(name).map(|mode| matches!(mode, Comparison::Exact));
+      if let (Some(one), Some(other)) = (declared, choice)
+        && one != other
+      {
+        return Err(format!("The comparison for {name} disagrees with the rule"));
+      }
+      Ok(declared.or(choice).unwrap_or(false))
+    };
+    let exact = comparison(&rule.limit.name, rule.limit.exact)? && !unit.of.is_empty();
+    for n in &mut numbers[..rule.numbers.len()] {
+      if n.stricter != 0 {
+        n.exact = Some(comparison(&n.name, n.exact)? && !n.unit.of.is_empty());
+      }
+    }
+    if let Some(name) = choices.keys().next() {
+      return Err(format!(
+        "Choose a limit or the first name of a band under [comparison], not {name}"
+      ));
+    }
     if let Some(key) = &rule.limit.shared {
       reference(schema, key, &rule.limit.name, unit)?;
     }
@@ -320,6 +383,7 @@ impl Settings {
     }
     let mut all = Self {
       numbers,
+      exact,
       slots: rule.numbers.len(),
       upper: rule.limit.upper.clone(),
       shared: rule.limit.shared.clone(),
@@ -430,6 +494,18 @@ impl Settings {
     cases
   }
 
+  /// Both names of a band use the comparison of its first end.
+  pub fn is_exact(&self, primary: &str, name: &str) -> bool {
+    if name == primary || self.upper.as_deref() == Some(name) {
+      self.exact
+    } else {
+      self
+        .slots()
+        .iter()
+        .any(|n| n.exact == Some(true) && (n.name == name || n.upper.as_deref() == Some(name)))
+    }
+  }
+
   /// A pair can come from two different exceptions. Check their intersection
   /// with the same precedence as the judge, including a more specific repair.
   fn check_bands(&self, schema: &Schema, kinds: &[u8], primary: &str) -> Result<(), String> {
@@ -442,6 +518,8 @@ impl Settings {
     for (name, low, upper) in bands {
       let Some(end) = self.end(upper) else { continue };
       let high = end.value.unwrap_or_default() as f64;
+      let exact = self.is_exact(primary, name);
+      let width = if exact { 1.0 } else { 2.0 };
       let lower = |one: &Exception| {
         if name == primary {
           one.limit
@@ -459,7 +537,7 @@ impl Settings {
       let highs = places(high, &upper);
       for (a, first) in places(low, &lower) {
         for &(b, last) in &highs {
-          if last - first >= 2.0 {
+          if last - first >= width {
             continue;
           }
           for case in self.intersections(schema, kinds, a, b) {
@@ -469,7 +547,7 @@ impl Settings {
               low = lower(one).unwrap_or(low);
               high = upper(one).unwrap_or(high);
             }
-            if high - low < 2.0 {
+            if high - low < width {
               let where_ = if is_in(a, b) {
                 told(schema, b)
               } else if is_in(b, a) {
@@ -477,6 +555,12 @@ impl Settings {
               } else {
                 format!("{} and {}", told(schema, a), told(schema, b))
               };
+              if exact {
+                return Err(format!(
+                  "{name} = {low} must be below {} = {high} for {where_}",
+                  end.name
+                ));
+              }
               return Err(format!(
                 "Leave at least one whole value between {name} = {low} and {} = {high} for {where_}",
                 end.name,

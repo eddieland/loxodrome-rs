@@ -199,6 +199,8 @@ def check(rows: Rows, answers: Answers) -> None:
         for post in set(links):
             origin = frame[0]
             point = drawing(origin, [posts[post]["geometry"]])
+            tether2 = p.sq(point[0], drawing(origin, frame)[0])
+            want(f"post.tether/{name}/{post}", tether2 > 1500000**2)
             distance = mm(p.decimal(p.distance2(point, drawing(origin, frame))).sqrt())
             want(f"post.near/{name}/{post}", distance > 500, distance)
             want(f"slide.offset/{name}@{post}", distance > 1000, distance)

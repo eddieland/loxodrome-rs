@@ -368,7 +368,14 @@ impl Told {
         self.look(format!("{} schema findings. {example}", left_out.len()));
       }
     }
-    let said = rule.all()?;
+    let declared = &tried.section["rule"];
+    let exact = std::iter::once(&declared["limit"])
+      .chain(declared["numbers"].as_array().into_iter().flatten())
+      .any(|n| {
+        (n["of"].is_string() || n["value"]["of"].is_string())
+          && (n["exact"] == true || declared["comparison"][text(&n["name"])] == "exact")
+      });
+    let said = rule.all_recording(exact)?;
     let asked = rule.asked();
     let each = asked.steps / asked.judged.saturating_sub(1).max(1) as u64;
     let cost = format!("it takes about {each} steps for one thing");
@@ -396,7 +403,10 @@ impl Told {
     // With those that the engine settled before the rule was asked.
     let judged = asked.judged + (unknown as usize).saturating_sub(asked.no_verdict);
 
-    let measured = tried.measured()?;
+    // The probe below changes the unit. For exact limits use the real
+    // verdicts, including bands, additional limits and both ends of a link.
+    let measured = if exact { Vec::new() } else { tried.measured()? };
+    let passes = list(&said, "pass_readings");
     let mut fails: Vec<String> = findings.iter().map(subject).collect();
     fails.sort_unstable();
     // What a finding names beside the thing that was judged.
@@ -441,6 +451,9 @@ impl Told {
           })
           .collect();
       }
+      if exact {
+        return near_passes(&passes, most);
+      }
       let some = measured
         .iter()
         .rev()
@@ -467,6 +480,19 @@ impl Told {
       if incomplete {
         return None;
       }
+      if exact {
+        // A finding on a different limit omits the primary reading.
+        if findings.iter().any(|f| f["limit"]["name"] != declared["limit"]["name"]) {
+          return None;
+        }
+        return passes
+          .iter()
+          .map(|p| &p["readings"][0]["measured"])
+          .chain(findings.iter().map(|f| &f["measured"]))
+          .filter_map(Value::as_f64)
+          .reduce(all)
+          .map(|v| format!("{v} {}", unit.name).trim_end().to_owned());
+      }
       measured
         .iter()
         .map(|one| one.value)
@@ -491,10 +517,14 @@ impl Told {
       self.0["cost"] = json!({ "steps": each(asked.own_steps()), "questions": each(asked.words) });
     }
 
-    if tried.section["rule"]["limit"]["upper"].is_null() {
+    if !exact && tried.section["rule"]["limit"]["upper"].is_null() {
       self.look_at_unit(tried, &measured, &fails);
     }
-    let count = measured.len();
+    let count = if exact {
+      passes.len() + findings.len()
+    } else {
+      measured.len()
+    };
     if judged == 0 {
       self.look(tried.judges_nothing(asked));
     } else if count == 0 && unknown == 0 && findings.is_empty() && asked.nothing == asked.judged {
@@ -726,6 +756,10 @@ impl Tried<'_> {
     let way = if self.is_largest() { 1.0 } else { -1.0 };
     let mut section = self.section.clone();
     let rule = &mut section["rule"];
+    let old_name = text(&rule["limit"]["name"]).to_owned();
+    if let Some(choices) = rule.get_mut("comparison").and_then(Value::as_object_mut) {
+      choices.remove(&old_name);
+    }
     rule["limit"]["name"] = json!(self.smallest());
     rule["limit"]["shared"] = Value::Null;
     // This probe forces a failure on every reading. A real upper end
@@ -990,6 +1024,34 @@ fn end(unit: &str) -> String {
 
 fn list(said: &Value, name: &str) -> Vec<Value> {
   said[name].as_array().cloned().unwrap_or_default()
+}
+
+// Rank by the primary reading, without mixing quantities.
+fn near_passes(passes: &[Value], most: usize) -> Vec<Value> {
+  let mut ordered: Vec<_> = passes.iter().collect();
+  let distance = |pass: &Value| {
+    let first = &pass["readings"][0];
+    let value = first["measured"].as_f64().unwrap_or_default();
+    first["limits"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .flat_map(|limit| [&limit["value"], &limit["upper"]])
+      .filter_map(Value::as_f64)
+      .map(|v| (v - value).abs())
+      .fold(f64::INFINITY, f64::min)
+  };
+  ordered.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+  ordered
+    .into_iter()
+    .take(most)
+    .flat_map(|pass| {
+      list(pass, "readings").into_iter().map(|r| {
+        let (value, limit) = crate::judging::describe_pass(&r);
+        json!([subject(pass), value, limit])
+      })
+    })
+    .collect()
 }
 
 fn sorted(said: &Value) -> Vec<String> {

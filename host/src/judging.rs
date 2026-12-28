@@ -144,6 +144,10 @@ pub(crate) fn describe_limit(limit: &Value, threshold: &str) -> String {
   } else {
     threshold
   };
+  let threshold = match limit["comparison"].as_str() {
+    Some(mode) => format!("{threshold} ({mode})"),
+    None => threshold,
+  };
   let others = limit["alternatives"].as_array().expect("a list of limits");
   let names: Vec<_> = others.iter().filter_map(Value::as_str).collect();
   if limit["certain"] == true {
@@ -168,6 +172,30 @@ pub(crate) fn bound(finding: &Value) -> &'static str {
     Some("upper") => "at most ",
     _ => "",
   }
+}
+
+pub(crate) fn describe_pass(reading: &Value) -> (String, String) {
+  let unit = reading["unit"].as_str().unwrap_or_default();
+  let amount = |n: &Value| format!("{n} {unit}").trim_end().to_owned();
+  let measured = format!("{}{}", bound(reading), amount(&reading["measured"]));
+  let sense = reading["sense"].as_str().unwrap_or_default().replace('_', " ");
+  let limits = reading["limits"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .map(|limit| {
+      let low = amount(&limit["value"]);
+      if let Some(upper) = limit.get("upper") {
+        format!("at most {low} or at least {}", amount(upper))
+      } else {
+        format!("{sense} {low}")
+      }
+    })
+    .collect::<Vec<_>>()
+    .join(", ");
+  let name = reading["name"].as_str().unwrap_or_default();
+  let mode = reading["comparison"].as_str().unwrap_or_default();
+  (measured, format!("{limits} ({name}, {mode})"))
 }
 
 pub(crate) fn lines(report: &Value) -> String {
@@ -213,6 +241,12 @@ pub(crate) fn lines(report: &Value) -> String {
         },
         describe_limit(&one["limit"], &format!("{}{unit}", one["limit"]["value"])),
       );
+    }
+    for pass in list(&said["pass_readings"]) {
+      for reading in list(&pass["readings"]) {
+        let (measured, limit) = describe_pass(&reading);
+        out += &format!("pass{on_trial}: {}: {measured}, {limit}\n", text(&pass["key"]));
+      }
     }
     for one in &gaps {
       let about = text(&one["about"]);

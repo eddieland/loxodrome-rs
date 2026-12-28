@@ -41,7 +41,7 @@ function renderList(rows,groups) {
       return html`<tr tabindex="-1" data-pos="${pos}" aria-label="${resultLabel(item)}, ${item.rule}, ${full(item)}, ${summary(item)}">
         <td class="${item.severity}">${embedded?level(item):item.number}</td><td>${ids(item)||"—"}${mixed && !embedded?html` <small class="${item.severity}">${level(item)}</small>`:""}</td><td>${item.kind||"—"}</td>
         ${item.limit ? html`<td>${reading(item)}</td><td>${limit(item)}${several.has(rule)?html`<br><small>${item.limit.name}</small>`:""}</td><td>${delta(item)}</td>` :
-          html`<td colspan="3">${item.row ? schemaResult(item) : item.why?"Stopped":cause(item)||"Passed"}</td>`}
+          html`<td colspan="3">${item.row ? schemaResult(item) : item.why?"Stopped":cause(item)||passText(item)||"Passed"}</td>`}
       </tr>`;
     });
     return html`<tbody><tr class="group"><th colspan="${compact.matches?5:6}"><button data-group="${rule}" data-index="${i}" aria-expanded="${!collapsed}">

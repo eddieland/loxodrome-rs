@@ -13,6 +13,7 @@ pub struct Limit<T> {
   pub(crate) stricter: i32,
   pub(crate) upper: Option<&'static str>,
   pub(crate) break_at: bool,
+  pub(crate) exact: Option<bool>,
   of: PhantomData<T>,
 }
 
@@ -24,6 +25,7 @@ pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
     stricter: 1,
     upper: None,
     break_at: false,
+    exact: None,
     of: PhantomData,
   }
 }
@@ -36,6 +38,7 @@ pub const fn AtLeast<T: Value>(name: &'static str) -> Limit<T> {
     stricter: -1,
     upper: None,
     break_at: false,
+    exact: None,
     of: PhantomData,
   }
 }
@@ -75,6 +78,7 @@ pub struct Number {
   pub(crate) stricter: i32,
   pub(crate) upper: Option<&'static str>,
   pub(crate) break_at: bool,
+  pub(crate) exact: Option<bool>,
 }
 
 /// Declare a fixed input in the TOML `[numbers]` table. Read it with
@@ -86,10 +90,23 @@ pub const fn input<T: Value>(name: &'static str) -> Number {
     stricter: 0,
     upper: None,
     break_at: false,
+    exact: None,
   }
 }
 
 impl<T: Value> Limit<T> {
+  /// Compare the full reading. A settings file cannot override this choice.
+  pub const fn exact(mut self) -> Self {
+    self.exact = Some(true);
+    self
+  }
+
+  /// Compare the reading rounded to the nearest unit in the limit name.
+  pub const fn rounded(mut self) -> Self {
+    self.exact = Some(false);
+    self
+  }
+
   /// Declare an additional deciding number.
   /// Call [`Rule::also`] for each returned or emitted reading.
   pub const fn number(self) -> Number {
@@ -99,6 +116,7 @@ impl<T: Value> Limit<T> {
       stricter: self.stricter,
       upper: self.upper,
       break_at: self.break_at,
+      exact: self.exact,
     }
   }
 }

@@ -24,8 +24,9 @@ enum Bound {
 }
 
 /// One primary reading, with optional bounds and pins. Give the raw
-/// value. The engine rounds in the comparison unit and decides whether
-/// it fails. Use [`Rule::also`] for another limit on the same candidate.
+/// value. The engine rounds in the comparison unit by default. An
+/// [exact limit](crate::Limit::exact) compares the full reading.
+/// Use [`Rule::also`] for another limit on the same candidate.
 #[derive(Debug, Clone)]
 pub struct Measured<T> {
   #[cfg(feature = "explain")]

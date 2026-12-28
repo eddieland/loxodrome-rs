@@ -308,7 +308,10 @@ impl Heard {
       *before = before.and(off);
     }
     if let Some(said) = &answer.said {
-      for key in ["findings", "gaps", "passed"] {
+      if rule.record_passes && said.get("pass_readings").is_some() && self.said.get("pass_readings").is_none() {
+        self.said["pass_readings"] = json!([]);
+      }
+      for key in ["findings", "gaps", "passed", "pass_readings"] {
         if let Some(rows) = self.said.get_mut(key).and_then(Value::as_array_mut) {
           rows.extend(said[key].as_array().into_iter().flatten().cloned());
         }
@@ -462,6 +465,7 @@ pub fn merge(numbers: &[i32], rules: &[Inputs], plan: &Plan, replies: Vec<Receip
         && let Some(keys) = said.get_mut("passed").and_then(Value::as_array_mut)
       {
         keys.clear();
+        said.as_object_mut().unwrap().remove("pass_readings");
       }
     }
   }

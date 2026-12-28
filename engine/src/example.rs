@@ -63,6 +63,7 @@ enum Expected {
     on: String,
     value: Value,
     limit: Option<String>,
+    tolerance: Option<Value>,
     at: [f64; 2],
     #[serde(default)]
     shown: BTreeMap<String, [f64; 2]>,
@@ -147,7 +148,7 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
 /// Call it once everything on the map is judged, in place of
 #[doc = "[`judge_said`](crate::judge::judge_said).\n\n# Errors\nSays what the rule or its host did wrong."]
 pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
-  let said = crate::judge::judge_said(rule)?;
+  let said = crate::judge::example_answers(rule)?;
   on(rule, |rule| {
     let (example, home) = rule.example(number)?;
     let mut differs = example.differs(rule, home, &said).err();
@@ -165,11 +166,14 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
       for (name, break_at) in std::iter::once((&declared.limit.name, declared.limit.break_at)).chain(names) {
         let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
         if !at || !beyond {
-          let what = match (break_at, at) {
-            (true, true) => "a finding exactly at",
-            (true, false) => "a pass one unit inside",
-            (false, true) => "a finding one unit beyond",
-            (false, false) => "a pass exactly at",
+          let exact = rule.holds().is_exact(&declared.limit.name, name);
+          let what = match (exact, break_at, at) {
+            (true, _, true) => "a finding within one unit of",
+            (true, _, false) => "a pass within one unit of",
+            (false, true, true) => "a finding exactly at",
+            (false, true, false) => "a pass one unit inside",
+            (false, false, true) => "a finding one unit beyond",
+            (false, false, false) => "a pass exactly at",
           };
           differs = Some(format!("add an example with {what} {name}"));
           break;
@@ -320,6 +324,7 @@ impl Example {
           at,
           shown,
           limit,
+          tolerance,
         } => {
           let key = format!("{prefix}/{on}");
           let found = findings.iter().position(|one| one["key"] == *key);
@@ -337,8 +342,32 @@ impl Example {
             .iter()
             .find(|n| n.name == name)
             .map_or(&rule.unit, |n| &n.unit);
-          let count = unit.count(&rule.schema, value)?;
-          if found["measured"].as_f64() != Some(count) {
+          let exact = found["limit"]["comparison"] == "exact";
+          let expected = if exact {
+            unit.expected_base(&rule.schema, value)?
+          } else {
+            unit.count(&rule.schema, value)?
+          };
+          let tolerance = match tolerance {
+            Some(value) => {
+              let distance = unit.expected_base(&rule.schema, value)?;
+              if !exact || distance <= 0. {
+                return Err(format!("{on}: use a positive tolerance only for an exact quantity"));
+              }
+              distance
+            }
+            None => 0.,
+          };
+          let measured = if exact { &found["base"] } else { &found["measured"] };
+          // A fractional base unit can make subtracting the readings
+          // overshoot an inclusive endpoint. Form both endpoints once.
+          let accepted = expected - tolerance..=expected + tolerance;
+          if !measured.as_f64().is_some_and(|m| accepted.contains(&m)) {
+            let count = if exact {
+              crate::rule::named_count(expected, unit.factor)
+            } else {
+              expected
+            };
             let unit = &unit.name;
             return Err(format!("{on}: {} {unit} measured, {count} expected", found["measured"]));
           }

@@ -2229,3 +2229,160 @@ fn a_shared_pin_keeps_both_emissions_but_cannot_be_replayed() {
     assert_eq!(emit(-1, 99_000., spot), status);
   }
 }
+
+#[test]
+fn exact_limits_keep_the_side_of_every_edge_including_a_fraction_of_a_micrometre() {
+  map(&json!({"line":[{"id":"L","plan":[[0,0,null],[9,0,null]]}],"thing":[{"id":"A"}]}));
+  let edge = 1_500_000_f64;
+  for direction in [-1, 1] {
+    for strict in [false, true] {
+      for exact in [true, false] {
+        let mut rule = section();
+        rule["rule"]["limit"] = json!({"name":"width_mm","value":{"of":"Length","unit":"mm","count":1500},
+          "stricter":direction,"why":"width","break_at":strict,"exact":exact});
+        rule["rule"]["exceptions"] = json!([]);
+        let rule = open(&rule).unwrap();
+        crate::judge::judge_passes(rule, 1);
+        for value in [
+          1_499_600.,
+          1_499_970.,
+          edge.next_down(),
+          edge,
+          edge.next_up(),
+          1_500_030.,
+          1_500_300.,
+          1_500_500.,
+        ] {
+          let count = if exact { value / 1000. } else { (value / 1000.).round() };
+          let fails = (count - 1500.) * f64::from(direction) > 0. || strict && count == 1500.;
+          for bound in [-1, 0, 1] {
+            assert_eq!(judge_at(rule, 1, 0), -1);
+            if bound != 0 {
+              crate::session::rule_bound(bound, 3, 1);
+            }
+            let gap = bound != 0 && fails != (bound == direction);
+            let code = judge_measured(rule, value, place_on(0, 0));
+            assert_eq!(
+              code,
+              if gap { 2 } else { i32::from(fails) },
+              "{value}, {direction}, {bound}"
+            );
+            let said = judge_said(rule).unwrap();
+            if gap {
+              assert_eq!(said["gaps"][0]["reason"], "missing_height");
+              assert_eq!(said["passed"], json!([]));
+            } else if fails {
+              let finding = &said["findings"][0];
+              assert_eq!(finding["measured"].as_f64(), Some(count));
+              assert_eq!(finding["limit"]["comparison"] == "exact", exact);
+              assert_eq!(finding.get("bound").is_some(), bound != 0);
+            } else if exact {
+              let pass = &said["pass_readings"][0];
+              assert_eq!(pass["key"], said["passed"][0]);
+              assert_eq!(pass["readings"][0]["measured"].as_f64(), Some(count));
+            } else {
+              assert!(said.get("pass_readings").is_none());
+            }
+          }
+        }
+        drop_rule(rule);
+      }
+    }
+  }
+}
+
+// Run a real example. Keep the rule's unit, the expected unit and the
+// measured value independent, as they are in a compiled rule.
+fn exact_example(unit: &str, value: Value, tolerance: Value, measured: f64) -> String {
+  let mut schema = on();
+  schema["quantities"]["Length"]["tick"] = json!(1.1);
+  let schema = signed(schema);
+  let mut section = section();
+  section["schema"] = schema["digest"].clone();
+  section["rule"]["limit"] = json!({
+    "name":format!("min_width_{unit}"),"value":{"of":"Length","unit":unit,"count":2000},
+    "stricter":-1,"why":"width","exact":true
+  });
+  section["rule"]["exceptions"] = json!([]);
+  let line = json!({"kind":"line","id":"l","values":{"plan":[[0,0,null],[3,0,null]]}});
+  section["examples"] = json!([{"name":"width","things":[line,{"kind":"thing","id":"a"}],
+    "expect":[{"on":"a","value":value,"tolerance":tolerance,"at":[0,0]}]}]);
+  let rule = open_rule(&schema.to_string(), &section.to_string(), "", "").unwrap();
+  let map = example_open(rule, 0).unwrap();
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
+  assert_eq!(judge_measured(rule, measured, place_on(0, 0)), 1);
+  let result = example_differs(rule, 0).unwrap();
+  // The same drawing can also be inspected as an ordinary map.
+  assert_eq!((judge_begin(rule, 1), judge_at(rule, 1, 0)), (1, -1));
+  assert_eq!(judge_measured(rule, measured, place_on(0, 0)), 1);
+  let report = judge_said(rule).unwrap();
+  let finding = &report["findings"][0];
+  assert!(finding.get("base").is_none());
+  if unit == "tick" && measured == 33. {
+    assert_eq!(finding["measured"], 30);
+  }
+  drop_rule(rule);
+  crate::session::drop_map(map);
+  result
+}
+
+#[test]
+fn exact_example_includes_both_tolerance_endpoints_and_no_more() {
+  let mm = |count: f64| json!({"of":"Length","unit":"mm","count":count});
+  for sign in [-1., 1.] {
+    let check = |value| exact_example("mm", mm(sign * 1500.1), mm(0.2), sign * value);
+    assert_eq!(check(1_500_300.), "");
+    assert_eq!(check(1_499_900.), "");
+    assert!(check(1_500_300_f64.next_up()).contains("mm measured"));
+    assert!(check(1_499_900_f64.next_down()).contains("mm measured"));
+  }
+}
+
+#[test]
+fn exact_example_checks_the_original_value_in_a_fractional_unit() {
+  for (unit, count) in [("tick", 30), ("um", 33)] {
+    let value = json!({"of":"Length","unit":unit,"count":count});
+    let check = |base| exact_example("tick", value.clone(), Value::Null, base);
+    assert_eq!(check(33.), "");
+    for next in [33_f64.next_down(), 33_f64.next_up()] {
+      assert!(check(next).contains("30 expected"));
+    }
+  }
+}
+
+#[test]
+fn exact_example_accepts_the_endpoint_of_a_fractional_base_interval() {
+  let ticks = |count: i32| json!({"of":"Length","unit":"tick","count":count});
+  let check = |base| exact_example("tick", ticks(30), ticks(1), base);
+  // One tick is 1.1 base units. Subtracting 33 from 34.1 gives a
+  // slightly larger number, even at the upper end of the interval.
+  assert_eq!(check(34.1), "");
+  assert_eq!(check(31.9), "");
+  assert!(check(34.1_f64.next_up()).contains("30 expected"));
+  assert!(check(31.9_f64.next_down()).contains("30 expected"));
+}
+
+#[test]
+fn adjacent_settings_keep_each_compiled_comparison_until_explicitly_changed() {
+  let mut declared = numbered();
+  declared["rule"]["numbers"][0]["stricter"] = json!(1);
+  let fill = |rule: &Value, file: &str| {
+    let section = crate::settings::fill(&on().to_string(), &rule.to_string(), file).unwrap();
+    serde_json::from_str::<Value>(&section).unwrap()
+  };
+  let old = fill(&declared, NUMBERS);
+  let changed = NUMBERS.replace("min_width_mm=100", "min_width_mm=120");
+  assert!(fill(&old, &changed)["rule"].get("comparison").is_none());
+  let file = format!("{NUMBERS}\n[comparison]\nahead_mm='exact'");
+  let mixed = fill(&declared, &file);
+  let replaced = fill(&mixed, &changed);
+  assert_eq!(replaced["rule"]["limit"]["value"]["count"], 120);
+  assert_eq!(replaced["rule"]["comparison"], json!({"ahead_mm":"exact"}));
+  let both = fill(&mixed, &format!("{changed}\n[comparison]\nmin_width_mm='exact'"));
+  assert_eq!(
+    both["rule"]["comparison"],
+    json!({"ahead_mm":"exact","min_width_mm":"exact"})
+  );
+  let rounded = fill(&mixed, &format!("{changed}\n[comparison]\nahead_mm='rounded'"));
+  assert!(rounded["rule"].get("comparison").is_none());
+}

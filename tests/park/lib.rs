@@ -74,6 +74,7 @@ pub mod rules {
     post_keeps,
     post_load,
     post_near,
+    post_tether,
     post_passage,
     post_strip,
     post_pair,

@@ -274,6 +274,10 @@ The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and
 To include schema findings once, add `outcome.findings.extend(on.findings)` before export. Arrow keeps their one-based `row` and original `sources`. A finding without a trusted position has null coordinates and geometry.
 `to_arrow(outcome)` keeps the same fields even for an empty result. Filter `status` for `finding`, `gap` or `not_in_data`. Read `key` and the list of `subjects` from both findings and gaps, including both known ends of a link. A separate measurement for each neighbour gives a row for each failing neighbour. Keep repeated links. Findings include the measurement, limit, exceptions, severity, coordinates and named places. Gaps keep their `reason`, `about` and `cause`. For a finding, `limit_certain` says whether the named limit always breaks and `limit_alternatives` lists the other possible breaches. A gap has null measurement and geometry, even when the reason is `arithmetic` or `cannot_measure`. Counts keep the rule and missing column. With `geometry=True` a finding with a position gets a WKB point. The GeoArrow field and GeoParquet metadata both identify its CRS. Save it with the ordinary Arrow writer.
 
+The Arrow column `measured` uses double precision so an exact reading keeps
+its fraction. The new `comparison` column follows [the JSON report](results.md).
+Both fields have the same types even in a file with only rounded readings.
+
 ```python
 import pyarrow.parquet as pq
 

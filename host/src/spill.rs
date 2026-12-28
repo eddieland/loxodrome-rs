@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::Sums;
 
-const FIELDS: [&str; 3] = ["findings", "gaps", "passed"];
+const FIELDS: [&str; 4] = ["findings", "gaps", "passed", "pass_readings"];
 const FAN_IN: usize = 32;
 
 struct Run(PathBuf);
@@ -49,7 +49,7 @@ impl Run {
 }
 
 #[derive(Default)]
-struct Lists([Vec<Run>; 3]);
+struct Lists([Vec<Run>; FIELDS.len()]);
 
 impl Lists {
   fn append(&mut self, dir: &Path, said: &mut Value) -> io::Result<()> {
@@ -82,7 +82,9 @@ impl Batch {
     Self {
       dir: dir.into(),
       lists: Lists::default(),
-      sums: Sums::default(),
+      // Keep the empty arrays as placeholders after draining each run.
+      // The outer report decides whether to include passes.
+      sums: Sums::new(true),
       error: None,
     }
   }
@@ -251,4 +253,49 @@ fn stable_merge_over_many_runs_with_equal_keys_and_escaped_text() {
   let mut bytes = Vec::new();
   spill.write(&mut report(kept), &mut bytes).unwrap();
   assert_eq!(String::from_utf8(bytes).unwrap(), format!("{:#}\n", report(sums)));
+}
+
+#[test]
+fn exact_passes_keep_duplicate_keys_and_reading_order_across_batches() {
+  use serde_json::json;
+  let dir = std::env::temp_dir();
+  let mut spill = Spill::new(dir.to_str().unwrap().into()).unwrap();
+  let mut memory = Sums::new(true);
+  let mut disk = Sums::new(true);
+  let mut batch = Batch::new(&dir);
+  for i in 0..=FAN_IN {
+    // Each run is sorted. Later runs can start before earlier runs.
+    let row = |key: &str, measured: f64| json!({"key":key, "readings":[{"comparison":"exact","measured":measured,"unit":"mm"}]});
+    let said = json!({
+      "passed":["r/P", "r/P", "r/雪"],
+      "pass_readings":[row("r/P", i as f64 + 0.3), row("r/P", i as f64 + 0.1), row("r/雪", 1499.97)]
+    });
+    memory.add(said.clone());
+    batch.add(said).unwrap();
+  }
+  disk.add(spill.commit(true, batch, json!({"passed":[]})).unwrap());
+  let report = |trial: Sums| {
+    let mut v = Sums::new(true).said();
+    v["tried"] = trial.said();
+    v
+  };
+  let expected = report(memory);
+  assert!(expected.get("pass_readings").is_none());
+  let rows = expected["tried"]["pass_readings"].as_array().unwrap();
+  assert_eq!(rows.len(), 3 * (FAN_IN + 1));
+  for (i, row) in rows.iter().enumerate() {
+    assert_eq!(row["key"], expected["tried"]["passed"][i]);
+    if row["key"] == "r/P" {
+      let fraction = if i % 2 == 0 { 0.3 } else { 0.1 };
+      assert_eq!(row["readings"][0]["measured"], (i / 2) as f64 + fraction);
+    }
+  }
+  let mut bytes = Vec::new();
+  spill.write(&mut report(disk), &mut bytes).unwrap();
+  let actual: Value = serde_json::from_slice(&bytes).unwrap();
+  assert_eq!(
+    actual["tried"]["pass_readings"].as_array().map(Vec::len),
+    Some(rows.len())
+  );
+  assert!(bytes == format!("{expected:#}\n").as_bytes());
 }

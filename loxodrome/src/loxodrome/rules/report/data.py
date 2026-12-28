@@ -120,6 +120,15 @@ def _select(run: Record, places: int | None = None) -> Record:
                     "why": item["why"].removeprefix(item["file"] + ": "),
                 }
             selected.append(item)
+        if name == "passed" and "pass_readings" in run:
+            # The keys can repeat. Keep only the matching occurrences in the sample.
+            remaining = Counter(selected)
+            readings = []
+            for row in run["pass_readings"]:
+                if remaining[row["key"]] > 0:
+                    readings.append(row)
+                    remaining[row["key"]] -= 1
+            part["pass_readings"] = readings
         part[name] = selected
         part["counts"][name] = counts
         part["omitted"] += len(source) - len(selected)

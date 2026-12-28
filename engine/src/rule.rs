@@ -84,6 +84,9 @@ pub(crate) struct Declared {
   /// A property of these. Then each of its links is judged, with both ends.
   pub link: Option<String>,
   pub limit: Limit,
+  /// Choices from the rule file, separate from choices fixed in code.
+  #[serde(default)]
+  pub comparison: BTreeMap<String, Comparison>,
   pub numbers: Vec<Number>,
   /// Upper ends in declaration order. They have settings but no reading slot.
   #[serde(default)]
@@ -129,6 +132,13 @@ impl Severity {
   }
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Comparison {
+  Exact,
+  Rounded,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Limit {
@@ -141,6 +151,7 @@ pub(crate) struct Limit {
   pub shared: Option<String>,
   #[serde(default)]
   pub break_at: bool,
+  pub exact: Option<bool>,
   why: String,
 }
 
@@ -155,6 +166,8 @@ pub(crate) struct Number {
   pub shared: Option<String>,
   #[serde(default)]
   pub break_at: bool,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub exact: Option<bool>,
   pub value: Option<i64>,
   pub why: Option<String>,
   pub range: Option<[i64; 2]>,
@@ -166,6 +179,9 @@ impl Number {
   pub fn check(&mut self, schema: &Schema) -> Result<(), String> {
     let name = &self.name;
     self.unit = Unit::named(schema, name, self.of.as_deref().unwrap_or_default())?;
+    if self.exact.is_some() && self.stricter == 0 {
+      return Err(format!("Choose exact on a limit, not input {name}"));
+    }
     if self.break_at && (self.stricter == 0 || self.upper.is_some()) {
       return Err(format!("Use break_at on a single limit, not {name}"));
     }
@@ -277,6 +293,10 @@ struct Quantity {
 
 /// A quantity in its smallest unit, and its name. Nothing if it is no quantity.
 pub(crate) fn quantity(schema: &Schema, value: &Value) -> Result<Option<(f64, String)>, String> {
+  Ok(unrounded(schema, value)?.map(|(base, of)| (whole(base), of)))
+}
+
+fn unrounded(schema: &Schema, value: &Value) -> Result<Option<(f64, String)>, String> {
   if !value.is_object() {
     return Ok(None);
   }
@@ -284,7 +304,25 @@ pub(crate) fn quantity(schema: &Schema, value: &Value) -> Result<Option<(f64, St
     .map_err(|_| format!("a quantity has a `count`, a `unit` and the name that it is `of`, and this is {value}"))?;
   let factor = schema.quantities.get(&one.of).and_then(|units| units.get(&one.unit));
   let factor = factor.ok_or_else(|| format!("the schema has no {} in {:?}", one.of, one.unit))?;
-  Ok(Some((whole(one.count * factor), one.of)))
+  Ok(Some((one.count * factor, one.of)))
+}
+
+/// Display a reading without changing its side of a whole threshold.
+pub(crate) fn named_count(value: f64, scale: f64) -> f64 {
+  let count = value / scale;
+  // A custom unit can itself have a fractional factor. Preserve equality
+  // and the side of a whole threshold when converting back for display.
+  let nearest = count.round();
+  let edge = nearest * scale;
+  if edge == value {
+    nearest
+  } else if count != nearest {
+    count
+  } else if value > edge {
+    count.next_up()
+  } else {
+    count.next_down()
+  }
 }
 
 impl Unit {
@@ -321,6 +359,18 @@ impl Unit {
         ))
       }
     }
+  }
+
+  /// An example can expect a fraction of the smallest unit. Keep it
+  /// in that unit, just like the measurement. Settings stay whole.
+  pub fn expected_base(&self, schema: &Schema, value: &Value) -> Result<f64, String> {
+    if let Some((base, of)) = unrounded(schema, value)?
+      && of == self.of
+      && base.is_finite()
+    {
+      return Ok(base);
+    }
+    self.count(schema, value)
   }
 
   /// A value in this unit.
@@ -470,6 +520,7 @@ impl Declared {
         if direction != 1
           || end.stricter != -1
           || end.break_at
+          || end.exact.is_some()
           || end.upper.is_some()
           || end.name != *upper
           || unit.name != end.unit.name

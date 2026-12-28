@@ -76,8 +76,9 @@ for the ordinary `finding`, `gap` and schema `problem` objects embedded unchange
   `shape`, `points`), optional survey `window`, pin `at`, whether `explicit`, other `shown` points
   by label and `code` where the answer was formed. When that line is missing, `source_help` tells
   how to rerun from source. A rejected shape never substitutes for a reading.
-- `readings` gives each limit `name`, `unit` (empty for a whole number), rounded `measured` when
-  known, optional `code` and `sense`. Passing comparisons are `at_most` ≤, `below` <, `at_least` ≥,
+- `readings` gives each limit `name`, `unit` (empty for a whole number), `measured` when
+  known, optional `code` and `sense`. Rules with a full reading give
+  `comparison` per reading. Exact readings keep their fractions. Passing comparisons are `at_most` ≤, `below` <, `at_least` ≥,
   `above` >, or `band` ≤ the low edge **or** ≥ the high edge. The first reading may have a
   `bound` with `direction` (lower or upper), `reason` and `about` on the occurrence.
 - `ends` lists each judged `id` and possible `cases`. `when` maps selectors to values, outermost

@@ -115,17 +115,17 @@ when investigating this test.
 
 ## Which reading decides a limit?
 
-**Current engine.** Send the reading in base units. The engine divides
+**Default.** Send the reading in base units. The engine divides
 by the limit's unit factor and rounds halves away from zero before
 comparing. For a 1 mm maximum, 1,499 µm passes and 1,500 µm fails.
 The [gate doctest](../engine/src/docs/judge-judge_measured.md) checks
 both return codes and the reported 2 mm.
 
-**Proposed exact default.** The separate `rules/exact-limits` proposal
-would compare the full reading with no automatic allowance. At the
-same maximum, 1,000 µm would pass and both larger readings would fail.
-This checkout has no switch to select that behaviour. An exact
-comparison would still inherit survey and calculation errors.
+**Opt in per limit.** Use `AtMost::<Length>("max_gap_mm").exact()`
+to compare the full reading with no automatic allowance. At the
+same maximum, 1,000 µm passes and both larger readings fail.
+An exact comparison still inherits survey and calculation errors.
+See [the comparison choices](exact-limits.md).
 
 ## Findings to settle before release
 

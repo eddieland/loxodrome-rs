@@ -31,7 +31,8 @@ class Limit:
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
     The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
-    it. The measured value is rounded to the unit before it is compared.
+    it. Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
+    If omitted, the settings file can choose per limit. The default is rounding.
     """
 
     #: 1 if a smaller limit is stricter, -1 if a larger one is.
@@ -39,7 +40,10 @@ class Limit:
     upper: str | None = None
     break_at = False
 
-    def __init__(self, name: str, of: type[Quantity] | None = None) -> None:
+    def __init__(self, name: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
+        if exact is not None and (type(exact) is not bool or not self.stricter):
+            raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
+        self.exact = exact
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
             raise SchemaError(
                 f"{name} is {of!r}: write what it is, such as `Length`. The number stands beside the rule"
@@ -53,7 +57,8 @@ class AtMost(Limit):
     """Allow the named maximum and everything below it.
 
     Use `AtMost("max_apples")` for a count or `AtMost("max_gap_mm", Length)`
-    for millimetres. Set the number in the matching TOML file. Passing a
+    for millimetres. Add `exact=True` to compare the full reading.
+    Set the number in the matching TOML file. Passing a
     number instead of a quantity type raises SchemaError.
     """
 
@@ -61,8 +66,9 @@ class AtMost(Limit):
 class AtLeast(Limit):
     """Allow the named minimum and everything above it.
 
-    Omit `of` for a whole count. For `AtLeast("min_room_mm", Length)` the
-    engine rounds the measured length to millimetres before comparison.
+    Omit `of` for a whole count. By default, `AtLeast("min_room_mm", Length)`
+    rounds to millimetres before comparison. Add `exact=True` to compare
+    the full reading.
     """
 
     stricter = -1
@@ -90,11 +96,12 @@ class Band(Limit):
     """Fail strictly between the lower and upper settings. Both ends pass.
 
     Give the lower name first. Both settings need the same unit, as in
-    `Band("level_mm", "room_mm", Length)`. Omit `of` for whole counts.
+    `Band("level_mm", "room_mm", Length)`. The comparison applies to
+    both ends. Omit `of` for whole counts.
     """
 
-    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None) -> None:
-        super().__init__(name, of)
+    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
+        super().__init__(name, of, exact=exact)
         self.upper = upper
 
 
@@ -546,6 +553,12 @@ class Expected:
         self.reason = reason
         self.shown = shown or {}
         self.limit: str | None = None
+        self.tolerance: Quantity | None = None
+
+    def within(self, tolerance: Quantity) -> Expected:
+        """Allow this much variation in the expected reading of a drawing. The verdict must still match."""
+        self.tolerance = tolerance
+        return self
 
     def breaking(self, name: str) -> Expected:
         """Require this particular limit in the finding."""
@@ -559,7 +572,9 @@ def fails(on: str, value: Value, *, at: tuple[float, float], **shown: tuple[floa
     Use `"A"` or `"A/B"` without the rule prefix. Give a count or a
     quantity such as `mm(299)`. The pin `at` and any named places from
     `show` are local (east, north) pairs in metres. Use `.breaking(name)`
-    to check which of several limits broke.
+    to check which of several limits broke. An exact limit can expect
+    `mm(1500.3)`. Use `.within(mm(0.2))` to allow variation in that
+    reading while still requiring a finding.
     """
     return Expected(on, value, at, "", shown)
 
@@ -577,7 +592,12 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
     """What a rule says about itself, without the file beside it."""
 
     def declaration(n: Limit) -> dict[str, Any]:
-        return dict(name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__)
+        data: dict[str, Any] = dict(
+            name=n.name, upper=n.upper, stricter=n.stricter, break_at=n.break_at, of=n.of and n.of.__name__
+        )
+        if n.exact is not None:
+            data["exact"] = n.exact
+        return data
 
     said: dict[str, Any] = {
         "format": 3,
@@ -625,6 +645,7 @@ def _expected(one: Expected) -> dict[str, Any]:
         return {"on": one.on, "reason": one.reason}
     return {
         **({"limit": one.limit} if one.limit else {}),
+        **({"tolerance": _plain(one.tolerance)} if one.tolerance is not None else {}),
         "on": one.on,
         "value": _plain(one.value),
         "at": one.at,

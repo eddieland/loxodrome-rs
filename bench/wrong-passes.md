@@ -326,6 +326,25 @@ survey at the foot from that pin, in both hemispheres and across the
 date line. The long run also tries 144 reflected pairs and all eight
 directions of a three-line chain beside a closed walk.
 
+### Which side of a millimetre?
+
+[The exact limit checks](../tests/hunt/exact.py) start with a whole
+survey height. Take a hundredth of it to get 101 known readings from
+1499.50 through 1500.50 mm. Compare the original integers to predict
+all 606 verdicts for the four inequalities and both ends of a band.
+
+Then draw the [tether](../tests/park/rules/post_tether.py) from a fixed
+point. Turn 1500 mm through all 360 whole degrees at each of four
+locations. Decide from the submitted positions by comparing squared
+distances before taking a square root. At longitude and latitude zero,
+172 of the 360 passed and 188 failed. That split describes these
+drawings alone. A move changes which way a point snaps.
+
+The ordinary hunt also tries five nearby lengths at eight angles.
+The long hunt turns all six lengths through every whole degree.
+The native host, page and Python compare findings and recorded passes,
+including the reading on a passing link.
+
 ## Repeating the hunt
 
 * `make hunt-grid` checks 100 drawings with a fixed seed, including
@@ -334,15 +353,16 @@ directions of a three-line chain beside a closed walk.
   sources already available. The CI job has a two-minute timeout,
   including setup. The local measurement excludes downloading the
   toolchain and crates.
-* `make hunt` adds the hosts, direct words, 36 maps and checked pieces.
+* `make hunt` adds the hosts, direct words, 36 maps, five limit maps
+  and checked pieces.
   It took 57 seconds here after `make test-native`, the same order
   as in CI. The GitHub runner has its own two-minute limit for this step.
 * `make hunt long=1` extends the grid to 4948 surveys, the rotation to
   all 360 whole degrees and the line to 4096 positions. It checks 413
-  whole maps with a release build of the native judge. A failing
+  whole maps plus the five limit maps with a release build of the native judge. A failing
   whole map stays in `target/hunt/last.json`. All cases are invented.
 
-The final local long run took 3 min 16 s with the hosts built. All
+Before the tether checks the local long run took 3 min 16 s with the hosts built. All
 38 rules agreed across hosts. All 413 checked cuts matched their
 whole maps, including 334 with multiple pieces. The Python bodies
 also replayed 407 deliveries grouped by map. The other six cuts needed

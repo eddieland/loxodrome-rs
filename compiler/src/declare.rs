@@ -233,6 +233,16 @@ pub fn rule(world: &World) -> Done<Rule> {
       "break_at":matches!(read.known(function), "Above" | "Below"),
     },
   });
+  let comparison = |call: &Expr, limit: &mut Value| -> Done<()> {
+    if let Some(value) = argument(call, "exact", usize::MAX) {
+      let Kind::Bool(exact) = read.named(value).kind else {
+        return Err(Problem::new(value.at, "use exact=True or exact=False on a limit"));
+      };
+      limit["exact"] = json!(exact);
+    }
+    Ok(())
+  };
+  comparison(limit, &mut said["limit"])?;
   if band {
     said["limit"]["upper"] = json!(read.text(argument(limit, "upper", 1).ok_or_else(|| wants("limit"))?)?);
   }
@@ -281,6 +291,7 @@ pub fn rule(world: &World) -> Done<Rule> {
       if band {
         declared["upper"] = json!(read.text(argument(one, "upper", 1).ok_or_else(|| wants("numbers"))?)?);
       }
+      comparison(one, &mut declared)?;
       declarations.push(declared);
       numbers.push(Number {
         name,

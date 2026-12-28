@@ -30,5 +30,6 @@
 | [`post_rope`](rules::post_rope::judge) | [`AtMost(max_rope_m)`](rules::post_rope::RULE) | Visit carried frames by nearest endpoint. Skip an empty list. Measure the route in metres. [Cases](rules::post_rope::examples) |
 | [`post_stops`](rules::post_stops::judge) | [`AtMost(max_posts)`](rules::post_stops::RULE) | Deliberately index the first frame even when there are none. [Cases](rules::post_stops::examples) |
 | [`post_strip`](rules::post_strip::judge) | [`AtMost(max_crossings)`](rules::post_strip::RULE) | Only for two frames, count outline crossings. Pin the first if present. [Cases](rules::post_strip::examples) |
+| [`post_tether`](rules::post_tether::judge) | [`AtMost(max_tether_mm).exact()`](rules::post_tether::RULE) | Measure from the start of a frame to each linked post. Compare the full distance with 1500 mm. [Cases](rules::post_tether::examples) |
 | [`slide_offset`](rules::slide_offset::judge) | [`AtMost(max_offset_mm)`](rules::slide_offset::RULE) | Compare the distance to each distinct linked post once. Checking for repeats can take quadratic time. [Cases](rules::slide_offset::examples) |
 | [`slide_total`](rules::slide_total::judge) | [`AtMost(max_total_mm)`](rules::slide_total::RULE) | Four links deliberately send a negative repeat count. No links leave no post to pin. [Cases](rules::slide_total::examples) |

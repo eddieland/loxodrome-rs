@@ -7,7 +7,7 @@ use serde_json::Value;
 fn by_key(report: &Value) -> BTreeMap<&str, Vec<(&str, &str, &Value)>> {
   let mut keys = BTreeMap::<_, Vec<_>>::new();
   for (group, part) in [("", report), ("tried", &report["tried"])] {
-    for field in ["findings", "gaps", "passed", "problems"] {
+    for field in ["findings", "gaps", "passed", "pass_readings", "problems"] {
       for item in part[field].as_array().into_iter().flatten() {
         if let Some(key) = item.as_str().or_else(|| item["key"].as_str()) {
           keys.entry(key).or_default().push((group, field, item));

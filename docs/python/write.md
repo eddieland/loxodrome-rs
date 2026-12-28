@@ -16,7 +16,9 @@ the limit and explains why it matters.
 
 For a count, return `Measured(tree.apples)` as in the
 [tree rule](tutorial.md#write-four-files). For a length, choose a unit
-in the limit name. The engine [rounds](rounding.md) before it compares.
+in the limit name. The engine [rounds](rounding.md) by default.
+Use `AtMost("max_gap_mm", Length, exact=True)` to compare the full
+reading and keep the setting in millimetres.
 
 ## Give a landing a depth
 

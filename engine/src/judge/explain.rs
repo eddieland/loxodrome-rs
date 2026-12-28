@@ -268,19 +268,9 @@ impl Rule {
   fn describe(&self, trace: &Trace, note: &mut Value, readings: &[Reading<'_>], bound: Option<&Bound>, measured: bool) {
     let mut ends = trace.ends.borrow().clone();
     let mut values = Vec::new();
+    let show_mode = readings.iter().any(|r| r.exact);
     for (slot, r) in readings.iter().enumerate() {
-      let sense = match (r.upper, r.direction, r.break_at) {
-        (Some(_), _, _) => "band",
-        (_, 1, true) => "below",
-        (_, 1, false) => "at_most",
-        (_, _, true) => "above",
-        _ => "at_least",
-      };
-      let mut v = json!({"name":r.name,"unit":r.unit,"sense":sense});
-      if measured {
-        v["measured"] = json!(r.count as i64);
-      }
-      values.push(v);
+      values.push(r.describe(measured, show_mode));
       for (end, output) in self.ends.iter().zip(&mut ends) {
         for (held, case) in end.choices(slot).iter().zip(output["cases"].as_array_mut().unwrap()) {
           let Some(held) = held else {
@@ -305,8 +295,8 @@ impl Rule {
     note["ends"] = ends.into();
   }
 
-  // A rounded comparison can only turn at an edge or one step to
-  // either side. Rejudge these candidates, keeping every other slot fixed.
+  // Try each edge and the next reading on either side. For an open
+  // boundary, name a possible target, never promise a smallest map edit.
   fn changes(&self, note: &mut Value, readings: &[Reading<'_>], bound: Option<&Bound>, failed: bool) {
     let mut trial = readings.to_vec();
     let mut joint = readings.to_vec();
@@ -316,11 +306,15 @@ impl Rule {
       let mut candidates = Vec::new();
       for h in self.ends.iter().flat_map(|e| e.choices(slot)).flatten() {
         for edge in std::iter::once(h.limit).chain(h.upper.map(|u| u.0)) {
-          candidates.extend([edge as i64 - 1, edge as i64, edge as i64 + 1]);
+          let at = edge * r.scale;
+          // A band can have adjacent whole ends. Stay inside even when
+          // the setting uses the smallest unit.
+          let step = if r.exact { (r.scale / 2.).min(1.) } else { 1. };
+          candidates.extend([at - step, at, at + step]);
         }
       }
-      let now = r.count as i64;
-      candidates.sort_by_key(|&v| (v.abs_diff(now), v));
+      let now = r.value;
+      candidates.sort_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs()).then_with(|| a.total_cmp(b)));
       candidates.dedup();
       let mut directions = [false; 2];
       let passes = |reading: &Reading<'_>| {
@@ -336,10 +330,17 @@ impl Rule {
         if to == now || directions[usize::from(to > now)] {
           continue;
         }
-        trial[slot].count = to as f64;
-        let change = || json!({"name":r.name,"to":to,"delta":to-now,"unit":r.unit});
+        trial[slot].value = to;
+        let change = || {
+          let mut out = json!({"name":r.name,"to":super::verdict::number(trial[slot].count()),
+            "delta":super::verdict::number((to-now)/r.scale),"unit":r.unit});
+          if r.exact {
+            out["comparison"] = "exact".into();
+          }
+          out
+        };
         if failed && !fixed && passes(&trial[slot]) {
-          joint[slot].count = to as f64;
+          joint[slot].value = to;
           together.push(change());
           fixed = true;
         }
@@ -351,7 +352,7 @@ impl Rule {
           }
         }
       }
-      trial[slot].count = r.count;
+      trial[slot].value = r.value;
     }
     if failed && out.is_empty() && !together.is_empty() && matches!(self.verdict(&joint, None), Ok(None)) {
       note["together"] = together.into();

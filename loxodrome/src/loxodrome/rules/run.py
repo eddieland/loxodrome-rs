@@ -64,6 +64,8 @@ class Outcome:
     def __init__(self) -> None:
         #: Sorted comparison keys, with repeats. None unless recording passes.
         self.passed: list[str] | None = None
+        #: Readings for recorded passes when at least one limit uses exact comparison.
+        self.pass_readings: list[Said] = []
         #: One entry per failed comparison. Keep repeated keys for repeated links.
         self.findings: list[Said] = []
         #: No verdict. Like findings, these carry a key and ordered subjects.
@@ -84,6 +86,7 @@ class Outcome:
             if self.passed is None:
                 self.passed = []
             self.passed.extend(other.passed)
+            self.pass_readings.extend(other.pass_readings)
         self.findings += other.findings
         self.gaps += other.gaps
         for key, count in other.not_in_data.items():
@@ -98,6 +101,7 @@ class Outcome:
         """
         if self.passed is not None:
             self.passed.sort()
+            self.pass_readings.sort(key=lambda one: str(one["key"]))
         self.findings.sort(key=lambda one: str(one["key"]))
         self.gaps.sort(key=lambda one: (one["rule"], one["key"], one["reason"], one["about"]))
         return self
@@ -273,7 +277,9 @@ class Judge:
         """Run this rule on every starting subject of the selected map.
 
         Set `record_passes=True` to retain sorted comparison keys, including
-        repeated occurrences. Otherwise `passed` is None. Check gaps and
+        repeated occurrences. For a rule with an exact limit, this also
+        records the values and comparison modes in `pass_readings`.
+        Without recording, `passed` is None. Check gaps and
         missing tables before treating an empty finding list as success.
         A rule that stops can raise SchemaError. Test examples separately
         with `lox check`.
@@ -366,6 +372,7 @@ class Judge:
             raise SchemaError(str(wrong)) from None
         out = Outcome()
         out.passed = said.get("passed")
+        out.pass_readings = said.get("pass_readings", [])
         out.findings, out.gaps = said["findings"], said["gaps"]
         _source_ids(out.findings)
         _source_ids(out.gaps)

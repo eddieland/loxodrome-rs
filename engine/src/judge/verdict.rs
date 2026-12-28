@@ -1,5 +1,7 @@
 //! An unknown selector chooses one complete set of limits. Its choices
 //! have the same order for every reading and include disabled settings.
+use serde_json::{Value, json};
+
 use super::{End, Gap, Held, Rule, Severity};
 use crate::session::Bound;
 
@@ -11,7 +13,11 @@ pub(super) struct Reading<'a> {
   pub break_at: bool,
   pub upper: Option<(&'a str, f64)>,
   pub default: f64,
-  pub count: f64,
+  /// Full readings and their thresholds stay in base units until display.
+  /// Rounded readings and counts already use the named unit.
+  pub value: f64,
+  pub scale: f64,
+  pub exact: bool,
 }
 
 pub(super) struct Breach {
@@ -52,7 +58,47 @@ enum Failure {
   Certain,
 }
 
+pub(super) fn number(value: f64) -> Value {
+  if value.fract() == 0. && value.abs() < crate::rows::TOO_LARGE {
+    json!(value as i64)
+  } else {
+    json!(value)
+  }
+}
+
 impl Reading<'_> {
+  pub(super) fn count(&self) -> f64 {
+    crate::rule::named_count(self.value, self.scale)
+  }
+
+  pub(super) fn comparison(&self) -> &'static str {
+    if self.unit.is_empty() {
+      "count"
+    } else if self.exact {
+      "exact"
+    } else {
+      "rounded"
+    }
+  }
+
+  pub(super) fn describe(&self, measured: bool, show_mode: bool) -> Value {
+    let sense = match (self.upper, self.direction, self.break_at) {
+      (Some(_), _, _) => "band",
+      (_, 1, true) => "below",
+      (_, 1, false) => "at_most",
+      (_, _, true) => "above",
+      _ => "at_least",
+    };
+    let mut v = json!({"name":self.name,"unit":self.unit,"sense":sense});
+    if measured {
+      v["measured"] = number(self.count());
+    }
+    if show_mode {
+      v["comparison"] = self.comparison().into();
+    }
+    v
+  }
+
   pub(super) fn result(&self, held: Held, bound: Option<&Bound>) -> &'static str {
     match self.failure(held, bound) {
       Failure::Never => "pass",
@@ -64,15 +110,17 @@ impl Reading<'_> {
   // The endpoints of a band pass. A half-line can meet its interior
   // even when both the observed value and the far end pass.
   fn failure(&self, held: Held, bound: Option<&Bound>) -> Failure {
+    let low = held.limit * self.scale;
     if let Some((high, _)) = held.upper {
+      let high = high * self.scale;
       return match bound {
-        Some(b) if b.direction == 1 && self.count < high => Failure::Possible,
-        Some(b) if b.direction == -1 && self.count > held.limit => Failure::Possible,
-        None if self.count > held.limit && self.count < high => Failure::Certain,
+        Some(b) if b.direction == 1 && self.value < high => Failure::Possible,
+        Some(b) if b.direction == -1 && self.value > low => Failure::Possible,
+        None if self.value > low && self.value < high => Failure::Certain,
         _ => Failure::Never,
       };
     }
-    let distance = (self.count - held.limit) * f64::from(self.direction);
+    let distance = (self.value - low) * f64::from(self.direction);
     let fails = distance > 0. || self.break_at && distance == 0.;
     if let Some(b) = bound
       && fails != (b.direction == i32::from(self.direction))
@@ -84,6 +132,33 @@ impl Reading<'_> {
 }
 
 impl Rule {
+  // A pass can cover both ends of a link and several possible settings.
+  // Keep actual pairs for bands, including when only one end changes.
+  pub(super) fn passing(ends: &[End], key: &str, readings: &[Reading<'_>], bound: Option<&Bound>) -> Value {
+    let mut values = Vec::new();
+    for (slot, r) in readings.iter().enumerate() {
+      let mut v = r.describe(true, true);
+      if slot == 0
+        && let Some(b) = bound
+      {
+        v["bound"] = if b.direction == 1 { "lower" } else { "upper" }.into();
+      }
+      let mut limits = Vec::new();
+      for h in ends.iter().flat_map(|e| e.choices(slot)).flatten() {
+        let mut limit = json!({"value":h.limit as i64});
+        if let Some((high, _)) = h.upper {
+          limit["upper"] = json!(high as i64);
+        }
+        if !limits.contains(&limit) {
+          limits.push(limit);
+        }
+      }
+      v["limits"] = limits.into();
+      values.push(v);
+    }
+    json!({"key":key,"readings":values})
+  }
+
   pub(super) fn verdict(&self, readings: &[Reading<'_>], bound: Option<&Bound>) -> Result<Option<Breach>, Gap> {
     let mut depends_on_bound = false;
     let mut possible = vec![false; readings.len()];

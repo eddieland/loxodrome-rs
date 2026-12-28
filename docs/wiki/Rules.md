@@ -56,7 +56,7 @@ Once the rule has finished, `judge_said` sorts the findings and gaps and hands t
 
 ## The limit
 
-The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. The engine rounds the measured value to that unit before comparing. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
+The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. By default the engine rounds to that unit before comparing. With `AtMost("max_gap_mm", Length, exact=True)` a reading of 1500.3 mm breaks a maximum of 1500 mm. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
 
@@ -78,7 +78,19 @@ For one measurement that fails strictly between two settings, use [a band](https
 
 With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
 
-For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.
+Rules with inputs, multiple limits, a band, `Below` or `Above` need examples for each default edge. The [example checker](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) looks for a pass and a finding that names the limit under test. Keep the other limits satisfied.
+
+**Rounded readings and counts** use whole units. Check the values after rounding.
+
+| Limit | Pass | Finding |
+| --- | --- | --- |
+| `AtMost` or `AtLeast` | At the limit | One unit beyond it |
+| `Below` or `Above` (`break_at`) | One unit on the allowed side | At the limit |
+| Band | At each end | One unit inside each end |
+
+**Exact readings** use the full measurement. Give a pass and a finding, each within one named unit of the edge. Equality passes for `AtMost` and `AtLeast`. It fails for `Below` and `Above` (`break_at`). Give both examples at each end of a band. Both endpoints pass. Only readings strictly inside the band fail.
+
+A drawing need not hit equality for an exact limit. The expected verdict must hold at every test location.
 
 ## Settings
 
@@ -122,7 +134,7 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 
 An example is a small map in meters and what the rule says about it. [`example.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) draws each at four places on the Earth: at the equator, in the middle of the north, near the line where the date changes, and far north. At three of them it is also turned. This can expose a rule that mistakes degrees for lengths. An example that says `north_up` is moved and not turned.
 
-A place in a finding counts as the expected one within 2 mm, since a position lies on a grid. A value has to be exactly the expected one, in the unit of the limit.
+A place in a finding counts as the expected one within 2 mm, since a position lies on a grid. An exact comparison can expect `mm(1500.3)`. Use `.within(mm(0.2))` on an expected finding to allow the drawing to move a little. A change of verdict still fails the example.
 
 The hosts judge each example forwards and then backwards. A rule that keeps something from one thing to the next is mostly right in only one of the two orders.
 

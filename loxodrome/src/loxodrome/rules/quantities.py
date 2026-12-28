@@ -164,7 +164,7 @@ def meters(count: float) -> Length:
 
 
 def whole(count: float) -> int:
-    """The nearest whole number, half away from zero. A report shows this, and limits are compared with it."""
+    """The nearest whole number, half away from zero. Exact limits skip this rounding step."""
     near = int(count)
     apart = count - near
     return near + (apart >= 0.5) - (apart <= -0.5)

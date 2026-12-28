@@ -988,6 +988,9 @@ fn absent(part: &Part) -> Vec<i32> {
 #[derive(Default)]
 struct Sums {
   passed: Option<Vec<Value>>,
+  // A spilled list has no rows left in memory but still needs its field
+  // in the report. A rule with no recorded readings omits it entirely.
+  pass_readings: Option<Vec<Value>>,
   findings: Vec<Value>,
   gaps: Vec<Value>,
   stopped: Vec<Value>,
@@ -996,7 +999,7 @@ struct Sums {
 
 fn sort_key(field: &str, one: &Value) -> Vec<String> {
   let names: &[&str] = match field {
-    "findings" => &["key"],
+    "findings" | "pass_readings" => &["key"],
     "gaps" => &["rule", "key", "reason", "about"],
     _ => return vec![one.as_str().unwrap_or_default().to_owned()],
   };
@@ -1019,6 +1022,9 @@ impl Sums {
       && let Some(more) = said["passed"].as_array_mut()
     {
       keys.append(more);
+      if let Some(values) = said.get_mut("pass_readings").and_then(Value::as_array_mut) {
+        self.pass_readings.get_or_insert_default().append(values);
+      }
     }
     for (what, count) in said["not_in_data"].as_object().into_iter().flatten() {
       *self.not_in_data.entry(what.clone()).or_insert(0) += count.as_u64().unwrap_or(0);
@@ -1035,6 +1041,10 @@ impl Sums {
     if let Some(mut keys) = self.passed {
       keys.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
       report["passed"] = Value::Array(keys);
+      if let Some(mut readings) = self.pass_readings {
+        readings.sort_by_cached_key(|one| sort_key("pass_readings", one));
+        report["pass_readings"] = Value::Array(readings);
+      }
     }
     report["findings"] = Value::Array(self.findings);
     report["gaps"] = Value::Array(self.gaps);

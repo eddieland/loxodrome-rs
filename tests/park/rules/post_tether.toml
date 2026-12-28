@@ -1,0 +1,4 @@
+severity = "error"
+max_tether_mm = 1500
+range = [1000, 2000]
+why = "The tether must reach the post"

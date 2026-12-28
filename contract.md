@@ -121,6 +121,31 @@ permitted range. Exceptions may change any limits by name. In the section
 additional overrides are a `numbers` object of names to whole values.
 Inputs hold throughout the rule.
 
+A primary or additional limit can declare a boolean `exact`. True compares
+the returned `f64` in base units against the whole setting times the unit
+factor. False rounds the reading to the named unit, ties away from zero.
+The rule file can give `[comparison]` with a limit name and `"exact"` or
+`"rounded"`. The section keeps these choices in `rule.comparison`.
+When the primary count is itself called `comparison`, the file key
+holds that count instead. Set comparisons on other limits in code.
+Refuse conflicting declarations, unknown names, inputs and separate
+choices on upper ends. An unmarked quantity rounds to the named unit.
+A table with only rounded choices may be omitted after validation.
+When applying a file to a compiled module, keep the stored choice for
+each limit the file leaves unmarked. Do the same on replay.
+Counts stay whole either way. A profile or exception changes values
+only. A new rule file can change a choice left open in code. Compare
+saved readings again.
+
+For exact quantities an expected finding may give a fractional value.
+Optional `tolerance` is a positive quantity of that type. Compare the
+original reading with the inclusive interval from expectation minus
+tolerance to expectation plus tolerance, all in base units. This check
+never changes the verdict.
+For the edge tests below, an exact quantity needs a pass and a finding
+each within one named unit of the edge. The verdict must hold in every
+drawing. There is no need to hit equality with a drawn distance.
+
 On a single limit, `break_at: true` makes equality fail. It is false
 by default. A finding includes `limit.break_at` when true. Examples then
 show a failure at the default and a pass one unit on the allowed side.
@@ -128,10 +153,12 @@ show a failure at the default and a pass one unit on the allowed side.
 A primary or additional limit with `stricter = 1` may name an `upper` end.
 The filled section lists these in `rule.ends` in declaration order as
 additional numbers with `stricter = -1`, the same quantity and unit and
-no reading slots. Both ends use the same rounded measurement. Fail only
+no reading slots. Both ends use the same measurement and comparison. Fail only
 when it exceeds the lower end and falls below the upper end in the same
-selector assignment. Defaults and effective overrides must leave at least
-one whole value inside. Examples must pass at each default end and fail
+selector assignment. For exact quantities the lower value must be strictly
+below the upper value. Counts and rounded quantities must leave at least
+one whole value inside. Check both defaults and overrides. For rounded
+quantities and counts examples must pass at each default end and fail
 one unit inside each. Name the band by its lower end. A finding adds
 `limit.upper` with its own `name`, `value` and `where` from the same
 assignment as `limit.value`. For several failing pairs prefer the largest
@@ -172,8 +199,8 @@ and returns zero on success. It attaches one inclusive bound to the next
 primary reading, returned or emitted. Use 1 for a lower bound, −1 for an
 upper bound, a gap reason code and the thing whose contribution is
 uncertain. Code 10 (`horizon`) requires a declared horizon. Codes 5 and
-6 cannot describe bounds. Compare over all completions of the rounded
-endpoint, with the same selectors for every reading. Failure for every
+6 cannot describe bounds. Compare over all completions of the
+endpoint with its chosen comparison, with the same selectors for every reading. Failure for every
 completion gives a finding. A pass for all gives a pass. When the unknown
 remainder can change the outcome, give the supplied reason and the id of
 `subject` as `about`. A reported bounded reading adds `bound` with the
@@ -541,6 +568,16 @@ For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` 
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
 
 Each passing comparison contributes exactly the key a finding would have had. This includes each linked occurrence, each emitted target with its optional station and each reading compared again under current settings. A band gives one key for a passing value. A bound contributes a pass only when every completion passes. A disabled check, an empty return with no emissions, a gap and an absent column give no key. A later rule gap cancels pending emissions. A gap comparing one completed emission leaves the others intact. Discard the entire rule's list on a stop, including results from other pieces. Schema checks never contribute keys.
+
+For a rule with any exact quantity, a finding gives `limit.comparison`
+as `exact`, `rounded` or `count` for the reported reading. `measured` is
+a JSON number in `unit` and may have a fraction. A recorded pass for
+such a rule adds one entry in `pass_readings` with `key` and `readings`
+in declaration order. Keep repeated keys in the same order as `passed`.
+Each reading gives `name`, `sense`, `comparison`, `measured`, `unit`,
+optional `bound` and the distinct active `limits` across all cases and
+ends. Each limit gives `value` and, for a band, `upper` as numbers.
+Omit an empty `pass_readings` list. Apply the same rules to `tried`.
 
 In an example name the whole link or emission after the rule prefix. See [the report guide](docs/results.md).
 

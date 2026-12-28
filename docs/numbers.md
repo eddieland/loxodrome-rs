@@ -4,6 +4,64 @@ Read [the three reviews](limits.md) first. The settings for a rule live beside
 its source. All three languages share one TOML file. A **profile** is a
 separate file that chooses local values without changing the examples.
 
+## Full readings
+
+A quantity rounds to the nearest unit in its limit name by default.
+Halfway values round away from zero. At a maximum of 1500 mm, a
+reading of 1500.3 mm passes. Choose the full reading to make it fail.
+
+A compiled rule keeps its comparison when an adjacent settings file
+changes only the value. This also holds on replay. To change a choice
+made in settings, name the limit under `[comparison]`. A choice in
+code still applies. Use an updated reader for a module that uses this
+option. Older readers can reject the new fields.
+
+If the primary count itself is named `comparison`, keep its value
+and choose the mode of any other limits in code.
+
+| Language | Full reading | Nearest mm |
+| --- | --- | --- |
+| Python | `AtMost("max_gap_mm", Length, exact=True)` | `AtMost("max_gap_mm", Length, exact=False)` |
+| TypeScript | `atMost("max_gap_mm", Length, { exact: true })` | `atMost("max_gap_mm", Length, { exact: false })` |
+| Rust | `AtMost("max_gap_mm").exact()` | `AtMost("max_gap_mm").rounded()` |
+
+The same choice works for `AtLeast`, `Below`, `Above` and `Band`.
+In Rust put it before `.number()` for an additional limit.
+Or leave the choice out of the code and put it at the end of the
+rule's TOML file. For two limits you can mix the two comparisons.
+
+```toml
+[comparison]
+max_start_mm = "exact"
+max_end_mm = "rounded"
+```
+
+Name a band by its first end. Both ends use one reading. A conflict
+with code is an error. Inputs have no comparison. Counts stay whole.
+An exception or profile can change the number and keeps the comparison.
+
+Full precision means the number the rule returned. A distance can
+contain fractions of a micrometre. At 1500.03 mm the maximum fails.
+Measured equality passes. The map has already placed the points on a
+grid. A line drawn to be 1500 mm can measure a little more or less
+after a move or turn. No extra allowance applies. See [the six
+readings](exact-limits.md).
+
+See the same tether limit in [Python](../tests/park/rules/post_tether.py),
+[TypeScript](../tests/park/rules/post_tether.ts) and
+[Rust](../tests/park/rules/post_tether.rs). The [map](../tests/park/tethers.json)
+gives one post at 1499.696 mm and another at 1500.253 mm.
+
+For an exact finding use `fails("C", mm(1500.3), at=(0, 0))`.
+If a drawing varies between test locations, append `.within(mm(0.2))`
+to the expected finding in Python or TypeScript, or `.within(mm(0.2))`
+after `.fails(…)` in Rust. This allows variation in the example's
+number alone. The checker compares in base units. Both ends of the
+tolerance pass. The verdict must hold at every test location. Use a
+known quantity to test equality. Leave room for the grid when testing
+a drawing on either side. Where the checker requires an edge pair,
+give a pass and a failure within one named unit of each exact edge.
+
 ## When equality fails
 
 Write the condition that passes. `AtMost` permits equality and `Below`
@@ -22,7 +80,8 @@ Use `Band("level_mm", "room_mm", Length)` in Python,
 [The file](../tests/park/rules/chute_band.toml) sets the first end
 at the top and the second under `[numbers]`. Give each its own reason
 and range. An exception or profile can set either or both by name.
-Every pair must leave a whole value inside. Check exceptions together,
+For an exact quantity the lower end must be below the upper end.
+For counts or rounded quantities leave a whole value inside. Check exceptions together,
 including a place and its parent when the schema allows nested places.
 
 Return the clearance once. For an additional band use `also` with its first
@@ -205,7 +264,7 @@ gives one finding.
 A rule returns the primary measurement. Declare additional inputs and limits
 in `numbers`. Read an input with `setting`. Give each additional limit its
 own measurement with `also`, once on every path that returns a measurement.
-The engine rounds each separately and compares them at the same place.
+The engine applies each comparison separately at the same place.
 For each subject or emitted target, the engine compares all limits together.
 
 ```python
@@ -354,8 +413,8 @@ The count must never decrease as the survey grows.
 Six already break a maximum of five. Five leave `outside_coverage` about `post`.
 
 For an upper bound write `upper_bound` or `upperBound`. The primary reading
-may have one bound. Every additional reading stays exact. After rounding
-in the limit's unit, a verdict holds only if every possible completion
+may have one bound. Every additional reading is a complete measurement. With the
+chosen comparison, a verdict holds only if every possible completion
 agrees. A finding reports `bound` if the reading shown is bounded.
 Replaying with a different limit can turn it into a gap.
 
