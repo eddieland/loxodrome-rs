@@ -1,5 +1,75 @@
-//! Public surface for loxodrome kernels and types.
+//! Measure between park gates, compare surveys or sample a path.
+//! Use [`Point`] for a surface position, [`Point3D`] for a measured height,
+//! [`Distance`] for the answer and [`Ellipsoid`] to choose the surface.
+//! This crate knows nothing about map rules, data coverage or routes
+//! around obstacles.
+//!
+//! ```
+//! use loxodrome_rs::{Ellipsoid, Point, geodesic_distance_on_ellipsoid};
+//! fn main() -> Result<(), loxodrome_rs::GeodistError> {
+//!   let west_gate = Point::new(0.0, 179.999)?;
+//!   let east_gate = Point::new(0.0, -179.999)?;
+//!   let metres = geodesic_distance_on_ellipsoid(Ellipsoid::wgs84(), west_gate, east_gate)?.meters();
+//!   // Each gate is 0.001° from the date line, on opposite sides.
+//!   let along_equator = 6_378_137.0 * 0.002_f64.to_radians();
+//!   assert!((metres - along_equator).abs() < 1e-6);
+//!   println!("{metres:.6} m"); // 222.638982 m
+//!   Ok(())
+//! }
+//! ```
+//!
+//! ## Pick the measurement
+//!
+//! Give **latitude first**, in degrees from −90 to 90, then longitude
+//! from −180 to 180. Both ends count. [`Point::new`] checks them.
+//! The surface routines treat both date-line longitudes as the same
+//! meridian and all longitudes at one pole as the same point.
+//!
+//! | Question | Call |
+//! | --- | --- |
+//! | Shorter great-circle arc on a sphere of radius 6,371,008.8 m | [`geodesic_distance`] |
+//! | Shortest surface distance on WGS84 | [`geodesic_distance_on_ellipsoid`] |
+//! | Direction at either end | [`geodesic_with_bearings`] or [`geodesic_with_bearings_on_ellipsoid`] |
+//! | Straight chord between two surveyed positions | [`geodesic_distance_3d`] |
+//! | Worst miss between two sets of observations | [`hausdorff`] |
+//! | Worst or typical miss between paths | [`hausdorff_polyline`] or [`chamfer_polyline`] |
+//! | Compare outlines including holes | [`hausdorff_boundary`] |
+//!
+//! ## What accuracy can I quote?
+//!
+//! Keep the `f64` metres until display. There is **no uniform absolute
+//! error guarantee**. Distinguish three sources of difference.
+//!
+//! * The model matters. Over one equatorial degree the default sphere gives
+//!   about 111,195 m and WGS84 about 111,319 m. The difference is real even for
+//!   exact input.
+//! * The example checks one arc against its known length. The four
+//!   WGS84 cases in [`ellipsoidal_geodesic_matches_geographiclib_references`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/distance.rs)
+//!   check errors below 0.000001 m and 0.00000005° in each bearing.
+//!   These are test tolerances. They say nothing about survey error.
+//!   For instance, rounding each longitude to four decimal places can
+//!   change this equatorial separation by up to 0.0001°, about 11.1 m.
+//!   To claim 1 mm you need an input uncertainty and a calculation
+//!   bound that together fit within that budget.
+//! * Line comparisons measure **samples**. [`DensificationOptions`] controls
+//!   their spacing. Changing the distance algorithm leaves the samples on
+//!   great-circle arcs. The sample cap can be bypassed on a path of zero-length
+//!   arcs. See [`densify_polyline`] before choosing a budget.
+//!   [`ChamferReduction::Max`] treats distances within 10⁻¹² m as tied. It can
+//!   differ from the Hausdorff maximum by a small amount.
+//!
+//! See [models and search](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Distances.md) and
+//! [how map coordinates differ](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Exact-positions.md).
+//! The default build needs no Python. `bindings` supplies the wheel's
+//! adapters. `python` also selects extension-module linking. `bench`
+//! enables the two benchmarks.
 
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 // Enable Clippy lints.
 #![warn(
     // --- Panic & unwrap safety ---

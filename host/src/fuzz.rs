@@ -101,6 +101,9 @@ impl Fuzzer {
     self.generator.map(seed, index, faulty)
   }
 
+  /// Use `whole` for the subject, `against` for the reference, `edit` to
+  /// apply an update with retained readings and `pieces` for a partitioned
+  /// run. Cuts are longitude then latitude in nanodegrees.
   /// One side of a comparison. Repeat on the same instance to detect retained
   /// state. For an edit, warm the real reading cache on the original first.
   ///

@@ -13,7 +13,8 @@ use crate::rule::Rule;
 const FORMAT: u32 = 3;
 const WORDS_OF_CORE: u32 = 3;
 
-/// A rule, to say what it is.
+/// One entry in the native registry built by [`rules!`](crate::rules).
+/// It defers example construction until [`say`] selects a name.
 pub struct Native {
   /// Name of its file, without an ending.
   pub name: &'static str,
@@ -21,9 +22,9 @@ pub struct Native {
 }
 
 impl Native {
-  /// `source`: the text of its file. `schema`: the digests that the printed
-  /// kinds have, of the schema and of its measurements, and `words` that of
-  /// each file with words.
+  /// Capture a source file and the layout, measurement and word digests
+  /// printed with the kinds. The signature of `judge` supplies the kind
+  /// names. The function itself never runs while printing.
   pub fn new<T: Value, Taken, J: Judge<T, Taken>>(
     name: &'static str,
     source: &'static str,
@@ -53,8 +54,10 @@ impl Native {
   }
 }
 
-/// Stands for what a rule was built from. The program says it and the module
-/// has it, so that `lox-schema finish` sees whether they belong together.
+/// Match the native declaration to the selected module. Hash the
+/// two schema strings, file stem, exact source bytes and ordered word
+/// pairs. Keep 53 bits for JSON. This detects stale builds and offers
+/// no authentication. Work is linear in the byte count.
 pub const fn stamp(schema: [&str; 2], words: &[(&str, &str)], name: &str, source: &str) -> u64 {
   let mut hash = more(more(of_schema(schema), name), source);
   let mut at = 0;
@@ -66,8 +69,8 @@ pub const fn stamp(schema: [&str; 2], words: &[(&str, &str)], name: &str, source
   hash >> 11
 }
 
-/// The same for a module of measurements, which `lox-schema measures` works out
-/// from the schema.
+/// Start the measurement stamp with the layout and declaration digests,
+/// in that order. Unlike [`stamp`](crate::stamp), keep all 64 bits.
 pub const fn of_schema(schema: [&str; 2]) -> u64 {
   more(more(0xcbf2_9ce4_8422_2325, schema[0]), schema[1])
 }
@@ -81,7 +84,14 @@ const fn more(mut hash: u64, text: &str) -> u64 {
   hash
 }
 
-/// Print what the rule says about itself whose name was given to the program.
+/// Select the first matching file stem in the first command-line
+/// argument. Write one JSON declaration on success. An absent or
+/// unknown name normally prints the choices and returns exit code 2.
+///
+/// # Panics
+/// The number or kinds of `judge` arguments disagree with `each`,
+/// the example builder panics, a process argument is invalid Unicode
+/// or writing the result fails.
 pub fn say(all: &[Native]) -> std::process::ExitCode {
   let name = std::env::args().nth(1).unwrap_or_default();
   let Some(rule) = all.iter().find(|one| one.name == name) else {
@@ -102,7 +112,9 @@ fn top(source: &str) -> String {
   lines.map(str::trim).collect::<Vec<_>>().join("\n")
 }
 
-/// A quantity as data, or a whole number.
+/// Use the first unit of factor 1 for a quantity. Without such a unit
+/// cast the base value to a signed whole count. Keep counts below 2⁵³ in
+/// magnitude to avoid losing digits on the way through `f64`.
 pub fn plain<T: Value>(value: T) -> Json {
   let smallest = T::UNITS.iter().find(|unit| unit.1 == 1.0);
   smallest.map_or_else(
@@ -169,6 +181,8 @@ pub struct Property<T> {
 }
 
 impl<T> Property<T> {
+  /// Associate the name used in examples with the schema column index
+  /// used by engine calls. Generated code keeps these in step.
   pub const fn new(name: &'static str, number: i32) -> Self {
     Self {
       number,
@@ -178,7 +192,8 @@ impl<T> Property<T> {
   }
 }
 
-/// What a link holds.
+/// Target kinds for a generated link. A single id, a list and an
+/// optional link to the same kind accept the same row types.
 pub trait Leads {
   /// Numbers of the kinds that it leads to.
   const KINDS: &'static [i32];
@@ -193,8 +208,11 @@ impl<T: Leads> Leads for Option<T> {
   const KINDS: &'static [i32] = T::KINDS;
 }
 
-/// What a property can be in an example.
+/// Values accepted by [`Drawn::with`]. Generated choices use their
+/// schema spelling. Link ids are resolved later by the host.
 pub trait Said {
+  /// Encode a property for the native example reader. An absent `Option`
+  /// writes explicit JSON null. Omit the property for an unknown value.
   fn said(self) -> Json;
 }
 
@@ -209,7 +227,8 @@ impl<T: Said> Said for Option<T> {
   }
 }
 
-/// The id of the thing that a link leads to.
+/// One target id in an example, copied from `&str`. The type parameter
+/// checks the expected target kind without looking the id up.
 #[derive(Debug, Clone)]
 pub struct To<K>(String, PhantomData<K>);
 
@@ -231,7 +250,9 @@ impl<K> Said for To<K> {
   }
 }
 
-/// The ids of all things that a link leads to.
+/// A list of target ids. A single `&str` becomes a one-element list.
+/// Arrays keep their order and repeats. An empty array supplies a known
+/// empty list. Omit the field for an unknown list.
 #[derive(Debug, Clone)]
 pub struct Several<K>(Vec<String>, PhantomData<K>);
 
@@ -247,12 +268,18 @@ impl<K> Said for Several<K> {
   }
 }
 
-/// One thing of an example. What it does not say is not known.
+/// A row in a native example. Supply the schema kind at construction.
+/// Missing fields stay unknown. Use [`Self::with`] to set an explicit null.
 #[derive(Debug, Clone)]
 pub struct Drawn(Json, Option<&'static str>);
 
 impl Drawn {
-  /// A thing with its positions in meters east and north.
+  /// Use `(east, north)` offsets in metres from a common origin.
+  /// An empty slice omits the drawing. A polygon closes automatically.
+  /// A line with optional heights starts with null at each vertex.
+  ///
+  /// # Panics
+  /// More than one position for a point.
   pub fn new<K: Thing>(id: &str, at: &[(f64, f64)]) -> Self {
     let mut values = json!({});
     if let Some((name, shape)) = K::DRAWING.filter(|_| !at.is_empty()) {
@@ -271,12 +298,18 @@ impl Drawn {
       K::DRAWING.map(|d| d.0),
     )
   }
-  /// Say what a property is, such as `.with(Swing::SEATS, 2)`.
+  /// Insert or replace one field. Omit the call to test a missing value.
+  /// For an optional field pass `None` to test an explicit null.
   pub fn with<T: Said>(mut self, property: Property<T>, value: impl Into<T>) -> Self {
     self.0["values"][property.name] = value.into().said();
     self
   }
-  /// The height at each position.
+  /// Set one [`Length`] per vertex in drawing order. A measured zero
+  /// differs from a missing sample. Repeating this call replaces all heights.
+  ///
+  /// # Panics
+  /// The drawing is absent, is not a line of coordinate arrays or
+  /// has a different number of vertices.
   pub fn heights(mut self, all: &[Length]) -> Self {
     let path = self.0["values"][self.1.expect("a line")]
       .as_array_mut()
@@ -290,11 +323,34 @@ impl Drawn {
   }
 }
 
-/// A small map and what the rule says about it.
+/// One named case for the host. Start with [`example`] and append
+/// expected findings or gaps. A case without either can still skip
+/// every comparison.
 #[derive(Debug, Clone)]
 pub struct Example(Json);
 
-/// A small map. Without more, everything on it passes.
+/// A bare example cannot distinguish a skip from a pass.
+/// Collect the rows now. With no expectations, require no findings or
+/// gaps. Include a failing example elsewhere so the host can check the
+/// limit. Empty input draws no rows.
+///
+/// ```
+/// use loxodrome_rules::{Drawn, example, mm};
+/// # use loxodrome_rules::Thing;
+/// # #[derive(Clone, Copy)]
+/// # struct Gate(i32);
+/// # impl Thing for Gate {
+/// #     const TABLE: &'static str = "gate";
+/// #     const DRAWING: Option<(&'static str, &'static str)> = Some(("geometry", "point"));
+/// #     const KINDS: &'static [i32] = &[0];
+/// #     fn at(n:i32) -> Self { Self(n) }
+/// #     fn number(self) -> i32 { self.0 }
+/// # }
+/// let gate = Drawn::new::<Gate>("G", &[(2.0, 1.0)]);
+/// let narrow = example("One millimetre short", [gate])
+///   .fails("G", mm(899.0), (2.0, 1.0))
+///   .breaking("min_width_mm");
+/// ```
 pub fn example(name: &str, things: impl IntoIterator<Item = Drawn>) -> Example {
   let things: Vec<_> = things.into_iter().map(|one| one.0).collect();
   Example(json!({"name": name, "things": things, "expect": []}))
@@ -313,8 +369,12 @@ impl Example {
     self.0["expect"].as_array_mut().expect("it is a list").push(one);
     self
   }
-  /// A finding: on which thing or link ("A/B"), what it measured, and where it
-  /// points, in meters.
+  /// Give a value of the rule's type, such as `mm(1199.0)`. The
+  /// comparison checks the count in the chosen limit's unit. Only the
+  /// pin uses metres east, north, with 2 mm tolerance.
+  /// See [the check](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs).
+  /// Give the key after the rule id, e.g. `A/B` for a link or `A@B`
+  /// for an emission. [Escape](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md) punctuation in ids.
   pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
     self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
   }
@@ -330,9 +390,11 @@ impl Example {
   }
 
   /// Require this particular limit in the finding.
+  /// Pass the TOML name after [`Self::fails`]. Repeating replaces it.
+  /// The builder checks only that an expectation exists.
   ///
   /// # Panics
-  /// No finding is expected before.
+  /// No expectation precedes this call.
   pub fn breaking(mut self, name: &str) -> Self {
     self.0["expect"]
       .as_array_mut()
@@ -340,16 +402,18 @@ impl Example {
       .expect("say first what fails")["limit"] = json!(name);
     self
   }
-  /// Another place that the last finding shows.
+  /// Add or replace a named pin on the last expectation. Use metres east
+  /// then north.
   ///
   /// # Panics
-  /// No finding is expected before.
+  /// No expectation precedes this call.
   pub fn showing(mut self, name: &str, at: (f64, f64)) -> Self {
     let last = self.0["expect"].as_array_mut().and_then(|all| all.last_mut());
     last.expect("say first what fails")["shown"][name] = json!(at);
     self
   }
-  /// No verdict on this thing, and why, such as `missing_value`.
+  /// Require a gap with the supplied reason, e.g. `missing_value`.
+  /// Use the same subject key as [`Self::fails`].
   pub fn no_verdict(self, on: &str, reason: &str) -> Self {
     self.expect(json!({"on": on, "reason": reason}))
   }

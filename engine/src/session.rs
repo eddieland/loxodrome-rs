@@ -1,9 +1,9 @@
-//! The words that Python calls, once for every host.
+//! Thread-local maps and the numeric calls shared with WebAssembly.
 //!
-//! Only numbers go in and out of them, because that is what a browser passes
-//! between modules without copying. What is measured lies on a shelf until the
-//! next judgement begins, and Python holds its number. -1, or a value that is
-//! no number, means that there is no answer.
+//! Use [`with`] only to borrow one [`Session`]. Return before calling
+//! a free function that borrows it again. Re-entry panics. Keep map
+//! handles on this thread. Places, lists, profiles and readings last
+#![doc = include_str!("docs/session-overview.md")]
 
 mod views;
 pub use views::*;
@@ -205,8 +205,7 @@ pub(crate) enum Slot {
 #[derive(Clone)]
 pub(crate) struct Bound {
   pub direction: i32,
-  /// Validate the author's stopping point even if the gap names an earlier
-  /// uncovered link.
+  #[doc = "Validate the author's stopping point even if the gap names an earlier\nuncovered link."]
   pub at_horizon: bool,
   pub gap: (String, String),
 }
@@ -254,9 +253,13 @@ pub(crate) enum Label {
 /// takes it. `property` is a number of the schema.
 #[derive(Debug, Clone, Copy)]
 pub struct Unknown {
+  /// Index in [`crate::judge::REASONS`]. Six forwards an earlier reason.
   pub reason: i32,
+  #[doc = "Interpret the subject as text (0), thing (1) or thing missing a property\n(2)."]
   pub about: i32,
+  #[doc = "Map text or thing number, or the saved reason handle for\n[`crate::judge::SAID`]."]
   pub subject: i32,
+  /// Layout property for tag 2. Ignored for the other tags.
   pub property: i32,
 }
 
@@ -264,13 +267,13 @@ thread_local! {
   static SESSION: RefCell<Session> = RefCell::default();
 }
 
-/// The session of this thread. A call inside a call panics.
+#[doc = include_str!("docs/session-with.md")]
 pub fn with<T>(call: impl FnOnce(&mut Session) -> T) -> T {
   SESSION.with_borrow_mut(call)
 }
 
 impl Session {
-  /// Keep a map and select it. Gives its number.
+  /// Append a slot on this thread. Selection clears scratch handles.
   pub fn hold_map(&mut self, map: Map) -> i32 {
     self.map_epoch += 1;
     self.clear();
@@ -292,7 +295,8 @@ impl Session {
     self.hold_map(Map::reader(shared))
   }
 
-  /// Free a map.
+  /// Release the slot. The selected number stays unchanged. An already
+  /// empty slot is harmless. Dropping the current map expires scratch data.
   pub fn drop_map(&mut self, number: i32) {
     if number == self.selected() {
       self.map_epoch += 1;
@@ -302,7 +306,7 @@ impl Session {
       *map = None;
     }
   }
-  /// Its number, to select it again.
+  /// Last slot selected. It may be empty, so check [`Self::map`].
   pub fn selected(&self) -> i32 {
     self.open as i32
   }
@@ -312,8 +316,8 @@ impl Session {
   pub(crate) fn map_epoch(&self) -> u64 {
     self.map_epoch
   }
-  /// The selected map, to change it. What was measured on it is gone then.
-  /// Returns None while another reader holds a loan.
+  /// Borrowing for edits clears scratch handles even without a write.
+  /// Returns `None` with no selection or while a loan is live.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
     if !self.map()?.exclusive() {
       return None;
@@ -326,7 +330,7 @@ impl Session {
   fn open_map(&mut self) -> Option<&mut Map> {
     self.maps.get_mut(self.open)?.as_mut()
   }
-  /// The selected map.
+  #[doc = "Borrow the selected snapshot or return `None` before selection or after\nrelease."]
   pub fn map(&self) -> Option<&Map> {
     self.maps.get(self.open)?.as_ref()
   }
@@ -351,7 +355,7 @@ impl Session {
   pub fn named(&self) -> &[Thing] {
     &self.call.named
   }
-  /// Everything read since the last judgement began, each once.
+  /// Sort and deduplicate all rows read in the current judgement.
   pub fn touched(&mut self) -> &[Thing] {
     self.call.touched.sort_unstable();
     self.call.touched.dedup();
@@ -381,11 +385,7 @@ impl Session {
       .or_else(|| self.call.wrong_look.as_ref().map(|why| why.explain(file)))
   }
 
-  /// Enter a batch of interpreted calls.
-  ///
-  /// # Errors
-  /// The judge owns the accumulating report, so recursive use of that
-  /// very judge would mix two reports.
+  #[doc = include_str!("docs/session-enter.md")]
   pub fn enter(&mut self, rule: i32, selection: Option<Vec<Thing>>) -> Result<(), &'static str> {
     if self.active == Some(rule) || self.parents.iter().any(|parent| parent.rule == rule) {
       return Err("the same judge is already running");
@@ -584,10 +584,8 @@ fn number(answer: Option<f64>) -> f64 {
   answer.unwrap_or(f64::NAN)
 }
 
-/// Read validation evidence without changing the map revision.
-///
-/// # Errors
-/// Refuses a malformed profile.
+/// Without a selected map the result is empty, even with an invalid profile.
+#[doc = "Read validation evidence without changing the map revision.\n\n# Errors\nRefuses a malformed profile."]
 pub fn validation(profile: &str) -> Result<crate::settings::Validation, String> {
   with(|s| {
     s.map()
@@ -595,8 +593,7 @@ pub fn validation(profile: &str) -> Result<crate::settings::Validation, String> 
   })
 }
 
-/// Check the first kinds of the rules on the selected map, even if
-/// there were no subjects to judge.
+#[doc = include_str!("docs/session-missing_tables.md")]
 pub fn missing_tables(rules: Vec<(String, Vec<u8>)>) -> BTreeMap<String, Vec<String>> {
   with(|s| {
     s.map().map_or_else(BTreeMap::new, |map| {
@@ -605,8 +602,7 @@ pub fn missing_tables(rules: Vec<(String, Vec<u8>)>) -> BTreeMap<String, Vec<Str
   })
 }
 
-/// Everything that takes and gives only numbers, with its types, for the hosts
-/// that pass it on.
+#[doc = "Pass the numeric guest import signatures to a host macro. The order\nmatches [`WORDS`]."]
 #[macro_export]
 macro_rules! each_word {
   ($with:ident) => {
@@ -682,7 +678,7 @@ macro_rules! each_word {
   };
 }
 
-/// The same for what only a host calls: no rule may.
+/// Pass host-only map and position signatures to a binding macro.
 #[macro_export]
 macro_rules! each_call {
   ($with:ident) => {
@@ -700,7 +696,7 @@ macro_rules! each_call {
   };
 }
 
-/// The same for what a host does around a rule: see [`judge`](crate::judge).
+/// Pass the host's judgement callbacks to a binding macro.
 #[macro_export]
 macro_rules! each_step {
   ($with:ident) => {
@@ -725,9 +721,11 @@ macro_rules! names {
   ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => { &[$(stringify!($name)),*] };
 }
 
-/// Everything that a rule may call.
+/// Allowed core import names in [`each_word!`](crate::each_word) order.
 pub const WORDS: &[&str] = each_word!(names);
 
+/// Choose a map number on this thread. Returns 1 if live, 0 otherwise.
+/// An invalid selection leaves no map. Changing maps expires scratch handles.
 pub fn select(map: i32) -> i32 {
   with(|session| {
     if session.selected() != map {
@@ -743,19 +741,23 @@ pub fn select(map: i32) -> i32 {
   })
 }
 
-/// Its number, to select it again.
+/// Last selected slot, even if it has been dropped. Use [`Session::map`]
+/// to test whether that slot still holds a map.
 pub fn selected() -> i32 {
   with(|session| session.selected())
 }
 
+/// Release this thread's slot, ignoring unknown numbers. Always returns
+#[doc = "zero. Dropping the selected map clears scratch handles and leaves the\nsame slot selected but empty."]
 pub fn drop_map(map: i32) -> i32 {
   with(|session| {
     session.drop_map(map);
     0
   })
 }
-
 /// Empty the shelves, and say what is judged now: one thing, or two.
+/// Use −1 for a missing second thing. Returns zero. During an active rule
+/// this retires scratch handles without erasing a failed read.
 pub fn begin(first: i32, second: i32) -> i32 {
   with(|session| {
     // A drawing helper can release its scratch places during a rule. Only
@@ -768,8 +770,7 @@ pub fn begin(first: i32, second: i32) -> i32 {
     0
   })
 }
-
-/// A finding names this thing as well.
+#[doc = "Add a subject once, preserving first mention order. Ignores negative\nand temporary numbers. Returns zero."]
 pub fn name(thing: i32) -> i32 {
   with(|session| {
     if let Ok(thing) = Thing::try_from(thing)
@@ -781,9 +782,7 @@ pub fn name(thing: i32) -> i32 {
     0
   })
 }
-
-/// Open a callback before any of its reads. Only a measurement or an
-/// explicit gap can close it. A station belongs to the first judged thing.
+#[doc = include_str!("docs/session-emit_begin.md")]
 pub fn emit_begin(other: i32, along: i32) -> i32 {
   with(|s| {
     if s.call.unfinished.is_some() && s.call.scope.is_none() {
@@ -814,8 +813,8 @@ pub fn emit_begin(other: i32, along: i32) -> i32 {
     0
   })
 }
-
 /// Close a callback with a reason in the same form as a returned gap.
+#[doc = "Property numbers here are local to the module. Returns zero on\nsuccess or −1 for a rejected emission."]
 pub fn emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
   with(|s| {
     s.stage(
@@ -831,13 +830,14 @@ pub fn emit_gap(reason: i32, about: i32, subject: i32, property: i32) -> i32 {
     )
   })
 }
-
-/// The same for an interpreted rule.
+/// Close the current emission with a reason name and detail string.
+/// Returns zero for a staged gap or −1 for a rejected emission.
 pub fn emit_gap_said(reason: String, about: String) -> i32 {
   with(|s| s.stage(-1, 0., -1, Some(Failure::Said(reason, about))))
 }
-
 /// Stage a measurement. A target of -1 closes the current callback.
+/// Use the rule's smallest unit and a place handle, or −1 for its default
+/// pin. Returns zero on success or −1 for a rejected emission.
 pub fn emit(other: i32, value: f64, place: i32) -> i32 {
   with(|s| s.stage(other, value, place, None))
 }
@@ -943,16 +943,19 @@ impl Session {
 }
 
 /// Show another place on the last measurement.
+/// Use a declared zero-based label. Returns zero or −1 for a bad label,
+/// an expired place or no preceding emission.
 pub fn emit_show(label: i32, place: i32) -> i32 {
   show_on_last(Label::Index(label), place)
 }
 
 /// Show a place on the last emission, by name in an interpreted rule.
+/// Returns zero or −1 for an expired place or no preceding emission.
 pub fn emit_show_said(label: String, place: i32) -> i32 {
   show_on_last(Label::Said(label), place)
 }
-
-/// The natural logarithm. The rule checks the operation's domain.
+/// Dimensionless natural logarithm. Zero gives negative infinity. A
+/// negative input gives NaN. The calling rule must check the domain.
 pub fn natural_log(value: f64) -> f64 {
   value.ln()
 }
@@ -975,8 +978,7 @@ fn show_on_last(label: Label, place: i32) -> i32 {
     -1
   })
 }
-
-/// -1 if it is not on the map.
+/// Concrete layout number, or −1 for an absent or unreadable thing.
 pub fn kind(thing: i32) -> i32 {
   with(|session| {
     let Some(thing) = session.touch(thing) else {
@@ -988,7 +990,8 @@ pub fn kind(thing: i32) -> i32 {
       .map_or(NOTHING, i32::from)
   })
 }
-
+/// One if the source has a live table with this column, zero otherwise.
+/// Checked pieces keep the source answer even without those rows.
 pub fn has_column(property: i32) -> i32 {
   with(|session| {
     let property = property as usize;
@@ -1001,7 +1004,6 @@ pub fn has_column(property: i32) -> i32 {
     }))
   })
 }
-
 /// A measurement input in base units. Limits are private to the engine.
 pub fn rule_input(slot: i32) -> f64 {
   with(|session| {
@@ -1015,7 +1017,6 @@ pub fn rule_input(slot: i32) -> f64 {
     f64::NAN
   })
 }
-
 /// Return the count so far as a lower bound. The engine supplies the gap.
 pub fn search_bound() -> i32 {
   with(|s| {
@@ -1026,7 +1027,6 @@ pub fn search_bound() -> i32 {
     0
   })
 }
-
 /// The true primary reading can be higher (+1) or lower (-1).
 /// Bind the reason to this candidate, without changing the comparison.
 pub fn rule_bound(direction: i32, reason: i32, subject: i32) -> i32 {
@@ -1075,8 +1075,10 @@ pub fn rule_also(slot: i32, value: f64) -> i32 {
   })
 }
 
-/// No number if the data does not have it, infinite if it says that there is
-/// none.
+/// Read a numeric column by global property number. Engine counts retain
+/// their base units. NaN means unknown and positive infinity means known
+/// absence. A geometry property invalidates the call. See [`crate::judge`]
+/// for how to report a missing gate count.
 pub fn number_of(thing: i32, property: i32) -> f64 {
   with(|session| {
     let thing = session.touch(thing)?;
@@ -1150,7 +1152,8 @@ pub fn precedes(one: i32, other: i32) -> i32 {
   }))
 }
 
-/// How many links, -1 if the data does not say.
+/// Number of resolved links, zero for an empty list. A blocked read can
+/// return −1. Check [`read_status`] before using the count.
 pub fn link_count(thing: i32, property: i32) -> i32 {
   handle(with(|session| {
     Some(session.read_links(thing, property, false)?.len() as i32)
@@ -1188,6 +1191,8 @@ pub fn links_to(thing: i32, property: i32, other: i32) -> i32 {
   }))
 }
 
+/// Number of vertices, excluding implicit closure. Zero for an unreadable
+/// thing or a row without a drawing.
 pub fn position_count(thing: i32) -> i32 {
   with(|session| {
     let thing = session.touch(thing)?;
@@ -1197,6 +1202,8 @@ pub fn position_count(thing: i32) -> i32 {
 }
 
 /// A drawn position. Below 0 counts from the last one.
+/// Index zero is first, −1 last. An absent row or out-of-range index
+/// gives −1. A valid handle expires at the next judgement.
 pub fn place_on(thing: i32, position: i32) -> i32 {
   with(|session| {
     let place = session.touch(thing).and_then(|thing| {
@@ -1214,6 +1221,8 @@ pub fn place_on(thing: i32, position: i32) -> i32 {
 /// A place on nothing, some meters from a position, for a drawing. `turned_deg`
 /// turns the drawing to the left. -1 beyond 89 degrees north or south, where
 /// east and north soon mean something else.
+/// Latitude comes first. Offsets beyond 20 km or longitude outside
+/// ±180° also give −1. See [`crate::measure::drawn_at`] for rounding.
 pub fn place_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, east_m: f64, north_m: f64) -> i32 {
   with(|session| session.hold_place(drawn_at(lat_deg, lon_deg, turned_deg, [east_m, north_m])))
 }
@@ -1229,6 +1238,7 @@ pub fn place_height(place: i32) -> f64 {
 }
 
 /// Seen from above, in micrometers.
+/// NaN for invalid handles. See [`Home::distance_um`] for the 20 km switch.
 pub fn place_distance(one: i32, other: i32) -> f64 {
   number(with(|session| {
     let (one, other) = (session.place(one)?, session.place(other)?);
@@ -1236,14 +1246,19 @@ pub fn place_distance(one: i32, other: i32) -> f64 {
   }))
 }
 
+/// Whole nanodegrees north from −90° through 90°, or NaN for an invalid place.
 pub fn place_lat_ndeg(place: i32) -> f64 {
   number(with(|session| Some(session.place(place)?.position.lat_ndeg as f64)))
 }
 
+/// Whole nanodegrees east, or NaN for an invalid place. Map rows use
+/// [−180°, 180°) and zero at the poles.
 pub fn place_lon_ndeg(place: i32) -> f64 {
   number(with(|session| Some(session.place(place)?.position.lon_ndeg as f64)))
 }
 
+/// Source thing or −1 for a free or expired place. On a temporary path,
+/// use the owner at the preceding vertex.
 pub fn place_thing(place: i32) -> i32 {
   handle(with(|session| {
     let place = session.place(place)?;
@@ -1252,7 +1267,7 @@ pub fn place_thing(place: i32) -> i32 {
   }))
 }
 
-/// 1 if it does.
+/// One inside or on the border, zero outside, −1 for unreadable handles.
 pub fn area_holds(area: i32, place: i32) -> i32 {
   handle(with(|session| {
     let (area, place) = (session.touch(area)?, session.place(place)?);
@@ -1260,7 +1275,8 @@ pub fn area_holds(area: i32, place: i32) -> i32 {
   }))
 }
 
-/// In square meters. No number if it has no positions.
+/// Square metres in the first vertex's plane. NaN without positions.
+/// See [`crate::measure::size_m2`] for self contacts.
 pub fn area_size(area: i32) -> f64 {
   number(with(|session| {
     let area = session.touch(area)?;
@@ -1268,7 +1284,8 @@ pub fn area_size(area: i32) -> f64 {
   }))
 }
 
-/// In micrometers. No number if it has no positions.
+/// Sum of plan chords in micrometres, ignoring heights. Zero for a single
+/// vertex, NaN for no positions. Scans the line.
 pub fn line_length(line: i32) -> f64 {
   number(with(|session| {
     let line = session.touch(line)?;
@@ -1277,6 +1294,8 @@ pub fn line_length(line: i32) -> f64 {
 }
 
 /// The nearest place of a line, seen from above. -1 if it is not nearby.
+/// The first vertex must be within 20 km. Equal distances favour the
+/// first edge. See [`crate::measure::nearest`].
 pub fn line_nearest(line: i32, place: i32) -> i32 {
   handle(with(|session| {
     let line = session.touch(line)?;
@@ -1321,11 +1340,15 @@ pub fn list_add(list: i32, value: f64) -> i32 {
   }))
 }
 
-/// How many numbers are in it, -1 if there is no such list.
+/// Number of entries, or −1 for a bad handle. Counting an incomplete
+/// search prefix records a gap even when the returned count is positive.
+/// Check [`read_status`] before using the result.
 pub fn list_count(list: i32) -> i32 {
   handle(with(|session| Some(session.full_list(list)?.len() as i32)))
 }
 
+/// Zero-based item or NaN for an expired list or out-of-range index.
+/// Reading past the known prefix can expose an incomplete search.
 pub fn list_at(list: i32, at: i32) -> f64 {
   number(with(|session| {
     let item = session.lists.get(list)?.get(usize::try_from(at).ok()?).copied();
@@ -1370,7 +1393,8 @@ pub fn why() -> i32 {
   handle(with(|session| session.why.take()))
 }
 
-/// Why a search stopped this judgement.
+/// Copy the current call's search error without clearing it. A missing
+/// reach or an excessive radius can set this even without a reason code.
 pub fn near_error() -> Option<String> {
   with(|s| s.call.near_error.clone())
 }

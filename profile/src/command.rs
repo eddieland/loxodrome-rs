@@ -23,8 +23,9 @@ have no names. Several maps count as pieces of one.
 --budgets  budgets.toml: which rules may take more than others
 ";
 
-/// Run the command with the arguments after its name and return its exit
-/// status.
+/// Pass arguments after `lox-profile`. Prints a table or JSON and
+/// returns zero on success. With `--out` also writes report and flame
+/// graph files. An input or setup failure prints a diagnostic and returns 1.
 pub fn command(mut given: Vec<String>) -> u8 {
   match budgets_given(&mut given).and_then(|budgets| run(given.into_iter(), &budgets)) {
     Ok(text) => {

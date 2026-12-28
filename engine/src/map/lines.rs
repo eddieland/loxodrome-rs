@@ -9,17 +9,17 @@ use crate::frame::chord_m;
 use crate::judge::result_key;
 use crate::schema::Property;
 
-/// Temporary survey column in micrometers. Only optional heights may be
-/// [ABSENT].
+#[doc = "Temporary survey column in micrometers. Only optional heights may be\n[ABSENT]."]
 #[derive(Default, Debug)]
 pub struct Survey {
+  /// One entry per vertex, or empty without a survey. Use [`ABSENT`] for
+  #[doc = "a missing optional sample. Valid readings are −2,147,483,648,000\nthrough 2,147,483,647,000 micrometres."]
   pub heights: Vec<i64>,
   pub(crate) failures: BTreeMap<usize, Vec<Failure>>,
 }
 
 /// Outside the survey domain. Used only in the input buffer.
 pub const ABSENT: i64 = i64::MIN;
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Failure {
   pub property: usize,
@@ -95,7 +95,6 @@ impl Plans {
     }
   }
 }
-
 /// A plan borrowed from this snapshot. Only the map can make one.
 #[derive(Clone, Copy)]
 pub struct Line<'a> {
@@ -106,7 +105,8 @@ pub struct Line<'a> {
 }
 
 impl Line<'_> {
-  /// Sum of plan chords, in micrometers.
+  /// Cached sum of consecutive horizontal chords in micrometres. A point
+  /// has length zero. The sum retains fractional micrometres.
   #[inline]
   pub fn length_um(self) -> f64 {
     self.plans.lengths[self.row]

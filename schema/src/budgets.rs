@@ -10,23 +10,25 @@ use std::path::Path;
 
 use toml::de::{DeTable, DeValue};
 
-/// So many times as much is all that one can ask for: a module cannot address
-/// much more memory than that.
+/// Largest accepted multiplier for steps and memory. WebAssembly's
+/// address space limits how far a rule's memory can grow.
 pub const MOST: u32 = 100;
 
-/// What one rule may take more.
+/// Override for one rule. Omit the entry to use the ordinary allowance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budget {
-  /// How many times as much as any other rule: steps, memory and time alike.
+  /// Whole multiplier from 2 through [`MOST`] for steps and memory.
+  /// Elapsed time still depends on the work and machine.
   pub times: u32,
-  /// For whoever reviews it.
+  /// Nonblank reason shown to the reviewer. Surrounding whitespace is retained.
   pub why: String,
 }
 
-/// Those in a file, by the id of the rule. None if there is no such file.
+/// Read a UTF-8 file into a sorted map keyed by rule id. A missing path
+/// gives an empty map. For in-memory TOML use [`crate::read_budgets`].
 ///
 /// # Errors
-/// Names the file and the rule, and says what to write.
+/// Unreadable file or invalid budget declaration.
 pub fn budgets(file: &str) -> Result<BTreeMap<String, Budget>, String> {
   if !Path::new(file).exists() {
     return Ok(BTreeMap::new());
@@ -35,11 +37,11 @@ pub fn budgets(file: &str) -> Result<BTreeMap<String, Budget>, String> {
   read(&text).map_err(|error| format!("{file}: {error}"))
 }
 
-/// How many times as much the rule may take that says this about itself, with
-/// this schema.
+/// Read `budgets.toml` beside the named schema and look up `rule.id`
+/// from the declaration JSON. A missing entry defaults to 1.
 ///
 /// # Errors
-/// As [`budgets`], and if `said` is no JSON.
+/// Invalid JSON or an error from [`budgets`].
 pub fn times(schema: &str, said: &str) -> Result<u32, String> {
   let said: serde_json::Value =
     serde_json::from_str(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
@@ -49,7 +51,8 @@ pub fn times(schema: &str, said: &str) -> Result<u32, String> {
   Ok(all.get(id).map_or(1, |budget| budget.times))
 }
 
-/// What to write there so that a rule may take more than it does.
+/// Suggest ten times the current positive allowance, capped at [`MOST`].
+/// At the cap the message recommends changing the rule. Writes no files.
 pub fn how_to_ask(id: &str, times: u32) -> String {
   if times >= MOST {
     return format!("It may take {times} times as much as others already, and there is no more. Change the rule");
@@ -61,10 +64,22 @@ pub fn how_to_ask(id: &str, times: u32) -> String {
   )
 }
 
-/// Parse the same budgets from an in-memory run.
+/// Read a table per quoted rule id. Empty input gives no overrides.
+///
+/// ```
+/// use loxodrome_schema::read_budgets;
+/// let text = r#"["gate.steps"]
+/// times = 2
+/// why = "Check both approaches."
+/// "#;
+/// let grants = read_budgets(text).unwrap();
+/// assert_eq!(grants["gate.steps"].times, 2);
+/// assert!(read_budgets(&text.replace("= 2", "= 1")).is_err());
+/// ```
 ///
 /// # Errors
-/// As [budgets] for an invalid declaration.
+/// Bad TOML, unknown keys, nested tables, multiplier outside 2 through
+/// 100 or a blank reason.
 pub fn read(text: &str) -> Result<BTreeMap<String, Budget>, String> {
   let parsed = DeTable::parse(text).map_err(|error| format!("this is no TOML: {}", error.message()))?;
   let one = |(id, said): (_, &toml::Spanned<DeValue<'_>>)| {

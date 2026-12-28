@@ -1,8 +1,40 @@
-//! Judges with rules that are WebAssembly modules, over the core.
+//! Run compiled WebAssembly rules against a map on this thread.
 //!
-//! A module says in its section `rule` what it needs, and `contract.md` says
-//! what it gives. Nothing here knows in which language it was written. The
-//! page has the same in `page/rules.mjs`.
+//! Start with [`Host`], [`Rule`], [`Measures`] and [`report_recording`].
+//! Use `loxodrome-rules` to write a Rust rule and `loxodrome-engine` for
+//! the columns and measurements. The host does not compile rule source.
+//!
+//! A report can contain a fatal refusal even when the call succeeds.
+//! Here the park data ends before the first gate.
+//!
+//! ```
+//! use loxodrome_host::report;
+//! # fn main() -> Result<(), String> {
+//! # let mut layout = serde_json::json!({"format":3, "crs":"OGC:CRS84", "name":"park",
+//! #     "version":1, "limits_by":[], "quantities":{}, "kinds":[]});
+//! # layout["digest"] = serde_json::json!(loxodrome_digest::of_layout(&layout));
+//! # let layout = layout.to_string();
+//! let incomplete = r#"{"crs":"OGC:CRS84","gate":["#;
+//! let result = report(&layout, incomplete, &mut [], "")?;
+//! assert_eq!(result["problems"][0]["code"], "invalid_json");
+//! assert_eq!(result["problems"][0]["fatal"], true);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! For a [complete gate rule](report_recording), compile once and check
+//! its examples before loading real rows. Inspect `problems`, `stopped`,
+//! `missing_tables` and `gaps` before drawing conclusions from `findings`.
+//! Trials appear separately under `tried`. See
+//! [results](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md), [kept runs](https://github.com/eddieland/loxodrome-rs/blob/main/docs/keep.md)
+//! and [large maps](https://github.com/eddieland/loxodrome-rs/blob/main/docs/large-maps.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 pub mod fuzz;
 pub mod judging;
@@ -36,11 +68,10 @@ pub use watch::Watch;
 const LONGEST: usize = 4 << 20;
 /// Most steps for one thing, about as many as instructions of the module.
 const STEPS: u64 = 5_000_000_000;
-/// Steps for each thing of a map, on average. A rule that loops over all of
-/// something for each thing would else take hours on a large map, and never
-/// too many steps for one thing. These are about a tenth of a second. A word
-/// counts as 5,000, so along lines of a thousand positions a sound rule takes
-/// about a fifth of them.
+/// Base fuel allowance per subject averaged over a map. A call can use
+/// up to 5 billion steps before multipliers. Each core word costs 5,000
+/// steps plus any metered profile work. Elapsed time varies by machine.
+/// See the [host limits](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/running.rs).
 pub const STEPS_EACH: u64 = 100_000_000;
 
 /// How a module says that a limit of its own is used up, if it is from the
@@ -64,36 +95,57 @@ const SHOWN_EACH: usize = 16;
 /// From `judge_at`: go on with the next one.
 const NEXT: i32 = -2;
 
-/// Open a map and select it: the schema as `lox-schema layout` prints it, and
-/// rows with names and units. Gives the number for `session::select` and
-/// `session::drop_map`.
+/// Select a new map in this thread's engine session. Give layout JSON and
+/// named rows, with longitude then latitude in integer nanodegrees and
+/// the optional height in the declared unit. Check validation even after
+/// success. A rejected row can coexist with live rows.
+///
+/// ```
+/// # fn main() -> Result<(), String> {
+/// use loxodrome_engine::session;
+/// use loxodrome_host::{open_map, report_open};
+/// # let mut layout = serde_json::json!({"format":3,"crs":"OGC:CRS84","name":"park",
+/// #     "version":1,"limits_by":[],"quantities":{},"kinds":[]});
+/// # layout["digest"] = serde_json::json!(loxodrome_digest::of_layout(&layout));
+/// # let layout = layout.to_string();
+/// let previous = session::selected();
+/// let map = open_map(&layout, r#"{"crs":"OGC:CRS84"}"#)?;
+/// let report = report_open(&mut [], "");
+/// session::drop_map(map);
+/// session::select(previous);
+/// assert!(report?["findings"].as_array().unwrap().is_empty());
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
-/// Says what is wrong with the schema or the rows.
+/// Incompatible layout or fatal input error. The previous selection survives.
 pub fn open_map(schema: &str, rows: &str) -> Result<i32, String> {
   let mut map = Map::new(Schema::read(schema)?)?;
   rows::edit(&mut map, rows)?;
   Ok(with(|session| session.hold_map(map)))
 }
 
-/// By the id of the rule, what it may take more and why.
+/// Rule id to reviewed budget multiplier and reason. An absent entry
+/// uses the ordinary allowance.
 pub type Budgets = std::collections::BTreeMap<String, loxodrome_schema::Budget>;
 
-/// Take an option with the name of a file with budgets out of what a command
-/// was given. None are there without it.
+/// Remove the first `--budgets` and its file name, even on failure.
+/// An absent option gives an empty map.
 ///
 /// # Errors
-/// As [`loxodrome_schema::budgets`], and if there is no such file.
+/// The argument is missing or fails the file check. Reading the file
+/// can also fail as in [`budgets`](../loxodrome_schema/fn.budgets.html).
 pub fn budgets_given(given: &mut Vec<String>) -> Result<Budgets, String> {
   let file = file_given(given, "--budgets")?;
   file.map_or_else(|| Ok(Budgets::new()), |file| loxodrome_schema::budgets(&file))
 }
 
-/// Take `--profile` with the name of a file out of what a command was given,
-/// and read it. Empty without it.
+/// Remove the first `--profile` and its file name, even on failure.
+/// Return the UTF-8 text without parsing it. Absence gives `""`.
 ///
 /// # Errors
-/// There is no such file, or it cannot be read.
+/// The argument is missing or the file cannot be read as UTF-8.
 pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
   let file = file_given(given, "--profile")?;
   file.map_or_else(
@@ -102,11 +154,19 @@ pub fn profile_given(given: &mut Vec<String>) -> Result<String, String> {
   )
 }
 
-/// Take `--grants` out of what a command was given: how many times the usual
-/// budget a rule may ask for at most in this run. Without it, any.
+/// Cap the budget multiplier for this run. Remove the first `--grants`
+/// and its value even on failure. Absence gives `u32::MAX`.
+///
+/// ```
+/// use loxodrome_host::grants_given;
+/// let mut args = vec!["--grants".into(), "2".into(), "gate.wasm".into()];
+/// assert_eq!(grants_given(&mut args), Ok(2));
+/// assert_eq!(args, ["gate.wasm"]);
+/// ```
 ///
 /// # Errors
-/// It is no whole number from 1.
+/// Missing argument or a value outside 1 through 4,294,967,295.
+/// Use decimal digits with no surrounding whitespace.
 pub fn grants_given(given: &mut Vec<String>) -> Result<u32, String> {
   let Some(times) = value_given(given, "--grants")? else {
     return Ok(u32::MAX);
@@ -134,10 +194,21 @@ fn value_given(given: &mut Vec<String>, option: &str) -> Result<Option<String>, 
     .ok_or_else(|| format!("{option} needs something after it"))
 }
 
-/// What the module of a rule says about itself, as JSON: `contract.md`.
+/// Extract the UTF-8 `rule` section. Parse and validate it separately.
+/// A readable section alone does not establish a usable module.
+///
+/// ```
+/// use loxodrome_host::says;
+/// # let bytes = wat::parse_str(r#"(module (@custom "rule" "?"))"#).unwrap();
+/// let section = says(&bytes).unwrap();
+/// assert_eq!(section, "?");
+/// assert!(serde_json::from_str::<serde_json::Value>(&section).is_err());
+/// # let host = loxodrome_host::Host::new().unwrap();
+/// # assert!(loxodrome_host::Rule::new(&host, "{}", &bytes, &[]).is_err());
+/// ```
 ///
 /// # Errors
-/// It is no rule.
+/// The section is missing or its bytes are invalid UTF-8.
 pub fn says(bytes: &[u8]) -> Result<String, String> {
   let section = loxodrome_digest::module::section(bytes, "rule").ok_or("this module does not say which rule it is")?;
   std::str::from_utf8(section)
@@ -145,17 +216,20 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
     .map_err(|error| error.to_string())
 }
 
-/// What a rule was asked the last time that it judged a map.
+/// Counts from the most recent run. A stopped run can leave partial
+/// counts. Check the report before comparing costs.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Asked {
-  /// Things of its kind on the map.
+  /// Starting subjects, including rejected ids that need a gap.
   pub things: usize,
-  /// Things or links that the module was asked about. The others the engine
-  /// settles by itself: the rule is off there, or something is not known.
+  /// Calls made to the module. One subject can have many links or
+  /// none. An exception can switch off a call before it starts.
   pub judged: usize,
-  /// Where it had nothing to measure.
+  /// Calls that returned no reading and emitted no candidates.
+  /// These count as neither passes nor findings.
   pub nothing: usize,
-  /// Where it gave no verdict, or nobody knows which limit holds.
+  /// Unresolved answers during calls, including blocked reads and
+  /// uncertain limits. One call can emit more than one gap.
   pub no_verdict: usize,
   /// Steps of the module, without the first call, which can do more. Each word
   /// counts as 5,000.
@@ -167,7 +241,11 @@ pub struct Asked {
 }
 
 impl Asked {
-  /// Steps that the module took itself, without the words.
+  /// Subtract 5,000 steps per core word from the calls after the first.
+  /// Metered profile charges can still be included.
+  ///
+  /// # Panics
+  /// An inconsistent hand-built counter can overflow in checked builds.
   pub fn own_steps(&self) -> u64 {
     self.steps - self.words * running::WORD
   }
@@ -177,8 +255,11 @@ impl Asked {
 pub struct Host(Engine, Option<Watch>);
 
 impl Host {
+  /// Create a Wasmtime engine with fuel accounting and no guest backtrace.
+  /// Reuse the same host for related rules and their measurements.
+  ///
   /// # Errors
-  /// Says why this computer cannot run modules.
+  /// Wasmtime cannot initialise this configuration on the current machine.
   pub fn new() -> Result<Self, String> {
     let mut config = Config::new();
     config.consume_fuel(true).wasm_backtrace_max_frames(None);
@@ -198,7 +279,7 @@ impl Host {
       .map_err(said)
   }
 
-  /// What compiles the modules.
+  /// Borrow the configured Wasmtime engine for compatible linkers and stores.
   pub const fn engine(&self) -> &Engine {
     &self.0
   }
@@ -254,8 +335,11 @@ struct Opened {
 }
 
 impl Measures {
+  /// Compile one measurement module, at most 4 MiB. Check its edition
+  /// and exported signatures against the layout before using it from a rule.
+  ///
   /// # Errors
-  /// Says why there are none in it, or why they do not fit the schema.
+  /// Oversized or invalid module, incompatible declarations or exports.
   pub fn new(host: &Host, schema: &str, bytes: &[u8]) -> Result<Self, String> {
     short_enough(bytes)?;
     let number = measures::open_measures(schema, bytes)?;
@@ -286,13 +370,13 @@ impl Measures {
     })
   }
 
-  /// Whether these are the bytes of such a module, and not of a rule.
+  /// Test for a `measures` section only. [`Self::new`] validates its contents.
   pub fn are_in(bytes: &[u8]) -> bool {
     loxodrome_digest::module::section(bytes, "measures").is_some()
   }
 
-  /// The edition of a module, and what it says that it measures: nothing if
-  /// that is not what it is for.
+  /// Return the digest of the entire byte slice and the declared measurement
+  /// names. A missing or unreadable section gives an empty name list.
   pub fn said_in(bytes: &[u8]) -> (String, Vec<String>) {
     let said = loxodrome_digest::module::section(bytes, "measures");
     let said: Option<Value> = said.and_then(|said| serde_json::from_slice(said).ok());
@@ -303,7 +387,8 @@ impl Measures {
   }
 }
 
-/// Measurements that run, for one map.
+/// Live measurement instance bound to one map revision. Start again
+/// after an edit or map switch.
 pub struct Started {
   opened: Arc<Opened>,
   running: Alone,
@@ -311,11 +396,13 @@ pub struct Started {
 }
 
 impl Started {
-  /// Ask one of them, with the numbers that the contract has for each value. A
-  /// thing, a place, a list or yes and no is a whole one.
+  /// Invoke an export using base units. Thing, list and place handles and
+  /// boolean flags must fit exactly in `i32`. A returned NaN can carry an
+  /// unknown reading. See the [module contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).
   ///
   /// # Errors
-  /// Says where and why it stopped. After that it does not go on.
+  /// Missing export, wrong arity or type, or a stopped module. A trap stops
+  /// further calls on this instance. An argument error can be corrected.
   pub fn call(&mut self, name: &str, given: &[f64]) -> Result<f64, String> {
     self.running.call(name, given).map_err(|(why, line)| {
       let why = why.unwrap_or_default();
@@ -380,6 +467,9 @@ fn short_enough(bytes: &[u8]) -> Result<(), String> {
 }
 
 impl Rule {
+  /// Compile at most 4 MiB of WebAssembly. Match measurements by name
+  /// and edition. The layout must be the JSON used to build the module.
+  /// Run [`Self::check`] before production use. See [`report_recording`].
   /// Read a rule from the bytes of its module. Of `measures` it takes those
   /// that it calls.
   ///
@@ -490,12 +580,14 @@ impl Rule {
     judge::judge_remember(self.number, i32::from(yes));
   }
 
-  /// Judge from now on with a newer file than the one that it was built with,
-  /// and with a profile on top. Both are TOML, and empty if there is none. Its
-  /// examples stay as they are.
+  /// Replace settings without recompiling the module. Use empty strings
+  /// for absent TOML files. The original examples still use their built
+  /// settings. Enable [`Self::remember`] before the first run to reuse
+  /// eligible measurements on the same map.
   ///
   /// # Errors
-  /// Says what does not fit.
+  /// The layout, settings or profile do not fit this declaration.
+  /// A failure opening the replacement leaves the old rule selected.
   pub fn lay(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), String> {
     let number = judge::open_rule(schema, &self.section, file, profile)?;
     judge::judge_reuse(self.number, number);
@@ -504,31 +596,33 @@ impl Rule {
     Ok(())
   }
 
-  /// Whether what it says is only to be seen, and does not count.
+  /// True when findings go under `tried` and do not affect command status.
   pub fn is_on_trial(&self) -> bool {
     self.part.facts["trial"] == true
   }
 
-  /// What somebody should know who laid a profile on it. Ask after the whole
-  /// map is judged.
+  /// Read profile warnings after the whole map. An unused exception
+  /// can simply mean its selector matched no rows. An unavailable rule
+  /// and a run with no notes both give an empty list.
   pub fn notes(&self) -> Vec<String> {
     judge::rule_notes(self.number).unwrap_or_default()
   }
 
-  /// Let it take so many times the usual steps and memory from now on. The
-  /// budget is for mistakes, and somebody has said why this is none:
-  /// [`loxodrome_schema::budgets`].
+  /// Multiply the step and memory allowances for subsequent starts.
+  /// Zero becomes one. This setter accepts values above the file limit
+  /// of 100. Validate the grant with [`budgets`](../loxodrome_schema/fn.budgets.html).
   pub fn allow(&mut self, times: u32) {
     self.times = times.max(1);
   }
 
-  /// Count from now on what it asks of measurements. Each call takes longer
-  /// then.
+  /// Start collecting measurement costs. This adds work to each call.
+  /// Calling again clears the accumulated totals.
   pub fn count(&mut self) {
     self.costs = Some(Vec::new());
   }
 
-  /// What it asked of each of them since then, by name.
+  /// Collect pending counts by export name and clone the cumulative totals.
+  /// Returns an empty vector before counting. Reading does not reset totals.
   pub fn costs(&mut self) -> Vec<Cost> {
     self.keep_costs();
     self.costs.clone().unwrap_or_default()
@@ -545,11 +639,14 @@ impl Rule {
     }
   }
 
-  /// Name of the rule.
+  /// Declared key for profiles, budgets and findings, independent of the file
+  /// name.
   pub fn id(&self) -> &str {
     self.part.facts["id"].as_str().unwrap_or_default()
   }
 
+  /// Use [`open_map`] on this thread first. Each call starts another
+  /// instance. Use [`report_open`] to include schema findings and trial status.
   /// Judge the open map. Gives findings, gaps, and which properties the map
   /// does not have at all.
   ///
@@ -581,11 +678,12 @@ impl Rule {
     judge::judge_said(self.number)
   }
 
-  /// The same from the last thing to the first. What it gives has to be the
-  /// same too, in another order, or the rule keeps something.
+  /// Visit subjects in reverse order with pass recording off. Compare
+  /// against [`Self::all`] by key. A changed answer can expose state
+  /// carried from one subject to another.
   ///
   /// # Errors
-  /// As [`all`](Self::all).
+  /// As for [`Self::all`].
   pub fn all_backwards(&mut self) -> Result<Value, String> {
     judge::judge_passes(self.number, 0);
     self.start()?;
@@ -598,12 +696,12 @@ impl Rule {
     self.asked
   }
 
-  /// What the examples of the rule expect and it does not say. Nothing if all
-  /// is well. Each is judged forwards and then backwards, because a rule that
-  /// keeps something from one thing to the next can be right in one order only.
+  /// Draw and judge the examples in both directions to detect retained
+  /// state. Uses the module's original settings even after [`Self::lay`].
+  /// `Ok` can contain disagreements. Only an empty vector means success.
   ///
   /// # Errors
-  /// As [`all`](Self::all), and if an example cannot be drawn.
+  /// As for [`Self::all`], or an example cannot be drawn.
   pub fn check(&mut self) -> Result<Vec<String>, String> {
     Ok(
       self
@@ -956,6 +1054,9 @@ impl Sums {
   }
 }
 
+/// Use [`Rule::lay`] first to apply the supplied profile to each rule.
+/// Here the profile also sets validation severity and supplies diagnostics.
+/// Passing an empty rule slice still checks the source rows.
 /// Judge a map with rules, and give one report: what `example/judge.py` does
 /// for rules in Python. Findings include the validation of the source,
 /// even without a rule. Only refused maps have `problems`.
@@ -981,10 +1082,86 @@ fn refused(mut report: Value, record_passes: bool) -> Value {
   report
 }
 
-/// As [report], optionally including `passed` for active and trial rules.
+/// Open JSON rows and release their map on return. With `record_passes`,
+/// keep each passing key under `passed`, including a separate trial list.
+/// Storage grows with the number of passes. A skipped comparison has no
+/// key. An older map stays allocated but must be selected again.
+///
+/// In a project beside the `loxodrome-rs` checkout, put these entries
+/// under `[dependencies]` in `Cargo.toml`. Use the checkout's Rust toolchain.
+///
+/// ```toml
+/// loxodrome-host = { path = "../loxodrome-rs/host" }
+/// loxodrome-digest = { path = "../loxodrome-rs/digest" }
+/// serde_json = "1"
+/// wat = "1"
+/// ```
+///
+/// Save this program as `src/main.rs` and run `cargo run`. One gate passes
+/// at two steps. The other fails at three. The example uses `wat` to build
+/// a small module in memory. Its integer conversion assumes a known count.
+/// For real rows, use `lox-schema layout` and a compiled rule that handles
+/// missing counts. Both inputs must use the same schema.
+///
+/// ```
+/// use loxodrome_host::{Host, Rule, report_recording};
+/// use serde_json::json;
+///
+/// fn main() -> Result<(), String> {
+///     let mut layout = json!({
+///         "format": 3, "crs": "OGC:CRS84", "name": "park", "version": 1,
+///         "limits_by": [], "quantities": {},
+///         "kinds": [{"name": "gate", "number": 0, "is": [], "properties": [
+///             {"number": 0, "name": "geometry", "type": "point", "optional": false,
+///              "link": "", "at_least": 0, "required": true, "severity": "error"},
+///             {"number": 1, "name": "steps", "type": "int", "optional": false,
+///              "link": "", "at_least": 0}
+///         ]}]
+///     });
+///     layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
+///     let section = json!({
+///         "format": 3, "words_of_core": 3, "schema": layout["digest"], "words": {},
+///         "properties": [["gate", "steps"]], "kinds": [], "texts": [],
+///         "labels": [], "files": ["gate.rs"], "examples": [
+///             {"name":"two","things":[{"kind":"gate","id":"A","values":{"geometry":[0,0],"steps":2}}],"expect":[]},
+///             {"name":"three","things":[{"kind":"gate","id":"B","values":{"geometry":[0,0],"steps":3}}],
+///              "expect":[{"on":"B","value":3,"at":[0,0],"shown":{}}]}
+///         ],
+///         "rule": {"numbers": [], "id": "gate.steps", "version": 1,
+///             "text": "Keep the approach short.", "kind": "gate", "link": null,
+///             "limit": {"name": "max_steps", "value": 2, "stricter": 1,
+///                       "why": "Leave room for a ramp."}, "exceptions": []}
+///     });
+///     let text: String = section.to_string().bytes().map(|b| format!("\\{b:02x}")).collect();
+///     let bytes = wat::parse_str(format!(r#"(module
+///         (import "core" "number_of" (func $read (param i32 i32) (result f64)))
+///         (import "property" "0" (global $steps i32))
+///         (memory (export "memory") 1)
+///         (func (export "judge") (param $gate i32) (param i32) (result i32)
+///           (i64.store (i32.const 16) (i64.trunc_f64_s (call $read (local.get $gate) (global.get $steps))))
+///           (i32.store (i32.const 24) (i32.const -1))
+///           (i32.const 0))
+///         (@custom "rule" "{text}"))"#)).unwrap();
+///     let layout = layout.to_string();
+///     let host = Host::new()?;
+///     let mut rule = Rule::new(&host, &layout, &bytes, &[])?;
+///     assert!(rule.check()?.is_empty());
+///     let rows = r#"{"crs":"OGC:CRS84","gate":[
+///         {"id":"east","geometry":[10000,0],"steps":2},
+///         {"id":"west","geometry":[0,0],"steps":3}
+///     ]}"#;
+///     let result = report_recording(&layout, rows, &mut [rule], "", true)?;
+///     assert_eq!(result["problems"], json!([]));
+///     assert_eq!(result["stopped"], json!([]));
+///     assert_eq!(result["gaps"], json!([]));
+///     assert_eq!(result["passed"], json!(["gate.steps/east"]));
+///     assert_eq!(result["findings"][0]["subjects"], json!(["west"]));
+///     Ok(())
+/// }
+/// ```
 ///
 /// # Errors
-/// As [report].
+/// As [`report`]. Refusal is a report, including empty pass lists if requested.
 pub fn report_recording(
   schema: &str,
   rows: &str,
@@ -1001,10 +1178,12 @@ pub fn report_recording(
   said
 }
 
-/// The same about the map that is open.
+/// Judge the selected map on this thread and leave it selected. With an
+/// empty rule slice only schema checks contribute. Inspect `stopped` for
+/// individual rule failures as in [`report`].
 ///
 /// # Errors
-/// The profile is no profile.
+/// An invalid profile or failure assembling the report.
 pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
   report_open_recording(rules, profile, false)
 }

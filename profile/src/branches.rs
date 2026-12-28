@@ -19,11 +19,14 @@ pub struct Branches {
   layout: String,
   sites: Vec<(String, i32)>,
   incomplete: usize,
-  /// The rule can deliberately answer a question about missing data.
+  /// True when the module signals a test for known data, including an
+  /// optional height probe. This is static evidence, independent of coverage.
   pub asks_known: bool,
 }
 
-/// Measure the examples separately, leaving their verdicts and cost alone.
+/// Run the examples on a separate instrumented copy. The copy cannot
+/// change the real run's verdicts or fuel. An interruption increments
+/// `incomplete` in the report. See [`Branches::report`] for the counts.
 ///
 /// # Errors
 /// The copy cannot be instrumented or loaded.
@@ -43,8 +46,10 @@ fn record(rule: &mut Rule, sites: &mut [(String, i32)]) {
 }
 
 impl Branches {
-  /// Restrict DWARF locations to the author's files. Without lines use byte
-  /// offsets.
+  /// Supply layout JSON, a rule, its measurement modules and a positive
+  /// budget multiplier. If the rule names no source files, use `file` as
+  /// the fallback source path. With line information, count only branches
+  /// that map to the author's files. Otherwise use module byte offsets.
   ///
   /// # Errors
   /// Reports incompatible modules and unreadable instrumentation.
@@ -90,7 +95,9 @@ impl Branches {
     })
   }
 
-  /// Record only witnessed outcomes. Traps in the copy can only lower coverage.
+  /// Judge one JSON map with the instrumented copy. Accumulate successful
+  /// observations across calls. An unreadable map or failed rule increments
+  /// `incomplete`. With no sites this returns without opening the map.
   pub fn observe(&mut self, data: &str) {
     if self.sites.is_empty() {
       return;
@@ -109,7 +116,9 @@ impl Branches {
     session::select(previous);
   }
 
-  /// Unobserved sides of each branch and total number of sides.
+  /// Each conditional contributes two sides, taken and fallthrough.
+  /// Returns `total`, unseen sides in `missing` and a count of interrupted
+  /// runs in `incomplete`. Reading the report keeps the accumulated counts.
   pub fn report(&self) -> Value {
     // In a short listing, show different lines before further compiler
     // checks at the same call. JSON still includes every missed side.

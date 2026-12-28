@@ -72,10 +72,15 @@ fn valid_finding(item: &Value) -> bool {
 }
 
 impl Map {
-  /// The complete input to a whole-map judgement, in engine units.
+  /// Serialize a whole map as JSON. Keep ids, original row numbers,
+  /// rejected rows and coverage. Rebuild handles when loading.
   ///
   /// # Errors
-  /// Refuses partial evidence from a checked piece or a serialization error.
+  /// Reject a checked piece, a serialization failure or more than
+  /// 2,000,000 live rows or 32,000,000 cells. Count all properties
+  /// of each row's kind, including inherited ones, with a minimum of one.
+  /// See `enforce_the_same_limits_before_writing_or_rebuilding_columns`
+  /// in the [snapshot tests](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/map/snapshot.rs).
   pub fn snapshot(&self) -> Result<String, String> {
     if !self.piece_columns.is_empty() {
       return Err("Keep the source map before cutting it into pieces.".into());
@@ -208,11 +213,13 @@ impl Map {
     row
   }
 
-  /// Restore a snapshot with the same schema. Rebuild derived data only
-  /// after the survey boundary and evidence for all tables are present.
+  /// Use the original schema. Rows load in batches of 8,192. Even an
+  /// empty table counts as supplied. Resolve ids again before reusing a
+  /// saved judgement. The old row handles may now refer to other things.
   ///
   /// # Errors
-  /// Invalid rows, coverage, references or schema.
+  /// Invalid JSON, rows, coverage, references or schema. The row and cell
+  /// limits of [`Self::snapshot`] also apply on input.
   pub fn from_snapshot(schema: Schema, text: &str) -> Result<Self, String> {
     let saved: Snapshot<Vec<&RawValue>> = serde_json::from_str(text).map_err(|e| format!("Invalid kept map: {e}"))?;
     let counts = saved

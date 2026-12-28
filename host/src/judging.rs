@@ -41,8 +41,10 @@ const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--tim
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
-/// Run the command with the arguments after its name and return its exit
-/// status.
+/// Pass arguments after the executable name. Writes the report or a
+/// diagnostic. Exit priority is 2 for setup, 3 for refusal, 1 for a
+/// stopped rule, 4 for findings, then 0. Trials do not set the status.
+/// Check gaps and missing tables even on zero.
 pub fn command(given: Vec<String>) -> u8 {
   with_sources(given, &BTreeMap::new())
 }
@@ -382,6 +384,14 @@ fn judge_files(
   Ok(report)
 }
 
+/// `auto` uses available parallelism, falling back to one. An explicit
+/// count need not match the number of rules.
+///
+/// ```
+/// use loxodrome_host::judging::workers;
+/// assert_eq!(workers("2"), Ok(2));
+/// assert!(workers("0").is_err());
+/// ```
 /// Worker count for a command or a kept run.
 ///
 /// # Errors

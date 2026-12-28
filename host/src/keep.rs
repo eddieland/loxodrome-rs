@@ -117,8 +117,8 @@ struct Settings {
   modules: Vec<Module>,
 }
 
-/// A compiled rule or measurement, its diagnostic label, source digest and
-/// optional settings from beside the module.
+/// Diagnostic label, WebAssembly bytes, optional source digest and
+/// side-file TOML, in that order. Use an empty string when no file exists.
 pub type Build = (String, Vec<u8>, Option<String>, String);
 
 /// Only capture opens a packed file. Replay always uses the stored snapshot.
@@ -133,10 +133,15 @@ pub enum Input<'a> {
 
 /// The original evidence and answer. No filesystem lookup during replay.
 pub struct Run {
+  /// Exact layout JSON used for capture, including the digest.
   pub schema: String,
+  /// Engine snapshot, or the original JSON text when [`Self::refused`] is true.
   pub map: String,
+  /// TOML applied at capture. Empty means no overrides.
   pub profile: String,
+  /// Original report including the map digest. Compare with a fresh replay.
   pub report: Value,
+  /// Engine version that captured the evidence. Replay uses the running engine.
   pub engine: String,
   budgets: String,
   settings: Settings,
@@ -265,6 +270,34 @@ impl Run {
     Ok(report)
   }
 
+  /// Return one JSON line and an **uncompressed** body. Apply zlib once
+  /// when writing the file. Keep both parts together and cap inflation
+  /// with [`length`]. Format 1 allows a 64 KiB header, 256 MiB map and
+  /// 512 MiB total body. See [keeping a run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/keep.md).
+  ///
+  /// ```
+  /// # fn main() -> Result<(), String> {
+  /// use loxodrome_host::keep::{Run, length};
+  /// # let mut layout = serde_json::json!({"format":3,"crs":"OGC:CRS84","name":"park",
+  /// #     "version":1,"limits_by":[],"quantities":{},"kinds":[]});
+  /// # layout["digest"] = serde_json::json!(loxodrome_digest::of_layout(&layout));
+  /// # let layout = layout.to_string();
+  /// let rows = r#"{"crs":"OGC:CRS84"}"#;
+  /// let run = Run::capture(
+  ///   layout,
+  ///   Some(rows),
+  ///   String::new(),
+  ///   String::new(),
+  ///   false,
+  ///   vec![],
+  /// )?;
+  /// let (manifest, body) = run.pack()?;
+  /// assert_eq!(length(&manifest)?, body.len());
+  /// let saved = Run::open(&manifest, &body)?;
+  /// assert!(saved.compare(&saved.replay()?).0);
+  /// # Ok(())
+  /// # }
+  /// ```
   /// The manifest and the bytes to compress in one stream.
   ///
   /// # Errors
@@ -306,6 +339,8 @@ impl Run {
     Ok((line, body))
   }
 
+  /// Pass the manifest line and exactly the inflated bytes in part order.
+  /// The parts are checked before module execution. See [`Self::pack`].
   /// Check every part before interpreting any of them.
   ///
   /// # Errors
@@ -364,7 +399,9 @@ impl Run {
     self.replay_with(1)
   }
 
-  /// As [Self::replay], with a local choice of worker count.
+  /// Use a positive worker count, or parse `auto` with
+  /// [`crate::judging::workers`]. Reopens stored bytes without consulting the
+  /// original files. As [Self::replay], with a local choice of worker count.
   ///
   /// # Errors
   /// As [Self::replay].

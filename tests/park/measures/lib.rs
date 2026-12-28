@@ -1,12 +1,12 @@
-//! Measurements of the park. The schema declares them, and rules in every
-//! language call them.
-
+#![doc = include_str!("docs/overview.md")]
+#![deny(missing_docs, rustdoc::broken_intra_doc_links)]
+#![deny(rustdoc::private_intra_doc_links, rustdoc::invalid_codeblock_attributes)]
 use loxodrome_rules::{AnyLine, Known, Length, Line, NoVerdict, Place, Point, Reason, meters};
 
 use crate::kinds::{Chute, Post, PostAgeGroup, Slide, direction_deg, own_crossings};
-
+#[allow(missing_docs, reason = "The schema compiler generates these types in OUT_DIR.")]
 pub mod kinds {
-  //! Printed from `schema.toml`: a type for each kind.
+  //! Park row handles expire at the end of the judgement.
   include!(concat!(env!("OUT_DIR"), "/kinds.rs"));
 }
 
@@ -22,7 +22,7 @@ kinds::make!(
   closest,
   strip_crossings
 );
-
+#[doc = include_str!("docs/drops.md")]
 pub fn drops(line: Chute) -> Known<Vec<Length>> {
   let heights: Vec<Length> = line
     .places()
@@ -30,7 +30,7 @@ pub fn drops(line: Chute) -> Known<Vec<Length>> {
     .collect::<Known<_>>()?;
   Ok(heights.windows(2).map(|two| two[0] - two[1]).collect())
 }
-
+#[doc = include_str!("docs/steepest.md")]
 pub fn steepest(chute: Chute) -> Known<Option<Place>> {
   let mut most = meters(0.0);
   let mut found = None;
@@ -41,23 +41,23 @@ pub fn steepest(chute: Chute) -> Known<Option<Place>> {
   }
   Ok(found)
 }
-
+#[doc = include_str!("docs/sand.md")]
 pub fn sand(chute: Chute) -> Known<Option<Length>> {
   chute.into()?.depth()
 }
-
+#[doc = include_str!("docs/total.md")]
 pub fn total(lengths: Vec<Length>, times: i64, is_twice: bool, along: AnyLine, share: f64) -> Known<Length> {
   assert!(times >= 0, "{times} is less than none");
   let all = lengths.into_iter().fold(meters(0.0), |one, other| one + other);
   let times = if is_twice { 2 * times } else { times };
   Ok(all * times as f64 + along.length() * share)
 }
-
+#[doc = include_str!("docs/for_toddlers.md")]
 pub fn for_toddlers(posts: Vec<Post>) -> Known<bool> {
   let all: Vec<_> = posts.into_iter().map(Post::age_group).collect::<Known<_>>()?;
   Ok(all.into_iter().all(|one| one == Some(PostAgeGroup::Toddlers)))
 }
-
+#[doc = include_str!("docs/leaning.md")]
 pub fn leaning(slide: Slide, beside: Place) -> Known<Vec<Post>> {
   let mut posts: Vec<_> = slide.posts()?.into_iter().collect();
   posts.sort_by(|one, other| {
@@ -66,11 +66,11 @@ pub fn leaning(slide: Slide, beside: Place) -> Known<Vec<Post>> {
   });
   Ok(posts)
 }
-
+#[doc = include_str!("docs/how_many.md")]
 pub fn how_many(posts: Vec<Post>) -> Known<i64> {
   Ok(posts.len() as i64)
 }
-
+#[doc = include_str!("docs/rope.md")]
 pub fn rope(lines: Vec<AnyLine>, from_spot: Place) -> Known<AnyLine> {
   // min_by keeps the first tie. Put the longer frame first, then compare
   // its drawn route clockwise from north and outwards from the post.
@@ -111,7 +111,7 @@ pub fn rope(lines: Vec<AnyLine>, from_spot: Place) -> Known<AnyLine> {
   }
   AnyLine::through(places)
 }
-
+#[doc = include_str!("docs/closest.md")]
 pub fn closest(posts: Vec<Post>, places: Vec<Place>) -> Known<Post> {
   let far = |post: &Post| {
     let each = places.iter().map(|place| post.place().distance_to(*place).count("m"));
@@ -121,10 +121,17 @@ pub fn closest(posts: Vec<Post>, places: Vec<Place>) -> Known<Post> {
   Ok(found.expect("there is one post at least"))
 }
 
-/// Where the closed outline meets itself, once per place in walking order.
+/// Walk the left side forward and the right side backward. Join the ends
+/// and close at the left start. Return each self-intersection once in
+/// walking order. Closure alone does not count.
 ///
 /// # Errors
-/// A side has no length or the outline extends beyond the local plane.
+/// `TooShort` if all vertices of either side measure zero from its
+/// start, even at different longitudes near a pole. [`AnyLine::through`](../loxodrome_rules/struct.AnyLine.html#method.through)
+/// also rejects points over 20 km by chord from the left start.
+///
+/// # Panics
+/// The host must own both lines for this judgement. Native reads panic.
 pub fn strip_crossings(left: AnyLine, right: AnyLine) -> Known<Vec<Place>> {
   // Even different longitudes can project to a single point near a pole.
   for side in [left, right] {

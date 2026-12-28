@@ -74,18 +74,17 @@ enum Expected {
   },
 }
 
-/// How many maps there are to judge for the examples of a rule, or what is
-/// wrong with them before.
+/// Start a fresh check and count four drawings per example, including
+/// one near the date line. Clears recorded boundary coverage.
 ///
 /// # Errors
-/// Says what an author has to add.
+/// The rule is closed, the suite is empty or no example expects a finding.
 pub fn example_count(rule: i32) -> Result<usize, String> {
   drawings(rule, true)
 }
 
 /// Start a fresh run. Fuzz can probe a work in progress before its author
-/// has added a failing example. The normal host always requires one.
-///
+#[doc = "has added a failing example. The normal host always requires one.\n"]
 /// # Errors
 /// Refuses an unknown rule or, if requested, an incomplete suite.
 pub fn drawings(rule: i32, require_finding: bool) -> Result<usize, String> {
@@ -103,10 +102,10 @@ pub fn drawings(rule: i32, require_finding: bool) -> Result<usize, String> {
   })
 }
 
-/// Draw one of them, and select it. Gives the number of the map.
-///
-/// # Errors
-/// Says what does not fit the schema.
+/// Select a drawing by zero-based index. Each example runs at four
+/// origins. A north-up drawing suppresses rotation. Examples use the
+#[doc = "built-in settings. Drop the map after [`example_differs`].\n\n# Errors"]
+/// Closed rule, invalid index, impossible drawing or unexpected schema defect.
 pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
   let map = on(rule, |rule| {
     let (example, home) = rule.example(number)?;
@@ -141,12 +140,13 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
   })
 }
 
+/// Compare the current drawing at its zero-based index. A reported
+/// pin may differ by up to 2,000 µm, inclusive. This tolerance applies
+/// only to examples. See the [comparison](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs).
+/// An expectation mismatch is text inside `Ok`.
 /// What the example expects and the rule did not say, empty if all is well.
 /// Call it once everything on the map is judged, in place of
-/// [`judge_said`](crate::judge::judge_said).
-///
-/// # Errors
-/// Says what the rule or its host did wrong.
+#[doc = "[`judge_said`](crate::judge::judge_said).\n\n# Errors\nSays what the rule or its host did wrong."]
 pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
   let said = crate::judge::example_answers(rule)?;
   on(rule, |rule| {

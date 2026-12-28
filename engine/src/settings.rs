@@ -99,7 +99,6 @@ pub(crate) struct Settings {
   pub when: String,
   /// What others may set. Without it, nothing.
   range: Option<[f64; 2]>,
-  /// What somebody should know who laid a profile on top.
   pub notes: Vec<String>,
   /// The number of the first exception that the profile has.
   pub laid: usize,
@@ -133,12 +132,14 @@ struct Except {
   why: Option<String>,
 }
 
-/// Put what a file beside a rule says into what the rule says about itself. If
-/// values were there already, replace them. Keep the comparison of
-/// each compiled limit unless the file makes another choice.
-///
-/// # Errors
-/// Says what to write instead.
+/// Replace the settings in rule section JSON with the side file's TOML.
+/// Supply the layout JSON as `schema`. Profiles apply later.
+/// Keep each saved comparison unless the file selects another one under
+/// `[comparison]`. A choice in the rule's source must agree with the file.
+#[doc = "\n# Errors\nInvalid layout, declaration, units, limits or exception settings.\n"]
+/// # Panics
+/// If the section is a non-null JSON scalar or array, indexing its
+/// `rule` member mutably can panic. Supply an object.
 pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let schema = Schema::read(schema)?;
   let mut said: Value =
@@ -323,7 +324,8 @@ pub fn strangers(profile: &str, ids: &[String]) -> Result<Vec<(String, String)>,
   )
 }
 
-/// What to write if there is no file.
+/// Return a template with warning severity. Replace the ellipsis
+/// with a count before parsing the TOML.
 pub fn smallest(limit: &str) -> String {
   format!("severity = \"warning\"\n{limit} = …\nwhy = \"where the number comes from\"")
 }
@@ -340,8 +342,7 @@ fn check_exception(numbers: &[Number], overrides: &BTreeMap<String, i64>, profil
 }
 
 impl Settings {
-  /// What a rule says about itself. `kinds` are those that it judges, on both
-  /// ends of a link.
+  #[doc = "What a rule says about itself. `kinds` are those that it judges, on both\nends of a link."]
   pub fn of(schema: &Schema, rule: &Declared, unit: &Unit, kinds: &[u8]) -> Result<Self, String> {
     let exceptions = rule.exceptions(schema, unit)?;
     let mut numbers = rule.numbers.iter().chain(&rule.ends).cloned().collect::<Vec<_>>();
@@ -1178,8 +1179,12 @@ impl Except {
 /// Engine findings and profile notes are included once per report.
 #[derive(Default, serde::Serialize)]
 pub struct Validation {
+  /// Schema findings after applying severity changes. The original level
+  /// survives in `original_severity` when overridden.
   pub findings: Vec<Value>,
+  /// Check id and diagnostic, including selectors that matched no finding.
   pub notes: Vec<(String, String)>,
+  /// Schema check ids mentioned by the profile, even without a match.
   pub ids: Vec<String>,
 }
 

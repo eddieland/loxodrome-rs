@@ -11,9 +11,9 @@
 //!           "limit": {"name": "min_room_mm", "value": {"count": 1200, "unit": "mm", "of": "Length"}, "stricter": -1, "why": "…"},
 //!           "numbers": [], "reach": {"count": 5, "unit": "m", "of": "Length"},
 //!           "exceptions": [{"where": {"age_group": "toddlers"}, "limit": {"count": 900, "unit": "mm", "of": "Length"}, "off": null}]},
-//!  "examples": [{"name": "…", "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 2}}],
-//!                "expect": [{"on": "A", "value": {"count": 1, "unit": "m", "of": "Length"}, "at": [0, 0], "shown": {}},
-//!                           {"on": "B", "reason": "missing_value"}]}]}
+//!  "examples": [{"name": "Narrow", "things": [{"kind": "swing", "id": "A", "values": {"geometry": [[0, 0], [2, 0]], "seats": 2}},
+//!                      {"kind":"swing","id":"B","values":{"geometry":[[0,1],[2,1]]}}],
+//!    "expect":[{"on":"A","value":{"count":1,"unit":"m","of":"Length"},"at":[0,0],"shown":{}},{"on":"B","reason":"missing_value"}]}]}
 //! ```
 
 use std::collections::BTreeMap;
@@ -407,10 +407,10 @@ impl Unit {
 }
 
 impl Section {
-  /// Read what a rule says, and see whether it was built for this schema.
+  /// Check rule section JSON against the layout. See [`crate::judge`].
   ///
   /// # Errors
-  /// Says what does not fit.
+  /// Bad JSON, reserved id, incompatible format, inputs or dependencies.
   pub fn read(schema: &Schema, text: &str) -> Result<Self, String> {
     #[derive(Deserialize)]
     struct Form {

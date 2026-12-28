@@ -5,10 +5,9 @@ use geographiclib_rs::{Geodesic as GeographicGeodesic, InverseGeodesic};
 use super::GeodesicAlgorithm;
 use crate::{Distance, Ellipsoid, GeodistError, Point};
 
-/// Ellipsoidal geodesic solver backed by `geographiclib-rs`.
-///
-/// This adapter keeps the public trait surface small while delegating the
-/// heavy lifting to Karney's formulation provided by the external crate.
+/// Reuse Karney's inverse solver across pairs on one ellipsoid.
+/// [`GeodesicAlgorithm`] supplies the distance methods. The [crate
+/// page](crate) gives the WGS84 test tolerances.
 pub struct Geographiclib {
   geodesic: GeographicGeodesic,
   minimum_radius_m: f64,
@@ -43,13 +42,12 @@ impl Geographiclib {
     Ok(meters)
   }
 
-  /// Compute distance and bearings using the configured ellipsoid.
-  ///
-  /// Bearings are normalized to `[0, 360)` to match the spherical variants.
+  /// Metres and the forward headings at departure and arrival,
+  /// clockwise from north in degrees. Coincidence gives three zeroes.
+  /// See [`crate::GeodesicSolution`] for wraparound and ambiguous headings.
   ///
   /// # Errors
-  ///
-  /// Propagates validation and distance construction errors.
+  /// Invalid points or a negative or non-finite computed distance.
   pub fn geodesic_with_bearings(&self, p1: Point, p2: Point) -> Result<(Distance, f64, f64), GeodistError> {
     p1.validate()?;
     p2.validate()?;

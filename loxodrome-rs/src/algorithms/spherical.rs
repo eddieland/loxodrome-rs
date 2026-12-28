@@ -5,10 +5,9 @@
 use super::GeodesicAlgorithm;
 use crate::{Distance, EARTH_RADIUS_METERS, Ellipsoid, GeodistError, Point};
 
-/// Baseline spherical algorithm using a haversine great-circle model.
-///
-/// The default configuration uses the WGS84 mean radius and validates inputs
-/// before computing a meter distance.
+/// Use a great circle. The default radius is [`EARTH_RADIUS_METERS`].
+/// The haversine calculation also measures from the antipode for arcs
+/// over 90° to retain small differences near half a turn.
 #[derive(Debug, Clone, Copy)]
 pub struct Spherical {
   radius_meters: f64,
@@ -36,18 +35,17 @@ impl Spherical {
     Ok(Self { radius_meters })
   }
 
-  /// Construct a spherical strategy using the mean radius of an ellipsoid.
+  /// Use a sphere of radius `(2a + b) / 3` metres. For an ellipsoidal
+  /// geodesic use [`crate::Geographiclib`].
   ///
   /// # Errors
-  ///
-  /// Propagates [`GeodistError::InvalidEllipsoid`] if the ellipsoid axes are
-  /// not finite, positive, and ordered.
+  /// Bad axes or a mean that overflows or rounds to zero.
   pub fn from_ellipsoid(ellipsoid: Ellipsoid) -> Result<Self, GeodistError> {
     let radius_meters = ellipsoid.mean_radius()?;
     Self::with_radius(radius_meters)
   }
 
-  /// Radius used by the strategy (meters).
+  /// The multiplier from radians of arc to metres. Always finite and positive.
   pub const fn radius_meters(&self) -> f64 {
     self.radius_meters
   }

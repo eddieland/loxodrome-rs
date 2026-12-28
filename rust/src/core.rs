@@ -1,6 +1,11 @@
 //! The words of the engine. Only a module has them.
 
-/// Functions that a module gets from its host, by where they come from.
+/// Declare the host words shared by generated modules. Each block
+/// names a WebAssembly import module. The native build supplies stubs
+/// so that it can describe rules without opening a map.
+///
+/// # Panics
+/// Calling any generated native stub panics.
 #[macro_export]
 macro_rules! imports {
   ($($from:literal { $($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)* })*) => {

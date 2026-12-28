@@ -108,16 +108,22 @@ fn checked<T>(failed: T, f: impl FnOnce(&mut Session) -> Option<T>) -> T {
   })
 }
 
-/// Host-only status after an import. One unwinds this judgement, two stops the
-/// rule.
+/// After a read, 0 continues, 1 stops this judgement and 2 stops the rule.
+/// Check even after a NaN. A broken ticket takes precedence over a gap.
 pub fn read_status() -> i32 {
   with(|s| s.read_status())
 }
 
+/// Request a view by global property number. Use tag 0 for a line,
+/// 1 for surveyed, 2 for optional heights, 3 for a point and 4 for an
+/// area. A live ticket is ≤ −2. Absent optional geometry or a bad request
+/// gives −1. Check [`read_status`]. Tickets expire after this call to the rule.
 pub fn geometry_of(thing: i32, property: i32, survey: i32) -> i32 {
   checked(NOTHING, |s| s.issue(thing, property, survey))
 }
 
+/// Cached plan chords in micrometres. A stale ticket or a shape other
+/// than a line gives NaN and marks the call invalid.
 pub fn geometry_length(ticket: i32) -> f64 {
   checked(f64::NAN, |s| {
     let v = s.view(ticket)?;
@@ -126,6 +132,9 @@ pub fn geometry_length(ticket: i32) -> f64 {
   })
 }
 
+/// Place handle at a zero-based vertex. −1 selects the last vertex of
+/// a line. A point only takes index 0. An area, expired ticket or invalid
+/// index returns −1 and marks the call invalid.
 pub fn geometry_vertex(ticket: i32, position: i32) -> i32 {
   checked(NOTHING, |s| {
     let v = s.view(ticket)?;
@@ -149,6 +158,9 @@ pub fn geometry_vertex(ticket: i32, position: i32) -> i32 {
   })
 }
 
+/// Exact observation in micrometres at a vertex from [`geometry_vertex`].
+/// Repeat tag 1 or 2. A missing optional sample gives NaN. Check
+/// [`read_status`] for a survey failure, tag mismatch or invalid place.
 pub fn vertex_height(place: i32, survey: i32) -> f64 {
   checked(f64::NAN, |s| {
     let v = *s.views.vertices.get(&place)?;
@@ -164,12 +176,16 @@ pub fn vertex_height(place: i32, survey: i32) -> f64 {
   })
 }
 
-/// A derived position has a height only relative to its own survey.
+/// Micrometres at a place on this survey. Interior places need both
+/// neighbours. Missing evidence gives NaN. Read [`read_status`] to detect
+/// a rejected survey or an unrelated place.
 pub fn geometry_height(ticket: i32, place: i32) -> f64 {
   survey_height(ticket, place, true)
 }
 
 /// Probe the same survey without consuming a missing or rejected sample.
+/// One for a finite result, zero otherwise. A wrong ticket still stops the
+/// rule.
 pub fn knows_height(ticket: i32, place: i32) -> i32 {
   i32::from(survey_height(ticket, place, false).is_finite())
 }
@@ -193,6 +209,8 @@ fn survey_height(ticket: i32, place: i32, require: bool) -> f64 {
   })
 }
 
+/// Filled square metres in the first vertex's plane. An invalid or
+/// non-area ticket gives NaN and stops the rule.
 pub fn geometry_size(ticket: i32) -> f64 {
   checked(f64::NAN, |s| {
     let v = s.view(ticket)?;
@@ -201,6 +219,8 @@ pub fn geometry_size(ticket: i32) -> f64 {
   })
 }
 
+/// One inside the area or on its border, zero outside. A wrong ticket
+/// or place gives −1 and stops the rule.
 pub fn geometry_holds(ticket: i32, place: i32) -> i32 {
   checked(NOTHING, |s| {
     let v = s.view(ticket)?;

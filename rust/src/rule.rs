@@ -5,10 +5,7 @@ use std::marker::PhantomData;
 use crate::declare::{Leads, Property};
 use crate::quantity::{Length, Value};
 
-/// What a measured value is compared with: its name, which ends in its unit.
-/// `T` says what it is, and is `i64` for a whole number. The number stands in
-/// the file beside the rule, `swing_room.toml` for `swing_room.rs`, with how
-/// bad it is to break it.
+#[doc = include_str!("docs/rule-Limit.md")]
 #[derive(Debug, Clone, Copy)]
 pub struct Limit<T> {
   pub(crate) name: &'static str,
@@ -20,7 +17,7 @@ pub struct Limit<T> {
   of: PhantomData<T>,
 }
 
-/// The largest allowed value. Exactly this much passes.
+/// Equality passes. Test that value and a failure one unit above it.
 #[allow(non_snake_case)] // As in the other languages.
 pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
@@ -33,7 +30,7 @@ pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
   }
 }
 
-/// The smallest allowed value. Exactly this much passes.
+/// Equality passes. Test that value and a failure one unit below it.
 #[allow(non_snake_case)] // As in the other languages.
 pub const fn AtLeast<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
@@ -64,7 +61,7 @@ pub const fn Above<T: Value>(name: &'static str) -> Limit<T> {
   }
 }
 
-/// Fail strictly between the named ends, both in the same unit.
+#[doc = include_str!("docs/rule-Band.md")]
 #[allow(non_snake_case)]
 pub const fn Band<T: Value>(name: &'static str, upper: &'static str) -> Limit<T> {
   Limit {
@@ -73,7 +70,7 @@ pub const fn Band<T: Value>(name: &'static str, upper: &'static str) -> Limit<T>
   }
 }
 
-/// An additional typed number, in declaration order.
+/// A setting slot. Inputs and extra limits share one ordered list.
 #[derive(Debug, Clone, Copy)]
 pub struct Number {
   pub(crate) name: &'static str,
@@ -84,7 +81,8 @@ pub struct Number {
   pub(crate) exact: Option<bool>,
 }
 
-/// A number the rule reads while measuring.
+/// Declare a fixed input in the TOML `[numbers]` table. Read it with
+/// [`Rule::setting`]. Changing it requires a new measurement.
 pub const fn input<T: Value>(name: &'static str) -> Number {
   Number {
     name,
@@ -110,6 +108,7 @@ impl<T: Value> Limit<T> {
   }
 
   /// Declare an additional deciding number.
+  /// Call [`Rule::also`] for each returned or emitted reading.
   pub const fn number(self) -> Number {
     Number {
       name: self.name,
@@ -121,8 +120,7 @@ impl<T: Value> Limit<T> {
     }
   }
 }
-
-/// The rule itself. Its meaning is the text at the top of its file.
+#[doc = include_str!("docs/rule-Rule.md")]
 #[derive(Debug, Clone, Copy)]
 pub struct Rule<T: 'static> {
   pub(crate) id: &'static str,
@@ -138,7 +136,9 @@ pub struct Rule<T: 'static> {
 }
 
 impl<T: Value> Rule<T> {
-  /// A rule on each thing of the kind that its `judge` takes.
+  /// Choose a stable id, a version to change when the meaning changes,
+  /// and the primary comparison. The first parameter of `judge` selects the
+  /// kind. The initial declaration has no search radius or extra readings.
   pub const fn new(id: &'static str, version: u32, limit: Limit<T>) -> Self {
     Self {
       id,
@@ -152,7 +152,7 @@ impl<T: Value> Rule<T> {
       horizon: None,
     }
   }
-  /// Inputs and further limits, in tie-breaking order.
+  #[doc = include_str!("docs/rule-numbers.md")]
   pub const fn numbers(mut self, numbers: &'static [Number]) -> Self {
     self.numbers = numbers;
     self
@@ -170,19 +170,19 @@ impl<T: Value> Rule<T> {
     slot as i32
   }
 
-  /// Read one measurement input.
+  /// Read the fixed input in base units. Looks through the declarations
+  /// in order. A limit can vary with an exception and cannot be read here.
   ///
   /// # Panics
-  /// The name, type or role differs from the declaration.
+  /// Called natively, or the name, type or role differs from the declaration.
   pub fn setting<U: Value + crate::printed::Held>(&self, name: &str) -> U {
     U::held(crate::core::rule_input(self.slot::<U>(name, false)))
   }
 
-  /// Give one measurement for a second limit.
-  ///
-  /// # Panics
-  /// The name, type or role differs from the declaration, the reading is
-  /// nonfinite, or this is a duplicate.
+  /// Send an additional reading before returning or emitting the primary one.
+  #[doc = "For a band give only the lower name. Call once per additional limit.\n\n# Panics"]
+  /// Called natively, an undeclared name, a wrong type or role, a non-finite
+  /// reading or a duplicate.
   pub fn also<U: Value>(&self, name: &str, value: U) {
     let slot = self.slot::<U>(name, true);
     let value = value.base();
@@ -197,24 +197,30 @@ impl<T: Value> Rule<T> {
     );
   }
 
-  /// Judge each link of this property. `judge` takes both ends.
+  /// Judge each forward link with source and target as arguments.
+  /// `.each(Frame::POSTS)` needs `judge(frame: Frame, post: Post)`.
+  /// A missing target can leave other pairs available.
   pub const fn each<L: Leads>(mut self, link: Property<L>) -> Self {
     self.link = Some(link.name);
     self.ends = L::KINDS;
     self
   }
-  /// How far it looks with [`near`](crate::near). Whoever judges only a part
-  /// of a map needs that much around it.
+  /// Declare a positive search radius up to 20,000 m. It covers the whole
+  /// search from the first judged end, including travel to a linked thing.
+  /// It places no limit on a direct distance between known drawings.
   pub const fn reach(mut self, reach: Length) -> Self {
     self.reach = Some(reach);
     self
   }
-  /// Largest allowed limit when the walk can stop early.
+  /// Cap the primary limit, including overrides, when a walk can stop
+  /// early. Use a positive value. A length must fit the declared reach.
+  /// This declaration alone does not end a search.
   pub const fn horizon(mut self, end: T) -> Self {
     self.horizon = Some(end);
     self
   }
-  /// Names of the other places that a finding shows.
+  /// Replace the list of allowed labels for [`Measured::show`](crate::Measured::show).
+  /// Names are checked when the answer is sent.
   pub const fn shows(mut self, names: &'static [&'static str]) -> Self {
     self.shows = names;
     self

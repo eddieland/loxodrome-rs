@@ -21,10 +21,7 @@ pub struct Module {
   search: bool,
   texts: Vec<String>,
 }
-
-/// Inspect the actual imports of a rule or a module of measurements.
-///
-/// # Errors
+#[doc = "Inspect the actual imports of a rule or a module of measurements.\n\n# Errors"]
 /// Refuses unreadable imports. The host also validates the WebAssembly.
 pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
   let words = module::imports(bytes, "core").ok_or("cannot read the module's imports")?;
@@ -45,31 +42,34 @@ pub fn inspect(bytes: &[u8]) -> Result<Module, String> {
     texts,
   })
 }
-
 /// A conservative description on one schema. Property numbers are those
 /// of the layout. `each` is one step and `links` can repeat in any order.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
+  /// Rule key in the report. Must be unique among the planned rules.
   pub id: String,
+  /// Revision declared in the module, independent of the effective limits.
   pub version: u32,
+  /// Concrete starting tables, expanded from the declared kind.
   pub kinds: Vec<u8>,
+  /// Single link followed for each comparison, or `None` for a single subject.
   pub each: Option<usize>,
+  #[doc = "Layout property numbers a rule may follow repeatedly, including indirect\nreads."]
   pub links: Vec<usize>,
+  /// Effective selectors whose values can change a local limit.
   pub limits_by: Vec<String>,
+  /// Maximum search in micrometres, rounded up. `None` forbids searches.
   pub reach_um: Option<u64>,
+  /// Keep these results separate from checks in force.
   pub trial: bool,
+  /// Request the passing keys as well as failures. Defaults to false.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub record_passes: bool,
   schema: String,
   edition: String,
   texts: Vec<String>,
 }
-
-/// After checking the examples, ask about the effective rule, including
-/// the newer file, profile and every module it can call.
-///
-/// # Errors
-/// Refuses absent measurements, an unopened rule or an undeclared search.
+#[doc = include_str!("docs/pieces-inputs.md")]
 pub fn inputs(
   number: i32,
   module: &Module,
@@ -124,46 +124,55 @@ pub fn inputs(
 fn stamp(value: &impl Serialize) -> String {
   digest(serde_json::to_vec(value).expect("a serializable manifest"))
 }
-
-/// Sorted longitude and latitude boundaries in units of 10⁻⁹ degrees.
+/// Strictly increasing longitude then latitude cuts in nanodegrees.
+/// Equal coordinates go to the higher cell. Two empty vectors give one cell.
 pub type Cuts = [Vec<i64>; 2];
 /// Zero-based longitude and latitude cell indices.
 pub type Owner = [usize; 2];
 /// Optional assignments by first id, shared by every rule on that id.
 pub type Owners = BTreeMap<String, Owner>;
 type Inventory = BTreeMap<String, String>;
-
 /// Why evidence ran out, and which rows to ask for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Hole {
+  /// Why the source could not establish coverage, for example `input_budget`.
   pub reason: String,
+  /// Source ids needed to close the gap, when known.
   pub missing: Vec<String>,
 }
-
 /// The ordinal keeps source order even for equal printed keys.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Job {
+  /// Zero-based position across all rules and pieces in the source run.
   pub ordinal: usize,
+  /// Zero-based index into [`Plan::rules`].
   pub rule: usize,
+  /// Source id that owns this job, independent of the worker's numbering.
   pub first: String,
   /// Even a missing worker must account for each known link occurrence.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub ends: Vec<String>,
+  /// Ids the worker must receive. A partial delivery cannot prove a pass.
   pub need: Vec<String>,
   /// Ids known to be absent from the source, never a delivery failure.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub absent: Vec<String>,
+  /// Source coverage failure, even with a complete delivery.
   pub blocked: Option<Hole>,
+  /// Key of the schema finding for an omitted first row, if available.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub cause: Option<String>,
 }
-
 /// Send one of these with the corresponding list of encoded rows.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Manifest {
+  /// Stamp of the source, settings and partition choices. Reject stale replies.
   pub run: String,
+  /// Zero-based cell expected to answer these jobs.
   pub owner: Owner,
+  /// Assigned first subjects. Keep repeated link occurrences within each job.
   pub jobs: Vec<Job>,
+  #[doc = "Source id to digest of its encoded row. Workers report the subset\nreceived."]
   pub expected: Inventory,
   header: String,
   // Only the source knows which missing rows could have been here.
@@ -191,17 +200,17 @@ impl Manifest {
       &self.rules,
     ))
   }
-
-  /// The manifest delivered to this worker.
+  /// Copy this tag into every reply to bind it to this delivery.
   pub fn tag(&self) -> &str {
     &self.tag
   }
 }
-
 /// Keep this at the source until all replies have been checked.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Plan {
+  /// Effective inputs in caller order. Preserve it when merging replies.
   pub rules: Vec<Inputs>,
+  /// One manifest per occupied cell. Cells without jobs need no reply.
   pub pieces: Vec<Manifest>,
   findings: Vec<Value>,
   // Only the source can distinguish an absent table from one with no jobs.
@@ -219,12 +228,14 @@ impl Plan {
     ))
   }
 }
-
 /// Each list in `rows` is parallel to one manifest in `plan.pieces`.
 /// Each entry is JSON text of [table, row] to preserve decimal values.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Cut {
+  /// Retain at the source to check the worker receipts.
   pub plan: Plan,
+  /// Send list `i` with manifest `i`. Each string encodes a table and one
+  /// row. Keep the bytes intact because the inventory checks them.
   pub rows: Vec<Vec<String>>,
 }
 
@@ -232,7 +243,6 @@ struct Source<'a> {
   map: &'a Map,
   budget: usize,
 }
-
 impl Source<'_> {
   fn needed(
     &self,
@@ -314,21 +324,11 @@ impl Source<'_> {
     Ok(())
   }
 }
-
-/// Cut a JSON snapshot, keeping the first position of a row on the high
-/// side of a tie. Expansion has a row budget per job.
-///
-/// # Errors
-/// Refuses invalid rows, cuts, duplicate rule ids or a different schema.
+#[doc = include_str!("docs/pieces-cut.md")]
 pub fn cut(layout: &str, data: &str, rules: &[Inputs], cuts: &Cuts, budget: usize) -> Result<Cut, String> {
   cut_with_owners(layout, data, rules, cuts, budget, &Owners::new())
 }
-
-/// As [cut], assigning selected first ids to host-chosen cells.
-/// Assignment affects scheduling alone, including for things with no drawing.
-///
-/// # Errors
-/// As [cut]. Also refuses out-of-range owners and ids with no job.
+#[doc = include_str!("docs/pieces-cut_with_owners.md")]
 pub fn cut_with_owners(
   layout: &str,
   data: &str,

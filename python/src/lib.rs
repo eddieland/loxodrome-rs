@@ -1,5 +1,21 @@
-//! The one native module of the package `loxodrome`: distances, and in `rules`
-//! the engine, the reader of schemas and the native host.
+//! Build the native extension for the `loxodrome` Python package.
+//!
+//! This library exports a Python module. It has no public Rust types.
+//! Trace a distance through [`Point`](../loxodrome_rs/struct.Point.html), map reads through
+//! [`Map`](../loxodrome_engine/map/struct.Map.html) and compiled rules through
+//! [`Host`](../loxodrome_host/struct.Host.html). A Rust program can call those crates
+//! directly. Keep engine handles on the thread that created them.
+#![doc = include_str!("../../engine/src/grid-to-point.md")]
+//! See [the Python package](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/README.md),
+//! [map import](https://github.com/eddieland/loxodrome-rs/blob/main/docs/in-and-out.md) and
+//! [the build instructions](https://github.com/eddieland/loxodrome-rs/blob/main/CONTRIBUTING.md).
+
+#![deny(
+  missing_docs,
+  rustdoc::broken_intra_doc_links,
+  rustdoc::private_intra_doc_links,
+  rustdoc::invalid_codeblock_attributes
+)]
 
 mod columns;
 

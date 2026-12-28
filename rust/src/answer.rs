@@ -23,7 +23,10 @@ enum Bound {
   On(i32, Reason, i32),
 }
 
-/// What a rule measured. The engine compares it with the limit.
+/// One primary reading, with optional bounds and pins. Give the raw
+/// value. The engine rounds in the comparison unit by default. An
+/// [exact limit](crate::Limit::exact) compares the full reading.
+/// Use [`Rule::also`] for another limit on the same candidate.
 #[derive(Debug, Clone)]
 pub struct Measured<T> {
   #[cfg(feature = "explain")]
@@ -34,10 +37,18 @@ pub struct Measured<T> {
   shown: Vec<(&'static str, Place)>,
 }
 
-/// What `judge` gives back.
+/// Return a measurement, skip with [`nothing`] or propagate a gap.
+/// An error outside an emission callback discards pending emissions.
 pub type Judged<T> = Known<Measured<T>>;
 
-/// So much. A finding points at the first position of what is judged.
+/// Keep the unrounded value. A finding defaults to the first drawn
+/// position. Send only finite readings.
+///
+/// ```
+/// use loxodrome_rules::{Judged, Length, measured, meters};
+/// let room: Judged<Length> = Ok(measured(meters(3.0) / 2_i64));
+/// assert!(room.is_ok());
+/// ```
 #[cfg_attr(feature = "explain", track_caller)]
 pub const fn measured<T: Value>(value: T) -> Measured<T> {
   Measured {
@@ -50,10 +61,11 @@ pub const fn measured<T: Value>(value: T) -> Measured<T> {
   }
 }
 
-/// There is nothing to measure here, so it passes, whatever the limit is.
+/// Skip the comparison or finish after emitting candidates. This creates
+/// no passing comparison key by itself. For missing data return a gap.
 ///
 /// # Errors
-/// Never. It stands where a rule ends.
+/// Always returns `Ok`.
 pub const fn nothing<T>() -> Judged<T> {
   Ok(Measured {
     #[cfg(feature = "explain")]
@@ -77,25 +89,20 @@ fn mark(at: &std::panic::Location<'_>) {
 }
 
 impl<T> Measured<T> {
-  /// The true value could be greater.
-  ///
-  /// # Panics
-  /// If empty or already bounded.
+  #[doc = include_str!("docs/answer-lower_bound.md")]
   pub fn lower_bound(self, reason: Reason, about: impl Thing) -> Self {
     self.limit(Bound::On(1, reason, about.number()))
   }
-  /// The true value could be smaller.
+  /// The true value is at most this large. A verdict must hold for
+  /// every possible completion. Otherwise the supplied reason explains the gap.
   ///
   /// # Panics
-  /// If empty or already bounded.
+  /// An empty or already bounded answer.
   pub fn upper_bound(self, reason: Reason, about: impl Thing) -> Self {
     self.limit(Bound::On(-1, reason, about.number()))
   }
 
-  /// A lower bound from completed searches after [crate::near_if_covered] gave
-  /// `None`.
-  ///
-  /// # Panics
+  #[doc = "A lower bound from completed searches after [crate::near_if_covered] gave\n`None`.\n\n# Panics"]
   /// If empty or already bounded.
   pub fn so_far(self) -> Self {
     self.limit(Bound::Search)
@@ -119,13 +126,14 @@ impl<T> Measured<T> {
     assert_eq!(result, 0, "invalid bound");
   }
 
-  /// Where a finding points.
+  /// Replace the primary pin. A later call wins. This does not select the
+  /// station used to distinguish [`Rule::emit_at`] keys.
   pub fn at(mut self, place: impl Into<crate::Ground>) -> Self {
     self.place = Some(place.into().0);
     self
   }
-  /// Another place that a finding shows. Its name stands in `shows` of the
-  /// rule.
+  /// Append a secondary pin. Declare the label with [`Rule::shows`].
+  /// An undeclared name panics when the measurement is sent.
   pub fn show(mut self, name: &'static str, place: impl Into<crate::Ground>) -> Self {
     self.shown.push((name, place.into().0));
     self
@@ -133,28 +141,25 @@ impl<T> Measured<T> {
 }
 
 impl<T: Value> Rule<T> {
-  /// Give one measurement per other thing. Finish with [`nothing`].
-  ///
-  /// # Panics
-  /// If a measurement is empty, repeats a thing, or shows an undeclared label.
+  /// Stage a measured value for one partner. Finish with [`nothing`].
+  /// Returning another measurement after emitting stops the rule.
+  #[doc = "Use [`Self::emit_with`] to keep a gap local to one candidate.\n\n# Panics"]
+  /// A native call, empty value, duplicate key, invalid reading, bound or pin,
+  /// or a label absent from [`Self::shows`].
   #[track_caller]
   pub fn emit(&self, other: impl Thing, one: Measured<T>) {
     self.stage(other.number(), one);
   }
 
-  /// Keep a missing read on this partner alone.
-  ///
-  /// # Panics
-  /// As for [Self::emit], or if callbacks are nested.
+  #[doc = include_str!("docs/answer-emit_with.md")]
   #[track_caller]
   pub fn emit_with(&self, other: impl Thing, measure: impl FnOnce() -> Judged<T>) {
     self.scoped(other, -1, measure);
   }
 
-  /// Distinguish several measurements along the judged thing.
-  ///
-  /// # Panics
-  /// As for [Self::emit_with], or if the station belongs to another thing.
+  /// Use a distinct station on the first judged thing for each reading
+  #[doc = "about this partner. Set [`Measured::at`] separately to move the pin.\n\n# Panics"]
+  /// As for [`Self::emit_with`]. A foreign or repeated station is invalid.
   #[track_caller]
   pub fn emit_at(&self, other: impl Thing, along: impl Into<crate::Ground>, measure: impl FnOnce() -> Judged<T>) {
     self.scoped(other, along.into().0.number(), measure);
@@ -206,11 +211,7 @@ impl<T: Value> Rule<T> {
 }
 
 /// Round a measurement to a whole count, with halves away from zero.
-///
-/// # Errors
-/// NaN or infinity gives an arithmetic gap on `thing`.
-///
-/// # Panics
+#[doc = "\n# Errors\nNaN or infinity gives an arithmetic gap on `thing`.\n\n# Panics"]
 /// A finite count outside the signed 64-bit range overflows.
 #[cfg_attr(feature = "explain", track_caller)]
 pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
@@ -224,10 +225,7 @@ pub fn checked_round(value: f64, thing: impl Thing) -> Known<i64> {
   Ok(rounded as i64)
 }
 
-/// Divide two numbers for a judgement before rounding the result.
-///
-/// # Errors
-/// A zero denominator gives an arithmetic gap on `thing`.
+#[doc = include_str!("docs/answer-divide.md")]
 #[cfg_attr(feature = "explain", track_caller)]
 pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64> {
   if denominator == 0.0 {
@@ -236,10 +234,11 @@ pub fn divide(numerator: f64, denominator: f64, thing: impl Thing) -> Known<f64>
   Ok(numerator / denominator)
 }
 
-/// Take a square root for a judgement.
+/// Return the nonnegative root for positive inputs. Zero is valid.
+/// NaN passes through. Use [`checked_round`] before counting.
 ///
 /// # Errors
-/// A negative number gives an arithmetic gap on `thing`.
+/// Negative input gives an arithmetic gap.
 #[cfg_attr(feature = "explain", track_caller)]
 pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
   if value < 0.0 {
@@ -248,10 +247,10 @@ pub fn square_root(value: f64, thing: impl Thing) -> Known<f64> {
   Ok(value.sqrt())
 }
 
-/// Take the natural logarithm for a judgement.
+/// Use base e. One gives zero. NaN and positive infinity pass through.
 ///
 /// # Errors
-/// A nonpositive number gives an arithmetic gap on `thing`.
+/// Zero or negative input gives an arithmetic gap.
 #[cfg_attr(feature = "explain", track_caller)]
 pub fn logarithm(value: f64, thing: impl Thing) -> Known<f64> {
   if value <= 0.0 {
@@ -260,14 +259,17 @@ pub fn logarithm(value: f64, thing: impl Thing) -> Known<f64> {
   Ok(value.ln())
 }
 
-/// A function that judges a thing, or both ends of a link.
+/// The callback's argument types determine the tables the host visits.
 pub trait Judge<T, Taken> {
   /// The kind that it takes first.
   const FIRST: &'static str;
   /// Numbers of the kinds that the other end can be, if it takes one.
   const SECOND: Option<&'static [i32]>;
-  /// # Errors
-  /// Nobody knows.
+  /// Wrap row numbers as generated kinds. A single-argument rule ignores
+  /// `second`. The caller supplies valid handles for the declared kinds.
+  #[doc = "\n# Errors\nForwards the rule's gap, including its reason and subject.\n"]
+  /// # Panics
+  /// Map access in the callback requires a WebAssembly host.
   fn judge(&self, first: i32, second: i32) -> Judged<T>;
 }
 
@@ -303,8 +305,7 @@ fn put<T>(at: usize, value: T) {
   unsafe { std::ptr::with_exposed_provenance_mut::<T>(at).write_volatile(value) }
 }
 
-/// Judge one thing in a module, leave the answer, and give its code. `file`:
-/// that of the rule, to say where it stopped.
+#[doc = include_str!("docs/answer-run.md")]
 pub fn run<T: Value, Taken>(
   file: &'static str,
   rule: &Rule<T>,

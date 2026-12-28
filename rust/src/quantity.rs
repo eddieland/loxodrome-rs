@@ -1,12 +1,13 @@
 //! Numbers with a unit. Each quantity is a type of its own, so they do not mix.
-
-/// What a rule can measure.
+/// A count (`i64`) or a quantity with a fixed conversion table.
+/// The module passes base units through `f64`. For exact whole counts stay
+/// within ±(2⁵³ − 1). Above that adjacent integers can become equal.
 pub trait Value: Copy + 'static {
   /// Its name in the schema. Empty for a whole number.
   const NAME: &'static str;
   /// Each unit, and what it counts in the smallest. Empty for a whole number.
   const UNITS: &'static [(&'static str, f64)];
-  /// How many of the smallest unit.
+  /// Unrounded base units. A count converts to `f64` here.
   fn base(self) -> f64;
 }
 
@@ -17,9 +18,7 @@ impl Value for i64 {
     self as f64
   }
 }
-
-/// Make a type for a quantity: its name, and what each unit counts in the
-/// smallest.
+#[doc = include_str!("docs/quantity-quantity.md")]
 #[macro_export]
 macro_rules! quantity {
   ($(#[$about:meta])* $name:ident, $units:expr) => {
@@ -28,30 +27,34 @@ macro_rules! quantity {
     pub struct $name(f64);
 
     impl $name {
-      /// So many of a unit, rounded to the smallest one.
+      #[doc = "Round the scaled count to base units, halves away from zero.\n\n# Panics\nUnknown unit."]
       pub const fn new(count: f64, unit: &str) -> Self {
         Self((count * $crate::printed::factor(<Self as $crate::Value>::UNITS, unit)).round())
       }
-      /// So many of the smallest unit.
+      /// Keep the supplied base units, including fractions and non-finite values.
+      /// Use `new` to round a measurement when constructing it.
       pub const fn of_base(count: f64) -> Self {
         Self(count)
       }
-      /// How many of a unit.
+      #[doc = "Divide by the named factor without rounding to a whole count.\n\n# Panics"]
+      /// The unit is absent from this quantity's table.
       pub fn count(self, unit: &str) -> f64 {
         self.0 / $crate::printed::factor(<Self as $crate::Value>::UNITS, unit)
       }
-      /// This as a part of another, such as 0.5. 0 of nothing.
+      /// Dimensionless ratio. Either sign of zero in the denominator gives
+      /// zero. Use `loxodrome_rules::divide` to report a gap instead.
       pub fn part_of(self, whole: Self) -> f64 {
         if whole.0 == 0.0 { 0.0 } else { self.0 / whole.0 }
       }
+      /// Discard the sign without rounding fractional base units.
       pub fn abs(self) -> Self {
         Self(self.0.abs())
       }
-      /// The larger one.
+      /// Keep the receiver on equality or an unordered comparison (NaN).
       pub fn max(self, other: Self) -> Self {
         if other > self { other } else { self }
       }
-      /// The smaller one.
+      /// Keep the receiver on equality or an unordered comparison (NaN).
       pub fn min(self, other: Self) -> Self {
         if other < self { other } else { self }
       }
@@ -119,7 +122,7 @@ macro_rules! quantity {
 }
 
 quantity!(
-  /// A length. [`mm`], [`meters`] or `Length::new(7.0, "ft")`.
+  #[doc = include_str!("docs/quantity-Length.md")]
   Length,
   &[
     ("um", 1.0),
@@ -131,19 +134,16 @@ quantity!(
     ("ft", 304_800.0)
   ]
 );
-
-/// A length in millimeters.
+/// Scale millimetres by 1,000. Round the product as in [`Length::new`].
 pub const fn mm(count: f64) -> Length {
   Length::new(count, "mm")
 }
-
-/// A length in meters.
+/// Scale metres by 1,000,000. Round the product as in [`Length::new`].
 pub const fn meters(count: f64) -> Length {
   Length::new(count, "m")
 }
-
-/// What a unit counts in the smallest one. In a constant, a unit that there is
-/// not is an error of the compiler.
+#[doc = "First exact match, in table order. Case matters.\n\n# Panics"]
+/// An absent unit panics or prevents constant evaluation.
 pub const fn factor(units: &[(&str, f64)], unit: &str) -> f64 {
   let mut at = 0;
   while at < units.len() {

@@ -11,10 +11,9 @@ use std::fmt;
 
 use crate::constants::{MAX_LAT_DEGREES, MAX_LON_DEGREES, MIN_LAT_DEGREES, MIN_LON_DEGREES};
 
-/// Error type for invalid input or derived values.
-///
-/// The variants carry the offending value to simplify debugging and FFI error
-/// mapping without additional allocation.
+/// Inspect the variant before displaying the value. Coordinates are
+/// degrees and lengths are metres. Polyline validation preserves the
+/// original vertex index, even when sampling would remove duplicates.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GeodistError {
   /// Latitude must be within `[-90.0, 90.0]` degrees and finite.
@@ -23,45 +22,66 @@ pub enum GeodistError {
   InvalidLongitude(f64),
   /// Altitude must be finite (meters above/below reference ellipsoid surface).
   InvalidAltitude(f64),
-  /// Distances must be finite and non-negative.
+  /// An invalid metre result, or a bad flat index from
+  /// [`part_and_index`](crate::FlattenedPolyline::part_and_index).
   InvalidDistance(f64),
   /// Radii must be finite and strictly positive.
   InvalidRadius(f64),
   /// Ellipsoid axes must be finite, positive, and ordered (semi-major >=
   /// semi-minor).
-  InvalidEllipsoid { semi_major: f64, semi_minor: f64 },
+  InvalidEllipsoid {
+    /// Equatorial radius supplied in metres.
+    semi_major: f64,
+    /// Polar radius supplied in metres.
+    semi_minor: f64,
+  },
   /// Bounding boxes must have ordered latitudes within valid ranges. Longitudes
   /// may wrap the antimeridian (`min_lon > max_lon`).
   InvalidBoundingBox {
+    /// Southern latitude in degrees. All fields are zero for a rejected hole.
     min_lat: f64,
+    /// Northern latitude in degrees.
     max_lat: f64,
+    /// Western longitude in degrees. Wrapping is allowed.
     min_lon: f64,
+    /// Eastern longitude in degrees.
     max_lon: f64,
   },
   /// Polygon rings must follow orientation conventions (CCW exterior, CW
   /// holes).
   InvalidRingOrientation {
+    /// None for the exterior, 1 for the first hole, then 2 and so on.
     part_index: Option<usize>,
+    /// Required direction for this ring's role.
     expected: RingOrientation,
+    /// Direction from the signed area of the coordinate pairs.
     got: RingOrientation,
   },
-  /// Point sets must be non-empty for Hausdorff distance.
+  /// One side has no points, possibly after clipping both sets.
   EmptyPointSet,
-  /// Polyline inputs must provide at least one densification knob.
+  /// Both spacing fields are `None`. Supply a finite positive step.
   MissingDensificationKnob,
-  /// Polyline parts must contain at least two distinct vertices after
-  /// collapsing duplicates.
-  DegeneratePolyline { part_index: Option<usize> },
+  /// Too few coordinates after removing repeats, no parts or an open ring.
+  DegeneratePolyline {
+    /// Zero-based part, or none for a single line, exterior or absent list.
+    part_index: Option<usize>,
+  },
   /// Vertex validation failed with part/vertex index context.
   InvalidVertex {
+    /// Zero-based part or ring. None for a single line or exterior.
     part_index: Option<usize>,
+    /// Zero-based position in the input before collapsing repeats.
     vertex_index: usize,
+    /// First invalid axis. Latitude is tested first.
     error: VertexValidationError,
   },
-  /// Densification predicted more samples than the configured cap.
+  /// The predicted total for this line or through this part exceeds the cap.
   SampleCapExceeded {
+    /// Number of samples through the offending part, including endpoints.
     expected: usize,
+    /// Maximum number allowed for one side, including all parts.
     cap: usize,
+    /// Zero-based part that would cross the cap, or none for one line.
     part_index: Option<usize>,
   },
 }
@@ -159,10 +179,13 @@ impl fmt::Display for GeodistError {
   }
 }
 
-/// Ring orientation helpers for polygon validation.
+/// Sign of the shoelace sum in the raw longitude, latitude plane.
+/// There is no unwrapping at the date line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingOrientation {
+  /// Required for holes. A zero sum also falls in this branch.
   Clockwise,
+  /// Positive signed area, required for the outer ring.
   CounterClockwise,
 }
 
@@ -177,10 +200,10 @@ impl fmt::Display for RingOrientation {
 
 impl std::error::Error for GeodistError {}
 
-/// Geographic position in degrees.
-///
-/// The struct uses `#[repr(C)]` to keep the layout predictable for future FFI
-/// bindings. Construction validates latitude and longitude bounds.
+/// Surface coordinates, latitude then longitude in degrees.
+/// Equality compares the fields exactly. Equal positions at a pole
+/// or on the date line can compare unequal. Use the distance to check
+/// physical separation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Point {
@@ -191,13 +214,21 @@ pub struct Point {
 }
 
 impl Point {
-  /// Construct a validated point from latitude/longitude in degrees.
+  /// Check both inclusive ranges, latitude first. Keep the supplied
+  /// longitude even at a pole.
+  ///
+  /// ```
+  /// use loxodrome_rs::{GeodistError, Point};
+  /// assert_eq!(Point::new(90.0, 180.0)?.lon, 180.0);
+  /// assert_eq!(
+  ///   Point::new(91.0, 0.0),
+  ///   Err(GeodistError::InvalidLatitude(91.0))
+  /// );
+  /// # Ok::<(), GeodistError>(())
+  /// ```
   ///
   /// # Errors
-  ///
-  /// Returns [`GeodistError::InvalidLatitude`] or
-  /// [`GeodistError::InvalidLongitude`] when a coordinate is out of range or
-  /// non-finite.
+  /// Non-finite coordinates, latitude outside ±90° or longitude outside ±180°.
   pub fn new(lat: f64, lon: f64) -> Result<Self, GeodistError> {
     validate_latitude(lat)?;
     validate_longitude(lon)?;
@@ -213,10 +244,10 @@ impl Point {
     Self { lat, lon }
   }
 
-  /// Validate the current point's coordinates.
+  /// Check a literal or foreign point without changing its coordinates.
   ///
-  /// Use this when a point was constructed externally (e.g., via FFI) and
-  /// should be checked before use.
+  /// # Errors
+  /// Same ranges and first error as [`Self::new`].
   pub fn validate(&self) -> Result<(), GeodistError> {
     validate_latitude(self.lat)?;
     validate_longitude(self.lon)?;
@@ -224,7 +255,9 @@ impl Point {
   }
 }
 
-/// Geographic position with altitude in meters.
+/// Geodetic latitude, longitude and signed height in metres above the
+/// reference ellipsoid. Zero denotes its surface. If height is unavailable
+/// use [`Point`] and a surface calculation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Point3D {
@@ -259,9 +292,10 @@ impl Point3D {
     Self { lat, lon, altitude_m }
   }
 
-  /// Validate the current point's coordinates and altitude.
+  /// Check latitude, longitude and then ellipsoidal height.
   ///
-  /// Use this to verify externally-constructed points (e.g., from FFI).
+  /// # Errors
+  /// As for [`Self::new`], including a non-finite height.
   pub fn validate(&self) -> Result<(), GeodistError> {
     validate_latitude(self.lat)?;
     validate_longitude(self.lon)?;
@@ -270,9 +304,9 @@ impl Point3D {
   }
 }
 
-/// Distance measurement in meters.
-///
-/// `Distance` is deliberately thin for FFI-friendliness and future extensions.
+/// An `f64` in metres. Checked constructors reject negative and
+/// non-finite values. Zero is valid. No rounding to display precision
+/// or estimate of uncertainty is applied.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 #[repr(C)]
 pub struct Distance {
@@ -293,25 +327,25 @@ impl Distance {
     Ok(Self { meters })
   }
 
-  /// Raw meter value.
+  /// Return the stored value unchanged. Scale by 1,000 for millimetres.
   pub const fn meters(&self) -> f64 {
     self.meters
   }
 
-  /// Construct a distance without performing validation.
+  /// Store the bits unchanged, even for NaN.
   ///
   /// # Safety
-  ///
-  /// Caller must ensure `meters` is finite and non-negative. Supplying invalid
-  /// values may lead to incorrect calculations downstream.
+  /// This safe function has no memory safety precondition. For a meaningful
+  /// comparison the caller must supply finite, nonnegative metres.
   pub const fn from_meters_unchecked(meters: f64) -> Self {
     Self { meters }
   }
 }
 
-/// Oblate ellipsoid definition (semi-major/semi-minor axes).
-///
-/// Used to derive an equivalent mean radius for spherical approximations.
+/// Equatorial and polar radii in metres, in that order.
+/// Equal axes give a sphere. The distance algorithms assume an
+/// Earth-like model. Passing validation alone says nothing about
+/// accuracy for extreme flattening.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Ellipsoid {
@@ -322,7 +356,11 @@ pub struct Ellipsoid {
 }
 
 impl Ellipsoid {
-  /// Construct a validated ellipsoid.
+  /// Use finite axes in metres with `0 < b ≤ a`.
+  ///
+  /// # Errors
+  /// [`GeodistError::InvalidEllipsoid`] for nonpositive, reversed or non-finite
+  /// axes.
   pub fn new(semi_major_axis_m: f64, semi_minor_axis_m: f64) -> Result<Self, GeodistError> {
     validate_ellipsoid(semi_major_axis_m, semi_minor_axis_m)?;
     Ok(Self {
@@ -331,7 +369,7 @@ impl Ellipsoid {
     })
   }
 
-  /// WGS84 ellipsoid parameters in meters.
+  /// Equatorial radius 6,378,137 m and polar radius 6,356,752.314245 m.
   pub const fn wgs84() -> Self {
     Self {
       semi_major_axis_m: crate::constants::WGS84_SEMI_MAJOR_METERS,
@@ -339,35 +377,58 @@ impl Ellipsoid {
     }
   }
 
-  /// Mean radius derived from the ellipsoid (2a + b) / 3.
+  /// Arithmetic mean of the three radii, `(2a + b) / 3` metres.
+  /// This differs from the rounded [`crate::EARTH_RADIUS_METERS`].
+  /// The intermediate sum can overflow to infinity for very large axes.
+  ///
+  /// # Errors
+  /// As for [`Self::new`]. Only the inputs are checked.
   pub fn mean_radius(&self) -> Result<f64, GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)?;
     Ok((2.0 * self.semi_major_axis_m + self.semi_minor_axis_m) / 3.0)
   }
 
-  /// Validate the ellipsoid axes.
+  /// Check an externally supplied pair before using it as radii.
+  ///
+  /// # Errors
+  /// As for [`Self::new`]. A sphere passes.
   pub fn validate(&self) -> Result<(), GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)
   }
 }
 
-/// Geographic bounding box used to filter point sets.
+/// Inclusive coordinate filter. Longitudes are compared as written,
+/// even at the poles. A box ending at +180° need not contain −180°.
+/// A west edge above the east edge selects the strip across the date line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct BoundingBox {
-  /// Minimum latitude in degrees.
+  /// Southern edge in degrees, −90 through the northern edge.
   pub min_lat: f64,
-  /// Maximum latitude in degrees.
+  /// Northern edge in degrees, up to 90. Equal edges select one parallel.
   pub max_lat: f64,
-  /// Minimum longitude in degrees.
+  /// Western edge in degrees from −180 through 180.
   pub min_lon: f64,
-  /// Maximum longitude in degrees.
+  /// Eastern edge in degrees from −180 through 180. Equal edges
+  /// select one numeric longitude.
   pub max_lon: f64,
 }
 
 impl BoundingBox {
-  /// Construct a bounding box ensuring latitudes are ordered inside valid
-  /// ranges.
+  /// Give south, north, west and east in degrees. For the full globe
+  /// use `(-90.0, 90.0, -180.0, 180.0)`.
+  ///
+  /// ```
+  /// use loxodrome_rs::{BoundingBox, Point};
+  /// let park = BoundingBox::new(-1.0, 1.0, 179.0, -179.0)?;
+  /// assert!(park.wraps_antimeridian());
+  /// assert!(park.contains(&Point::new(1.0, -179.0)?));
+  /// assert!(!park.contains(&Point::new(0.0, 0.0)?));
+  /// # Ok::<(), loxodrome_rs::GeodistError>(())
+  /// ```
+  ///
+  /// # Errors
+  /// Invalid angles as for [`Point::new`], or south greater than north.
   pub fn new(min_lat: f64, max_lat: f64, min_lon: f64, max_lon: f64) -> Result<Self, GeodistError> {
     validate_latitude(min_lat)?;
     validate_latitude(max_lat)?;
@@ -391,18 +452,18 @@ impl BoundingBox {
     })
   }
 
-  /// Check whether a point lies inside the box (inclusive of edges).
+  /// Compare raw degrees including the four edges. No validation or wrapping
+  /// of the point is performed.
   pub fn contains(&self, point: &Point) -> bool {
     self.contains_lat(point.lat) && self.contains_lon(point.lon)
   }
 
-  /// Check whether a 3D point lies inside the box using latitude/longitude
-  /// only.
+  /// As [`Self::contains`]. Ignore height entirely, even if non-finite.
   pub fn contains_3d(&self, point: &Point3D) -> bool {
     self.contains_lat(point.lat) && self.contains_lon(point.lon)
   }
 
-  /// Return true when the bounding box crosses the antimeridian.
+  /// True exactly when the western longitude exceeds the eastern one.
   pub const fn wraps_antimeridian(&self) -> bool {
     self.min_lon > self.max_lon
   }
