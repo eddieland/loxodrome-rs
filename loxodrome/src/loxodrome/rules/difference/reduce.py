@@ -91,12 +91,29 @@ def _issues(record: Record) -> set[str]:
 
 def _signature(data: Record) -> list[Any]:
     first = data["steps"][data["first"]]
-    signature: list[Any] = [first["kind"]]
+    signature: list[Any] = [first["kind"], data.get("field")]
     for name in ("before", "after"):
         answer = data[name]["occurrence"]
         event = first[name]
-        signature.extend(answer.get(k) for k in ("status", "subjects", "gap", "bound", "readings", "ends"))
         signature.extend(
-            event.get(k) for k in ("code", "op", "id", "property", "value", "taken", "result", "left", "right")
+            answer.get(k) for k in ("status", "subjects", "gap", "bound", "readings", "ends", "at", "shown", "explicit")
+        )
+        signature.extend(
+            event.get(k)
+            for k in (
+                "code",
+                "op",
+                "id",
+                "other",
+                "index",
+                "at",
+                "to",
+                "property",
+                "value",
+                "taken",
+                "result",
+                "left",
+                "right",
+            )
         )
     return signature

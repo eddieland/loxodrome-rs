@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from collections import Counter
 from copy import deepcopy
 from typing import Any
 
+from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.explain import _parts
 from loxodrome.rules.explain.facts import complete
 
 from .align import decisions
+from .effects import isolate
 
 Record = dict[str, Any]
 
@@ -90,7 +93,10 @@ def _compare(records: list[Record]) -> Record:
         if any(a != answer for j, a in choices):
             raise SchemaError("Repeated links give different readings at the same key.")
         side.update(index=index, occurrence=answer, status=answer["status"])
-    info = decisions(sides[0], sides[1])
+    effect = isolate(records, sides)
+    info = decisions(sides[0], sides[1], effect)
+    if effect:
+        info["field"] = {"id": effect[0], "property": effect[1]}
     return dict(result, status="different", before=sides[0], after=sides[1], **info)
 
 
@@ -117,6 +123,8 @@ def _side(record: Record) -> Record:
         "map": data,
         "sources": sources,
         "main": built["main"],
+        "comparison": json.loads(core.rule_section(base64.b64decode(built["plain"])))["rule"].get("comparison", {}),
+        "rule_file": built["files"].get("rule", {}).get("file"),
         "key": key,
         "events": answer.get("events", []),
     }

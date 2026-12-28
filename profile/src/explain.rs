@@ -514,6 +514,32 @@ fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64)
 
 fn link_recording(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()> {
   link(store, linker)?;
+  // Rust can replace a multiplication with addition and move it to
+  // another line. Quantity methods supply the caller and the actual
+  // operands and result, before any such change of representation.
+  linker.func_wrap(
+    "debug",
+    "quantity",
+    |at: i32, op: i32, left: f64, right: f64, result: f64| {
+      CURRENT.with_borrow_mut(|o| {
+        let Some(o) = o.as_mut().filter(|o| o.active) else {
+          return;
+        };
+        let Some(recording) = &mut o.recording else { return };
+        let line = at & 0xffff;
+        let Some(file) = o.files.get((at >> 16) as usize).filter(|_| line > 0) else {
+          return;
+        };
+        let Some(name) = ["f64.add", "f64.sub", "f64.mul"].get(op as usize) else {
+          return;
+        };
+        recording.push(json!({
+            "kind":"arithmetic","op":name,"left":left,"right":right,"result":result,
+            "code":{"file":file,"line":line},"quantity":true
+        }));
+      });
+    },
+  )?;
   linker.func_wrap("debug", "decision", |result: i64, site: i32, left: i64, right: i64| {
     CURRENT.with_borrow_mut(|o| {
       if let Some(o) = o

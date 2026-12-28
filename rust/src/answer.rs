@@ -77,15 +77,15 @@ pub const fn nothing<T>() -> Judged<T> {
   })
 }
 
+// A zero location is unknown, including calls from outside the recorded files.
 #[cfg(feature = "explain")]
-fn mark(at: &std::panic::Location<'_>) {
+pub(crate) fn location(at: &std::panic::Location<'_>) -> i32 {
   let source = [FILE.get(), "words.rs"]
     .iter()
     .position(|own| !own.is_empty() && std::path::Path::new(at.file()).ends_with(own));
-  let location = source
+  source
     .filter(|_| at.line() <= 0xffff)
-    .map_or(0, |i| (i as i32) << 16 | at.line() as i32);
-  put(56, location);
+    .map_or(0, |i| (i as i32) << 16 | at.line() as i32)
 }
 
 impl<T> Measured<T> {
@@ -410,6 +410,11 @@ pub(crate) fn watch(file: &'static str) {
 #[used]
 #[unsafe(link_section = ".debug_lox_nothing")]
 static MARKED_NOTHING: [u8; 1] = *b"1";
+
+#[cfg(feature = "explain")]
+fn mark(at: &std::panic::Location<'_>) {
+  put(56, location(at));
+}
 
 #[cfg(test)]
 mod tests {

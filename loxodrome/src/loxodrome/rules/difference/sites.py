@@ -11,6 +11,23 @@ Record = dict[str, Any]
 
 def declaration(side: Record, name: str, *, exact: bool = False) -> Record | None:
     """Require one direct declaration of this compiled limit in the captured file."""
+    if exact and name in side.get("comparison", {}):
+        file = side["rule_file"]
+        text = side["sources"][file]
+        if '"""' in text or "'" * 3 in text:
+            return None
+        # Only the simple table is unambiguous. Confirm the value against
+        # the declaration in the compiled module, not a comment or example.
+        inside = False
+        found = []
+        expected = re.escape(side["comparison"][name])
+        for i, raw in enumerate(text.split("\n"), 1):
+            item = raw.split("#", 1)[0].strip()
+            if item.startswith("["):
+                inside = item == "[comparison]"
+            elif inside and re.fullmatch(rf"""{re.escape(name)}\s*=\s*["']{expected}["']""", item):
+                found.append(i)
+        return {"file": file, "line": found[0]} if len(found) == 1 else None
     file = side["main"]
     text = side["sources"][file]
     line = _python(text, name, exact) if file.endswith(".py") else _foreign(text, name, exact, file.endswith(".rs"))
@@ -29,7 +46,8 @@ def verified(side: Record, site: Record | None) -> Record | None:
 
 def _python(text: str, name: str, exact: bool) -> int | None:
     candidates = []
-    for node in ast.parse(text).body:
+    tree = ast.parse(text)
+    for node in tree.body:
         if not isinstance(node, ast.FunctionDef):
             continue
         for dec in node.decorator_list:
@@ -42,8 +60,33 @@ def _python(text: str, name: str, exact: bool) -> int | None:
                 if field.arg != "limit" or not isinstance(call, ast.Call):
                     continue
                 if any(isinstance(a, ast.Constant) and a.value == name for a in call.args):
-                    option = next((k.lineno for k in call.keywords if k.arg == "exact"), None)
-                    candidates.append(option if exact and option else call.lineno)
+                    option = next((k.value for k in call.keywords if k.arg == "exact"), None)
+                    if not exact or not option:
+                        candidates.append(call.lineno)
+                    elif isinstance(option, ast.Constant) and isinstance(option.value, bool):
+                        candidates.append(option.lineno)
+                    elif isinstance(option, ast.Name):
+                        assignments = [
+                            stmt
+                            for stmt in tree.body
+                            if isinstance(stmt, ast.Assign)
+                            and len(stmt.targets) == 1
+                            and isinstance(stmt.targets[0], ast.Name)
+                            and stmt.targets[0].id == option.id
+                            and isinstance(stmt.value, ast.Constant)
+                            and isinstance(stmt.value.value, bool)
+                            and stmt.lineno < dec.lineno
+                        ]
+                        writes = [
+                            n
+                            for n in ast.walk(tree)
+                            if isinstance(n, ast.Name) and n.id == option.id and isinstance(n.ctx, ast.Store)
+                        ]
+                        if len(assignments) != 1 or len(writes) != 1:
+                            return None
+                        candidates.append(assignments[0].value.lineno)
+                    else:
+                        return None
     return candidates[0] if len(candidates) == 1 else None
 
 

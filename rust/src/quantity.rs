@@ -87,21 +87,21 @@ macro_rules! quantity {
     }
     impl ::std::ops::Add for $name {
       type Output = Self;
-      fn add(self, other: Self) -> Self {
-        Self(self.0 + other.0)
-      }
+      $crate::__lox_operation!(
+        add(self, other: Self), 0, + other.0
+      );
     }
     impl ::std::ops::Sub for $name {
       type Output = Self;
-      fn sub(self, other: Self) -> Self {
-        Self(self.0 - other.0)
-      }
+      $crate::__lox_operation!(
+        sub(self, other: Self), 1, - other.0
+      );
     }
     impl ::std::ops::Mul<f64> for $name {
       type Output = Self;
-      fn mul(self, times: f64) -> Self {
-        Self(self.0 * times)
-      }
+      $crate::__lox_operation!(
+        mul(self, times: f64), 2, * times
+      );
     }
     impl ::std::ops::Div<f64> for $name {
       type Output = Self;

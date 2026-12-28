@@ -29,6 +29,7 @@ def compile_rule(rule: Path, make: bool = True, *, work: Path | None = None) -> 
     use = rule.parent.parent
     with TemporaryDirectory(prefix="lox_record_") as temp, redirect_stdout(sys.stderr):
         builds = Builds(Path(temp).resolve())
+        builds.record = True
         if work:
             builds.work = work.resolve()
             builds.work.mkdir(parents=True, exist_ok=True)
@@ -138,15 +139,13 @@ def observe(record: Record, rows: str) -> Record:
 
 
 def stable(evidence: Record) -> Record:
-    """Ignore temporary host handles in the operands of integer comparisons."""
+    """Ignore temporary host handles in machine comparisons."""
     # Preserve raw operands in the recording. For replay compare resolved
     # rows and positions and the actual outcomes of the compiled tests.
     return {
         **evidence,
         "events": [
-            {k: v for k, v in e.items() if k not in ("left", "right")}
-            if e["kind"] == "compare" and e["op"].startswith("i32.")
-            else e
+            {k: v for k, v in e.items() if k not in ("left", "right")} if e["kind"] == "compare" else e
             for e in evidence.get("events", [])
         ],
     }

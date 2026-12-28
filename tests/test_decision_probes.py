@@ -33,3 +33,15 @@ def test_decisions_keep_emissions_in_order_and_leave_the_answers_intact() -> Non
     modules = [base64.b64decode(build["plain"])]
     stripped = json.loads(core.decisions(layout, rows, key, modules, files, 1))
     assert stripped["status"] == "stopped" and "events" not in stripped
+
+
+def test_blocked_link_read_is_a_gap_at_the_read() -> None:
+    rule = PARK / "rules/chute_ends.py"
+    build = compile_rule(rule, make=False)
+    chute = {"id": "C", "geometry": [[0, 0, 2000], [20000, 0, 500]], "into": "Z", "is_wet": False}
+    rows = json.dumps({"crs": "OGC:CRS84", "chute": [chute], "pit": []})
+    modules = [base64.b64decode(build["observed"])]
+    seen = json.loads(core.decisions(build["layout"], rows, "chute.ends/C", modules, json.dumps(build["files"]), 1))
+    assert seen["status"] == "gap"
+    exit_event = seen["events"][-1]
+    assert (exit_event["op"], exit_event["code"]["file"], exit_event["code"]["line"]) == ("gap", str(rule), 19)

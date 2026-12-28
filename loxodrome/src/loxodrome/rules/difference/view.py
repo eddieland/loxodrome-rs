@@ -146,7 +146,7 @@ def _comparison(data: Record) -> str:
         '<small>Use ← and → to step through</small></nav><div aria-live="polite">'
     )
     scales = [_scales(step) for step in steps]
-    fallback = scales[first] or next((s for s in scales if s), "")
+    fallback = scales[data.get("scale") or first] or next((s for s in scales if s), "")
     for i, step in enumerate(steps):
         hidden = "" if i == first else " hidden"
         out.append(f'<div class="step"{hidden}><div class="pair">')

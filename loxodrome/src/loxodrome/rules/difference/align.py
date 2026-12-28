@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict, deque
 from decimal import Decimal
 from typing import Any
@@ -14,20 +15,28 @@ from .sites import declaration, verified
 Record = dict[str, Any]
 
 
-def decisions(before: Record, after: Record) -> Record:
+def decisions(before: Record, after: Record, effect: tuple[str, str] | None) -> Record:
     """Pair by operation and subject, never by line."""
     steps = _pair(_events(before), _events(after))
     limits = _pair(_limits(before), _limits(after))
-    first, reason = _choose(before, after, steps, limits)
+    first, reason = _choose(before, after, steps, limits, effect)
+    # Centre the summary and shared scale on the limit that changed,
+    # even when an earlier comparison happened to stay green.
+    focus = [x for x in limits if x["before"] and x["after"] and x["before"]["result"] != x["after"]["result"]]
     steps.extend(limits)
     for side, name in [(before, "before"), (after, "after")]:
         event = first[name]
         if not event or not verified(side, event.get("code")):
             raise SchemaError(f"The deciding source line {name} the edit is uncertain.")
-        side["summary"] = _summary(side, limits, name)
+        side["summary"] = _summary(side, focus or limits, name)
     if len(steps) > 1000:
         raise SchemaError("Too many decisions for one comparison. Choose a more specific key.")
-    return {"steps": steps, "first": steps.index(first), "reason": reason}
+    return {
+        "steps": steps,
+        "first": steps.index(first),
+        "reason": reason,
+        "scale": steps.index(focus[0]) if focus else None,
+    }
 
 
 def _limits(side: Record) -> list[Record]:
@@ -60,6 +69,8 @@ def _limits(side: Record) -> list[Record]:
                         label=label,
                         code=code,
                         setting=source,
+                        upper_setting=verified(side, limit.get("upper", {}).get("source")),
+                        raw=_returned(side, r, i),
                         comparison=mode,
                         limit=limit["value"],
                         upper=limit.get("upper", {}).get("value"),
@@ -68,6 +79,18 @@ def _limits(side: Record) -> list[Record]:
                     )
                 )
     return events
+
+
+def _returned(side: Record, reading: Record, index: int) -> Any:
+    if index:
+        values = [
+            e["value"]
+            for e in side["occurrence"].get("reads", [])
+            if e.get("op") == "rule_also" and e.get("property") == reading["name"]
+        ]
+        return values[0] if len(values) == 1 else None
+    exits = [e for e in side["events"] if e["kind"] == "exit" and e.get("key") == side["key"]]
+    return exits[side["index"]].get("value") if side["index"] < len(exits) else None
 
 
 def _events(side: Record) -> list[Record]:
@@ -92,13 +115,19 @@ def _events(side: Record) -> list[Record]:
                     break
                 continue
             if ev["kind"] == "read":
+                if ev["op"].startswith("near_"):
+                    # Distinguish the complete result from the portion the
+                    # rule actually visited before its early return.
+                    narrowed = [e for e in reads if e.get("selected") and _key(dict(e, kind="read")) == _key(ev)]
+                    if len(narrowed) == 1:
+                        ev = narrowed[0]
                 events.append(_reading(side, ev))
             elif code := verified(side, ev.get("code")):
                 text = side["sources"][code["file"]].split("\n")[code["line"] - 1].strip()
                 op, kind = ev["op"], ev["kind"]
                 if kind == "arithmetic" and op.startswith("f") and ev.get("result") is not None:
                     # LLVM can sink an operation to a use on a different line.
-                    if code["file"].endswith(".rs") and not _operator(text, op):
+                    if code["file"].endswith(".rs") and not ev.get("quantity") and not _operator(text, op):
                         continue
                     label = f"{op} · {ev['left']}, {ev['right']} → {ev['result']} (base units)"
                 elif kind == "branch" and text.startswith(("if ", "elif ", "if(", "while ", "match ", "let Some(")):
@@ -135,23 +164,38 @@ def _key(event: Record) -> tuple[Any, ...]:
 
 
 def _pair(left: list[Record], right: list[Record]) -> list[Record]:
-    # Queues preserve multiplicity. A change of visit order by itself
-    # never constitutes a decision.
-    queues: dict[tuple[Any, ...], deque[int]] = defaultdict(deque)
-    for i, e in enumerate(right):
-        queues[_key(e)].append(i)
-    used = set()
+    # Reserve matching endpoints first. A reordered read of the other end
+    # of a line is not a changed height. Preserve multiplicity throughout.
+    pairs: dict[int, int] = {}
+    used: set[int] = set()
+    for precise in (True, False):
+        queues: dict[tuple[Any, ...], deque[int]] = defaultdict(deque)
+        for i, event in enumerate(right):
+            if i not in used:
+                queues[_identity(event, precise)].append(i)
+        for j, event in enumerate(left):
+            if j not in pairs and (candidates := queues[_identity(event, precise)]):
+                pairs[j] = candidates.popleft()
+                used.add(pairs[j])
     steps = []
-    for e in left:
-        queue = queues[_key(e)]
-        other = None
-        if queue:
-            i = queue.popleft()
-            used.add(i)
-            other = right[i]
-        steps.append({"kind": e["kind"], "before": e, "after": other})
-    steps.extend({"kind": e["kind"], "before": None, "after": e} for i, e in enumerate(right) if i not in used)
+    cursor = 0
+    for j, e in enumerate(left):
+        if j in pairs:
+            for i in range(cursor, pairs[j]):
+                if i not in used:
+                    steps.append({"kind": right[i]["kind"], "before": None, "after": right[i]})
+            cursor = max(cursor, pairs[j] + 1)
+        steps.append({"kind": e["kind"], "before": e, "after": right[pairs[j]] if j in pairs else None})
+    steps.extend({"kind": e["kind"], "before": None, "after": e} for e in right[cursor:])
     return steps
+
+
+def _identity(event: Record, precise: bool) -> tuple[Any, ...]:
+    key = _key(event)
+    if precise and event["kind"] == "read":
+        place = [event.get(k) for k in ("at", "to", "from", "station")]
+        return (*key, json.dumps(place, sort_keys=True))
+    return key
 
 
 def _gap(gap: Record) -> str:
@@ -187,7 +231,9 @@ def _summary(side: Record, limits: list[Record], name: str) -> str:
     return STATUS[side["status"]] + ". No passing comparison was recorded."
 
 
-def _choose(before: Record, after: Record, steps: list[Record], limits: list[Record]) -> tuple[Record, str]:
+def _choose(
+    before: Record, after: Record, steps: list[Record], limits: list[Record], effect: tuple[str, str] | None
+) -> tuple[Record, str]:
     for step in limits:
         a, b = step["before"], step["after"]
         if not a or not b or a["result"] == b["result"]:
@@ -195,8 +241,10 @@ def _choose(before: Record, after: Record, steps: list[Record], limits: list[Rec
         sense = a["sense"] != b["sense"]
         precision = a["comparison"] != b["comparison"]
         edge = a["limit"] != b["limit"] or a["upper"] != b["upper"]
+        if a["unit"] != b["unit"] or a["when"] != b["when"]:
+            raise SchemaError("The changed limit has different units or selector cases.")
         if sense or precision:
-            if edge or (sense and precision):
+            if edge or (sense and precision) or a["raw"] is None or a["raw"] != b["raw"]:
                 raise SchemaError("Several comparison settings changed at once.")
             for side, event in ((before, a), (after, b)):
                 event["code"] = declaration(side, event["name"], exact=precision)
@@ -205,11 +253,36 @@ def _choose(before: Record, after: Record, steps: list[Record], limits: list[Rec
             old = condition(a, {"value": a["limit"]})
             new = condition(b, {"value": b["limit"]})
             return step, f"The passing condition changed from {old} to {new}."
-        if edge and a["measured"] == b["measured"]:
-            for side, event in ((before, a), (after, b)):
-                event["code"] = event["setting"]
-            old, new = (amount(e["limit"], e["unit"]) for e in (a, b))
+        if edge:
+            high = a["upper"] != b["upper"]
+            if a["measured"] != b["measured"] or (high and a["limit"] != b["limit"]):
+                raise SchemaError("The reading and its limit or both band edges changed together.")
+            for event in (a, b):
+                event["code"] = event["upper_setting" if high else "setting"]
+            old, new = (amount(e["upper" if high else "limit"], e["unit"]) for e in (a, b))
             return step, f"The reading stayed the same. The limit changed from {old} to {new}."
+    # Earlier readings of another vertex or a passing limit can also vary.
+    for limit in limits:
+        a, b = limit["before"], limit["after"]
+        if not a or not b or a["result"] == b["result"] or a["raw"] == b["raw"]:
+            continue
+        matching = [
+            s
+            for s in steps
+            if s["kind"] == "read"
+            and all(
+                s[k]
+                and e["raw"] is not None
+                and s[k].get("unit", "") == e["unit"]
+                and s[k].get("value") == e["raw"]
+                and not isinstance(s[k].get("value"), bool)
+                and (not effect or s[k].get("property") in (None, effect[1]))
+                for k, e in (("before", a), ("after", b))
+            )
+        ]
+        if len(matching) == 1:
+            step = matching[0]
+            return step, _read_change(step["before"], step["after"])
     for step in steps:
         a, b = step["before"], step["after"]
         if not a or not b or step["kind"] != "read":
@@ -217,6 +290,10 @@ def _choose(before: Record, after: Record, steps: list[Record], limits: list[Rec
         if (a.get("known"), a.get("value"), a.get("values")) == (b.get("known"), b.get("value"), b.get("values")):
             continue
         if a["op"] in ("selector", "parent"):
+            continue
+        if effect and a.get("property") and (a.get("id"), a["property"]) != effect:
+            continue
+        if effect and not a.get("property") and effect[1] != "geometry":
             continue
         if a["op"] == "rule_input":
             a["code"], b["code"] = a.get("source"), b.get("source")
