@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 from collections import OrderedDict
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,7 +89,7 @@ class Compiler:
                 proc.stdout.close()
             proc.wait()
 
-    def build(self, rebuild: bool, base: bytes) -> Module:
+    def build(self, rebuild: bool, base: bytes, retire: Callable[[], None] | None = None) -> Module:
         """Run one clean import and return only a completed build."""
         if self.worker and self.worker.poll() is not None:
             self.close()
@@ -127,6 +128,8 @@ class Compiler:
                 assert proc.stdin and proc.stdout
                 proc.stdin.write(b"F" if refresh else b"1" if rebuild else b"0")
                 proc.stdin.flush()
+                if retire:
+                    retire()
                 status = proc.stdout.read(1)
                 if not status:
                     self.close()

@@ -236,7 +236,7 @@ class _Watch:
         module = self.compiler.cache.get(key)
         if module is None:
             try:
-                module = self.compiler.build(self.rebuild, base)
+                module = self.compiler.build(self.rebuild, base, self._retire if self.file in changed else None)
             except BrokenPipeError:
                 self.compiler.close()
                 module = self.compiler.build(self.rebuild, base)
@@ -258,6 +258,13 @@ class _Watch:
             self.module = module
         self.sources = sources
         self.compiler.keep(key, module)
+
+    def _retire(self) -> None:
+        # A new source edition needs a new guest. Free large sets of
+        # readings while the compiler is busy in its own process.
+        if self.active is not None:
+            self.active = None
+            del self.rule
 
     def _select(self, settings: str, override: str) -> None:
         module = self.module
