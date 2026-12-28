@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,12 +44,20 @@ def test_skills(tmp_path: Path) -> None:
                     file.write_text(code)
     assert commands
     (tmp_path / "proposed.toml").write_bytes((tmp_path / "schema.toml").read_bytes())
+    shutil.copyfile(Path(__file__).parent / "skills/old.py", tmp_path / "old.py")
     for args in commands:
+        output = None
+        if ">" in args:
+            assert args[-2] == ">"
+            output = tmp_path / args[-1]
+            args = args[:-2]
         assert args[0] == "lox"
         result = subprocess.run(
             [Path(sys.executable).parent / "lox", *args[1:]], cwd=tmp_path, text=True, capture_output=True, timeout=60
         )
-        assert result.returncode == (4 if args[1] == "judge" else 0), (args, result.stdout, result.stderr)
+        assert result.returncode == (4 if args[1] in ("judge", "report") else 0), (args, result.stdout, result.stderr)
+        if output:
+            output.write_text(result.stdout)
         if args[1] == "judge":
             report = json.loads(result.stdout)
             assert report["passed"] == ["bin.fill/A"]

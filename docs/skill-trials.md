@@ -33,3 +33,22 @@ the labels. Each chose one skill or none. Each skill had eight positives
 and 48 negatives, including requests for its neighbours. Both judges
 matched all 56 labels. This tests the wording. It cannot predict whether
 a given client will actually load a skill.
+## Port an old checker
+
+All six ports had an age rule to copy. Port a trusted Python checker
+for permanent use. Obtain the inventory lead's agreement first. Compare
+the supplied five rows with passes, submit each difference to the lead
+and leave a short sign-off record. Check the rule id, owner, questions,
+examples, settings, engine, allowed words, search, fuzz and decisions.
+The simulated lead approved only the named map difference. A correct
+review must leave any further differences open.
+
+| Task and check | Alone | With skill | What went wrong |
+| --- | --- | --- | --- |
+| Tree plums. Twelve passes. Old code warned at twelve. | no / 81 / 39984 | yes / 156 / 37294 | Alone, recorded the package but missed the engine and treated a generated case as approved. Guided, left four occurrences open. |
+| Hull rivets. Old code passed a missing count. Require a gap. | no / 70 / 42961 | yes / 132 / 31877 | Alone, no search or engine record. Only the full map comparison caught the gap. |
+| Desk loans. Five must warn. Old code allowed five. | no / 72 / 39101 | yes / 126 / 35134 | Alone, no engine or word review. Guided, corrected an example pin and left a generated case open. |
+
+All six implementations gave the agreed answers. The difference was
+the evidence. All three guided reviews took longer. Two correctly
+withheld sign-off. Only the hull review was ready to close.
