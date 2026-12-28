@@ -28,5 +28,5 @@ The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
 Use `uv run --locked lox` from the root for Python. For park examples,
-language differences, Rust, TypeScript and custom measurements see
-[RULES.md](RULES.md).
+language differences, Rust, TypeScript, custom measurements and large
+nightly runs see [RULES.md](RULES.md).

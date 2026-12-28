@@ -27,6 +27,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         parser = commands.add_parser(name, help=help, description=help)
         if name == "judge":
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
+            parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
+            parser.add_argument("--packed", action="store_true", help="read a LOXROW1 map with --map")
+            parser.add_argument("--spill", type=Path, metavar="DIR", help="batch JSON output on disk without --keep")
         if name == "watch":
             parser.add_argument("rule", type=Path, metavar="RULE", help="a file under rules/ (.py, .rs or .ts)")
             parser.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
@@ -85,6 +88,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def run(args: argparse.Namespace) -> int:
     """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
+    if args.command == "judge" and args.keep and args.spill:
+        raise SchemaError("--keep needs the whole report in memory. Omit --spill to save a run.")
     export = args.command == "report"
     if export and not args.map:
         if not args.report:
@@ -169,6 +174,11 @@ def run(args: argparse.Namespace) -> int:
             from loxodrome.rules.keep import from_files
 
             return from_files(args, layout, rows, modules + measures, budgets, sources, files)
+        flags.extend(["--jobs", args.jobs])
+        if args.packed:
+            flags.append("--packed")
+        if args.spill:
+            flags.extend(["--spill", str(args.spill)])
         if args.record_passes:
             flags.append("--record-passes")
         elif not args.json:

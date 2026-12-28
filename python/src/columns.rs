@@ -43,9 +43,11 @@ impl Columns {
       .filter(|p| p.geometry() || self.names.contains_key(&p.name))
       .map(|p| p.name.clone())
       .collect();
-    map.table_columns.insert(map.schema.table(self.number).into(), fields);
+    let table = map.schema.table(self.number).to_owned();
+    map.table_columns.insert(table, fields);
     map.remember_rejected(self.number, self.prefix_bytes, &self.integer_ids);
-    map.table_ids.resize(map.ids.count(), None);
+    let count = map.ids.count();
+    map.table_ids.resize(count, None);
     for (id, &integer) in self.ids.iter().zip(&self.integer_ids) {
       if let Some(thing) = map.ids.find(id) {
         map.table_ids[thing as usize] = Some(TableId {

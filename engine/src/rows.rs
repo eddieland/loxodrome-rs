@@ -3,7 +3,11 @@
 //! unit.
 
 mod named;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod packed;
 mod refusal;
+#[cfg(not(target_arch = "wasm32"))]
+mod snapshot;
 use std::collections::{BTreeMap, HashSet};
 
 pub use refusal::{fatal, refused};
@@ -362,12 +366,50 @@ pub(crate) fn whole(count: f64) -> f64 {
 /// Things that changed, and those that rows came for.
 pub type Changed = (Vec<Thing>, Vec<Thing>);
 
+/// Open a native JSON snapshot, batching clean rows on large mixed maps.
+/// Observe link rebuilding as in [edit_observed]. A failed attempt never
+/// becomes visible to a caller.
+///
+/// # Errors
+/// As [Map::new] or [edit].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce() -> F) -> Result<Map, String> {
+  let mut map = Map::new(schema)?;
+  if text.len() >= 1 << 20 && map.schema.properties.iter().any(|p| !p.geometry()) {
+    if snapshot::read(&mut map, text).is_some() {
+      map.edit = 1;
+      let after_links = before_links();
+      map.connect();
+      after_links();
+      return Ok(map);
+    }
+    let schema = (*map.schema).clone();
+    drop(map);
+    map = Map::new(schema)?;
+  }
+  edit_observed(&mut map, text, before_links)?;
+  Ok(map)
+}
+
 /// Add, replace and take away things, and connect them. If it does not fit,
 /// the map stays as it was.
 ///
 /// # Errors
 /// Says what does not fit.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
+  edit_observed(map, text, || || ())
+}
+
+/// As [edit]. Call the observer before rebuilding links and the function
+/// it returns just afterwards. Neither has access to the map.
+///
+/// # Errors
+/// As [edit].
+pub fn edit_observed<F: FnOnce()>(
+  map: &mut Map,
+  text: &str,
+  before_links: impl FnOnce() -> F,
+) -> Result<Changed, String> {
   // Only the general reader retains the original field values for
   // comparison with an earlier anonymous row.
   let pending = map.omitted.iter().any(|o| o.repair.is_some());
@@ -463,7 +505,9 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   }
   changed.extend(&came);
   map.edit += 1;
+  let after_links = before_links();
   changed.extend(map.connect());
+  after_links();
   // New uncertainty can affect empty searches, absent links and lists
   // that nobody read before. Live hosts must reconsider them after repairs too.
   if new_window

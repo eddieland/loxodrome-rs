@@ -18,6 +18,8 @@ one of each stem, the build prefers Python, then Rust, then TypeScript.
 The judge target treats exit 4 as success. Use the installed command
 directly when the status matters.
 
+For a [large nightly run](docs/large-maps.md), give the native `lox-judge` compiled modules and `--jobs auto --timings`. Read each rule’s time and step count on stderr. A cap set by `--rule-steps ID=N` can leave a whole-rule `budget` gap.
+
 From `tests/park` import the generated types from `tests.park.kinds` in Python and `../kinds.ts` in TypeScript. Get rule helpers from `loxodrome.rules` or `loxodrome/rules`. Register Rust rules in `loxodrome_rules::rules!(…)` in `lib.rs` and new Rust folders in `members` in `Cargo.toml`. Use the checkout to build custom measurements.
 
 See the [park survey guide](docs/geometry.md) for named geometry. In examples draw one position per corner. The engine closes an area. A finding points at the first position by default. In `fails` use `mm(299)` for a length and a plain number for a count.

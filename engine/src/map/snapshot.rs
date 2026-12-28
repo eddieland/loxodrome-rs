@@ -159,7 +159,8 @@ impl Map {
           let Some(line) = self.geometry(t, n) else { continue };
           let mut points = Vec::new();
           for (i, at) in self.range(t).enumerate() {
-            let (x, y) = (self.lon_ndeg[at], self.lat_ndeg[at]);
+            let point = self.positions[at].grid();
+            let (x, y) = (point.lon_ndeg, point.lat_ndeg);
             points.push(if property.survey() == 0 {
               json!([x, y])
             } else {
@@ -288,7 +289,8 @@ impl Map {
     map.connect();
     map.table_columns = saved.table_columns;
     if let Some(sources) = saved.sources {
-      map.table_ids.resize(map.ids.count(), None);
+      let count = map.ids.count();
+      map.table_ids.resize(count, None);
       for (id, meta) in sources {
         let t = map.ids.find(&id).ok_or("Unknown table id in the kept map.")?;
         if meta.kind as usize >= map.layout.len() || !valid_source(&id, meta) {

@@ -334,3 +334,75 @@ def test_strict_tables_keep_the_supplied_columns_and_source_ids(tmp_path: Path) 
     assert tables["post"]["geometry"].to_pylist() == [[-101123456789, 5000000]]
     assert tables["chute"]["geometry"].to_pylist() == [[[0, 0, -1123000], [10000, 0, 0]]]
     assert tables["slide"]["posts"].to_pylist() == [["P:-7"] * 3]
+
+
+def test_keep_packed_and_replay_on_other_workers(tmp_path: Path) -> None:
+    """Two active workers, including a trial. Only the archive travels."""
+    from struct import pack
+
+    def string(text: str) -> bytes:
+        return pack("<I", len(text)) + text.encode("ascii")
+
+    layout = json.loads(Use(PLAY).schema.layout)
+    block = bytearray([0])
+    for swing in json.loads(ROWS.read_bytes())["swing"]:
+        block += string(swing["id"])
+        block += pack("<I", len(swing["geometry"]))
+        for x, y in swing["geometry"]:
+            block += pack("<qq", x, y)
+        block += pack("<Bd", 2, swing["seats"]) if "seats" in swing else b"\0"
+        block += b"\2" + string(swing["age_group"])
+    packed = tmp_path / "map.lox"
+    packed.write_bytes(b"LOXROW1\n" + layout["digest"].encode() + pack("<I", len(block)) + block + pack("<I", 0))
+
+    folder = tmp_path / "rules"
+    folder.mkdir()
+    (folder / "__init__.py").touch()
+    for name in ("schema.toml", "words.py", "rules/swing_room.py", "rules/swing_room.toml"):
+        (tmp_path / name).write_text((PLAY / name).read_text().replace("from example.playground.", "from "))
+    (folder / "other.py").write_text((folder / "swing_room.py").read_text().replace("swing.room", "swing.other"))
+    (folder / "other.toml").write_text("trial = true\n" + (folder / "swing_room.toml").read_text())
+    kept = tmp_path / "run.lox"
+    serial = tmp_path / "serial.lox"
+    args = ["judge", "--map", packed.name, "--packed", "--record-passes"]
+    original = invoke(*args, "--keep", serial, cwd=tmp_path, code=4)
+    assert invoke(*args, "--jobs", "2", "--keep", kept, cwd=tmp_path, code=4) == original
+    assert kept.read_bytes() == serial.read_bytes()
+    assert invoke(*args, "--jobs", "2", "--spill", tmp_path, cwd=tmp_path, code=4) == original
+    result = json.loads(original)
+    assert result["map_digest"] == core.digest(packed.read_bytes())
+    assert result["findings"] and result["gaps"] and result["passed"] and result["tried"]["findings"]
+    ordinary = invoke("judge", "--map", ROWS.resolve(), "--record-passes", cwd=tmp_path, code=4)
+    assert result == {**json.loads(ordinary), "map_digest": result["map_digest"]}
+
+    assert "packed map" in invoke("replay", packed, code=2)
+    packed.unlink()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    for jobs in ("1", "2", "auto"):
+        assert "Same answer" in invoke("replay", kept, "--jobs", jobs, cwd=empty)
+    assert replay(kept) == result
+    assert not list(empty.iterdir())
+
+
+def test_keep_and_replay_refuse_spill_before_writing(tmp_path: Path) -> None:
+    kept = tmp_path / "run.lox"
+    invoke("judge", PLAY, "--map", ROWS, "--keep", kept, code=4)
+    original = kept.read_bytes()
+    args: list[str | Path] = ["judge", PLAY, "--map", ROWS, "--jobs", "2", "--keep", kept]
+    assert "Omit --spill" in invoke(*args, "--spill", tmp_path, code=2)
+    assert "Omit --spill" in invoke("replay", kept, "--jobs", "2", "--spill", tmp_path, code=2)
+    assert "saved map" in invoke("replay", kept, "--packed", code=2)
+    assert "--jobs needs" in invoke("replay", kept, "--jobs", "0", code=2)
+    assert kept.read_bytes() == original
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_a_refused_binary_input_cannot_replace_a_kept_run(tmp_path: Path) -> None:
+    packed = tmp_path / "bad.lox"
+    packed.write_bytes(b"LOXROW1\n\xff")
+    kept = tmp_path / "run.lox"
+    kept.write_bytes(b"unchanged")
+    message = invoke("judge", PLAY, "--map", packed, "--packed", "--keep", kept, code=2)
+    assert "Cannot keep a refused packed map" in message
+    assert kept.read_bytes() == b"unchanged"
