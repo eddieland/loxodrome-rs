@@ -326,6 +326,7 @@ test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-r
 	.venv/bin/python -m tests.test_explain
 	cargo build -q --locked -p loxodrome-host
 	node tests/native.mjs
+	node tests/everywhere/order.mjs
 	node --experimental-strip-types tests/results.mjs
 	node tests/numbers.mjs
 	.venv/bin/python -m tests.test_combinations > target/combinations.json
