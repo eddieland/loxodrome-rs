@@ -89,15 +89,17 @@ alone adds the full check time.
 
 ## What to compare after a change
 
-To check the ordinary WebAssembly builds, use the same input maps and
-the pinned toolchain. Run `make test-native` on both revisions. Save the
-first set of outputs and compare the second set with `cmp`. All 38
-matched the baseline at `15904d5`. The merges of `1838b09` and `8b3aa14`
-did not change any Rust files.
+Run `make test-native` on both revisions with the same input maps,
+pinned toolchain and absolute checkout and target paths. Save the
+first set of outputs elsewhere and compare each pair with `cmp`.
+The measurements module embeds the generated file path. Moving it
+can also change the digest in a rule that calls a measurement.
+
+All 39 ordinary modules matched the baseline at `fda3eb2`.
 
 * `page/engine.wasm` and `page/pieces.wasm`
 * `tests/park/measures/park-measures.wasm`
-* `page/swing_room.rs.wasm`, the 32 park rules and two survey rules
+* `page/swing_room.rs.wasm` and the 33 park and two survey rules
   under `target/*.rs.wasm`
 
 Rust embeds some panic locations even in stripped modules. The longer
@@ -129,8 +131,8 @@ See [the comparison choices](exact-limits.md).
 
 ## Findings to settle before release
 
-These checks describe the current code. The documentation branch leaves
-its behaviour and public surface alone. The distance checks use invented
+The original review recorded the behaviour before release work.
+The updates below describe the fixes. The distance checks use invented
 `Point::new(latitude, longitude)` pairs in degrees.
 
 | Previous claim or assumption | Small check and result |
@@ -142,7 +144,7 @@ its behaviour and public surface alone. The distance checks use invented
 | [Bearings are below 360°](../loxodrome-rs/src/distance.rs) | From `(0,0)` to `(1,-1e-16)`, `geodesic_with_bearings` returned an initial 360°. Adding a turn to a tiny negative angle rounds up. Compare modulo 360. |
 | [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Chamfer treats maxima within 10⁻¹² m as tied. |
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. A bare example cannot distinguish this case from a pass. |
-| [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A native caller can supply `run` a judge returning `Ok(measured(1_i64))`. The safe entry point then writes to address 16. `printed::made` also installs a hook that writes to module memory on panic. This finding follows from the call paths. Do not execute these cases natively. |
+| [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A compile-only native call to `run` with `Ok(measured(1_i64))` used to reach a write to address 16. Both `run` and `printed::made` could install the module panic hook. Native builds now forbid unsafe code and refuse both calls before the callback or hook. Build for `wasm32-unknown-unknown` to run a module. |
 | [A bad vertex index panics](../engine/src/map.rs) | Put two gates in one batch with positions `[0,0]` and `[30000,0]` in nanodegrees, longitude first. `map.position(first, 1)` returned the second gate. Check the index against `map.ecef(first).len()` before use. An absent thing can also start at offset zero. |
 | [A missing row has no positions](../engine/src/map.rs) | Give gate A at `[0,0]` a link that must name a path. Point it to gate B instead. After `connect`, A has kind `NOT_HERE` and is absent from `things`, but `ecef(A)` still has one vertex for diagnostics. |
 | [Bad settings input gives an error](../engine/src/settings.rs) | With the gate layout, `settings::fill(&layout, "[]", "")` panicked on a mutable JSON index. Validate the outer object first. |
@@ -180,9 +182,6 @@ failed operation returns an error or leaves its inputs intact.
 
 ## Candidates for a smaller public surface
 
-* Keep `run` and `printed::made` out of ordinary native callers' reach.
-  Review the panic hook and memory contract first. A hidden doc page
-  cannot make a safe entry point safe to call.
 * `is`, `stamp`, `Native::new`, `Judge`, `imports!` and the `printed`
   helpers support macro expansion or generated kinds. Move them behind
   an explicit support interface when changing the generator. For

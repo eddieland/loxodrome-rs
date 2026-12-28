@@ -129,13 +129,13 @@
 //! [geometry](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md), [keys and gaps](https://github.com/eddieland/loxodrome-rs/blob/main/docs/results.md)
 //! and [the two builds](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Rust-and-TypeScript.md).
 
+#![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
 #![deny(
   missing_docs,
   rustdoc::broken_intra_doc_links,
   rustdoc::private_intra_doc_links,
   rustdoc::invalid_codeblock_attributes
 )]
-
 mod along;
 mod answer;
 mod core;
