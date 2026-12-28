@@ -6,9 +6,17 @@ separate file that chooses local values without changing the examples.
 
 ## Full readings
 
-A quantity rounds to the nearest unit in its limit name by default.
-At a maximum of 1500 mm, 1500.3 mm then passes. For the full reading
-choose one of these forms.
+The default for a newly built rule is the full reading. At a maximum
+of 1500 mm, 1500.3 mm fails. Measured equality passes. There is no
+automatic allowance. To allow rounding to the nearest named unit,
+choose the right column. Halfway values round away from zero.
+
+Review existing quantity limits before rebuilding. A module built with
+the old default keeps rounding until you rebuild or replace its settings.
+To keep that behaviour, mark those limits as rounded in code or TOML.
+The park's existing rules do this in their shared settings files.
+If the primary count itself is named `comparison`, keep its value
+and choose the mode of any other limits in code.
 
 | Language | Full reading | Nearest mm |
 | --- | --- | --- |

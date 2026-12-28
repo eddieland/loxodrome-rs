@@ -123,8 +123,14 @@ the returned `f64` in base units against the whole setting times the unit
 factor. False rounds the reading to the named unit, ties away from zero.
 The rule file can give `[comparison]` with a limit name and `"exact"` or
 `"rounded"`. The section keeps these choices in `rule.comparison`.
+When the primary count is itself called `comparison`, the file key
+holds that count instead. Set comparisons on other limits in code.
 Refuse conflicting declarations, unknown names, inputs and separate
-choices on upper ends. With neither choice the comparison is rounded.
+choices on upper ends. When filling settings, default to exact for
+quantities. Write that choice into `rule.comparison` when the code
+leaves it open. After validation a table with only rounded choices may
+be omitted. A compiled limit with neither field retains the original
+rounded comparison. Replacing the settings applies the new default.
 Counts stay whole either way. A profile or exception changes values
 only. A new rule file can change a choice left open in code. Compare
 saved readings again.

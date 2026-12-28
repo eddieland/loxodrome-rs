@@ -180,6 +180,16 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       comparison.insert(key.get_ref().to_string(), mode);
     }
   }
+  // Resolve defaults when building or replacing settings. Old compiled
+  // rules without a comparison keep their original meaning when opened.
+  if !of.is_empty() && rule["limit"].get("exact").is_none() {
+    comparison.entry(name.clone()).or_insert(Comparison::Exact);
+  }
+  for n in &numbers[..slots] {
+    if n.stricter != 0 && n.of.is_some() && n.exact.is_none() {
+      comparison.entry(n.name.clone()).or_insert(Comparison::Exact);
+    }
+  }
   let mut lines = Lines::of(&table, &name, &numbers, false)?;
   if let Some(key) = &lines.shared {
     let entry = reference(&schema, key, &name, &unit)?;
@@ -257,11 +267,6 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
     }
     rule["limit"]["exact"] = exact;
   }
-  if comparison.is_empty() {
-    rule.as_object_mut().unwrap().remove("comparison");
-  } else {
-    rule["comparison"] = json!(comparison);
-  }
   let exceptions = lines.except.iter().map(|one| {
     let mut data = json!({
       "where": one.place, "limit": one.limit.map(plain), "off": one.off,
@@ -287,11 +292,17 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       }
     }
   }
+  rule["comparison"] = json!(comparison);
   if !comparison.is_empty() || slots != numbers.len() || rule.get("horizon").is_some() {
     let mut declared: Declared = serde_json::from_value(rule.clone()).map_err(|e| e.to_string())?;
     declared.check_numbers(&schema)?;
     let kinds = schema.tables().filter_map(|k| k.number).collect::<Vec<_>>();
     Settings::of(&schema, &declared, &unit, &kinds)?;
+  }
+  // After checking for conflicts we can keep the original representation
+  // of rules which chose rounding throughout.
+  if comparison.values().all(|mode| matches!(mode, Comparison::Rounded)) {
+    rule.as_object_mut().unwrap().remove("comparison");
   }
   Ok(said.to_string())
 }

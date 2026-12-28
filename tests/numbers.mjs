@@ -126,16 +126,16 @@ for (const language of ["py", "rs", "ts"]) {
     calls++;
     return one(...args);
   };
-  for (const how of ["rounded", "exact", "rounded"]) {
+  for (const how of ["rounded", "exact", "rounded", "default"]) {
+    const choice = how === "default" ? "" : `[comparison]\nmax_gap_mm="${how}"`;
     rule.lay({ file: `severity="error"
 max_gap_mm=1500
 why="Reach the frame"
-[comparison]
-max_gap_mm="${how}"` });
+${choice}` });
     const said = report(core, [rule], "", [], { recordPasses: true });
     assert.deepEqual(said.gaps, []);
-    assert.deepEqual(said.findings.map(f => [f.measured, f.limit.comparison]), how === "exact" ? [[1500.253, "exact"]] : []);
-    assert.equal(said.passed.length, how === "exact" ? 2 : 3);
+    assert.deepEqual(said.findings.map(f => [f.measured, f.limit.comparison]), how === "rounded" ? [] : [[1500.253, "exact"]]);
+    assert.equal(said.passed.length, how === "rounded" ? 3 : 2);
     assert.equal(calls, 2); // Two distinct links, even though P appears twice.
   }
   rule.close();

@@ -32,16 +32,23 @@ def test_one_edit_changes_two_rules_and_a_local_choice_wins() -> None:
                 assert judge.all().findings[0]["limit"]["value"] == 1200
 
 
-def test_shared_band_ends_still_need_a_gap_between_them() -> None:
+@pytest.mark.parametrize("rounded", [True, False])
+def test_shared_band_ends_still_need_a_gap_between_them(rounded: bool) -> None:
     rule = copy(USE.rule("chute.band"))
     rule.settings = 'severity="error"\nlevel_mm="passage_mm"\n[numbers]\nroom_mm="headroom_mm"'
+    if rounded:
+        rule.settings += '\n[comparison]\nlevel_mm="rounded"'
     with closing(Map.of_rows(USE.schema, ROWS)), closing(Judge(USE.schema, rule)) as judge:
         judge.lay(profile=SHARED + "passage_mm=1700\nheadroom_mm=2400")
         [finding] = judge.all().findings
         assert (finding["limit"]["value"], finding["limit"]["upper"]["value"]) == (1700, 2400)
+        too_close = 1801 if rounded else 1800
         with pytest.raises(SchemaError, match="room_mm"):
-            judge.lay(profile=SHARED + "passage_mm=1800\nheadroom_mm=1801")
+            judge.lay(profile=SHARED + f"passage_mm=1800\nheadroom_mm={too_close}")
         assert judge.all().findings == [finding]
+        if not rounded:
+            judge.lay(profile=SHARED + "passage_mm=1800\nheadroom_mm=1801")
+            assert not judge.all().findings
 
 
 @pytest.mark.parametrize("change", ["unknown_mm=1", "passage_mm=2001", 'passage_mm="headroom_mm"', "passage_mm=1.5"])

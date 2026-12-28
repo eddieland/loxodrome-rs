@@ -47,7 +47,7 @@ Once the rule has finished, `judge_said` sorts the findings and gaps and hands t
 
 ## The limit
 
-The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. By default the engine rounds to that unit before comparing. With `AtMost("max_gap_mm", Length, exact=True)` a reading of 1500.3 mm breaks a maximum of 1500 mm. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
+The rule declares the name, type and direction of each limit. Its settings file supplies the numbers. A quantity limit has a unit suffix, such as `_mm`. By default the engine uses the full reading. With `AtMost("max_gap_mm", Length)` a reading of 1500.3 mm breaks a maximum of 1500 mm. Use `exact=False` to round to the nearest mm first. See [[Exact positions]] for what the grid can change. A whole-number limit has no unit suffix. `make try` looks for trouble near the threshold.
 
 An exception sets another limit for some things, by a property that the schema lists in `limits_by`. If several hold, the innermost place decides. The engine follows a link back to the same kind. In `tests/park` a corner can lie in another corner.
 
@@ -69,7 +69,7 @@ For one measurement that fails strictly between two settings, use [a band](https
 
 With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
 
-For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.
+For each edge test a pass and a failure within one unit. For counts and rounded quantities use consecutive values.
 
 ## Settings
 

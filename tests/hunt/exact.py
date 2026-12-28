@@ -15,7 +15,9 @@ def probe(name: str, sense: str, low: int, high: int | None = None) -> Loaded:
     setting = f"edge_mm = {low}"
     if high is not None:
         setting += f'\nnumbers = {{ top_mm = {{ value = {high}, why = "High end" }} }}'
-    setting += '\ncomparison = { edge_mm = "exact" }'
+    # Exercise both the default and an explicit choice in the file.
+    if name in ("minimum", "aboveedge", "upper"):
+        setting += '\ncomparison = { edge_mm = "exact" }'
     if high is not None:
         pairs = [(low * 100, low * 100 + 30), (high * 100, high * 100 - 30)]
     else:

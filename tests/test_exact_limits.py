@@ -20,6 +20,16 @@ SCHEMA = PARK.schema
 PROFILE = '["chute.run"]\nversion=1\nwhy="shorter step"\n'
 
 
+def test_new_quantity_limits_default_to_exact_but_not_inputs_or_counts() -> None:
+    ride = copy(PARK.rule("chute.run"))
+    ride.settings = ride.settings.split("[comparison]")[0]
+    assert json.loads(ride.said(SCHEMA))["rule"]["comparison"] == {
+        "max_start_mm": "exact",
+        "max_end_mm": "exact",
+    }
+    assert "comparison" not in json.loads(PARK.rule("frame.posts").said(SCHEMA))["rule"]
+
+
 def test_mixed_readings_and_exceptions_follow_their_own_edges() -> None:
     ride = copy(PARK.rule("chute.run"))
     ride.rule = copy(ride.rule)
