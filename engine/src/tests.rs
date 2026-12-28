@@ -802,6 +802,8 @@ fn readers_share_the_index_but_make_their_own_lines() {
           assert_eq!(std::ptr::from_ref(s.map().unwrap().tree()).addr(), tree);
         });
         assert_eq!(crate::session::line_new(), crate::made::FIRST as i32);
+        // Thread-local destructors may run after the scope returns.
+        crate::session::drop_map(crate::session::selected());
       });
     }
   });
