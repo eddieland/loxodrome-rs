@@ -5,6 +5,8 @@ node_modules/
 __pycache__/
 .*_cache/
 *.so
+# A kept run contains the whole map and rules.
+*.lox
 page/*.wasm
 page/schema.json
 */*/kinds.py

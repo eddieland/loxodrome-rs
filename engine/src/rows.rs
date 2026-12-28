@@ -7,9 +7,10 @@ mod refusal;
 use std::collections::{BTreeMap, HashSet};
 
 pub use refusal::{fatal, refused};
+use serde_json::value::RawValue;
 use serde_json::{Map as Object, Value};
 
-use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, Text, Thing, UNKNOWN};
+use crate::map::{Batch, Cells, Defect, Defects, EMPTY, Map, NOT_HERE, Text, Thing, UNKNOWN};
 use crate::schema::{Property, Schema};
 
 /// Whole numbers from here on are not kept exactly.
@@ -83,12 +84,18 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
       .ok_or_else(|| format!("{name}: write a list of things, each with its `id`"))?;
     let of_kind = units.get(name).map_or(Some(&nothing), Value::as_object);
     let of_kind = of_kind.ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
-    given.tables.push(table(schema, kind, rows, of_kind)?);
+    given.tables.push(table(schema, kind, rows, of_kind, false)?);
   }
   Ok(given)
 }
 
-fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Result<(Batch<'a>, Defects), String> {
+fn table<'a>(
+  schema: &Schema,
+  kind: u8,
+  rows: &'a [Drawn],
+  units: &Row,
+  base: bool,
+) -> Result<(Batch<'a>, Defects), String> {
   let mut batch = Batch {
     kind,
     starts: vec![0],
@@ -107,7 +114,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
         Defect::new("invalid_row", "row", raw.as_ref().clone(), "an object with an id"),
       );
     }
-    named::plan(schema, row, i, &mut batch, &mut bad);
+    named::plan(schema, row, i, &mut batch, &mut bad, base);
     if batch.ids[i].is_empty() && batch.starts[i] != batch.starts[i + 1] {
       bad.repairs.insert(i, Box::new(row.values.clone()));
     }
@@ -170,7 +177,7 @@ fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row) -> Resul
       }
       texts(one, &values, &mut bad)
     } else {
-      numbers(schema, one, &values, units.get(&one.name), &mut bad)
+      numbers(schema, one, &values, units.get(&one.name), &mut bad, base)
     };
     batch.cells.push((one.number, cells));
   }
@@ -262,6 +269,7 @@ fn numbers(
   values: &[Option<&Value>],
   unit: Option<&Value>,
   bad: &mut Defects,
+  base: bool,
 ) -> Cells<'static> {
   let is_quantity = schema.quantities.contains_key(&one.holds);
   let factor = unit.map_or(Ok(1.0), |unit| factor(schema, one, unit));
@@ -288,10 +296,18 @@ fn numbers(
     };
     match value {
       Value::Bool(yes) if one.holds == "bool" => return f64::from(u8::from(*yes)),
-      Value::Number(number) if one.holds != "bool" && (!is_quantity || unit.is_some()) => {
-        let count = number.as_f64().unwrap_or(f64::NAN);
-        let count = if is_quantity { whole(count * factor) } else { count };
-        if count.abs() < TOO_LARGE && (one.holds != "int" || count.fract() == 0.0) {
+      Value::Number(number) if one.holds != "bool" && (base || !is_quantity || unit.is_some()) => {
+        let count = if base && (is_quantity || one.holds == "int") {
+          number.as_i64().map_or(f64::NAN, |n| n as f64)
+        } else {
+          number.as_f64().unwrap_or(f64::NAN)
+        };
+        let count = if is_quantity && !base {
+          whole(count * factor)
+        } else {
+          count
+        };
+        if count.abs() < TOO_LARGE && ((one.holds != "int" && !is_quantity) || count.fract() == 0.0) {
           return count;
         }
       }
@@ -465,4 +481,34 @@ pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
     some.dedup();
   }
   Ok((changed, came))
+}
+
+/// Restore live rows in base units. Missing required values and bad surveys
+/// have their original diagnostics alongside them in the snapshot.
+pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(), String> {
+  let mut rows = Vec::with_capacity(values.len());
+  for raw in values {
+    let mut row: Row = serde_json::from_str(raw.get()).map_err(|_| "Invalid live row in the kept map.")?;
+    let id = row.remove("id").ok_or("Missing id in the kept map.")?;
+    rows.push(Drawn {
+      id,
+      values: row,
+      malformed: None,
+    });
+  }
+  let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true)?;
+  if !bad.rows.is_empty() {
+    return Err("Invalid live row in the kept map.".into());
+  }
+  let mut ids = HashSet::new();
+  for &id in &batch.ids {
+    if !ids.insert(id) || map.ids.find(id).is_some_and(|t| map.kind(t) != NOT_HERE) {
+      return Err("Repeated live id in the kept map.".into());
+    }
+  }
+  map.add_rows(&batch, bad);
+  if !map.omitted.is_empty() {
+    return Err("Invalid id or drawing in the kept map.".into());
+  }
+  Ok(())
 }

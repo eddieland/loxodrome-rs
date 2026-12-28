@@ -350,3 +350,70 @@ fn a_profile_that_does_not_fit() {
   assert_eq!(report["notes"], note, "{report:#}");
   assert!(!ended_well);
 }
+
+#[test]
+fn keep_generated_parks_and_refusals() {
+  use loxodrome_host::fuzz::Fuzzer;
+  use loxodrome_host::keep::Run;
+
+  let layout = loxodrome_schema::open(SCHEMA).unwrap().json();
+  let module = rule("post.keep", "", 1);
+  let fuzzer = Fuzzer::new(&layout, std::slice::from_ref(&module), &[], &Default::default()).unwrap();
+  for map in (0..20)
+    .map(|i| fuzzer.map(47, i, i % 2 == 0).to_string())
+    .chain(["{".into(), r#"{"crs":"OGC:CRS84","covers":{}}"#.into()])
+  {
+    let modules = vec![("one.wasm".into(), module.clone(), None, String::new())];
+    let run = Run::capture(layout.clone(), Some(&map), String::new(), String::new(), true, modules).unwrap();
+    let (line, bytes) = run.pack().unwrap();
+    let opened = Run::open(&line, &bytes).unwrap();
+    assert_eq!(opened.pack().unwrap(), (line, bytes));
+    let fresh = opened.replay().unwrap();
+    assert_eq!(run.report.to_string(), fresh.to_string(), "{map}");
+    assert_eq!(fresh["stopped"], json!([]));
+    assert_eq!(fresh["map_digest"], loxodrome_digest::digest(map.as_bytes()));
+    assert!(opened.compare(&fresh).0);
+  }
+}
+
+#[cfg(feature = "replay")]
+#[test]
+fn native_replay_grants_the_stored_budget_and_checks_the_entire_stream() {
+  use std::io::Write;
+
+  use flate2::Compression;
+  use flate2::write::ZlibEncoder;
+  use loxodrome_host::keep::{Run, replay_file};
+
+  let layout = loxodrome_schema::open(SCHEMA).unwrap().json();
+  let judge = |budget: &str| {
+    Run::capture(
+      layout.clone(),
+      Some(r#"{"crs":"OGC:CRS84","post":[{"id":"P","geometry":[0,0]}]}"#),
+      String::new(),
+      budget.into(),
+      true,
+      vec![(
+        "post.wasm".into(),
+        rule_from("post.big", "", 1, 1_000),
+        None,
+        String::new(),
+      )],
+    )
+    .unwrap()
+  };
+  assert!(!judge("").report["stopped"][0].is_null());
+  let run = judge("[\"post.big\"]\ntimes = 4\nwhy = \"It looks at all pairs.\"");
+  assert_eq!(run.report["stopped"], json!([]));
+  let (line, body) = run.pack().unwrap();
+  let mut encoder = ZlibEncoder::new(format!("{line}\n").into_bytes(), Compression::default());
+  encoder.write_all(&body).unwrap();
+  let bytes = encoder.finish().unwrap();
+  let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/native.lox");
+  fs::write(path, &bytes).unwrap();
+  assert!(replay_file(path).unwrap().0);
+  fs::write(path, &bytes[..bytes.len() - 1]).unwrap();
+  assert!(replay_file(path).is_err());
+  fs::write(path, [&bytes[..], b"extra"].concat()).unwrap();
+  assert!(replay_file(path).is_err());
+}

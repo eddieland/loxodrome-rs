@@ -89,6 +89,8 @@ with closing(open_map(park.schema, recover=True, pit=points, chute=lines)) as on
     issues = on.findings
 ```
 
+To repeat the judgement after the connection closes, call [`on.keep("run.lox", judges)`](keep.md#from-an-open-map) inside the block. It returns the compiled report and saves the map with its coverage and schema findings.
+
 Here a null depth means a mat. Judge inside the block as above. When a gap has a `cause`, find that `key` in `issues`. For a [window](coverage.md), keep every row touching it, with full drawings and links. Add `covers={"shell": corners}` in integer nanodegrees to declare the extent.
 
 For JSON rows write one function per kind like [pits](../example/nightly/source.py). Use your schema's names. Copying `geometry` into a park with `foot` and `path` broke all five rows.

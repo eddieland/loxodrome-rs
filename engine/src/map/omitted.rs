@@ -1,6 +1,6 @@
 //! Evidence for a gap. Nothing here can supply a value to a rule.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,8 +47,8 @@ pub(crate) struct Omitted {
   pub bad_targets: Vec<usize>,
   pub finding: Value,
   // A duplicate id does not identify a single table row.
-  #[serde(skip)]
-  source: Option<TableId>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(super) source: Option<TableId>,
   #[serde(skip)]
   pub repair: Option<Box<crate::rows::Repair>>,
 }
@@ -375,6 +375,54 @@ impl Map {
       .collect();
     for (o, targets) in self.omitted.iter_mut().zip(bad_targets) {
       o.bad_targets = targets;
+    }
+  }
+
+  /// Resolve each occurrence while the map is open. Added rows can lack a
+  /// source.
+  pub fn sources(&self, said: &mut Value) {
+    if self.table_ids.is_empty() {
+      return;
+    }
+    let mut rejected = HashMap::new();
+    for (id, key, meta) in self.rejected_sources() {
+      rejected.insert((id, Some(key)), Some(meta));
+      // A link with no matching cause can only name an unambiguous row.
+      rejected
+        .entry((id, None))
+        .and_modify(|entry| *entry = None)
+        .or_insert(Some(meta));
+    }
+    for field in ["findings", "gaps"] {
+      let Some(items) = said.get_mut(field).and_then(Value::as_array_mut) else {
+        continue;
+      };
+      for item in items {
+        let key = item["cause"].as_str().or_else(|| item["key"].as_str());
+        let source = |subject: &Value| -> Option<Value> {
+          let id = subject.as_str()?;
+          let thing = self.ids.find(id)?;
+          let meta = if self.kind(thing) == NOT_HERE {
+            rejected
+              .get(&(id, key))
+              .or_else(|| rejected.get(&(id, None)))?
+              .as_ref()?
+          } else {
+            self
+              .table_ids
+              .get(thing as usize)?
+              .as_ref()
+              .filter(|m| m.kind == self.kind(thing))?
+          };
+          let original = id.get(usize::from(meta.prefix_bytes)..)?;
+          Some(json!({"kind":self.schema.table(meta.kind), "id":original, "integer":meta.integer}))
+        };
+        let mut sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();
+        if sources.is_empty() && item["row"].is_number() {
+          sources.push(None);
+        }
+        item["sources"] = json!(sources);
+      }
     }
   }
 }

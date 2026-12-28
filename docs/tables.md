@@ -152,6 +152,8 @@ with closing(open_map(park.schema, post=points)) as on:
         report = to_arrow(judge.all(), geometry=True)
 ```
 
+To [judge again without the original tables](keep.md#from-an-open-map), call `on.keep("run.lox", [judge])` inside the block. Later, `lox replay run.lox` needs only the base package.
+
 `report.to_pylist()` gives two findings. The rule reports zero room when another post lies within 30 cm. The 1,500 mm in the report is the minimum room the rule compares with. To use Shapely alone, supply Python columns as below before running the judgement. Replace `report = to_arrow(judge.all(), geometry=True)` with `outcome = judge.all()` and read `outcome.findings` and `outcome.gaps`.
 
 ```python
@@ -243,3 +245,21 @@ pq.write_table(report, "report.parquet")
 A Python rule compiles to WebAssembly and must give the same answer in hosts that have neither Python nor GEOS. Shapely operations use a plane and may discard heights, and they are outside the rule language. For a Shapely calculation, do it before opening the map, in a suitable projected CRS if it measures distance or area. Declare the result as a property in the schema, supply its column with units and a null policy, and give the engine WGS84 geometry. For a computation that must run inside every host, use an engine measurement or [a measurement module](../README.md#measurements-for-all-three).
 
 [Input examples that fail](../tests/test_tables.py) · [Timings and design choices](../bench/tables.md)
+
+## Export a kept map
+
+```python
+from loxodrome.ext.tables import kept_to_arrow
+
+tables = kept_to_arrow("run.lox")
+posts = tables["post"]
+```
+
+This reads a [kept run](keep.md) with the Arrow extra and runs no modules.
+Each supplied table, including an empty one, has its own entry. A refused map
+has no tables to export. Drawings use integer nanodegrees and heights in
+micrometres. Quantities use the engine's smallest units. A null whose field
+appears in the row's `@known` list means explicitly none. Other nulls mean
+unknown. Use `@row` for the one-based occurrence and `@source` for the prefix,
+original id as text and integer flag. Read `json.loads(posts.schema.metadata[b"loxodrome"])`
+for coverage, rejections and survey findings.

@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import zlib
+from collections.abc import Iterable
 from html import escape, unescape
 from pathlib import Path
 
@@ -41,11 +42,32 @@ def write(
         _check(saved, run)
     refused = bool(run["problems"])
     schema = json.loads(layout.read_bytes())
-    rules = {} if refused else _declarations(modules, run["builds"])
+    rules = {} if refused else _declarations((p.read_bytes() for p in modules), run["builds"])
     data = snapshot(run, schema, {} if refused else json.loads(raw), rules)
     data.update(name=rows.stem, profile=args.profile.name if args.profile else "", time=args.time)
+    return _finish(args, data, run)
+
+
+def kept(args: argparse.Namespace, path: Path, saved: core.Kept, run: Record) -> int:
+    """Draw only live rows. The original ordinals include rejected rows and edits."""
+    from . import louvre
+
+    louvre.check_options(args)
+    if args.record_passes and "passed" not in run:
+        raise SchemaError("This run was kept without --record-passes.")
+    source = json.loads(saved.snapshot or "{}")
+    rules = {} if run["problems"] else _declarations(saved.modules, run["builds"])
+    data = snapshot(run, json.loads(saved.schema), source.get("rows", {}), rules, source.get("ordinals", {}))
+    data.update(name=path.stem, profile="kept profile" if saved.profile else "", time=args.time)
+    return _finish(args, data, run)
+
+
+def _finish(args: argparse.Namespace, data: Record, run: Record) -> int:
+    """Write the offline inspection before fitting a copy for an explicit publish."""
+    from . import louvre
+
     args.out.write_bytes(page(data))
-    status = 3 if refused else 1 if run["stopped"] else 4 if run["findings"] else 0
+    status = 3 if run["problems"] else 1 if run["stopped"] else 4 if run["findings"] else 0
     return louvre.send(args, data, status) if args.to == "louvre" else status
 
 
@@ -117,10 +139,9 @@ def _check(saved: Record, run: Record) -> None:
         raise SchemaError("The saved results do not match this map and profile.")
 
 
-def _declarations(modules: list[Path], builds: Record) -> Record:
+def _declarations(modules: Iterable[bytes], builds: Record) -> Record:
     rules = {}
-    for path in modules:
-        module = path.read_bytes()
+    for module in modules:
         try:
             rule = json.loads(core.rule_section(module))["rule"]
         except (ValueError, KeyError):

@@ -16,6 +16,7 @@ Here for the distance library alone? Go straight to [[Distances]]. It measures o
 [Check one key with `lox explain`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/explain.md) to see which measurements and limits led to that answer.
 [Send a run with `lox report`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/report-file.md) to inspect the same findings in a list, on a map and on paper.
 [Keep one page for a park in Louvre](https://github.com/eddieland/loxodrome-rs/blob/main/docs/louvre.md) so readers can comment across inspections.
+[Keep the inputs and replay a judgement](https://github.com/eddieland/loxodrome-rs/blob/main/docs/keep.md) from a single file on another machine.
 
 ## From a schema to a finding
 

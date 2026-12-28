@@ -25,6 +25,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
         ("profile", "Measure where one rule spends its time"),
     ):
         parser = commands.add_parser(name, help=help, description=help)
+        if name == "judge":
+            parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
         if name == "watch":
             parser.add_argument("rule", type=Path, metavar="RULE", help="a file under rules/ (.py, .rs or .ts)")
             parser.add_argument("--once", action="store_true", help="compare once with the last run in target/watch/")
@@ -54,8 +56,8 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
                 type=Path,
                 nargs="?",
                 default=None if name == "watch" else Path("."),
-                metavar="FOLDER",
-                help="folder with schema.toml and rules/",
+                metavar="FOLDER|RUN.lox" if name in ("report", "explain") else "FOLDER",
+                help="folder with schema.toml and rules/" + (" or a kept run" if name in ("report", "explain") else ""),
             )
             parser.add_argument("--profile", type=Path, help="TOML overrides for this map")
         else:
@@ -163,6 +165,10 @@ def run(args: argparse.Namespace) -> int:
             from loxodrome.rules.report import write
 
             return write(args, layout, rows, modules, [*flags, str(layout), str(rows), *loaded], sources)
+        if args.keep:
+            from loxodrome.rules.keep import from_files
+
+            return from_files(args, layout, rows, modules + measures, budgets, sources, files)
         if args.record_passes:
             flags.append("--record-passes")
         elif not args.json:

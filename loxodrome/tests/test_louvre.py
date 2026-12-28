@@ -144,3 +144,24 @@ def test_never_echo_a_misplaced_token_or_overwrite_one(tmp_path: Path, monkeypat
     monkeypatch.setenv("LOUVRE_TOKEN_FILE", str(path))
     command(tmp_path, 2, *args, "--to", "louvre")
     assert path.read_text() == token
+
+
+def test_kept_run_requires_explicit_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOUVRE_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("LOUVRE_TOKEN", raising=False)
+    playground(tmp_path)
+    command(tmp_path, 4, "judge", "example/playground", "--map", "willow.json", "--keep", "run.lox")
+    offline = tmp_path / "offline"
+    offline.mkdir()
+    (tmp_path / "run.lox").rename(offline / "run.lox")
+    args = ["report", "run.lox"]
+    error = command(offline, 2, *args, "--artifact", "park-7")
+    assert "--to louvre" in error.stderr and not (offline / "report.html").exists()
+    command(offline, 4, *args)
+    local = (offline / "report.html").read_bytes()
+    dry = command(offline, 4, *args, "--to", "louvre", "--dry-run")
+    assert "Would publish" in dry.stderr and "characters" in dry.stderr
+    failed = command(offline, 5, *args, "--to", "louvre")
+    assert "report.html" in failed.stderr
+    assert (offline / "report.html").read_bytes() == local
+    command(offline, 0, "replay", "run.lox")

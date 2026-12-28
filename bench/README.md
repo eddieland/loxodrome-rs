@@ -11,6 +11,7 @@ make profile rule=tests/park/rules/slide_gap.py map=target/bench/large.json
 ```
 
 For Python tables, [compare rows through JSON and direct column loading](tables.md).
+For [kept runs](../docs/keep.md), compare [Arrow IPC and compressed JSON](keep.md) after loading.
 
 For a value all along a stream, [compare one question and five with the loop over drawn places](along/README.md).
 

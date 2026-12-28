@@ -72,6 +72,8 @@ A call on a profile can walk both banks. The native host and profiler give it th
 Trial results in `tried` never set the status. For scripts use `lox-judge` or `lox judge --json` directly.
 The `make judge` recipe treats 4 as a successful build.
 
+For a [kept run](https://github.com/eddieland/loxodrome-rs/blob/main/docs/keep.md), build `cargo build -p loxodrome-host --features replay --bin lox-judge` and run `target/debug/lox-judge --replay run.lox`. The optional feature adds a Rust zlib reader. The wheel uses Python’s zlib. Both feed the same checked bytes to the [host](https://github.com/eddieland/loxodrome-rs/blob/main/host/src/keep.rs) and compare whole reports. Replay exits 0 for agreement, 1 for a difference and 2 for an unreadable run or setup error.
+
 The engine adds each broken promise once to `findings` with a `schema.` rule,
 `key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
 A rejected row includes its one-based source `row`. A gap caused by the finding

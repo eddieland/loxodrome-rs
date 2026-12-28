@@ -35,6 +35,8 @@ def main() -> int:
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
+    replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")
+    replay.add_argument("file", type=Path, metavar="FILE")
     build.arguments(commands)
     fuzz.arguments(commands)
     # argparse would echo the value of an unrecognised option in its error.
@@ -42,6 +44,17 @@ def main() -> int:
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
+        if given.command == "replay":
+            from loxodrome.rules import keep
+
+            return keep.command(given.file)
+        if given.command in ("report", "explain") and (
+            (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
+            or (given.report and given.report.suffix == ".lox")
+        ):
+            from loxodrome.rules.keep import inspect
+
+            return inspect(given)
         if given.command == "watch":
             from loxodrome.rules import watch
 

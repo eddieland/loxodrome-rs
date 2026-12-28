@@ -7,6 +7,7 @@ import math
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
+from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 from typing_extensions import NotRequired
@@ -127,6 +128,12 @@ class Map:
         """Free its memory."""
         core.drop_map(self.number)
 
+    def keep(self, path: Path | str, judges: Iterable[Judge], *, record_passes: bool = False) -> Said:
+        """Run these judges as compiled modules, save this entire run and return its report."""
+        from loxodrome.rules.keep import keep
+
+        return keep(path, self, judges, record_passes=record_passes)
+
     def change(self, rows: Rows) -> tuple[set[int], set[int]]:
         """Replace, add or take away things: `{"slide": [row, …], "removed": [id, …]}`.
 
@@ -166,6 +173,7 @@ class Judge:
         self.kinds = schema.kinds
         self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
         try:
+            self._profile, self._override = profile, ""
             self._layout = schema.layout
             self._section = rule.said(schema)
             self.number = core.open_rule(self._layout, self._section, "", profile)
@@ -196,6 +204,7 @@ class Judge:
         core.judge_reuse(self.number, new)
         core.drop_rule(self.number)
         self.number = new
+        self._profile, self._override = profile, file
         self.trial = json.loads(core.rule_facts(new))["trial"]
 
     def notes(self) -> list[str]:

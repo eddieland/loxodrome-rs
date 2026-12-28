@@ -1,0 +1,419 @@
+//! A kept run has one JSON manifest line and one zlib stream. The manifest
+//! names fixed slots, never paths. The wheel supplies zlib from Python.
+
+mod compare;
+#[cfg(feature = "replay")]
+mod native;
+use loxodrome_digest::digest;
+use loxodrome_engine::map::Map;
+use loxodrome_engine::schema::Schema;
+use loxodrome_engine::{VERSION, rows, session};
+#[cfg(feature = "replay")]
+pub use native::replay_file;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::judging::{self, Module};
+
+const MIB: usize = 1 << 20;
+const MAX_HEADER: usize = 64 * 1024;
+const MAX_BYTES: usize = 512 * MIB;
+const FIXED: [(&str, usize); 6] = [
+  ("schema", 4 * MIB),
+  ("map", 256 * MIB),
+  ("profile", MIB),
+  ("budgets", MIB),
+  ("settings", 4 * MIB),
+  ("report", 256 * MIB),
+];
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+  name: String,
+  bytes: usize,
+  digest: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+  format: u32,
+  engine: String,
+  parts: Vec<Part>,
+}
+
+impl Manifest {
+  fn read(line: &str) -> Result<Self, String> {
+    if line.len() > MAX_HEADER {
+      return Err("The kept manifest is too large.".into());
+    }
+    let manifest: Self = serde_json::from_str(line).map_err(|_| "Invalid kept run manifest.")?;
+    if manifest.format != 1 {
+      return Err(format!(
+        "Cannot read kept run format {}. This engine reads format 1.",
+        manifest.format
+      ));
+    }
+    if !(FIXED.len()..=FIXED.len() + 512).contains(&manifest.parts.len())
+      || manifest.engine.is_empty()
+      || manifest.engine.len() > 80
+      || !manifest.engine.bytes().all(|b| b.is_ascii_graphic())
+    {
+      return Err("Invalid kept run manifest.".into());
+    }
+    for (n, part) in manifest.parts.iter().enumerate() {
+      let (name, limit) = slot(n);
+      if part.name != name {
+        return Err(format!("Expected {name} in the kept run."));
+      }
+      if part.bytes > limit {
+        return Err(format!("The kept {name} is too large."));
+      }
+    }
+    if manifest.length() > MAX_BYTES {
+      return Err("The kept run is too large.".into());
+    }
+    Ok(manifest)
+  }
+
+  fn length(&self) -> usize {
+    self.parts.iter().map(|p| p.bytes).sum()
+  }
+}
+
+fn slot(n: usize) -> (String, usize) {
+  match FIXED.get(n) {
+    Some(&(name, limit)) => (name.into(), limit),
+    None => (format!("module-{}", n - FIXED.len()), crate::LONGEST),
+  }
+}
+
+/// Limit for inflation, checked before allocating space for any part.
+///
+/// # Errors
+/// An unreadable, oversized or incompatible manifest.
+pub fn length(line: &str) -> Result<usize, String> {
+  Manifest::read(line).map(|m| m.length())
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+  record_passes: bool,
+  refused: bool,
+  map_digest: String,
+  modules: Vec<Module>,
+}
+
+/// A compiled rule or measurement, its diagnostic label, source digest and
+/// optional settings from beside the module.
+pub type Build = (String, Vec<u8>, Option<String>, String);
+
+/// The original evidence and answer. No filesystem lookup during replay.
+pub struct Run {
+  pub schema: String,
+  pub map: String,
+  pub profile: String,
+  pub report: Value,
+  pub engine: String,
+  budgets: String,
+  settings: Settings,
+}
+
+impl Run {
+  /// Judge source rows, or the selected map when rows are absent. Capture
+  /// exactly the modules and settings used in the sandbox.
+  ///
+  /// # Errors
+  /// An invalid setup. A refused map still gives a run.
+  pub fn capture(
+    schema: String,
+    data: Option<&str>,
+    profile: String,
+    budgets: String,
+    passes: bool,
+    modules: Vec<Build>,
+  ) -> Result<Self, String> {
+    let modules = modules
+      .into_iter()
+      .map(|(name, bytes, source, beside)| Module {
+        name,
+        bytes,
+        source,
+        beside,
+      })
+      .collect();
+    let mut run = Self {
+      schema,
+      profile,
+      budgets,
+      map: String::new(),
+      engine: VERSION.into(),
+      report: Value::Null,
+      settings: Settings {
+        record_passes: passes,
+        refused: false,
+        map_digest: String::new(),
+        modules,
+      },
+    };
+    let layout = Schema::read(&run.schema)?;
+    if let Some(text) = data {
+      let mut map = Map::new(layout)?;
+      run.settings.map_digest = digest(text.as_bytes());
+      match rows::edit(&mut map, text) {
+        Ok(_) => {
+          run.map = map.snapshot()?;
+          run.report = run.judge(|| Ok(Some(map)))?;
+        }
+        Err(error) => {
+          run.settings.refused = true;
+          run.map = text.to_owned();
+          run.report = run.judge(|| Err(rows::refused(&run.schema, text, &error)))?;
+        }
+      }
+    } else {
+      run.map = session::with(|s| {
+        let map = s.map().ok_or("No map is open.")?;
+        if map.schema.digest != layout.digest {
+          return Err("The open map belongs to a different schema.".into());
+        }
+        map.snapshot()
+      })?;
+      run.settings.map_digest = digest(run.map.as_bytes());
+      run.report = run.judge(|| Ok(None))?;
+    }
+    Ok(run)
+  }
+
+  fn judge(&self, input: impl FnOnce() -> Result<Option<Map>, Value>) -> Result<Value, String> {
+    let asked = (loxodrome_schema::read_budgets(&self.budgets)?, u32::MAX);
+    let mut report = judging::judge(
+      &self.schema,
+      &self.settings.modules,
+      false,
+      &asked,
+      &self.profile,
+      self.settings.record_passes,
+      input,
+    )?;
+    report["map_digest"] = self.settings.map_digest.clone().into();
+    Ok(report)
+  }
+
+  /// The manifest and the bytes to compress in one stream.
+  ///
+  /// # Errors
+  /// A part or the complete run is too large.
+  pub fn pack(&self) -> Result<(String, Vec<u8>), String> {
+    let options = serde_json::to_vec(&self.settings).map_err(|e| e.to_string())?;
+    let report = self.report.to_string();
+    let fixed = [
+      self.schema.as_bytes(),
+      self.map.as_bytes(),
+      self.profile.as_bytes(),
+      self.budgets.as_bytes(),
+      &options,
+      report.as_bytes(),
+    ];
+    let modules = self.settings.modules.iter().map(|m| m.bytes.as_slice());
+    let mut parts = Vec::new();
+    let mut body = Vec::new();
+    for (i, bytes) in fixed.into_iter().chain(modules).enumerate() {
+      let (name, limit) = slot(i);
+      if bytes.len() > limit || body.len() + bytes.len() > MAX_BYTES {
+        return Err(format!("The kept run is too large at {name}."));
+      }
+      parts.push(Part {
+        name,
+        bytes: bytes.len(),
+        digest: digest(bytes),
+      });
+      body.extend_from_slice(bytes);
+    }
+    let line = serde_json::to_string(&Manifest {
+      format: 1,
+      engine: self.engine.clone(),
+      parts,
+    })
+    .map_err(|e| e.to_string())?;
+    length(&line)?;
+    Ok((line, body))
+  }
+
+  /// Check every part before interpreting any of them.
+  ///
+  /// # Errors
+  /// A bad manifest, wrong length, digest mismatch or unreadable part.
+  pub fn open(line: &str, mut body: &[u8]) -> Result<Self, String> {
+    let manifest = Manifest::read(line)?;
+    if body.len() != manifest.length() {
+      return Err("The kept run has the wrong length.".into());
+    }
+    let mut parts = Vec::new();
+    for part in manifest.parts {
+      let (bytes, rest) = body.split_at(part.bytes);
+      if digest(bytes) != part.digest {
+        return Err(format!("The digest of the kept {} does not match.", part.name));
+      }
+      parts.push(bytes);
+      body = rest;
+    }
+    let [schema, map, profile, budgets, options, report, modules @ ..] = parts.as_slice() else {
+      return Err("Incomplete kept run.".into());
+    };
+    let mut settings: Settings = serde_json::from_slice(options).map_err(|_| "Invalid kept settings.")?;
+    if settings.modules.len() != modules.len()
+      || settings.map_digest.len() != 16
+      || !settings.map_digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+      return Err("Invalid module list or map digest in the kept run.".into());
+    }
+    if settings.refused && settings.map_digest != digest(map) {
+      return Err("The digest of the refused map does not match.".into());
+    }
+    for (m, &bytes) in settings.modules.iter_mut().zip(modules) {
+      m.bytes = bytes.to_vec();
+    }
+    let report: Value = serde_json::from_slice(report).map_err(|_| "Invalid kept report.")?;
+    if !report["builds"].is_object() || !report["findings"].is_array() || !report["tried"].is_object() {
+      return Err("Invalid kept report.".into());
+    }
+    let text = |bytes: &[u8]| String::from_utf8(bytes.to_owned()).map_err(|_| "Invalid text in the kept run.");
+    Ok(Self {
+      schema: text(schema)?,
+      map: text(map)?,
+      profile: text(profile)?,
+      budgets: text(budgets)?,
+      settings,
+      report,
+      engine: manifest.engine,
+    })
+  }
+
+  /// Judge from scratch, including attempting to open a refused map again.
+  ///
+  /// # Errors
+  /// Malformed snapshots, incompatible schemas or setup failures.
+  pub fn replay(&self) -> Result<Value, String> {
+    let schema = Schema::read(&self.schema)?;
+    if self.settings.refused {
+      let mut map = Map::new(schema)?;
+      self.judge(|| {
+        rows::edit(&mut map, &self.map).map_err(|e| rows::refused(&self.schema, &self.map, &e))?;
+        Ok(Some(map))
+      })
+    } else {
+      let map = Map::from_snapshot(schema, &self.map)?;
+      self.judge(|| Ok(Some(map)))
+    }
+  }
+
+  /// Whether all results agree, and a single line naming any differences.
+  pub fn compare(&self, fresh: &Value) -> (bool, String) {
+    compare::answers(&self.report, fresh, &self.engine)
+  }
+
+  /// Loaded bytes in their original order. A module's label is never opened.
+  pub fn modules(&self) -> impl Iterator<Item = &[u8]> {
+    self.settings.modules.iter().map(|m| m.bytes.as_slice())
+  }
+
+  /// Select a rule by its declared id, together with its settings and
+  /// measurements.
+  ///
+  /// # Errors
+  /// Invalid budgets. A missing rule leaves the list empty for schema lookups.
+  pub fn for_explanation(&self, id: &str) -> Result<(Vec<Vec<u8>>, Value, u32), String> {
+    let budgets = loxodrome_schema::read_budgets(&self.budgets)?;
+    let times = budgets.get(id).map_or(1, |b| b.times);
+    let mut files = serde_json::json!({"profile":{"text":self.profile,"file":"kept profile"}});
+    let mut modules = Vec::new();
+    for m in &self.settings.modules {
+      if let Ok(text) = crate::says(&m.bytes)
+        && let Ok(section) = serde_json::from_str::<Value>(&text)
+        && section["rule"]["id"] == id
+      {
+        modules.push(m.bytes.clone());
+        files["override"] = serde_json::json!({"text":m.beside,"file":"kept settings"});
+        files["rule"] = files["override"].clone();
+        modules.extend(
+          self
+            .modules()
+            .filter(|m| crate::Measures::are_in(m))
+            .map(<[u8]>::to_vec),
+        );
+        break;
+      }
+    }
+    Ok((modules, files, times))
+  }
+
+  /// Whether the map part contains the refused input verbatim.
+  pub fn refused(&self) -> bool {
+    self.settings.refused
+  }
+
+  /// Normal command output and exit status, also for a refused map.
+  pub fn output(&self, text: bool) -> (u8, String) {
+    let said = &self.report;
+    let status = if said["problems"][0]["fatal"] == true {
+      3
+    } else if !said["stopped"][0].is_null() {
+      1
+    } else if !said["findings"][0].is_null() {
+      4
+    } else {
+      0
+    };
+    let output = if text && status != 3 {
+      judging::lines(said)
+    } else {
+      format!("{said:#}\n")
+    };
+    (status, output)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use serde_json::{Value, json};
+
+  use super::{Run, length};
+
+  #[test]
+  fn fixed_members_and_bounded_lengths() {
+    let layout = loxodrome_schema::read(
+      "park.toml",
+      "name='park'\nversion=1\ncrs='OGC:CRS84'\n[kind.Post]\nabout='A support'",
+    )
+    .unwrap();
+    let run = Run::capture(
+      layout.json(),
+      Some(r#"{"crs":"OGC:CRS84","post":[]}"#),
+      String::new(),
+      String::new(),
+      true,
+      vec![],
+    )
+    .unwrap();
+    let (line, mut body) = run.pack().unwrap();
+    assert_eq!(length(&line).unwrap(), body.len());
+    let header: Value = serde_json::from_str(&line).unwrap();
+    for wrong in [json!("../map"), json!("/map"), json!("schema")] {
+      let mut changed = header.clone();
+      changed["parts"][1]["name"] = wrong;
+      assert!(length(&changed.to_string()).is_err());
+    }
+    let mut future = header.clone();
+    future["format"] = json!(2);
+    assert!(length(&future.to_string()).unwrap_err().contains("format 2"));
+    let mut huge = header;
+    huge["parts"][1]["bytes"] = json!(u64::MAX);
+    assert!(length(&huge.to_string()).is_err());
+    body[0] ^= 1;
+    assert!(Run::open(&line, &body).err().unwrap().contains("digest"));
+    assert!(Run::open(&line, &body[1..]).is_err());
+  }
+}

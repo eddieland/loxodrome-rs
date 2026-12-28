@@ -2,6 +2,7 @@
 
 Copy one key from a finding, gap or recorded pass. Use the **same map, rules and profile**.
 With the wheel or in a checkout, the arguments after the key work as for `lox judge`.
+For a [kept run](keep.md), use `lox explain KEY run.lox` on its own. It uses the saved map, profile and compiled modules.
 
 ```sh
 lox explain 'post.room/P@C' tests/park --map tests/park/results.json --profile tests/park/room.toml

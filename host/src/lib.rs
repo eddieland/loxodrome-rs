@@ -6,6 +6,7 @@
 
 pub mod fuzz;
 pub mod judging;
+pub mod keep;
 pub mod pieces;
 mod running;
 pub mod trying;
@@ -1010,6 +1011,12 @@ pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: b
   out["problems"] = json!([]);
   out["tried"] = tried.said();
   out["notes"] = notes.collect();
+  with(|session| {
+    if let Some(map) = session.map() {
+      map.sources(&mut out);
+      map.sources(&mut out["tried"]);
+    }
+  });
   Ok(out)
 }
 

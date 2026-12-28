@@ -27,6 +27,7 @@ mod rules {
   use loxodrome_engine::session::with;
   use loxodrome_engine::{each_call, each_step, each_word, example, judge, rows};
   use loxodrome_host::Host;
+  use loxodrome_host::keep::{Build, Run};
   use pyo3::exceptions::PyValueError;
   use pyo3::prelude::*;
 
@@ -74,6 +75,74 @@ mod rules {
     loxodrome_profile::explain::run(layout, rows, key, &modules, &files, times)
       .map(|v| v.to_string())
       .map_err(PyValueError::new_err)
+  }
+
+  /// Validate the manifest before calling the standard library inflater.
+  #[pyfunction]
+  fn kept_length(line: &str) -> PyResult<usize> {
+    loxodrome_host::keep::length(line).map_err(PyValueError::new_err)
+  }
+
+  #[pyclass]
+  struct Kept(Run);
+
+  #[pymethods]
+  impl Kept {
+    #[new]
+    fn new(line: &str, body: &[u8]) -> PyResult<Self> {
+      Run::open(line, body).map(Self).map_err(PyValueError::new_err)
+    }
+
+    #[staticmethod]
+    fn capture(
+      layout: String,
+      profile: String,
+      budgets: String,
+      passes: bool,
+      modules: Vec<Build>,
+      rows: Option<&str>,
+    ) -> PyResult<Self> {
+      Run::capture(layout, rows, profile, budgets, passes, modules)
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
+    fn pack(&self) -> PyResult<(String, Vec<u8>)> {
+      self.0.pack().map_err(PyValueError::new_err)
+    }
+
+    fn output(&self, text: bool) -> (u8, String) {
+      self.0.output(text)
+    }
+
+    fn explain(&self, id: &str, key: &str, changed: Option<&str>) -> PyResult<String> {
+      loxodrome_profile::explain::kept(&self.0, id, key, changed)
+        .map(|v| v.to_string())
+        .map_err(PyValueError::new_err)
+    }
+
+    fn replay(&self) -> PyResult<(bool, String, String)> {
+      let report = self.0.replay().map_err(PyValueError::new_err)?;
+      let (same, line) = self.0.compare(&report);
+      Ok((same, line, report.to_string()))
+    }
+
+    #[getter]
+    fn schema(&self) -> &str {
+      &self.0.schema
+    }
+    #[getter]
+    fn snapshot(&self) -> Option<&str> {
+      (!self.0.refused()).then_some(&self.0.map)
+    }
+    #[getter]
+    fn profile(&self) -> &str {
+      &self.0.profile
+    }
+    #[getter]
+    fn modules(&self) -> Vec<&[u8]> {
+      self.0.modules().collect()
+    }
   }
 
   /// Keep the judgement in memory for the standalone HTML writer.
@@ -341,7 +410,7 @@ mod rules {
   fn with_sources(mut said: serde_json::Value) -> String {
     with(|session| {
       if let Some(map) = session.map() {
-        super::columns::sources(map, &mut said);
+        map.sources(&mut said);
       }
     });
     said.to_string()
