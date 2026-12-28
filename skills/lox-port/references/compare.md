@@ -52,6 +52,9 @@ lox fuzz rules/bin_fill.py --seed 17
 Read the engine version from replay on the build machine or the
 `engine` field on the first JSON line of the kept run. The rule's own
 version, package version and `words_of_core` are different facts.
+Replay can reproduce a stopped run. Check the original report too.
+Watch can include line information and give a different module digest.
+Compare maps using the same judge build.
 Protect the kept run like the original map. It contains every row.
 
 For rounded limits, `passed` records keys. Keep the same rounding.
