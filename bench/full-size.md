@@ -179,3 +179,17 @@ python3 -m bench.full_size.packed target/full/$n.lox "$n"
 python3 bench/full_size/run.py target/full/$n.lox target/full/pack$n target/release/lox-judge --packed
 cmp target/full/base$n.report target/full/pack$n.report
 ```
+
+The batched serial JSON references now also complete at 5M (95.50 s
+wall, 94.89 CPU, 3,747 MiB) and 10M (218.75 s wall, 201.72 CPU,
+7,435 MiB). They found exactly 30 and 60 faults and 150,000 and 300,000
+gaps respectively. At 10M, loading excluding links took 110.30 s,
+the indices 4.22 s, the rules 99.17 s and final assembly and writing
+0.53 s. Other work on the machine included builds during these runs.
+These are the first complete large reports, so use them as the comparison
+for subsequent changes. There is no pre-change byte comparison at 5M or 10M.
+
+Moving the stored map and spatial tree behind a shared reference, keeping
+one projection cache and temporary lines per reader, took the serial packed
+1M run from 10.31 to 11.51 s and 618 to 618 MiB. The report still matched.
+This change alone brings no measured speedup.

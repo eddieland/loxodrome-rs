@@ -782,3 +782,33 @@ fn one_known_source_does_not_complete_a_reverse_list() {
     assert_eq!(map.links(post, 3), Some([map.ids.find("S1").unwrap()].as_slice()));
   }
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn readers_share_the_index_but_make_their_own_lines() {
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"A","plan":[1,2]}]}"#).unwrap();
+  let (number, loan, tree) = with(|s| {
+    let number = s.hold_map(map);
+    let tree = std::ptr::from_ref(s.map().unwrap().tree()).addr();
+    (number, s.share().unwrap(), tree)
+  });
+  std::thread::scope(|scope| {
+    for _ in 0..2 {
+      scope.spawn(|| {
+        with(|s| {
+          s.hold_shared(&loan);
+          assert!(s.map_mut().is_none());
+          assert_eq!(std::ptr::from_ref(s.map().unwrap().tree()).addr(), tree);
+        });
+        assert_eq!(crate::session::line_new(), crate::made::FIRST as i32);
+      });
+    }
+  });
+  with(|s| {
+    assert!(s.map_mut().is_none());
+    drop(loan);
+    assert!(s.map_mut().is_some());
+    s.drop_map(number);
+  });
+}

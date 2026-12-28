@@ -224,7 +224,9 @@ impl Map {
       .cloned()
       .collect()
   }
+}
 
+impl super::Columns {
   /// Restore the stored columns before checking all links against the new
   /// snapshot. A replacement target can now be of the right kind.
   pub(crate) fn restore_sources(&mut self) {
@@ -238,7 +240,9 @@ impl Map {
       false
     });
   }
+}
 
+impl Map {
   // Keep a known wrong kind visible to the link checker even when its row
   // was rejected. For an ambiguous id, prefer a claimant of an allowed kind.
   fn target_kind(&self, target: Thing, to: &[u8]) -> u8 {

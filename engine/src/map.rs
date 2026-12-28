@@ -4,9 +4,9 @@
 mod lines;
 mod omitted;
 mod window;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub use lines::{ABSENT, Line, Survey};
 pub(crate) use omitted::{Defect, Defects, Omitted};
@@ -216,9 +216,19 @@ enum MissingTarget {
   Fault(serde_json::Value),
 }
 
-/// Everything on one map.
+/// The same columns and tree for every reader. Only the session may
+/// lend them to other threads. Scratch lines and nearest projections
+/// always belong to a single reader.
 #[derive(Debug, Default)]
 pub struct Map {
+  data: Arc<Columns>,
+  pub(crate) projected: RefCell<Option<Projected>>,
+  pub(crate) made: Made,
+}
+
+/// Stored rows and indices, exposed through [Map].
+#[derive(Debug, Default)]
+pub struct Columns {
   pub schema: Arc<Schema>,
   /// Ids of things, on the map or only linked to. The number is the [`Thing`].
   pub ids: Names,
@@ -255,14 +265,48 @@ pub struct Map {
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
   /// Where everything lies, once somebody asks.
-  tree: OnceCell<Tree>,
-  /// The last long line searched for a nearest place.
-  pub(crate) projected: RefCell<Option<Projected>>,
-  /// Lines that are not on it.
-  pub(crate) made: Made,
+  tree: OnceLock<Tree>,
 }
 
+impl std::ops::Deref for Map {
+  type Target = Columns;
+  fn deref(&self) -> &Columns {
+    &self.data
+  }
+}
+
+impl std::ops::DerefMut for Map {
+  fn deref_mut(&mut self) -> &mut Columns {
+    // Shared readers can only get mutable access to their local scratch
+    // through the session. Session::map_mut checks uniqueness first.
+    Arc::get_mut(&mut self.data).expect("exclusive map")
+  }
+}
+
+/// An immutable loan of the selected map. Install with
+/// [Session::hold_shared](crate::session::Session::hold_shared).
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Shared(pub(crate) Arc<Columns>);
+
 impl Map {
+  pub(crate) fn exclusive(&self) -> bool {
+    Arc::strong_count(&self.data) == 1
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn share(&self) -> Shared {
+    Shared(Arc::clone(&self.data))
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn reader(shared: &Shared) -> Self {
+    Self {
+      data: Arc::clone(&shared.0),
+      projected: RefCell::default(),
+      made: Made::default(),
+    }
+  }
+
   /// A map with nothing on it.
   ///
   /// # Errors
@@ -270,10 +314,14 @@ impl Map {
   pub fn new(schema: Schema) -> Result<Self, String> {
     let layout = schema.columns()?;
     Ok(Self {
-      tables: layout.iter().map(|_| Table::default()).collect(),
-      layout,
-      schema: Arc::new(schema),
-      ..Self::default()
+      data: Arc::new(Columns {
+        tables: layout.iter().map(|_| Table::default()).collect(),
+        layout,
+        schema: Arc::new(schema),
+        ..Columns::default()
+      }),
+      projected: RefCell::default(),
+      made: Made::default(),
     })
   }
 
@@ -473,7 +521,9 @@ impl Map {
       .find(id)
       .is_none_or(|thing| self.rows[thing as usize] == NO_ROW)
   }
+}
 
+impl Columns {
   fn thing(&mut self, id: &str) -> Thing {
     let thing = self.ids.number(id);
     let all = thing as usize + 1;
@@ -485,7 +535,9 @@ impl Map {
     }
     thing
   }
+}
 
+impl Map {
   /// Add rows. A row with wrong positions, or without any, is left out and
   /// listed in `problems`. They replace what is there with the same ids. A
   /// row that is left out takes the thing of before off the map, so an edited
@@ -547,9 +599,15 @@ impl Map {
     Ok(())
   }
 
-  fn insert_rows(&mut self, batch: &Batch<'_>, mut defects: Defects, offset: usize) -> Vec<Thing> {
-    self.tree.take();
+  fn insert_rows(&mut self, batch: &Batch<'_>, defects: Defects, offset: usize) -> Vec<Thing> {
     self.projected.take();
+    self.store_rows(batch, defects, offset)
+  }
+}
+
+impl Columns {
+  fn store_rows(&mut self, batch: &Batch<'_>, mut defects: Defects, offset: usize) -> Vec<Thing> {
+    self.tree.take();
     let kind = self.layout[usize::from(batch.kind)].clone();
 
     let schema = Arc::clone(&self.schema);
@@ -672,7 +730,9 @@ impl Map {
     }
     changed
   }
+}
 
+impl Map {
   /// Whether everything in a batch fits together and to the layout.
   ///
   /// # Errors
@@ -749,7 +809,9 @@ impl Map {
     }
     Ok(())
   }
+}
 
+impl Columns {
   /// Fill a column that [`Map::fits`] looked at.
   fn add_cells(&mut self, batch: &Batch<'_>, property: usize, cells: &Cells<'_>, placed: &[Option<usize>]) {
     let table = &mut self.tables[usize::from(batch.kind)];
@@ -808,7 +870,9 @@ impl Map {
 
     there
   }
+}
 
+impl Map {
   // Withdrawing a table removes its rows AND the evidence of completeness.
   // A row removal alone leaves a supplied, possibly empty table.
   pub(crate) fn withdraw(&mut self, kind: u8) {
@@ -901,7 +965,8 @@ impl Map {
       }
     }
     if let Some(id) = unknown {
-      self.incomplete.insert(property, Incomplete::Incoming(id.into()));
+      let incoming = Incomplete::Incoming(id.into());
+      self.incomplete.insert(property, incoming);
     } else if let Some(name) = missing {
       self.incomplete.insert(property, Incomplete::Table(name.clone()));
     }
