@@ -12,7 +12,11 @@ class SchemaError(Exception):
 
 
 class NoVerdict(Exception):
-    """There is no way to know. Say why, and what is missing.
+    """Signal a gap for one measurement.
+
+    Give the reason and the affected thing, for example
+    `raise NoVerdict("cannot_measure", tree)`. An unrecognised
+    reason raises SchemaError.
 
     A rule seldom raises it by hand: reading what the data does not have does
     it. The reasons are

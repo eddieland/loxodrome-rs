@@ -412,3 +412,11 @@ hunt: hunt-grid measures ## Compare park rules and generated rules in three host
 	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
 	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)
+
+.PHONY: docs-site
+docs-site: ## Build the Python manual without compiling Rust
+	uv run --no-project --python 3.12 --with-requirements docs/python/requirements.txt sphinx-build -E -W -b html docs/python target/docs-site
+
+.PHONY: docs-site-test
+docs-site-test: docs-site ## Check the manual's links and run its examples with a fresh wheel
+	uv run --no-project --python 3.12 --with-requirements docs/python/requirements.txt python docs/python/check.py

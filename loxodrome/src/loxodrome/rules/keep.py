@@ -58,7 +58,12 @@ def keep(path: Path | str, on: Map, judges: Iterable[Judge], *, record_passes: b
 
 
 def replay(path: Path | str) -> dict[str, Any]:
-    """Judge again with the saved inputs. Return the fresh report, including any refusal."""
+    """Judge a saved run using its own map and compiled modules.
+
+    Give a path to a kept file. Return the fresh report, including any
+    refusal. An unreadable or incompatible run raises SchemaError.
+    Use `lox replay` to compare the answers with the saved report.
+    """
     return _report(_again(open_run(Path(path)))[2])
 
 

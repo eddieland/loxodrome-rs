@@ -1,8 +1,7 @@
-"""Minimal Python surface for the loxodrome Rust kernels.
+"""Measure distances, bearings and polygon boundaries on Earth.
 
-Exports the constant, error types, and Rust-backed geometry wrappers. Keep this
-module's public API aligned with the compiled extension. Optional Shapely
-interop helpers live in `loxodrome.ext.shapely`.
+Use latitude first in degrees. Map rows for `loxodrome.rules` use the other
+order and a different scale, longitude first in integer nanodegrees.
 """
 
 from __future__ import annotations
@@ -43,6 +42,7 @@ from .ops import (
     hausdorff_polygon_boundary,
 )
 
+#: Mean radius of Earth in metres used for spherical distances.
 EARTH_RADIUS_METERS: Final[float] = float(_loxodrome_rs.EARTH_RADIUS_METERS)
 
 __all__ = (

@@ -23,11 +23,12 @@ class _TooLong(BaseException):
 
 @contextmanager
 def within(seconds: float, rule: Loaded) -> Iterator[None]:
-    """Run what is inside for so long at most, or as many times that as the rule may take: `budgets.toml`.
+    """Limit the time spent inside a block of interpreted Python.
 
-    Raises SchemaError with the line on which the rule was.
-
-    It needs an alarm of the system, which only the main thread has, and not on Windows. Elsewhere it does nothing.
+    The alarm uses `seconds` multiplied by the rule's budget in
+    `budgets.toml`. On timeout, raise SchemaError with a line number
+    when available. The alarm only works on the main thread on systems
+    with setitimer. On other threads and Windows the block runs unguarded.
     """
     if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
         yield

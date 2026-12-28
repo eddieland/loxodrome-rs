@@ -14,7 +14,12 @@ SECONDS = 10
 
 
 def check(schema: Schema, rule: Loaded) -> list[str]:
-    """What the examples of a rule expect and it does not say. Nothing if all is well."""
+    """Run a loaded rule's Python examples against the given schema.
+
+    Return a list of differences, empty if none were found. Check that
+    the rule actually supplies examples. Use `lox try` for compilation
+    and a map run.
+    """
     try:
         with within(SECONDS, rule):
             return _check(schema, rule)

@@ -24,7 +24,12 @@ __all__ = (
 
 
 class Ellipsoid:
-    """Immutable ellipsoid definition expressed in meters."""
+    """Define the equatorial and polar radii in metres, in that order.
+
+    Both axes must be finite and positive. The major axis must be at least
+    as long as the minor axis. Bad dimensions raise InvalidGeometryError.
+    Use `Ellipsoid.wgs84()` for Earth.
+    """
 
     __slots__ = ("_handle",)
 
@@ -81,7 +86,17 @@ class Ellipsoid:
 
 
 class Point:
-    """Immutable geographic point expressed in degrees."""
+    """A position in degrees, latitude first.
+
+    Give `lat` from −90 to 90 and `lon` from −180 to 180, inclusive.
+    InvalidGeometryError covers out-of-range values, infinities, NaN and
+    booleans. A swapped pair can still fall in range. Use named arguments
+    when reading a table.
+
+    >>> from loxodrome import Point
+    >>> Point(lat=4, lon=120).to_tuple()
+    (4.0, 120.0)
+    """
 
     __slots__ = ("_handle",)
 
@@ -102,7 +117,7 @@ class Point:
         return float(self._handle.lon)
 
     def to_tuple(self) -> PointTuple:
-        """Return a tuple representation for interoperability."""
+        """Return (latitude, longitude) in degrees."""
         return self._handle.to_tuple()
 
     def __iter__(self) -> Iterator[float]:
@@ -127,7 +142,12 @@ class Point:
 
 
 class Point3D:
-    """Immutable geographic point with altitude."""
+    """A position in degrees and a height in metres above the ellipsoid.
+
+    Use the latitude and longitude ranges of Point. Negative heights are
+    allowed. InvalidGeometryError covers invalid angles and non-finite
+    heights. Convert heights to a common datum before comparing them.
+    """
 
     __slots__ = ("_handle",)
 
@@ -159,7 +179,7 @@ class Point3D:
         return float(self._handle.altitude_m)
 
     def to_tuple(self) -> Point3DTuple:
-        """Return a tuple representation for interoperability."""
+        """Return latitude, longitude and altitude in constructor order."""
         return self._handle.to_tuple()
 
     def __iter__(self) -> Iterator[float]:
@@ -260,7 +280,12 @@ def _coerce_point_like(value: Point | PointTuple) -> PointTuple:
 
 
 class BoundingBox:
-    """Immutable geographic bounding box expressed in degrees."""
+    """Clip by south, north, west and east limits in degrees, including the edges.
+
+    For a box crossing the date line, put the larger longitude first,
+    as in `BoundingBox(-5, 5, 175, -175)`. Invalid angles or a minimum
+    latitude above the maximum raise InvalidGeometryError.
+    """
 
     __slots__ = ("_handle",)
 
@@ -334,7 +359,15 @@ class BoundingBox:
 
 
 class Polygon:
-    """Immutable polygon boundary consisting of an exterior ring and optional holes."""
+    """A closed exterior ring and optional closed holes in latitude, longitude degrees.
+
+    Repeat the first vertex at the end of each ring. Supply Point objects or
+    pairs. Draw the exterior counterclockwise and holes clockwise with east
+    to the right. Bad coordinates, short or open rings and wrong winding
+    raise InvalidGeometryError. A hole whose first vertex lies outside can
+    raise InvalidBoundingBoxError. Check the rest of the hole and any
+    self-intersections separately.
+    """
 
     __slots__ = ("_handle",)
 
@@ -359,7 +392,11 @@ class Polygon:
 
 
 class LineString:
-    """Immutable LineString defined by ordered vertices in degrees."""
+    """Join ordered Points or (latitude, longitude) pairs in degrees.
+
+    Consecutive duplicates collapse. Fewer than two distinct vertices or
+    invalid coordinates raise InvalidGeometryError.
+    """
 
     __slots__ = ("_handle",)
 
@@ -378,7 +415,18 @@ class LineString:
         max_segment_angle_deg: float | None = 0.1,
         sample_cap: int = 50_000,
     ) -> list[Point]:
-        """Return densified samples honoring spacing knobs and caps."""
+        """Sample each great-circle arc, including the ends, in vertex order.
+
+        Give a positive maximum step in metres, a positive central angle in
+        degrees, or both. The tighter bound wins. Use None to disable a
+        bound. A nonpositive step can silently leave an arc unsampled.
+        Two absent bounds or too many samples raise InvalidGeometryError.
+
+        >>> from loxodrome import LineString
+        >>> line = LineString([(0, 0), (0, 1)])
+        >>> len(line.densify(None, 0.6))
+        3
+        """
         samples = self._handle.densify(max_segment_length_m, max_segment_angle_deg, int(sample_cap))
         return [Point._from_handle(sample) for sample in samples]
 

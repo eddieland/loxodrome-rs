@@ -1,0 +1,7 @@
+<nav class="channels" aria-label="Documentation version">
+  Python ·
+  {% for slug in (['latest', 'stable'] if stable or channel == 'stable' else ['latest']) %}
+    {% if slug == channel %}<strong aria-current="page">{{ slug }}</strong>
+    {% else %}<a href="/en/{{ slug }}/">{{ slug }}</a>{% endif %}
+  {% endfor %}
+</nav>
