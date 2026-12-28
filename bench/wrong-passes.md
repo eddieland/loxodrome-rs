@@ -161,6 +161,17 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   that the unpinned station fits the budget. A genuine crossing still
   gets its reach. See `interpolating_a_link_cannot_create_reach`.
 
+* **A strict share off by the entire walk**. Use (0,0) to (742,996)
+  against (−2704286,−3614935) to (2691036,3627310). On the grid the
+  banks are parallel in direction (3,4). The exact clearance is 1000.5
+  mm throughout. The nearest profile subtracted two rounded products
+  and reported a share of 1 strictly below that limit, sufficient for
+  a minimum-share rule to pass. The correct share is 0. With the same
+  first bank and (−1357330,−1806905) to (1343651,1818674), the park's
+  `post.passage` also gave a wrong finding, 999 mm at a true 999.5.
+  Form the signed area exactly before division, as for a single foot.
+  See `parallel_banks_at_a_limit_have_nothing_below_it`.
+
 ## Independent checks
 
 [earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,
