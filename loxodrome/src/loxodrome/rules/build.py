@@ -280,11 +280,15 @@ def _validate(files: list[Path]) -> int:
     run = [sys.executable, "-m"]
     checked = subprocess.run(
         [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
-        stdout=subprocess.PIPE,
+        capture_output=True,
         text=True,
     )
-    if checked.stdout:
-        print(checked.stdout, file=sys.stderr, end="")
+    # mypy puts source diagnostics on stdout, even for syntax errors (exit 2).
+    # A missing module can instead give exit 1 and only a launcher error.
+    if checked.returncode and not checked.stdout.strip():
+        raise SchemaError(checked.stderr.strip() or f"mypy failed with exit {checked.returncode}")
+    if checked.stdout or checked.stderr:
+        print(checked.stdout + checked.stderr, file=sys.stderr, end="")
     if checked.returncode:
         if any(
             ('has no attribute "nearest"' in line and "GeoLine" in line)
@@ -301,9 +305,18 @@ def _validate(files: list[Path]) -> int:
         file=sys.stderr,
         flush=True,
     )
-    for step in (["format", "-q"], ["check", "-q", "--fix", "--output-format", "concise"]):
+    for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
         result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
         if result.returncode:
+            # The formatter reports parse errors on stderr. Keep the file and
+            # location so a bad rule can be set aside like a lint violation.
+            if step[0] == "format" and result.stderr.startswith("error: Failed to parse "):
+                print(result.stderr.removeprefix("error: Failed to parse "), file=sys.stderr, end="")
+                return result.returncode
+            if result.returncode != 1 or not result.stdout.strip():
+                raise SchemaError(
+                    (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
+                )
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
     return 0

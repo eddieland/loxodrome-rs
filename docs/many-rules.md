@@ -22,7 +22,8 @@ have no id to compare. Read stderr for compiler diagnostics.
 In `judge`, a failed build counts as an active stop even if the settings
 request a trial. Only a loaded trial reports under `tried`. An incomplete
 build returns 1 with or without `--spill`. A refused map takes precedence
-and returns 3. A setup failure such as a blocked cache path returns 2.
+and returns 3. A blocked cache path, a missing checker or invalid Ruff
+settings return 2. Read the setup error on stderr. There is no report.
 Fix the build before using `--keep`.
 
 ## What changed

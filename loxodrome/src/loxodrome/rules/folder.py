@@ -92,9 +92,14 @@ def _check(files: list[Path], validate: Callable[[list[Path]], int], errors: dic
                 errors.setdefault(known[name], line)
         remaining = [f for f in files if f not in errors]
         if len(remaining) == len(files):
-            # Diagnostics about a helper or a whole package may name no rule.
+            # Split only to trace a diagnostic in an imported helper to its callers.
+            # Retrying a failed tool once per rule would blame every file.
+            if not any(
+                line.partition(":")[0].endswith((".py", ".pyi")) and " error:" in line for line in output.splitlines()
+            ):
+                raise SchemaError(output.strip() or f"rule validation failed with exit {status}")
             if len(files) == 1:
-                errors[files[0]] = output.strip() or f"check failed with exit {status}"
+                errors[files[0]] = output.strip()
             else:
                 middle = len(files) // 2
                 _check(files[:middle], validate, errors)

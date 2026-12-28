@@ -100,6 +100,61 @@ def judge_both(garden: Path, code: int = 1) -> dict[str, Any]:
     return report
 
 
+@pytest.mark.parametrize("failure", ["mypy", "ruff", "config"])
+def test_validation_setup_failure(garden: Path, failure: str) -> None:
+    # The tool launched by python -m finds this local module. Use an isolated
+    # interpreter to hide site packages or run real Ruff with a broken config.
+    tool = "ruff" if failure == "config" else failure
+    if failure == "config":
+        (garden / "bad.toml").write_text('line-length = "bad"\n')
+        args = ["-I", "-m", "ruff", "--config", "bad.toml", "format", "rules"]
+        diagnostic = "bad.toml"
+    else:
+        args = ["-I", "-S", "-m", tool]
+        diagnostic = f"No module named {tool}"
+    (garden / f"{tool}.py").write_text(
+        "import subprocess, sys\n"
+        'with open("calls", "a") as log: print("call", file=log)\n'
+        f"raise SystemExit(subprocess.call([sys.executable, *{args!r}]))\n"
+    )
+    (garden / "spill").mkdir()
+    for flags in ([], ["--spill", "spill"]):
+        calls = garden / "calls"
+        calls.write_text("")
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", "judge", ".", "--map", "map.json", "--json", *flags],
+            cwd=garden,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2, result.stderr
+        assert not result.stdout and diagnostic in result.stderr
+        assert "set aside" not in result.stderr
+        assert calls.read_text().splitlines() == ["call"]
+
+
+@pytest.mark.parametrize("problem", ["helper", "formatter", "lint"])
+def test_validation_follows_the_bad_source(garden: Path, problem: str) -> None:
+    path = garden / "rules/b.py"
+    if problem == "helper":
+        (garden / "helper.py").write_text("def incomplete(\n")
+        path.write_text("import helper\n" + path.read_text())
+        diagnostic = "helper.py"
+    elif problem == "formatter":
+        # Let Ruff report the parse error before mypy can catch it.
+        (garden / "mypy.py").write_text("")
+        path.write_text("def incomplete(\n")
+        diagnostic = "rules/b.py:"
+    else:
+        path.write_text(path.read_text() + "\ndef undocumented(x: int) -> int:\n    return x\n")
+        diagnostic = "D103"
+    report = judge_both(garden)
+    assert list(report["builds"]) == ["swing.a", "swing.c"]
+    [stopped] = report["stopped"]
+    assert stopped["file"] == "rules/b.py" and diagnostic in stopped["why"]
+    assert report["findings"] and report["passed"] and report["gaps"]
+
+
 @pytest.mark.parametrize("bad_type", [False, True])
 def test_duplicate(garden: Path, bad_type: bool) -> None:
     path = garden / "rules/c.py"
