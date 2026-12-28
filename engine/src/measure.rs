@@ -5,28 +5,28 @@ use crate::frame::{
 };
 use crate::grid::{GridPosition, MAX_EXTENT_M, NDEG};
 use crate::map::{Map, Thing};
-
 /// Beyond this latitude nothing is drawn in meters.
 const NEAR_POLE_DEG: f64 = 89.0;
-
 /// A place on a thing: a drawn position, or some part of the way to the next.
 #[derive(Debug, Clone, Copy)]
 pub struct Place {
+  /// Map or temporary line number, `u32::MAX` for [`drawn_at`].
   pub thing: Thing,
+  /// Zero-based vertex at or immediately before the place.
   pub index: usize,
+  #[doc = "Fraction along the next chord. Zero at a vertex. The last edge of a ring\nwraps."]
   pub part: f64,
   // Among exact crossings on this edge that round to the same pin.
   pub(crate) occurrence: u32,
   interpolated_um: Option<f64>,
+  /// Pin rounded to the nanodegree grid. Distinct stations may share it.
   pub position: GridPosition,
+  /// Cartesian metres of the pin, independent of height.
   pub ecef: Ecef,
 }
 
 impl Place {
-  /// A position as drawn.
-  ///
-  /// # Panics
-  /// If the thing does not have so many.
+  #[doc = "A position as drawn.\n\n# Panics\nIf the thing does not have so many."]
   pub fn drawn(map: &Map, thing: Thing, index: usize) -> Self {
     Self {
       thing,
@@ -71,7 +71,9 @@ impl Place {
     }
   }
 
-  /// Height above zero in micrometers, in proportion between two positions.
+  /// Micrometres above the declared datum. An exact vertex only needs its
+  /// own reading. Interpolation needs both neighbours and uses the station
+  /// before rounding the pin. Missing or invalid evidence gives `None`.
   pub fn height_um(&self, map: &Map) -> Option<f64> {
     if self.part == 0.0 {
       Some(map.height_um(self.thing, self.index)? as f64)
@@ -81,9 +83,7 @@ impl Place {
   }
 }
 
-/// A place on nothing: so many meters east and north of a position, in the
-/// plane that touches the Earth there, turned to the left. `None` beyond
-/// [`NEAR_POLE_DEG`], and where that plane does not hold.
+#[doc = include_str!("docs/measure-drawn_at.md")]
 pub fn drawn_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, [x, y]: [f64; 2]) -> Option<Place> {
   let near = x.hypot(y) <= MAX_EXTENT_M;
   if !(near && lat_deg.abs() <= NEAR_POLE_DEG && lon_deg.abs() <= 180.0) {
@@ -144,7 +144,9 @@ impl Home {
       self.frame
     }
   }
-  /// Distance seen from above, in micrometers.
+  /// Horizontal micrometres, zero for equal pins. Above 20 km return the
+  /// straight chord. Otherwise use the projected integer grid, moving the
+  /// origin to `one` if it is more than 20 km from home.
   pub fn distance_um(&self, one: &Place, other: &Place) -> f64 {
     let direct_m = chord_m(one.ecef, other.ecef);
     if direct_m > MAX_EXTENT_M {
@@ -156,6 +158,8 @@ impl Home {
 }
 
 /// Whether an area holds a place. Its border belongs to it.
+/// False for empty input or beyond 20 km of the first vertex.
+/// Tests crossings of a ray in the first vertex's plane.
 pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
   let Some(&first) = map.ecef(area).first() else {
     return false;
@@ -196,6 +200,8 @@ pub(crate) fn crosses_ray(a: PlanePoint, b: PlanePoint, point: PlanePoint) -> Op
 }
 
 /// Size of an area in square meters. `None` if it has no positions.
+/// Project to the first vertex's plane. Self contacts require splitting
+/// into bands and counting alternating spans. No height contribution.
 pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
   if map.ecef(area).is_empty() {
     return None;
@@ -203,18 +209,14 @@ pub fn size_m2(map: &Map, area: Thing) -> Option<f64> {
   let ring = area_frame(map, area).project_all(map.ecef(area));
   Some(crate::fill::size_m2(&ring))
 }
-
-/// Length of a line in micrometers. `None` if it has no positions.
+#[doc = include_str!("docs/measure-length_um.md")]
 pub fn length_um(map: &Map, line: Thing) -> Option<f64> {
   let drawn = map.ecef(line);
   // Edges are chords, so their lengths add up in space without a plane.
   let meters: f64 = drawn.windows(2).map(|edge| chord_m(edge[0], edge[1])).sum();
   (!drawn.is_empty()).then_some(meters * 1e6)
 }
-
-/// The nearest place of a line or of the border of an area, seen from above. Of
-/// equally near ones, the first. `None` if it has no positions, or lies too far
-/// away for a plane.
+#[doc = include_str!("docs/measure-nearest.md")]
 pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Place> {
   let drawn = map.ecef(line);
   if drawn
@@ -227,7 +229,6 @@ pub fn nearest(map: &Map, home: &Home, line: Thing, from: &Place) -> Option<Plac
   let foot = nearest_edge(map, frame, line, frame.project(from.ecef))?;
   Some(foot.place(map, line))
 }
-
 /// Retain the distance before converting the fraction to a grid position.
 pub(crate) struct Foot {
   pub distance_um: f64,
@@ -251,7 +252,6 @@ impl Foot {
     }
   }
 }
-
 /// The closest edge of a drawing, including the closing edge of an area.
 pub(crate) fn nearest_edge(map: &Map, frame: LocalFrame, line: Thing, here: PlanePoint) -> Option<Foot> {
   let drawn = map.ecef(line);

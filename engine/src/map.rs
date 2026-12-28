@@ -1,5 +1,4 @@
-//! What a map holds: things of numbered kinds, their positions, columns and
-//! links.
+#![doc = "What a map holds: things of numbered kinds, their positions, columns and\nlinks."]
 
 mod lines;
 mod names;
@@ -23,15 +22,16 @@ use crate::measure::Projected;
 use crate::nearby::Tree;
 use crate::schema::Schema;
 
-/// A thing. An id has its number even if the thing is not on the map, so a link
-/// that leads nowhere is a number without a kind.
+/// Map-local number, stable across edits of an id. A link may allocate it
+/// before its row arrives. Check [`Map::kind`] for [`NOT_HERE`].
+/// Numbers from [`crate::made::FIRST`] identify temporary lines.
 pub type Thing = u32;
 
 /// Kind of a thing that is not on the map.
 pub const NOT_HERE: u8 = u8::MAX;
-/// A number that the data does not have.
+/// Missing numeric evidence. Test with `is_nan()`, never equality.
 pub const UNKNOWN: f64 = f64::NAN;
-/// A number that the data says is empty.
+/// Positive infinity encodes known absence, distinct from [`UNKNOWN`].
 pub const EMPTY: f64 = f64::INFINITY;
 /// A text that the data does not have.
 pub const TEXT_UNKNOWN: u32 = u32::MAX;
@@ -54,7 +54,9 @@ pub enum Shape {
   #[default]
   /// It has no position, such as a maker.
   None,
+  /// One position, with zero plan length.
   Point,
+  /// An open path in survey order. Heights are a separate column.
   Line,
   /// A ring. Its first position closes it.
   Area,
@@ -75,8 +77,7 @@ pub(crate) enum Holds {
 /// Something that things of a kind have.
 #[derive(Debug, Clone)]
 pub(crate) struct Property {
-  /// Its number in the whole schema. A property that several kinds share has
-  /// one number.
+  #[doc = "Its number in the whole schema. A property that several kinds share has\none number."]
   pub number: usize,
   pub name: String,
   pub holds: Holds,
@@ -89,7 +90,6 @@ pub(crate) struct Kind {
   pub shape: Shape,
   pub properties: Vec<Property>,
 }
-
 /// Some links for each thing of one kind.
 #[derive(Debug, Default)]
 struct Links {
@@ -119,8 +119,7 @@ enum Column {
 struct Table {
   things: Vec<Thing>,
   plans: lines::Plans,
-  /// The host supplied this table, possibly empty. A window can
-  /// further limit where that answer is complete.
+  #[doc = "The host supplied this table, possibly empty. A window can\nfurther limit where that answer is complete."]
   is_told: bool,
   columns: Vec<Option<Column>>,
 }
@@ -134,48 +133,55 @@ pub(crate) enum Incomplete {
 }
 
 pub(crate) type Coverage = BTreeMap<usize, Incomplete>;
-
-/// Rows of one kind, column by column.
+/// Parallel input columns for one table. Use [`Map::fits`] to check lengths
+/// and types before [`Map::add`]. Geometry defects can still reject a row.
 #[derive(Debug, Default)]
 pub struct Batch<'a> {
+  /// Concrete table number from [`Schema::kind`].
   pub kind: u8,
+  /// One unique id per row. Reusing an existing id edits that thing.
   pub ids: Vec<&'a str>,
+  /// Optional flat height column in micrometres, in vertex order.
   pub survey: Survey,
-  /// Where the positions of each thing begin, and where the last ones end.
+  #[doc = "Nondecreasing vertex offsets. Start at zero and append the total.\nAn empty batch still needs `[0]`."]
   pub starts: Vec<u32>,
+  /// Latitudes in nanodegrees, inclusive from −90° to 90°.
   pub lat_ndeg: Vec<i64>,
+  /// East longitudes in nanodegrees in [−180°, 180°). Zero at the poles.
   pub lon_ndeg: Vec<i64>,
   /// Number of a property, and a cell for each thing.
   pub cells: Vec<(usize, Cells<'a>)>,
 }
-
-/// One column.
+/// Values of one non-geometry property in [`Batch::ids`] order.
 #[derive(Debug)]
 pub enum Cells<'a> {
-  /// With [`UNKNOWN`] and [`EMPTY`].
+  /// Engine counts with magnitude below 2⁵³, [`UNKNOWN`] or [`EMPTY`].
   Numbers(Vec<f64>),
+  /// One borrowed string or explicit state per row. Interned on insertion.
   Texts(Vec<Text<'a>>),
-  /// For each thing where its links begin and how many there are, `None` if the
-  /// data does not say.
+  #[doc = "For each thing where its links begin and how many there are, `None` if the\ndata does not say."]
   Links(Vec<Option<(u32, u32)>>, Vec<&'a str>),
 }
-
-/// A cell with a text.
+/// Keep the difference between missing evidence and a known absence on import.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Text<'a> {
+  /// Literal text. The empty string still gets a number.
   Is(&'a str),
+  /// Known absence, stored as [`TEXT_EMPTY`].
   Empty,
+  /// No evidence, stored as [`TEXT_UNKNOWN`].
   Unknown,
 }
-
 /// Recover a table id without keeping a second copy of its text.
 #[derive(Debug, Clone, Copy, Deserialize, serde::Serialize)]
 pub struct TableId {
+  /// Source table number, retained for report references.
   pub kind: u8,
+  /// UTF-8 bytes to skip in the map id to recover the source id.
   pub prefix_bytes: u8,
+  /// Restore an integer in the report instead of quoting the suffix.
   pub integer: bool,
 }
-
 /// A forward id without a row. Only a complete survey can establish a fault.
 #[derive(Debug)]
 enum MissingTarget {
@@ -183,7 +189,6 @@ enum MissingTarget {
   Outside(u8),
   Fault(serde_json::Value),
 }
-
 // A checked longitude fits in 39 signed bits and a latitude in 38.
 // Store the low five bytes of each. Projection still uses the original i64s.
 #[derive(Debug, Clone, Copy)]
@@ -204,27 +209,24 @@ impl PackedPosition {
     GridPosition { lat_ndeg, lon_ndeg }
   }
 }
-
 /// The same columns and tree for every reader. Only the session may
-/// lend them to other threads. Scratch lines and nearest projections
-/// always belong to a single reader.
+#[doc = "lend them to other threads. Scratch lines and nearest projections\nalways belong to a single reader."]
 #[derive(Debug, Default)]
 pub struct Map {
   data: Arc<Columns>,
   pub(crate) projected: RefCell<Option<Projected>>,
   pub(crate) made: Made,
 }
-
 /// Stored rows and indices, exposed through [Map].
 #[derive(Debug, Default)]
 pub struct Columns {
+  /// Numbering used by all columns. Reopen the map to change it.
   pub schema: Arc<Schema>,
   /// Ids of things, on the map or only linked to. The number is the [`Thing`].
   pub ids: Names,
   /// Indexed by thing for a map imported from tables. Empty for row maps.
   pub table_ids: Vec<Option<TableId>>,
-  /// Supplied fields before the table loader filled omitted columns with
-  /// unknowns.
+  #[doc = "Supplied fields before the table loader filled omitted columns with\nunknowns."]
   pub table_columns: BTreeMap<String, Vec<String>>,
   /// Texts of all columns.
   pub texts: Names,
@@ -236,8 +238,7 @@ pub struct Columns {
   /// For each thing its kind, and its row among those of its kind.
   kinds: Vec<u8>,
   rows: Vec<u32>,
-  /// Only when a skipped row or an edit made the source and storage rows
-  /// differ.
+  #[doc = "Only when a skipped row or an edit made the source and storage rows\ndiffer."]
   source_rows: HashMap<Thing, usize>,
   /// For each thing where its positions are, and how many.
   first: Vec<u32>,
@@ -250,8 +251,7 @@ pub struct Columns {
   tables: Vec<Table>,
   /// Enough information to withhold a verdict wherever a row is missing.
   pub(crate) omitted: Vec<Omitted>,
-  /// One diagnosis per forward property with absent targets. Rebuilt on
-  /// connect.
+  #[doc = "One diagnosis per forward property with absent targets. Rebuilt on\nconnect."]
   missing_targets: BTreeMap<(Thing, usize), MissingTarget>,
   /// Distinguish anonymous occurrences from different submissions.
   pub(crate) edit: usize,
@@ -298,10 +298,7 @@ impl Map {
     }
   }
 
-  /// A map with nothing on it.
-  ///
-  /// # Errors
-  /// Says what in the schema leads nowhere.
+  #[doc = "Allocate empty tables.\n\n# Errors\nUnresolved reverse link in the layout."]
   pub fn new(schema: Schema) -> Result<Self, String> {
     let layout = schema.columns()?;
     Ok(Self {
@@ -316,7 +313,8 @@ impl Map {
     })
   }
 
-  /// Where everything lies. The first call after a change makes it.
+  /// Build the spatial index lazily on the first query after an edit.
+  /// Further calls borrow it without copying the positions.
   pub fn tree(&self) -> &Tree {
     self.tree.get_or_init(|| Tree::new(self))
   }
@@ -333,6 +331,8 @@ impl Map {
   }
 
   /// Everything of one kind, in the order in which it came.
+  /// An unknown kind yields nothing. Scans the table, including obsolete rows.
+  /// For rule jobs that include rejected subjects use [`Map::subjects`].
   pub fn things(&self, kind: u8) -> impl Iterator<Item = Thing> + '_ {
     let table = self.tables.get(usize::from(kind));
     let all = table.map_or(&[][..], |table| &table.things[..]);
@@ -347,8 +347,8 @@ impl Map {
     let first = self.first.get(at).map_or(0, |&first| first as usize);
     first..first + self.count.get(at).map_or(0, |&count| count as usize)
   }
-
-  /// Positions of a thing in space, in meters. None if it is not on the map.
+  /// Borrow the plan vertices in Cartesian metres. Empty for a missing
+  /// thing or one without positions. Never includes survey height.
   pub fn ecef(&self, thing: Thing) -> &[Ecef] {
     if thing >= made::FIRST {
       return self.made.get(thing).map_or(&[], |line| &line.ecef);
@@ -356,10 +356,10 @@ impl Map {
     &self.ecef[self.range(thing)]
   }
 
-  /// One position of a thing.
-  ///
+  /// Return a zero-based vertex, without height. Check
+  #[doc = "`index < map.ecef(thing).len()` first. A larger index can read another\nrow in the same backing array.\n"]
   /// # Panics
-  /// If it does not have so many: see [`Map::ecef`].
+  /// If the index is outside the backing array, or outside a temporary line.
   pub fn position(&self, thing: Thing, index: usize) -> GridPosition {
     if let Some(line) = self.made.get(thing) {
       return line.positions[index];
@@ -367,8 +367,8 @@ impl Map {
     let at = self.range(thing).start + index;
     self.positions[at].grid()
   }
-
   /// Survey reading at this vertex, if available, in whole micrometers.
+  /// Missing sample, invalid survey, unknown thing or bad index gives `None`.
   pub fn height_um(&self, thing: Thing, index: usize) -> Option<i64> {
     if let Some(line) = self.made.get(thing) {
       return line.height_um(index);
@@ -383,7 +383,8 @@ impl Map {
     Some((column, self.rows[thing as usize] as usize))
   }
 
-  /// Whether something on the map has this column at all.
+  /// Search for a table with this column and at least one live row.
+  /// The value in a particular row may still be unknown.
   pub fn has_column(&self, property: usize) -> bool {
     let mut tables = (0..).zip(&self.tables);
     tables.any(|(kind, table)| {
@@ -417,7 +418,6 @@ impl Map {
     }
     missing
   }
-
   /// Give an actual rejection priority over a possible absence elsewhere
   /// in the same list. Each occurrence can have a different cause.
   pub(crate) fn link_failure(
@@ -470,8 +470,8 @@ impl Map {
   pub(crate) fn area_kind(&self, kind: u8) -> bool {
     self.layout.get(kind as usize).is_some_and(|k| k.shape == Shape::Area)
   }
-
-  /// A number, [`UNKNOWN`] or [`EMPTY`].
+  /// Raw engine count, [`UNKNOWN`] for a missing row or wrong column,
+  /// [`EMPTY`] for known absence. No conversion or rounding on read.
   pub fn number(&self, thing: Thing, property: usize) -> f64 {
     match self.column(thing, property) {
       Some((Column::Numbers(all), row)) => all[row],
@@ -486,15 +486,15 @@ impl Map {
       _ => TEXT_UNKNOWN,
     }
   }
-
   /// Things that a property links to. `None` if the data does not say.
+  /// A known empty list gives `Some(&[])`. An incomplete reverse lookup
+  /// can give `None`. A returned id may itself have no live row.
   pub fn links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
     if self.blocked_incoming(thing, property).is_some() {
       return None;
     }
     self.recorded_links(thing, property)
   }
-
   // Internal storage, also used after checking the evidence for a read.
   pub(crate) fn recorded_links(&self, thing: Thing, property: usize) -> Option<&[Thing]> {
     match self.column(thing, property) {
@@ -526,16 +526,16 @@ impl Columns {
 }
 
 impl Map {
-  /// Add rows. A row with wrong positions, or without any, is left out and
-  /// listed in `problems`. They replace what is there with the same ids. A
-  /// row that is left out takes the thing of before off the map, so an edited
-  /// map says the same as one that is read anew.
-  ///
-  /// Returns the things that came, changed or left.
+  /// Insert or replace rows by id. A rejected drawing can remove an earlier
+  /// live row. The returned numbers include removals. Finish a group of edits
+  #[doc = "with [`Map::connect`]. Use [`Map::validation`] for evidence about defects.\n"]
+  /// An empty batch can still mark a table as supplied. Omitted cells
+  /// on a replacement row become unknown. The check scans all rows and
+  /// builds a set of ids.
   ///
   /// # Errors
-  /// Says which id appears twice, or which columns do not fit together. Then
-  /// the map is as it was.
+  /// Rejects duplicate input ids, incompatible columns and invalid offsets
+  /// before changing the map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
     self.fits(batch)?;
     let mut bad = Defects::default();
@@ -729,10 +729,10 @@ impl Columns {
 }
 
 impl Map {
-  /// Whether everything in a batch fits together and to the layout.
-  ///
-  /// # Errors
-  /// As [`Map::add`], which takes a batch exactly if this is well.
+  /// Check the table, ids, offsets, column types, numeric ranges and survey
+  /// alignment without storing rows. Scans the input and indexes ids in memory.
+  #[doc = "A successful check does not validate the shape of a drawing.\n\n# Errors"]
+  /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
     let kind = self.layout.get(usize::from(batch.kind));
     let kind = kind.ok_or("there is no such kind")?;

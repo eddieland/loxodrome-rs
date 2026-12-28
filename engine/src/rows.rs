@@ -391,11 +391,39 @@ pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce()
   Ok(map)
 }
 
-/// Add, replace and take away things, and connect them. If it does not fit,
-/// the map stays as it was.
+/// Apply a JSON update by id, then rebuild links. Always give
+/// `"crs":"OGC:CRS84"`. Rows replace earlier values. Omitting a cell
+/// can make it unknown. A bad drawing can remove the old row while
+/// the edit succeeds. Inspect [`Map::validation`] after editing.
+/// An omitted `covers` leaves the window alone. `null` clears it.
+///
+/// ```
+/// # fn main() -> Result<(), String> {
+/// use loxodrome_engine::map::Map;
+/// use loxodrome_engine::rows;
+/// use loxodrome_engine::schema::Schema;
+/// # use serde_json::json;
+/// # let mut layout = json!({"format":3,"crs":"OGC:CRS84","name":"park",
+/// #     "version":1,"limits_by":[],"quantities":{},"kinds":[{"name":"gate",
+/// #     "number":0,"is":[],"properties":[{"number":0,"name":"geometry",
+/// #     "type":"point","optional":false,"link":"","at_least":0,
+/// #     "required":true,"severity":"error"}]}]});
+/// # layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
+/// # let layout = layout.to_string();
+/// let mut map = Map::new(Schema::read(&layout)?)?;
+/// let gate = r#"{"crs":"OGC:CRS84","gate":[{"id":"hill","geometry":[3,4]}]}"#;
+/// rows::edit(&mut map, gate)?;
+/// let id = map.ids.find("hill").unwrap();
+/// assert_eq!(map.position(id, 0).lon_ndeg, 3);
+/// rows::edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["hill"]}"#)?;
+/// assert!(map.ecef(id).is_empty());
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
-/// Says what does not fit.
+/// A fatal decoding, table or coverage error leaves the map unchanged.
+/// Recoverable row defects are reported separately.
 pub fn edit(map: &mut Map, text: &str) -> Result<Changed, String> {
   edit_observed(map, text, || || ())
 }

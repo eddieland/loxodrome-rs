@@ -3,7 +3,7 @@
 ## Findings to settle before release
 
 These checks describe the current code. The documentation branch leaves
-its behaviour and public surface alone. Coordinates below are invented
+its behaviour and public surface alone. The distance checks use invented
 `Point::new(latitude, longitude)` pairs in degrees.
 
 | Previous claim or assumption | Small check and result |
@@ -16,6 +16,11 @@ its behaviour and public surface alone. Coordinates below are invented
 | [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Chamfer treats maxima within 10⁻¹² m as tied. |
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. A bare example cannot distinguish this case from a pass. |
 | [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A native caller can supply `run` a judge returning `Ok(measured(1_i64))`. The safe entry point then writes to address 16. `printed::made` also installs a hook that writes to module memory on panic. This finding follows from the call paths. Do not execute these cases natively. |
+| [A bad vertex index panics](../engine/src/map.rs) | Put two gates in one batch with positions `[0,0]` and `[30000,0]` in nanodegrees, longitude first. `map.position(first, 1)` returned the second gate. Check the index against `map.ecef(first).len()` before use. An absent thing can also start at offset zero. |
+| [Bad settings input gives an error](../engine/src/settings.rs) | With the gate layout, `settings::fill(&layout, "[]", "")` panicked on a mutable JSON index. Validate the outer object first. |
+| [The rule text lookup detects a missing table](../engine/src/judge.rs) | Open the gate layout and supply only `{"crs":"OGC:CRS84"}`. `rule_texts` can succeed with no gates. It compares layout digests. Ask `session::missing_tables` separately. |
+| [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
+| [A readable rule section means a rule](../host/src/lib.rs) | A WebAssembly header with just a `rule` custom section containing `?` makes `says` return `Ok("?")`. `Rule::new` rejects it. |
 
 Two further numerical limits matter at the edges. The 3D chord from
 `(90,0,0)` to `(90,180,0)` was about 7.84 × 10⁻¹⁰ m. The two surface
@@ -39,6 +44,19 @@ axes before adding them.
   before exposing them as long-term shortcuts. For example,
   `Distance::from_meters_unchecked(-1.0)` breaks the checked invariant.
 
+* Review `Map::position` and the public fields on `Place` and `Columns`.
+  A caller can give a place the wrong index or invalidate the link
+  between a row and its id. Prefer checked access through the map.
+* Keep engine calls such as `session::emit_gap`, `session::geometry_of`
+  and `judge::pieces::observe_link` together behind the host interface.
+  For example, the same property is numbered locally on emission and
+  globally at judgement. A normal caller should not need to translate it.
+* Review `host::asked`, `limit_profile`, `charge_profile` and `checked_read`
+  as a single operation for watch implementations. Calling just one
+  can omit either a fuel charge or the check for a blocked read. Keep
+  `budgets_given`, `grants_given` and `profile_given` with the command
+  parsers once their cross-crate users move.
+
 ## What readers could do
 
 Fresh readers received only a crate's built pages. A second reader
@@ -58,3 +76,12 @@ tried the same task after each change.
   can lose about 11.1 m. The computed 111.31949079064123 m differed
   from the ideal decimal equatorial arc by about 2.63 nm. The default
   sphere gave 111.19508023090353 m.
+* **Engine.** The first reader had to infer what `stricter: 1` meant
+  and noticed that the example skipped `rule_texts`. We added the
+  compatibility check, explained equality, and separated missing tables
+  from missing cells. The next reader first expected `optional: false`
+  to reject an omitted count. The explanation cleared that up. Both
+  programs ran with one pass at four steps and one finding at five.
+  Removing the count in the second program gave one `missing_value`
+  gap and no pass. We also exposed the reason numbers, exact keys and
+  the `main` wrapper that was missing from the visible example.

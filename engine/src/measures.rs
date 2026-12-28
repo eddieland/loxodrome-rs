@@ -54,11 +54,11 @@ fn on<T>(number: i32, call: impl FnOnce(&Module) -> Result<T, String>) -> Result
   })
 }
 
-/// Take the bytes of a module with measurements, for maps on this schema. Gives
-/// its number.
+/// Read a WebAssembly `measures` section against layout JSON. Keep the
+/// number on this thread and release it with [`drop_measures`].
 ///
 /// # Errors
-/// Says why it is none, or that the schema has another edition of it.
+/// Bad layout, missing declaration, incompatible words, format or edition.
 pub fn open_measures(layout: &str, module: &[u8]) -> Result<i32, String> {
   let schema = Schema::read(layout)?;
   let wrong = |error: serde_json::Error| format!("this does not say what is measured: {error}");
@@ -135,7 +135,8 @@ pub fn measures_texts(number: i32) -> Result<Vec<i32>, String> {
   on(number, |module| Ok(numbers_of(&module.section.texts)))
 }
 
-/// Free them.
+/// Release the thread-local slot if present. Even an unknown number returns
+/// zero.
 pub fn drop_measures(number: i32) -> i32 {
   MODULES.with_borrow_mut(|all| {
     if let Some(one) = usize::try_from(number).ok().and_then(|number| all.get_mut(number)) {

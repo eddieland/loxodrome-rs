@@ -26,16 +26,20 @@ const WHY: usize = 52;
 /// Of that text, in bytes.
 const LONGEST_WHY: usize = 300;
 
-/// What a rule asked of a measurement.
+/// Totals for one measured export while counting is enabled. Read via
+/// [`crate::Rule::costs`]. Durations vary even for equal step counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cost {
+  /// Measurement export name, used to combine costs across starts.
   pub name: String,
+  /// Invocations accumulated since counting began.
   pub calls: u64,
-  /// Words of the core that it asked.
+  /// Core calls inside this measurement. Each uses 5,000 fuel units.
   pub words: u64,
-  /// About as many as instructions, without what the words did.
+  /// Fuel after subtracting the fixed core charges. Includes metered profile
+  /// work.
   pub steps: u64,
-  /// With the words. Another one on each computer, and each time.
+  /// Elapsed wall time including the engine calls.
   pub time: Duration,
 }
 
@@ -544,7 +548,11 @@ pub fn charge_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::R
   Ok(())
 }
 
-/// Apply the same read barrier to ordinary, traced and piece imports.
+/// Return a successful import result unchanged. Call immediately after
+/// a map read, before any other import can change the status.
+///
+/// # Errors
+/// A blocked judgement or an invalid or expired geometry ticket.
 pub fn checked_read<T>(result: T) -> wasmtime::Result<T> {
   match session::read_status() {
     0 => Ok(result),

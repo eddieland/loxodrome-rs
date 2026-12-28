@@ -12,7 +12,10 @@ use crate::{Asked, Host, Measures, Rule, State, Sums, Watch, asked, checked_read
 
 /// A report in the usual form and one answer even for jobs that passed.
 pub struct Joined {
+  /// Combined active and trial results with schema evidence counted once.
   pub report: Value,
+  /// One answer per source job in ordinal order, including gaps from missing
+  /// workers.
   pub jobs: Vec<Answer>,
 }
 
@@ -138,6 +141,10 @@ impl Pieces {
     &self.inputs
   }
 
+  /// Assign a subject by its first position. Supply strictly increasing
+  /// longitude then latitude cuts in nanodegrees. A tie goes to the higher
+  /// cell. Empty cuts give one cell. `max_rows` limits expansion per job.
+  /// An exhausted budget can produce a gap in a successful cut.
   /// # Errors
   /// As [pieces::cut].
   pub fn cut(&self, data: &str, cuts: &Cuts, max_rows: usize) -> Result<Cut, String> {
@@ -194,6 +201,35 @@ impl Pieces {
     Ok(work.receipt)
   }
 
+  /// Reassemble in source order against the retained plan. A receipt
+  /// includes successful jobs even when passing keys were not requested.
+  ///
+  /// ```
+  /// # fn main() -> Result<(), String> {
+  /// use loxodrome_host::pieces::Pieces;
+  /// # let mut layout = serde_json::json!({"format":3,"crs":"OGC:CRS84","name":"park",
+  /// #     "version":1,"limits_by":[],"quantities":{},"kinds":[]});
+  /// # layout["digest"] = serde_json::json!(loxodrome_digest::of_layout(&layout));
+  /// # let layout = layout.to_string();
+  /// # let modules = [];
+  /// let mut park = Pieces::new(
+  ///   &layout,
+  ///   &modules,
+  ///   "",
+  ///   &Default::default(),
+  ///   &Default::default(),
+  /// )?;
+  /// let cuts = [vec![0], vec![]];
+  /// let cut = park.cut(r#"{"crs":"OGC:CRS84"}"#, &cuts, 500)?;
+  /// let mut replies = Vec::new();
+  /// for (piece, rows) in cut.plan.pieces.iter().zip(&cut.rows) {
+  ///   replies.push(park.work(piece, rows)?);
+  /// }
+  /// let result = park.join(&cut.plan, replies)?;
+  /// assert!(result.jobs.is_empty());
+  /// # Ok(())
+  /// # }
+  /// ```
   /// # Errors
   /// Refuses mixed or repeated replies. Missing replies give no verdict.
   pub fn join(&self, plan: &Plan, replies: Vec<Receipt>) -> Result<Joined, String> {

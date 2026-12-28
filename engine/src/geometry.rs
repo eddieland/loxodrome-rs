@@ -1,5 +1,4 @@
-//! What `engine.toml` declares: measured on lines, areas and places.
-//!
+#![doc = "What `engine.toml` declares: measured on lines, areas and places.\n"]
 //! [`Known`] says what is missing, because a rule shows that as its reason.
 
 use crate::frame::{LocalFrame, PlanePoint, chord_m};
@@ -11,8 +10,13 @@ use crate::nearby::{candidate, to_thing_um};
 
 /// A thing that has no extent, or lies too far away for a plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TooShort(pub Thing);
+pub struct TooShort(
+  /// The drawing that prevented the measurement.
+  pub Thing,
+);
 
+/// An unavailable measurement carries the offending thing. For
+/// `Known<Option<T>>`, `Ok(None)` means the absence itself is known.
 pub type Known<T> = Result<T, TooShort>;
 
 /// So near to a drawn position, in micrometers, a length ends there.
@@ -20,14 +24,12 @@ const ROUNDING_UM: f64 = 1.0;
 /// Parts of the way between two positions.
 const PARTS: i128 = 1 << 40;
 
-/// Lengths of the edges of a line in meters. They are chords, as in
-/// [`length_um`](crate::measure::length_um).
+#[doc = "Lengths of the edges of a line in meters. They are chords, as in\n[`length_um`](crate::measure::length_um)."]
 fn lengths_m(map: &Map, line: Thing) -> impl Iterator<Item = f64> {
   map.ecef(line).windows(2).map(|edge| chord_m(edge[0], edge[1]))
 }
 
-/// The place so many micrometers from the start of a line. `None` if there is
-/// none.
+#[doc = include_str!("docs/geometry-place_along.md")]
 pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>> {
   let last = map.ecef(line).len().checked_sub(1).ok_or(TooShort(line))?;
   if after_um < -ROUNDING_UM {
@@ -70,7 +72,7 @@ fn on_line(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<Place> {
   nearest(map, home, line, place).ok_or(TooShort(line))
 }
 
-/// Length of a line up to a place, in micrometers.
+#[doc = include_str!("docs/geometry-length_before.md")]
 pub fn length_before(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<f64> {
   let place = on_line(map, home, line, place)?;
   let before: f64 = lengths_m(map, line).take(place.index).sum();
@@ -86,8 +88,7 @@ fn degrees([from, to]: [PlanePoint; 2]) -> Option<f64> {
   ([east, north] != [0, 0]).then_some(if degrees < 360.0 { degrees } else { 0.0 })
 }
 
-/// The direction from one place to another. North is that of the first place.
-/// `None` if they are the same.
+#[doc = include_str!("docs/geometry-direction_deg.md")]
 pub fn direction_deg(place: &Place, towards: &Place) -> Known<Option<f64>> {
   if chord_m(place.ecef, towards.ecef) > MAX_EXTENT_M {
     return Err(TooShort(towards.thing));
@@ -96,8 +97,7 @@ pub fn direction_deg(place: &Place, towards: &Place) -> Known<Option<f64>> {
   Ok(degrees([place, towards].map(|one| north.project(one.ecef))))
 }
 
-/// The direction in which a line is drawn at a place: that of the part which
-/// begins there, and at the end that of the last one.
+#[doc = include_str!("docs/geometry-line_direction_deg.md")]
 pub fn line_direction_deg(map: &Map, home: &Home, line: Thing, place: &Place) -> Known<f64> {
   let place = on_line(map, home, line, place)?;
   let points = LocalFrame::at(place.position).project_all(map.ecef(line));
@@ -110,15 +110,14 @@ pub fn line_direction_deg(map: &Map, home: &Home, line: Thing, place: &Place) ->
     .ok_or(TooShort(line))
 }
 
-/// From one direction to another: above 0 to the right, up to 180, and below 0
-/// to the left.
+/// Signed change in degrees in (−180, 180] for finite bearings.
+/// Right is positive. Either half turn gives +180°. Equal bearings give zero.
 pub fn turn_deg(before: f64, after: f64) -> f64 {
   let turn = (after - before).rem_euclid(360.0);
   if turn > 180.0 { turn - 360.0 } else { turn }
 }
 
-/// How far a place lies to the left of the straight line through two others, in
-/// micrometers, and below 0 to the right. `None` if those two are the same.
+#[doc = include_str!("docs/geometry-left_of.md")]
 pub fn left_of(home: &Home, begin: &Place, end: &Place, place: &Place) -> Known<Option<f64>> {
   if begin.position == end.position {
     return Ok(None);
@@ -174,17 +173,19 @@ fn distance(map: &Map, home: &Home, from: &Place, other: Thing, what: Distance) 
   to_thing_um(map, &frame, &own, other, limit).ok_or(TooShort(other))
 }
 
-/// Minimum distance in micrometers to the filled drawing.
+#[doc = include_str!("docs/geometry-distance_to_thing.md")]
 pub fn distance_to_thing(map: &Map, home: &Home, thing: Thing, place: &Place) -> Known<f64> {
   distance(map, home, place, thing, Distance::FromPlace)
 }
 
 /// Minimum distance in micrometers to the outline, including its closing edge.
+#[doc = "Inside is generally positive. A place on the area itself gives zero.\n\n# Errors"]
+/// No edge or no usable local comparison. See [`thing_distance`].
 pub fn border_distance(map: &Map, home: &Home, area: Thing, place: &Place) -> Known<f64> {
   distance(map, home, place, area, Distance::ToBorder)
 }
 
-/// Minimum distance in micrometers between two complete drawings.
+#[doc = include_str!("docs/geometry-thing_distance.md")]
 pub fn thing_distance(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<f64> {
   if map.ecef(one).is_empty() {
     return Err(TooShort(one));
@@ -192,13 +193,12 @@ pub fn thing_distance(map: &Map, home: &Home, one: Thing, other: Thing) -> Known
   distance(map, home, &Place::drawn(map, one, 0), other, Distance::BetweenThings)
 }
 
-/// The nearest place of the border of an area.
+#[doc = include_str!("docs/geometry-border_nearest.md")]
 pub fn border_nearest(map: &Map, home: &Home, area: Thing, place: &Place) -> Known<Place> {
   nearest(map, home, area, place).ok_or(TooShort(area))
 }
 
-/// Where a line or a border meets another one, as places on the first in the
-/// order in which it is drawn.
+#[doc = include_str!("docs/geometry-crossings.md")]
 pub fn crossings(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<Vec<Place>> {
   let first = map.ecef(one).first().ok_or(TooShort(one))?;
   let second = map.ecef(other).first().ok_or(TooShort(other))?;
@@ -252,8 +252,12 @@ fn first_of((points, is_closed): &(Vec<PlanePoint>, bool), (index, along, whole)
   (if is_first { 0 } else { index }, 0, 1)
 }
 
-/// The same for a line with itself: each place where it comes to a place that
-/// it comes to again, once.
+/// Return self contacts in walking order, keeping the first occurrence
+/// at each rounded grid position. An ordinary bend is no crossing. See
+/// [`crate::meet::meet_itself`] for reversals. Worst case quadratic in edges.
+///
+/// # Errors
+/// If there are no positions.
 pub fn own_crossings(map: &Map, home: &Home, thing: Thing) -> Known<Vec<Place>> {
   if map.ecef(thing).is_empty() {
     return Err(TooShort(thing));
