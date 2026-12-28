@@ -2,13 +2,17 @@
 
 import math
 import random
+from collections import Counter
 from contextlib import closing
 from fractions import Fraction
 from pathlib import Path
 
 from loxodrome.rules import core
-from loxodrome.rules.load import schema_at
-from loxodrome.rules.run import Map
+from loxodrome.rules.load import Use, schema_at
+from loxodrome.rules.pieces import Pieces
+from loxodrome.rules.run import Judge, Map
+
+from tests.park_checks import Answers, Row, compare, module
 
 Point = tuple[int, int]
 Line = list[Point]
@@ -148,3 +152,39 @@ def test_contact_at_equal_fractions() -> None:
                 for section in (profile, core.along_slice(profile, 1, trim, 0)):
                     minimum = core.reading_length(core.along_read(section, 0, 0), 0)
                     assert math.isfinite(minimum) and (minimum == 0) == together, (rows, t, minimum)
+
+
+def _survey(rng: random.Random) -> tuple[Row, Answers]:
+    n = rng.randint(2, 7)
+    # Each partner zigzags across a subset of the measured vertices.
+    # At a vertex the adjacent heights are irrelevant.
+    heights = [rng.choice([None, 0, 1499, 1500, 1501, 1700, -1500]) for _ in range(n)]
+    left: Row = {"id": "L", "geometry": [[i * 626, 0, h] for i, h in enumerate(heights)], "is_wet": True}
+    answer: Answers = Counter()
+    others: list[Row] = []
+    for k in range(rng.randint(1, 4)):
+        name = f"R{k}"
+        steps = sorted(rng.sample(range(n), rng.randint(1, n)))
+        plan: list[list[int | None]] = []
+        for j, i in enumerate(steps):
+            d = 101 if j % 2 else -101
+            other = rng.choice([None, -1, 0, 1, 100, 1500])
+            plan.extend([[626 * i, d, 0], [626 * i, 0, other], [626 * i, -d, 0]])
+            h = heights[i]
+            outcome = "gap" if h is None or other is None else "fail" if abs(h - other) < 1500 else "pass"
+            answer[outcome, f"chute.crossings/L@{name}#{i}"] += 1
+        others.append({"id": name, "is_wet": False, "geometry": plan})
+    chutes = [left, *others]
+    rng.shuffle(chutes)
+    return {"crs": "OGC:CRS84", "chute": chutes}, answer
+
+
+def test_each_partner_keeps_its_own_height_gaps(tmp_path: Path) -> None:
+    rng = random.Random(883)
+    use = Use(Path("tests/park"))
+    name = "chute.crossings"
+    worker = Pieces(use.schema.layout, [module(use, name, tmp_path)], record_passes=True)
+    with closing(Judge(use.schema, use.rule(name))) as judge:
+        for _ in range(128):
+            rows, expected = _survey(rng)
+            compare(use, [judge], worker, rows, expected)

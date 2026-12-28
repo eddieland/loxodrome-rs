@@ -1,6 +1,5 @@
-"""Check every unordered pair, without using the engine's search or distances."""
+"""Check spatial and link horizons by enumerating pairs and branches."""
 
-import json
 import math
 import random
 from collections import Counter
@@ -11,9 +10,9 @@ from pathlib import Path
 
 from loxodrome.rules.load import Use
 from loxodrome.rules.pieces import Pieces
-from loxodrome.rules.run import Judge, Map
+from loxodrome.rules.run import Judge
 
-from tests.test_park_links import Answers, Row, _answers, _module
+from tests.park_checks import Answers, Row, compare, module
 
 DEG = 10**9
 HALF = 180 * DEG
@@ -73,25 +72,14 @@ def _posts(rng: random.Random, polar: bool) -> Iterator[list[Row]]:
 
 def test_pairs_across_cuts(tmp_path: Path) -> None:
     use = Use(Path("tests/park"))
-    worker = Pieces(use.schema.layout, [_module(use, "post.pair", tmp_path)], record_passes=True)
+    worker = Pieces(use.schema.layout, [module(use, "post.pair", tmp_path)], record_passes=True)
     rng = random.Random(379)
     with closing(Judge(use.schema, use.rule("post.pair"))) as judge:
         for _ in range(64):
             for polar in [False, True]:
                 for posts in _posts(rng, polar):
                     rows = {"crs": "OGC:CRS84", "post": posts}
-                    _compare(use, judge, worker, rows, _pairs(posts, polar))
-
-
-def _compare(use: Use, judge: Judge, worker: Pieces, rows: Row, expected: Answers) -> None:
-    with closing(Map.of_rows(use.schema, rows)):
-        said = judge.all(record_passes=True)
-        assert _answers(said.passed or [], said.findings, said.gaps) == expected, rows
-    cut = worker.cut(json.dumps(rows), [[0], [0]])
-    replies = [worker.work(p, data) for p, data in zip(cut["plan"]["pieces"], cut["rows"])]
-    report = worker.join(cut["plan"], reversed(replies))["report"]
-    assert not report["stopped"]
-    assert _answers(report["passed"], report["findings"], report["gaps"]) == expected, rows
+                    compare(use, [judge], worker, rows, _pairs(posts, polar))
 
 
 def _branches(rng: random.Random) -> Row:
@@ -132,12 +120,12 @@ def _depth(rows: Row, limit: int) -> str:
 def test_horizon_and_unfinished_branches(tmp_path: Path) -> None:
     rng = random.Random(391)
     use = Use(Path("tests/park"))
-    module = _module(use, "post.depth", tmp_path)
+    wasm = module(use, "post.depth", tmp_path)
     for limit in range(1, 5):
         profile = f'["post.depth"]\nversion=1\nwhy="Park survey"\nmax_levels={limit}'
-        worker = Pieces(use.schema.layout, [module], profile, record_passes=True)
+        worker = Pieces(use.schema.layout, [wasm], profile, record_passes=True)
         with closing(Judge(use.schema, use.rule("post.depth"), profile)) as judge:
             for _ in range(64):
                 rows = _branches(rng)
                 expected = Counter({(_depth(rows, limit), "post.depth/P"): 1})
-                _compare(use, judge, worker, rows, expected)
+                compare(use, [judge], worker, rows, expected)

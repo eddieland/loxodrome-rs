@@ -1,35 +1,15 @@
 """Compare forward and reverse readings on the same small park, whole and cut."""
 
-import json
 import random
 from collections import Counter
 from contextlib import ExitStack, closing
 from pathlib import Path
-from typing import Any
 
-from loxodrome.rules import core
 from loxodrome.rules.load import Use
 from loxodrome.rules.pieces import Pieces
-from loxodrome.rules.run import Judge, Map
+from loxodrome.rules.run import Judge
 
-Row = dict[str, Any]
-Answers = Counter[tuple[str, str]]
-
-
-def _module(use: Use, name: str, folder: Path) -> bytes:
-    rule = use.rule(name)
-    said = folder / f"{name}.json"
-    said.write_text(rule.said(use.schema))
-    wasm = folder / f"{name}.wasm"
-    assert core.command("compile", [str(rule.file), str(said), str(wasm), str(rule.times)]) == 0
-    return wasm.read_bytes()
-
-
-def _answers(passed: list[str], findings: list[Row], gaps: list[Row]) -> Answers:
-    counts = Counter(("pass", key) for key in passed)
-    counts.update(("fail", f["key"]) for f in findings if not f["rule"].startswith("schema."))
-    counts.update(("gap", g["key"]) for g in gaps)
-    return counts
+from tests.park_checks import Answers, Row, compare, module
 
 
 def _park(rng: random.Random) -> Row:
@@ -97,35 +77,23 @@ def test_posts_in_both_directions(tmp_path: Path) -> None:
     rng = random.Random(3928)
     use = Use(Path("tests/park"))
     names = ["post.load", "post.tether"]
-    worker = Pieces(use.schema.layout, [_module(use, name, tmp_path) for name in names], record_passes=True)
+    worker = Pieces(use.schema.layout, [module(use, name, tmp_path) for name in names], record_passes=True)
     with ExitStack() as stack:
         judges = [stack.enter_context(closing(Judge(use.schema, use.rule(name)))) for name in names]
         for _ in range(128):
             original = _park(rng)
             for rows in (original, _renamed(original)):
                 expected = _expected(rows)
-                whole: Answers = Counter()
-                with closing(Map.of_rows(use.schema, rows)):
-                    for judge in judges:
-                        said = judge.all(record_passes=True)
-                        whole.update(_answers(said.passed or [], said.findings, said.gaps))
-                assert whole == expected, (rows, whole - expected, expected - whole)
                 owners = {p["id"]: (rng.randrange(2), rng.randrange(2)) for p in rows["post"]}
-                cut = worker.cut(json.dumps(rows), [[0], [0]], owners=owners)
-                replies = [worker.work(piece, data) for piece, data in zip(cut["plan"]["pieces"], cut["rows"])]
-                joined = worker.join(cut["plan"], reversed(replies))
-                report = joined["report"]
-                assert not report["stopped"]
-                actual = _answers(report["passed"], report["findings"], report["gaps"])
-                assert actual == expected, (rows, actual - expected, expected - actual)
+                received = compare(use, judges, worker, rows, expected, owners)
                 # One job per first id. A gap on any occurrence wins even
                 # when other occurrences give both passes and findings.
                 jobs: dict[tuple[str, str], set[str]] = {}
                 for outcome, key in expected:
                     rule, first, *_ = key.split("/")
                     jobs.setdefault((rule, first), set()).add(outcome)
-                assert len(joined["jobs"]) == len(jobs)
-                for job in joined["jobs"]:
+                assert len(received) == len(jobs)
+                for job in received:
                     outcomes = jobs[names[job["rule"]], job["first"]]
                     status = "no_verdict" if "gap" in outcomes else "findings" if "fail" in outcomes else "passed"
                     assert job["status"] == status, (rows, job)
