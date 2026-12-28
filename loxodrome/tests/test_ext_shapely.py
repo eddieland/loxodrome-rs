@@ -94,3 +94,16 @@ def test_to_shapely_rejects_unknown_geometries() -> None:
 
     with pytest.raises(TypeError):
         to_shapely(Dummy())  # type: ignore[arg-type]
+
+
+def test_from_shapely_does_not_flatten_a_missing_first_height() -> None:
+    s = pytest.importorskip("shapely")
+    unknown = float("nan")
+    with pytest.raises(InvalidGeometryError, match="3D"):
+        from_shapely(s.LineString([(0, 0, unknown), (1, 0, 900)]))
+    with pytest.raises(InvalidGeometryError, match="heights"):
+        from_shapely(s.Polygon([(0, 0, unknown), (1, 0, 2), (1, 1, 3), (0, 1, 4)]))
+    point = s.Point(0, 0, unknown)
+    if s.get_coordinate_dimension(point) == 3:
+        with pytest.raises(InvalidGeometryError):
+            from_shapely(point)

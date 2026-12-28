@@ -11,6 +11,8 @@ from ..errors import InvalidGeometryError
 from ..geometry import BoundingBox, LineString, Point, Point3D
 
 try:
+    import numpy as np
+    import shapely
     from shapely.geometry import LineString as ShapelyLineString
     from shapely.geometry import Point as ShapelyPoint
     from shapely.geometry import Polygon as ShapelyPolygon
@@ -63,21 +65,25 @@ def to_shapely(geometry: Point | Point3D | BoundingBox | LineString) -> Any:
 
 def from_shapely(geometry: _PointLike | _PolygonLike) -> Point | Point3D | BoundingBox | LineString:
     """Convert a Shapely geometry into a loxodrome geometry."""
+    if getattr(geometry, "has_m", False):
+        raise InvalidGeometryError("An M coordinate is not a height.")
     if isinstance(geometry, ShapelyPoint):
         latitude: float = float(geometry.y)
         longitude: float = float(geometry.x)
-        if getattr(geometry, "has_z", False):
-            altitude_m: float = float(geometry.z)
-            return Point3D(latitude, longitude, altitude_m)
+        coords = _coordinates(geometry)
+        if coords.shape[1] == 3:
+            return Point3D(latitude, longitude, float(coords[0, 2]))
         return Point(latitude, longitude)
 
     if isinstance(geometry, ShapelyLineString):
-        if getattr(geometry, "has_z", False):
+        vertices = _coordinates(geometry)
+        if vertices.shape[1] == 3:
             raise InvalidGeometryError("3D LineStrings are not supported; drop Z or flatten before converting.")
-        coords = [(float(lat), float(lon)) for lon, lat in geometry.coords]
-        return LineString(coords)
+        return LineString([(float(lat), float(lon)) for lon, lat in vertices])
 
     if isinstance(geometry, ShapelyPolygon):
+        if _coordinates(geometry).shape[1] == 3:
+            raise InvalidGeometryError("A bounding box cannot keep polygon heights.")
         min_lon, min_lat, max_lon, max_lat = geometry.bounds
         rectangle = shapely_box(min_lon, min_lat, max_lon, max_lat)
         if not geometry.equals(rectangle):
@@ -88,3 +94,12 @@ def from_shapely(geometry: _PointLike | _PolygonLike) -> Point | Point3D | Bound
         "from_shapely expects shapely.geometry.Point (2D/3D) or a rectangular shapely.geometry.Polygon, "
         f"got {type(geometry).__name__}",
     )
+
+
+def _coordinates(geometry: Any) -> Any:
+    # Older GEOS can report XY when the first Z is NaN. Asking for Z
+    # recovers later heights, but also pads real XY with NaNs.
+    coords = shapely.get_coordinates(geometry, include_z=True)
+    if shapely.get_coordinate_dimension(geometry) == 2 and np.isnan(coords[:, 2]).all():
+        return coords[:, :2]
+    return coords

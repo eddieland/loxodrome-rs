@@ -115,25 +115,43 @@ def _report(on: Map) -> list[Any]:
         return answer
 
 
-@pytest.mark.parametrize("encoding", ["shapely", "wkb", "separated", "interleaved", "geopandas"])
-def test_unmeasured_vertices_match_rows(encoding: str) -> None:
-    heights: list[list[int | None]] = [[900, None], [None, None], [None, 0, -10], [-(2**31), None, 2**31 - 1]]
+@pytest.mark.parametrize("encoding", ["coordinates", "shapely", "wkb", "ewkb", "separated", "interleaved", "geopandas"])
+@pytest.mark.parametrize(
+    "heights",
+    [
+        [[None, 900], [900, None], [None, 0, None, -10, None], [-(2**31), None, 2**31 - 1]],
+        [[None, None]],
+    ],
+)
+def test_unmeasured_vertices_match_rows(encoding: str, heights: list[list[int | None]]) -> None:
+    pytest.importorskip("numpy")
     rows: list[dict[str, Any]] = [
         {"id": str(i), "geometry": [[j * 20000, 0, z] for j, z in enumerate(line)]} for i, line in enumerate(heights)
     ]
     lines = [[(x / 1e9, y / 1e9, math.nan if z is None else z) for x, y, z in row["geometry"]] for row in rows]
     ids = [row["id"] for row in rows]
     data: Any
-    if encoding in ("shapely", "geopandas"):
+    if encoding == "coordinates":
+        data = {"id": ids, "geometry": lines}
+    elif encoding in ("shapely", "geopandas"):
         s = pytest.importorskip("shapely")
         data = {"id": ids, "geometry": [s.LineString(line) for line in lines]}
+        ambiguous = heights == [[None, None]] and s.get_coordinate_dimension(data["geometry"][0]) == 2
         if encoding == "geopandas":
             gp = pytest.importorskip("geopandas")
             data = gp.GeoDataFrame(data, geometry="geometry", crs="OGC:CRS84")
-    elif encoding == "wkb":
+        if ambiguous:
+            table = Table(data, crs="OGC:CRS84", z="mm")
+            with pytest.raises(SchemaError, match="row 0.*cannot tell.*XY.*unknown.*rows.*coordinates"):
+                open_map(schema, chute=table)
+            with closing(open_map(schema, chute=table, recover=True)) as on:
+                assert [f["rule"] for f in on.findings] == ["schema.height"]
+            return
+    elif encoding in ("wkb", "ewkb"):
         pa = pytest.importorskip("pyarrow")
+        code = 1002 if encoding == "wkb" else 0x80000002
         shapes = [
-            struct.pack(">BII", 0, 1002, len(line)) + b"".join(struct.pack(">3d", *p) for p in line) for line in lines
+            struct.pack(">BII", 0, code, len(line)) + b"".join(struct.pack(">3d", *p) for p in line) for line in lines
         ]
         data = pa.table({"id": ids, "geometry": shapes})
     else:

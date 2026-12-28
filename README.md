@@ -87,7 +87,7 @@ What rules ask again and again is a function beside them, as in [`words.py`](exa
 
 [Data in, verdicts out](docs/in-and-out.md) follows a park survey through a nightly Python run, an inspection lookup and a comparison with the last run. See [which fixes can be proved](docs/results.md#when-a-finding-disappears).
 
-In Python, [open a map from Shapely or Arrow](docs/tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
+In Python, [open a map from coordinates, Shapely or Arrow](docs/tables.md) with one table per kind. The same page shows how to save findings and gaps as GeoParquet.
 
 All hosts take JSON rows of each kind, with the names and the units that you have.
 

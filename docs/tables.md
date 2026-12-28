@@ -182,6 +182,38 @@ Combine the tables with `open_map(park.schema, post=points, chute=lines)`. Use t
 
 Use `lox check FOLDER` to check the examples of your own rules before relying on their results. The examples above run one rule at a time. Keep the results of rules on trial separate.
 
+## When the first height is unknown
+
+On `line_maybe_z`, NaN means the height was not measured. It can come first,
+last or anywhere in between. A measured zero stays zero. A `line_z` needs
+a measurement at every vertex.
+
+Older Shapely builds with GEOS before 3.12 can report XY when the first
+height is NaN. Give the reader the original shape or GeoDataFrame.
+It can still read later measurements. Saving the shape as WKB first can
+lose every height. The reader cannot restore heights missing from the file.
+
+Those builds cannot tell a line with all heights unknown from a line
+without Z. If you declare `z`, the reader refuses an XY line. With
+`recover=True` look for `schema.height`. Use the original XYZ coordinates
+or give [rows](in-and-out.md) with `null` for each unknown height.
+If the source is XY throughout, omit `z`.
+
+For plain coordinates install `loxodrome[vectorized]` for NumPy.
+Give one pair for a point, a sequence of positions for a line or one
+closed ring for a polygon. Only lines can carry heights in a map.
+Here both heights are unknown. Replace the second NaN with `900` for
+a measured end 900 mm above the datum.
+
+```python
+import math
+
+path = [(0, 0, math.nan), (0.00002, 0, math.nan)]
+lines = Table({"id": [30], "geometry": [path]}, crs="OGC:CRS84", z="mm")
+with closing(open_map(park.schema, chute=lines)) as on:
+    assert not on.findings
+```
+
 ## Keep the other rows
 
 The default is strict. For a [nightly run](in-and-out.md) use
