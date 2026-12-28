@@ -46,6 +46,12 @@ jobs:
       - name: Lint and test
         run: make library
 
+      - name: Check tables with the oldest supported Shapely
+        if: matrix.python == '3.10'
+        run: |
+          uv pip install 'numpy<2' shapely==2.0.0 pyarrow==20.0.0
+          uv run --no-sync pytest -q tests/test_table_batches.py tests/test_tables.py loxodrome/tests/test_ext_shapely.py
+
       - name: Check reports without the Louvre extra
         working-directory: loxodrome
         run: |

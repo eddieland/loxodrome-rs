@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import KW_ONLY, dataclass, field
 from numbers import Integral
@@ -25,7 +26,7 @@ __all__ = ["Table", "open_map", "to_arrow", "kept_to_arrow"]
 
 @dataclass(frozen=True)
 class Table:
-    """Arrow data or a mapping of column names to sequences, with Shapely geometries.
+    """Arrow data or a mapping of column names to sequences, with Shapely shapes or coordinates.
 
     Names in nulls and units are source column names. XY means longitude and
     latitude in degrees. Set z for XYZ. On line_maybe_z use NaN for
@@ -211,7 +212,7 @@ def _read(
     data = table.data
     arrow = not isinstance(data, Mapping)
     if arrow:
-        from ._arrow import as_table, column, geometry
+        from ._arrow import as_table, column, geometry, storage
 
         try:
             data = as_table(data)
@@ -244,6 +245,21 @@ def _read(
         raise SchemaError(f"{name}: this kind has no geometry")
     raw = column(data, name, table.id, None)[0] if arrow else data[table.id]
     fields = _fields(schema, kind, table, data, [key for key in names if key not in required])
+    if spatial and not arrow and table.crs != "OGC:CRS84":
+        raise SchemaError(f"{name}.{table.geometry}: declare crs='OGC:CRS84', got {table.crs!r}")
+    # GeoPandas exports WKB. Older GEOS can lose later heights in that copy.
+    # Check the Arrow metadata, then read the original geometry column.
+    gp = sys.modules.get("geopandas")
+    if (
+        spatial
+        and arrow
+        and gp is not None
+        and isinstance(table.data, gp.GeoDataFrame)
+        and isinstance(table.data[table.geometry], gp.GeoSeries)
+    ):
+        storage(data, kind, table)
+        data = {table.geometry: table.data[table.geometry]}
+        arrow = False
     if rows is not None:
         return _recover(schema, kind, table, data, raw, fields, rows, seen)
 
@@ -253,11 +269,11 @@ def _read(
             points = geometry(data, kind, table)
         else:
             try:
-                from ._positions import shapely_positions
+                from ._positions import python_positions
 
-                points = shapely_positions(data[table.geometry], kind, table)
+                points = python_positions(data[table.geometry], kind, table)
             except ModuleNotFoundError as e:
-                raise ImportError("Install loxodrome[shapely] to read Shapely objects") from e
+                raise ImportError("Install NumPy to read coordinates or loxodrome[shapely] for Shapely objects") from e
     expected_ids = len(raw)
     ids = []
     integer_ids = []
