@@ -204,7 +204,11 @@ def boundaries(h: Hosts) -> None:
         else:
             assert answers["pass", "post.near/A/P"] == n
     rows = park_map(5)
+    rows["corner"] = [dict(id=f"X{i}", part_of=f"X{(i + 1) % 4}") for i in range(4)]
+    rows["slide"][0]["corner"] = "X0"
     full = h.compare(rows)
+    park.expect(full, "post.depth/P", True, 4)
+    assert any(k[1] == "post.depth/P" and k[-1] is not None for k in full)
     del rows["net"]
     absent = h.compare(rows)
     assert absent["gap", "post.load/P", "missing_table", "net"] == 1

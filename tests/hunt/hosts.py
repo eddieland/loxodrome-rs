@@ -35,16 +35,20 @@ def generated() -> Iterator[Loaded]:
             "[(1,-1),(1,1),(2,-1)]",
         ),
         ("count", "len(near(Slide, chute.start(), mm(1.411)))", 0, "[(0,1),(3,1)]", "[(0,0),(3,0)]"),
+        ("math", 'round(logarithm(square_root(chute.length().count("m") - 1.0, chute), chute))', 0, "[]", "[]"),
         ("turns", "len(own_crossings(chute))", 0, "[]", "[]"),
     ]:
         start = "[(0,0),(3,0)]"
         bad = "[(0,0),(3,0),(0.5,0)]" if name == "turns" else start
 
+        if name == "math":
+            bad = "[(0,0),(5,0)]"
+
         def other(xy: str) -> str:
             return "" if xy == "[]" else f', draw(Slide, "S", {xy})'
 
-        reach = "" if name == "turns" else (", reach=meters(1)" if name == "hits" else ", reach=mm(1.411)")
-        src = f'''from loxodrome.rules import AtMost, Example, Measured, draw, fails, meters, mm, near, rule
+        reach = "" if name in ("turns", "math") else (", reach=meters(1)" if name == "hits" else ", reach=mm(1.411)")
+        src = f'''from loxodrome.rules import AtMost, Example, Measured, draw, fails, logarithm, meters, mm, near, rule, square_root
 from tests.park.kinds import Chute, Slide, crossings, own_crossings
 
 @rule("hunt.{name}",version=1,limit=AtMost("max_count"){reach})

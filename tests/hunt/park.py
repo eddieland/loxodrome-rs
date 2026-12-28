@@ -78,6 +78,12 @@ def check(rows: Rows, answers: Answers) -> None:
         count = len(p.nearby(None, xy[:1], targets, Q(1411)))
         expect(answers, "hunt.count/" + name, count > 0, count)
         length = e.stations(line)[-1]
+        arg = length / 10**6 - 1
+        if arg <= 0:
+            expect(answers, "hunt.math/" + name, None)
+        else:
+            value = round(arg.ln() / 2)
+            expect(answers, "hunt.math/" + name, value > 0, value)
         for sid, target in targets.items():
             contacts = p.contacts(xy, target)
             events = [a for a in answers.elements() if a[1].startswith(f"chute.surveys/{name}@{sid}#")]

@@ -193,6 +193,7 @@ def test_case(x: list[e.Row], y: list[e.Row], ring: list[e.Row], profiles: bool 
 
 
 def cases(long: bool) -> None:
+    baseline: dict[int, tuple[bool, ...]] = {}
     for i in range(360 if long else 12):
         origin = ((i * 137 % 360 - 180) * 10**9, (i * 101 % 179 - 89) * 10**9)
         if i < 4:
@@ -207,6 +208,14 @@ def cases(long: bool) -> None:
         ring = draw([(-1000000, -3000000), (7000000, -3000000), (7000000, 2000000), (2000000, 2000000)])
 
         result = test_case(x, y, ring, i % 4 == 0)
+        # The same sketch in a different place, heading or handedness
+        # has the same verdicts away from a rounding or direction tie.
+        assert result == baseline.setdefault(step, result), (origin, i, result)
+
+        def mirror(line: list[e.Row]) -> list[e.Row]:
+            return [((-lon + 180000000000) % 360000000000 - 180000000000, lat) for lon, lat in line]
+
+        assert result == test_case(mirror(x), mirror(y), mirror(ring))
         # Reversal changes walking direction, never the topology of these wide crossings.
         assert result == test_case(x[::-1], y, ring[::-1])
         assert result == test_case(x[:1] + x, y, ring)

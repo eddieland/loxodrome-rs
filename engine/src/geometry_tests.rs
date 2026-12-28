@@ -767,3 +767,46 @@ fn an_interpolated_half_millimetre_stays_on_the_tie() {
   let point = all(crossings(0, 1))[0];
   assert_eq!(place_height(point), 1_000_500.);
 }
+
+/// A cold checkout needs only Python's standard library and the engine.
+/// Keep the oracle out of the ordinary Rust test dependency graph.
+#[test]
+#[ignore = "run make hunt-grid to supply the reference cases"]
+fn check_reference_drawings() {
+  #[derive(serde::Deserialize)]
+  struct Case {
+    rows: serde_json::Value,
+    hits: i32,
+    own: bool,
+    distance: f64,
+    area: Option<f64>,
+    holds: bool,
+  }
+
+  let cases = std::fs::read_to_string("../target/hunt/grid.jsonl").unwrap();
+  assert!(cases.lines().count() >= 90);
+  for row in cases.lines() {
+    let case: Case = serde_json::from_str(row).unwrap();
+    let mut map = open();
+    edit(&mut map, &case.rows.to_string()).unwrap();
+    let [a, b, ring] = ["A", "B", "R"].map(|id| map.ids.find(id).map(|t| t as i32));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    judge(map);
+    begin(a, -1);
+    assert_eq!(list_count(crossings(a, b)), case.hits, "{row}");
+    let contacts = list_count(own_crossings(a));
+    assert!(contacts >= 0 && (contacts > 0) == case.own, "{row}");
+    let distance = crate::session::thing_distance(a, b);
+    assert!((distance - case.distance).abs() < 1e-7, "{row} got {distance}");
+    if let Some(expected) = case.area {
+      let ring = ring.unwrap();
+      let size = crate::session::area_size(ring);
+      assert!((size - expected).abs() < 1e-12, "{row} got {size}");
+      assert_eq!(
+        crate::session::area_holds(ring, place_on(b, 0)),
+        i32::from(case.holds),
+        "{row}"
+      );
+    }
+  }
+}

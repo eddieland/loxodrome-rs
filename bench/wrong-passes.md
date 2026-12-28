@@ -179,7 +179,7 @@ equal levels, selector alternatives and both open band ends. A partial
 survey can lose answers but cannot add a pass. A checked partition with
 all evidence must give every answer, including gaps and multiplicities.
 
-[hosts.py](../tests/hunt/hosts.py) generates three small rules, compiles
+[hosts.py](../tests/hunt/hosts.py) generates four small rules, compiles
 them alongside all 31 park rules and runs the native judge, interpreted
 Python and [WebAssembly](../tests/hunt/page.mjs). Native and page workers
 also judge the cut map and join in reverse reply order. Compare decisions
@@ -192,3 +192,33 @@ specific branches of every rule, not every possible completion.
 searches against a central chart, local edges and an independent angular
 subdivision for long arcs with more than 1 m of clearance either way.
 It does not certify long-arc tangencies.
+
+[data.py](../tests/hunt/data.py) checks the ten park measurements,
+including equal drops and equidistant posts. It checks the four searches,
+height probes, budget exhaustion, empty lists and missing fields. The
+math rule compares a square root followed by a logarithm with half the
+decimal logarithm. It exercises arithmetic gaps too.
+
+## Repeating the hunt
+
+* `make hunt-grid` checks 100 drawings with a fixed seed, including
+  retraced bridges and a doubled shell. It took 14 seconds on this
+  checkout with an empty build directory and downloaded tools and
+  sources already available.
+* `make hunt` adds the hosts, direct words, 21 maps and checked pieces.
+  It took 47 seconds with the tools installed and hosts built.
+* `make hunt long=1` extends the grid to 4948 surveys, the rotation to
+  all 360 whole degrees and the line to 4096 positions. A failing
+  whole map stays in `target/hunt/last.json`. All cases are invented.
+
+### Limits of this evidence
+
+The reference models mathematical operations and decisions, not the
+memory layout or the life of every possible ticket. There is no second
+interpreter for arbitrary modules. Host checks exercise the emission,
+reason, selector and bound protocol in context. The independent model
+does not cover every malformed input, every cut assignment or every
+resource limit. The integer grid itself is part of the question. An
+extra sample can move a straight edge on projection. A split can also
+add a height, a measured station or a candidate to a vertex loop.
+For those rules compare with the revised reference on the new drawing.
