@@ -1,7 +1,7 @@
 //! Write a rule for one kind of thing in a park. The host runs the rule once
 //! per thing or link. Give it a measurement. The engine applies the limits,
 //! exceptions and severity. To measure between arbitrary coordinates without
-//! a map, use [loxodrome-rs](https://docs.rs/loxodrome-rs) instead.
+//! a map, use [loxodrome-rs](https://github.com/eddieland/loxodrome-rs/tree/main/loxodrome-rs).
 //!
 //! Start with [`Rule`] for the declaration, [`Judged`] for the return type,
 //! [`Length`] for units and [`Example`] for the cases the host checks.
@@ -181,7 +181,8 @@ macro_rules! rules {
       stamp.to_le_bytes()
     };
 
-    /// Every rule, to say what it is.
+    /// Collect declarations in file-list order. An empty list is valid.
+    /// Neither the judges nor the example builders run here.
     pub fn all() -> Vec<$crate::Native> {
       vec![$($crate::Native::new(
         stringify!($name),

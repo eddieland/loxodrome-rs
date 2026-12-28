@@ -150,11 +150,11 @@ macro_rules! distance {
 /// `precedes`. The handle is local to the map. Keep no handle across
 /// judgements. Engine operations on all shape traits panic natively.
 pub trait Thing: Copy + 'static {
-  /// Name of the kind in the data.
+  /// Schema table name. An erased handle uses the empty string.
   const TABLE: &'static str;
   #[doc(hidden)]
   const DRAWING: Option<(&'static str, &'static str)> = None;
-  /// Numbers of the kinds that it can be.
+  /// Accepted schema kind numbers. An erased handle has an empty list.
   const KINDS: &'static [i32];
   /// Wrap an engine row number. Generated kinds do no lookup here.
   /// A guessed number can invalidate the judgement on the next read.
@@ -163,16 +163,16 @@ pub trait Thing: Copy + 'static {
   /// for stable ordering, even after editing a map.
   fn number(self) -> i32;
   /// Strict UTF-8 byte order on ids. Equal ids return false. For a
-  /// symmetric test emit only from the earlier end to avoid duplicates.
+  #[doc = "symmetric test emit only from the earlier end to avoid duplicates.\n\n# Panics\nA native call has no map."]
   fn precedes(self, other: impl Thing) -> bool {
     core::precedes(self.number(), other.number()) == 1
   }
-  /// True even for `[]`. Omission leaves the link count unknown.
+  #[doc = "For forward lists, `[]` is known and omission is unknown.\n\n# Panics\nA native call has no map."]
   fn knows<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> bool {
     core::written(self.number(), link.number) >= 0
   }
-  /// Count written ids, including repeats and absent targets. An explicit
-  #[doc = "empty list gives zero even if following it needs more entries.\n\n# Errors\nThe list was omitted."]
+  /// Count ids, including repeats and absent targets. An empty list gives zero.
+  #[doc = "\n# Errors\nThe forward list was omitted.\n\n# Panics\nA native call has no map."]
   fn written<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> Known<i64> {
     match core::written(self.number(), link.number) {
       ..0 => Err(missing(Reason::MissingLink, self.number(), link.number)),
@@ -180,14 +180,14 @@ pub trait Thing: Copy + 'static {
     }
   }
   #[doc = "Whether this link names the given thing, without reading its other\ntargets.\n\n# Errors"]
-  /// The list of ids is unknown or too short.
+  #[doc = "Unknown or short list, or wrong target kind.\n\n# Panics\nA native call has no map."]
   fn links_to<L: crate::declare::Leads>(self, link: crate::declare::Property<L>, other: impl Thing) -> Known<bool> {
     match core::links_to(self.number(), link.number, other.number()) {
       ..0 => Err(missing(Reason::MissingLink, self.number(), link.number)),
       answer => Ok(answer != 0),
     }
   }
-  /// Add a related row to a finding. The subjects are already named.
+  #[doc = "Name a related row once. Temporary lines are ignored.\n\n# Panics\nA native call has no map."]
   fn name_in_finding(self) {
     core::name(self.number());
   }
@@ -196,7 +196,7 @@ pub trait Thing: Copy + 'static {
 pub trait Point: Thing {
   distance!();
   /// The sole drawn position. Use the row as a search centre to skip
-  /// itself and the position as a centre to include it.
+  #[doc = "itself and the position as a centre to include it.\n\n# Panics\nA native call has no map."]
   fn place(self) -> Place {
     Place(core::place_on(self.number(), 0))
   }
@@ -208,20 +208,20 @@ fn drawn(thing: impl Thing) -> impl Iterator<Item = Place> {
 /// A thing with two positions or more, in the order in which they were drawn.
 pub trait Line: Thing {
   distance!();
-  /// First drawn position, independent of the direction of travel.
+  #[doc = "First drawn position, even when a profile reverses the line.\n\n# Panics\nA native call has no map."]
   fn start(self) -> Place {
     Place(core::place_on(self.number(), 0))
   }
-  /// Last drawn position. It may coincide with the first on a loop.
+  #[doc = "Last drawn position. It may coincide with the first on a loop.\n\n# Panics\nA native call has no map."]
   fn end(self) -> Place {
     Place(core::place_on(self.number(), -1))
   }
-  #[doc = "Visit vertices in drawing order, including repeats. A full walk\ntakes one engine read per vertex."]
+  #[doc = "Include repeated vertices in order. One read per vertex.\n\n# Panics\nA native call has no map."]
   fn places(self) -> impl Iterator<Item = Place> {
     drawn(self)
   }
   /// Sum consecutive Earth chords in metres and scale once to
-  /// micrometres. Linear in vertices. An upright edge adds zero.
+  #[doc = "micrometres. Scans all vertices. An upright edge adds zero.\n\n# Panics\nA native call has no map."]
   fn length(self) -> Length {
     Length::of_base(core::line_length(self.number()))
   }
@@ -234,20 +234,20 @@ pub trait Line: Thing {
     Ok(Place(found))
   }
 }
-#[doc = "A thing with a border: three positions or more, the first of which closes\nit."]
+#[doc = "At least three vertices. The engine closes the last edge to the first."]
 pub trait Area: Thing {
   distance!();
-  /// Its corners: every drawn position. The last one is joined to the first.
+  #[doc = "Visit the drawn vertices once each, in order. Closure adds no vertex.\n\n# Panics\nA native call has no map."]
   fn places(self) -> impl Iterator<Item = Place> {
     drawn(self)
   }
   /// Include the border, even along retraced edges. Each crossing
-  /// toggles the interior. Beyond 20 km from the first vertex return false.
+  #[doc = "toggles the interior. Beyond 20 km from the first vertex return false.\n\n# Panics\nA native call has no map."]
   fn holds(self, place: Place) -> bool {
     core::area_holds(self.number(), place.0) == 1
   }
   /// Even-odd fill in square metres. A twice-traced loop has zero
-  /// area. Crossing edges may require quadratic work.
+  #[doc = "area. Crossing edges may require quadratic work.\n\n# Panics\nA native call has no map."]
   fn square_meters(self) -> f64 {
     core::area_size(self.number())
   }

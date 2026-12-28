@@ -31,12 +31,15 @@ views!(
 /// A ground position with no height operation.
 #[derive(Clone, Copy)]
 pub struct Ground(pub(crate) Place);
-/// A vertex with a measured height.
+/// A vertex on a survey that requires a height at every position.
 #[derive(Clone, Copy)]
 pub struct Surveyed(pub(crate) Place);
 impl Surveyed {
   /// Signed whole micrometres in −2,147,483,648,000 through
   /// 2,147,483,647,000 for an accepted survey.
+  ///
+  /// # Panics
+  /// A native call has no map.
   pub fn height_um(self) -> i64 {
     let h = core::vertex_height(self.0.number(), 1);
     h as i64
@@ -80,6 +83,9 @@ impl Surveyed {
 }
 impl GeoPoint {
   /// The column's single vertex, without a height operation.
+  ///
+  /// # Panics
+  /// A native call has no map.
   pub fn place(self) -> Ground {
     Ground(Place::of(core::geometry_vertex(self.0, 0)))
   }
@@ -87,16 +93,25 @@ impl GeoPoint {
 macro_rules! line {
   ($name:ident, $vertex:ident) => {
     impl $name {
-      /// Add the chords between consecutive positions in drawing order.
-      /// Linear in vertices. Heights contribute zero.
+      /// Read the cached sum of consecutive Earth chords in constant
+      /// time. The sum keeps fractional micrometres. Heights add zero.
+      ///
+      /// # Panics
+      /// A native call has no map.
       pub fn length(self) -> Length {
         Length::of_base(core::geometry_length(self.0))
       }
       /// First drawn vertex, with the survey type of the column.
+      ///
+      /// # Panics
+      /// A native call has no map.
       pub fn start(self) -> $vertex {
         $vertex(Place::of(core::geometry_vertex(self.0, 0)))
       }
       /// Last drawn vertex. A closed walk may end where it started.
+      ///
+      /// # Panics
+      /// A native call has no map.
       pub fn end(self) -> $vertex {
         $vertex(Place::of(core::geometry_vertex(self.0, -1)))
       }
@@ -111,6 +126,9 @@ macro_rules! interpolate {
     impl $line {
       /// Probe a station on this same survey without creating a gap.
       /// False for missing or rejected samples. A foreign place is a rule error.
+      ///
+      /// # Panics
+      /// A native call has no map.
       pub fn knows_height(self, at: impl Into<Ground>) -> bool {
         core::knows_height(self.0, at.into().0.number()) == 1
       }
@@ -145,6 +163,9 @@ pub struct MaybeSurveyed(Place);
 impl MaybeSurveyed {
   /// Whole micrometres in −2,147,483,648,000 through 2,147,483,647,000.
   /// An unsurveyed vertex gives `None`. Sea level is `Some(0)`.
+  ///
+  /// # Panics
+  /// A native call has no map.
   pub fn height_um(self) -> Option<i64> {
     let h = core::vertex_height(self.0.number(), 2);
     h.is_finite().then_some(h as i64)
@@ -180,10 +201,19 @@ impl MaybeSurveyed {
 }
 impl GeoPolygon {
   /// Even-odd fill in square metres. Retraced edges contribute no area.
+  /// Finding crossings can take quadratic time.
+  ///
+  /// # Panics
+  /// A native call has no map.
   pub fn square_meters(self) -> f64 {
     core::geometry_size(self.0)
   }
   /// Test in the plane of the first vertex. The border counts as inside.
+  /// Reject positions over 20 km by chord from that vertex. Otherwise
+  /// the test can visit every edge.
+  ///
+  /// # Panics
+  /// A native call has no map.
   pub fn holds(self, point: impl Into<Ground>) -> bool {
     core::geometry_holds(self.0, point.into().0.number()) == 1
   }

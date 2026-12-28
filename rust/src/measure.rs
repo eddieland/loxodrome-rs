@@ -213,7 +213,7 @@ pub fn measured<T: Passed>(ask: impl FnOnce() -> T::Raw) -> Known<T> {
 
 /// A row excludes itself from its search. A position has no exclusion.
 pub trait Around {
-  /// Use micrometres. −1 signals failure, −2 an uncovered search.
+  #[doc = "Radius in micrometres. −1 for failure, −2 if uncovered.\n\n# Panics\nA native call has no map."]
   fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32;
 }
 
