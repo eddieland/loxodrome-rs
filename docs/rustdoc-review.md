@@ -2,6 +2,12 @@
 
 ## What the checks cover
 
+The initial checkout had 1,757 lines starting with `pub ` after
+indentation. The fetched main at `15904d5` had 1,834. A text search
+includes examples and code inside private modules. It also misses
+generated items. Neither checkout enabled `missing_docs`. The old
+`make lint` ran Clippy without building the reference.
+
 I counted the local items in rustdoc's all-feature library index before
 and after the change. This counts the crate root, modules, types, named
 fields, variants, constants, macros, functions, trait members and inherent
@@ -78,7 +84,8 @@ alone adds the full check time.
 To check the ordinary WebAssembly builds, use the same input maps and
 the pinned toolchain. Run `make test-native` on both revisions. Save the
 first set of outputs and compare the second set with `cmp`. All 38
-matched the baseline.
+matched the baseline at `15904d5`. The merge of `1838b09` did not change
+any Rust files.
 
 * `page/engine.wasm` and `page/pieces.wasm`
 * `tests/park/measures/park-measures.wasm`
@@ -89,6 +96,14 @@ Rust embeds some panic locations even in stripped modules. The longer
 comments on those paths use `include_str!` to keep the source positions
 stable. Profile builds intentionally carry source locations. This
 comparison covers the ordinary modules loaded by the hosts.
+
+One [profile check](../tests/profile.mjs) varied between runs. It
+expects the three slowest calls for `post_near.py` all to use the
+9,000-position slide. On the first run a 40-position slide took
+3.175 µs and placed third. The check failed twice and then passed
+without edits. In the passing run the third long-slide call took
+2.634 µs. Use the step and position counts as well as the ranking
+when investigating this test.
 
 ## Findings to settle before release
 
