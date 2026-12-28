@@ -16,7 +16,7 @@ A shorter first side changes which places you visit. It leaves the second side a
 
 [`along.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/along.rs) measures along a chain of lines. A chain is in the given order. Adjacent ends must have the same map position. Try the first line as drawn and then reversed, turning each later line to meet it. A single first bank starts as drawn.
 
-Turn the whole second chain if that lowers the sum of the two end chords. At a tie with distinct ends on both sides, pair the smaller ends in latitude then longitude order.
+Turn the whole second chain if that lowers the sum of the two end chords. At a tie with distinct ends on both sides, pair the smaller ends in latitude then longitude order. Compute these four chords from the two latitudes and the absolute longitude difference. This preserves a reflection tie about a meridian even after moving both walks east or west. The order of the longitudes themselves can still change at the date line.
 
 A closed side starts at its first drawn position. When both sides are closed, keep their directions. If only the first side is closed, start the second at its greater end. If only the second side is closed, reverse it when the first starts at its smaller end.
 

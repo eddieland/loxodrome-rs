@@ -2196,3 +2196,36 @@ fn a_possible_band_breach_cannot_hide_a_certain_breach_of_another_limit() {
     assert_eq!(finding["limit"]["alternatives"], others);
   }
 }
+
+#[test]
+fn a_shared_pin_keeps_both_emissions_but_cannot_be_replayed() {
+  use crate::judge::{judge_emitted, judge_passes};
+  use crate::session::{crossings, emit, emit_begin, list_at};
+  let mut section = section();
+  section["rule"]["kind"] = json!("line");
+  section["rule"]["exceptions"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,0],[10,0,1000]]},
+    {"id":"B","plan":[[4,-1,0],[5,3,0],[4,-2,0]]}
+  ]}));
+  judge_passes(rule, 1);
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  // Iterate backwards, taking a fresh list each time. The crossings
+  // have one public pin but independent outcomes.
+  for (i, value) in [(1, 100_000.), (0, 99_000.)] {
+    let spot = list_at(crossings(0, 1), i) as i32;
+    assert_eq!(emit_begin(1, spot), 0);
+    assert_eq!(emit(-1, value, spot), 0);
+  }
+  judge_emitted(rule);
+  let said = judge_said(rule).unwrap();
+  assert_eq!(said["passed"], json!(["thing.wide/A@B#0:4:0"]));
+  assert_eq!(said["findings"][0]["key"], "thing.wide/A@B#0:4:0");
+  assert_eq!(judge_at(rule, 0, 0), -1);
+  for status in [0, -1] {
+    let spot = list_at(crossings(0, 1), 1) as i32;
+    assert_eq!(emit_begin(1, spot), 0);
+    assert_eq!(emit(-1, 99_000., spot), status);
+  }
+}
