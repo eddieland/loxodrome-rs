@@ -55,7 +55,7 @@ fn cpu(thread: bool) -> Option<f64> {
   // SAFETY: on 64-bit Linux timespec has two longs. Supply writable storage
   // for CLOCK_THREAD_CPUTIME_ID (3) or CLOCK_PROCESS_CPUTIME_ID (2).
   let status = unsafe { clock_gettime(if thread { 3 } else { 2 }, &mut t) };
-  (status == 0).then(|| t.sec as f64 + t.nsec as f64 * 1e-9)
+  (status == 0).then_some(t.sec as f64 + t.nsec as f64 * 1e-9)
 }
 
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
