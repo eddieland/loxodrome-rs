@@ -111,9 +111,16 @@ examples turn. On the map A now has 300 mm. Record passes to verify
 
 `reach` must cover the largest allowed `radius_m`. Test the search
 just inside and outside its edge. A point converted to the map grid
-can move a fraction of a millimetre before the search.
+can move a fraction of a millimetre before the search. Examples run
+at four places on Earth. Even with `north_up=True` the grid changes.
+Try 4.999 and 5.001 m in the examples. Check a nominal 5 m separately
+on the original map and explain the key. Keep any difference for review.
 
 The callback keeps a missing height on the chosen pair. At the first
 vertex only that height matters. Between vertices both ends matter.
 `break` keeps just the first partner. Remove it to check each walk.
+
+For plan distance use `gauge.distance_to(walk)` on the two rows.
+For signed rise use `deck.height_at(deck.end()) - deck.height_at(start)`.
+A missing end gives a gap even when every interior height is known.
 Search, emissions, survey heights and extra settings are experimental.

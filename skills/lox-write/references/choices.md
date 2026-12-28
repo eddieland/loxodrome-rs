@@ -7,7 +7,9 @@
   For a ban use `AtMost("max_bags")` and set the maximum to zero.
 - By default the engine rounds a quantity to the nearest unit in the
   limit name. Halfway values round away from zero. Supply whole base
-  units if a decimal tie matters.
+  units if a decimal tie matters, for example 900500 with unit `um`
+  for 900.5 mm. Keep signed differences unless the question asks for
+  the magnitude. Then use `abs(difference)`.
 - Comparing the full reading returned by the rule is **experimental**.
   Opt in per limit. Use `limit=AtMost("max_level_mm", Length, exact=True)`.
   Or omit `exact` in Python and put `max_level_mm = "exact"` under
@@ -37,8 +39,9 @@
 
 ## Exceptions
 
-List selector fields in `limits_by` at the top of the schema. For
-alternatives use a single exception such as
+List selector fields in `limits_by` at the top of the schema. A field
+can declare `choice = ["open", "covered"]` alongside its `about`.
+For alternatives use a single exception such as
 `except = [{ any = [{ staffed = true }, { fenced = true }], max_height_mm = 800 }]`.
 Either flag suffices. A single `where` table requires every entry.
 An explicit `off = true` skips that case. When testing possible settings
@@ -77,8 +80,10 @@ The search includes equality on the actual map. Converting a drawing
 to nanodegrees can move a point just outside the radius before any
 limit rounds its reading. Check both sides of the search edge, a tie
 and a survey edge. See [the nearest boardwalk](nearest.md).
-Direct distance to a known drawing needs no search. Inside an area
-that distance is zero. Use `border_distance` for the outline.
+Direct distance to a known drawing needs no search. With two point
+kinds call `a.distance_to(b)` on the two rows. The point field itself
+has `place()`. Inside an area the distance is zero.
+Use `border_distance` for the outline.
 
 Import helpers from `loxodrome.rules` and generated geometry functions
 from `kinds`. Compiled Python has no dictionaries or sort key functions.
