@@ -7,7 +7,7 @@ import struct
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import import_module
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -40,7 +40,7 @@ def python_positions(values: Sequence[Any], kind: type[Thing], table: Table) -> 
 
 def _shape(g: Any, kind: type[Thing], at: str) -> Any:
     """Read one geometry without dropping extra parts or measures."""
-    if g is None or np.ma.is_masked(g):
+    if g is None or cast(Any, np.ma).is_masked(g):
         raise SchemaError(f"{at}: missing geometry or coordinate")
     if isinstance(g, (list, tuple, np.ndarray)):
         try:

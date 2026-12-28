@@ -78,6 +78,18 @@ def test_short_lines_are_not_drawings(coords: list[tuple[float, ...]]) -> None:
         assert [f["rule"] for f in on.findings] == ["schema.geometry"]
 
 
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_masked_coordinate_does_not_reveal_its_value(axis: int) -> None:
+    np = pytest.importorskip("numpy")
+    coords = np.ma.array([(0, 0, 900), (0.00002, 0, 0)])
+    coords[1, axis] = np.ma.masked
+    data = table(coords, z="mm")
+    with pytest.raises(SchemaError, match="row 0.*missing geometry or coordinate"):
+        open_map(schema, chute=data)
+    with closing(open_map(schema, chute=data, recover=True)) as on:
+        assert [f["rule"] for f in on.findings] == ["schema.geometry"]
+
+
 @pytest.mark.parametrize("shape", [s.LineString, list])
 def test_do_not_invent_or_drop_z(shape: Any) -> None:
     xy = table(shape([(0, 0), (0.00002, 0)]), z="mm")
