@@ -7,7 +7,7 @@ from pathlib import Path
 from struct import pack
 from typing import BinaryIO
 
-from bench.full_size.park import TABLES, UNITS, Row, faults, oracle, rows
+from bench.full_size.park import TABLES, UNITS, Row, district_count, faults, oracle, rows
 
 
 def string(value: str) -> bytes:
@@ -76,10 +76,8 @@ def table(out: BinaryIO, schema: Row, kind: str, source: Iterator[Row]) -> None:
 
 def generate(path: Path, size: int, seed: int, night: int) -> None:
     """Stream a complete packed snapshot bound to the built schema."""
-    if size % 100 or not 100 <= size <= 30_000_000:
-        raise ValueError("give a multiple of 100 through thirty million")
+    districts = district_count(size)
     schema = json.loads(Path("target/full/country/schema.json").read_bytes())
-    districts = size // 100
     planted = faults(districts, night)
     with path.open("wb") as out:
         out.write(b"LOXROW1\n" + schema["digest"].encode("ascii"))

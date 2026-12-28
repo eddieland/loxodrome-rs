@@ -31,6 +31,13 @@ UNITS = {
 }
 
 
+def district_count(size: int) -> int:
+    """Count complete districts across the requested sizes and the larger stress probes."""
+    if size % 100 or not 100 <= size <= 35_000_000:
+        raise ValueError("give a multiple of 100 through thirty-five million")
+    return size // 100
+
+
 def faults(districts: int, night: int) -> dict[int, str]:
     """Six independent failures per million, one in the first hundred thousand."""
     return {
@@ -187,9 +194,7 @@ def rows(kind: str, d: int, seed: int, night: int, fault: str, edits: bool = Fal
 
 def generate(path: Path, size: int, seed: int, night: int, edits: bool) -> None:
     """Stream a snapshot or just the replacements. Save the independent answer beside it."""
-    if size % 100 or not 100 <= size <= 30_000_000:
-        raise ValueError("give a multiple of 100 through thirty million")
-    districts = size // 100
+    districts = district_count(size)
     planted = faults(districts, night)
     encode = json.JSONEncoder(separators=(",", ":")).encode
     with path.open("w", encoding="ascii") as out:

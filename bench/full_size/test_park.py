@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from .park import TABLES, Row, faults, generate, origin
+from .park import TABLES, Row, district_count, faults, generate, origin
 
 
 def test_replacements(tmp_path: Path) -> None:
@@ -33,4 +33,6 @@ def test_replacements(tmp_path: Path) -> None:
 
 def test_distinct_sites_beyond_ten_million() -> None:
     """Extending the sweep must not stack towns on one another."""
-    assert len({origin(d, 42) for d in range(0, 300000, 100)}) == 3000
+    districts = district_count(35_000_000)
+    assert len({origin(d, 42) for d in range(0, districts, 100)}) == 3500
+    assert len(faults(districts, 0)) == 210

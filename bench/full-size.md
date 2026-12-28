@@ -363,3 +363,24 @@ CPU 10.93 instead of 10.62 s. The benefit is capacity. Both the 100k
 and 1M reports matched the original bytes. At 30M, geometry storage
 took RSS at the end of loading from 10.76 to 10.17 GiB. With the
 smaller tree the process completed indexing at 11.42 GiB.
+
+The 30M retry completed in 189.50 s wall and 326.12 s CPU at 11.65
+GiB peak. All 180 planted faults were found, with exactly 900,000
+missing-letter gaps. As with 20M and 25M this comparison is against
+the generated oracle. No baseline could load these maps. There is no
+claim of a pre-change byte comparison at these sizes.
+
+**The next stop was at 35M.** Loading and connecting completed at
+11.74 GiB. During spatial indexing RSS crossed 12 GiB after 85.43 s
+(64.94 CPU), with no judgement. The same 12 GiB process guard thus
+moved from somewhere between 1M and 5M to between 30M and 35M.
+This is a bracket on this invented distribution, not a universal row
+limit or a measurement of the OS killing a process.
+
+To repeat a pressure probe use the packed command with `n=20000000`,
+`25000000`, `30000000` or `35000000`, four workers and disk batches.
+Keep the guard in the harness. I fed the last probe from the same
+compressed 30M data with five million more generated rows, inserting
+the extra frames at the end of each table. A fresh export of 35M has
+the same rows in order and can differ at frame boundaries. Direct
+file times will differ from pipe times.
