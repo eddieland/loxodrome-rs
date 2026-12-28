@@ -94,6 +94,22 @@ mod rules {
       .map_err(PyValueError::new_err)
   }
 
+  /// Executed decisions for a key in a separate instrumented copy of a rule.
+  #[pyfunction]
+  fn decisions(
+    layout: &str,
+    rows: &str,
+    key: &str,
+    modules: Vec<Vec<u8>>,
+    files: &str,
+    times: u32,
+  ) -> PyResult<String> {
+    let files = serde_json::from_str(files).map_err(|e| PyValueError::new_err(format!("{e}")))?;
+    loxodrome_profile::explain::decisions(layout, rows, key, &modules, &files, times)
+      .map(|v| v.to_string())
+      .map_err(PyValueError::new_err)
+  }
+
   /// Validate the manifest before calling the standard library inflater.
   #[pyfunction]
   fn kept_length(line: &str) -> PyResult<usize> {

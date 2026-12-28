@@ -13,7 +13,7 @@ use crate::session;
 pub(super) struct Reads {
   pub selectors: RefCell<Vec<Value>>,
   pub formed: Value,
-  events: Vec<Value>,
+  pub(super) events: Vec<Value>,
   lists: HashMap<i32, usize>,
   visited: HashMap<usize, BTreeSet<usize>>,
   lengths: HashMap<i32, usize>,

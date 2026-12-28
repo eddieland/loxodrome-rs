@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from loxodrome.rules.difference.record import capture, compile_rule, load, replay, save
+from loxodrome.rules.difference.record import capture, compile_rule, load, replay, save, stable
 from loxodrome.rules.errors import SchemaError
 
 PARK = Path("tests/park")
@@ -22,7 +22,7 @@ def test_two_revisions_survive_moving_the_recording(tmp_path: Path, monkeypatch:
         assert load(path) == record
     monkeypatch.chdir(tmp_path)
     second = load(Path("finding.loxdec"))
-    assert replay(second, second["rows"])["evidence"] == second["evidence"]
+    assert stable(replay(second, second["rows"])["evidence"]) == stable(second["evidence"])
     [answer] = second["evidence"]["occurrences"]
     site = answer["code"]
     assert "distance_to" in built["sources"][site["file"]].splitlines()[site["line"] - 1]

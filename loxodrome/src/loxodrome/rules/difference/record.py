@@ -132,9 +132,24 @@ def observe(record: Record, rows: str) -> Record:
     built = record["build"]
     modules = [_decode(built["observed"]), *map(_decode, built["measures"].values())]
     result: Record = json.loads(
-        core.explain(built["layout"], rows, record["key"], modules, json.dumps(built["files"]), built["times"])
+        core.decisions(built["layout"], rows, record["key"], modules, json.dumps(built["files"]), built["times"])
     )
     return result
+
+
+def stable(evidence: Record) -> Record:
+    """Ignore temporary host handles in the operands of integer comparisons."""
+    # Preserve raw operands in the recording. For replay compare resolved
+    # rows and positions and the actual outcomes of the compiled tests.
+    return {
+        **evidence,
+        "events": [
+            {k: v for k, v in e.items() if k not in ("left", "right")}
+            if e["kind"] == "compare" and e["op"].startswith("i32.")
+            else e
+            for e in evidence.get("events", [])
+        ],
+    }
 
 
 def save(path: Path, record: Record) -> None:

@@ -21,7 +21,7 @@ loxodrome-digest = { path = "../digest" }
 loxodrome-engine = { path = "../engine" }
 loxodrome-host = { path = "../host" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-wasm-encoder = { version = "=0.264.0", default-features = false }
+wasm-encoder = { version = "=0.264.0", default-features = false, features = ["wasmparser"] }
 wasmparser = { version = "=0.264.0", default-features = false, features = ["std"] }
 # The one of the host.
 wasmtime = { version = "=51.0.2", default-features = false }

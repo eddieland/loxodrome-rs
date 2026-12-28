@@ -1,5 +1,7 @@
 //! A watch on the selected call only. Run the whole rule so a later trap
 //! invalidates even an earlier, apparently complete result.
+mod probes;
+
 use std::cell::RefCell;
 
 use loxodrome_engine::judge::explain as evidence;
@@ -20,10 +22,36 @@ struct Observer {
   lines: Lines,
   files: Vec<String>,
   marked: bool,
+  marks_nothing: bool,
   replaying: bool,
   code: Option<i32>,
   fault: Vec<Value>,
   stop: Value,
+  recording: Option<Recording>,
+}
+
+struct Recording {
+  probes: probes::Probes,
+  events: Vec<Value>,
+  call: usize,
+}
+
+impl Recording {
+  fn push(&mut self, mut event: Value) {
+    if self.events.len() <= MAX_EVENTS {
+      event["call"] = self.call.into();
+      self.events.push(event);
+    }
+  }
+}
+
+// Exceeding the allowance invalidates the entire observation.
+const MAX_EVENTS: usize = 32_768;
+
+enum Input {
+  Rows,
+  Snapshot,
+  Decisions,
 }
 
 thread_local! {
@@ -63,7 +91,24 @@ pub fn run(
   files: &Value,
   times: u32,
 ) -> Result<Value, String> {
-  inspect(layout, rows, key, modules, files, times, false)
+  inspect(layout, rows, key, modules, files, times, Input::Rows)
+}
+
+/// As [run], with ordered reads, Wasm operations and exits for selected
+/// calls. Supply an explanation build. A private copy runs the probes. Its
+/// extra fuel can cause a stop, so check the ordinary run independently.
+///
+/// # Errors
+/// As [run]. Incomplete instrumentation yields a stopped observation.
+pub fn decisions(
+  layout: &str,
+  rows: &str,
+  key: &str,
+  modules: &[Vec<u8>],
+  files: &Value,
+  times: u32,
+) -> Result<Value, String> {
+  inspect(layout, rows, key, modules, files, times, Input::Decisions)
 }
 
 /// `changed` replaces the whole stored snapshot. Supply a complete
@@ -80,7 +125,7 @@ pub fn kept(run: &Run, id: &str, key: &str, changed: Option<&str>) -> Result<Val
     &modules,
     &files,
     times,
-    !run.refused(),
+    if run.refused() { Input::Rows } else { Input::Snapshot },
   )
 }
 
@@ -91,10 +136,10 @@ fn inspect(
   modules: &[Vec<u8>],
   files: &Value,
   times: u32,
-  snapshot: bool,
+  input: Input,
 ) -> Result<Value, String> {
   let before = session::selected();
-  let map = if snapshot {
+  let map = if matches!(input, Input::Snapshot) {
     let map = Map::from_snapshot(Schema::read(layout)?, rows)?;
     session::with(|s| s.hold_map(map))
   } else {
@@ -115,7 +160,15 @@ fn inspect(
     let said: Value = serde_json::from_str(&says(module)?).map_err(|e| e.to_string())?;
     let rule = &said["rule"];
     let mut out = json!({"rule":rule["id"],"text":rule["text"],"version":rule["version"],"link":rule["link"]});
-    match judge(layout, (module, measures), files, key, times, &said, &mut out) {
+    match judge(
+      layout,
+      (module, measures),
+      files,
+      key,
+      (times, matches!(input, Input::Decisions)),
+      &said,
+      &mut out,
+    ) {
       Err(why) => {
         out["status"] = "stopped".into();
         out["why"] = why.into();
@@ -159,27 +212,59 @@ fn judge(
   (module, measures): (&[u8], &[Vec<u8>]),
   files: &Value,
   key: &str,
-  times: u32,
+  (times, record): (u32, bool),
   said: &Value,
   out: &mut Value,
 ) -> Result<(Vec<Value>, bool), String> {
   let mut config = Config::new();
   config.wasm_backtrace_details(WasmBacktraceDetails::Disable);
-  let host = Host::watched(config, WATCH)?;
+  let watch = if record {
+    Watch {
+      link: link_recording,
+      ..WATCH
+    }
+  } else {
+    WATCH
+  };
+  let host = Host::watched(config, watch)?;
   let measures = measures
     .iter()
     .map(|m| Measures::new(&host, layout, m))
     .collect::<Result<Vec<_>, _>>()?;
-  let mut rule = Rule::new(&host, layout, module, &measures)?;
-  rule.allow(times);
-  let text = |name: &str| files[name]["text"].as_str().unwrap_or_default();
-  rule.lay(layout, text("override"), text("profile"))?;
   let paths: Vec<_> = said["files"]
     .as_array()
     .into_iter()
     .flatten()
     .filter_map(|f| f.as_str().map(str::to_owned))
     .collect();
+  let lines = Lines::new(module, paths.clone())?;
+  // Earlier Rust builds leave an emission's position in memory on
+  // nothing(). Never present that stale position as the exit.
+  let marked = loxodrome_digest::module::section(module, ".debug_lox") == Some(b"1");
+  let marks_nothing = loxodrome_digest::module::section(module, ".debug_lox_nothing") == Some(b"1");
+  let copy;
+  let (bytes, recording) = if record {
+    if !marked || !lines.are_there() {
+      return Err("recording needs an explanation build with source lines".into());
+    }
+    Module::validate(host.engine(), module).map_err(|e| e.to_string())?;
+    let probes;
+    (copy, probes) = probes::instrument(module, &lines)?;
+    (
+      copy.as_slice(),
+      Some(Recording {
+        probes,
+        events: Vec::new(),
+        call: 0,
+      }),
+    )
+  } else {
+    (module, None)
+  };
+  let mut rule = Rule::new(&host, layout, bytes, &measures)?;
+  rule.allow(times);
+  let text = |name: &str| files[name]["text"].as_str().unwrap_or_default();
+  rule.lay(layout, text("override"), text("profile"))?;
   let observer = Observer {
     number: -1,
     active: false,
@@ -188,9 +273,11 @@ fn judge(
     fault: Vec::new(),
     stop: Value::Null,
     module: None,
-    lines: Lines::new(module, paths.clone())?,
+    lines,
+    recording,
     files: paths,
-    marked: loxodrome_digest::module::section(module, ".debug_lox") == Some(b"1"),
+    marked,
+    marks_nothing,
   };
   let before = CURRENT.replace(Some(observer));
   let result = (|| {
@@ -202,9 +289,18 @@ fn judge(
     CURRENT.with_borrow_mut(|o| o.as_mut().unwrap().number = number);
     Ok((evidence::finish(number, &rule.all()?)?, rule.is_on_trial()))
   })();
-  if let Some(o) = CURRENT.replace(before)
-    && !o.stop.is_null()
+  let Some(o) = CURRENT.replace(before) else {
+    return result;
+  };
+  if result.is_ok()
+    && let Some(recording) = o.recording
   {
+    if recording.events.len() > MAX_EVENTS {
+      return Err(format!("recording exceeded {MAX_EVENTS} events"));
+    }
+    out["events"] = recording.events.into();
+  }
+  if !o.stop.is_null() {
     let mut stop = o.stop;
     if let Some(index) = stop["example"].as_u64() {
       let example = &said["examples"][index as usize];
@@ -249,6 +345,11 @@ const WATCH: Watch = Watch {
     CURRENT.with_borrow_mut(|o| {
       if let Some(o) = o {
         o.active = o.number >= 0 && evidence::active(o.number);
+        if o.active
+          && let Some(recording) = &mut o.recording
+        {
+          recording.call += 1;
+        }
         o.fault.clear();
       }
     })
@@ -257,6 +358,30 @@ const WATCH: Watch = Watch {
     CURRENT.with_borrow_mut(|o| {
       let Some(o) = o else { return };
       o.code = code;
+      if o.active
+        && o.recording.is_some()
+        && let Some(mut event) = evidence::recorded_exit(o.number, code, memory)
+      {
+        let rust = o.files.iter().any(|name| name.ends_with(".rs"));
+        let site = if matches!(code, Some(0 | 2)) || (code == Some(1) && o.marks_nothing) {
+          o.site(memory)
+        } else {
+          None
+        };
+        if let Some(recording) = &mut o.recording {
+          if let Some(site) = site {
+            event["code"] = site;
+          } else if code == Some(1)
+            && !rust
+            && let Some(last) = recording.events.last()
+            && last["kind"] == "return"
+            && last["call"] == recording.call
+          {
+            event["code"] = last["code"].clone();
+          }
+          recording.push(event);
+        }
+      }
       if o.active
         && o.marked
         && matches!(code, Some(0 | 2))
@@ -325,6 +450,10 @@ impl Observer {
       .iter()
       .filter(|f| self.module.as_ref().is_some_and(|m| Module::same(m, f.module())))
       .filter_map(|f| f.module_offset())
+      .filter_map(|at| match &self.recording {
+        Some(recording) => recording.probes.calls.get(&at).copied(),
+        None => Some(at),
+      })
       .flat_map(|at| self.lines.at(at))
       .filter(|f| !f.file.is_empty())
   }
@@ -348,8 +477,8 @@ impl Observer {
 }
 
 fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64) {
-  CURRENT.with_borrow(|o| {
-    let Some(o) = o.as_ref().filter(|o| o.active) else {
+  CURRENT.with_borrow_mut(|o| {
+    let Some(o) = o.as_mut().filter(|o| o.active) else {
       return;
     };
     let mut source = Value::Null;
@@ -373,8 +502,32 @@ fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64)
         }
       }
     }
-    evidence::word(o.number, name, args, result, source);
+    if let Some(recording) = &mut o.recording {
+      if let Some(event) = evidence::recorded_word(o.number, name, args, result, source) {
+        recording.push(event);
+      }
+    } else {
+      evidence::word(o.number, name, args, result, source);
+    }
   });
+}
+
+fn link_recording(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()> {
+  link(store, linker)?;
+  linker.func_wrap("debug", "decision", |result: i64, site: i32, left: i64, right: i64| {
+    CURRENT.with_borrow_mut(|o| {
+      if let Some(o) = o
+        && o.active
+        && let Some(recording) = &mut o.recording
+        && recording.events.len() <= MAX_EVENTS
+        && let Some(event) = recording.probes.event(site, result, left, right)
+      {
+        recording.push(event);
+      }
+    });
+    result
+  })?;
+  Ok(())
 }
 
 fn link(_: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()> {
