@@ -7,18 +7,22 @@ rule missed a fault. Guided attempts read 366,901 bytes against
 542,118. Summed seconds were 970 against 898. Excluding the ports,
 556 against 675.
 
-Each cell gives **correct? / seconds / bytes read**. Left is the wheel
-alone. Right adds one skill. Each attempt used a fresh agent of the same
+The [tasks, inputs and owner replies](../tests/skills/tasks.txt) use
+invented orchard, harbour and library schemas. Each cell gives
+**correct? / seconds / bytes read**. Left is the wheel alone.
+Right adds one skill. Each attempt used a fresh agent of the same
 model with no chat history. Each had its own folder, the same installed
 wheel without discoverable skills, no checkout and no network. A wrapper
 counted elapsed time from first command to answer and bytes returned by
 commands, including errors, rereads, skill pages and owner replies. This
 measures output offered to the reader. It cannot measure attention. Runs
-overlapped. One pair per task can show mistakes, not reliable timings.
+overlapped. Each folder had its own inputs. Isolation relied on the
+instructions given to the agent. One pair per task gives weak timing
+evidence.
 
 ## Write a rule
 
-I set the checks before the runs. For writing, each folder had a schema,
+I set the checks before each pair. For writing, each folder had a schema,
 a map and an unrelated age rule. Ask a simulated owner before coding,
 pass the compiled examples and unseen rows, test both sides of each
 edge and a missing input. I corrected a scoring typo for both basket
