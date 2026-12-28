@@ -1,0 +1,17 @@
+{
+  "r": {
+    "seed": 10,
+    "family": "precision",
+    "limit": 0,
+    "steps": [],
+    "factor": 4503599627370497
+  },
+  "park": {
+    "crs": "OGC:CRS84",
+    "slide": [{"id": "S", "geometry": [[0, 0], [1, 0]]}],
+    "post": [],
+    "net": [],
+    "chute": [],
+    "pit": []
+  }
+}
