@@ -296,6 +296,74 @@ mod tests {
   }
 
   #[test]
+  fn one_observation_suffices_for_a_spot_but_not_a_rate() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,700],[0,1000,null]]},
+      {"id":"B","plan":[[0,1000,null],[0,0,700]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    let height = along_open(2, side(&[0]), -1);
+    let above = along_open(1, side(&[0]), side(&[1]));
+    for (profile, value) in [(height, 700_000.), (above, 0.)] {
+      assert_eq!(reading_length(along_read(profile, 2, 0.), 0), value);
+      assert_eq!(along_read(profile, 2, 1.), -1);
+      assert!(along_stat(profile, 3, 0.).is_nan());
+      assert!(along_stat(profile, 0, 0.).is_nan());
+    }
+    let back = along_open(2, side(&[1]), -1);
+    let end = along_stat(back, 4, 0.);
+    assert_eq!(reading_length(along_read(back, 2, end), 0), 700_000.);
+  }
+
+  #[test]
+  fn moving_a_symmetric_pair_cannot_exchange_the_heights() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[10,0,2000],[10,1,2000]]},
+      {"id":"B","plan":[[9,0,1000],[11,0,0]]},
+      {"id":"C","plan":[[11,0,0],[9,0,1000]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    // Reflection through the meridian of A swaps the ends of B.
+    // At a tie pair the southern end of A with the western end of B.
+    for other in [1, 2] {
+      let profile = along_open(1, side(&[0]), side(&[other]));
+      assert_eq!(reading_length(along_read(profile, 2, 0.), 0), 1_000_000.);
+    }
+  }
+
+  #[test]
+  fn averaging_a_ramp_keeps_a_half_millimetre() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,0],[5,0,2001]]},
+      {"id":"B","plan":[[0,0,0],[7,0,5999]]},
+      {"id":"C","plan":[[5,0,2001],[0,0,0],[9,0,2001]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    for (line, value) in [(0, 1_000_500.), (1, 2_999_500.), (2, 1_000_500.)] {
+      let height = along_open(2, side(&[line]), -1);
+      assert_eq!(along_stat(height, 0, 0.), value);
+    }
+  }
+
+  #[test]
   fn unequal_banks_and_a_crossing_between_drawn_places() {
     let mut map = open();
     // The minimum is zero, halfway between the drawn places on both.

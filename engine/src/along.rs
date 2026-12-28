@@ -9,7 +9,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use self::curve::{Curve, between, minus};
-use crate::frame::{LocalFrame, chord_m};
+use crate::frame::{LocalFrame, chord_m, end_chord_m};
 use crate::grid::MAX_EXTENT_M;
 use crate::map::{Map, Thing};
 use crate::measure::Place;
@@ -74,7 +74,7 @@ struct Edge {
   end: f64,
   a: [f64; 2],
   b: [f64; 2],
-  known: bool,
+  known: [bool; 2],
 }
 
 impl Edge {
@@ -83,7 +83,7 @@ impl Edge {
   }
 
   fn value(&self, after: f64) -> Answer<[f64; 2]> {
-    if !self.known {
+    if (!self.known[0] && after != self.end) || (!self.known[1] && after != self.start) {
       return Err(Error::Height(self.line));
     }
     Ok(between(self.a, self.b, self.fraction(after)))
@@ -179,7 +179,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
           end: before + length,
           a: previous.unwrap_or_default(),
           b: next.unwrap_or_default(),
-          known: previous.is_some() && next.is_some(),
+          known: [previous.is_some(), next.is_some()],
         });
         before += length;
       } else if signed && previous != next {
@@ -272,9 +272,9 @@ impl Profile {
     } else {
       let mut b = chain(map, right)?;
       let [start, finish] = ends(map, &b);
-      let [p, q, r, s] = [origin, end, start, finish].map(|p| p.ecef);
-      let forward = chord_m(p, r) + chord_m(q, s);
-      let reverse = chord_m(p, s) + chord_m(q, r);
+      let [p, q, r, s] = [origin, end, start, finish].map(|p| p.position);
+      let forward = end_chord_m(p, r) + end_chord_m(q, s);
+      let reverse = end_chord_m(p, s) + end_chord_m(q, r);
       // At a tie pair the smaller ends, independent of drawing direction.
       let opposed = (origin.position < end.position) != (start.position < finish.position);
       if reverse < forward || (reverse == forward && opposed) {
@@ -406,11 +406,20 @@ impl Profile {
     let all = &self.track.pieces;
     let piece = all.partition_point(|p| p.end < after || (p.end == after && after < self.end));
     let p = &all[piece];
-    Ok(Reading {
-      value: p.curve?.value(p.fraction(after)),
-      after,
-      piece,
-    })
+    let value = match p.curve {
+      Ok(curve) => curve.value(p.fraction(after)),
+      // A missing observation can block the curve without blocking a
+      // spot at its measured end. Rates still require the entire piece.
+      Err(Error::Height(_)) => {
+        let left = self.track.left[p.left].value(after)?[0];
+        match self.track.right.get(p.right) {
+          Some(right) => left - right.value(after)?[0],
+          None => left,
+        }
+      }
+      Err(error) => return Err(error),
+    };
+    Ok(Reading { value, after, piece })
   }
 
   pub fn rate_at(&self, offset: f64) -> Answer<f64> {
@@ -461,7 +470,7 @@ impl Profile {
       value: f64::NEG_INFINITY,
       ..min
     };
-    let (mut area, mut rate) = (0., 0_f64);
+    let (mut mean, mut rate) = (0., 0_f64);
     self.each(|piece, lo, hi, curve| {
       let p = &self.track.pieces[piece];
       let c = p.clip(curve, lo, hi);
@@ -478,19 +487,17 @@ impl Profile {
         see(lo + (hi - lo) * t, value);
       }
       see(hi, c.value(1.));
-      area += c.mean() * (hi - lo);
+      // Weight the change in mean. This keeps a single ramp (or
+      // several equal means) exactly on a comparison boundary. Taking
+      // an area and dividing it back by the length can lose that tie.
+      mean += (c.mean() - mean) * ((hi - lo) / (hi - self.start));
       // A norm of an affine function is convex. Its one-sided slopes
       // increase, so the greatest magnitude occurs at an end.
       // Differentiate the original curve so a short clip cannot erase
       // a small change by rounding its two endpoint values together.
       rate = rate.max(p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs()));
     })?;
-    Ok(Summary {
-      min,
-      max,
-      mean: area / self.length(),
-      rate,
-    })
+    Ok(Summary { min, max, mean, rate })
   }
 
   fn stats(&self) -> Answer<&Summary> {

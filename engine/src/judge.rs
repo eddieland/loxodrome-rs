@@ -1273,7 +1273,7 @@ impl Rule {
     let mut key = result_key(rule, judged, target);
     if let Some(station) = emitted.and_then(|(target, _)| target.station.as_ref()) {
       key.push('#');
-      key.push_str(station);
+      key.push_str(&station.key);
     }
     key
   }

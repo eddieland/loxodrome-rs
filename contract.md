@@ -369,6 +369,34 @@ A checked zero divisor, negative square-root input or nonpositive logarithm inpu
 
 A module can import `natural_log(value: f64) -> f64` to calculate the natural logarithm after checking the argument.
 
+Search reach is stored in whole micrometers. Allow half a micrometer
+for this rounding. A pin between vertices may move when placed back
+on the map grid. Within the 1 mm piece margin, accept a displaced pin
+up to 200 µm beyond reach only if the station before rounding is proved
+within reach. Reserve 2 nm for rounding in that proof. Charge the full
+offset of a drawn vertex or linked drawing.
+This does not enlarge the search radius or the survey window. A negative
+radius gives an empty search.
+
+A tolerance may admit a possible fault or leave a gap. It must never
+turn uncertainty about a breach into a pass. A rule that can use the
+measurement in either direction needs a definite value or an open gap.
+Apply this after choosing the documented grid and comparison unit. Do
+not widen a passing interval to hide numerical disagreement.
+
+`crossings` distinguishes exact stations along the first drawing, even
+when two stations round to the same map pin. They can have different
+heights. Such interior stations on one edge give separate occurrences
+of the same public key, just like repeated links. Preserve them all,
+even when one passes and the other fails. Within a crossing list the
+order along the edge identifies each occurrence, independently of
+emission order. Emitting the same occurrence twice stops the rule.
+
+A pin halfway along a chord between endpoints of equal absolute
+latitude lies on the bisecting meridian. Round an exact half
+nanodegree away from zero, then wrap +180° to −180°. At a pole the
+longitude is zero. A later nearest-point query uses this rounded pin.
+
 For adjacent edges, `own_crossings` reports the turn once for an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.
 
 On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.
@@ -573,6 +601,6 @@ The host supplies these imports from `core`. Profiles, readings, lists, places a
 | `along_budget(steps)` | Supply the compiled rule's remaining steps as `f64` for the next open, read, stat or walk. Returns 0 |
 | `along_steps()` | Extra steps for the last open, read, stat or walk as an `i32`. If it stopped for lack of steps, reports one more than the allowance |
 
-[Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
+[Geometry and ties](docs/wiki/Engine.md#values-along-a-line) are the same in every host. An empty, disconnected, upright or out-of-plane side and an empty or unavailable stretch give `too_short`. A spot exactly at a drawn vertex needs just that observation on that side. Interpolation and rates need both ends of their edge. A required height that nobody measured gives `missing_height` on the relevant line. A height profile that uses a broken survey, including through a temporary line, gives a gap citing its schema finding. A plan measurement can still use that line. A missing link or thing retains its own reason before the profile is made. Use `why()` after −1 or NaN as for a measurement. Invalid handles, overflow of the step count and exhaustion of storage stop the rule. A judgement may expand up to 1,000,000 input positions across profiles, keep up to 1,000,000 pieces for nearest profiles and collect up to 2,000,000 readings from walks.
 
 In addition to the ordinary word cost, charge 16 steps per input line, 128 per newly processed position, 160 per piece on the first summary of a stretch and 80 per piece for a share or a walk. Building a nearest profile adds 24 per internal box visited, 96 per opposite edge examined and 80 per pair of overlapping spans compared in a merge. A cached summary and a spot have only the ordinary cost. The native host and profiler supply their remaining fuel. Modules compiled from Python and TypeScript supply their own remaining steps in either host. The engine uses the smaller allowance and checks a charge before doing the work. Running out of steps stops the rule without a reading or a missing-data reason.

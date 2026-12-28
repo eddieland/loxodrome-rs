@@ -722,3 +722,115 @@ fn an_old_number_of_a_made_line_finds_nothing_on_another_map() {
   crate::session::select(first);
   assert_eq!([old, new].map(position_count), [0, 0]);
 }
+
+#[test]
+fn distinct_crossings_can_have_the_same_pin() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,0],[10,0,1000]]},
+    {"id":"B","plan":[[4,-1,null],[5,3,null],[4,-2,null]]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  let hits = all(crossings(0, 1));
+  assert_eq!(hits.len(), 2);
+  assert_eq!(place_distance(hits[0], hits[1]), 0.);
+  assert!(place_height(hits[0]) < place_height(hits[1]));
+}
+
+#[test]
+fn a_linked_vertex_is_not_a_rounded_pin() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","left":[
+    {"id":"A","plan":[0,0]},{"id":"B","plan":[1,0]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  may_look(1.);
+  let wanted = kinds(&[kind(0)]);
+  assert_eq!((near_thing(1, wanted, M), reason()), (-1, Some((BEYOND_REACH, 1))));
+  assert_eq!(
+    (near_place(place_on(1, 0), wanted, M), reason()),
+    (-1, Some((BEYOND_REACH, 1)))
+  );
+  assert_eq!(list_count(near_thing(1, wanted, M - 111.)), 1);
+}
+
+#[test]
+fn an_interpolated_half_millimetre_stays_on_the_tie() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,73],[18,0,1743]]},
+    {"id":"B","plan":[[10,-1,0],[10,1,0]]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  // 73 + 1670 * 1113 / 2004 = 1000.5 mm. The park's lower
+  // band edge at 1000 mm must break here.
+  let point = all(crossings(0, 1))[0];
+  assert_eq!(place_height(point), 1_000_500.);
+}
+
+/// A cold checkout needs only Python's standard library and the engine.
+/// Keep the oracle out of the ordinary Rust test dependency graph.
+#[test]
+#[ignore = "run make hunt-grid to supply the reference cases"]
+fn check_reference_drawings() {
+  #[derive(serde::Deserialize)]
+  struct Case {
+    rows: serde_json::Value,
+    hits: i32,
+    own: bool,
+    distance: f64,
+    area: Option<f64>,
+    holds: bool,
+  }
+
+  let cases = std::fs::read_to_string("../target/hunt/grid.jsonl").unwrap();
+  assert!(cases.lines().count() >= 90);
+  for row in cases.lines() {
+    let case: Case = serde_json::from_str(row).unwrap();
+    let mut map = open();
+    edit(&mut map, &case.rows.to_string()).unwrap();
+    let [a, b, ring] = ["A", "B", "R"].map(|id| map.ids.find(id).map(|t| t as i32));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    judge(map);
+    begin(a, -1);
+    assert_eq!(list_count(crossings(a, b)), case.hits, "{row}");
+    let contacts = list_count(own_crossings(a));
+    assert!(contacts >= 0 && (contacts > 0) == case.own, "{row}");
+    let distance = crate::session::thing_distance(a, b);
+    assert!((distance - case.distance).abs() < 1e-7, "{row} got {distance}");
+    if let Some(expected) = case.area {
+      let ring = ring.unwrap();
+      let size = crate::session::area_size(ring);
+      assert!((size - expected).abs() < 1e-12, "{row} got {size}");
+      assert_eq!(
+        crate::session::area_holds(ring, place_on(b, 0)),
+        i32::from(case.holds),
+        "{row}"
+      );
+    }
+  }
+}
+
+#[test]
+fn a_half_grid_crossing_uses_the_same_height_after_a_move_east() {
+  use crate::session::{line_nearest, place_lon_ndeg};
+  for (west, east, pin, height) in [
+    (9_i64, 10_i64, 10_i64, 600_000.),
+    (-1_000_000_000, -999_999_999, -1_000_000_000, 400_000.),
+    (179_999_999_999, -180_000_000_000, -180_000_000_000, 600_000.),
+    (-180_000_000_000, -179_999_999_999, -180_000_000_000, 400_000.),
+  ] {
+    for (start, end) in [(west, east), (east, west)] {
+      let mut map = open();
+      let rows = json!({"crs":"OGC:CRS84","line":[
+        {"id":"A","plan":[[start,0,2000],[end,0,2000]]},
+        {"id":"B","plan":[[west,-1,0],[east,1,1000]]}]});
+      edit(&mut map, &rows.to_string()).unwrap();
+      judge(map);
+      // The exact midpoint rounds away from zero before normalizing.
+      let hit = all(crossings(0, 1))[0];
+      assert_eq!(place_lon_ndeg(hit), pin as f64);
+      assert_eq!(place_height(line_nearest(1, hit)), height);
+    }
+  }
+}
