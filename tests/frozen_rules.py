@@ -128,6 +128,12 @@ def main() -> None:
         for rows in maps:
             # The native judge runs the module's own examples first. Any mismatch stops that rule.
             report = json.loads(core.judge_files([str(schema), str(rows), *modules], {}, True))
+            if rows.name == "missing.json":
+                # The absent post table also affects post.pair, which is on trial.
+                missing = report.get("missing_tables")
+                assert missing == {"post": ["post.load", "post.pair", "post.room"]}, missing
+                causes = [(g["key"], g["cause"]) for g in report["gaps"] if "cause" in g]
+                assert causes == [("chute.ends/C", "schema.missing_target/C@into")], causes
             got = answers(report, json.loads(rows.read_text()))
             expected = FOLDER / "expected" / rows.name
             want = json.loads(expected.read_text())
