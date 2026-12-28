@@ -14,7 +14,8 @@ It builds a Python rule, checks its examples, judges a map and writes WebAssembl
 For Node or a browser, the [private JavaScript tarball](page/README.md) runs the same modules.
 [Package contents, sizes and platforms](docs/packages.md) and [release instructions](docs/publishing.md).
 
-**To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
+**To write or review a rule**, [choose a guide](AGENTS.md)
+or [install the skills in your project](docs/skills.md).
 
 [Find rules by what they use or ask](docs/find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
 
@@ -149,7 +150,7 @@ A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py
 
 The [park rules](docs/results.md) show how to keep a missing height local to one crossing, give two faults on one pair different keys, compare a bound, count the entries in a list and report a symmetric pair just once. Each example has Python, TypeScript and Rust sources in [tests/park/rules](tests/park/rules). A finding with `bound` gives a lower or upper bound on the reported value.
 
-Look up the version and digests by rule id in `builds`. Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Use `--record-passes` to keep each passing key in `passed`, including under `tried`. Read [the report guide](docs/results.md) and [how to write the rule](AGENTS.md#more-than-one-answer).
+Look up the version and digests by rule id in `builds`. Both `findings` and `gaps` have a `key` and an ordered list of `subjects`. A gap on a link names both ends when known. A finding names the limit and lists [other possible breaches](docs/numbers.md#when-the-flag-is-missing). Use `--record-passes` to keep each passing key in `passed`, including under `tried`. Read [the report guide](docs/results.md) and [how to write the rule](RULES.md#more-than-one-answer).
 
 It may take only so many steps, so much memory and so much time, because more is mostly a mistake. One that has a reason to take more says so in [`budgets.toml`](tests/park/budgets.toml) beside the schema: how many times as much, and why.
 
@@ -188,7 +189,7 @@ A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXA
 
 A rule in Rust belongs to a crate like [`example/playground`](example/playground/Cargo.toml): `build.rs` prints the kinds of the schema, and `lib.rs` lists the rules. The crate is built twice, as a program that says what a rule is, and as its module. `rust` in the [`Makefile`](Makefile) has the three commands. A workspace of your own needs the profile `rule` of [`Cargo.toml`](Cargo.toml), or a whole number that no longer fits is a wrong verdict. Neither they nor what judges with the module need Python.
 
-A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`AGENTS.md`](AGENTS.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](Makefile) has the steps.
+A rule in TypeScript is compiled as one in Python is, by the same compiler, for the part of the language that rules need: [`RULES.md`](RULES.md#where-the-languages-differ) has it. `make types` prints `kinds.ts` and checks the types; it also refuses `===` between two lengths, which is never true: write `a.equals(b)`. Building a module needs Node 22.15 or later, and nothing of Python. `script` in the [`Makefile`](Makefile) has the steps.
 
 ### Several numbers in one rule
 

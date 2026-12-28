@@ -37,7 +37,7 @@ export function examples(r, lang) {
   }
 }
 
-// AGENTS.md, "Where the languages differ". These two families have an
+// RULES.md, "Where the languages differ". These two families have an
 // independent expectation for *each* language, including negative halves.
 export function count(r, lang, n) {
   if (r.family === "halves") {

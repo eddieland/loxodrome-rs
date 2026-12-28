@@ -1,0 +1,80 @@
+# Compare the answers
+
+Substitute your file, kind, field, question and map throughout. Start
+in the schema folder. Keep the old input and output before adapting
+units, ids or coordinates. Write down the conversion.
+
+```sh
+lox find . Bin.level
+lox find . --words "too full"
+```
+
+After writing, check examples and save the active results. Keep the
+same overrides for both systems. Exit 4 from judge means findings.
+A stopped rule or refused input cannot establish agreement.
+
+```sh
+lox try rules/bin_fill.py --map map.json --json
+lox said . bin.fill
+lox judge . --map map.json --record-passes --keep port.lox --json > port.json
+lox replay port.lox
+lox fuzz rules/bin_fill.py --seed 17
+```
+
+Read the engine version from replay on the build machine or the
+`engine` field on the first JSON line of the kept run. The rule's own
+version, package version and `words_of_core` are different facts.
+
+Match the union of full keys, including both ends, targets and stations.
+Keep repeated occurrences. For each, compare finding, pass, gap and
+no comparison separately. Check readings in the same unit, bounds,
+reasons and pins. Check trials, missing tables, rejected rows and stops.
+If the old tool only lists faults, instrument it or obtain an independent
+pass list. Mark coverage open until then. Silence proves nothing.
+
+For example a bin at 800 mm passes an inclusive maximum. If the old
+check flags it, list the key, both outcomes, readings and the two
+inequalities. Ask which should stand. Keep a regression example and
+the original difference even after fixing it. Reconcile every row
+against recorded decisions. A zero net change in counts proves little.
+
+## Compare more maps
+
+If a trusted adapter called old.py reads one map on standard input
+and prints a JSON array of findings, run this too.
+
+```sh
+lox fuzz rules/bin_fill.py --against 'cmd:python old.py' --seed 17 --cases 12
+```
+
+Return `key`, `measured` and `unit` per finding. Write progress to stderr.
+For slow startup use the `stream:` prefix instead. Read one request per
+line with `id` and `map`. Echo that id with `findings` on one line and
+flush. External comparisons check finding keys, repeats and readings
+only. They cannot check passes or gaps. A reference module with the
+same schema and rule id can compare those too.
+
+The first failure stops that search. Keep the seed, reduced rows and
+both answers. Check the proposed example by hand. After review only,
+`--differences` accepts a JSON array of exact approved differences.
+Retest for the next one. Never widen a tolerance to hide a verdict.
+Exit 2 includes incomplete searches. Rerun with more time.
+
+## Keep the rule through an engine change
+
+Keep the source, helpers, schema, settings, profiles, examples, old
+checker, fixed input, pass records and signed comparison. Protect the
+kept run like the full map. Compiled modules are replaceable.
+
+List operations in source and helpers. Check them against the project's
+published promises. A successful build certifies no future stability.
+If no list exists, ask the maintainer and mark that check open.
+Prefer documented public rule helpers. Isolate any agreed experimental
+operation in a small helper.
+
+Rebuild the schema, generated kinds, measurements and rules together.
+A format or core mismatch can require a fresh build. A changed word,
+unit or schema can need a small source or settings edit. Check proposed
+schema changes first. Repeat examples, comparison and fuzz. Review any
+changed verdict before switching. Keep the old evidence even if the
+new host cannot replay the old module.
