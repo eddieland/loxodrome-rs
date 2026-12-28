@@ -330,3 +330,21 @@ At 20M the new layout took 137.35 s wall and 212.60 s CPU, 8.70 GiB
 peak, with 120 planted findings and 600,000 expected gaps. This probe
 overlapped builds and generating another map. The extra districts form
 a new strip to the east. It is a capacity check, outside the main sweep.
+
+At 25M the same command took 185.65 s wall and 291.80 s CPU with
+10.63 GiB peak. It found exactly 150 faults and 750,000 gaps.
+At 30M the load including links completed at 10.76 GiB. The process
+crossed the 12 GiB guard while building the tree at 88.17 s before
+any rule. For the 30M probes the packed file was stored compressed to
+save disk and decompressed through a pipe. Wall includes waiting for
+the pipe, CPU is the judge's alone. Other work included builds.
+
+## Smaller geometry tables
+
+A table has a single geometry property. Store one zero length for all
+its points, lengths by row for lines and areas, and offsets into heights
+only on surveyed tables. The chord calculation stays the same. At 1M,
+476 to 457 MiB, 6.23 to 4.98 s wall and 11.63 to 10.62 s CPU. At
+10M, 4,265 MiB and 55.78 s. Reports matched the serial references.
+These samples overlapped builds. A test removes a surveyed row, replaces
+another and restores both, checking their lengths and heights.

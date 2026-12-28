@@ -814,3 +814,37 @@ fn readers_share_the_index_but_make_their_own_lines() {
     s.drop_map(number);
   });
 }
+
+#[test]
+fn lengths_and_surveys_follow_table_rows_through_replacement_and_removal() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"P","plan":[0,0]},{"id":"Q","plan":[1,2]}]}"#,
+  )
+  .unwrap();
+  let initial = r#"{"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,1],[1000,0,2]]},{"id":"B","plan":[[0,0,3],[3000,0,4]]}]}"#;
+  edit(&mut map, initial).unwrap();
+  let id = |name| map.ids.find(name).unwrap();
+  let (a, b, p, q) = (id("A"), id("B"), id("P"), id("Q"));
+  for point in [p, q] {
+    let plan = map.geometry(point, 9).unwrap();
+    assert_eq!(plan.length_um(), 0.);
+    assert_eq!(plan.height_um(0), None);
+  }
+  let length = map.geometry(b, 7).unwrap().length_um();
+  assert!(map.geometry(a, 7).unwrap().length_um() < length);
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","removed":["A"],"line":[{"id":"B","plan":[[0,0,5],[3000,0,6]]}]}"#,
+  )
+  .unwrap();
+  assert!(map.geometry(a, 7).is_none());
+  let edited = map.geometry(b, 7).unwrap();
+  assert_eq!(edited.length_um(), length);
+  assert_eq!(edited.height_um(1), Some(6000));
+  edit(&mut map, initial).unwrap();
+  assert_eq!(map.geometry(a, 7).unwrap().height_um(0), Some(1000));
+  assert_eq!(map.geometry(b, 7).unwrap().height_um(0), Some(3000));
+}

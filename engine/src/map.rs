@@ -117,6 +117,7 @@ enum Column {
 #[derive(Debug, Default)]
 struct Table {
   things: Vec<Thing>,
+  plans: lines::Plans,
   /// The host supplied this table, possibly empty. A window can
   /// further limit where that answer is complete.
   is_told: bool,
@@ -650,15 +651,9 @@ impl Columns {
         continue;
       }
       let thing = self.thing(id);
-      {
-        self.lines.failures.remove(&thing);
-        if let Some(failures) = batch.survey.failures.get(&row) {
-          self.lines.failures.insert(thing, failures.clone());
-        }
-        if let Some(p) = line {
-          let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
-          self.lines.store(thing, p, &projected[range.clone()], heights);
-        }
+      self.lines.failures.remove(&thing);
+      if let Some(failures) = batch.survey.failures.get(&row) {
+        self.lines.failures.insert(thing, failures.clone());
       }
       let at = thing as usize;
       let table = &mut self.tables[usize::from(batch.kind)];
@@ -666,6 +661,16 @@ impl Columns {
         self.rows[at] = table.things.len() as u32;
         table.things.push(thing);
         self.kinds[at] = batch.kind;
+      }
+      if let Some(p) = line {
+        let heights = batch.survey.heights.get(range.clone()).unwrap_or_default();
+        table.plans.store(
+          self.rows[at] as usize,
+          p,
+          &projected[range.clone()],
+          heights,
+          &mut self.lines,
+        );
       }
       if self.rows[at] as usize != row + offset {
         self.source_rows.insert(thing, row + offset);
