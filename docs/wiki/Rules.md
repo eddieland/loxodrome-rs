@@ -69,7 +69,19 @@ For one measurement that fails strictly between two settings, use [a band](https
 
 With several limits, supply the additional readings with `also`. If every assignment of the unknown flags breaks a limit, give one finding. Prefer a limit that always breaks, then declaration order. `limit.certain` describes the named limit and `limit.alternatives` lists the other possible breaches. Use the highest severity of any failure. A gap names the first selector that can change the verdict with the others fixed. See the [platform and exit example](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-the-flag-is-missing).
 
-For each limit, give an example that passes exactly at the edge and another that breaks that limit by one unit.
+Rules with inputs, multiple limits, a band, `Below` or `Above` need examples for each default edge. The [example checker](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) looks for a pass and a finding that names the limit under test. Keep the other limits satisfied.
+
+**Rounded readings and counts** use whole units. Check the values after rounding.
+
+| Limit | Pass | Finding |
+| --- | --- | --- |
+| `AtMost` or `AtLeast` | At the limit | One unit beyond it |
+| `Below` or `Above` (`break_at`) | One unit on the allowed side | At the limit |
+| Band | At each end | One unit inside each end |
+
+**Exact readings** use the full measurement. Give a pass and a finding, each within one named unit of the edge. Equality passes for `AtMost` and `AtLeast`. It fails for `Below` and `Above` (`break_at`). Give both examples at each end of a band. Both endpoints pass. Only readings strictly inside the band fail.
+
+A drawing need not hit equality for an exact limit. The expected verdict must hold at every test location.
 
 ## Settings
 
