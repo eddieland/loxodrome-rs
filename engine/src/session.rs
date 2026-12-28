@@ -142,7 +142,7 @@ pub(crate) struct Judgement {
   pub(crate) emitted: Vec<Emission>,
   // An empty set marks a single unlocated emission. Only allocate the
   // inner table for a partner with explicit places.
-  others: std::collections::HashMap<Thing, HashSet<String>>,
+  others: std::collections::HashMap<Thing, HashSet<Station>>,
   scope: Option<Destination>,
   whole_emissions: bool,
   emission_labels: usize,
@@ -211,11 +211,19 @@ pub(crate) struct Bound {
   pub gap: (String, String),
 }
 
+// Keep the public key format. As with repeated links, a key can have
+// several occurrences. Track them separately for staging and explanation.
+#[derive(Clone, Eq, PartialEq, Hash)]
+pub(crate) struct Station {
+  pub key: String,
+  occurrence: u32,
+}
+
 /// Identifies a candidate even when its measurement cannot be made.
 #[derive(Clone)]
 pub(crate) struct Destination {
   pub other: i32,
-  pub station: Option<String>,
+  pub station: Option<Station>,
 }
 
 pub(crate) enum Failure {
@@ -775,12 +783,14 @@ pub fn emit_begin(other: i32, along: i32) -> i32 {
       let Some(p) = s.place(along).filter(|p| Some(&p.thing) == s.call.named.first()) else {
         return s.bad_answer("the emission place must be on the judged thing");
       };
-      // Keep the public station format. Two distinct interior crossings
-      // on one edge can share a pin. Duplicate emissions then stop the rule.
-      Some(if p.part == 0. {
+      let key = if p.part == 0. {
         p.index.to_string()
       } else {
         format!("{}:{}:{}", p.index, p.position.lon_ndeg, p.position.lat_ndeg)
+      };
+      Some(Station {
+        key,
+        occurrence: p.occurrence,
       })
     };
     s.call.scope = Some(Destination { other, station });

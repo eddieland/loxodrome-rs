@@ -218,10 +218,21 @@ pub fn crossings(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<Vec<
   let station = |&(index, n, d): &At| (index, num_rational::Ratio::new_raw(n, d));
   found.sort_by_key(station);
   found.dedup_by(|a, b| station(a) == station(b));
+  // Label coincident pins in exact walking order before returning them.
+  // A rule can emit in any order, or call crossings again.
+  let mut seen = std::collections::BTreeMap::new();
   Ok(
     found
       .into_iter()
-      .map(|(i, n, d)| Place::between(map, one, i, n, d))
+      .map(|(i, n, d)| {
+        let mut place = Place::between(map, one, i, n, d);
+        if n != 0 {
+          let next = seen.entry((i, place.position)).or_insert(0);
+          place.occurrence = *next;
+          *next += 1;
+        }
+        place
+      })
       .collect(),
   )
 }

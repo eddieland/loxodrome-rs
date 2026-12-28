@@ -32,7 +32,8 @@ Whether a place lies in an area, and whether two lines cross, is worked out with
 
 Two different crossings on one edge can share a rounded map position.
 `crossings` keeps both stations so each height can be checked. A rule
-that emits both with the same key stops. `own_crossings` counts each map
+can emit both as separate occurrences of the same public key. Repeating
+the very same station stops the rule. `own_crossings` counts each map
 position once.
 
 For adjacent edges, [`own_crossings`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/chute_turns.py) marks the turn on an exact reversal of any length or when the shorter edge runs back more than 0.1 mm along the longer one and stays within 0.1 mm of it.

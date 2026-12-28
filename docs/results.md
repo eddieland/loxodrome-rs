@@ -100,6 +100,11 @@ A [table prefix](tables.md) is part of the id. Escape it together with the origi
 
 Editing a third thing or reversing the order of a search cannot renumber these crossings. Changing the judged drawing itself can change a vertex or segment index. Keep repeated keys from separate judgements of a repeated link.
 
+Two crossings along one segment can also round to the same pin. Keep
+both occurrences of the key. The heights can differ enough that one is
+a finding and the other a pass. Repeating the same crossing from the
+list still stops the rule.
+
 ## A bound can settle the question
 
 [Post depth](../tests/park/rules/post_depth.py) can follow one branch for three levels. Even if another branch is unknown, the longest is at least three. With a maximum of two, the finding gives `"measured": 3, "bound": "lower"`. With a maximum of three the same evidence gives a gap, naming the unfinished branch in `about`. At an explicitly declared stopping distance or depth the reason can be `horizon`. An upper bound works the other way. With a minimum of 1500 mm, an upper bound of 1499 fails and a lower bound of 1500 passes.
