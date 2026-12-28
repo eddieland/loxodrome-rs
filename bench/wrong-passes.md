@@ -116,3 +116,21 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   the middle. With 39 the old test accepted the whole line because it
   stopped checking under 100 µm. Subdivide until proved, charging for
   sideways rounding, or leave a gap. See `even_a_short_bridge_must_fit_the_reach`.
+
+## Independent checks
+
+[earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,
+the support point of a stretched sphere, and a normal found by a Lagrange
+multiplier. [plane.py](../tests/hunt/plane.py) uses rational line equations,
+side lengths, winding and an oriented boundary integral after cancelling
+double edges. [profiles.py](../tests/hunt/profiles.py) fits polynomials
+through three samples, compares every pair of sites and integrates by
+completing the square. These modules do not load the engine.
+
+[check.py](../tests/hunt/check.py) calls the public words. For exact
+grid comparisons it chooses rows before opening a map, moving a vertex
+if a projected coordinate falls within 10 nm of a half µm. A separate
+unscreened sweep checks the projection itself (0.718 µm absolute at the
+origin in this experiment). Binary64 and decimal can choose neighbouring
+grid cells there. Numeric test thresholds are diagnostic, never a waiver
+for a different verdict. They are not guaranteed error bounds.
