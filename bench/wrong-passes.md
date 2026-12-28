@@ -50,7 +50,7 @@ A finite sample cannot certify a maximum.
 | `list_new`, `list_add`, `list_count`, `list_at` | Empty, append, count, zero-based read. End gives NaN. Counting or passing the known prefix of an incomplete search blocks. | Exact sequence of supplied F values. |
 | `unknown`, `why` | Measurement records a reason, caller takes it once. Missing reason for an unknown answer stops the rule. | Exact. No stale reasons across calls. |
 | `geometry_of`, `position_count`, `geometry_vertex`, `place_on`, start/end/places | Ticket bound to owner, column and survey type. Written order including repeats, negative place indices count from end. No ticket survives an edit or new judgement. | Exact. Open for optional absent geometry in a spatial search. |
-| `vertex_height`, `knows_height`, `geometry_height` | Same survey only. At a vertex need that sample alone. Between, interpolate both. Zero and equal heights count. Null sample gives missing_height on demand. Probe false for absent or damaged data. | Exact whole µm at vertices. F interpolation. Open for coincident vertices of unequal height in a nearest tie. |
+| `vertex_height`, `knows_height`, `geometry_height` | Same survey only. At a vertex need that sample alone. Between, interpolate both. Zero and equal heights count. Null sample gives missing_height on demand. Probe false for absent or damaged data. | Exact whole µm at vertices. At a given rational station integer weighting then F division and addition (≤0.00025 µm at the survey limit). Open for coincident vertices of unequal height in a nearest tie. |
 | `line_new`, `line_add` | Start empty, append places including repeats. Beyond 20 km gives too_short. No search around a temporary drawing. Repeated start closes the walk. | Exact order, F chord test. Open for zero or one vertex in some consumers. |
 | `place_distance` | Plane up to 20 km chord, then straight chord. Coincident places zero. | P and F locally, F beyond. No surface-distance bound. |
 | `distance_to_thing`, `thing_distance` | Minimum in search plane. Contact, overlap, containment, own drawing zero. Missing or out of plane gives too_short. No coverage or reach needed. | P and F. Open at cutover for long lines whose first vertices are far apart. |
@@ -134,3 +134,9 @@ unscreened sweep checks the projection itself (0.718 µm absolute at the
 origin in this experiment). Binary64 and decimal can choose neighbouring
 grid cells there. Numeric test thresholds are diagnostic, never a waiver
 for a different verdict. They are not guaranteed error bounds.
+* **A passing height inside the forbidden band**. Give unstaffed chute A
+  vertices (0,0,73) and (18,0,1743), and B (10,−1,0) and (10,1,0).
+  At the crossing, 73 + 1670 × 1113/2004 = 1000.5 mm. The rounded
+  fraction gave 1000499.9999999999 µm. `chute.band/A@B` passed at
+  1000 instead of breaking at 1001. Weight the observations as integers
+  before division. See `an_interpolated_half_millimetre_stays_on_the_tie`.

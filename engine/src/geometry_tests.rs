@@ -753,3 +753,17 @@ fn a_linked_vertex_is_not_a_rounded_pin() {
   );
   assert_eq!(list_count(near_thing(1, wanted, M - 111.)), 1);
 }
+
+#[test]
+fn an_interpolated_half_millimetre_stays_on_the_tie() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,73],[18,0,1743]]},
+    {"id":"B","plan":[[10,-1,0],[10,1,0]]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  // 73 + 1670 * 1113 / 2004 = 1000.5 mm. The park's lower
+  // band edge at 1000 mm must break here.
+  let point = all(crossings(0, 1))[0];
+  assert_eq!(place_height(point), 1_000_500.);
+}
