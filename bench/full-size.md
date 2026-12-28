@@ -348,3 +348,18 @@ only on surveyed tables. The chord calculation stays the same. At 1M,
 10M, 4,265 MiB and 55.78 s. Reports matched the serial references.
 These samples overlapped builds. A test removes a surveyed row, replaces
 another and restores both, checking their lengths and heights.
+
+## A smaller spatial index
+
+A point has identical lower and upper coordinates. Keep one corner for
+it, a separate upper corner only for boxes that need one, and a
+bounding box only at interior nodes. Leaves test each item's full
+double-precision box. The split, comparison and distance calculations
+stay the same. An exhaustive search checks candidate sets across splits.
+
+At 1M, RSS went from 457 to 434 MiB. Indexing the spatial boxes took
+0.34 instead of 0.23 s. Process wall was 4.64 instead of 4.98 s,
+CPU 10.93 instead of 10.62 s. The benefit is capacity. Both the 100k
+and 1M reports matched the original bytes. At 30M, geometry storage
+took RSS at the end of loading from 10.76 to 10.17 GiB. With the
+smaller tree the process completed indexing at 11.42 GiB.
