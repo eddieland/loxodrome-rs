@@ -44,6 +44,10 @@ uv init --bare --python '==3.12.*'
 uv add ./*.whl
 ```
 
+Use the local wheel for now. Only after you confirm that PyPI offers a
+compatible wheel for **loxodrome 0.1.0** can you replace the second
+command with `uv add loxodrome==0.1.0`.
+
 ## Measure a distance
 
 ```python
