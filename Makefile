@@ -88,8 +88,8 @@ modules:
 	@for rule in $(all_rules); do $(MAKE) -s --no-print-directory module rule=$$rule use=$(use) || { echo "$$rule: not built, see above"; exit 1; }; done
 
 .PHONY: judge
-judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [json=1]
-	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)")
+judge: ## Judge a map with all rules of a folder: make judge use=FOLDER [map=FILE] [profile=FILE] [preview_exact=1] [json=1]
+	@$(call lox,judge) "$(use)" $(on_map) $(if $(profile),--profile "$(profile)") $(if $(preview_exact),--preview-exact)
 
 # An installed CLI can read a checkout without syncing or writing bytecode there.
 explain_cli = $(if $(wildcard .venv/bin/lox),.venv/bin/lox,uv run -q --locked lox)

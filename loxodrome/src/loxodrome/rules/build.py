@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
@@ -26,6 +27,11 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
     ):
         parser = commands.add_parser(name, help=help, description=help)
         if name == "judge":
+            parser.add_argument(
+                "--preview-exact",
+                action="store_true",
+                help="show verdicts that would change on this map with full readings for all rounded quantities",
+            )
             parser.add_argument("--keep", type=Path, metavar="FILE", help="keep the whole run for lox replay")
             parser.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
             parser.add_argument("--packed", action="store_true", help="read a LOXROW1 map with --map")
@@ -92,6 +98,9 @@ def arguments(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> 
 
 def run(args: argparse.Namespace) -> int:
     """Run the selected command. Keep reports on stdout, diagnostics on stderr."""
+    preview = args.command == "judge" and args.preview_exact
+    if preview and (args.keep or args.spill):
+        raise SchemaError("--preview-exact needs a fresh in-memory report. Omit --keep and --spill.")
     if args.command == "judge" and args.keep and args.spill:
         raise SchemaError("--keep needs the whole report in memory. Omit --spill to save a run.")
     export = args.command == "report"
@@ -106,7 +115,12 @@ def run(args: argparse.Namespace) -> int:
     if multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
-        files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
+        if preview and args.make:
+            files = _rules(use, suffixes=(".py", ".rs", ".ts", ".wasm"))
+        elif export or preview:
+            files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts"))
+        else:
+            files = _rules(use)
     else:
         rule = _relative(args.rule)
         if rule.parent.name != "rules" or not rule.is_file():
@@ -115,9 +129,11 @@ def run(args: argparse.Namespace) -> int:
     for file in files:
         if file.suffix == ".py":
             python_folder(use)
-        if export and (file.suffix == ".wasm" or (args.report and file.suffix in (".ts", ".rs"))):
+        if (export or preview) and file.suffix == ".wasm":
             continue
-        if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
+        if export and args.report and file.suffix in (".ts", ".rs"):
+            continue
+        if not preview and file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
             raise SchemaError(f"{file}: the wheel compiles Python rules. For Rust or TypeScript use make in a checkout")
     work = Path("target", "profile" if lines else "try", use)
     if directory and args.command == "try":
@@ -143,7 +159,8 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     schema = schema_at(use)
     layout.write_text(schema.layout, encoding="utf-8")
-    batch = folder.Folder(use, files, _validate) if directory or args.command == "judge" else None
+    validate = _preview_check if preview else _validate
+    batch = folder.Folder(use, files, validate) if directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -166,6 +183,8 @@ def run(args: argparse.Namespace) -> int:
                     status = _compile(use, file, base, module, lines, coverage=args.command == "try")
                     if status:
                         return status
+            elif preview and not args.make:
+                raise SchemaError("To build Rust or TypeScript use make judge with preview_exact=1 in a checkout.")
             elif export:
                 # A saved make judge run already has the foreign module. Verify both digests below.
                 if not module.is_file():
@@ -216,6 +235,8 @@ def run(args: argparse.Namespace) -> int:
             from loxodrome.rules.keep import from_files
 
             return from_files(args, layout, rows, modules + measures, budgets, sources, files)
+        if preview:
+            flags.append("--preview-exact")
         flags.extend(["--jobs", args.jobs])
         if args.packed:
             flags.append("--packed")
@@ -275,7 +296,7 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _validate(files: list[Path]) -> int:
+def _typecheck(files: list[Path]) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
     checked = subprocess.run(
@@ -297,16 +318,39 @@ def _validate(files: list[Path]) -> int:
         ):
             print(NEAREST, file=sys.stderr)
         return checked.returncode
+    return 0
+
+
+def _preview_check(files: list[Path]) -> int:
+    if status := _typecheck(files):
+        return status
+    # Keep Ruff's checks, including which rules to set aside. Only the
+    # copies can be formatted. All source paths are relative to the project.
+    with TemporaryDirectory() as scratch:
+        for file in files:
+            copy = Path(scratch) / file
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, copy)
+        return _lint(files, scratch)
+
+
+def _validate(files: list[Path]) -> int:
+    return _typecheck(files) or _lint(files)
+
+
+def _lint(files: list[Path], scratch: str | None = None) -> int:
+    run = [sys.executable, "-m"]
     config = Path(__file__).with_name("rule.toml")
     ruff = [*run, "ruff", "--config", str(config)]
     what = files[0] if len(files) == 1 else f"{len(files)} files"
-    print(
-        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-        file=sys.stderr,
-        flush=True,
-    )
+    if scratch is None:
+        print(
+            f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+            file=sys.stderr,
+            flush=True,
+        )
     for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
-        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
+        result = subprocess.run([*ruff, *step, *files], cwd=scratch, capture_output=True, text=True)
         if result.returncode:
             # The formatter reports parse errors on stderr. Keep the file and
             # location so a bad rule can be set aside like a lint violation.
