@@ -8,7 +8,12 @@ import re
 from typing import Any
 
 from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import GEOMETRY, Layout, Record
+
+
+class UnplacedFinding(SchemaError):
+    """A finding is valid for comparison but has no representable example pin."""
 
 
 def _camel(name: str) -> str:
@@ -183,9 +188,14 @@ class Drawing:
                 value = self._quantity(number, unit, quantity)
         spot = finding.get("at")
         if spot is None:
+            if "at" in finding:
+                raise UnplacedFinding(f"{finding['key']}: a finding with a null pin cannot be written as an example")
             row = next((r for _, _, r in self.layout.rows(self.data) if r["id"] == _on(finding).split("/")[0]), {})
             points = self.layout.vertices({t: [row] if row in self.data[t] else [] for t in self.layout.fields})
-            x, y, *_ = next(points, [self.origin, 0])
+            point = next(points, None)
+            if point is None:
+                raise UnplacedFinding(f"{finding['key']}: no pin or subject vertex for the example")
+            x, y, *_ = point
             spot = {"lon_ndeg": x, "lat_ndeg": y}
         at = self._point(spot)
         shown = {key: self._point(p) for key, p in finding.get("shown", {}).items()}

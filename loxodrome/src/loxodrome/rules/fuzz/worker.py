@@ -15,7 +15,7 @@ from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz import compare, numbers
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.fuzz.builds import _module as _module
-from loxodrome.rules.fuzz.example import Drawing
+from loxodrome.rules.fuzz.example import Drawing, UnplacedFinding
 from loxodrome.rules.fuzz.maps import Record
 from loxodrome.rules.fuzz.search import Search
 from loxodrome.rules.load import printed
@@ -69,9 +69,16 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
                 expected = _gaps(search, failure)
                 failure["proposed_gap"] = True
         drawing = Drawing(search.layout, search.language, final)
-        failure["example"] = drawing.example(name, expected)
-        if file.suffix in (".py", ".ts"):
-            failure["imports"] = drawing.imports(file.read_text(encoding="utf-8"), failure["example"])
+        try:
+            failure["example"] = drawing.example(name, expected)
+        except UnplacedFinding as error:
+            # Keep the map and both answers. No pasteable example exists for this witness.
+            failure["example"] = ""
+            reason = f"example replay refused for {error}"
+            report["incomplete"] = f"{report['incomplete']}. {reason}" if "incomplete" in report else reason
+        else:
+            if file.suffix in (".py", ".ts"):
+                failure["imports"] = drawing.imports(file.read_text(encoding="utf-8"), failure["example"])
     report["literals"] = numbers.coverage(search, layout, modules[0], measures, times, file, report["cases"], variants)
     return report
 
