@@ -536,13 +536,13 @@ impl Body<'_, '_> {
 
   /// Stage the same value and shown places that a single return would give.
   fn emit(&mut self, other: &Expr, measured: &Expr, rest: &[Expr], at: Span, out: &mut Vec<Op>) -> Done<Type> {
-    let kind = self.value(other, out)?;
-    if !matches!(kind, Type::Thing(_)) {
+    let Type::Thing(kind) = self.value(other, out)? else {
       return Err(Problem::new(
         other.at,
         "emit needs a thing to identify this measurement",
       ));
-    }
+    };
+    self.shared.used.reports.insert(("emit", kind.number()));
     let address = self.local(ValType::I32);
     let scoped = matches!(measured.kind, Kind::Lambda(..));
     if let Kind::Lambda(args, body) = &measured.kind {
@@ -1071,7 +1071,8 @@ impl Body<'_, '_> {
   fn ask(&mut self, kind: &Type, name: &str, at: Span, out: &mut Vec<Op>) -> Done<Type> {
     let number = |value: i32| Op::W(W::I32Const(value));
     match (kind, name) {
-      (Type::Thing(_), "name_in_finding") => {
+      (Type::Thing(kind), "name_in_finding") => {
+        self.shared.used.reports.insert(("name", kind.number()));
         Self::word("name", out);
         out.push(Op::W(W::Drop));
         return Ok(Type::Nothing);

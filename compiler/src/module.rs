@@ -232,6 +232,19 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
       data: Cow::Owned(serde_json::json!(units.collect::<Vec<_>>()).to_string().into_bytes()),
     });
   }
+  // A search in the same function can visit things it will never
+  // name. Keep the partner types as optional evidence for find.
+  if !code.used.reports.is_empty() {
+    let targets = code
+      .used
+      .reports
+      .iter()
+      .map(|(op, kind)| (op, &world.kinds[*kind].table));
+    module.section(&CustomSection {
+      name: Cow::Borrowed("lox.reports"),
+      data: Cow::Owned(serde_json::json!(targets.collect::<Vec<_>>()).to_string().into_bytes()),
+    });
+  }
   if code.used.asks_known {
     module.section(&CustomSection {
       name: Cow::Borrowed("lox.asks_known"),
