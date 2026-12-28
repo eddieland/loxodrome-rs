@@ -119,13 +119,35 @@ _numbers: ContextVar[tuple[Limit, ...]] = ContextVar("numbers", default=())
 _Q = TypeVar("_Q", bound=Quantity)
 
 
-def _slot(name: str, of: type[Quantity] | None, reading: bool) -> int:
+def _one_edit(a: str, b: str) -> bool:
+    if len(a) > len(b):
+        a, b = b, a
+    if len(b) - len(a) > 1:
+        return False
+    for i, char in enumerate(a):
+        if char != b[i]:
+            if len(a) != len(b):
+                return a[i:] == b[i + 1 :]
+            return a[i + 1 :] == b[i + 1 :] or a[i:] == b[i : i + 2][::-1] + b[i + 2 :]
+    return len(a) != len(b)
+
+
+def _slot(name: str, of: type[Quantity] | None, reading: bool, *, value: object = None) -> int:
     for at, number in enumerate(_numbers.get()):
         if number.name == name:
             if number.of != of or isinstance(number, Input) == reading:
                 word = "setting" if isinstance(number, Input) else "also"
                 raise SchemaError(f"{name} needs {word} with {(number.of or int).__name__}")
             return at
+    if (
+        reading
+        and isinstance(name, str)
+        and 4 <= len(name) <= 100
+        and (type(value) is int or (isinstance(value, Quantity) and isfinite(value._base)))
+    ):
+        close = [n for n in _numbers.get() if _one_edit(name, n.name)]
+        if len(close) == 1 and not isinstance(close[0], Input) and close[0].of == of:
+            raise SchemaError(f"no number named {name!r}. Did you mean {close[0].name!r}?")
     raise SchemaError(f"no number named {name!r}. Declare it in numbers")
 
 
@@ -155,7 +177,7 @@ def also(name: str, value: Value) -> None:
     A repeated reading, wrong type or unknown name raises SchemaError.
     """
     of = type(value) if isinstance(value, Quantity) else None
-    slot = _slot(name, of, True)
+    slot = _slot(name, of, True, value=value)
     if of is None and type(value) is not int:
         raise SchemaError(f"Supply a whole number for the additional reading {name}")
     if isinstance(value, Quantity) and not isfinite(value._base):
