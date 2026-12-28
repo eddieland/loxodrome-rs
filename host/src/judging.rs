@@ -1,12 +1,13 @@
 //! `lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed]
-//! [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N]
-//! [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`: checks the examples of
-//! each rule, judges the map, and prints the report, with `--text` as lines for
-//! people. The modules are rules, and the measurements that they call. `--cost`
-//! says on the error output what each rule asked of each of them on the map.
-//! `--jobs N` judges up to N whole rules at once on the same map.
+//! [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE]
+//! [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…`: checks the
+//! examples of each rule, judges the map, and prints the report, with `--text`
+//! as lines for people. The modules are rules, and the measurements that they
+//! call. `--cost` says on the error output what each rule asked of each of them
+//! on the map. `--jobs N` judges up to N whole rules at once on the same map.
 //! `--rule-steps [ID=]N` lowers the aggregate guest fuel ceiling.
 //! `--packed` reads a LOXROW1 file instead of JSON.
+//! `--spill DIR` sends batches to scratch files before merging JSON.
 //! `--timings` writes one JSON line per stage or rule to stderr. `--budgets` is
 //! `budgets.toml`, which says what single rules may take more than others, and
 //! why. `--grants 5` sets aside whatever asks there for more than five times
@@ -31,10 +32,11 @@ use loxodrome_engine::session::{drop_map, with};
 use loxodrome_engine::settings::strangers;
 use serde_json::{Value, json};
 
+use crate::spill::Spill;
 use crate::timing::Clock;
 use crate::{Budgets, Host, Measures, Rule, budgets_given, grants_given, profile_given, timed_report};
 
-const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
+const USAGE: &str = "usage: lox-judge [--text] [--record-passes] [--cost] [--timings] [--packed] [--spill DIR] [--jobs N|auto] [--rule-steps [ID=]N] [--budgets FILE] [--grants N] [--profile FILE] SCHEMA.json MAP.json MODULE.wasm…\n\
     Exit codes in priority order\n  2  usage or setup error\n  3  refused map (fatal JSON report)\n  1  rule set aside\n  4  findings\n  0  no findings\n\
     Trial rules do not affect status. Check problems, gaps, not_in_data and missing_tables even on 0.";
 
@@ -62,14 +64,30 @@ pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) 
   let record_passes = given.len() < before;
   let timings = given.iter().any(|one| one == "--timings");
   let has_budgets = given.iter().any(|one| one == "--budgets");
-  match from_files(given, sources, cost, record_passes) {
-    Ok(said) => {
+  let mut spill = None;
+  let prepare = || {
+    if let Some(dir) = crate::value_given(&mut given, "--spill")? {
+      if as_text {
+        return Err("--spill needs JSON output".into());
+      }
+      spill = Some(Spill::new(dir)?);
+    }
+    judge_files(given, sources, cost, record_passes, spill.as_mut())
+  };
+  match prepare() {
+    Ok(mut said) => {
       if said["problems"][0]["fatal"] == true {
         println!("{said:#}");
         return 3;
       }
       let output = timings.then(|| Clock::start(false));
-      if as_text {
+      let findings = !said["findings"][0].is_null() || spill.as_ref().is_some_and(Spill::has_findings);
+      if let Some(spill) = &mut spill {
+        if let Err(error) = spill.write(&mut said, std::io::stdout().lock()) {
+          eprintln!("cannot finish report: {error}");
+          return 2;
+        }
+      } else if as_text {
         print!("{}", lines(&said));
       } else {
         println!("{said:#}");
@@ -83,7 +101,7 @@ pub fn with_sources(mut given: Vec<String>, sources: &BTreeMap<String, String>) 
       // A stopped module already has its explanation in the report.
       if !said["stopped"][0].is_null() {
         1
-      } else if !said["findings"][0].is_null() {
+      } else if findings {
         4
       } else {
         0
@@ -226,10 +244,20 @@ fn lines(report: &Value) -> String {
 /// Invalid arguments, configuration or unreadable modules. A refused map
 /// gives a report, just as it does on the command line.
 pub fn from_files(
+  given: Vec<String>,
+  sources: &BTreeMap<String, String>,
+  cost: bool,
+  record_passes: bool,
+) -> Result<Value, String> {
+  judge_files(given, sources, cost, record_passes, None)
+}
+
+fn judge_files(
   mut given: Vec<String>,
   sources: &BTreeMap<String, String>,
   cost: bool,
   record_passes: bool,
+  spill: Option<&mut Spill>,
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
@@ -278,6 +306,7 @@ pub fn from_files(
       packed,
       jobs,
       limits,
+      spill,
       record_passes,
     },
     &asked,
@@ -285,7 +314,8 @@ pub fn from_files(
   )
 }
 
-struct Options {
+struct Options<'a> {
+  spill: Option<&'a mut Spill>,
   cost: bool,
   timings: bool,
   packed: bool,
@@ -304,8 +334,9 @@ fn run(
     packed,
     jobs,
     mut limits,
+    spill,
     record_passes,
-  }: Options,
+  }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
 ) -> Result<Value, String> {
@@ -451,7 +482,7 @@ fn run(
     tree.end("tree", None);
   }
   let map = with(|session| session.hold_map(map));
-  let said = timed_report(&mut all, profile, record_passes, timings, pool.as_ref());
+  let said = timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill);
   drop_map(map);
   let mut said = said?;
   for (id, build) in stopped_builds {

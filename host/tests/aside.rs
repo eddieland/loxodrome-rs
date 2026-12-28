@@ -84,6 +84,7 @@ fn judged_granting(name: &str, posts: usize, rules: &[Vec<u8>], budgets: Option<
   }
   let said = command.output().expect("it runs");
   let report: Value = serde_json::from_slice(&said.stdout).expect("it prints a report");
+  assert!(said.stdout == format!("{report:#}\n").as_bytes());
   let stopped = report["stopped"] != json!([]);
   let code = if stopped {
     1
@@ -397,4 +398,34 @@ fn an_aggregate_cap_opens_one_gap_and_leaves_every_other_rule_alone() {
     assert_eq!(findings.len(), 5);
     assert!(findings.iter().all(|f| f["rule"] == "post.sound"));
   }
+}
+
+#[test]
+fn disk_batches_preserve_report_bytes_and_throw_away_a_late_stop() {
+  let late = "(if (i32.gt_u (global.get $calls) (i32.const 4097)) (then unreachable))";
+  let rules = [
+    rule("post.bad", late, 1),
+    rule("post.good", "", 1),
+    rule("post.new", "", 1),
+  ];
+  let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("batches");
+  fs::create_dir_all(&dir).unwrap();
+  beside(
+    "spilled",
+    "profile.toml",
+    "[\"post.new\"]\ntrial = true\nwhy = \"To see what it finds\"\n",
+  );
+  let normal = judged_granting("spilled", 4100, &rules, None, &["--record-passes"]);
+  let spilled = judged_granting(
+    "spilled",
+    4100,
+    &rules,
+    None,
+    &["--record-passes", "--spill", dir.to_str().unwrap(), "--jobs", "2"],
+  );
+  assert!(normal == spilled);
+  assert_eq!(spilled.0["findings"].as_array().unwrap().len(), 4100);
+  assert_eq!(spilled.0["tried"]["findings"].as_array().unwrap().len(), 4100);
+  assert_eq!(spilled.0["stopped"][0]["rule"], "post.bad");
+  assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
 }

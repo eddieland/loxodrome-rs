@@ -236,3 +236,15 @@ test. The only differences were the stopped entry, an open whole-rule
 budget gap and exit 1. A test loops forever after two findings and
 checks that neither survives. The cap is deterministic guest fuel, so
 one expensive native operation can still hold a worker until it returns.
+
+## Writing while judging
+
+At 1M add `--record-passes` to the four-worker packed command, then run
+again with `--spill target/full`. The 197 MiB JSON reports matched with
+`cmp`. RSS fell from 1,532 to 544 MiB. Wall time rose from 8.63 to 13.27 s
+and CPU from 17.62 to 22.69 s. Use disk when memory matters. A worker
+writes provisional sorted batches every 4,096 first subjects. The final
+merge reads at most 32 files together, always breaking ties in source
+order. A rule that stops loses its files. Stdout gets only the assembled
+report. A huge set of partners for one subject, schema findings, or
+running out of scratch space can still break a run.

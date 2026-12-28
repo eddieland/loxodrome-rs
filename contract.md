@@ -339,6 +339,18 @@ rules do this under `tried`. The host goes on to the other rules.
 This is a work limit. A single native measurement can take time between
 fuel checks.
 
+`lox-judge --jobs N` schedules whole rules over one immutable map.
+`auto` uses available parallelism. A single worker is the default.
+Subject order and fuel accounting stay local to the rule. Keep input
+order among ties in the final report, regardless of completion order.
+`--spill DIR` writes tentative sorted batches on local disk. Discard
+every batch from a stopped rule. Merge successful batches in the usual
+JSON order. This option needs a writable directory and JSON output.
+`--timings` writes diagnostic JSON lines on stderr, outside the report.
+For global typed snapshots the native command also accepts
+[packed rows](docs/tables.md#packed-snapshots-for-the-native-judge) with
+`--packed`. The rule interface and units stay the same.
+
 ## What a word gives
 
 `emit(other: i32, value: f64, place: i32) -> i32` saves the judged subjects, one target, the reading and names added since the last emission. Give a finite value in the smallest unit, a whole number for counts, and a pin or −1 for the default. `emit_show(label: i32, place: i32) -> i32` adds a shown place to the latest measurement, using the index in `labels`.

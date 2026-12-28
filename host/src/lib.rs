@@ -9,6 +9,7 @@ pub mod judging;
 mod parallel;
 pub mod pieces;
 mod running;
+mod spill;
 mod timing;
 pub mod trying;
 mod watch;
@@ -225,6 +226,7 @@ pub struct Rule {
   times: u32,
   // Optional ceiling on a full run, applied after examples.
   step_limit: Option<u64>,
+  batch: Option<spill::Batch>,
   /// What its examples are called.
   examples: Vec<String>,
   /// `number` means something on this thread only.
@@ -472,6 +474,7 @@ impl Rule {
       watch,
       times: 1,
       step_limit: None,
+      batch: None,
       examples: examples.collect(),
       here: PhantomData,
     })
@@ -715,7 +718,7 @@ impl Rule {
     if let Some(steps) = self.step_limit {
       self.running.cap(steps);
     }
-    for thing in things {
+    for (index, thing) in things.into_iter().enumerate() {
       let thing = thing as i32;
       for at in 0..judge::judge_begin(self.number, thing) {
         let other = judge::judge_at(self.number, thing, at);
@@ -730,6 +733,11 @@ impl Rule {
           }
           return Err(why);
         }
+      }
+      if let Some(batch) = &mut self.batch
+        && ((index + 1).is_multiple_of(4096) || index + 1 == self.asked.things)
+      {
+        batch.add(judge::judge_batch(self.number)?)?;
       }
     }
     Ok(())
@@ -884,6 +892,18 @@ struct Sums {
   not_in_data: std::collections::BTreeMap<String, u64>,
 }
 
+fn sort_key(field: &str, one: &Value) -> Vec<String> {
+  let names: &[&str] = match field {
+    "findings" => &["key"],
+    "gaps" => &["rule", "key", "reason", "about"],
+    _ => return vec![one.as_str().unwrap_or_default().to_owned()],
+  };
+  names
+    .iter()
+    .map(|name| one[name].as_str().unwrap_or_default().to_owned())
+    .collect()
+}
+
 impl Sums {
   fn new(record_passes: bool) -> Self {
     Self {
@@ -907,16 +927,8 @@ impl Sums {
   }
 
   fn said(mut self) -> Value {
-    let by = |names: &'static [&str]| {
-      move |one: &Value| {
-        let texts = names
-          .iter()
-          .map(|name| one[name].as_str().unwrap_or_default().to_owned());
-        texts.collect::<Vec<_>>()
-      }
-    };
-    self.findings.sort_by_cached_key(by(&["key"]));
-    self.gaps.sort_by_cached_key(by(&["rule", "key", "reason", "about"]));
+    self.findings.sort_by_cached_key(|one| sort_key("findings", one));
+    self.gaps.sort_by_cached_key(|one| sort_key("gaps", one));
     let mut report = json!({});
     if let Some(mut keys) = self.passed {
       keys.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -988,7 +1000,7 @@ pub fn report_open(rules: &mut [Rule], profile: &str) -> Result<Value, String> {
 /// # Errors
 /// As [report_open].
 pub fn report_open_recording(rules: &mut [Rule], profile: &str, record_passes: bool) -> Result<Value, String> {
-  timed_report(rules, profile, record_passes, false, None)
+  timed_report(rules, profile, record_passes, false, None, None)
 }
 
 fn timed_report(
@@ -997,6 +1009,7 @@ fn timed_report(
   record_passes: bool,
   timings: bool,
   pool: Option<&parallel::Pool<'_>>,
+  mut spill: Option<&mut spill::Spill>,
 ) -> Result<Value, String> {
   let before = timings.then(|| timing::Clock::start(false));
   let (mut counts, mut tried) = (Sums::new(record_passes), Sums::new(record_passes));
@@ -1010,21 +1023,28 @@ fn timed_report(
     clock.end("validation", None);
   }
   let judging = timings.then(|| timing::Clock::start(false));
+  let dir = spill.as_ref().map(|out| out.dir.clone());
   let mut answers = pool
-    .map(|pool| pool.run(rules, profile, record_passes, timings))
+    .map(|pool| pool.run(rules, profile, record_passes, timings, dir.as_deref()))
     .transpose()?
     .map(Vec::into_iter);
   for rule in rules.iter_mut() {
     let output = match &mut answers {
       Some(answers) => answers.next().ok_or("missing worker result")?,
-      None => parallel::judge(rule, record_passes, timings),
+      None => parallel::judge(rule, record_passes, timings, dir.as_deref()),
     };
     if let Some(costs) = output.costs {
       rule.costs = Some(costs);
     }
     let all = if rule.is_on_trial() { &mut tried } else { &mut counts };
+    if let Some(error) = output.batch.as_ref().and_then(|batch| batch.error.as_ref()) {
+      return Err(error.clone());
+    }
     match output.said {
-      Ok(said) => {
+      Ok(mut said) => {
+        if let (Some(out), Some(batch)) = (&mut spill, output.batch) {
+          said = out.commit(rule.is_on_trial(), batch, said)?;
+        }
         all.add(said);
         notes.extend(output.notes.into_iter().map(|text| (rule.id().to_owned(), text)));
       }

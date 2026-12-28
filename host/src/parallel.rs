@@ -2,6 +2,7 @@
 //! and aggregate fuel allowance. Only immutable data crosses threads.
 
 use std::marker::PhantomData;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -37,9 +38,11 @@ pub(crate) struct Output {
   pub notes: Vec<String>,
   pub costs: Option<Vec<Cost>>,
   pub exhausted: bool,
+  pub batch: Option<crate::spill::Batch>,
 }
 
-pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool) -> Output {
+pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool, dir: Option<&Path>) -> Output {
+  rule.batch = dir.map(crate::spill::Batch::new);
   let clock = timings.then(|| Clock::start(true));
   let mut said = rule.all_recording(passes);
   let exhausted = rule.step_limit.is_some() && rule.running.out_of_fuel;
@@ -59,11 +62,19 @@ pub(crate) fn judge(rule: &mut Rule, passes: bool, timings: bool) -> Output {
     notes,
     costs: None,
     exhausted,
+    batch: rule.batch.take(),
   }
 }
 
 impl Pool<'_> {
-  pub fn run(&self, rules: &[Rule], profile: &str, passes: bool, timings: bool) -> Result<Vec<Output>, String> {
+  pub fn run(
+    &self,
+    rules: &[Rule],
+    profile: &str,
+    passes: bool,
+    timings: bool,
+    dir: Option<&Path>,
+  ) -> Result<Vec<Output>, String> {
     let map = session::with(|s| s.share()).ok_or("no map is open")?;
     let plans: Vec<_> = rules
       .iter()
@@ -112,7 +123,7 @@ impl Pool<'_> {
           rule.count();
         }
         session::select(held);
-        let mut output = judge(&mut rule, passes, timings);
+        let mut output = judge(&mut rule, passes, timings, dir);
         if plan.count {
           output.costs = Some(rule.costs());
         }
