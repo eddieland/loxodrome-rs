@@ -37,3 +37,15 @@ node tests/everywhere/run.mjs --replay target/everywhere/park/small-3.json
 ```
 
 Substitute the file from the failing run. The [reducer](shrink.mjs) removes rows, fields, link occurrences and arithmetic steps, and simplifies constants. It keeps the same comparison and differing field. It stops at a local minimum under these edits.
+
+## Plant a single fault at a time
+
+After `make test-everywhere`, run
+
+```sh
+.venv/bin/python tests/everywhere/faults.py --seed 0 --count 96
+```
+
+The [script](faults.py) takes a private copy of the relevant source under `target/`. It builds with Cargo offline and first compares unmodified copies. Each edit must match exactly once. The ten compiler edits change the translator that builds the Python and TypeScript modules. The fifteen engine edits change only the engine loaded in Chromium, leaving Wasmtime as a control. Building the private engine uses incremental compilation, optimization level 1 and no link-time optimization to keep the run short.
+
+Every edit starts from restored source. Each group ends with another clean build and comparison. After the first build the script reuses checked source files, compiler inputs and Rust modules. It recompiles the Python and TypeScript modules on every turn. The ordinary example checks run on the initial clean build. Only an unexpected difference on a generated map in an affected host counts as detecting a fault. A missed edit, a build error, an incomplete run, a refusal or a surviving fault fails the command.
