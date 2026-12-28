@@ -13,7 +13,13 @@ name = "loxodrome_host"
 name = "lox-judge"
 path = "src/main.rs"
 
+[features]
+# The Python wheel uses its standard library to inflate the same file.
+replay = ["dep:flate2"]
+
 [dependencies]
+flate2 = { version = "1", optional = true, default-features = false, features = ["rust_backend"] }
+serde = { version = "1", features = ["derive"] }
 loxodrome-digest = { path = "../digest" }
 loxodrome-engine = { path = "../engine" }
 loxodrome-schema = { path = "../schema" }

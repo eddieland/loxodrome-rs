@@ -39,6 +39,7 @@ enum Override {
 
 #[derive(Debug)]
 pub(crate) struct Window {
+  pub(super) claim: Value,
   tables: Vec<Option<Arc<Outline>>>,
   // Keyed by reverse property number. A search reach cannot bound a link.
   radius_um: BTreeMap<usize, f64>,
@@ -82,7 +83,11 @@ impl Window {
         ));
       }
     }
-    Ok(Self { tables, radius_um })
+    Ok(Self {
+      claim: value.clone(),
+      tables,
+      radius_um,
+    })
   }
 
   pub(crate) fn outside(

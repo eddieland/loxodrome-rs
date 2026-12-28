@@ -1,13 +1,12 @@
 //! The boundary between checked Python columns and the engine's existing Batch.
 //! No Arrow ABI, borrowed arrays or Python objects survive the call.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use loxodrome_engine::map::{ABSENT, Batch, Cells, Map, TableId, Text};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use serde_json::{Value, json};
 
 #[derive(FromPyObject)]
 struct Positions {
@@ -24,6 +23,7 @@ type LinkColumn = (usize, Vec<Option<Vec<String>>>);
 pub(crate) struct Columns {
   number: u8,
   ids: Vec<String>,
+  names: BTreeMap<String, String>,
   prefix_bytes: u8,
   integer_ids: Vec<bool>,
   positions: Option<Positions>,
@@ -37,6 +37,14 @@ impl Columns {
     if self.integer_ids.len() != self.ids.len() {
       return Err("one source type per table id".into());
     }
+    let fields = map
+      .schema
+      .of(self.number)
+      .filter(|p| p.geometry() || self.names.contains_key(&p.name))
+      .map(|p| p.name.clone())
+      .collect();
+    let table = map.schema.table(self.number).to_owned();
+    map.table_columns.insert(table, fields);
     map.remember_rejected(self.number, self.prefix_bytes, &self.integer_ids);
     let count = map.ids.count();
     map.table_ids.resize(count, None);
@@ -112,52 +120,5 @@ impl Columns {
     // The order of the link columns determines the numbers of their targets.
     batch.cells.sort_by_key(|(number, _)| *number);
     Ok(batch)
-  }
-}
-
-/// Resolve each occurrence while the map is open. Added rows can lack a source.
-pub(crate) fn sources(map: &Map, said: &mut Value) {
-  if map.table_ids.is_empty() {
-    return;
-  }
-  let mut rejected = HashMap::new();
-  for (id, key, meta) in map.rejected_sources() {
-    rejected.insert((id, Some(key)), Some(meta));
-    // A link with no matching cause can only name an unambiguous row.
-    rejected
-      .entry((id, None))
-      .and_modify(|entry| *entry = None)
-      .or_insert(Some(meta));
-  }
-  for field in ["findings", "gaps"] {
-    let Some(items) = said.get_mut(field).and_then(Value::as_array_mut) else {
-      continue;
-    };
-    for item in items {
-      let key = item["cause"].as_str().or_else(|| item["key"].as_str());
-      let source = |subject: &Value| -> Option<Value> {
-        let id = subject.as_str()?;
-        let thing = map.ids.find(id)?;
-        let meta = if map.kind(thing) == loxodrome_engine::map::NOT_HERE {
-          rejected
-            .get(&(id, key))
-            .or_else(|| rejected.get(&(id, None)))?
-            .as_ref()?
-        } else {
-          map
-            .table_ids
-            .get(thing as usize)?
-            .as_ref()
-            .filter(|m| m.kind == map.kind(thing))?
-        };
-        let original = id.get(usize::from(meta.prefix_bytes)..)?;
-        Some(json!({"kind":map.schema.table(meta.kind), "id":original, "integer":meta.integer}))
-      };
-      let mut sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();
-      if sources.is_empty() && item["row"].is_number() {
-        sources.push(None);
-      }
-      item["sources"] = json!(sources);
-    }
   }
 }

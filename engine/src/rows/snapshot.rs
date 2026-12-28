@@ -105,7 +105,7 @@ impl<'de> Visitor<'de> for Rows<'_> {
           ..Drawn::default()
         });
       }
-      let (batch, bad) = table(&schema, self.kind, &rows, self.units).map_err(A::Error::custom)?;
+      let (batch, bad) = table(&schema, self.kind, &rows, self.units, false).map_err(A::Error::custom)?;
       if !bad.rows.is_empty() || !bad.units.is_empty() || !batch.survey.failures.is_empty() {
         return Err(A::Error::custom("row needs recovery"));
       }

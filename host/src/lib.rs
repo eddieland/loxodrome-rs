@@ -6,6 +6,7 @@
 
 pub mod fuzz;
 pub mod judging;
+pub mod keep;
 #[cfg(test)]
 #[path = "../../bench/full_size/nights.rs"]
 mod nights;
@@ -1080,6 +1081,12 @@ fn timed_report(
   out["problems"] = json!([]);
   out["tried"] = tried.said();
   out["notes"] = notes.collect();
+  with(|session| {
+    if let Some(map) = session.map() {
+      map.sources(&mut out);
+      map.sources(&mut out["tried"]);
+    }
+  });
   if let Some(clock) = finish {
     clock.end("assemble", None);
   }

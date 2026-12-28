@@ -20,7 +20,7 @@ pub struct Survey {
 /// Outside the survey domain. Used only in the input buffer.
 pub const ABSENT: i64 = i64::MIN;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Failure {
   pub property: usize,
   pub finding: Value,

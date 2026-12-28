@@ -14,6 +14,11 @@ lox report --map willow.json --to louvre
 
 Both write the [offline inspection](report-file.md) to `report.html`. Check the title, address, page size and omissions on the dry run. It makes no connection. The second command prints the URL, artifact ID and version. Send the URL to readers. Keep the ID with this map.
 
+From a [kept judgement](keep.md), run `lox report run.lox --to louvre --dry-run`.
+Remove `--dry-run` to publish the inspection after replay checks the answer.
+The whole map and compiled modules stay in `run.lox`. The same inspection
+privacy considerations apply to the page.
+
 ## Next inspection
 
 ```sh

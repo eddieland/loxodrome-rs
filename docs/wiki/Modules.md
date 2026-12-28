@@ -10,6 +10,8 @@ A custom section holds the rule description as JSON. The settings file is option
 
 Properties and kinds have numbers. The [shared compiler](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) imports globals for the ones a Python or TypeScript rule uses. The host supplies a property number or a kind bitmask from the layout. For example, both `post_clear` modules import `property.0` for `post.carries`, and `kind.0` and `kind.1` for `post` and `frame`. The Rust build embeds the layout's numbers and lists the schema's properties in layout order. A text's number can change from map to map, so the host supplies those numbers afresh.
 
+[`lox find`](https://github.com/eddieland/loxodrome-rs/blob/main/docs/find.md) and `lox schema-change` share the [compiled analysis](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/expectations.rs). It follows calls from `judge` and the measurement exports used by that rule. It combines the resulting candidates with the engine's own use of links, exception selectors and pins. The shared compiler can retain additional subject types in `lox.reports`. A search target alone need never appear in a finding.
+
 ## From code to a module
 
 The Rust compiler produces a module without the rule description. `lox-schema finish` ([`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/module.rs)) adds it. The [[Python Compiler]] writes the section itself for Python and TypeScript. For Rust, `finish` does the following.

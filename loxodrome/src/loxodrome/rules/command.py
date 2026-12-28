@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import build, fuzz
+from loxodrome.rules import build, find, fuzz
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Use, schema_at
 
@@ -35,13 +35,34 @@ def main() -> int:
     change.add_argument("new", type=Path, metavar="NEW", help="proposed schema file or its folder")
     change.add_argument("--json", action="store_true", help="print the full report as JSON")
 
+    replay = commands.add_parser("replay", help="Judge a kept run again and compare the answers")
+    replay.add_argument("file", type=Path, metavar="FILE")
+    replay.add_argument("--jobs", default="1", metavar="N|auto", help="judge whole rules on N workers")
+    replay.add_argument("--packed", action="store_true", help=argparse.SUPPRESS)
+    replay.add_argument("--spill", type=Path, help=argparse.SUPPRESS)
     build.arguments(commands)
+    find.arguments(commands)
     fuzz.arguments(commands)
     # argparse would echo the value of an unrecognised option in its error.
     if sys.argv[1:2] == ["report"] and any(a.partition("=")[0] in ("--token", "--louvre-token") for a in sys.argv[2:]):
         parser.error("Use LOUVRE_TOKEN or LOUVRE_TOKEN_FILE for the Louvre token.")
     given = parser.parse_args()
     try:
+        if given.command == "replay":
+            from loxodrome.rules import keep
+
+            if given.spill:
+                raise SchemaError("Replay compares the whole report in memory. Omit --spill.")
+            if given.packed:
+                raise SchemaError("Replay uses the saved map. Use --packed with lox judge --keep, then replay the run.")
+            return keep.command(given.file, given.jobs)
+        if given.command in ("report", "explain") and (
+            (given.use.is_file() and (given.use.parent.name != "rules" or given.use.suffix == ".lox"))
+            or (given.report and given.report.suffix == ".lox")
+        ):
+            from loxodrome.rules.keep import inspect
+
+            return inspect(given)
         if given.command == "watch":
             from loxodrome.rules import watch
 
@@ -54,6 +75,8 @@ def main() -> int:
             from loxodrome.rules.schema_change import run
 
             return run(given.old, given.new, given.json)
+        if given.command == "find":
+            return find.run(given)
         if given.command == "fuzz":
             return fuzz.run(given)
         if given.command in ("try", "judge", "report", "profile", "compile"):

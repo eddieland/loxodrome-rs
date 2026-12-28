@@ -168,17 +168,17 @@ lint: types measures ## Check format, lints and types
 .PHONY: test
 test: check measures ## Test distances, the engine, the compiler, and the example in Python
 	uv run lox check tests/park
-	cargo test -q --locked
+	cargo test -q --locked --features loxodrome-host/replay
 	uv run pytest -q
 
 .PHONY: library
-library: ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules
+library: measures ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules
 	cargo fmt --check --manifest-path loxodrome-rs/Cargo.toml
 	cargo clippy -q --locked --all-targets --all-features --manifest-path loxodrome-rs/Cargo.toml -- -D warnings
 	cargo test -q --locked --manifest-path loxodrome-rs/Cargo.toml
 	cd loxodrome && uv sync -q --locked --all-extras --reinstall-package loxodrome && uv run codespell src tests README.md && uv run ruff check src tests \
 	  && uv run ruff format --check src tests && uv run mypy && uv run --all-extras pytest -q
-	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py
+	uv run --locked --package loxodrome --all-extras pytest -q tests/test_table*.py tests/test_keep.py
 
 .PHONY: test-try
 test-try: ## Try one rule in each language, also where nobody built the measurements before

@@ -29,6 +29,8 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
 }
 ```
 
+For `lox find`, the shared compiler may also write a separate custom section `lox.reports`. Its JSON list gives pairs such as `["emit","slide"]` and `["name","frame"]` for the types of additional subjects. A host ignores this advice. The section changes the module digest when present.
+
 - **`schema` and `words`** are [digests](#what-a-digest-is), as `lox-schema layout` prints them: of the schema, and of each file with words that is built into the module. `words_of_core` goes up when a word of the engine changes its meaning. If one of the three is not what it is now, the engine refuses the rule: build it again.
 - **`measures`**: which edition it was built with of each [measurement](#measurements-in-a-module-of-their-own) that it calls. Another one is refused too.
 - **`properties`, `kinds`, `texts`, `labels` and `files`** are what the numbers in a module stand for. A rule that is no module leaves them out.
@@ -509,6 +511,51 @@ In an example name the whole link or emission after the rule prefix. See [the re
 After `judge_reads(rule, 1)`, `judge_said` also has the things that were read since the last time. A host that judges again only what an edit touched asks after each thing. What came near was not read before, so after the edit, with that map open, it also asks `judge_near(rule, thing)` for each thing that changed, and judges again whoever read one of those. In a page it is `call("judge_near", "[rule, thing]")`.
 
 In a page, what takes or gives a text is `call(name, text, number)`, and `open_measures` is `measures(layout, bytes)`: see [`page/core.mjs`](page/core.mjs). The answer is JSON, `[true, what it gives]` or `[false, "what is wrong"]`.
+
+## Kept runs
+
+A [kept judgement](docs/keep.md) has its own format number, independent of
+the schema and module formats. Only format 1 is defined. The first line is
+a UTF-8 JSON object with `format`, `engine` (the engine crate version) and
+`parts`. Each part has `name`, `bytes` and `digest` (FNV-1a as for builds, over
+the uncompressed bytes). After LF comes one zlib stream of the concatenated
+parts. Read them in the following order. No entry names a filesystem path.
+
+| Part | Contents | Maximum |
+| --- | --- | ---: |
+| `schema` | JSON layout used by the modules | 4 MiB |
+| `map` | Engine snapshot, or the original UTF-8 input on refusal | 256 MiB |
+| `profile`, `budgets` | TOML, empty when absent | 1 MiB each |
+| `settings` | JSON with `record_passes`, `refused`, `map_digest` and ordered module descriptions | 4 MiB |
+| `report` | JSON answer including trials and any recorded passes | 256 MiB |
+| `module-0`, `module-1`, … | Exact WebAssembly bytes, rules and measurements in load order | 4 MiB each, up to 512 |
+
+Bound the manifest to 64 KiB before LF. Bound the sum N of part sizes to
+512 MiB and the compressed input to N + floor(N/100) + 1024 bytes. Require
+the stream to end at exactly N expanded bytes with no extra input. Verify
+every part before reading its contents. Reject unknown formats, names out
+of sequence and digest mismatches. Module descriptions hold a diagnostic
+`name`, optional `source` digest and `beside` settings. Never open a saved
+label. Run the usual module checks and sandbox. Digests do not authenticate
+the writer.
+
+The [snapshot](engine/src/map/snapshot.rs) records supplied tables under
+`rows` in live row order. Keep empty tables, missing fields, explicit nulls
+and ordered forward links including repeats. Use integer nanodegrees,
+integer micrometres and base units for quantities. Rebuild indexes and
+reverse links. Keep `covers`, absent engine columns (`absent`), original
+one-based row numbers where different (`ordinals`), `table_columns` supplied
+by the loader and source ids (`sources` with kind number, prefix length in
+bytes and integer flag). Retain rejected occurrences in `omitted` and
+per-property `failures`, including their findings. Limit live rows to
+2,000,000 and cells to 32,000,000, counting at least one per row and all
+properties of its kind. A checked piece cannot stand in for its source map.
+
+Keep the source file's `map_digest` in the report and settings. For a map
+already open in memory, compute it over the snapshot. The manifest always
+checks the map part as stored. Retry a refused input on replay. Compare
+the whole report, preserving repeated keys and trial status, and report
+the engine version separately.
 
 ## Profiles along lines
 

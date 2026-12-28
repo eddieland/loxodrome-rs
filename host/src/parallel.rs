@@ -19,8 +19,8 @@ pub(crate) struct Pool<'a> {
   pub schema: &'a str,
   // Share compiled code. Opaque engine handles and guest instances stay
   // on the thread that created them.
-  pub measures: Vec<(Module, Vec<u8>)>,
-  pub settings: Vec<String>,
+  pub measures: Vec<(Module, &'a [u8])>,
+  pub settings: Vec<&'a str>,
 }
 
 struct Plan<'a> {

@@ -152,6 +152,8 @@ with closing(open_map(park.schema, post=points)) as on:
         report = to_arrow(judge.all(), geometry=True)
 ```
 
+To [judge again without the original tables](keep.md#from-an-open-map), call `on.keep("run.lox", [judge])` inside the block. Later, `lox replay run.lox` needs only the base package.
+
 `report.to_pylist()` gives two findings. The rule reports zero room when another post lies within 30 cm. The 1,500 mm in the report is the minimum room the rule compares with. To use Shapely alone, supply Python columns as below before running the judgement. Replace `report = to_arrow(judge.all(), geometry=True)` with `outcome = judge.all()` and read `outcome.findings` and `outcome.gaps`.
 
 ```python
@@ -278,3 +280,25 @@ rules. Use this order.
    (0 or 1), whole numbers and quantities (whole base units). Apply the
    [contract's rounding](../contract.md) at export.
 5. End with a zero u32 count and immediate EOF. Never concatenate snapshots.
+
+To [keep a packed input](keep.md#packed-maps-and-workers), use
+`lox judge --packed --map map.lox --keep run.lox`. Give the resulting
+run to replay or to the Arrow exporter below.
+
+## Export a kept map
+
+```python
+from loxodrome.ext.tables import kept_to_arrow
+
+tables = kept_to_arrow("run.lox")
+posts = tables["post"]
+```
+
+This reads a [kept run](keep.md) with the Arrow extra and runs no modules.
+Each supplied table, including an empty one, has its own entry. A refused map
+has no tables to export. Drawings use integer nanodegrees and heights in
+micrometres. Quantities use the engine's smallest units. A null whose field
+appears in the row's `@known` list means explicitly none. Other nulls mean
+unknown. Use `@row` for the one-based occurrence and `@source` for the prefix,
+original id as text and integer flag. Read `json.loads(posts.schema.metadata[b"loxodrome"])`
+for coverage, rejections and survey findings.

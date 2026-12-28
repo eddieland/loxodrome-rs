@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use loxodrome_engine::map::Map;
 use loxodrome_engine::rows;
 use loxodrome_engine::schema::Schema;
 use loxodrome_engine::session::{drop_map, with};
@@ -159,7 +160,7 @@ pub(crate) fn bound(finding: &Value) -> &'static str {
   }
 }
 
-fn lines(report: &Value) -> String {
+pub(crate) fn lines(report: &Value) -> String {
   let mut absent = BTreeSet::new();
   if let Some(tables) = report["missing_tables"].as_object() {
     absent.extend(tables.keys().cloned());
@@ -261,15 +262,7 @@ fn judge_files(
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
-  let jobs = match crate::value_given(&mut given, "--jobs")?.as_deref() {
-    None => 1,
-    Some("auto") => std::thread::available_parallelism().map_or(1, usize::from),
-    Some(n) => n
-      .parse::<usize>()
-      .ok()
-      .filter(|&n| n > 0)
-      .ok_or("--jobs needs a positive integer or auto")?,
-  };
+  let jobs = workers(crate::value_given(&mut given, "--jobs")?.as_deref().unwrap_or("1"))?;
   let mut limits = BTreeMap::new();
   while let Some(value) = crate::value_given(&mut given, "--rule-steps")? {
     let (id, n) = match value.rsplit_once('=') {
@@ -288,50 +281,146 @@ fn judge_files(
   }
   let packed = given.iter().any(|one| one == "--packed");
   given.retain(|one| one != "--packed");
-  if packed && !sources.is_empty() {
-    return Err("--packed is for compiled modules with lox-judge".into());
-  }
   let asked = (budgets_given(&mut given)?, grants_given(&mut given)?);
   let profile = profile_given(&mut given)?;
   let [schema, rows, modules @ ..] = given.as_slice() else {
     return Err(USAGE.into());
   };
-  run(
-    schema,
-    rows,
-    (modules, sources),
-    Options {
-      cost,
-      timings,
-      packed,
-      jobs,
-      limits,
-      spill,
-      record_passes,
-    },
-    &asked,
-    &profile,
-  )
+  let setup = timings.then(|| Clock::start(false));
+  let schema = text(schema)?;
+  let layout = Schema::read(&schema)?;
+  let modules = modules
+    .iter()
+    .map(|name| Module::read(name, sources.get(name).cloned()))
+    .collect::<Result<Vec<_>, _>>()?;
+  let options = Options {
+    cost,
+    setup,
+    jobs,
+    limits,
+    spill,
+    record_passes,
+  };
+  let mut identity = None;
+  let mut report = judge(&schema, &modules, options, &asked, &profile, || {
+    let start = || timings.then(|| Clock::start(false));
+    let load = start();
+    let before_links = || {
+      let links = start();
+      move || {
+        if let Some(clock) = links {
+          clock.end("links", None);
+        }
+      }
+    };
+    let map = if packed {
+      let file = fs::File::open(rows).map_err(|e| rows::fatal(&format!("{rows}: {e}")))?;
+      let input = std::io::BufReader::new(file);
+      if sources.is_empty() {
+        rows::packed::open(layout, input, before_links)
+      } else {
+        let mut reader = loxodrome_digest::Reader::new(input);
+        let result = rows::packed::open(layout, &mut reader, before_links);
+        if result.is_ok() {
+          identity = Some(reader.digest());
+        }
+        result
+      }
+      .map_err(|e| rows::fatal(&e))?
+    } else {
+      let data = text(rows).map_err(|error| rows::fatal(&error))?;
+      if !sources.is_empty() {
+        identity = Some(loxodrome_digest::digest(data.as_bytes()));
+      }
+      rows::open(layout, &data, before_links).map_err(|error| rows::refused(&schema, &data, &error))?
+    };
+    if let Some(clock) = load {
+      clock.end("load_including_links", None);
+      let tree = Clock::start(false);
+      map.tree();
+      tree.end("tree", None);
+    }
+    Ok(Some(map))
+  })?;
+  if let Some(digest) = identity {
+    report["map_digest"] = digest.into();
+  }
+  Ok(report)
 }
 
-struct Options<'a> {
-  spill: Option<&'a mut Spill>,
-  cost: bool,
-  timings: bool,
-  packed: bool,
-  jobs: usize,
-  limits: BTreeMap<String, u64>,
-  record_passes: bool,
+/// Worker count for a command or a kept run.
+///
+/// # Errors
+/// The argument must be a positive integer or `auto`.
+pub fn workers(value: &str) -> Result<usize, String> {
+  if value == "auto" {
+    return Ok(std::thread::available_parallelism().map_or(1, usize::from));
+  }
+  value
+    .parse::<usize>()
+    .ok()
+    .filter(|&n| n > 0)
+    .ok_or_else(|| "--jobs needs a positive integer or auto".into())
 }
 
-fn run(
+#[derive(Default)]
+pub(crate) struct Options<'a> {
+  pub spill: Option<&'a mut Spill>,
+  pub cost: bool,
+  pub setup: Option<Clock>,
+  pub jobs: usize,
+  pub limits: BTreeMap<String, u64>,
+  pub record_passes: bool,
+}
+
+fn text(name: &str) -> Result<String, String> {
+  fs::read_to_string(name).map_err(|error| format!("{name}: {error}"))
+}
+
+/// After this boundary no module name is used as a path.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Module {
+  pub name: String,
+  #[serde(skip)]
+  pub bytes: Vec<u8>,
+  pub source: Option<String>,
+  pub beside: String,
+}
+
+impl Module {
+  pub fn read(name: &str, source: Option<String>) -> Result<Self, String> {
+    let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
+    let beside = Path::new(name).with_extension("toml");
+    let beside = if !Measures::are_in(&bytes) && beside.is_file() {
+      text(&beside.to_string_lossy())?
+    } else {
+      String::new()
+    };
+    Ok(Self {
+      name: name.into(),
+      bytes,
+      source,
+      beside,
+    })
+  }
+}
+
+pub(crate) fn on<T>(map: Map, judge: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+  let before = loxodrome_engine::session::selected();
+  let handle = with(|session| session.hold_map(map));
+  let said = judge();
+  drop_map(handle);
+  loxodrome_engine::session::select(before);
+  said
+}
+
+pub(crate) fn judge(
   schema: &str,
-  map_file: &str,
-  (modules, sources): (&[String], &BTreeMap<String, String>),
+  modules: &[Module],
   Options {
     cost,
-    timings,
-    packed,
+    setup,
     jobs,
     mut limits,
     spill,
@@ -339,46 +428,42 @@ fn run(
   }: Options<'_>,
   (budgets, grants): &(Budgets, u32),
   profile: &str,
+  input: impl FnOnce() -> Result<Option<Map>, Value>,
 ) -> Result<Value, String> {
-  let start = || timings.then(|| Clock::start(false));
-  let setup = start();
-  let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
-  let schema = text(schema)?;
-  let layout = Schema::read(&schema)?;
+  let timings = setup.is_some();
   strangers(profile, &[])?;
   let host = Host::new()?;
   let mut pool = (jobs > 1).then(|| crate::parallel::Pool {
     jobs,
-    schema: &schema,
+    schema,
     measures: Vec::new(),
     settings: Vec::new(),
   });
   let (mut measures, mut rules) = (Vec::new(), Vec::new());
-  for name in modules {
-    let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
-    if Measures::are_in(&bytes) {
-      let one = Measures::new(&host, &schema, &bytes).map_err(|error| format!("{name}: {error}"))?;
+  for module in modules {
+    if Measures::are_in(&module.bytes) {
+      let one = Measures::new(&host, schema, &module.bytes).map_err(|error| format!("{}: {error}", module.name))?;
       if let Some(pool) = &mut pool {
-        pool.measures.push((one.0.part.module.clone(), bytes));
+        pool.measures.push((one.0.part.module.clone(), &module.bytes));
       }
       measures.push(one);
     } else {
-      rules.push((name, bytes));
+      rules.push(module);
     }
   }
   let mut all: Vec<Rule> = Vec::new();
   let (mut aside, mut tried) = (Vec::new(), Vec::new());
   let mut stopped_builds = BTreeMap::new();
-  for (name, bytes) in rules {
-    let beside = Path::new(name).with_extension("toml");
-    let beside = if beside.is_file() {
-      text(&beside.to_string_lossy())?
-    } else {
-      String::new()
-    };
-    let mut read = Rule::new(&host, &schema, &bytes, &measures);
+  for Module {
+    name,
+    bytes,
+    source,
+    beside,
+  } in rules
+  {
+    let mut read = Rule::new(&host, schema, bytes, &measures);
     if let Ok(rule) = &mut read
-      && let Some(source) = sources.get(name)
+      && let Some(source) = source
     {
       rule.build["source"] = source.clone().into();
     }
@@ -388,7 +473,7 @@ fn run(
       .map(|rule| (rule.id().to_owned(), rule.build.clone()));
     let read = read.and_then(|mut rule| {
       rule.allow(budgets.get(rule.id()).map_or(1, |budget| budget.times));
-      rule.lay(&schema, &beside, profile)?;
+      rule.lay(schema, beside, profile)?;
       Ok(rule)
     });
     // One that its files do not fit is on no trial: that is the fault of the
@@ -439,52 +524,12 @@ fn run(
   if let Some(clock) = setup {
     clock.end("setup", None);
   }
-  let load = start();
-  let before_links = || {
-    let links = start();
-    move || {
-      if let Some(clock) = links {
-        clock.end("links", None);
-      }
-    }
+  let evaluate = || timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill);
+  let mut said = match input() {
+    Err(problem) => return Ok(crate::refused(problem, record_passes)),
+    Ok(Some(map)) => on(map, evaluate)?,
+    Ok(None) => evaluate()?,
   };
-  let mut digest = None;
-  let map = if packed {
-    let opened = fs::File::open(map_file)
-      .map_err(|error| format!("{map_file}: {error}"))
-      .and_then(|file| rows::packed::open(layout, std::io::BufReader::new(file), before_links));
-    match opened {
-      Ok(map) => map,
-      Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
-    }
-  } else {
-    let data = match text(map_file) {
-      Ok(text) => text,
-      Err(error) => return Ok(crate::refused(rows::fatal(&error), record_passes)),
-    };
-    // Identify the exact bytes even on a refusal, then release the text.
-    digest = (!sources.is_empty()).then(|| loxodrome_digest::digest(data.as_bytes()));
-    match rows::open(layout, &data, before_links) {
-      Ok(map) => map,
-      Err(error) => {
-        let mut report = crate::refused(rows::refused(&schema, &data, &error), record_passes);
-        if let Some(value) = digest {
-          report["map_digest"] = value.into();
-        }
-        return Ok(report);
-      }
-    }
-  };
-  if let Some(clock) = load {
-    clock.end("load_including_links", None);
-    let tree = Clock::start(false);
-    map.tree();
-    tree.end("tree", None);
-  }
-  let map = with(|session| session.hold_map(map));
-  let said = timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill);
-  drop_map(map);
-  let mut said = said?;
   for (id, build) in stopped_builds {
     if said["builds"][&id].is_null() {
       said["builds"][&id] = build;
@@ -512,9 +557,6 @@ fn run(
         one.time.as_secs_f64() * 1e6 / one.calls.max(1) as f64
       );
     }
-  }
-  if let Some(value) = digest {
-    said["map_digest"] = value.into();
   }
   Ok(said)
 }

@@ -3,7 +3,10 @@
 use std::cell::RefCell;
 
 use loxodrome_engine::judge::explain as evidence;
+use loxodrome_engine::map::Map;
+use loxodrome_engine::schema::Schema;
 use loxodrome_engine::{each_word, rows, session};
+use loxodrome_host::keep::Run;
 use loxodrome_host::{Host, Measures, Rule, State, Watch, open_map, says};
 use serde_json::{Value, json};
 use wasmtime::{Caller, Config, Linker, Module, Store, WasmBacktrace, WasmBacktraceDetails};
@@ -41,10 +44,44 @@ pub fn run(
   files: &Value,
   times: u32,
 ) -> Result<Value, String> {
+  inspect(layout, rows, key, modules, files, times, false)
+}
+
+/// Explain a kept key, optionally trying a single different cell on a copy.
+///
+/// # Errors
+/// As [run], and for malformed snapshots.
+pub fn kept(run: &Run, id: &str, key: &str, changed: Option<&str>) -> Result<Value, String> {
+  let (modules, files, times) = run.for_explanation(id)?;
+  inspect(
+    &run.schema,
+    changed.unwrap_or(&run.map),
+    key,
+    &modules,
+    &files,
+    times,
+    !run.refused(),
+  )
+}
+
+fn inspect(
+  layout: &str,
+  rows: &str,
+  key: &str,
+  modules: &[Vec<u8>],
+  files: &Value,
+  times: u32,
+  snapshot: bool,
+) -> Result<Value, String> {
   let before = session::selected();
-  let map = match open_map(layout, rows) {
-    Ok(map) => map,
-    Err(e) => return Ok(json!({"status":"refused","problem":rows::refused(layout,rows,&e)["problems"][0]})),
+  let map = if snapshot {
+    let map = Map::from_snapshot(Schema::read(layout)?, rows)?;
+    session::with(|s| s.hold_map(map))
+  } else {
+    match open_map(layout, rows) {
+      Ok(map) => map,
+      Err(e) => return Ok(json!({"status":"refused","problem":rows::refused(layout,rows,&e)["problems"][0]})),
+    }
   };
   let profile = files["profile"]["text"].as_str().unwrap_or_default();
   let result = session::validation(profile).and_then(|validation| {

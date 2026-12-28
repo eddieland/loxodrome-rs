@@ -2,19 +2,12 @@
 
 from __future__ import annotations
 
-import ast
 import json
-import subprocess
-import sys
-from contextlib import redirect_stdout
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from loxodrome.rules import build, core
+from loxodrome.rules import expectations
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.fuzz.maps import GEOMETRY, Record
-from loxodrome.rules.load import printed
 
 _FITS = "FITS"
 _LOOK = "LOOK AT IT"
@@ -27,37 +20,9 @@ _BLIND = (
 def run(old: Path, new: Path, as_json: bool) -> int:
     """Check the old folder's rules, or just the data when given a schema file."""
     before, after = _Schema("OLD", old), _Schema("NEW", new)
-    files = build._rules(old, suffixes=(".wasm", ".py", ".rs", ".ts"), allow_empty=True) if old.is_dir() else []
-    reports: dict[str, Record] = {}
-    inputs: dict[Path, tuple[str, list[bytes]]] = {}
-    with TemporaryDirectory(prefix="lox_change_") as work:
-        builds = Builds(Path(work))
-        for file in files:
-            # A settings file identifies a rule among helpers and unfinished sources.
-            if file.suffix != ".wasm" and not file.with_suffix(".toml").is_file():
-                continue
-            try:
-                # Source declarations can print. Keep stdout for the complete report.
-                use = _package(file)
-                with redirect_stdout(sys.stderr):
-                    module = builds.module(file, use=use)
-                folder = old if file.suffix == ".wasm" else builds.root / use
-                if folder not in inputs:
-                    layout = printed("layout", folder / "schema.toml")
-                    measures = [p.read_bytes() for p in sorted((folder / "measures").glob("*.wasm"))]
-                    inputs[folder] = layout, measures
-                layout, measures = inputs[folder]
-                section = json.loads(core.expectations(layout, module, measures))
-                report = _Rule(before, after, section).check()
-            except (SyntaxError, ValueError, subprocess.CalledProcessError, SchemaError) as error:
-                raise SchemaError(f"{file}: {error}") from None
-            name = report["id"]
-            if name in reports:
-                raise SchemaError(f"two rules are called {name}")
-            reports[name] = report
-    if files and not reports:
-        raise SchemaError(f"{old / 'rules'} has sources but no matching rule settings (.toml)")
-    rules = [reports[key] for key in sorted(reports)]
+    files = expectations.rules(old)
+    reports = [_Rule(before, after, section).check() for _, section in expectations.sections(before, files)]
+    rules = sorted(reports, key=lambda r: r["id"])
     data = _data(before, after)
     if as_json:
         print(json.dumps(dict(rules=rules, data=data, limitations=_BLIND), ensure_ascii=False))
@@ -74,47 +39,11 @@ def run(old: Path, new: Path, as_json: bool) -> int:
     return int(any(r["status"] == _EDIT for r in rules) or any(d["action"] in {"give", "refuse"} for d in data))
 
 
-def _package(file: Path) -> Path:
-    """Stage a copy of OLD at the import path the author used, even in a temporary checkout."""
-    if file.suffix == ".py":
-        for node in ast.parse(file.read_bytes(), filename=str(file)).body:
-            if isinstance(node, ast.ImportFrom) and node.module:
-                *package, name = node.module.split(".")
-                if name == "kinds":
-                    return Path(*package)
-        return Path(".")
-    return Path(file.parent.parent.resolve().name)
-
-
 def _text(note: Record) -> str:
     return f"{note['schema']}:{note['line']}  {note['reason']}"
 
 
-class _Schema:
-    def __init__(self, side: str, path: Path) -> None:
-        source = json.loads(printed("source", path / "schema.toml" if path.is_dir() else path))
-        self.side = side
-        self.lines: dict[str, int] = source["lines"]
-        self.layout: Record = source["layout"]
-        self.kinds: dict[str, Record] = {k["name"]: k for k in self.layout["kinds"]}
-        self.tables = {name for name, k in self.kinds.items() if k["number"] is not None}
-        self.slots: dict[int, Record] = {}
-        self.fields: dict[str, dict[str, Record]] = {}
-        for name, kind in self.kinds.items():
-            fields = self.fields[kind["is"][0]].copy() if kind["is"] else {}
-            for p in kind["properties"]:
-                fields[p["name"]] = self.slots[p["number"]] = dict(p, owner=name)
-            self.fields[name] = fields
-
-    def below(self, kind: str) -> set[str]:
-        return {k for k in self.tables if k == kind or kind in self.kinds[k]["is"]}
-
-    def parent(self, kind: str) -> str | None:
-        for name, p in self.fields.get(kind, {}).items():
-            if p["link"] == "one" and kind in self.below(p["type"]):
-                return name
-        return None
-
+class _Schema(expectations.Schema):
     def at(self, key: str, part: str, reason: str) -> Record:
         kind, dot, name = key.partition(".")
         if kind in self.kinds:
@@ -161,16 +90,13 @@ class _Rule:
         self.units.update((q, u) for q, u in self.section.get("units", []))
         rule, section = self.rule, self.section
         subject = rule["kind"]
-        ends = [subject]
+        ends = self.old.ends(rule)
         if link := rule.get("link"):
             self.read(subject, link)
-            ends.append(self.old.fields[subject][link]["type"])
         self.scope.update(ends)
         self.scope.update(section.get("kinds", []))
         if search := section.get("search"):
-            tables = {k for k in self.old.tables if self.old.kinds[k]["number"] in search}
-            covered = {k for k in self.old.kinds if self.old.below(k) <= tables}
-            self.scope.update(k for k in covered if not covered.intersection(self.old.kinds[k]["is"]))
+            self.scope.update(self.old.searched(search))
         self.limits(ends)
         for owner, name in section.get("properties", []):
             self.read(owner, name)
@@ -210,12 +136,7 @@ class _Rule:
             key = _column(p)
             if key in self.columns:
                 continue
-            if p["link"]:
-                possible = bool(words & {"link_at", "link_count", "written", "links_to"})
-            elif p["type"] in GEOMETRY:
-                possible = bool(words & {"geometry_of", "near", p["type"]})
-            else:
-                possible = ("text_of" if p["type"] == "str" else "number_of") in words
+            possible = expectations.possible(p, words)
             b = new.fields.get(p["owner"], {}).get(p["name"])
             if possible and not b:
                 self.note(old.at(key, "", f"A compiled read may use {key}, which is gone. {self.replacement(p)}"))
@@ -322,7 +243,7 @@ class _Rule:
 
     def limits(self, ends: list[str]) -> None:
         old, new, rule = self.old, self.new, self.rule
-        by = {name for e in rule.get("exceptions", []) for name in e["where"]}
+        by = expectations.selectors(rule)
         before, after = (s.layout["limits_by"] for s in (old, new))
         for name in sorted(by.difference(after)):
             self.note(old.at("limits_by", "", f"Restore {name} in limits_by or rewrite the exception."), edit=True)
@@ -400,21 +321,7 @@ class _Rule:
                 else:
                     text = f"{name} changed {part} from {a[part]} to {b[part]}. Update the call."
                     self.note(self.new.at(key, part, text), edit=True)
-        classes = {k["class"]: table for table, k in self.old.kinds.items()}
-        for held in [*a["takes"], a["gives"]]:
-            what = held["list"] if isinstance(held, dict) else held
-            if what in classes:
-                self.scope.add(classes[what])
-        # A result can be any thing of the declared shape. The shared
-        # compiler imports the matching kind masks, but Rust has no imports.
-        result = a["gives"]
-        shape = result["list"] if isinstance(result, dict) else result
-        if shape == "Thing":
-            self.scope.update(self.old.kinds)
-        elif shapes := {"Line": {"line", "line_z", "line_maybe_z"}, "Point": {"point"}, "Area": {"polygon"}}.get(shape):
-            for kind, fields in self.old.fields.items():
-                if any(p.get("required") and p["type"] in shapes for p in fields.values()):
-                    self.scope.add(kind)
+        self.scope.update(self.old.measured(name))
 
     def examples(self) -> None:
         # Examples can supply a property that no path through judge reads.
