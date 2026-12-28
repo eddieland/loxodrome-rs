@@ -58,6 +58,23 @@ impl Bounds {
   }
 }
 
+// A tip on the walk is both a zero and a switch between the tip and
+// the perpendicular foot. Use the same fraction for both, without
+// rounding large dot products. The projected vertices are whole µm.
+fn contact(walk: &Edge, tip: Point) -> Option<f64> {
+  let [dx, dy] = minus(walk.b, walk.a).map(|v| v as i128);
+  let [x, y] = minus(tip, walk.a).map(|v| v as i128);
+  if x * dy != y * dx {
+    return None;
+  }
+  let (part, whole) = if dx != 0 { (x, dx) } else { (y, dy) };
+  if whole == 0 {
+    return None;
+  }
+  let t = part as f64 / whole as f64;
+  (0. < t && t < 1.).then_some(t)
+}
+
 // a and b are for the entire left edge (fraction 0 to 1). Only the part
 // up to end, starting where the previous span ended, belongs to this site.
 #[derive(Clone, Copy)]
@@ -82,6 +99,26 @@ impl Span {
       b: self.b,
       signed: false,
     }
+  }
+
+  fn clip(self, walk: &Edge, edge: &Edge, start: f64, end: f64) -> Curve {
+    let mut curve = self.curve().clip(walk.fraction(start), walk.fraction(end));
+    if start == walk.start && end == walk.end {
+      return curve;
+    }
+    // Converting the station back to a fraction can move both pieces
+    // off the tip. Preserve a proven zero on both sides of the switch.
+    for tip in [edge.a, edge.b] {
+      let Some(t) = contact(walk, tip) else { continue };
+      let station = walk.start + (walk.end - walk.start) * t;
+      if station == start {
+        curve.a = [0.; 2];
+      }
+      if station == end {
+        curve.b = [0.; 2];
+      }
+    }
+    curve
   }
 }
 
@@ -119,7 +156,8 @@ impl Search {
         (whole - u, whole - w, edge.b, edge.a)
       };
       if from < 0. {
-        self.stack.push(fixed(first, -from / (to - from)));
+        let end = contact(walk, first).unwrap_or(-from / (to - from));
+        self.stack.push(fixed(first, end));
       }
       // In axes along and across the right edge the foot has just one
       // component. Keep its sign so that a crossing gives a true zero.
@@ -133,7 +171,11 @@ impl Search {
         let distance = crate::frame::altitude(area.abs(), length2);
         [if area < 0 { -distance } else { distance }, 0.]
       };
-      let end = if to > whole { (whole - from) / (to - from) } else { 1. };
+      let end = if to > whole {
+        contact(walk, last).unwrap_or((whole - from) / (to - from))
+      } else {
+        1.
+      };
       self.stack.push(Span {
         end,
         site: 2 * right + 1,
@@ -296,7 +338,7 @@ pub(super) fn pieces(left: &[Edge], right: &[Edge], work: &mut Work, remaining: 
           end,
           left: i,
           right: span.edge(),
-          curve: Ok(span.curve().clip(walk.fraction(start), walk.fraction(end))),
+          curve: Ok(span.clip(walk, &right[span.edge()], start, end)),
         });
         start = end;
       }
@@ -329,6 +371,21 @@ mod tests {
     let right: Vec<_> = points.windows(2).map(|pair| edge(pair[0], pair[1])).collect();
     let spans = pieces(&left, &right, &mut Work::default(), 100).unwrap();
     Profile::whole(left, right, spans, true, 10.)
+  }
+
+  #[test]
+  fn a_tip_touches_the_middle_of_the_walk_after_a_bend() {
+    let first = edge([0., 0.], [1., 0.]);
+    let mut last = edge([1., 0.], [7., 2.]);
+    last.start = first.end;
+    last.end += first.end;
+    let length = last.end;
+    let left = vec![first, last];
+    let right = vec![edge([4., 1.], [4., 2.])];
+    let spans = pieces(&left, &right, &mut Work::default(), 100).unwrap();
+    let walk = Profile::whole(left, right, spans, true, length);
+    assert_eq!(walk.min().unwrap().value, 0.);
+    assert_eq!(walk.at(1. + 10_f64.sqrt()).unwrap().value, 0.);
   }
 
   #[test]

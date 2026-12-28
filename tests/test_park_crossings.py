@@ -111,6 +111,9 @@ def test_crossing_surveys() -> None:
                 assert core.list_count(hits) == len(stations), (rows, stations)
                 own = core.list_count(core.own_crossings(0))
                 assert own >= 0 and bool(own) == retraced, rows
+                profile = core.along_open(3, _side(0), _side(1))
+                minimum = core.reading_length(core.along_read(profile, 0, 0), 0)
+                assert math.isfinite(minimum) and (minimum == 0) == bool(stations), (rows, minimum)
                 for i, t in enumerate(stations):
                     place = int(core.list_at(hits, i))
                     wanted = _height(z, t)
@@ -188,3 +191,28 @@ def test_each_partner_keeps_its_own_height_gaps(tmp_path: Path) -> None:
         for _ in range(128):
             rows, expected = _survey(rng)
             compare(use, [judge], worker, rows, expected)
+
+
+def test_a_tip_on_a_long_straight_walk() -> None:
+    schema = schema_at(Path("tests/park"))
+
+    def check(tip: int, end: int, x: int, y: int, lift: int) -> None:
+        # On the equator the tip is inside the walk. Moving it one
+        # nanodegree north leaves the entire second line on one side.
+        rows = [
+            {"id": "L", "geometry": [[0, 0, None], [end, 0, None]]},
+            {"id": "R", "geometry": [[tip, lift, None], [x, y, None]]},
+        ]
+        with closing(Map.of_rows(schema, {"crs": "OGC:CRS84", "chute": rows})):
+            core.begin(0, -1)
+            profile = core.along_open(3, _side(0), _side(1))
+            minimum = core.reading_length(core.along_read(profile, 0, 0), 0)
+            assert math.isfinite(minimum) and (minimum == 0) == (lift == 0), (rows, minimum)
+
+    check(15_819_531, 15_891_252, 7474, 9_528_431, 0)
+    rng = random.Random(712)
+    for _ in range(128):
+        tip, end = sorted(rng.sample(range(1, 18_000_000), 2))
+        x, y = rng.randint(-12_000_000, 12_000_000), rng.randint(1, 15_000_000)
+        for lift in (0, 1):
+            check(tip, end, x, y, lift)
