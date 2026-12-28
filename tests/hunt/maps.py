@@ -2,6 +2,7 @@
 
 from collections import Counter
 from copy import deepcopy
+from fractions import Fraction as Q
 from typing import Any
 
 from . import earth as e
@@ -90,10 +91,13 @@ def lower(answers: Answers) -> Answers:
 
 
 def run(long: bool) -> None:
-    with hosts() as h:
+    with hosts(long) as h:
         boundaries(h)
+        unresolved(h)
         transformations(h)
         for i in range(360 if long else 6):
+            if long and i % 60 == 0:
+                print(f"Whole maps and cuts, rotations {i} to {i + 59}", flush=True)
             rows = park_map(i)
             answers = h.compare(rows)
             park.check(rows, answers)
@@ -149,6 +153,23 @@ def bands(rows: Rows, answers: Answers) -> None:
 
 
 def boundaries(h: Hosts) -> None:
+    for side, gap in [
+        ([(-2704286, -3614935), (2691036, 3627310)], 1000500),
+        ([(-1357330, -1806905), (1343651, 1818674)], 999500),
+    ]:
+        rows = park_map(5)
+        rows["chute"] = []
+        a = [(0, 0), (742, 996)]
+        for frame, line in zip(rows["slide"], (a, side)):
+            frame["geometry"] = line
+        answers = h.compare(rows)
+        # Both endpoints and the midpoint have the same squared gap.
+        # Squared distance to one segment is convex, hence constant here.
+        right = park.drawing(a[0], side)
+        x, tip = park.drawing(a[0], a)
+        assert all(p.nearest(v, right)[0] == gap**2 for v in (x, tip, p.part(x, tip, Q(1, 2))))
+        park.expect(answers, "hunt.below/A@B", gap >= 1000500, 0)
+        park.expect(answers, "post.passage/P", False)
     y = 60000020000
     for a, b, count in [
         ([(0, y + 10000), (-40000, y)], [(-30000, y), (-50000, y)], 1),
@@ -173,10 +194,18 @@ def boundaries(h: Hosts) -> None:
     rows = limits()
     bands(rows, h.compare(rows))
     rows["chute"] = [
-        dict(id="A", geometry=[[0, 0, 0], [10, 0, 0]], is_wet=False),
+        dict(id="A", geometry=[[0, 0, 0], [10, 0, 3450]], is_wet=True, staffed=False),
         dict(id="B", geometry=[[4, -1, 0], [5, 3, 0], [4, -2, 0]], is_wet=False),
     ]
     both = h.compare(rows)
+    # Both stations land on the same nanodegree. Only the second clears 1500 mm.
+    line, other = [[tuple(v[:2]) for v in c["geometry"]] for c in rows["chute"]]
+    hits = p.contacts(park.drawing(line[0], line), park.drawing(line[0], other))
+    levels = [e.whole(p.decimal(3450 * t)) for _, t in hits]
+    assert levels[0] < 1500 <= levels[1]
+    assert [park.pin(line, i, t) for i, t in hits] == [(4, 0), (4, 0)]
+    key = "chute.crossings/A@B#0:4:0"
+    assert both["pass", key] == 1 and both["finding", key, levels[0], "mm", None] == 1
     for name in ("A", "B"):
         park.expect(both, "hunt.hits/" + name, True, 2)
     rows = park_map(5)
@@ -249,3 +278,35 @@ def transformations(h: Hosts) -> None:
                 points = drawing["shell"] if table == "pit" else drawing
                 points[:] = [[-x, *rest] for x, *rest in points]
     assert invariant(mirror) == expected
+
+
+def unresolved(h: Hosts) -> None:
+    # One absent target must not erase either occurrence of P. With a
+    # partial survey the same id can instead be outside the window.
+    for source in ("global", "partial", "absent", "rejected", "wrong kind"):
+        rows = park_map(5)
+        rows["slide"][0]["posts"] = ["P", "M", "P"]
+        if source == "absent":
+            del rows["post"]
+        if source == "partial":
+            rows["covers"] = dict(shell=[[-90000, -90000], [90000, -90000], [90000, 90000], [-90000, 90000]])
+        if source == "rejected":
+            rows["post"].append(dict(id="M", geometry=[0, 0], age_group="unknown"))
+        if source == "wrong kind":
+            rows["corner"] = [dict(id="M")]
+        answers = h.compare(rows)
+        wrong = source == "wrong kind"
+        park.expect(answers, "frame.posts/A", None if wrong else True, 3)
+        reason = {"absent": "missing_table", "partial": "outside_coverage"}.get(source, "schema")
+        about = "M" if reason == "schema" else "post"
+        assert answers["gap", "post.near/A/M", reason, about] == 1
+        if source == "absent" or wrong:
+            assert answers["gap", "post.near/A/P", reason, about] == 2
+        else:
+            assert answers["pass", "post.near/A/P"] == 2
+        if source == "rejected":
+            # The omitted neighbour is tied with the subject at zero.
+            park.expect(answers, "post.clear/P", None)
+        if source == "global":
+            park.expect(answers, "schema.missing_target/A@posts", True)
+            park.expect(answers, "post.load/P", True, 2)

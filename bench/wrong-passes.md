@@ -38,10 +38,23 @@ A finite sample cannot certify a maximum.
   change of plane, snapping after rotation, an added observation or a
   direction-sensitive rule can change the question. Recompute the reference
   on the actual rows before claiming invariance.
+* For a direct plane distance between two drawings at fixed projected
+  coordinates, 5u relative at 20 km is under 0.000012 µm. A 1 mm
+  comparison adds up to 500 µm. A 501.5 µm margin thus covers the two
+  plane snaps, grid-distance arithmetic and millimetre rounding at
+  that range. It does not cover WGS84 evaluation, a changed plane,
+  sensor error, moving to a displayed pin, or crossing a discontinuity.
+  An open total means the docs give no certified real-world margin.
+* On a segment up to 40 km, rounding a fraction to a multiple of
+  2⁻⁴⁰ moves a station at most 0.0182 µm, and 2⁻⁴⁸ at most 0.000072 µm.
+  These are separate from the prefix sum, the 1 µm endpoint convention
+  and conversion to a map pin. Height error from a station fraction
+  error δ is at most |δ| times the endpoint height difference on that
+  edge. Crossing and nearest-foot heights use their rational fractions.
 
 | Operation | Promise, including special inputs | Maximum error or open question near a limit |
 | --- | --- | --- |
-| `kind`, `name`, `place_thing` | Kind number (−1 off map), name another subject, identify the owner of a place. Made lines retain source identities. | Exact identities. Open for a pin between two owners. |
+| `kind`, `name`, `place_thing` | Kind number (−1 off map), name another subject, identify the owner of a place. Made lines retain source identities. | Exact identities. Open for a pin between two owners. Current answer uses the preceding vertex. |
 | `precedes` | Strict UTF-8 id order, false for equal. Earlier id owns a symmetric pair. A selected later end alone gives owner_not_selected. | Exact. Renaming can change the owner. |
 | `number_of`, `text_of`, knows | Omitted gives NaN or −1, explicit none gives +∞ or −2. False and zero are values. A checked read of missing data blocks. | Exact text and flags. Row quantities scale in F then round halves away, ≤½ base unit from that product. Decimal tie can differ. |
 | `written`, knows(list) | Forward entries including repeated and unresolved ids, ignoring minimum. Empty is known zero, omitted unknown. | Exact. |
@@ -52,12 +65,12 @@ A finite sample cannot certify a maximum.
 | `geometry_of`, `position_count`, `geometry_vertex`, `place_on`, start/end/places | Ticket bound to owner, column and survey type. Written order including repeats, negative place indices count from end. No ticket survives an edit or new judgement. | Exact. Open for optional absent geometry in a spatial search. |
 | `vertex_height`, `knows_height`, `geometry_height` | Same survey only. At a vertex need that sample alone. Between, interpolate both. Zero and equal heights count. Null sample gives missing_height on demand. Probe false for absent or damaged data. | Exact whole µm at vertices. At a given rational station integer weighting then F division and addition (≤0.00025 µm at the survey limit). Open for coincident vertices of unequal height in a nearest tie. |
 | `line_new`, `line_add` | Start empty, append places including repeats. Beyond 20 km gives too_short. No search around a temporary drawing. Repeated start closes the walk. | Exact order, F chord test. Open for zero or one vertex in some consumers. |
-| `place_distance` | Plane up to 20 km chord, then straight chord. Coincident places zero. | P and F locally, F beyond. No surface-distance bound. |
-| `distance_to_thing`, `thing_distance` | Minimum in search plane. Contact, overlap, containment, own drawing zero. Missing or out of plane gives too_short. No coverage or reach needed. | P and F. Open at cutover for long lines whose first vertices are far apart. |
-| `border_distance` | Same as distance to drawing on the closed outline alone, including from a hole or inside. | P and F. |
+| `place_distance` | Plane up to 20 km chord, then straight chord. Coincident places zero. | P plus ≤3u relative on the grid locally, F beyond. No surface-distance bound. |
+| `distance_to_thing`, `thing_distance` | Minimum in search plane. Contact, overlap, containment, own drawing zero. Missing or out of plane gives too_short. No coverage or reach needed. | P plus ≤5u relative on the grid. Open at cutover for long lines whose first vertices are far apart. |
+| `border_distance` | Same as distance to drawing on the closed outline alone, including from a hole or inside. | P and ≤5u relative on the grid. |
 | `line_nearest`, `border_nearest` | Nearest pin, first drawn edge wins ties. Border includes closing edge. No positions or too far gives no pin. | P for the distance, pin for display. Tied witness can move the full length. |
 | `line_length`, `geometry_length` | Sum successive space chords in drawing order. Repeats add zero. Empty has no length. | F. For n additions of given positive chords, relative summation error ≤ nu/(1−nu), u = 2⁻⁵³, nu < 1. Chord error extra. |
-| `place_along` | Chord station, exact accumulated prefix first. Within 1 µm snap to a vertex. Outside gives none. | 1 µm plus F and pin. Open tie between several near vertices. |
+| `place_along` | Chord station, exact accumulated prefix first. Within 1 µm snap to a vertex. Outside gives none. | 1 µm plus the 2⁻⁴⁰ step, F and pin. Open tie between several near vertices. Current first exact prefix wins, else first in range. |
 | `length_before` | Chord prefix to own station or nearest foot. Repeated visits on own drawing keep their station. | As length plus F for last fraction. Nearest tie as above. |
 | `direction_deg` | Clockwise [0,360) from local north at first place. Same projected position gives none. | F. P can change bearing by up to asin(√2 µm / separation) for separation > √2 µm. Otherwise direction can disappear. |
 | `line_direction_deg` | At station or nearest foot, outgoing at bend and incoming at end. Skip collapsed edges. No direction gives too_short. | As direction. A changed branch can differ by 180°. |
@@ -65,7 +78,7 @@ A finite sample cannot certify a maximum.
 | `left_of` | Signed perpendicular distance to infinite line, negative right. Coincident defining places give none. | F. P alone insufficient for extrapolation or a short baseline. Open total. |
 | `area_holds`, `geometry_holds` | First area vertex plane. Border always inside, including doubled edges. Even-odd interior, holes outside. | Exact on plane grid. No positive clearance guaranteed. |
 | `area_size`, `geometry_size` | Same fill in m², border zero. Count both lobes of a bow tie, a twice-drawn loop zero. Empty has no answer. | Simple ring exact twice-area in µm² then F conversion and division (≤3u relative). Crossing cuts exact, F positive sum as for length with additional conversion and product error. |
-| `crossings` | First drawing order, including end touches, overlap vertices and area borders. Collapsed line can touch at first height. No contacts gives empty. | Exact predicate, pin output. One grid step can miss. Distinct stations survive a common pin. Emitting duplicate keys stops. |
+| `crossings` | First drawing order, including end touches, overlap vertices and area borders. Collapsed line can touch at first height. No contacts gives empty. | Exact predicate, pin output. One grid step can miss. Distinct stations survive a common pin. Keep both occurrences of a shared key. |
 | `own_crossings` | First encounter once per place. Ignore empty edges and ordinary adjacent corners including seam. Exact reversals any length. Otherwise shared run >100 µm and drift ≤100 µm. | Exact grid test with stated return allowance. Once per map pin. |
 | `near_place`, `near_thing` | Inclusive direct distance then id. Place includes its owner, thing excludes itself. Empty complete table answers empty. Missing table blocks. Rejected candidates limit usable prefix. Invalid reach stops, excessive linked offset gives beyond_reach. | P and F. Negative radius gives empty. Reach rounds to whole µm (½ µm allowance). A pin may lie up to 200 µm beyond reach only with an in-reach station (2 nm proof margin). Never infer absence outside coverage. |
 | `near_place_if_covered`, `near_thing_if_covered`, `search_bound` | Same, but −2 for uncovered disk, pending gap. Only explicit lower bound on completed searches can settle it. | As near. No prefix at survey edge. |
@@ -77,16 +90,16 @@ A finite sample cannot certify a maximum.
 | `along_stat` mean, length | Chord-length weighted continuous mean, section length. | P for mean gap at fixed weights plus F. Length as line with F subtraction. |
 | `along_stat` share_below | Strict fraction by length, all disjoint stretches. Constant equality and tangent contribute zero. | Up to 1 (entire share) at threshold. |
 | `along_stat` max_rate, rate_at | Greatest absolute slope, signed slope looking forward except back at section end. | F. Open total, arbitrarily sensitive for very short edges. |
-| `along_walk`, `reading_length`, `reading_place` | Ends, breaks, switches and interior minima in order. Value, original left station, left and right pins (both left for single height). | As read and pin. Open count for coincident breaks. |
+| `along_walk`, `reading_length`, `reading_place` | Ends, breaks, switches and interior minima in order. Value, original left station, left and right pins (both left for single height). | As read and pin with the 2⁻⁴⁸ step. Open count for coincident breaks. |
 | `along_budget`, `along_steps` | Next operation uses smaller allowance. Charge per contract, report allowance + 1 on exhaustion. Stop on storage or fuel limit. | Exact counts, no partial verdict. |
-| `natural_log`, checked division and square root | Nonpositive log, zero divisor or negative radicand gives arithmetic gap via checked helpers. | F. Open log error. Integer rounding conventions vary by language. |
+| `natural_log`, checked division and square root | Nonpositive log, zero divisor or negative radicand gives arithmetic gap via checked helpers. | F. Basic division and square root round to ≤½ ulp in normal range. Open log error. Integer rounding conventions vary by language. |
 | `rule_input`, `rule_also`, limits and bands | Fixed inputs, one reading per additional limit. AtMost/AtLeast allow equality, Below/Above fail it. Band fails strictly inside. Evaluate all selector assignments together. Mixed answers give gap. | Exact rounded counts. Open for counts passed through F beyond 2⁵³. |
 | `rule_bound` | Inclusive lower or upper. Only unanimous completions settle the verdict. Unfinished link preserves outside_coverage when open. | Exact on rounded endpoints. |
-| `emit_begin`, `emit`, `emit_show`, `emit_gap` | One candidate per target and distinct explicit station. Callback confines gap. Outer gap cancels pending answers. No candidates means no passing key. | Exact key and multiplicity. Station inside edge uses pin. Duplicate key stops. |
-| park `drops`, `steepest` | Successive signed drops, start of largest positive drop or none. Missing required survey blocks. | Exact vertex differences. Open tie for equal drops. |
-| park `sand`, `for_toddlers`, `how_many` | Linked depth or explicit none, all posts for toddlers, list count. Unknown dependent read blocks. | Exact stored values. Open empty all-test. |
-| park `total` | Length sum times count, doubled if requested, plus share of line length. | F, as length plus products. Open for negative counts and overflow. |
-| park `leaning`, `closest` | Posts by distance from place, post nearest any given place. | As place_distance. Open ties and empty closest inputs. |
+| `emit_begin`, `emit`, `emit_show`, `emit_gap` | One candidate per target and distinct explicit station. Callback confines gap. Outer gap cancels pending answers. No candidates means no passing key. | Exact key and multiplicity. Station inside edge uses pin. Replaying an occurrence stops. |
+| park `drops`, `steepest` | Successive signed drops, start of largest positive drop or none. Missing required survey blocks. | Exact vertex differences. Open tie. Currently first maximum. |
+| park `sand`, `for_toddlers`, `how_many` | Linked depth or explicit none, all posts for toddlers, list count. Unknown dependent read blocks. | Exact stored values. Open empty all-test. Currently true. |
+| park `total` | Length sum times count, doubled if requested, plus share of line length. | F, as length plus products. Open for overflow. Negative count stops this fixture. |
+| park `leaning`, `closest` | Posts by distance from place, post nearest any given place. | As place_distance. Open ties and empty closest inputs. Currently first on ties. |
 | park `rope` | Walk to nearest unused end. On ties prefer longer line then drawn bearings and distances in order from post. | As length, direction and distance. Open empty set and tied ends of same line. |
 | park `strip_crossings` | Walk left, join ends, reverse right, join starts. Discard empty joins. No extent or too far gives too_short. Empty answer promises simple positive area. | As own_crossings, including seam. |
 
@@ -106,7 +119,12 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   Two crossings of the first edge have different fractions and potentially
   different heights. Both pins round to (4,0). Counting by pin let a
   maximum of one pass. Compare rational stations before making pins.
-  See `distinct_crossings_can_have_the_same_pin`.
+  With first heights 0 and 3450 mm and second heights all zero, one
+  crossing is below 1500 mm, one above. The first version of this fix
+  stopped a rule emitting both. Give each crossing its own occurrence
+  in walking order before handing the pins to the rule. See
+  `distinct_crossings_can_have_the_same_pin` and
+  `a_shared_pin_keeps_both_emissions_but_cannot_be_replayed`.
 * **Search beyond reach**. Put A at (0,0) and B at (1,0), grant A 1 m
   and search 1 m from B. The 200 µm allowance for moving an interpolated
   pin back to the grid covered the entire 111 µm offset of B. Charging
@@ -206,14 +224,15 @@ equal levels, selector alternatives and both open band ends. A partial
 survey can lose answers but cannot add a pass. A checked partition with
 all evidence must give every answer, including gaps and multiplicities.
 
-[hosts.py](../tests/hunt/hosts.py) generates four small rules, compiles
+[hosts.py](../tests/hunt/hosts.py) generates five small rules, compiles
 them alongside all 31 park rules and runs the native judge, interpreted
 Python and [WebAssembly](../tests/hunt/page.mjs). Native and page workers
 also judge the cut map and join in reverse reply order. Compare decisions
 by key, outcome, count, value, unit, bound and gap cause. For compiled
 hosts compare full findings, gaps, passes and trials too. Host agreement
 alone cannot catch a common engine error. The reference checks exercise
-specific branches of every rule, not every possible completion.
+specific branches of every rule. The rotating family also requires the
+full multiset of expected keys, including station coordinates.
 
 [windows.py](../tests/hunt/windows.py) checks ordinary and optional
 searches against a central chart, local edges and an independent angular
@@ -223,6 +242,7 @@ It does not certify long-arc tangencies.
 [data.py](../tests/hunt/data.py) checks the ten park measurements,
 including equal drops and equidistant posts. It checks the four searches,
 height probes, budget exhaustion, empty lists and missing fields. The
+strict share rule checks both sides of an exactly parallel walk. The
 math rule compares a square root followed by a logarithm with half the
 decimal logarithm. It exercises arithmetic gaps too.
 
@@ -232,16 +252,17 @@ decimal logarithm. It exercises arithmetic gaps too.
   retraced bridges and a doubled shell. It took 14 seconds on this
   checkout with an empty build directory and downloaded tools and
   sources already available.
-* `make hunt` adds the hosts, direct words, 21 maps and checked pieces.
-  It took 47 seconds with the tools installed and hosts built.
+* `make hunt` adds the hosts, direct words, 28 maps and checked pieces.
 * `make hunt long=1` extends the grid to 4948 surveys, the rotation to
-  all 360 whole degrees and the line to 4096 positions. A failing
+  all 360 whole degrees and the line to 4096 positions. It checks 405
+  whole maps, 332 with multiple pieces. It uses a release
+  build of the native judge for repeated evaluations. A failing
   whole map stays in `target/hunt/last.json`. All cases are invented.
 
 ### Limits of this evidence
 
-The reference models mathematical operations and decisions, not the
-memory layout or the life of every possible ticket. There is no second
+The reference models mathematical operations and decisions. It does
+not model the memory layout or the life of every possible ticket. There is no second
 interpreter for arbitrary modules. Host checks exercise the emission,
 reason, selector and bound protocol in context. The independent model
 does not cover every malformed input, every cut assignment or every

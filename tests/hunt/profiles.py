@@ -123,6 +123,14 @@ class Span:
 def envelope(p: Vector, q: Vector, right: list[Vector], lo: D, hi: D) -> list[Span]:
     # Each vertex is available everywhere. Add each perpendicular only
     # where the triangle's foot is on the edge. No tree or pairwise merge.
+    def altitude2(x: Vector, a: Vector, b: Vector) -> D:
+        # Pythagoras, keeping the division last. Blending the foot first
+        # can make even a 52-digit constant miss an exact half-unit.
+        d = squared(x, a)
+        length = squared(a, b)
+        adjacent = (length + d - squared(x, b)) / 2
+        return (d * length - adjacent**2) / length
+
     sites = {}
     cuts = {ZERO, ONE}
     for i, vertex in enumerate(right):
@@ -142,7 +150,7 @@ def envelope(p: Vector, q: Vector, right: list[Vector], lo: D, hi: D) -> list[Sp
             low, high = max(low, ZERO), min(high, ONE)
         if low < high:
             cuts.update([low, high])
-            f = fit(lambda t: squared(blend(p, q, t), blend(a, b, (1 - t) * start + t * end)))  # noqa: B023
+            f = fit(lambda t: altitude2(blend(p, q, t), a, b))  # noqa: B023
             sites[2 * i + 1] = (low, high, f)
     for (x, y, f), (u, v, g) in combinations(sites.values(), 2):
         for t in roots(f.a - g.a, f.b - g.b, f.c - g.c):
@@ -160,7 +168,7 @@ def envelope(p: Vector, q: Vector, right: list[Vector], lo: D, hi: D) -> list[Sp
     out = []
     for x, y, i in winners:
         poly = sites[i][2]
-        g = fit(lambda t: poly.value((1 - t) * x + t * y) ** 2)  # noqa: B023
+        g = poly if (x, y) == (ZERO, ONE) else fit(lambda t: poly.value((1 - t) * x + t * y) ** 2)  # noqa: B023
         out.append(Span(lo + (hi - lo) * x, lo + (hi - lo) * y, g, i))
     return out
 

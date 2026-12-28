@@ -61,16 +61,39 @@ EXAMPLES=[
     Example("One over", [draw(Chute, "C", {bad}){other(fault)}], fails("C",{limit + 1}, at=(0,0))),
 ]
 '''
-        source = OUT / f"hunt_{name}.py"
-        source.write_text(src)
-        source.with_suffix(".toml").write_text(
-            f'severity = "warning"\nmax_count = {limit}\nwhy = "One count at a time"\n'
-        )
-        module = ModuleType(f"hunt_{name}")
-        module.__file__ = str(source)
-        sys.modules[module.__name__] = module
-        exec(compile(src, str(source), "exec"), module.__dict__)
-        yield Loaded(module, source)
+        yield load(name, src, f"max_count = {limit}")
+    yield load(
+        "below",
+        '''from loxodrome.rules import AtLeast, Example, Measured, draw, emit, fails, meters, mm, near, nearest_gap, rule
+from tests.park.kinds import Slide
+
+@rule("hunt.below",version=1,limit=AtLeast("min_share"),reach=meters(2))
+def hunt_below(slide: Slide) -> Measured:
+    """Some part of the walk must be closer than the threshold."""
+    for neighbor in near(Slide, slide, meters(2)):
+        share = nearest_gap(slide, neighbor).share_below(mm(1000.5))
+        emit(neighbor, Measured(round(1000 * share)))
+    return Measured.nothing()
+
+A = draw(Slide, "A", [(0,0),(3,0)])
+EXAMPLES=[
+    Example("Together", [A,draw(Slide, "B", [(0,1),(3,1)])]),
+    Example("Apart", [A,draw(Slide, "B", [(0,1.1),(3,1.1)])], fails("A@B",0,at=(0,0)),fails("B@A",0,at=(0,1.1))),
+]
+''',
+        "min_share = 1",
+    )
+
+
+def load(name: str, src: str, setting: str) -> Loaded:
+    source = OUT / f"hunt_{name}.py"
+    source.write_text(src)
+    source.with_suffix(".toml").write_text(f'severity = "warning"\n{setting}\nwhy = "One count at a time"\n')
+    module = ModuleType(f"hunt_{name}")
+    module.__file__ = str(source)
+    sys.modules[module.__name__] = module
+    exec(compile(src, str(source), "exec"), module.__dict__)
+    return Loaded(module, source)
 
 
 def compile_rules(rules: list[Loaded]) -> list[Path]:
@@ -100,7 +123,8 @@ def decisions(section: dict[str, Any]) -> Answers:
 
 
 class Hosts:
-    def __init__(self, rules: list[Loaded], paths: list[Path], page: subprocess.Popen[str]) -> None:
+    def __init__(self, rules: list[Loaded], paths: list[Path], page: subprocess.Popen[str], judge: Path) -> None:
+        self.judge = judge
         self.paths = paths
         self.page = page
         self.judges = [Judge(PARK.schema, rule) for rule in rules]
@@ -117,7 +141,7 @@ class Hosts:
         self.page.stdin.write(json.dumps(dict(data=data, cuts=cuts)) + "\n")
         self.page.stdin.flush()
         native = subprocess.run(
-            ["target/debug/lox-judge", "--record-passes", LAYOUT, path, *self.paths, MEASURES],
+            [self.judge, "--record-passes", LAYOUT, path, *self.paths, MEASURES],
             capture_output=True,
             text=True,
             timeout=45,
@@ -158,7 +182,7 @@ class Hosts:
 
 
 @contextmanager
-def hosts() -> Iterator[Hosts]:
+def hosts(long: bool = False) -> Iterator[Hosts]:
     OUT.mkdir(exist_ok=True, parents=True)
     rules = [*PARK.rules, *generated()]
     paths = compile_rules(rules)
@@ -170,7 +194,7 @@ def hosts() -> Iterator[Hosts]:
         stdout=subprocess.PIPE,
     ) as node:
         try:
-            runner = Hosts(rules, paths, node)
+            runner = Hosts(rules, paths, node, Path("target") / ("release" if long else "debug") / "lox-judge")
             try:
                 yield runner
             finally:

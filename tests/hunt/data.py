@@ -1,9 +1,11 @@
 """Exercise the map words and the park's actual measurement module."""
 
 import math
+import re
 from contextlib import closing
 from fractions import Fraction as Q
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 from loxodrome.rules import core, mm
@@ -170,7 +172,33 @@ def incomplete() -> None:
             assert core.position_count(made) == 0 and math.isnan(core.line_length(made))
 
 
+def inventory() -> None:
+    # A new callable word needs an accuracy entry before it ships.
+    declarations = (
+        Path("engine/src/session.rs")
+        .read_text()
+        .split("macro_rules! each_word", 1)[1]
+        .split("macro_rules! each_call", 1)[0]
+    )
+    words = set(re.findall(r"^ +([a-z_0-9]+)\(", declarations, re.MULTILINE))
+    assert words
+    measures = r"^\[measure\.(\w+)\]$"
+    park_names = set(re.findall(measures, Path("tests/park/schema.toml").read_text(), re.MULTILINE))
+    assert park_names == set(MEASURES)
+    assert set(re.findall(measures, Path("schema/src/engine.toml").read_text(), re.MULTILINE)) <= words
+    table = Path("bench/wrong-passes.md").read_text()
+    entries = {
+        word
+        for line in table.splitlines()
+        if line.startswith("| ")
+        for word in re.findall(r"`(\w+)`", line.split("|")[1])
+    }
+    assert not (words | park_names) - entries, (words | park_names) - entries
+    print(f"Inventory covers {len(words)} imports and {len(park_names)} park measures")
+
+
 def check() -> None:
+    inventory()
     measurements()
     incomplete()
     print("Links, ties, lists, missing samples and park measurements agree")

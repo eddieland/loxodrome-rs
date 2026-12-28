@@ -56,6 +56,7 @@ def covered(shell: list[e.Row], line: list[e.Row], radius: int, area: bool = Fal
 
 
 def check(long: bool) -> None:
+    footprints()
     for origin in [(0, 0), (-180000000000, 0), (0, 90000000000), (0, -90000000000)]:
 
         def point(x: int, y: int, origin: e.Row = origin) -> e.Row:
@@ -106,3 +107,43 @@ def check(long: bool) -> None:
                     gaps = j.all(record_passes=True).gaps
                     assert (not gaps) == covered(large, [row], 2_000_000)
     print("Survey containment and closed search radii agree")
+
+
+def footprints() -> None:
+    """Both ends inside a window need not put the segment inside it."""
+    for origin in [(0, 0), (-180000000000, 0), (0, 90000000000)]:
+
+        def shape(points: list[tuple[int, int]], origin: e.Row = origin) -> list[e.Row]:
+            return [e.draw(origin, 0, 100000 * x, 100000 * y) for x, y in points]
+
+        # A notch cuts the edge at x=0.6 m. The post at the first
+        # vertex fixes the same origin for both plane calculations.
+        shell = shape([(-5, -5), (15, -5), (15, 10), (7, 10), (7, -1), (5, -1), (5, 10), (-5, 10)])
+        for path in [
+            [(0, 0), (10, 0)],
+            [(0, 0), (0, 4)],
+            [(0, 0), (-5, -5)],
+            [(0, 0), (10, 0), (2, 6)],
+            [(0, 0), (0, 4), (3, 2)],
+        ]:
+            points = shape(path)
+            area = len(points) > 2
+            rows: dict[str, Any] = dict(crs=CRS, covers=dict(shell=shell), post=[dict(id="P", geometry=origin)], net=[])
+            rows["pit" if area else "slide"] = [dict(id="T", geometry=dict(shell=points) if area else points)]
+            for radius in [0, 100000, 400000, 500200]:
+                wanted = covered(shell, points, radius, area)
+                with (
+                    closing(Map.of_rows(PARK.schema, rows)) as on,
+                    closing(Judge(PARK.schema, PARK.rule("post.apron"))) as j,
+                ):
+                    assert not on.findings
+                    (post,) = core.things(3)
+                    (target,) = core.things(4 if area else 2)
+                    core.rule_texts(j.number)
+                    core.judge_begin(j.number, post)
+                    core.judge_at(j.number, post, 0)
+                    answer = core.near_thing_if_covered(target, handles(1), radius)
+                    if wanted:
+                        assert answer >= 0 and not entries(answer), (origin, path, radius, answer)
+                    else:
+                        assert answer == -2, (origin, path, radius, answer)
