@@ -16,6 +16,8 @@ For Node or a browser, the [private JavaScript tarball](page/README.md) runs the
 
 **To write a rule, read [`AGENTS.md`](AGENTS.md)**: one page, for people and agents, and one command that says everything wrong that a machine can see.
 
+[Find rules by what they use or ask](docs/find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
+
 [Watch one rule on save](docs/watch.md) to see which examples, findings and gaps changed.
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
 [Send one inspection file with `lox report`](docs/report-file.md) to filter the list, locate findings on a map and print a check sheet offline.

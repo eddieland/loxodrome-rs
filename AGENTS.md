@@ -4,6 +4,8 @@ For changes to the engine, libraries or tools, read [CONTRIBUTING.md](CONTRIBUTI
 
 ## Start with one rule
 
+Before writing a new rule, [search with `lox find FOLDER Kind.field`](docs/find.md) and `lox find FOLDER --words "the question"`. Compare a draft with `lox find --like rules/name.py`. Put the question in the first sentence of the rule text.
+
 1. Read your folder's `schema.toml` and [choose an example](#which-one-to-copy). Starting from scratch? Follow the [wheel README](loxodrome/README.md#rules-on-a-map-of-your-own). Use underscores in Python folder names. The build generates `kinds`.
 2. Copy one rule and its TOML into `rules/`. Use one source file per rule. Code names the limit and its quantity, as in `AtMost("max_gap_mm", Length)` or `AtMost("max_posts")` for a count. The file gives the value, `why` and `severity` (`error`, `warning` or `info`). Use `trial = true` to report findings without counting them. Give a `range` for local overrides. Put `except` above `[numbers]`. See [numbers](docs/numbers.md) for bands, shared values, inputs and profiles.
 3. Work out examples by hand. Test a pass and a failure one unit apart at **each** edge. A band passes at either end and fails one unit inside. Test every exception and an unknown read. In an optional choice or link, `where = { style = false }` selects explicit `null`. An omitted field is unknown. It gives a gap if it can change the verdict.
