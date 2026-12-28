@@ -470,7 +470,7 @@ impl Profile {
       value: f64::NEG_INFINITY,
       ..min
     };
-    let (mut area, mut rate) = (0., 0_f64);
+    let (mut mean, mut rate) = (0., 0_f64);
     self.each(|piece, lo, hi, curve| {
       let p = &self.track.pieces[piece];
       let c = p.clip(curve, lo, hi);
@@ -487,19 +487,17 @@ impl Profile {
         see(lo + (hi - lo) * t, value);
       }
       see(hi, c.value(1.));
-      area += c.mean() * (hi - lo);
+      // Weight the change in mean. This keeps a single ramp (or
+      // several equal means) exactly on a comparison boundary. Taking
+      // an area and dividing it back by the length can lose that tie.
+      mean += (c.mean() - mean) * ((hi - lo) / (hi - self.start));
       // A norm of an affine function is convex. Its one-sided slopes
       // increase, so the greatest magnitude occurs at an end.
       // Differentiate the original curve so a short clip cannot erase
       // a small change by rounding its two endpoint values together.
       rate = rate.max(p.rate(curve, lo, false).abs().max(p.rate(curve, hi, true).abs()));
     })?;
-    Ok(Summary {
-      min,
-      max,
-      mean: area / self.length(),
-      rate,
-    })
+    Ok(Summary { min, max, mean, rate })
   }
 
   fn stats(&self) -> Answer<&Summary> {

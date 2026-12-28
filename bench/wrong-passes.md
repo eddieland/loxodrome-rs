@@ -208,6 +208,15 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   coordinates and longitude difference. See
   `moving_a_symmetric_pair_cannot_exchange_the_heights`.
 
+* **A ramp on a half-unit mean**. Draw (0,0,0) to (5,0,2001).
+  The continuous mean is 1000.5 mm. Multiplying by the edge length
+  and dividing by the same length gave 1000499.9999999999 µm,
+  passing a maximum of 1000 mm. Conversely the ramp to (7,0,5999)
+  fell short of a minimum of 3000 mm. Update the weighted mean by
+  the difference from the previous mean. A single piece or pieces
+  of equal mean keep their value. See
+  `averaging_a_ramp_keeps_a_half_millimetre`.
+
 ## Independent checks
 
 [earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,

@@ -344,6 +344,26 @@ mod tests {
   }
 
   #[test]
+  fn averaging_a_ramp_keeps_a_half_millimetre() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,0],[5,0,2001]]},
+      {"id":"B","plan":[[0,0,0],[7,0,5999]]},
+      {"id":"C","plan":[[5,0,2001],[0,0,0],[9,0,2001]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    for (line, value) in [(0, 1_000_500.), (1, 2_999_500.), (2, 1_000_500.)] {
+      let height = along_open(2, side(&[line]), -1);
+      assert_eq!(along_stat(height, 0, 0.), value);
+    }
+  }
+
+  #[test]
   fn unequal_banks_and_a_crossing_between_drawn_places() {
     let mut map = open();
     // The minimum is zero, halfway between the drawn places on both.
