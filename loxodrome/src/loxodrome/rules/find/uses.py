@@ -245,19 +245,12 @@ class _Rule:
                 paths[kind].append((self.classes[kind],))
                 self.add("kind", self.classes[kind], dict(when="possible", via="compiled kind"))
 
-        for kind, routes in paths.items():
+        for kind in paths:
             for p in schema.fields[kind].values():
                 if p["type"] in GEOMETRY and p["number"] not in self.fields:
                     # The default pin and drawing methods need no property global.
                     self.fields[p["number"]].append(dict(when="possible", via="drawing or pin"))
-            for word in ("emit" if "emit" in self.words else "emit_begin", "name"):
-                if word in self.words and kind not in self.ends:
-                    self.add(
-                        "report",
-                        self.classes[kind],
-                        _best(self.words[word]) | {"when": "possible", "via": word},
-                        routes[0],
-                    )
+        self.reports(paths)
 
         for number, sites in self.fields.items():
             prop = schema.slots[number]
@@ -284,3 +277,25 @@ class _Rule:
                         if prop.get("datum"):
                             for word in sorted(self.words.keys() & _HEIGHT):
                                 self.add("height", name, _best(self.words[word]), full)
+
+    def reports(self, paths: dict[str, list[tuple[str, ...]]]) -> None:
+        for word in ("emit", "name"):
+            calls = self.words.get(word) or (self.words.get("emit_begin") if word == "emit" else None)
+            if not calls:
+                continue
+            targets = {k for op, k in self.section.get("reports", []) if op == word}
+            site = _best(calls) | {"via": word}
+            if not targets or not targets <= self.classes.keys():
+                # Native modules and older builds only have the operation.
+                targets = set(paths)
+                site["when"] = "possible"
+            for target in sorted(targets):
+                if target in self.ends:
+                    continue
+                routes = [
+                    path
+                    for kind, ways in paths.items()
+                    if self.schema.below(kind) & self.schema.below(target)
+                    for path in ways
+                ]
+                self.add("report", self.classes[target], site, routes[0] if routes else (self.classes[target],))

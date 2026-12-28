@@ -5,7 +5,7 @@
 //! file. A schema that does not load there is not looked at here, so this tells
 //! only what the compiler itself has to know.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::{Block, Class, Constant, Expr, File, Function, Kind, Span};
@@ -938,4 +938,7 @@ pub struct Used {
   /// A rule can branch on missing evidence, even when the emitted word
   /// is the same property read as for a mandatory measurement.
   pub asks_known: bool,
+  /// Keep the type of each additional subject before lowering to an integer
+  /// handle.
+  pub reports: BTreeSet<(&'static str, usize)>,
 }

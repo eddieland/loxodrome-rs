@@ -35,9 +35,14 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
       .map(|s| json!([s["of"], s["unit"]]))
       .collect();
   }
+  if let Some(bytes) = section(module, "lox.reports") {
+    let targets: Vec<(String, String)> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    facts["reports"] = json!(targets);
+  }
   let mut reads = Reads::default();
-  let rust = facts["files"][0].as_str().is_some_and(|f| f.ends_with(".rs"));
-  if rust {
+  let file = facts["files"][0].as_str().unwrap_or_default();
+  let symbolic = file.ends_with(".py") || file.ends_with(".ts");
+  if file.ends_with(".rs") {
     // Rust's properties and texts are the entire layout in slot order.
     facts["properties"] = json!([]);
     facts["texts"] = json!([]);
@@ -50,7 +55,7 @@ pub fn read(layout: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<String,
     .map(str::to_owned);
   let lines = Lines::new(module, files.collect())?;
   reads
-    .follow(module, "judge", !rust, Some(&lines))
+    .follow(module, "judge", symbolic, Some(&lines))
     .map_err(|e| e.to_string())?;
   let mut missing: BTreeSet<_> = facts["measures"]
     .as_object()

@@ -352,3 +352,10 @@ def test_random_helper_paths(invented: Path) -> None:
     assert answers == {True, False} and seen == {"Post.rank", "Post.carries", "Slide.corner", "Corner.rank"}
     for field in seen:
         assert "post.repair" in hits(invented, field)
+
+
+def test_emission_is_on_the_slide_even_when_a_helper_searches_for_pits(compiled: Path) -> None:
+    module = _module(PARK / "rules/post_apron.py")
+    (compiled / "rules/post_apron.wasm").write_bytes(module)
+    assert "post.apron" in hits(compiled, "search:Pit", "report:Slide")
+    assert "post.apron" not in hits(compiled, "report:Pit")

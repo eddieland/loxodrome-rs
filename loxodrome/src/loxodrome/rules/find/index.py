@@ -48,7 +48,7 @@ def sections(schema: Schema, reference: Path | None = None) -> Iterator[tuple[Pa
 
 class _Cache:
     # Bump this when the shape or meaning of core.expectations changes.
-    version = 1
+    version = 2
 
     def __init__(self, path: Path) -> None:
         self.path = path
