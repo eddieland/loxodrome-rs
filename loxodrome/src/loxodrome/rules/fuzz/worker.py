@@ -55,6 +55,12 @@ def exercise(file: Path, options: Record, output: TextIO) -> Record:
         expected = failure["expected"]
         if undo := failure.get("undo"):
             expected = compare.answers(expected, {old: new for new, old in undo.items()})
+            if "change" in failure and expected["passed"] != sorted(failure["actual"].get("passed", [])):
+                failure["hint"] = (
+                    "Renaming can reorder tied neighbours or reverse links. "
+                    "The example cannot check which keys passed. Judge both maps with --record-passes "
+                    "and compare after undoing the rename."
+                )
         final = failure.get("changed", failure["map"])
         if failure["check"] == "window":
             # Example syntax describes a complete map. The accompanying

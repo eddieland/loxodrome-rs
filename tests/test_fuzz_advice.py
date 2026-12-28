@@ -269,3 +269,28 @@ def test_typescript_helper_can_take_the_list_of_posts() -> None:
     result = run_copy(path, source)
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["rules"][0]["cases"] == 64
+
+
+def test_rename_explains_a_change_of_passing_partner() -> None:
+    source = '''from loxodrome.rules import AtLeast, Length, Measured, emit, meters, near, rule
+from tests.park.kinds import Post
+
+@rule("post.room", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(3))
+def room(post: Post) -> Measured:
+    """Judge the first neighbour only."""
+    for other in near(Post, post, meters(3)):
+        emit(other, Measured(meters(2)))
+        break
+    return Measured.nothing()
+
+EXAMPLES = []
+'''
+    path = Path("rules/post_room.py")
+    result = run_copy(path, source, seed=17)
+    assert result.returncode == 1, result.stdout + result.stderr
+    failure = json.loads(result.stdout)["rules"][0]["failure"]
+    assert failure["check"] == "ids"
+    assert failure["expected"]["passed"] and failure["actual"]["passed"]
+    assert "tied neighbours" in failure["hint"] and "--record-passes" in failure["hint"]
+    text = run_copy(path, source, text=True, seed=17)
+    assert text.returncode == 1 and failure["hint"] in text.stdout

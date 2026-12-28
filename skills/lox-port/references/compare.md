@@ -91,6 +91,13 @@ flush. External comparisons check finding keys, repeats and readings
 only. They cannot check passes or gaps. A reference module with the
 same schema and rule id can compare those too.
 
+An `ids` failure means a rename mattered. For a tied search, the
+first id can now belong to another thing. Save both maps from the
+JSON failure (`map`, `changed`) and the new-to-old names in `undo`.
+Run both checkers on each. Compare full passing keys too. An empty
+example expectation cannot verify the winner. Keep the failure open
+for review even if both systems use the same tie rule.
+
 The first failure stops that search. Keep the seed, reduced rows and
 both answers. Check the proposed example by hand. After review only,
 `--differences` accepts a JSON array of exact approved differences.

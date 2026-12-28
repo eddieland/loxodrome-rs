@@ -30,5 +30,7 @@ Keep the seed and exact JSON. For a timeout save `last.map`
 and `last.index`. Repeat with more seconds. Keep coverage for a window
 and the selected id for a selection failure. A reduced example can lose
 those details. Test renamed ties, missing fields and reversed rows.
-Compare `branches.missing` in try and fuzz. Check a proposed answer
-before adopting it.
+Compare `branches.missing` in try and fuzz. Several offsets on one
+line can include checks added by the compiler. For an `ids` failure,
+check tied searches and reverse links. Compare recorded passing keys
+after undoing the rename. Check a proposed answer before adopting it.
