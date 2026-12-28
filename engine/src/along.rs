@@ -9,7 +9,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use self::curve::{Curve, between, minus};
-use crate::frame::{LocalFrame, chord_m};
+use crate::frame::{LocalFrame, chord_m, end_chord_m};
 use crate::grid::MAX_EXTENT_M;
 use crate::map::{Map, Thing};
 use crate::measure::Place;
@@ -272,9 +272,9 @@ impl Profile {
     } else {
       let mut b = chain(map, right)?;
       let [start, finish] = ends(map, &b);
-      let [p, q, r, s] = [origin, end, start, finish].map(|p| p.ecef);
-      let forward = chord_m(p, r) + chord_m(q, s);
-      let reverse = chord_m(p, s) + chord_m(q, r);
+      let [p, q, r, s] = [origin, end, start, finish].map(|p| p.position);
+      let forward = end_chord_m(p, r) + end_chord_m(q, s);
+      let reverse = end_chord_m(p, s) + end_chord_m(q, r);
       // At a tie pair the smaller ends, independent of drawing direction.
       let opposed = (origin.position < end.position) != (start.position < finish.position);
       if reverse < forward || (reverse == forward && opposed) {

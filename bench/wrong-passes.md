@@ -199,6 +199,15 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   was established for this example. See
   `the_meridian_of_a_polar_pin_comes_from_the_colatitudes`.
 
+* **A tie that changed the paired height by a metre**. Draw A from
+  (10,0,2000) to (10,1,2000) and B from (9,0,1000) to (11,0,0).
+  Reflection about longitude 10 fixes A and exchanges the ends of B.
+  At distance zero the smaller ends pair and give 1000 mm. Subtracting
+  rounded Cartesian coordinates chose the other end, passing a 1500 mm
+  minimum at 2000. Compute end chords from the meridian radii, vertical
+  coordinates and longitude difference. See
+  `moving_a_symmetric_pair_cannot_exchange_the_heights`.
+
 ## Independent checks
 
 [earth.py](../tests/hunt/earth.py) uses 52 decimal digits, Taylor series,

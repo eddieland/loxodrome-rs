@@ -322,6 +322,28 @@ mod tests {
   }
 
   #[test]
+  fn moving_a_symmetric_pair_cannot_exchange_the_heights() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[10,0,2000],[10,1,2000]]},
+      {"id":"B","plan":[[9,0,1000],[11,0,0]]},
+      {"id":"C","plan":[[11,0,0],[9,0,1000]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    // Reflection through the meridian of A swaps the ends of B.
+    // At a tie pair the southern end of A with the western end of B.
+    for other in [1, 2] {
+      let profile = along_open(1, side(&[0]), side(&[other]));
+      assert_eq!(reading_length(along_read(profile, 2, 0.), 0), 1_000_000.);
+    }
+  }
+
+  #[test]
   fn unequal_banks_and_a_crossing_between_drawn_places() {
     let mut map = open();
     // The minimum is zero, halfway between the drawn places on both.

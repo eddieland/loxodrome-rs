@@ -61,6 +61,20 @@ pub fn chord_m(a: Ecef, b: Ecef) -> f64 {
   (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
+/// End chords for deciding which way to pair two walks. A rotation
+/// about the polar axis or a reflection in a meridian must keep ties.
+/// In cylindrical coordinates the squared chord adds the squared
+/// meridian distance and 4 r₁ r₂ sin²(Δlongitude / 2).
+pub(crate) fn end_chord_m(a: GridPosition, b: GridPosition) -> f64 {
+  let [ra, _, za] = ecef(a.lat_ndeg, 0);
+  let [rb, _, zb] = ecef(b.lat_ndeg, 0);
+  let delta = (a.lon_ndeg - b.lon_ndeg).abs();
+  let degrees = delta.min(360 * NDEG - delta) as f64 / NDEG as f64;
+  let sin = libm::sin(degrees.to_radians() / 2.);
+  let (dr, dz) = (ra - rb, za - zb);
+  (dr * dr + dz * dz + 4. * ra * rb * sin * sin).sqrt()
+}
+
 /// Plane that touches the ellipsoid at one position.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocalFrame {
