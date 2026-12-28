@@ -31,10 +31,6 @@ const STAMP: &[u8] = b"\x05stamp";
 /// # Errors
 /// An unreadable file, invalid JSON or settings rejected by the engine.
 /// The message includes the file name.
-///
-/// # Panics
-/// An array or non-null scalar in `said` can panic during field assignment.
-/// Pass the rule object.
 pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let text = match std::fs::read_to_string(file) {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
@@ -49,9 +45,6 @@ pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// As for [`fill`], or a stale declaration.
-///
-/// # Panics
-/// As for [`fill`] if the declaration has the wrong JSON shape.
 pub fn fill_for_compiler(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let mut said: Value = serde_json::from_str(&fill(layout, said, file)?).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;

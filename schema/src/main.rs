@@ -41,11 +41,13 @@ fn main() -> ExitCode {
 
 fn run(words: &[&str]) -> Result<String, String> {
   let bytes = |file: &str| std::fs::read(file).map_err(|error| format!("{file}: {error}"));
+  let declaration = |file: &str| std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
   match *words {
     [what, file] => loxodrome_schema::print(what, file),
     [what @ ("finish" | "finish-lines"), schema, said, file, from, to] => {
       let layout = loxodrome_schema::open(schema)?;
-      let said = loxodrome_schema::fill(&layout, &String::from_utf8_lossy(&bytes(said)?), file)?;
+      let said =
+        loxodrome_schema::fill(&layout, &declaration(said)?, file).map_err(|error| format!("{said}: {error}"))?;
       let finish = if what == "finish" {
         loxodrome_schema::finish
       } else {
@@ -57,7 +59,8 @@ fn run(words: &[&str]) -> Result<String, String> {
     }
     ["fill", schema, said, file] => {
       let layout = loxodrome_schema::open(schema)?;
-      loxodrome_schema::fill_for_compiler(&layout, &String::from_utf8_lossy(&bytes(said)?), file)
+      loxodrome_schema::fill_for_compiler(&layout, &declaration(said)?, file)
+        .map_err(|error| format!("{said}: {error}"))
     }
     ["measures", schema, source, from, to] => {
       let module = loxodrome_schema::finish_measures(&loxodrome_schema::open(schema)?, source, &bytes(from)?)?;

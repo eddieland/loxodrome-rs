@@ -1294,6 +1294,24 @@ fn flags_and_alternatives_only_admit_possible_limits() {
 const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
 
 #[test]
+fn settings_require_a_rule_object() {
+  let layout = on().to_string();
+  for input in [
+    "[]",
+    "true",
+    "42",
+    "null",
+    r#""gate""#,
+    "{}",
+    r#"{"rule":[]}"#,
+    r#"{"rule":null}"#,
+  ] {
+    let error = crate::settings::fill(&layout, input, "").unwrap_err();
+    assert!(error.contains("object") && error.contains("rule"), "{input}: {error}");
+  }
+}
+
+#[test]
 fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
   let mut old = section();
   old["rule"].as_object_mut().unwrap().remove("numbers");
