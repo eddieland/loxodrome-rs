@@ -8,7 +8,7 @@
 | Gap | Distinguish a missing value, link, target table or survey. Inspect `about`, `cause`, `missing` and alternatives. Never guess a value to clear it. |
 | One missing partner erased others | Move uncertain reads inside that partner's emission callback. |
 | Stops | Check an empty index, overflow, duplicate emission or fuel. Guard the empty case explicitly. Check for unbounded loops before raising budgets. |
-| Wrong value | Compare the unrounded read with the rounded comparison. Check plan versus height, distance to an area versus its border and declared units. |
+| Wrong value | Check whether the limit uses the rounded or full reading. Check plan versus height, distance to an area versus its border and declared units. |
 | Right reading, wrong result | Inspect the winning layer and `where`. Check the report's build and notes for changed source, settings or profiles. |
 
 To check for a changed build, use the report you saved earlier
