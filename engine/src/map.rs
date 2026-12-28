@@ -2,6 +2,7 @@
 //! links.
 
 mod lines;
+mod names;
 mod omitted;
 mod window;
 use std::cell::RefCell;
@@ -9,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 pub use lines::{ABSENT, Line, Survey};
+pub use names::Names;
 pub(crate) use omitted::{Defect, Defects, Omitted};
 use serde::Deserialize;
 pub(crate) use window::Window;
@@ -119,42 +121,6 @@ struct Table {
   /// further limit where that answer is complete.
   is_told: bool,
   columns: Vec<Option<Column>>,
-}
-
-/// Texts or ids, each once.
-#[derive(Debug, Default)]
-pub struct Names {
-  all: Vec<Arc<str>>,
-  numbers: HashMap<Arc<str>, u32>,
-}
-
-impl Names {
-  /// Number of a name. A new one gets the next.
-  pub fn number(&mut self, name: &str) -> u32 {
-    if let Some(&known) = self.numbers.get(name) {
-      return known;
-    }
-    let number = self.all.len() as u32;
-    let name: Arc<str> = name.into();
-    self.all.push(Arc::clone(&name));
-    self.numbers.insert(name, number);
-    number
-  }
-  /// How many there are.
-  pub fn count(&self) -> usize {
-    self.all.len()
-  }
-  /// Number of a name that came before.
-  pub fn find(&self, name: &str) -> Option<u32> {
-    self.numbers.get(name).copied()
-  }
-  /// The name with a number, empty if there is none.
-  pub fn name(&self, number: u32) -> &str {
-    self.get(number).unwrap_or_default()
-  }
-  pub(crate) fn get(&self, number: u32) -> Option<&str> {
-    self.all.get(number as usize).map(AsRef::as_ref)
-  }
 }
 
 /// Evidence about all possible sources of a reverse link. The first

@@ -64,7 +64,16 @@ Each thing has a number. Each kind has a table with a column for each property (
 
 **Not known and none have values of their own in each column.** For a number they are NaN and infinity. For a link, "not known" is a count that no thing can have, and none is a count of 0. The [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-word-gives) says what a rule gets for them.
 
-Rows come in through one door, `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. A changed row replaces the old row. An omitted field becomes unknown. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
+The general reader is `edit` in [`rows.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/rows.rs). A new map is an edit of an empty one. An edit first looks at everything, and only then changes something, so one that is refused leaves the map as it was. A changed row replaces the old row. An omitted field becomes unknown. The test `a_map_that_was_edited_is_like_a_new_one` holds the two together.
+
+The native host can also read large mixed snapshots in JSON batches and
+[packed frames](https://github.com/eddieland/loxodrome-rs/blob/main/docs/tables.md#packed-snapshots-for-the-native-judge)
+directly into the same columns. JSON retries with the general reader when
+recovery needs the original submission. Each checked grid coordinate
+occupies five bytes. Earth-centred coordinates retain their full precision.
+Ids and texts each use a contiguous string with end offsets and a lookup
+table. A shared map has one spatial tree and separate temporary lines and
+projection caches for each worker.
 
 The reader takes each position straight from JSON as a pair of integers, and each height as an integer too. The schema decides what the other values mean. If the shape of the input gets in the way, it reads the original JSON again to name the same first problem and let the last of two repeated keys stand.
 

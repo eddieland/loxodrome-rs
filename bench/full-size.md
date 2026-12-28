@@ -311,3 +311,22 @@ ROWS=$n cargo test --locked --release -p loxodrome-host --lib nights::second_nig
 python3 bench/full_size/park.py target/full/second$n.json "$n" --second
 .venv/bin/python bench/full_size/watch_cache.py "$n"
 ```
+
+## Holding ids together
+
+The original id dictionary kept a reference-counted allocation per name
+and stored a reference in both a list and a hash table. The new one
+keeps the UTF-8 together, with end offsets and an append-only index.
+Lookups compare the full string even on a hash match.
+
+With four workers and disk batches at 1M, peak fell from 543 to 476 MiB
+and CPU from 12.86 to 11.63 s. Wall was 5.72 before and 6.23 s after,
+with the latter sharing the machine with a build. At 100k, 73 to 69 MiB.
+Both reports matched. At 100k I also put `sign.mount` and `sign.letter`
+on trial and compared the baseline JSON command to `--jobs auto` with
+spill, recorded passes and a high step cap. Same bytes and exit 0.
+
+At 20M the new layout took 137.35 s wall and 212.60 s CPU, 8.70 GiB
+peak, with 120 planted findings and 600,000 expected gaps. This probe
+overlapped builds and generating another map. The extra districts form
+a new strip to the east. It is a capacity check, outside the main sweep.
