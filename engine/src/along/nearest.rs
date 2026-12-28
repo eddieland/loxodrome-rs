@@ -312,7 +312,7 @@ mod tests {
       end: square(minus(b, a)).sqrt(),
       a,
       b,
-      known: true,
+      known: [true; 2],
     }
   }
 

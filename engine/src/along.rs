@@ -74,7 +74,7 @@ struct Edge {
   end: f64,
   a: [f64; 2],
   b: [f64; 2],
-  known: bool,
+  known: [bool; 2],
 }
 
 impl Edge {
@@ -83,7 +83,7 @@ impl Edge {
   }
 
   fn value(&self, after: f64) -> Answer<[f64; 2]> {
-    if !self.known {
+    if (!self.known[0] && after != self.end) || (!self.known[1] && after != self.start) {
       return Err(Error::Height(self.line));
     }
     Ok(between(self.a, self.b, self.fraction(after)))
@@ -179,7 +179,7 @@ fn edges(map: &Map, side: &[(Thing, bool)], origin: Place, signed: bool) -> Answ
           end: before + length,
           a: previous.unwrap_or_default(),
           b: next.unwrap_or_default(),
-          known: previous.is_some() && next.is_some(),
+          known: [previous.is_some(), next.is_some()],
         });
         before += length;
       } else if signed && previous != next {
@@ -406,11 +406,20 @@ impl Profile {
     let all = &self.track.pieces;
     let piece = all.partition_point(|p| p.end < after || (p.end == after && after < self.end));
     let p = &all[piece];
-    Ok(Reading {
-      value: p.curve?.value(p.fraction(after)),
-      after,
-      piece,
-    })
+    let value = match p.curve {
+      Ok(curve) => curve.value(p.fraction(after)),
+      // A missing observation can block the curve without blocking a
+      // spot at its measured end. Rates still require the entire piece.
+      Err(Error::Height(_)) => {
+        let left = self.track.left[p.left].value(after)?[0];
+        match self.track.right.get(p.right) {
+          Some(right) => left - right.value(after)?[0],
+          None => left,
+        }
+      }
+      Err(error) => return Err(error),
+    };
+    Ok(Reading { value, after, piece })
   }
 
   pub fn rate_at(&self, offset: f64) -> Answer<f64> {

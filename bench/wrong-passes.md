@@ -71,7 +71,7 @@ A finite sample cannot certify a maximum.
 | `near_place_if_covered`, `near_thing_if_covered`, `search_bound` | Same, but −2 for uncovered disk, pending gap. Only explicit lower bound on completed searches can settle it. | As near. No prefix at survey edge. |
 | covers, incoming_m | Simple shell, no holes, explicit closing copy allowed. Corners ≤600 km from first. Central-section arcs, snapped central chart. Whole footprint plus radius inside each table window. Zero-radius boundary point covered, touching line or area gets gap. | Exact chart membership. Bow <½ µm uses snapped segment with positive tangency. Otherwise reserve 2 µm, refine ambiguity to ≤1 mm bow then gap. |
 | `along_open` paired_gap, nearest_gap | [Chain](../docs/wiki/Along-a-line.md) order, flip to join. Pair smaller total end chords, then smaller (latitude, longitude) ends. Both closed retain directions. Closed first pairs greater second start, closed second reverses for smaller first start. Pair by chord fractions or measure to entire opposite side. | P and F in first bank start plane. Empty, disconnected, upright or beyond 20 km gives too_short. Ties can change the entire pairing. |
-| `along_open` height, height difference | Signed linear height or left minus paired right. Equal heights flat. Vertical jumps undefined. Required missing sample gives missing_height. | F. Open for isolated known vertex beside missing piece. |
+| `along_open` height, height difference | Signed linear height or left minus paired right. Equal heights flat. Vertical jumps undefined. Required missing sample gives missing_height. | F. At an exact vertex the one observation suffices, even next to a missing sample. |
 | `along_slice` first, trim, between, up_to | Relative to current left start, trim both ends. First requires length, up_to clips. Empty or unavailable gives too_short. Right remains whole for nearest. | F plus at most 1 µm excess at end. |
 | `along_read` min, max, at | First extreme including between vertices, or spot. Incoming witness at switch, earlier oriented feature on equal curves. | P and F for gaps, F heights. No bound on station movement under near ties. |
 | `along_stat` mean, length | Chord-length weighted continuous mean, section length. | P for mean gap at fixed weights plus F. Length as line with F subtraction. |
@@ -135,6 +135,11 @@ The two starting regressions are 8eed8a8 (rounded turn-backs) and 31987cc
   and the same B, the height is 2999.5 mm. The old native judge reported
   2999. Integer weights restore the pass at 3000. See `bands` in
   [maps.py](../tests/hunt/maps.py) for both sides and unknowns.
+
+* **Unnecessary gap**. The profile of (0,0,700), (0,1000,null) refused
+  the height at zero. An endpoint reading now uses just its own sample
+  on each side. A slope or average still needs both ends. See
+  `one_observation_suffices_for_a_spot_but_not_a_rate`.
 
 ## Independent checks
 

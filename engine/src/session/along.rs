@@ -296,6 +296,32 @@ mod tests {
   }
 
   #[test]
+  fn one_observation_suffices_for_a_spot_but_not_a_rate() {
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,700],[0,1000,null]]},
+      {"id":"B","plan":[[0,1000,null],[0,0,700]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    let height = along_open(2, side(&[0]), -1);
+    let above = along_open(1, side(&[0]), side(&[1]));
+    for (profile, value) in [(height, 700_000.), (above, 0.)] {
+      assert_eq!(reading_length(along_read(profile, 2, 0.), 0), value);
+      assert_eq!(along_read(profile, 2, 1.), -1);
+      assert!(along_stat(profile, 3, 0.).is_nan());
+      assert!(along_stat(profile, 0, 0.).is_nan());
+    }
+    let back = along_open(2, side(&[1]), -1);
+    let end = along_stat(back, 4, 0.);
+    assert_eq!(reading_length(along_read(back, 2, end), 0), 700_000.);
+  }
+
+  #[test]
   fn unequal_banks_and_a_crossing_between_drawn_places() {
     let mut map = open();
     // The minimum is zero, halfway between the drawn places on both.
