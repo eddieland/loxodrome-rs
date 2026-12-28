@@ -320,6 +320,10 @@ class _Watch:
         if not current["reusable"] or not self.sources or current["sources"] != self.sources:
             self.compile(current)
         assert self.module is not None
+        # Keep the checker's peak separate from loading a large map.
+        # Start the persistent checker again on the next source edit.
+        if self.file.suffix == ".ts" and self.opened is None and current["rows"] and current["rows"][3] >= 1024**2:
+            self.compiler.close()
         settings = _read(self.settings, current["settings"])
         section = self.module.section
         override = _read(self.override, current["override"]) if current["override"] else settings

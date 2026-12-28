@@ -8,16 +8,23 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_watch import RULE
+from tests.test_watch import MAP, RULE
 from tests.test_watch_edits import _compare, _watch
 
+pytestmark = pytest.mark.skipif(
+    not Path("node_modules/typescript").is_dir(), reason="install the locked TypeScript checker"
+)
 
-@pytest.mark.skipif(not Path("node_modules/typescript").is_dir(), reason="install the locked TypeScript checker")
-def test_typescript_editions(tmp_path: Path) -> None:
-    source = RULE.with_suffix(".ts")
+
+@pytest.fixture
+def source(tmp_path: Path) -> Path:
     shutil.copytree("typescript", tmp_path / "typescript")
     shutil.copyfile("tsconfig.json", tmp_path / "tsconfig.json")
     (tmp_path / "node_modules").symlink_to(Path("node_modules").resolve())
+    return RULE.with_suffix(".ts")
+
+
+def test_typescript_editions(tmp_path: Path, source: Path) -> None:
     with _watch(tmp_path, source) as proc:
         _compare(tmp_path, proc, "start")
         children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
@@ -43,3 +50,13 @@ def test_typescript_editions(tmp_path: Path) -> None:
         assert "error" in broken["build"]
         base.write_bytes(Path("tsconfig.json").read_bytes())
         _compare(tmp_path, proc, "repair inherited path")
+
+
+def test_checker_restarts_after_loading_large_map(tmp_path: Path, source: Path) -> None:
+    with _watch(tmp_path, source, data=MAP.read_bytes() + b" " * 1024**2) as proc:
+        _compare(tmp_path, proc, "large map")
+        children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
+        if children.is_file():
+            assert not children.read_text().strip()
+        (tmp_path / source).write_text(source.read_text().replace("version: 5", "version: 6"))
+        _compare(tmp_path, proc, "restart")

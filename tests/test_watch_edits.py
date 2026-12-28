@@ -20,8 +20,10 @@ PROFILE = Path("busy.toml")
 
 
 @contextmanager
-def _watch(root: Path, source: Path) -> Iterator[subprocess.Popen[bytes]]:
+def _watch(root: Path, source: Path, *, data: bytes | None = None) -> Iterator[subprocess.Popen[bytes]]:
     park(root, source)
+    if data is not None:
+        (root / MAP).write_bytes(data)
     (root / PROFILE).write_text("")
     command: list[str | Path] = [LOX, "watch", source, "--json", "--map", MAP, "--profile", PROFILE]
     with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE) as proc:

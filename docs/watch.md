@@ -30,7 +30,9 @@ On Linux a Python compiler keeps the library imports warm. Each rule
 import runs in a fresh child on a private copy, including on same-size edits.
 In a checkout with the locked Node dependencies, TypeScript keeps its
 checker open and takes a new snapshot for every edited rule. Declarations
-still run in a separate process with a time limit. With inherited settings
+still run in a separate process with a time limit. For a map of at least
+1 MiB the checker closes before the first load to bound peak memory.
+The next source edit restarts it. With inherited settings
 or custom import paths the checker and module are rebuilt on each save.
 
 Rust keeps a private Cargo target with the usual optimization and overflow
