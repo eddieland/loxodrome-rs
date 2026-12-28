@@ -280,15 +280,18 @@ omitting the range give different results. An unfinished count of
 five bare marks gives a gap and six prove a breach. The reference
 does not certify long-arc tangencies.
 
-[data.py](../tests/hunt/data.py) checks the ten park measurements,
-including equal drops and equidistant posts. It checks the four searches,
+[data.py](../tests/hunt/data.py) checks all seven length units, including
+values on each side of a half base unit. It checks the ten park
+measurements, including equal drops and equidistant posts. It checks the four searches,
 height probes, empty lists and missing fields. It counts steps from
 the contract on a one-piece profile, exercises the cache, tests
 exhaustion one step short and tries expired tickets. The
 strict share rule checks both sides of an exactly parallel walk. The
 math rule compares a square root followed by a logarithm with half the
 decimal logarithm. It exercises arithmetic gaps too. The mean and
-paired height rules test the two profile rounding examples above.
+paired height rules test the two profile rounding examples above. The park crossing rule also
+checks the pin itself by reading the other survey at the foot from
+that pin, in both hemispheres and across the date line.
 The long run also tries 144 reflected pairs and all eight directions
 of a three-line chain beside a closed walk.
 
@@ -298,9 +301,9 @@ of a three-line chain beside a closed walk.
   retraced bridges and a doubled shell. It took 14 seconds on this
   checkout with an empty build directory and downloaded tools and
   sources already available.
-* `make hunt` adds the hosts, direct words, 35 maps and checked pieces.
+* `make hunt` adds the hosts, direct words, 36 maps and checked pieces.
 * `make hunt long=1` extends the grid to 4948 surveys, the rotation to
-  all 360 whole degrees and the line to 4096 positions. It checks 412
+  all 360 whole degrees and the line to 4096 positions. It checks 413
   whole maps with a release build of the native judge. A failing
   whole map stays in `target/hunt/last.json`. All cases are invented.
 

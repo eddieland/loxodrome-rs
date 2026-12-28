@@ -180,8 +180,44 @@ def paired(h: Hosts) -> None:
         park.expect(h.compare(probe), "hunt.paired/A@B", start < 1500, int(start))
 
 
+def midpoints(h: Hosts) -> None:
+    # Height on the first line uses the station, on the other it uses
+    # the foot from the returned pin. Here one step changes the verdict.
+    rows: Rows = dict(crs=CRS, slide=[], net=[], post=[], pit=[], chute=[])
+    wanted = {}
+    for i, (west, east, y) in enumerate(
+        [
+            (9, 10, 0),
+            (-1000000000, -999999999, 0),
+            (179999999999, -180000000000, 0),
+            (-180000000000, -179999999999, 100000),
+        ]
+    ):
+        a = [(west, y), (east, y)]
+        b = [(west, y - 1), (east, y + 1)]
+        if i % 2:
+            a.reverse()
+        rows["chute"].extend(
+            [
+                dict(id=f"A{i}", geometry=[[*q, 2000] for q in a], is_wet=True, staffed=False),
+                dict(id=f"B{i}", geometry=[[*q, z] for q, z in zip(b, [0, 1000])], is_wet=False),
+            ]
+        )
+        target = park.drawing(a[0], b)
+        assert p.contacts(park.drawing(a[0], a), target) == [(0, Q(1, 2))]
+        pin = park.pin(a, 0, Q(1, 2))
+        _, _, t = p.nearest(park.drawing(a[0], [pin])[0], target)
+        gap = e.whole(p.decimal(2000 - 1000 * t))
+        wanted[f"chute.crossings/A{i}@B{i}#0:{pin[0]}:{pin[1]}"] = gap
+    assert set(wanted.values()) == {1400, 1600}
+    answers = h.compare(rows)
+    for key, gap in wanted.items():
+        park.expect(answers, key, gap < 1500, gap)
+
+
 def boundaries(h: Hosts) -> None:
     paired(h)
+    midpoints(h)
     ramps = dict(
         crs=CRS,
         slide=[],

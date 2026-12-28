@@ -58,7 +58,16 @@ def pin(line: list[e.Row], i: int, fraction: Q | D) -> e.Row:
     if fraction == 0:
         return line[i]
     t = fraction if isinstance(fraction, D) else p.decimal(fraction)
-    return e.grid(e.blend(e.space(line[i]), e.space(line[i + 1]), t))
+    a, b = line[i], line[i + 1]
+    lon, lat = e.grid(e.blend(e.space(a), e.space(b), t))
+    if t == D("0.5") and abs(a[1]) == abs(b[1]) and abs(lat) < 90000000000:
+        # Resolve the exact reflection before the final decimal digit
+        # of the transcendental functions can decide a half-unit tie.
+        mean = D(a[0] + b[0]) / 2
+        if abs(a[0] - b[0]) > 180000000000:
+            mean += 180000000000 if mean < 0 else -180000000000
+        lon = (e.whole(mean) + 180000000000) % 360000000000 - 180000000000
+    return lon, lat
 
 
 def check(rows: Rows, answers: Answers) -> None:
