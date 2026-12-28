@@ -20,30 +20,38 @@ pub fn open<F: FnOnce()>(
   before_links: impl FnOnce() -> F,
 ) -> Result<Map, String> {
   let mut header = [0; 24];
-  input.read_exact(&mut header).map_err(read_error)?;
-  if !header.starts_with(MAGIC) || &header[MAGIC.len()..] != schema.digest.as_bytes() {
-    return Err("expected LOXROW1 and the digest of this schema".into());
+  input.read_exact(&mut header).map_err(|error| read_error(error, 0))?;
+  if !header.starts_with(MAGIC) {
+    return Err("Invalid packed header. Supply a LOXROW1 file or omit --packed for a JSON map.".into());
+  }
+  if &header[MAGIC.len()..] != schema.digest.as_bytes() {
+    return Err(
+      "The packed map was built with another schema. Rebuild it or supply the matching schema and rules.".into(),
+    );
   }
   let mut map = Map::new(schema)?;
   let mut frame = Vec::new();
   for number in 1.. {
+    let reading = |error| read_error(error, number);
     let mut size = [0; 4];
-    input.read_exact(&mut size).map_err(read_error)?;
+    input.read_exact(&mut size).map_err(reading)?;
     let length = u32::from_le_bytes(size) as usize;
     if length == 0 {
-      if input.read(&mut [0]).map_err(read_error)? != 0 {
-        return Err("trailing data after the last packed frame".into());
+      if input.read(&mut [0]).map_err(reading)? != 0 {
+        return Err("Remove the trailing data after the last packed frame.".into());
       }
       break;
     }
     if length > 8 << 20 {
-      return Err(format!("packed frame {number} exceeds 8 MiB"));
+      return Err(format!(
+        "Packed frame {number} exceeds 8 MiB. Split it into smaller frames."
+      ));
     }
     frame.resize(length, 0);
-    input.read_exact(&mut frame).map_err(read_error)?;
+    input.read_exact(&mut frame).map_err(reading)?;
     batch(&map.schema, &frame)
       .and_then(|batch| map.append(&batch))
-      .map_err(|why| format!("packed frame {number}: {why}"))?;
+      .map_err(|why| format!("Packed frame {number}: {why}. Rebuild the frame using the current schema."))?;
   }
   map.edit = 1;
   let after_links = before_links();
@@ -52,8 +60,16 @@ pub fn open<F: FnOnce()>(
   Ok(map)
 }
 
-fn read_error(error: std::io::Error) -> String {
-  format!("reading packed rows: {error}")
+fn read_error(error: std::io::Error, number: usize) -> String {
+  let part = if number == 0 {
+    "the header".to_owned()
+  } else {
+    format!("frame {number}")
+  };
+  if error.kind() == std::io::ErrorKind::UnexpectedEof {
+    return format!("The packed map ends before {part} is complete. Finish writing the file before reading it again.");
+  }
+  format!("Cannot read {part}: {error}. Check the input file.")
 }
 
 struct Bytes<'a>(&'a [u8]);
@@ -212,11 +228,15 @@ mod tests {
     assert!(map.missing_table(4).is_none());
     assert!(map.missing_table(3).is_some());
     for i in 0..ok.len() {
-      assert!(read(&ok[..i]).is_err());
+      let Err(error) = read(&ok[..i]) else {
+        panic!("accepted {i} bytes")
+      };
+      let where_ = if i < 24 { "header" } else { "frame" };
+      assert!(error.contains(where_) && error.contains("Finish writing"), "{error}");
     }
     let mut bad = ok.clone();
     bad[9] ^= 1;
-    assert!(read(&bad).is_err());
+    assert!(read(&bad).is_err_and(|e| e.contains("schema") && e.contains("Rebuild")));
     bad = ok;
     bad.push(0);
     assert!(read(&bad).is_err());

@@ -368,7 +368,8 @@ fn judge_files(
       }
     };
     let map = if packed {
-      let file = fs::File::open(rows).map_err(|e| rows::fatal(&format!("{rows}: {e}")))?;
+      let file =
+        fs::File::open(rows).map_err(|e| rows::fatal(&format!("{rows}: {e}. Supply a readable packed map.")))?;
       let input = std::io::BufReader::new(file);
       if sources.is_empty() {
         rows::packed::open(layout, input, before_links)

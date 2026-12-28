@@ -59,7 +59,7 @@ pub(crate) fn refusal(file: &str, problem: &Value, packed: bool) -> String {
     Some("invalid_json") => "",
     Some("unknown_kind") => " Convert the map to the current schema or use the matching schema and rules.",
     Some("invalid_table") => " Supply an array of rows, using [] for a known empty table.",
-    Some("unreadable_map") if packed => " Finish writing the packed map and use the schema it was built with.",
+    Some("unreadable_map") if packed => "",
     Some("unreadable_map") => " Supply a readable UTF-8 JSON file.",
     Some("crs") => " Supply coordinates in OGC:CRS84, longitude first.",
     _ => " Check the map against the current schema.",
@@ -69,5 +69,10 @@ pub(crate) fn refusal(file: &str, problem: &Value, packed: bool) -> String {
   } else {
     format!("{file}: ")
   };
-  format!("{prefix}{text}{help}")
+  let stop = if help.is_empty() || text.ends_with('.') {
+    ""
+  } else {
+    "."
+  };
+  format!("{prefix}{text}{stop}{help}")
 }
