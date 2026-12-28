@@ -226,6 +226,7 @@ class Judge:
         self.rule = rule
         self.kinds = schema.kinds
         self._selected_passes: bool | None = None
+        self._running = False
         self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
         try:
             self._profile, self._override = profile, ""
@@ -351,7 +352,12 @@ class Judge:
         if self._selected_passes is not None and self._selected_passes != record_passes:
             raise SchemaError("Call said() before changing pass recording")
 
+    def _require_idle(self) -> None:
+        if self._running:
+            raise SchemaError("The same judge is already running")
+
     def _require_collected(self) -> None:
+        self._require_idle()
         if self._selected_passes is not None:
             raise SchemaError("Call said() to collect the selected answers first")
 
@@ -364,6 +370,7 @@ class Judge:
     def _batch(self, things: list[int], *, selected: bool = False, record_passes: bool = False) -> None:
         # A rejected selection has not started and must leave pending answers intact.
         core.judge_enter(self.number, things if selected else None)
+        self._running = True
         try:
             self._run_entered(things, selected, record_passes)
         except BaseException:
@@ -371,6 +378,8 @@ class Judge:
                 self._forget()
                 self._end_selection()
             raise
+        finally:
+            self._running = False
 
     def _run_entered(self, things: list[int], selected: bool, record_passes: bool) -> None:
         try:
@@ -406,7 +415,12 @@ class Judge:
         """Collect the pending outcome and any recorded dependency numbers.
 
         Call after `some`. This consumes the pending answers.
+        Calling it while this judge is running raises SchemaError.
         """
+        self._require_idle()
+        return self._collect()
+
+    def _collect(self) -> tuple[Outcome, list[int]]:
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
@@ -439,7 +453,7 @@ class Judge:
             if measured.value is None:
                 done = core.judge_emitted(self.number)
                 if done < 0:
-                    self.said()
+                    self._collect()
                 elif done == 0:
                     core.judge_nothing(self.number)
                 return
@@ -448,7 +462,7 @@ class Judge:
                 raise self._wrong(f"it measured {value!r}, and {limit.name} is a {(limit.of or int).__name__}")
         except Unknown as gap:
             if core.judge_gap(self.number, gap.AS_SAID, 0, gap.said, -1) < 0:
-                self.said()
+                self._collect()
             return
         except NoVerdict as gap:
             about = gap.about.id if isinstance(gap.about, Thing) else str(gap.about)
@@ -476,7 +490,7 @@ class Judge:
         base = value._base if isinstance(value, Quantity) else value
         measured._send_bound()
         if core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n) < 0:
-            self.said()
+            self._collect()
 
     def _take(self, tell: Callable[..., None], *answer: Any) -> None:
         try:

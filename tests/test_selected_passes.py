@@ -1,13 +1,16 @@
-"""Only the requested audio tracks should contribute passing comparisons."""
+"""Only selected tracks on the park audio tour should contribute passing comparisons."""
 
 from collections.abc import Iterator
 from contextlib import closing
+from copy import copy
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import SchemaError, core
+from loxodrome.rules import Measured, SchemaError, core
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
+
+from tests.park.kinds import Post
 
 
 def test_selected_track_durations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -20,7 +23,7 @@ name = "soundcheck"
 version = 1
 crs = "OGC:CRS84"
 [kind.Track]
-about = "An audio track."
+about = "One stop on the park audio tour."
 [kind.Track.geometry]
 holds = "point"
 required = true
@@ -149,3 +152,39 @@ def duration(track: Track) -> Measured:
         assert clean.passed is None and not clean.findings and dependencies == [theme]
         assert judge.all().passed is None
         assert judge.again(theme)[0].passed is None
+
+
+def test_nested_park_selection_cannot_drain_the_running_judge() -> None:
+    park = Use(Path("tests/park"))
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [dict(id=name, geometry=[i * 1000, 0]) for i, name in enumerate("ABC")],
+        "slide": [],
+        "net": [],
+    }
+    rule = copy(park.rule("post.load"))
+    with (
+        closing(Map.of_rows(park.schema, rows)),
+        closing(Judge(park.schema, rule)) as outer,
+        closing(Judge(park.schema, park.rule("post.load"))) as inner,
+    ):
+        posts = core.subjects(outer.judges)
+
+        def inspect(post: Post) -> Measured:
+            if post.id == "B":
+                inner.some(posts[:1], record_passes=True)
+                assert inner.said()[0].passed == ["post.load/A"]
+                with pytest.raises(ValueError, match="already running"):
+                    outer.some(posts[:1], record_passes=True)
+                with pytest.raises(SchemaError, match="already running"):
+                    outer.said()
+                with pytest.raises(SchemaError, match="already running"):
+                    outer.all(record_passes=True)
+            return Measured(0)
+
+        rule.judge = inspect
+        expected = ["post.load/A", "post.load/B", "post.load/C"]
+        outer.some(posts, record_passes=True)
+        assert outer.said()[0].passed == expected
+        assert outer.all(record_passes=True).passed == expected
+        assert outer.all().passed is None
