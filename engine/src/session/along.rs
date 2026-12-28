@@ -142,12 +142,15 @@ enum Cost {
 }
 
 /// Supply the rule's remaining steps for its next profile operation.
+/// Pass a nonnegative whole count. The conversion truncates and saturates
+/// at `i32::MAX`. Returns zero.
 pub fn along_budget(steps: f64) -> i32 {
   with(|s| s.along.rule_limit = Some(steps as i32));
   0
 }
 
 /// Limit the next profile operation by the host's own remaining fuel.
+/// A larger allowance saturates at `i32::MAX`.
 pub fn along_host_budget(steps: u64) {
   with(|s| s.along.host_limit = Some(i32::try_from(steps).unwrap_or(i32::MAX)));
 }
@@ -158,7 +161,9 @@ pub fn along_steps() -> i32 {
   with(|s| s.along.work.steps())
 }
 
-/// Make a profile from lists of lines. The selectors are in contract.md.
+/// Build a profile from line lists. Choose 0 for paired, 1 for above,
+/// 2 for height (ignores the right list) or 3 for nearest. Returns −1
+/// on failure. Check [`super::why`]. See the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).
 pub fn along_open(field: i32, left: i32, right: i32) -> i32 {
   handle(with(|s| {
     s.why = None;
@@ -180,7 +185,9 @@ pub fn along_open(field: i32, left: i32, right: i32) -> i32 {
   }))
 }
 
-/// First, trimmed, between two distances or up to a distance in µm.
+/// Share a section of the track. Modes 0–3 select the first `a`,
+/// trim `a` from both ends, take `a` to `b`, or take up to `a`.
+/// Use finite micrometres. Invalid requests give −1.
 pub fn along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32 {
   handle(with(|s| {
     if !(0..=3).contains(&how) || !a.is_finite() || !b.is_finite() {
@@ -197,7 +204,9 @@ pub fn along_slice(profile: i32, how: i32, a: f64, b: f64) -> i32 {
   }))
 }
 
-/// A minimum, maximum or a reading at an offset.
+/// Modes 0 and 1 request the minimum and maximum. Mode 2 reads at
+/// `offset` micrometres. A nonfinite offset fails even in modes 0 and 1.
+/// Returns a reading handle or −1.
 pub fn along_read(profile: i32, how: i32, offset: f64) -> i32 {
   handle(with(|s| {
     s.along.start();
@@ -215,7 +224,9 @@ pub fn along_read(profile: i32, how: i32, offset: f64) -> i32 {
   }))
 }
 
-/// Lengths in µm, shares and rates as ratios.
+/// Modes 0–4 give mean (µm), maximum rate, share below `value` (µm),
+/// rate at `value` (µm) or length (µm). Rates and shares are ratios.
+/// The share walks the profile. Invalid input or failure gives NaN.
 pub fn along_stat(profile: i32, how: i32, value: f64) -> f64 {
   number(with(|s| {
     s.along.start();
@@ -240,6 +251,8 @@ pub fn along_stat(profile: i32, how: i32, value: f64) -> f64 {
 }
 
 /// A list of readings at the ends, breaks and interior minima.
+/// The list contains handles. Returns −1 on failure, including a total
+/// over two million stored readings. Requires a walk of the track.
 pub fn along_walk(profile: i32) -> i32 {
   handle(with(|s| {
     s.along.start();
@@ -255,7 +268,8 @@ pub fn along_walk(profile: i32) -> i32 {
   }))
 }
 
-/// The value or its distance along the original first side, in µm.
+/// Pass 0 for value or 1 for distance along the original first side,
+/// both in micrometres. An invalid selector or handle gives NaN.
 pub fn reading_length(reading: i32, after: i32) -> f64 {
   number(with(|s| {
     let (_, r) = s.along.readings.get(reading)?;
@@ -267,7 +281,8 @@ pub fn reading_length(reading: i32, after: i32) -> f64 {
   }))
 }
 
-/// The matching place on the first or second side.
+/// Pass 0 for the first side or 1 for the second. A bad handle or
+/// selector gives −1. A height profile uses the first side for both.
 pub fn reading_place(reading: i32, side: i32) -> i32 {
   handle(with(|s| {
     let &(profile, r) = s.along.readings.get(reading)?;

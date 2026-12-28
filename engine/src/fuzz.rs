@@ -303,7 +303,9 @@ impl Generator {
     }
   }
 
-  /// The first directed drawing for this source number.
+  /// Zero-based case index for a probe near a literal in the source.
+  /// Scans the recorded literals in order. A malformed site or one
+  /// outside the selected rules gives `None`.
   pub fn first_case(&self, site: &Value) -> Option<usize> {
     let edge = Edge::literal(site)?;
     self.literals.iter().position(|e| *e == edge).map(|i| i * GROUP + 3)

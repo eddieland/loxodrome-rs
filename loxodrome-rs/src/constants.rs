@@ -3,7 +3,8 @@
 //! Values are kept in one place to preserve consistency across calculations
 //! and future bindings.
 
-/// Mean radius of Earth in meters (WGS84).
+/// Fixed radius of the default sphere, 6,371,008.8 metres.
+/// This rounded value also sets the metre step in path sampling.
 pub const EARTH_RADIUS_METERS: f64 = 6_371_008.8;
 /// WGS84 semi-major axis in meters.
 pub const WGS84_SEMI_MAJOR_METERS: f64 = 6_378_137.0;

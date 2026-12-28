@@ -6,11 +6,17 @@ use crate::quantity::Length;
 /// Why there is no verdict, in the order of `contract.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
+  /// A scalar or choice was omitted. An explicit optional null is known.
   MissingValue,
+  /// The link list is absent or shorter than the schema requires.
   MissingLink,
+  /// A named target has no row of the requested kind.
   MissingThing,
+  /// A required endpoint of the interpolation was never surveyed.
   MissingHeight,
+  /// No usable stretch, including a query outside the local plane.
   TooShort,
+  /// The requested observation falls outside the available data.
   NotInData,
   /// A checked arithmetic operation has no result for this input.
   Arithmetic = 8,
@@ -26,7 +32,8 @@ const A_PROPERTY: i32 = 2;
 /// The reason that a measurement gave. Its number is the subject.
 const SAID: i32 = 6;
 
-/// Nobody knows. `?` hands it on, and the rule has no verdict.
+/// A gap with a reason and subject. Propagate it with `?`. The `explain`
+#[doc = "feature records a location but equality compares only the four words\nsent to the host."]
 #[derive(Debug, Clone, Copy, Eq)]
 pub struct NoVerdict {
   #[cfg(feature = "explain")]
@@ -43,7 +50,7 @@ impl PartialEq for NoVerdict {
 }
 
 impl NoVerdict {
-  /// This thing does not allow one.
+  #[doc = include_str!("docs/map-on.md")]
   #[cfg_attr(feature = "explain", track_caller)]
   pub fn on(reason: Reason, thing: impl Thing) -> Self {
     Self::about(reason, thing.number())
@@ -68,10 +75,12 @@ impl NoVerdict {
   }
 }
 
-/// What the data says, or why nobody knows.
+/// A successful read or the reason to stop this judgement.
+/// For `Known<Option<T>>`, `Ok(None)` means a known absence.
+/// `Err` means the answer is unknown. Avoid defaulting it to zero.
 pub type Known<T> = Result<T, NoVerdict>;
 
-/// A place on a thing: a drawn position, or one between two of them.
+#[doc = include_str!("docs/map-Place.md")]
 #[derive(Debug, Clone, Copy)]
 pub struct Place(i32);
 
@@ -82,7 +91,7 @@ impl Place {
   pub(crate) fn number(self) -> i32 {
     self.0
   }
-  /// Straight to another place, or the minimum distance to a whole drawing.
+  #[doc = include_str!("docs/map-distance_to.md")]
   pub fn distance_to<T: Destination>(self, other: T) -> T::Distance {
     other.distance_from_place(self)
   }
@@ -90,6 +99,7 @@ impl Place {
 
 /// A place gives a length directly. A drawing may be missing or out of range.
 pub trait Destination {
+  /// `Length` to a position, `Known<Length>` to a drawing.
   type Distance;
   #[doc(hidden)]
   fn distance_from_place(self, place: Place) -> Self::Distance;
@@ -125,67 +135,68 @@ positions!(Place, crate::Ground, crate::Surveyed, crate::MaybeSurveyed);
 // Keep the method on the shape traits, so a rule importing Line still has it.
 macro_rules! distance {
   () => {
-    /// Minimum plan distance. Areas include their interiors.
-    ///
-    /// # Errors
-    /// A drawing is missing or too far away for a local plane.
+    /// Minimum plan distance before rounding a pin. Contact, containment
+    /// and self-distance give zero. For two outlines the search can visit
+    /// every pair of edges. No search reach is needed.
+    #[doc = "\n# Errors\nA drawing is missing or too far away for a local plane.\n\n# Panics"]
+    /// The native build has no engine.
     fn distance_to(self, other: impl Destination) -> Known<Length> {
       other.distance_from_thing(self)
     }
   };
 }
 
-/// A thing of one kind, or of the kinds below it.
+/// A generated row handle. Import this trait for link counts and
+/// `precedes`. The handle is local to the map. Keep no handle across
+/// judgements. Engine operations on all shape traits panic natively.
 pub trait Thing: Copy + 'static {
-  /// Name of the kind in the data.
+  /// Schema table name. An erased handle uses the empty string.
   const TABLE: &'static str;
   #[doc(hidden)]
   const DRAWING: Option<(&'static str, &'static str)> = None;
-  /// Numbers of the kinds that it can be.
+  /// Accepted schema kind numbers. An erased handle has an empty list.
   const KINDS: &'static [i32];
+  /// Wrap an engine row number. Generated kinds do no lookup here.
+  /// A guessed number can invalidate the judgement on the next read.
   fn at(number: i32) -> Self;
+  /// Transient row number for generated calls. Use [`Self::precedes`]
+  /// for stable ordering, even after editing a map.
   fn number(self) -> i32;
-  /// Does this end own the pair in a symmetric search?
+  /// Strict UTF-8 byte order on ids. Equal ids return false. For a
+  #[doc = "symmetric test emit only from the earlier end to avoid duplicates.\n\n# Panics\nA native call has no map."]
   fn precedes(self, other: impl Thing) -> bool {
     core::precedes(self.number(), other.number()) == 1
   }
-
-  /// Was this forward list supplied, even if empty?
+  #[doc = "For forward lists, `[]` is known and omission is unknown.\n\n# Panics\nA native call has no map."]
   fn knows<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> bool {
     core::written(self.number(), link.number) >= 0
   }
-
-  /// Count entries of a forward list without following the links.
-  ///
-  /// # Errors
-  /// The list is unknown.
+  /// Count ids, including repeats and absent targets. An empty list gives zero.
+  #[doc = "\n# Errors\nThe forward list was omitted.\n\n# Panics\nA native call has no map."]
   fn written<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> Known<i64> {
     match core::written(self.number(), link.number) {
       ..0 => Err(missing(Reason::MissingLink, self.number(), link.number)),
       n => Ok(n.into()),
     }
   }
-
-  /// Whether this link names the given thing, without reading its other
-  /// targets.
-  ///
-  /// # Errors
-  /// The list of ids is unknown or too short.
+  #[doc = "Whether this link names the given thing, without reading its other\ntargets.\n\n# Errors"]
+  #[doc = "Unknown or short list, or wrong target kind.\n\n# Panics\nA native call has no map."]
   fn links_to<L: crate::declare::Leads>(self, link: crate::declare::Property<L>, other: impl Thing) -> Known<bool> {
     match core::links_to(self.number(), link.number, other.number()) {
       ..0 => Err(missing(Reason::MissingLink, self.number(), link.number)),
       answer => Ok(answer != 0),
     }
   }
-  /// Let a finding name this too. What is judged is always named.
+  #[doc = "Name a related row once. Temporary lines are ignored.\n\n# Panics\nA native call has no map."]
   fn name_in_finding(self) {
     core::name(self.number());
   }
 }
-
-/// A thing at one position.
+/// A row with one position. Use [`Self::place`] to include it in a search.
 pub trait Point: Thing {
   distance!();
+  /// The sole drawn position. Use the row as a search centre to skip
+  #[doc = "itself and the position as a centre to include it.\n\n# Panics\nA native call has no map."]
   fn place(self) -> Place {
     Place(core::place_on(self.number(), 0))
   }
@@ -194,28 +205,27 @@ pub trait Point: Thing {
 fn drawn(thing: impl Thing) -> impl Iterator<Item = Place> {
   (0..core::position_count(thing.number())).map(move |at| Place(core::place_on(thing.number(), at)))
 }
-
 /// A thing with two positions or more, in the order in which they were drawn.
 pub trait Line: Thing {
   distance!();
+  #[doc = "First drawn position, even when a profile reverses the line.\n\n# Panics\nA native call has no map."]
   fn start(self) -> Place {
     Place(core::place_on(self.number(), 0))
   }
+  #[doc = "Last drawn position. It may coincide with the first on a loop.\n\n# Panics\nA native call has no map."]
   fn end(self) -> Place {
     Place(core::place_on(self.number(), -1))
   }
-  /// Every drawn position.
+  #[doc = "Include repeated vertices in order. One read per vertex.\n\n# Panics\nA native call has no map."]
   fn places(self) -> impl Iterator<Item = Place> {
     drawn(self)
   }
-  /// Along the line, seen from above.
+  /// Sum consecutive Earth chords in metres and scale once to
+  #[doc = "micrometres. Scans all vertices. An upright edge adds zero.\n\n# Panics\nA native call has no map."]
   fn length(self) -> Length {
     Length::of_base(core::line_length(self.number()))
   }
-  /// Its nearest place, seen from above, also between two drawn positions.
-  ///
-  /// # Errors
-  /// It lies too far away to measure on a plane.
+  #[doc = include_str!("docs/map-nearest.md")]
   fn nearest(self, place: Place) -> Known<Place> {
     let found = core::line_nearest(self.number(), place.0);
     if found < 0 {
@@ -224,27 +234,28 @@ pub trait Line: Thing {
     Ok(Place(found))
   }
 }
-
-/// A thing with a border: three positions or more, the first of which closes
-/// it.
+#[doc = "At least three vertices. The engine closes the last edge to the first."]
 pub trait Area: Thing {
   distance!();
-  /// Its corners: every drawn position. The last one is joined to the first.
+  #[doc = "Visit the drawn vertices once each, in order. Closure adds no vertex.\n\n# Panics\nA native call has no map."]
   fn places(self) -> impl Iterator<Item = Place> {
     drawn(self)
   }
-  /// Whether a place lies in it. Its border belongs to it.
+  /// Include the border, even along retraced edges. Each crossing
+  #[doc = "toggles the interior. Beyond 20 km from the first vertex return false.\n\n# Panics\nA native call has no map."]
   fn holds(self, place: Place) -> bool {
     core::area_holds(self.number(), place.0) == 1
   }
-  /// Its size, seen from above.
+  /// Even-odd fill in square metres. A twice-traced loop has zero
+  #[doc = "area. Crossing edges may require quadratic work.\n\n# Panics\nA native call has no map."]
   fn square_meters(self) -> f64 {
     core::area_size(self.number())
   }
 }
-
-/// A value that the engine keeps as a number.
+/// Decode a numeric column using its generated Rust type.
 pub trait Held: Sized {
+  /// Decode a schema-checked base value. Integers use the Rust float
+  /// cast and any nonzero value stands for true.
   fn held(count: f64) -> Self;
 }
 
@@ -273,11 +284,8 @@ fn missing(reason: Reason, thing: i32, property: i32) -> NoVerdict {
     said: [reason as i32, A_PROPERTY, thing, property],
   }
 }
-
-/// A number that can be none.
-///
-/// # Errors
-/// The data does not say.
+/// Decode a finite base value, or `None` for infinity.
+#[doc = "\n# Errors\nNaN records an omitted field as `MissingValue`.\n\n# Panics\nRequires a WebAssembly host."]
 pub fn maybe<T: Held>(thing: i32, property: i32) -> Known<Option<T>> {
   let count = core::number_of(thing, property);
   if count.is_nan() {
@@ -285,20 +293,12 @@ pub fn maybe<T: Held>(thing: i32, property: i32) -> Known<Option<T>> {
   }
   Ok(count.is_finite().then(|| T::held(count)))
 }
-
-/// A number.
-///
-/// # Errors
-/// The data does not say.
+/// Read a required numeric value with the column's base unit.
+#[doc = "\n# Errors\nAn omitted or null field gives `MissingValue`.\n\n# Panics\nRequires a WebAssembly host."]
 pub fn known<T: Held>(thing: i32, property: i32) -> Known<T> {
   maybe(thing, property)?.ok_or_else(|| missing(Reason::MissingValue, thing, property))
 }
-
-/// Which of these texts it is, or none. They are counted from `first` in the
-/// list of all texts of the schema.
-///
-/// # Errors
-/// The data does not say.
+#[doc = include_str!("docs/map-maybe_one_of.md")]
 pub fn maybe_one_of<T: Copy>(thing: i32, property: i32, first: i32, all: &[T]) -> Known<Option<T>> {
   match core::text_of(thing, property) {
     -1 => Err(missing(Reason::MissingValue, thing, property)),
@@ -311,10 +311,13 @@ pub fn maybe_one_of<T: Copy>(thing: i32, property: i32, first: i32, all: &[T]) -
   }
 }
 
-/// Which of these texts it is.
+/// Decode a non-null choice by scanning `all` in schema order.
 ///
 /// # Errors
-/// The data does not say.
+/// The field is absent or null.
+///
+/// # Panics
+/// As for [`maybe_one_of`].
 pub fn one_of<T: Copy>(thing: i32, property: i32, first: i32, all: &[T]) -> Known<T> {
   maybe_one_of(thing, property, first, all)?.ok_or_else(|| missing(Reason::MissingValue, thing, property))
 }
@@ -327,10 +330,13 @@ fn target<T: Thing>(thing: i32, property: i32, at: i32) -> Known<T> {
   Err(NoVerdict::about(Reason::MissingThing, other))
 }
 
-/// The one thing that a property leads to, or none.
+/// Resolve the first target. A known empty list gives `Ok(None)`.
 ///
 /// # Errors
-/// The data does not say, or the thing is not on the map.
+/// An omitted list or a missing target.
+///
+/// # Panics
+/// Requires a WebAssembly host.
 pub fn maybe_linked<T: Thing>(thing: i32, property: i32) -> Known<Option<T>> {
   match core::link_count(thing, property) {
     ..0 => Err(missing(Reason::MissingLink, thing, property)),
@@ -343,15 +349,20 @@ pub fn maybe_linked<T: Thing>(thing: i32, property: i32) -> Known<Option<T>> {
 ///
 /// # Errors
 /// As [`maybe_linked`], and there is none.
+/// # Panics
+/// Requires a WebAssembly host.
 pub fn linked<T: Thing>(thing: i32, property: i32) -> Known<T> {
   maybe_linked(thing, property)?.ok_or_else(|| missing(Reason::MissingLink, thing, property))
 }
 
-/// All things that a property leads to.
+/// Allocate one handle per entry, preserving order and duplicates.
+/// Use zero for `at_least` when an empty list is valid.
 ///
 /// # Errors
-/// The data does not say, or has fewer than `at_least`, or one of them is not
-/// on the map.
+/// The list is unknown, too short or has an unavailable target.
+///
+/// # Panics
+/// Requires a WebAssembly host.
 pub fn several<T: Thing>(thing: i32, property: i32, at_least: i32) -> Known<Vec<T>> {
   let count = core::link_count(thing, property);
   if count < at_least {

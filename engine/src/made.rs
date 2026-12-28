@@ -6,14 +6,14 @@ use crate::geometry::{Known, TooShort};
 use crate::grid::{GridPosition, MAX_EXTENT_M};
 use crate::map::{Map, Thing};
 use crate::measure::Place;
-
 /// From here on a number is such a line, and no thing on the map.
 pub const FIRST: Thing = 1 << 30;
-
-/// One of them.
+/// Scratch path assembled in order from places. It can still be empty.
 #[derive(Debug, Default)]
 pub struct Line {
+  /// Angular vertices in nanodegrees, parallel to [`Self::ecef`].
   pub positions: Vec<GridPosition>,
+  /// Cartesian metres on the ellipsoid. Survey height stays separate.
   pub ecef: Vec<Ecef>,
   heights_um: Vec<Option<i64>>,
   broken_surveys: Vec<Option<Thing>>,
@@ -22,13 +22,13 @@ pub struct Line {
 }
 
 impl Line {
+  /// Whole micrometres, or `None` for a missing sample or index.
   pub fn height_um(&self, index: usize) -> Option<i64> {
     *self.heights_um.get(index)?
   }
 }
-
-/// All of them on one map. Numbers go on from one judgement to the next, also
-/// on another map, so an old one finds nothing, and not something else.
+/// Scratch storage for the current judgement. Keep handles only for that
+/// call. The counter can wrap after many clears.
 #[derive(Debug, Default)]
 pub struct Made {
   before: Thing,
@@ -36,6 +36,7 @@ pub struct Made {
 }
 
 impl Made {
+  #[doc = "Borrow a live temporary line. Ordinary thing numbers and unallocated\nslots give `None`."]
   pub fn get(&self, number: Thing) -> Option<&Line> {
     self.lines.get(number.checked_sub(FIRST + self.before)? as usize)
   }
@@ -53,7 +54,6 @@ impl Made {
     self.before
   }
 }
-
 impl Map {
   pub(crate) fn broken_survey(&self, thing: Thing) -> Option<Thing> {
     if let Some(line) = self.made.get(thing) {
@@ -76,18 +76,21 @@ impl Map {
     })
   }
 
-  /// A line without positions.
+  /// Allocate an empty temporary path. Add vertices with [`Self::lengthen`].
   pub fn make_line(&mut self) -> Thing {
     self.made.add()
   }
 
-  /// Put a place at the end of such a line, with its height in whole
-  /// micrometers. Gives how many there are now, `None` if there is no such
-  /// line.
+  /// Append a vertex and return the new count, or `None` for an unknown
+  /// line. A missing height stays missing. Fractional micrometres round
+  /// to the nearest integer, halves away from zero.
   ///
   /// # Errors
-  /// If the place lies too far from the first one, as on a map: no thing is
-  /// larger, and what measures relies on it.
+  /// [`TooShort`] if the chord from the first vertex exceeds 20 km.
+  /// The line stays unchanged. The total path can be longer.
+  ///
+  /// # Panics
+  /// If a forged or stale place indexes beyond a live temporary line.
   pub fn lengthen(&mut self, line: Thing, place: &Place) -> Option<Known<usize>> {
     let height = place.height_um(self);
     let broken = self.broken_sample(place);
@@ -117,6 +120,7 @@ impl Map {
 
   /// Id of a thing. A made line has none, so it is that of the first thing on
   /// it.
+  /// An unknown number or empty temporary line gives the empty string.
   pub fn id(&self, thing: Thing) -> &str {
     self.known_id(thing).unwrap_or_default()
   }
@@ -128,6 +132,10 @@ impl Map {
 
   /// Forget these lines. So many numbers were used before, and it gives how
   /// many are used now.
+  /// The count resets above half of [`FIRST`]. Pass the previous count.
+  ///
+  /// # Panics
+  /// An arbitrary `before` can overflow the counter in checked builds.
   pub fn forget_made(&mut self, before: Thing) -> Thing {
     self.made.clear(before)
   }

@@ -23,7 +23,7 @@ struct Entry {
 const FREE: u32 = u32::MAX;
 
 impl Names {
-  /// Number of a name. A new one gets the next.
+  #[doc = include_str!("docs/names-number.md")]
   pub fn number(&mut self, name: &str) -> u32 {
     if self.count() >= self.slots.len() * 3 / 4 {
       let n = (self.slots.len() * 2).max(16);
@@ -64,12 +64,12 @@ impl Names {
     }
   }
 
-  /// How many there are.
+  /// Distinct strings so far. Reading this does no scan.
   pub fn count(&self) -> usize {
     self.ends.len()
   }
 
-  /// Number of a name that came before.
+  /// Look up exact bytes without inserting. Unseen text gives `None`.
   pub fn find(&self, name: &str) -> Option<u32> {
     if self.slots.is_empty() {
       return None;
@@ -79,7 +79,7 @@ impl Names {
     (number != FREE).then_some(number)
   }
 
-  /// The name with a number, empty if there is none.
+  /// An unknown index and an interned empty string both yield `""`.
   pub fn name(&self, number: u32) -> &str {
     self.get(number).unwrap_or_default()
   }

@@ -120,13 +120,14 @@ fn near(one: &[Edge], other: Option<&[Edge]>, mut each: impl FnMut(usize, usize)
 
 /// Twice the signed area of the triangle `a b c`: above 0 if `c` lies to the
 /// left of the way from `a` to `b`.
+/// Zero means collinear. With local micrometre coordinates the result
+#[doc = "is exact in square micrometres.\n\n# Panics\nExtreme coordinates can overflow checked integer arithmetic."]
 pub fn side(a: PlanePoint, b: PlanePoint, c: PlanePoint) -> i128 {
   let product = |x: i64, y: i64| i128::from(x) * i128::from(y);
   product(b[0] - a[0], c[1] - a[1]) - product(b[1] - a[1], c[0] - a[0])
 }
 
-/// Where two edges meet, as parts of the first one: where they cross, or each
-/// end that lies on the other.
+#[doc = "Where two edges meet, as parts of the first one: where they cross, or each\nend that lies on the other."]
 fn contacts(one: &Edge, other: &Edge, mut each: impl FnMut(At)) {
   let ([p0, p1], [q0, q1]) = (one.ends, other.ends);
   let of_other = [side(p0, p1, q0), side(p0, p1, q1)];
@@ -151,8 +152,7 @@ fn contacts(one: &Edge, other: &Edge, mut each: impl FnMut(At)) {
   }
 }
 
-/// Where a line meets another one: each place on the first line, in any order,
-/// and some more than once. `true`: it is closed, as the border of an area is.
+#[doc = include_str!("docs/meet-meet.md")]
 pub fn meet(one: (&[PlanePoint], bool), other: (&[PlanePoint], bool)) -> Vec<At> {
   let (one, other) = (edges(one.0, one.1), edges(other.0, other.1));
   let mut found = Vec::new();
@@ -165,7 +165,7 @@ pub fn meet(one: (&[PlanePoint], bool), other: (&[PlanePoint], bool)) -> Vec<At>
 /// Where a line meets itself, the same way: on the edge that comes first. Edges
 /// that follow each other meet only at a reversal, allowing 0.1 mm of drift
 /// when the shared run exceeds 0.1 mm.
-/// If the line ends where it starts, its first edge follows the last one.
+#[doc = include_str!("docs/meet-meet_itself.md")]
 pub fn meet_itself(points: &[PlanePoint], is_closed: bool) -> Vec<At> {
   self_contacts(points, is_closed, RETRACE_UM)
 }

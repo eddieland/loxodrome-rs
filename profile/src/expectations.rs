@@ -10,8 +10,10 @@ use wasmparser::{ElementItems, ExternalKind, Operator, Parser, Payload, TypeRef}
 
 use crate::lines::Lines;
 
-/// Check a declaration against its original layout and describe its reads.
-/// Only the offline tools see the additional facts.
+/// Return JSON for offline analysis. Include the rule's measurement
+/// modules to follow indirect reads. For Rust, the declaration's property
+/// and text lists span the layout. The analysis rebuilds the reads from
+/// the code instead of counting every declaration as used.
 ///
 /// # Errors
 /// Refuses a mismatched build or unreadable module.
