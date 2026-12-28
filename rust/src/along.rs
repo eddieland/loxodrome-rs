@@ -92,6 +92,8 @@ fn known(handle: i32) -> Known<i32> {
 /// each axis to 1 µm. At fixed fractions that contributes at most √2 µm
 /// to a gap. See the [derivation and limits](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Along-a-line.md).
 /// It gives no bound on geodesic error.
+/// See the [profile implementation](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/along.rs)
+/// for the 1 µm endpoint allowance, clipping and tie order.
 ///
 /// One pass over the pieces supplies extrema, mean and maximum rate.
 /// Later calls reuse the summary. A spot uses binary search. A threshold
@@ -102,10 +104,13 @@ fn known(handle: i32) -> Known<i32> {
 /// All profile calls require the WebAssembly host. Stale handles and
 /// exhausted storage can stop the rule. Cap a judgement at 1,000,000
 /// input positions, 1,000,000 nearest pieces and 2,000,000 walk readings.
+/// See the [host limits](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/along.rs).
 #[derive(Clone, Copy, Debug)]
 pub struct Profile(i32);
 
-/// One value and where it holds.
+/// A value before pin rounding. The two positions describe the same
+/// station on the profile. On a switch between equally near targets
+/// the pin uses the incoming target.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading {
   /// Unrounded gap or signed height in base micrometres. Comparing the
@@ -131,17 +136,25 @@ impl Reading {
 }
 
 impl Profile {
-  /// First least value, even between drawn places.
+  /// First least value in walking order. A gap can reach its minimum
+  /// between vertices. Inspect [`Reading::beside`] for the other side.
   ///
   /// # Errors
-  /// A height needed on this stretch is unknown.
+  /// A height needed anywhere on this stretch is unknown.
+  ///
+  /// # Panics
+  /// As for [`Profile`] if the handle has expired or storage runs out.
   pub fn min(self) -> Known<Reading> {
     known(core::along_read(self.0, 0, 0.)).map(Reading::new)
   }
-  /// First greatest value.
+  /// First greatest value in walking order. A level stretch selects
+  /// its start. Reuses the pass made by [`Self::min`].
   ///
   /// # Errors
   /// As for [`Self::min`].
+  ///
+  /// # Panics
+  /// As for [`Profile`].
   pub fn max(self) -> Known<Reading> {
     known(core::along_read(self.0, 1, 0.)).map(Reading::new)
   }
@@ -151,67 +164,111 @@ impl Profile {
   ///
   /// # Errors
   /// Outside the stretch or missing a required height.
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite offset.
   pub fn at(self, after: Length) -> Known<Reading> {
     known(core::along_read(self.0, 2, after.base())).map(Reading::new)
   }
-  /// Mean weighted by length.
+  /// Average the continuous value over the first side's plan length.
+  /// A short steep section contributes in proportion to its length.
+  /// Averages of vertex readings give different weights.
   ///
   /// # Errors
   /// As for [`Self::min`].
+  ///
+  /// # Panics
+  /// As for [`Profile`].
   pub fn mean(self) -> Known<Length> {
     measured(|| core::along_stat(self.0, 0, 0.))
   }
-  /// Greatest absolute change per unit of length.
+  /// Greatest absolute change per unit of plan length. Dimensionless.
+  /// A rise of 1 m over 4 m gives 0.25. A fall gives the same maximum.
+  /// The engine checks both one-sided slopes at a bend.
   ///
   /// # Errors
   /// As for [`Self::min`].
+  ///
+  /// # Panics
+  /// As for [`Profile`].
   pub fn max_rate(self) -> Known<f64> {
     measured(|| core::along_stat(self.0, 1, 0.))
   }
-  /// Fraction of the length strictly below a limit such as `mm(850.0)`, from 0
-  /// to 1.
+  /// Fraction of plan length strictly below `limit`, clamped to 0 through 1.
+  /// An entire stretch at the limit contributes zero. Each new threshold
+  /// needs a pass over the pieces.
   ///
   /// # Errors
   /// As for [`Self::min`].
+  ///
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite limit.
   pub fn share_below(self, limit: Length) -> Known<f64> {
     measured(|| core::along_stat(self.0, 2, limit.base()))
   }
-  /// Signed change per length, looking ahead except at the end.
+  /// Signed change per unit of plan length. At a bend use the outgoing
+  /// slope, except at the last point of the slice. There use the incoming
+  /// slope, even on a slice ending in the middle of the original line.
   ///
   /// # Errors
-  /// As for [`Self::at`].
+  /// An offset outside the stretch or a missing height on the selected
+  /// piece. A known vertex can have an unknown slope.
+  ///
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite offset.
   pub fn rate_at(self, after: Length) -> Known<f64> {
     measured(|| core::along_stat(self.0, 3, after.base()))
   }
-  /// Length of the stretch on the first side.
+  /// Plan length of the current slice on the first side. Trimming reduces
+  /// this length but leaves the origin of [`Reading::after`] unchanged.
+  ///
+  /// # Panics
+  /// Reading a profile natively calls a stub.
   pub fn length(self) -> Length {
     Length::of_base(core::along_stat(self.0, 4, 0.))
   }
-  /// Require this much from the start. Use [`Self::up_to`] to accept less.
+  /// Require this much from the start. An excess of at most 1 µm snaps
+  /// to the end. Use [`Self::up_to`] when a shorter section is acceptable.
   ///
   /// # Errors
-  /// The requested stretch is empty or extends beyond this one.
+  /// A nonpositive length or an excess over 1 µm.
+  ///
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite length.
   pub fn first(self, length: Length) -> Known<Self> {
     known(core::along_slice(self.0, 0, length.base(), 0.)).map(Self)
   }
-  /// Take this much from the start or the whole stretch if shorter.
+  /// Take at most this much from the start. Even when the whole line
+  /// fits, the new section has its own summary cache.
   ///
   /// # Errors
-  /// The requested length is zero or negative.
+  /// A zero or negative length.
+  ///
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite length.
   pub fn up_to(self, length: Length) -> Known<Self> {
     known(core::along_slice(self.0, 3, length.base(), 0.)).map(Self)
   }
-  /// Leave out this much at both ends.
+  /// Leave out the same plan length at each end. Zero keeps the full
+  /// stretch. Exactly half leaves no interval to measure.
   ///
   /// # Errors
   /// A negative length or no stretch left.
+  ///
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite length.
   pub fn trim(self, length: Length) -> Known<Self> {
     known(core::along_slice(self.0, 1, length.base(), 0.)).map(Self)
   }
-  /// Between offsets from the start of this stretch.
+  /// Offsets count from this slice's start. Include both endpoints.
+  /// An excess up to 1 µm clips to the end. The new slice shares the
+  /// track, so no vertices are copied.
   ///
   /// # Errors
-  /// As for [`Self::first`].
+  /// Either offset is outside the accepted range, or the end is at or
+  /// before the start after clipping.
+  ///
+  /// # Panics
+  /// As for [`Profile`] or for a non-finite offset.
   pub fn between(self, start: Length, end: Length) -> Known<Self> {
     known(core::along_slice(self.0, 2, start.base(), end.base())).map(Self)
   }
@@ -220,6 +277,8 @@ impl Profile {
   ///
   /// # Errors
   /// As for [`Self::min`].
+  /// # Panics
+  /// As for [`Profile`]. The walk also needs room for the complete list.
   pub fn readings(self) -> Known<Vec<Reading>> {
     let list = known(core::along_walk(self.0))?;
     Ok(

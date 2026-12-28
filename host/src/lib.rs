@@ -577,12 +577,14 @@ impl Rule {
     judge::judge_remember(self.number, i32::from(yes));
   }
 
-  /// Judge from now on with a newer file than the one that it was built with,
-  /// and with a profile on top. Both are TOML, and empty if there is none. Its
-  /// examples stay as they are.
+  /// Replace settings without recompiling the module. Use empty strings
+  /// for absent TOML files. The original examples still use their built
+  /// settings. Enable [`Self::remember`] before the first run to reuse
+  /// eligible measurements on the same map.
   ///
   /// # Errors
-  /// Says what does not fit.
+  /// The layout, settings or profile do not fit this declaration.
+  /// A failure opening the replacement leaves the old rule selected.
   pub fn lay(&mut self, schema: &str, file: &str, profile: &str) -> Result<(), String> {
     let number = judge::open_rule(schema, &self.section, file, profile)?;
     judge::judge_reuse(self.number, number);
@@ -596,22 +598,22 @@ impl Rule {
     self.part.facts["trial"] == true
   }
 
-  /// What somebody should know who laid a profile on it. Ask after the whole
-  /// map is judged.
+  /// Read profile warnings after the whole map. An unused exception
+  /// can simply mean its selector matched no rows. An unavailable rule
+  /// and a run with no notes both give an empty list.
   pub fn notes(&self) -> Vec<String> {
     judge::rule_notes(self.number).unwrap_or_default()
   }
 
-  /// Let it take so many times the usual steps and memory from now on. The
-  /// budget is for mistakes, and somebody has said why this is none:
-  /// [`loxodrome_schema::budgets`].
-  /// Zero is treated as one. This setter does not check a grants file.
+  /// Multiply the step and memory allowances for subsequent starts.
+  /// Zero becomes one. This setter accepts values above the file limit
+  /// of 100. Validate the grant with [`loxodrome_schema::budgets`].
   pub fn allow(&mut self, times: u32) {
     self.times = times.max(1);
   }
 
-  /// Count from now on what it asks of measurements. Each call takes longer
-  /// then.
+  /// Start collecting measurement costs. This adds work to each call.
+  /// Calling again clears the accumulated totals.
   pub fn count(&mut self) {
     self.costs = Some(Vec::new());
   }
@@ -673,11 +675,12 @@ impl Rule {
     judge::judge_said(self.number)
   }
 
-  /// The same from the last thing to the first. What it gives has to be the
-  /// same too, in another order, or the rule keeps something.
+  /// Visit subjects in reverse order with pass recording off. Compare
+  /// against [`Self::all`] by key. A changed answer can expose state
+  /// carried from one subject to another.
   ///
   /// # Errors
-  /// As [`all`](Self::all).
+  /// As for [`Self::all`].
   pub fn all_backwards(&mut self) -> Result<Value, String> {
     judge::judge_passes(self.number, 0);
     self.start()?;
@@ -690,15 +693,12 @@ impl Rule {
     self.asked
   }
 
-  /// An empty vector means the examples passed. A nonempty vector inside
-  /// `Ok` lists disagreements. Tests use the module's original limits, even
-  /// after [`Self::lay`]. The two traversal orders multiply the cost.
-  /// What the examples of the rule expect and it does not say. Nothing if all
-  /// is well. Each is judged forwards and then backwards, because a rule that
-  /// keeps something from one thing to the next can be right in one order only.
+  /// Draw and judge the examples in both directions to detect retained
+  /// state. Uses the module's original settings even after [`Self::lay`].
+  /// `Ok` can contain disagreements. Only an empty vector means success.
   ///
   /// # Errors
-  /// As [`all`](Self::all), and if an example cannot be drawn.
+  /// As for [`Self::all`], or an example cannot be drawn.
   pub fn check(&mut self) -> Result<Vec<String>, String> {
     Ok(
       self

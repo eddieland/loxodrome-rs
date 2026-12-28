@@ -79,7 +79,7 @@ impl Names {
     (number != FREE).then_some(number)
   }
 
-  /// The name with a number, empty if there is none.
+  /// An unknown index and an interned empty string both yield `""`.
   pub fn name(&self, number: u32) -> &str {
     self.get(number).unwrap_or_default()
   }

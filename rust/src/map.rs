@@ -167,7 +167,7 @@ pub trait Thing: Copy + 'static {
   fn precedes(self, other: impl Thing) -> bool {
     core::precedes(self.number(), other.number()) == 1
   }
-  /// Was this forward list supplied, even if empty?
+  /// True even for `[]`. Omission leaves the link count unknown.
   fn knows<K: Thing>(self, link: crate::declare::Property<crate::declare::Several<K>>) -> bool {
     core::written(self.number(), link.number) >= 0
   }
@@ -187,12 +187,12 @@ pub trait Thing: Copy + 'static {
       answer => Ok(answer != 0),
     }
   }
-  /// Let a finding name this too. What is judged is always named.
+  /// Add a related row to a finding. The subjects are already named.
   fn name_in_finding(self) {
     core::name(self.number());
   }
 }
-/// A thing at one position.
+/// A row with one position. Use [`Self::place`] to include it in a search.
 pub trait Point: Thing {
   distance!();
   /// The sole drawn position. Use the row as a search centre to skip
@@ -252,7 +252,7 @@ pub trait Area: Thing {
     core::area_size(self.number())
   }
 }
-/// A value that the engine keeps as a number.
+/// Decode a numeric column using its generated Rust type.
 pub trait Held: Sized {
   /// Decode a schema-checked base value. Integers use the Rust float
   /// cast and any nonzero value stands for true.

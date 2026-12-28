@@ -67,7 +67,7 @@ pub const fn Band<T: Value>(name: &'static str, upper: &'static str) -> Limit<T>
   }
 }
 
-/// An additional typed number, in declaration order.
+/// A setting slot. Inputs and extra limits share one ordered list.
 #[derive(Debug, Clone, Copy)]
 pub struct Number {
   pub(crate) name: &'static str,
@@ -90,8 +90,8 @@ pub const fn input<T: Value>(name: &'static str) -> Number {
 }
 
 impl<T: Value> Limit<T> {
-  /// Add a comparison to [`Rule::numbers`]. Supply its reading with
-  /// [`Rule::also`] for each returned or emitted value.
+  /// Declare an additional deciding number.
+  /// Call [`Rule::also`] for each returned or emitted reading.
   pub const fn number(self) -> Number {
     Number {
       name: self.name,

@@ -273,7 +273,7 @@ pub fn with<T>(call: impl FnOnce(&mut Session) -> T) -> T {
 }
 
 impl Session {
-  /// Keep a map and select it. Gives its number.
+  /// Append a slot on this thread. Selection clears scratch handles.
   pub fn hold_map(&mut self, map: Map) -> i32 {
     self.map_epoch += 1;
     self.clear();
@@ -316,8 +316,8 @@ impl Session {
   pub(crate) fn map_epoch(&self) -> u64 {
     self.map_epoch
   }
-  /// The selected map, to change it. What was measured on it is gone then.
-  /// Returns None while another reader holds a loan.
+  /// Borrowing for edits clears scratch handles even without a write.
+  /// Returns `None` with no selection or while a loan is live.
   pub fn map_mut(&mut self) -> Option<&mut Map> {
     if !self.map()?.exclusive() {
       return None;
@@ -355,7 +355,7 @@ impl Session {
   pub fn named(&self) -> &[Thing] {
     &self.call.named
   }
-  /// Everything read since the last judgement began, each once.
+  /// Sort and deduplicate all rows read in the current judgement.
   pub fn touched(&mut self) -> &[Thing] {
     self.call.touched.sort_unstable();
     self.call.touched.dedup();
@@ -602,7 +602,7 @@ pub fn missing_tables(rules: Vec<(String, Vec<u8>)>) -> BTreeMap<String, Vec<Str
   })
 }
 
-#[doc = "Everything that takes and gives only numbers, with its types, for the hosts\nthat pass it on."]
+#[doc = "Pass the numeric guest import signatures to a host macro. The order\nmatches [`WORDS`]."]
 #[macro_export]
 macro_rules! each_word {
   ($with:ident) => {
@@ -678,7 +678,7 @@ macro_rules! each_word {
   };
 }
 
-/// The same for what only a host calls: no rule may.
+/// Pass host-only map and position signatures to a binding macro.
 #[macro_export]
 macro_rules! each_call {
   ($with:ident) => {
@@ -696,7 +696,7 @@ macro_rules! each_call {
   };
 }
 
-/// The same for what a host does around a rule: see [`judge`](crate::judge).
+/// Pass the host's judgement callbacks to a binding macro.
 #[macro_export]
 macro_rules! each_step {
   ($with:ident) => {
@@ -721,7 +721,7 @@ macro_rules! names {
   ($($name:ident($($value:ident: $kind:ty),*) -> $gives:ty;)*) => { &[$(stringify!($name)),*] };
 }
 
-/// Everything that a rule may call.
+/// Allowed core import names in [`each_word!`](crate::each_word) order.
 pub const WORDS: &[&str] = each_word!(names);
 
 /// Choose a map number on this thread. Returns 1 if live, 0 otherwise.
@@ -1152,7 +1152,8 @@ pub fn precedes(one: i32, other: i32) -> i32 {
   }))
 }
 
-/// How many links, -1 if the data does not say.
+/// Number of resolved links, zero for an empty list. A blocked read can
+/// return −1. Check [`read_status`] before using the count.
 pub fn link_count(thing: i32, property: i32) -> i32 {
   handle(with(|session| {
     Some(session.read_links(thing, property, false)?.len() as i32)
@@ -1339,7 +1340,9 @@ pub fn list_add(list: i32, value: f64) -> i32 {
   }))
 }
 
-/// How many numbers are in it, -1 if there is no such list.
+/// Number of entries, or −1 for a bad handle. Counting an incomplete
+/// search prefix records a gap even when the returned count is positive.
+/// Check [`read_status`] before using the result.
 pub fn list_count(list: i32) -> i32 {
   handle(with(|session| Some(session.full_list(list)?.len() as i32)))
 }
@@ -1390,7 +1393,8 @@ pub fn why() -> i32 {
   handle(with(|session| session.why.take()))
 }
 
-/// Why a search stopped this judgement.
+/// Copy the current call's search error without clearing it. A missing
+/// reach or an excessive radius can set this even without a reason code.
 pub fn near_error() -> Option<String> {
   with(|s| s.call.near_error.clone())
 }

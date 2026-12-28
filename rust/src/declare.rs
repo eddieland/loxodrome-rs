@@ -183,7 +183,8 @@ impl<T> Property<T> {
   }
 }
 
-/// What a link holds.
+/// Target kinds for a generated link. A single id, a list and an
+/// optional link to the same kind accept the same row types.
 pub trait Leads {
   /// Numbers of the kinds that it leads to.
   const KINDS: &'static [i32];
@@ -198,7 +199,8 @@ impl<T: Leads> Leads for Option<T> {
   const KINDS: &'static [i32] = T::KINDS;
 }
 
-/// What a property can be in an example.
+/// Values accepted by [`Drawn::with`]. Generated choices use their
+/// schema spelling. Link ids are resolved later by the host.
 pub trait Said {
   /// Encode a property for the native example reader. An absent `Option`
   /// writes explicit JSON null. Omit the property for an unknown value.
@@ -216,7 +218,8 @@ impl<T: Said> Said for Option<T> {
   }
 }
 
-/// The id of the thing that a link leads to.
+/// One target id in an example, copied from `&str`. The type parameter
+/// checks the expected target kind without looking the id up.
 #[derive(Debug, Clone)]
 pub struct To<K>(String, PhantomData<K>);
 
@@ -238,7 +241,9 @@ impl<K> Said for To<K> {
   }
 }
 
-/// The ids of all things that a link leads to.
+/// A list of target ids. A single `&str` becomes a one-element list.
+/// Arrays keep their order and repeats. An empty array supplies a known
+/// empty list. Omit the field for an unknown list.
 #[derive(Debug, Clone)]
 pub struct Several<K>(Vec<String>, PhantomData<K>);
 
@@ -254,7 +259,8 @@ impl<K> Said for Several<K> {
   }
 }
 
-/// One thing of an example. What it does not say is not known.
+/// A row in a native example. Supply the schema kind at construction.
+/// Missing fields stay unknown. Use [`Self::with`] to set an explicit null.
 #[derive(Debug, Clone)]
 pub struct Drawn(Json, Option<&'static str>);
 
@@ -308,7 +314,9 @@ impl Drawn {
   }
 }
 
-/// A small map and what the rule says about it.
+/// One named case for the host. Start with [`example`] and append
+/// expected findings or gaps. A case without either can still skip
+/// every comparison.
 #[derive(Debug, Clone)]
 pub struct Example(Json);
 
@@ -361,10 +369,12 @@ impl Example {
   pub fn fails<T: Value>(self, on: &str, value: T, at: (f64, f64)) -> Self {
     self.expect(json!({"on": on, "value": plain(value), "at": at, "shown": {}}))
   }
-  /// Require this particular limit in the finding.
+  /// Choose the limit on the last expectation by its TOML name.
+  /// Call after [`Self::fails`]. Repeating replaces the name.
+  /// The builder checks only that an expectation exists.
   ///
   /// # Panics
-  /// No finding is expected before.
+  /// No expectation precedes this call.
   pub fn breaking(mut self, name: &str) -> Self {
     self.0["expect"]
       .as_array_mut()

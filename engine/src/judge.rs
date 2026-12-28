@@ -229,10 +229,10 @@ pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Resul
   })
 }
 
-/// What a host needs to run the module of a rule: the numbers for its globals,
-/// the names for what its answer means, and how many `texts` it compares. The
-#[doc = "numbers of these belong to the open map: see [`rule_texts`].\n\n# Errors"]
-/// Says that it is not open.
+/// Kind masks are decimal strings to avoid rounding 64-bit integers.
+/// Also return the number of text constants. Resolve their indices
+#[doc = "on the selected map with [`rule_texts`].\n\n# Errors"]
+/// The rule is closed or a declaration does not match its layout.
 pub fn rule_facts(number: i32) -> Result<Value, String> {
   on(number, |rule| {
     let section = &rule.section;
@@ -390,9 +390,9 @@ pub fn drop_rule(number: i32) -> i32 {
   })
 }
 
-/// Begin with a thing. Gives how many things [`judge_at`] has for it: 1, or as
-/// many as it has links. -1 if the rule cannot judge on this map: see
-/// [`judge_said`].
+/// Start one subject. Visit [`judge_at`] once for a single argument
+/// or once per link. On −1 read the error with [`judge_said`].
+/// A count of zero leaves no calls for this subject.
 pub fn judge_begin(rule: i32, thing: i32) -> i32 {
   on(rule, |rule| Ok(rule.begin(thing))).unwrap_or(-1)
 }
@@ -406,8 +406,8 @@ pub fn judge_at(rule: i32, thing: i32, at: i32) -> i32 {
   on(rule, |rule| Ok(rule.at(thing, at))).unwrap_or(NEXT)
 }
 
-/// A finding shows this place as well, under a label of the rule. -1 if that
-/// cannot be: see [`judge_said`].
+/// Add a pin using the zero-based index of a declared label. Returns
+/// zero on success and −1 on failure. See [`judge_said`].
 pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
   let shown = answered(rule, |rule| {
     let label = usize::try_from(label).ok().and_then(|at| rule.section.labels.get(at));
@@ -417,7 +417,7 @@ pub fn judge_shows(rule: i32, label: i32, place: i32) -> i32 {
   shown.map_or(-1, |()| 0)
 }
 
-#[doc = "The same with a name that the rule did not say before.\n\n# Errors\nSays that it is no place."]
+#[doc = "Add a pin by label text.\n\n# Errors\nThe rule or position is unavailable."]
 pub fn judge_shows_said(rule: i32, label: &str, place: i32) -> Result<(), String> {
   answered(rule, |rule| rule.show(label.to_owned(), place))
 }
@@ -492,7 +492,7 @@ pub fn judge_gap(rule: i32, reason: i32, about: i32, subject: i32, property: i32
   noted.map_or(-1, |()| 0)
 }
 
-#[doc = "The same with words.\n\n# Errors\nSays that there is no such reason."]
+#[doc = "Discard emissions and record a gap.\n\n# Errors\nUnknown reason or no active judgement."]
 pub fn judge_gap_said(rule: i32, reason: &str, about: &str) -> Result<(), String> {
   answered(rule, |rule| {
     let all = || REASONS.iter().filter(|name| !name.is_empty()).copied();

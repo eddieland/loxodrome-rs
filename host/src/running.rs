@@ -89,7 +89,8 @@ pub struct Alone {
 /// What a module left when it stopped: a text, and file and line.
 pub type Stopped = (Option<String>, i32);
 
-/// What the host keeps beside a module that runs.
+/// Store data for one running WebAssembly instance. A watch borrows
+/// this through a Wasmtime caller. Never carry it across starts.
 pub struct State {
   limits: StoreLimits,
   /// Bytes that a module wanted and may not have, for the last thing.
@@ -502,10 +503,11 @@ fn counted(store: &mut Store<State>, name: &str, made: Func) -> Func {
   })
 }
 
-/// Count a word that a module asks, and the steps for it.
+/// Charge 5,000 fuel units before dispatching a core call and add one
+/// to the word count. At exactly 5,000 the caller has no fuel left.
 ///
 /// # Errors
-/// There are none left.
+/// Fuel is unavailable or the caller cannot pay for this call.
 #[inline]
 pub fn asked(caller: &mut Caller<'_, State>) -> wasmtime::Result<()> {
   let left = caller.get_fuel()?.checked_sub(WORD);
@@ -518,10 +520,12 @@ fn profile_work(name: &str) -> bool {
   matches!(name, "along_open" | "along_read" | "along_stat" | "along_walk")
 }
 
-/// Limit a profile operation before entering the engine.
+/// Give the engine the remaining fuel before `along_open`, `along_read`,
+/// `along_stat` or `along_walk`. Other calls do nothing. Pair this with
+/// [`charge_profile`] after the operation.
 ///
 /// # Errors
-/// The fuel could not be read.
+/// The caller's fuel could not be read.
 #[inline]
 pub fn limit_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::Result<()> {
   if profile_work(name) {
@@ -530,11 +534,12 @@ pub fn limit_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::Re
   Ok(())
 }
 
-/// Charge for the number of positions and stretches a profile operation
-/// actually visited. The ordinary cost of a word covers constant work.
+/// Subtract the metered profile work after [`limit_profile`]. Ordinary
+/// calls carry only the fixed charge from [`asked`]. Exhaustion sets the
+/// remaining fuel to zero before returning the trap.
 ///
 /// # Errors
-/// The rule ran out of fuel.
+/// Fuel is unavailable or the operation used more than remained.
 #[inline]
 pub fn charge_profile(caller: &mut Caller<'_, State>, name: &str) -> wasmtime::Result<()> {
   if profile_work(name) {

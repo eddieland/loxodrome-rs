@@ -130,7 +130,7 @@ pub struct Home {
 }
 
 impl Home {
-  /// The plane at a place.
+  /// Anchor the tangent plane here. Survey height plays no part.
   pub fn at(place: &Place) -> Self {
     Self {
       origin: place.ecef,

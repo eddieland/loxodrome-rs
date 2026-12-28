@@ -1,4 +1,7 @@
-An empty search has no candidates. A missing table is a gap.
+With a valid centre and reach, a negative radius gives an empty list.
+At zero, only touching or overlapping drawings qualify. A missing table
+can leave a gap. Allow 0.5 µm when comparing the requested radius
+to whole-micrometre reach. See [the check](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/session/geometry.rs).
 
 The engine builds a spatial index on demand. Count or collect only
 when needed. Taking the first hit can require less evidence than

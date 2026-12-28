@@ -128,7 +128,9 @@ impl Pieces {
     })
   }
 
-  /// Use the same setting on the planner, workers and merger.
+  /// Set before cutting the map. The default is off. The planner,
+  /// workers and merger must agree because the flag changes what each
+  /// job needs to return.
   pub fn record_passes(&mut self, yes: bool) {
     self.record_passes = yes;
     for spec in &mut self.inputs {
@@ -136,7 +138,8 @@ impl Pieces {
     }
   }
 
-  /// What each rule may need, before seeing any data.
+  /// One dependency description per rule in report order. These name
+  /// possible reads before any job has inspected a particular map.
   pub fn inputs(&self) -> &[Inputs] {
     &self.inputs
   }

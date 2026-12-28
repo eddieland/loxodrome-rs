@@ -9,7 +9,7 @@ use crate::{answer, core};
 #[doc = "From here on a number is a line that a measurement made. It is gone at the\nnext judgement."]
 const MADE: i32 = 1 << 30;
 
-/// What stands for "not known" and for "none" in an answer.
+/// Wire values reserve distinct codes for a gap and explicit absence.
 pub trait Raw: Copy {
   /// An unanswered read, −1 for handles or NaN for real values.
   const UNKNOWN: Self;
@@ -34,7 +34,7 @@ impl Raw for f64 {
     self.to_bits() == other.to_bits() || (self.is_nan() && other.is_nan())
   }
 }
-/// What goes from one module to another.
+/// Encode a measurement argument or reply as a scalar or list handle.
 pub trait Passed: Sized {
   /// `i32` for handles and flags. `f64` for quantities and counts.
   type Raw: Raw;
@@ -211,9 +211,9 @@ pub fn measured<T: Passed>(ask: impl FnOnce() -> T::Raw) -> Known<T> {
   Ok(T::back(raw))
 }
 
-/// What one can look around: a place or a thing.
+/// A row excludes itself from its search. A position has no exclusion.
 pub trait Around {
-  /// Ask the engine for everything so near.
+  /// Use micrometres. −1 signals failure, −2 an uncovered search.
   fn near<const IF_COVERED: bool>(self, kinds: i32, within: f64) -> i32;
 }
 

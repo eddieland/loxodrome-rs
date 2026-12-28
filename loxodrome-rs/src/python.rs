@@ -401,6 +401,7 @@ impl Point {
   }
 
   /// Return a tuple representation for convenient unpacking.
+  #[cfg_attr(doc, doc = "Latitude then longitude in degrees. No normalisation.")]
   pub const fn to_tuple(&self) -> (f64, f64) {
     (self.lat, self.lon)
   }
@@ -624,6 +625,7 @@ impl Point3D {
   }
 
   /// Return a tuple representation for convenient unpacking.
+  #[cfg_attr(doc, doc = "Latitude and longitude in degrees, then height in metres.")]
   pub const fn to_tuple(&self) -> (f64, f64, f64) {
     (self.lat, self.lon, self.altitude_m)
   }
@@ -715,6 +717,10 @@ impl BoundingBox {
   }
 
   /// Return a tuple representation for convenient unpacking.
+  #[cfg_attr(
+    doc,
+    doc = "South, north, west, east in degrees. West can exceed east across the date line."
+  )]
   pub const fn to_tuple(&self) -> (f64, f64, f64, f64) {
     (self.min_lat, self.max_lat, self.min_lon, self.max_lon)
   }

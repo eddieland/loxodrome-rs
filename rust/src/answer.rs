@@ -258,7 +258,7 @@ pub fn logarithm(value: f64, thing: impl Thing) -> Known<f64> {
   Ok(value.ln())
 }
 
-/// A function that judges a thing, or both ends of a link.
+/// The callback's argument types determine the tables the host visits.
 pub trait Judge<T, Taken> {
   /// The kind that it takes first.
   const FIRST: &'static str;

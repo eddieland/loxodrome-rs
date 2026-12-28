@@ -217,7 +217,7 @@ pub struct Map {
   pub(crate) projected: RefCell<Option<Projected>>,
   pub(crate) made: Made,
 }
-/// Stored rows and indices, exposed through [Map].
+/// Shared map storage. Row numbers must match the id and kind indices.
 #[derive(Debug, Default)]
 pub struct Columns {
   /// Numbering used by all columns. Reopen the map to change it.
@@ -228,7 +228,7 @@ pub struct Columns {
   pub table_ids: Vec<Option<TableId>>,
   #[doc = "Supplied fields before the table loader filled omitted columns with\nunknowns."]
   pub table_columns: BTreeMap<String, Vec<String>>,
-  /// Texts of all columns.
+  /// String pool shared by columns. Its numbers are local to this map.
   pub texts: Names,
   /// Source answers to map-wide column queries, for a checked piece.
   pub(crate) piece_columns: Vec<bool>,
@@ -324,7 +324,7 @@ impl Map {
     self.kinds.get(thing as usize).copied().unwrap_or(NOT_HERE)
   }
 
-  /// Whether its last position is joined to the first.
+  /// True for area kinds only. A closed line remains a line.
   pub fn is_area(&self, thing: Thing) -> bool {
     let kind = self.layout.get(usize::from(self.kind(thing)));
     kind.is_some_and(|kind| kind.shape == Shape::Area)
@@ -479,7 +479,7 @@ impl Map {
     }
   }
 
-  /// Number of a text, [`TEXT_UNKNOWN`] or [`TEXT_EMPTY`].
+  /// An interned index, [`TEXT_UNKNOWN`] for omission or [`TEXT_EMPTY`].
   pub fn text(&self, thing: Thing, property: usize) -> u32 {
     match self.column(thing, property) {
       Some((Column::Texts(all), row)) => all[row],
