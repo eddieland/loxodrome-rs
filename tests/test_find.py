@@ -64,8 +64,8 @@ def priority(frame: Frame) -> int:
         return 0
     return where.rank
 """)
-    (rules / "repair.py").write_text('''from loxodrome.rules import AtMost, Measured, rule
-from kinds import Post
+    (rules / "repair.py").write_text('''from loxodrome.rules import AtMost, Measured, Example, draw, fails, rule
+from kinds import Corner, Post, Slide
 from words import priority
 
 @rule("post.repair",version=1,limit=AtMost("most"))
@@ -76,6 +76,15 @@ def repair(post: Post) -> Measured:
         for frame in post.carries:
             total += priority(frame)
     return Measured(total)
+
+EXAMPLES = [
+    Example("No repairs", [draw(Post, "P", [(0,0)], rank=1)]),
+    Example("Five repairs", [
+        draw(Post, "P", [(0,0)], rank=3),
+        draw(Slide, "S", [(0,0),(2,1)], posts=["P"], corner="W"),
+        draw(Corner, "W", rank=5),
+    ], fails("P", 5, at=(0,0))),
+]
 ''')
     (rules / "decoy.py").write_text('''from loxodrome.rules import AtMost, Measured, rule
 from kinds import Post
@@ -213,3 +222,133 @@ def test_like_excludes_the_query_and_combines_evidence(compiled: Path) -> None:
     assert "post.room" not in near and 0 < len(near) <= 5
     assert all(r["similarity"]["use_score"] or r["similarity"]["word_score"] for r in near.values())
     assert hits(compiled, "Post.carries", "--like", "post_room.wasm").keys() == {"post.load"}
+
+
+def test_every_observed_property_is_searchable(compiled: Path) -> None:
+    """Use the host's run-time explanation as an independent witness, including native measurements."""
+    from random import Random
+
+    from loxodrome.rules import core
+    from loxodrome.rules.load import printed
+
+    rng = Random(4771)
+    layout = printed("layout", compiled / "schema.toml")
+    measures = (compiled / "measures/park-measures.wasm").read_bytes()
+    queries = [
+        "chute.drops/C",
+        "post.load/P",
+        "frame.posts/S",
+        "post.near/S/P",
+        "post.room/P@N",
+        "net.tested/N",
+        "chute.run/C",
+    ]
+    seen: dict[str, set[str]] = {}
+    for _ in range(8):
+        group = ["all", "toddlers", None]
+        level = rng.choice([None, 0, 200, 900])
+        rows: dict[str, Any] = {
+            "crs": "OGC:CRS84",
+            "units": {"pit": {"depth": "mm"}, "net": {"tested_with": "kg"}},
+            "chute": [
+                {
+                    "id": "C",
+                    "geometry": [[0, 0, rng.randrange(1500, 3000)], [40000, 0, level]],
+                    "into": "D",
+                    "staffed": rng.choice([True, False]),
+                    "has_rail": rng.choice([True, False]),
+                }
+            ],
+            "pit": [
+                {
+                    "id": "D",
+                    "geometry": {"shell": [[30000, -2000], [50000, -2000], [40000, 10000]]},
+                    "depth": rng.choice([None, 200, 800]),
+                }
+            ],
+            "post": [
+                {"id": "P", "geometry": [0, 0], "age_group": rng.choice(group)},
+                {"id": "Q", "geometry": [2000, 0], "age_group": rng.choice(group)},
+            ],
+            "slide": [
+                {
+                    "id": "S",
+                    "geometry": [[-15000, 2000], [15000, 2000]],
+                    "posts": rng.choice([["P"], ["Q", "P"]]),
+                    "age_group": rng.choice(group),
+                }
+            ],
+            "net": [
+                {
+                    "id": "N",
+                    "geometry": [[-14000, 5000], [10000, 5000]],
+                    "age_group": rng.choice(group),
+                    "posts": ["Q"],
+                    "tested_with": rng.randrange(20, 220),
+                    "corner": rng.choice([None, "west"]),
+                }
+            ],
+            "corner": [{"id": "west", "part_of": None}],
+        }
+        kinds = {row["id"]: k for k, table in rows.items() if isinstance(table, list) for row in table}
+        for key in queries:
+            rule = key.partition("/")[0]
+            modules = [(compiled / "rules" / (rule.replace(".", "_") + ".wasm")).read_bytes()]
+            if rule == "chute.drops":
+                modules.append(measures)
+            result = json.loads(core.explain(layout, json.dumps(rows), key, modules, "{}", 1))
+            assert result["status"] in {"pass", "gap", "finding"}, result
+            for hit in result["occurrences"]:
+                for call in hit["reads"]:
+                    if "property" in call and "id" in call:
+                        field = kinds[call["id"]] + "." + call["property"]
+                        seen.setdefault(field, set()).add(rule)
+    # Fail loudly if the witness stops recording helpers or either settings end.
+    assert {"chute.drops"} == seen["pit.depth"]
+    assert {"post.near", "post.load"} <= seen["slide.age_group"]
+    assert "post.near" in seen["post.age_group"] and "net.tested" in seen["corner.part_of"]
+    assert len(seen) >= 12
+    for field, observed in seen.items():
+        assert observed <= hits(compiled, field).keys(), field
+
+
+def test_random_helper_paths(invented: Path) -> None:
+    from random import Random
+
+    from loxodrome.rules import core
+    from loxodrome.rules.fuzz.builds import Builds
+    from loxodrome.rules.load import printed
+
+    work = invented / "work"
+    work.mkdir()
+    file = invented / "rules/repair.py"
+    for source in (file, invented / "words.py"):
+        source.write_text(
+            source.read_text()
+            .replace("from kinds", "from find_test.kinds")
+            .replace("from words", "from find_test.words")
+        )
+    module = Builds(work).module(file, use=Path("find_test"))
+    layout = printed("layout", invented / "schema.toml")
+    rng = Random(32)
+    expected = {"P": "Post", "S": "Slide", "W": "Corner"}
+    seen = set()
+    answers = set()
+    for _ in range(24):
+        rows = dict(
+            crs="OGC:CRS84",
+            net=[],
+            post=[dict(id="P", geometry=[0, 0], rank=rng.randrange(4))],
+            slide=[dict(id="S", geometry=[[0, 0], [1000, 2000]], posts=["P"], corner=rng.choice([None, "W"]))],
+            corner=[dict(id="W", rank=rng.randrange(10))],
+        )
+        result = json.loads(core.explain(layout, json.dumps(rows), "post.repair/P", [module], "{}", 1))
+        assert result["status"] in {"pass", "finding"}, result
+        observed = {
+            expected[r["id"]] + "." + r["property"] for r in result["occurrences"][0]["reads"] if "property" in r
+        }
+        answers.add("Corner.rank" in observed)
+        seen.update(observed)
+    assert answers == {True, False} and seen == {"Post.rank", "Post.carries", "Slide.corner", "Corner.rank"}
+    for field in seen:
+        assert "post.repair" in hits(invented, field)
