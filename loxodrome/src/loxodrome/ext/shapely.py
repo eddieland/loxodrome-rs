@@ -43,7 +43,13 @@ class _PolygonLike(Protocol):
 
 
 def to_shapely(geometry: Point | Point3D | BoundingBox | LineString) -> Any:
-    """Convert a loxodrome geometry into the matching Shapely shape."""
+    """Make a Shapely point, line or rectangular polygon.
+
+    Swap latitude and longitude to X longitude and Y latitude in degrees.
+    Point3D keeps its height in metres. A box spanning the date line loses
+    its wrap in a planar rectangle. Split it before conversion. Unsupported
+    types, including a general Polygon, raise TypeError.
+    """
     if isinstance(geometry, Point):
         latitude, longitude = geometry.to_tuple()
         return ShapelyPoint(longitude, latitude)
@@ -64,7 +70,19 @@ def to_shapely(geometry: Point | Point3D | BoundingBox | LineString) -> Any:
 
 
 def from_shapely(geometry: _PointLike | _PolygonLike) -> Point | Point3D | BoundingBox | LineString:
-    """Convert a Shapely geometry into a loxodrome geometry."""
+    """Read a Shapely point, 2D line or axis-aligned rectangle.
+
+    X is longitude and Y is latitude in degrees. A point with Z gives
+    Point3D with height in metres. A rectangle gives BoundingBox.
+    A line or polygon with Z, a detected M ordinate, a polygon that
+    is not a rectangle or an out-of-range coordinate raises
+    InvalidGeometryError. Other geometry types raise TypeError.
+
+    >>> from shapely.geometry import Point
+    >>> from loxodrome.ext.shapely import from_shapely
+    >>> from_shapely(Point(120, 4)).to_tuple()
+    (4.0, 120.0)
+    """
     if getattr(geometry, "has_m", False):
         raise InvalidGeometryError("An M coordinate is not a height.")
     if isinstance(geometry, ShapelyPoint):

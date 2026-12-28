@@ -14,7 +14,11 @@ if TYPE_CHECKING:
 
 
 class Ground:
-    """A place on a thing: a drawn position, or one between two of them."""
+    """A vertex or interpolated place on a drawing, valid during one judgement.
+
+    Get it from a drawing. The integer in the constructor is an internal
+    handle, unrelated to the coordinates.
+    """
 
     __slots__ = ("_n",)
 
@@ -22,7 +26,11 @@ class Ground:
         self._n = number
 
     def distance_to(self, other: Ground | Thing) -> Length:
-        """Plan distance to a place or a whole drawing, zero inside an area."""
+        """Return the shortest plan distance to another place or a whole drawing.
+
+        An area includes its interior. Missing geometry can raise NoVerdict.
+        Use a place or thing from this judgement. Other types raise TypeError.
+        """
         if isinstance(other, Ground):
             return Length.of_base(core.place_distance(self._n, other._n))
         from loxodrome.rules.schema import Thing
@@ -41,7 +49,10 @@ def _distance(value: float) -> Length:
 
 
 class Place(Ground):
-    """A drawn or interpolated position."""
+    """A position on a located thing, suitable for a search or a finding pin.
+
+    Obtain it from the thing, for example `post.place()` or `line.start()`.
+    """
 
     __slots__ = ()
 
@@ -50,7 +61,17 @@ class Place(Ground):
 
 
 def position(lon_deg: float, lat_deg: float, east: Length, north: Length) -> tuple[int, int]:
-    """Longitude and latitude, in units of 10⁻⁹ degrees, of a place near another one: for a plan in meters."""
+    """Offset a longitude and latitude in degrees by two Length values.
+
+    Positive offsets go east and north. Return integer nanodegrees in map
+    order. Use while preparing rows. This resets the current judgement.
+    An invalid origin, latitude beyond 89 degrees or offset over 20 km
+    raises SchemaError.
+
+    >>> from loxodrome.rules import meters, position
+    >>> position(1, 2, meters(0), meters(0))
+    (1000000000, 2000000000)
+    """
     x, y = east.count("m"), north.count("m")
     place = core.place_at(lat_deg, lon_deg, 0, x, y)
     if place < 0:

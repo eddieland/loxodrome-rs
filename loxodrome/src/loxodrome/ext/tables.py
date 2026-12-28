@@ -26,12 +26,28 @@ __all__ = ["Table", "open_map", "to_arrow", "kept_to_arrow"]
 
 @dataclass(frozen=True)
 class Table:
-    """Arrow data or a mapping of column names to sequences, with Shapely shapes or coordinates.
+    """Describe one kind of row for `open_map`.
 
-    Names in nulls and units are source column names. XY means longitude and
-    latitude in degrees. Set z for XYZ. On line_maybe_z use NaN for
-    each unmeasured height. A line_z needs a finite height throughout.
-    prefix goes before each id and every link targeting this table.
+    :param data: Arrow table, record batch or mapping of equal-length Python
+        columns. Python geometry columns can contain Shapely objects
+        or coordinates. Give one pair for a point, a sequence of positions
+        for a line or one closed ring for a polygon.
+    :param id: Source column with unique ids. Integers become decimal text.
+    :param prefix: Text to prepend to ids. Links use the target table's prefix.
+    :param geometry: Source column holding the drawing.
+    :param crs: Supply `"OGC:CRS84"` for unlabelled longitude, latitude degrees.
+        Labelling coordinates does no conversion.
+    :param z: Height unit for XYZ. Give `"m"` or `"mm"`. Use NaN at an
+        unmeasured vertex of a line with optional heights. A line_z
+        needs a finite height at every vertex.
+    :param nulls: For each nullable source column give `"unknown"` for a
+        missing observation or `"none"` for a known absence where allowed.
+        A column containing nulls needs an explicit policy.
+    :param units: Map source names to units. A suffix or Arrow metadata
+        can supply the unit. Declarations must agree.
+
+    Validation runs when the map opens. A bad declaration raises SchemaError
+    even when recovering rows.
     """
 
     data: Any
@@ -54,13 +70,16 @@ def open_map(schema: Schema, *, covers: Covers | None = None, **tables: Any) -> 
 
 
 def open_map(schema: Schema, **tables: Any) -> Map:
-    """Open a checked map. Give each table under its name in the schema.
+    """Open a checked map. Each keyword names a concrete table in the schema.
 
-    Give covers in map coordinates (longitude, latitude in nanodegrees).
-    By default any bad row raises SchemaError. With recover=True, use
-    the JSON reader, keeping schema findings on Map.findings with one-based
-    source rows. Unreadable table declarations still raise SchemaError.
-    Close the map after use, for instance with contextlib.closing.
+    Give a Table or raw columns. Omission means coverage is unknown. Give
+    a table with empty columns to assert there are no rows. Use `covers`
+    for a window in integer longitude, latitude nanodegrees.
+
+    By default an invalid row raises SchemaError. With `recover=True`, the
+    JSON reader can retain usable rows. Read `Map.findings` once for
+    schema findings with one-based source rows. Invalid declarations still
+    raise SchemaError. Close the map after use with `contextlib.closing`.
     """
     covers = tables.pop("covers", None)
     kinds = {k.table: k for k in schema.kinds}
