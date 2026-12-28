@@ -2,6 +2,9 @@
 
 A rule can come from any language. The engine sees only what is on this page: data that the rule says about itself, and, if it is compiled, a WebAssembly module with that data in it. [`page/rules.mjs`](page/rules.mjs) is a host for modules in a page, [`host/`](host/src/lib.rs) one outside of it, and [`loxodrome/src/loxodrome/rules/run.py`](loxodrome/src/loxodrome/rules/run.py) one for functions in Python.
 
+For [promises to rule authors](docs/rule-stability.md), keep the source,
+examples, schema and settings. Rebuild compiled modules against this contract.
+
 ## What it says about itself
 
 JSON, in the custom section `rule` of a module. Quantities are written with their unit. **The engine refuses a name that is not on this page**, at every place: passed over, it could lose a finding. So a new name needs no new `format`, since an engine from before it refuses it, but a name that now means something else does.

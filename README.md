@@ -145,6 +145,9 @@ Keep the plan at the source. Each call of `work` can run elsewhere with the same
 
 ## Rules
 
+Before writing a set of rules, see [what stays stable](docs/rule-stability.md)
+and [how older sources fared](docs/rule-history.md).
+
 A rule can measure once, [once for each neighbour](tests/park/rules/post_room.py), or give [a reason for no verdict](tests/park/rules/chute_grade.py). The engine compares each value against the applicable limits. [Below and Above](docs/numbers.md#when-equality-fails) fail at equality. A [band](docs/numbers.md#fail-between-two-values) checks one value against two ends together. An empty return with no measurements gives no comparison key.
 
 The [park rules](docs/results.md) show how to keep a missing height local to one crossing, give two faults on one pair different keys, compare a bound, count the entries in a list and report a symmetric pair just once. Each example has Python, TypeScript and Rust sources in [tests/park/rules](tests/park/rules). A finding with `bound` gives a lower or upper bound on the reported value.

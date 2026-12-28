@@ -1,0 +1,106 @@
+# What can I rely on in a rule?
+
+Keep source, settings, schema and examples together. Rebuild everything else.
+The [park comparison](rule-history.md) shows why. A stable promise can change.
+It takes a failing test, a note explaining the change and a way to update old rules.
+
+## Stable
+
+| Keep | Meaning |
+| --- | --- |
+| `schema.toml` | `name`, `version`, `crs = "OGC:CRS84"`, `kind`, `about`, `is` for inheritance. A field has `holds`, `choice`, `link` or `links`. Keep `unit`, `required`, `may_be_none`, `at_least` and `reverse`. Keep `yes or no`, `whole number`, `Length`, `point` and `line` geometry. Map positions are longitude then latitude in integer nanodegrees. |
+| `rules/NAME.py`, `.ts` or `.rs`, and `rules/NAME.toml` | One rule per file. Keep `id`, `version`, the subject or link (`each`), `limit`, `judge` and `examples` (Python `EXAMPLES`). The TOML gives the named whole number, `why`, `severity` (`error`, `warning`, `info`), `range` and `trial`. A trial reports separately. |
+| Values | A missing field is unknown. Where allowed, null means known absence. An empty list is supplied. A missing table is unknown on a map. Examples supply empty tables. A gap proves no pass. |
+| Limits | Round a length to the unit in the limit name before comparing. Counts are whole. At most and at least pass on equality. Below and above fail on equality. |
+| Examples | Draw metres east then north. Check the measured value, place and comparison key on failure. Expect a reason for a gap. A broken target on a complete map can give `schema`. |
+
+Keep these imports and calls for those uses. Get the declared kinds and fields
+from generated `kinds`. See [the park](../tests/park/rules) for each spelling.
+Return a measurement to compare it.
+Use the empty result to skip a comparison. Use `at` for the place and `show`
+for extra positions.
+
+| Python `loxodrome.rules` | TypeScript `loxodrome/rules` | Rust `loxodrome_rules` |
+| --- | --- | --- |
+| `rule`, `Measured`, `.at`, `.show`, `.nothing` | `rule`, `value`, `at`, `show`, `null` | `rules!`, `Rule::new`, `Judged`, `measured`, `.at`, `.show`, `nothing` |
+| `AtMost`, `AtLeast`, `Below`, `Above` | `atMost`, `atLeast`, `below`, `above` | `AtMost`, `AtLeast`, `Below`, `Above` |
+| `Length`, `mm`, `meters` | `Length`, `mm`, `meters` | `Length`, `mm`, `meters` |
+| `Drawn`, `draw`, `Example`, `fails`, `no_verdict` | `draw`, `example`, `fails`, `noVerdict` | `Example`, `::draw`, `.with`, `example`, `.fails`, `.no_verdict` |
+
+**Gaps.** Keep `missing_value` for an omitted value, `missing_link` for an
+unknown or short list or absent link, `missing_table` for a required read
+of an omitted table, and `schema` for a rejected read with a schema cause.
+
+**Commands.** Keep `lox judge FOLDER --map FILE --json`. In priority order,
+exit 2 means usage or setup, 3 a refused map, 1 a rule set aside, 4 findings,
+0 otherwise. Trial results do not count. Keep `findings`, `gaps`, `stopped`
+and their counterparts in `tried`. A rule finding gives `rule`, `key`,
+`subjects`, `measured`, `unit`, `severity`, `limit.value` and `at`
+(`lon_ndeg`, `lat_ndeg`). A gap gives `rule`, `key`, `subjects`, `reason`
+and `about`. Keep repeated keys. Join escaped subject ids with `/` after the
+rule id for a single subject or link.
+See [escaping and schema findings](results.md).
+Keep `lox check FOLDER`, `lox compile FILE --out FILE.wasm` (writes
+`schema.json` beside the module) and `lox try FILE` for Python.
+Zero means success. Read diagnostics on failure.
+
+## Expect change
+
+- Rebuild generated kinds, layout JSON, measurements and Wasm together.
+  Module bytes, imports, budgets and the host protocol can change on any build.
+- Expect better validation, different answers at rounding edges and fixes to
+  false passes. Review affected examples before accepting a new answer.
+- Ignore extra JSON fields. Wording, order, text output, timings and digests
+  can change. Private names, names beginning with an underscore, implementation
+  modules and Rust `printed` items can change. This includes `engine_word`,
+  `link`, `reverse`, `value` in Python and `is`, `run`, `say`, `stamp`,
+  `Native`, `Json` in Rust.
+
+## Experimental
+
+These work today. Keep examples if you depend on them.
+
+- **Remaining imports.** All other public methods and fields,
+  other public imports from the rule libraries, helper support and declaration options such as
+  `reach`, `horizon` and `numbers` are experimental. This
+  includes these exports from the three rule libraries.
+
+  | Library | Experimental names |
+  | --- | --- |
+  | All three | `Area`, `Line`, `Point`, `Thing`, `Place`, `Ground`, `GeoPoint`, `GeoLine`, `GeoLineZ`, `GeoLineMaybeZ`, `GeoPolygon`, `Surveyed`, `MaybeSurveyed`, `Profile`, `Reading`, `near`, `heights`, `logarithm` |
+  | Python and Rust | `Band`, `NoVerdict`, `height_above`, `near_if_covered`, `nearest_gap`, `paired_gap`, `square_root` |
+  | Python | `Input`, `Links`, `Quantity`, `Schema`, `SchemaError`, `also`, `emit`, `measurement`, `position`, `setting` |
+  | TypeScript | `Quantity`, `Reason`, `Kind`, `Link`, `Value`, `Limit`, `Measured`, `Judged`, `Rule`, `Position`, `Drawn`, `Expected`, `Example`, `noVerdictOn`, `nearIfCovered`, `band`, `input`, `setting`, `also`, `emit`, `squareRoot`, `northUp`, `nearestGap`, `pairedGap`, `heightAbove` |
+  | Rust | `Side`, `WithSurvey`, `Judge`, `Measured`, `checked_round`, `divide`, `Drawn`, `Destination`, `Known`, `Reason`, `AnyArea`, `AnyLine`, `AnyPoint`, `AnyThing`, `Value`, `Limit`, `Number`, `input` |
+  | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
+
+- **Other TOML.** In the rule file, `when`, `numbers`, `value`, `except`,
+  `where`, `any`, `off`, nested overrides and shared references.
+  In the schema, `limits_by`, `quantity`, `units`, `shared`, `of`, `value`,
+  `range`, `why`, `measure`, `takes`, `gives`, `list`, `datum`, `severity`,
+  `height_severity`, polygons and heights. All profile keys and `budgets.toml`
+  (`times`, `why`).
+- **Other reasons.** `missing_thing`, `unknown_incoming`, `outside_coverage`,
+  `missing_height`, `too_short`, `not_in_data`, `beyond_reach`, `arithmetic`,
+  `cannot_measure`, `horizon` and `owner_not_selected`. Piece jobs can also
+  say `missing_piece`, `missing_reply`, `missing_rows`, `unchecked_reads`,
+  `unplanned_read` and `stopped`.
+- **Other outputs.** Every remaining report field, including `cause`, schema
+  findings, `problems`, `notes`, `not_in_data`, `missing_tables`, `passed`,
+  `builds`, `map_digest`, bound and limit details. All unlisted commands,
+  flags, JSON formats and exit codes. This includes how `make judge` accepts 4.
+
+## Names to settle first
+
+1. `part_of` (`partOf`) silently returns zero for a zero denominator.
+   Call that behaviour `part_or_zero`. Add a checked ratio that gives an
+   `arithmetic` gap. Do not change existing verdicts silently.
+2. `Band` can sound like a permitted interval. Call it `FailBetween` and
+   name the lower end first. Both endpoints pass.
+3. TypeScript `fails` takes shown places before the optional limit name.
+   Replace the two trailing arguments with an options object in a future edit.
+4. `near` stops the read at a survey edge. `near_if_covered` can return
+   no list so a rule can give a bound. Call the latter `try_near` and
+   document that an uncovered search still leaves a gap without proof.
+5. `Drawn` has two Python import paths. The park now uses
+   `loxodrome.rules` throughout. The other path is private.
