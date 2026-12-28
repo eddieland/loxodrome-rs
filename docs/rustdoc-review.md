@@ -144,7 +144,6 @@ its behaviour and public surface alone. The distance checks use invented
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. A bare example cannot distinguish this case from a pass. |
 | [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A native caller can supply `run` a judge returning `Ok(measured(1_i64))`. The safe entry point then writes to address 16. `printed::made` also installs a hook that writes to module memory on panic. This finding follows from the call paths. Do not execute these cases natively. |
 | [The rule text lookup detects a missing table](../engine/src/judge.rs) | Open the gate layout and supply only `{"crs":"OGC:CRS84"}`. `rule_texts` can succeed with no gates. It compares layout digests. Ask `session::missing_tables` separately. |
-| [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
 | [A readable rule section means a rule](../host/src/lib.rs) | A WebAssembly header with just a `rule` custom section containing `?` makes `says` return `Ok("?")`. `Rule::new` rejects it. |
 
 Two further numerical limits matter at the edges. The 3D chord from

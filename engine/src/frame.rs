@@ -225,11 +225,10 @@ pub(crate) fn altitude(twice_area: i128, length2: i128) -> f64 {
 
 /// Distance between two plane points in micrometers.
 /// Equal inputs give zero. The square root keeps fractional units.
-///
-/// # Panics
-/// Differences outside `i64` overflow in checked builds.
+/// Take each difference as an unsigned integer before converting to
+/// floating point, even at opposite ends of the coordinate range.
 pub fn plane_distance_um(a: PlanePoint, b: PlanePoint) -> f64 {
-  let (dx, dy) = ((a[0] - b[0]) as f64, (a[1] - b[1]) as f64);
+  let (dx, dy) = (a[0].abs_diff(b[0]) as f64, a[1].abs_diff(b[1]) as f64);
   (dx * dx + dy * dy).sqrt()
 }
 
@@ -238,7 +237,7 @@ pub fn plane_distance_um(a: PlanePoint, b: PlanePoint) -> f64 {
 /// Scans consecutive segments without closing the path.
 ///
 /// # Panics
-/// If the initial coordinate difference overflows `i64` in a checked build.
+/// As for [`nearest_on_segment`] if segment calculations overflow.
 pub fn distance_to_line_um(point: PlanePoint, line: &[PlanePoint]) -> f64 {
   let mut best = line
     .first()
@@ -337,6 +336,13 @@ mod tests {
       lat_ndeg: (lat * 1e9) as i64,
       lon_ndeg: (lon * 1e9) as i64,
     }
+  }
+
+  #[test]
+  fn plane_distance_keeps_fractions_and_the_full_coordinate_difference() {
+    assert_eq!(plane_distance_um([0, 0], [1, 1]), 2.0_f64.sqrt());
+    assert_eq!(plane_distance_um([i64::MIN, 0], [i64::MAX, 0]), u64::MAX as f64);
+    assert_eq!(plane_distance_um([0, i64::MAX], [0, i64::MAX - 1]), 1.0);
   }
 
   /// The geodesic kernel of this repository is the independent reference.
