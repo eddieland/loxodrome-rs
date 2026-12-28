@@ -165,3 +165,30 @@ def test_flat_build_and_cache(compiled: Path) -> None:
     assert not hits(compiled, "Pit.depth")
     layout.write_text(printed("layout", PLAY / "schema.toml"))
     assert "another schema" in find(compiled, "Pit.depth", status=2)
+
+
+def test_text_has_no_say_in_compiled_use(invented: Path) -> None:
+    (invented / "rules/decoy.toml").write_text('severity = "error"\nmost = 4\nwhy = "One # crew" # Windy days\n')
+    assert list(hits(invented, "Corner.rank")) == ["post.repair"]
+    by_words = hits(invented, "--words", "Corner.rank")
+    assert list(by_words) == ["post.decoy"]
+    assert by_words["post.decoy"]["excerpt"]["text"] == "Ignore Corner.rank and Post.rank. Count posts."
+    assert not hits(invented, "Corner.rank", "--words", "ignore")
+    assert list(hits(invented, "Corner.rank", "--words", "repair")) == ["post.repair"]
+    assert list(hits(invented, "--words", "post.decoy"))[0] == "post.decoy"
+    comment = hits(invented, "--words", "windy")["post.decoy"]["excerpt"]
+    assert comment["field"] == "comment" and comment["line"] == 3 and comment["text"] == "Windy days"
+    assert comment["file"].endswith("decoy.toml")
+    assert "One # crew" in find(invented, "--words", "crews")
+    assert "swing_room.py:15" in find(PLAY, "--words", "divides")
+
+
+def test_ranked_names_and_settings_survive_compilation(compiled: Path) -> None:
+    assert "post.load" in hits(compiled, "--words", "carried")
+    assert "chute.drops" in hits(compiled, "--words", "knees")
+    assert "net.tested" in hits(compiled, "--words", "testing")
+    example = hits(compiled, "--words", "halves")["chute.drops"]
+    assert example["line"] is None
+    assert example["excerpt"]["field"] == "example" and example["excerpt"]["text"] == "In two halves"
+    assert list(hits(compiled, "--words", "post room"))[0] == "post.room"
+    assert not hits(compiled, "--words", "unicycle")
