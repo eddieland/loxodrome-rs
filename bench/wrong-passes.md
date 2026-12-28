@@ -242,10 +242,14 @@ equal levels, selector alternatives and both open band ends. A partial
 survey can lose answers but cannot add a pass. A checked partition with
 all evidence must give every answer, including gaps and multiplicities.
 
-[hosts.py](../tests/hunt/hosts.py) generates five small rules, compiles
+[hosts.py](../tests/hunt/hosts.py) generates seven small rules, compiles
 them alongside all 31 park rules and runs the native judge, interpreted
 Python and [WebAssembly](../tests/hunt/page.mjs). Native and page workers
-also judge the cut map and join in reverse reply order. Compare decisions
+also judge the cut map and join in reverse reply order. Run the Python
+rule bodies on the delivered rows for each owner too, unless an
+incomplete input or a planner block requires metadata that a bare
+map cannot carry. The Python `Pieces` API and the page both run those
+cases with their manifests. Compare decisions
 by key, outcome, count, value, unit, bound and gap cause. For compiled
 hosts compare full findings, gaps, passes and trials too. Host agreement
 alone cannot catch a common engine error. The reference checks exercise
@@ -255,14 +259,23 @@ full multiset of expected keys, including station coordinates.
 [windows.py](../tests/hunt/windows.py) checks ordinary and optional
 searches against a central chart, local edges and an independent angular
 subdivision for long arcs with more than 1 m of clearance either way.
-It does not certify long-arc tangencies.
+It checks whether the incoming link disk for two inherited tables
+fits with one grid step to spare. Supplying a proven zero range and
+omitting the range give different results. An unfinished count of
+five bare marks gives a gap and six prove a breach. The reference
+does not certify long-arc tangencies.
 
 [data.py](../tests/hunt/data.py) checks the ten park measurements,
 including equal drops and equidistant posts. It checks the four searches,
-height probes, budget exhaustion, empty lists and missing fields. The
+height probes, empty lists and missing fields. It counts steps from
+the contract on a one-piece profile, exercises the cache, tests
+exhaustion one step short and tries expired tickets. The
 strict share rule checks both sides of an exactly parallel walk. The
 math rule compares a square root followed by a logarithm with half the
-decimal logarithm. It exercises arithmetic gaps too.
+decimal logarithm. It exercises arithmetic gaps too. The mean and
+paired height rules test the two profile rounding examples above.
+The long run also tries 144 reflected pairs and all eight directions
+of a three-line chain beside a closed walk.
 
 ## Repeating the hunt
 
@@ -270,21 +283,23 @@ decimal logarithm. It exercises arithmetic gaps too.
   retraced bridges and a doubled shell. It took 14 seconds on this
   checkout with an empty build directory and downloaded tools and
   sources already available.
-* `make hunt` adds the hosts, direct words, 28 maps and checked pieces.
+* `make hunt` adds the hosts, direct words, 35 maps and checked pieces.
 * `make hunt long=1` extends the grid to 4948 surveys, the rotation to
-  all 360 whole degrees and the line to 4096 positions. It checks 405
-  whole maps, 332 with multiple pieces. It uses a release
-  build of the native judge for repeated evaluations. A failing
+  all 360 whole degrees and the line to 4096 positions. It checks 412
+  whole maps with a release build of the native judge. A failing
   whole map stays in `target/hunt/last.json`. All cases are invented.
 
 ### Limits of this evidence
 
-The reference models mathematical operations and decisions. It does
-not model the memory layout or the life of every possible ticket. There is no second
-interpreter for arbitrary modules. Host checks exercise the emission,
-reason, selector and bound protocol in context. The independent model
-does not cover every malformed input, every cut assignment or every
-resource limit. The integer grid itself is part of the question. An
+The independent model covers mathematical operations and decisions.
+Checks of `name`, `rule_input`, `rule_also`, `rule_bound`, `search_bound`
+and the `emit` family use the expected answers for the generated and
+park rules. They do not implement a second module interpreter or
+validate every invalid call. The step reference excludes the general
+nearest-profile indexing and merge costs. The ticket checks cover
+a new judgement, with no proof of lifetime across arbitrary edits.
+The tests sample malformed inputs, cut assignments and resource
+limits. The integer grid itself is part of the question. An
 extra sample can move a straight edge on projection. A split can also
 add a height, a measured station or a candidate to a vertex loop.
 For those rules compare with the revised reference on the new drawing.

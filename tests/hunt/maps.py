@@ -2,12 +2,14 @@
 
 from collections import Counter
 from copy import deepcopy
+from decimal import Decimal as D
 from fractions import Fraction as Q
 from typing import Any
 
 from . import earth as e
-from . import park
+from . import park, windows
 from . import plane as p
+from . import profiles as f
 from .check import CRS
 from .hosts import Answers, Hosts, hosts
 
@@ -94,6 +96,7 @@ def run(long: bool) -> None:
     with hosts(long) as h:
         boundaries(h)
         unresolved(h)
+        bounds(h)
         transformations(h)
         for i in range(360 if long else 6):
             if long and i % 60 == 0:
@@ -103,7 +106,8 @@ def run(long: bool) -> None:
             park.check(rows, answers)
             if i % 15 == 0:
                 assert lower(answers) == lower(h.compare(altered(rows)))
-        assert h.split_count
+        assert h.split_count and h.replayed
+        print(f"Replayed {h.replayed} cuts as Python rule bodies")
         print(f"{h.count} whole snapshots, {h.split_count} with multiple pieces")
 
 
@@ -152,7 +156,47 @@ def bands(rows: Rows, answers: Answers) -> None:
             park.expect(answers, key, park.outcomes(choices), level)
 
 
+def paired(h: Hosts) -> None:
+    for lon, lat, step, reverse in [(0, 0, 1, False), (10, 0, 1, True), (77000000000, 48000000000, 10000, False)]:
+        a = [[lon, lat, 2000], [lon, lat + step, 2000]]
+        b = [[lon - step, lat, 1000], [lon + step, lat, 0]]
+        if reverse:
+            b.reverse()
+        probe = dict(
+            crs=CRS,
+            slide=[],
+            net=[],
+            post=[],
+            pit=[],
+            chute=[
+                dict(id="A", geometry=a, is_wet=True, staffed=False),
+                dict(id="B", geometry=b, is_wet=False),
+            ],
+        )
+        left: f.Bank = [((x, y), z) for x, y, z in a]
+        right: f.Bank = [((x, y), z) for x, y, z in b]
+        start = f.profile(1, left, right)[0].poly.c
+        assert start == 1000
+        park.expect(h.compare(probe), "hunt.paired/A@B", start < 1500, int(start))
+
+
 def boundaries(h: Hosts) -> None:
+    paired(h)
+    ramps = dict(
+        crs=CRS,
+        slide=[],
+        net=[],
+        post=[],
+        pit=[],
+        chute=[
+            dict(id=name, geometry=[[0, 0, 0], [length, 0, z]], is_wet=False, staffed=False)
+            for name, length, z in [("A", 5, 2001), ("B", 7, 5999)]
+        ],
+    )
+    means = h.compare(ramps)
+    for key, z in [("A", 2001), ("B", 5999)]:
+        level = e.whole(p.decimal(Q(z, 2)))
+        park.expect(means, f"hunt.mean/{key}", level > 1000, level)
     for side, gap in [
         ([(-2704286, -3614935), (2691036, 3627310)], 1000500),
         ([(-1357330, -1806905), (1343651, 1818674)], 999500),
@@ -310,3 +354,34 @@ def unresolved(h: Hosts) -> None:
         if source == "global":
             park.expect(answers, "schema.missing_target/A@posts", True)
             park.expect(answers, "post.load/P", True, 2)
+
+
+def bounds(h: Hosts) -> None:
+    # Count only the complete metre-mark disks before the first hole.
+    # Five clear marks leave the verdict open. Six prove a breach.
+    path = [(0, 0), (100000, 0)]
+    length = e.stations(path)[-1]
+    marks = [park.pin(path, 0, D(x) / length) for x in range(0, int(length) + 1, 1000000)]
+    whole = [(-200000, -200000), (200000, -200000), (200000, 200000), (-200000, 200000)]
+    for edge in [50000, 59000, 150000]:
+        shell = [(-20000, -20000), (edge, -20000), (edge, 20000), (-20000, 20000)]
+        rows = dict(
+            crs=CRS,
+            slide=[],
+            pit=[],
+            net=[],
+            post=[],
+            chute=[dict(id="C", geometry=[[*v, 0] for v in path], is_wet=False)],
+            covers=dict(shell=whole, kinds=dict(post=dict(shell=shell))),
+        )
+        answers = h.compare(rows)
+        count = next((i for i, mark in enumerate(marks) if not windows.covered(shell, [mark], 1000000)), len(marks))
+        key = "chute.bare/C"
+        complete = count == len(marks)
+        expected: tuple[Any, ...]
+        if count > 5:
+            expected = ("finding", key, count, "", None if complete else "lower")
+        else:
+            assert not complete
+            expected = ("gap", key, "outside_coverage", "post")
+        assert [k for k in answers.elements() if k[1] == key] == [expected]

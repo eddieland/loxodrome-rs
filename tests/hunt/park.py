@@ -84,6 +84,9 @@ def check(rows: Rows, answers: Answers) -> None:
         want("hunt.hits/" + name, hits > 1, hits)
         count = len(p.nearby(None, xy[:1], targets, Q(1411)))
         want("hunt.count/" + name, count > 0, count)
+        assert len(z) == 2
+        level = e.whole(p.decimal(Q(sum(z), 2)))
+        want("hunt.mean/" + name, level > 1000, level)
         length = e.stations(line)[-1]
         arg = length / 10**6 - 1
         if arg <= 0:

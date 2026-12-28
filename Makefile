@@ -380,6 +380,6 @@ hunt-grid: ## Compare the engine with a small rational reference using only Pyth
 .PHONY: hunt
 hunt: hunt-grid measures ## Compare park rules and generated rules in three hosts (long=1 for the full sweep)
 	uv run -q --locked lox check tests/park
-	cargo build -q --locked -p loxodrome-host $(if $(long),--release)
+	cargo build -q --locked -p loxodrome-host --bin lox-judge $(if $(long),--release)
 	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine --features pieces
 	uv run -q --locked python -u -m tests.hunt $(if $(long),--long)
