@@ -347,26 +347,61 @@ impl Map {
     let first = self.first.get(at).map_or(0, |&first| first as usize);
     first..first + self.count.get(at).map_or(0, |&count| count as usize)
   }
-  /// Plan vertices in Cartesian metres, without survey height. Empty if none.
-  #[doc = "Check [`Self::kind`] for live rows. A wrong-kind link can hide a row\nwhile keeping its positions."]
+  /// Plan vertices in Cartesian metres, without survey height.
+  /// Absent and rejected rows have no vertices. Their diagnostics keep
+  /// the original pin where available.
   pub fn ecef(&self, thing: Thing) -> &[Ecef] {
     if thing >= made::FIRST {
       return self.made.get(thing).map_or(&[], |line| &line.ecef);
     }
+    if self.kind(thing) == NOT_HERE {
+      return &[];
+    }
     &self.ecef[self.range(thing)]
   }
 
-  /// Return a zero-based vertex, without height. Check
-  #[doc = "`index < map.ecef(thing).len()` first. A larger index can read another\nrow in the same backing array.\n"]
-  /// # Panics
-  /// If the index is outside the backing array, or outside a temporary line.
-  pub fn position(&self, thing: Thing, index: usize) -> GridPosition {
+  /// Return a zero-based vertex of a live drawing, without height.
+  ///
+  /// # Errors
+  /// The thing is unavailable or the index is outside its own drawing.
+  pub fn position(&self, thing: Thing, index: usize) -> Result<GridPosition, String> {
+    self.check_vertex(thing, index)?;
+    Ok(self.vertex(thing, index))
+  }
+
+  pub(crate) fn check_vertex(&self, thing: Thing, index: usize) -> Result<(), String> {
+    let count = self.ecef(thing).len();
+    if index < count {
+      return Ok(());
+    }
+    let name = self
+      .ids
+      .get(thing)
+      .map_or_else(|| format!("thing {thing}"), |id| format!("id {id:?}"));
+    if count == 0 {
+      return Err(format!(
+        "Cannot read vertex {index} of {name}. Choose a live drawing with vertices."
+      ));
+    }
+    Err(format!(
+      "No vertex {index} on {name}. Use a zero-based index below {count}."
+    ))
+  }
+
+  // The caller has selected an index from this drawing's vertices.
+  pub(crate) fn vertex(&self, thing: Thing, index: usize) -> GridPosition {
     if let Some(line) = self.made.get(thing) {
       return line.positions[index];
     }
-    let at = self.range(thing).start + index;
-    self.positions[at].grid()
+    self.positions[self.range(thing)][index].grid()
   }
+
+  // A wrong-kind link can be repaired by editing the target. Until then
+  // only validation and snapshotting may see the stored pin.
+  fn diagnostic_pin(&self, thing: Thing) -> Option<GridPosition> {
+    self.positions[self.range(thing)].first().map(|p| p.grid())
+  }
+
   /// Survey reading at this vertex, if available, in whole micrometers.
   /// Missing sample, invalid survey, unknown thing or bad index gives `None`.
   pub fn height_um(&self, thing: Thing, index: usize) -> Option<i64> {

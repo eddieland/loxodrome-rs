@@ -18,7 +18,7 @@ pub(super) fn segment(
   let home = s.call.home?;
   let other = target as Thing;
   let from = if whole {
-    Place::drawn(map, first as Thing, 0)
+    Place::drawn(map, first as Thing, 0).ok()?
   } else {
     s.place(first)?
   };
@@ -48,11 +48,11 @@ pub(super) fn segment(
     try_from(from, other, false)?;
   } else {
     for i in 0..map.ecef(other).len() {
-      try_from(Place::drawn(map, other, i), from.thing, true)?;
+      try_from(Place::drawn(map, other, i).ok()?, from.thing, true)?;
     }
     if map.ecef(other).len() > 1 {
       for i in 0..map.ecef(from.thing).len() {
-        try_from(Place::drawn(map, from.thing, i), other, false)?;
+        try_from(Place::drawn(map, from.thing, i).ok()?, other, false)?;
       }
     }
   }
@@ -66,7 +66,7 @@ fn contact(map: &Map, home: &Home, frame: LocalFrame, from: Place, other: Thing)
   if from.thing == other || map.ecef(from.thing).len() == 1 || inside(other, from) {
     return Some(from);
   }
-  let second = Place::drawn(map, other, 0);
+  let second = Place::drawn(map, other, 0).ok()?;
   if map.ecef(other).len() == 1 || inside(from.thing, second) {
     return Some(second);
   }

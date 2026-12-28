@@ -138,6 +138,29 @@ fn near(one: f64, other: f64) -> bool {
 }
 
 #[test]
+fn vertices_belong_to_one_live_drawing() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"A","plan":[0,0]},{"id":"B","plan":[30000,0]}]}"#,
+  )
+  .unwrap();
+  let a = map.ids.find("A").unwrap();
+  let b = map.ids.find("B").unwrap();
+  let path = map.make_line();
+  let place = crate::measure::Place::drawn(&map, b, 0).unwrap();
+  assert_eq!(map.lengthen(path, &place).unwrap().unwrap(), 1);
+  assert_eq!(map.position(path, 0), map.position(b, 0));
+  for (thing, index) in [(a, 1), (b, usize::MAX), (path, 1), (u32::MAX, 0), (999, 0)] {
+    let why = map.position(thing, index).unwrap_err();
+    assert!(why.contains("vertex"), "{why}");
+    assert_eq!(crate::measure::Place::drawn(&map, thing, index).unwrap_err(), why);
+  }
+  map.remove(&["A"]);
+  assert!(map.position(a, 0).is_err());
+}
+
+#[test]
 fn a_bad_link_does_not_hide_a_survey_from_its_kind_exception() {
   let mut layout = schema();
   layout["kinds"][0]["is"] = json!(["has_line", "has_end"]);
@@ -170,7 +193,14 @@ fn a_bad_link_does_not_hide_a_survey_from_its_kind_exception() {
     assert!(validation.notes.is_empty());
   };
   check(&map, 2);
+  let a = map.ids.find("a").unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"lost","plan":[0,0]}]}"#).unwrap();
+  assert_eq!(map.kind(a), NOT_HERE);
+  assert!(map.ecef(a).is_empty());
+  assert!(map.position(a, 0).is_err());
+  check(&map, 2);
   things(&mut map, &json!([{"id":"lost"}])).unwrap();
+  assert_eq!(map.ecef(a).len(), 2);
   check(&map, 1);
 }
 
@@ -756,8 +786,8 @@ fn repeated_keys_keep_the_last_value_and_only_bad_positions_are_omitted() {
   ] {
     edit(&mut map, rows).unwrap();
     assert_eq!(map.validation("").unwrap().findings.len(), 1, "{rows}");
-    assert_eq!(map.position(0, 0).lat_ndeg, 1);
-    assert_eq!(map.position(0, 0).lon_ndeg, 2);
+    assert_eq!(map.position(0, 0).unwrap().lat_ndeg, 1);
+    assert_eq!(map.position(0, 0).unwrap().lon_ndeg, 2);
   }
   assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3]}]} {}"#).is_err());
   assert_eq!(map.validation("").unwrap().findings.len(), 1);

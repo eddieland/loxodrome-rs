@@ -414,7 +414,7 @@ pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce()
 /// let gate = r#"{"crs":"OGC:CRS84","gate":[{"id":"hill","geometry":[3,4]}]}"#;
 /// rows::edit(&mut map, gate)?;
 /// let id = map.ids.find("hill").unwrap();
-/// assert_eq!(map.position(id, 0).lon_ndeg, 3);
+/// assert_eq!(map.position(id, 0)?.lon_ndeg, 3);
 /// rows::edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["hill"]}"#)?;
 /// assert!(map.ecef(id).is_empty());
 /// # Ok(())

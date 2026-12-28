@@ -130,10 +130,10 @@ impl Map {
     for (&t, items) in &self.lines.failures {
       let mut saved = items.clone();
       // A wrong-kind link hides a live row. Its survey still has a pin.
-      if self.kind(t) == NOT_HERE && !self.ecef(t).is_empty() {
+      if self.kind(t) == NOT_HERE {
         for item in &mut saved {
           if item.finding["at"].is_null() {
-            item.finding["at"] = json!(self.position(t, 0));
+            item.finding["at"] = json!(self.diagnostic_pin(t));
           }
         }
       }
@@ -449,7 +449,7 @@ mod tests {
     assert_eq!(restored.height_um(0, 0), Some(0));
     assert_eq!(restored.height_um(0, 1), None);
     assert_eq!(restored.height_um(0, 2), Some(-1234567));
-    assert_eq!(restored.position(0, 0).lon_ndeg, 120000000001);
+    assert_eq!(restored.position(0, 0).unwrap().lon_ndeg, 120000000001);
     assert!(restored.table_ids[0].unwrap().integer);
     assert!(!restored.has_column(0));
   }

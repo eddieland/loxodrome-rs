@@ -26,15 +26,24 @@ pub struct Place {
 }
 
 impl Place {
-  #[doc = "A position as drawn.\n\n# Panics\nIf the thing does not have so many."]
-  pub fn drawn(map: &Map, thing: Thing, index: usize) -> Self {
+  /// A position as drawn.
+  ///
+  /// # Errors
+  /// As for [`Map::position`] if the drawing or vertex is unavailable.
+  pub fn drawn(map: &Map, thing: Thing, index: usize) -> Result<Self, String> {
+    map.check_vertex(thing, index)?;
+    Ok(Self::vertex(map, thing, index))
+  }
+
+  // For loops over the vertices of a known drawing.
+  pub(crate) fn vertex(map: &Map, thing: Thing, index: usize) -> Self {
     Self {
       thing,
       index,
       part: 0.0,
       occurrence: 0,
       interpolated_um: None,
-      position: map.position(thing, index),
+      position: map.vertex(thing, index),
       ecef: map.ecef(thing)[index],
     }
   }
@@ -44,13 +53,13 @@ impl Place {
   pub(crate) fn between(map: &Map, thing: Thing, index: usize, along: i128, whole: i128) -> Self {
     let after = (index + 1) % map.ecef(thing).len();
     if along == whole {
-      return Self::drawn(map, thing, after);
+      return Self::vertex(map, thing, after);
     }
-    let drawn = Self::drawn(map, thing, index);
+    let drawn = Self::vertex(map, thing, index);
     if along == 0 {
       return drawn;
     }
-    let next = map.position(thing, after);
+    let next = map.vertex(thing, after);
     let position = along_segment(drawn.position, next, along, whole);
     // Use the exact station before rounding the fraction. The largest
     // product is bounded by a survey height (2.15e12 µm) times twice
@@ -174,7 +183,7 @@ pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
 }
 
 fn area_frame(map: &Map, area: Thing) -> LocalFrame {
-  LocalFrame::at(Place::drawn(map, area, 0).position)
+  LocalFrame::at(Place::vertex(map, area, 0).position)
 }
 
 /// Whether a closed ring holds a point. Its border belongs to it.

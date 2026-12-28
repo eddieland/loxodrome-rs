@@ -199,8 +199,8 @@ impl Map {
       for failure in failures {
         let mut entry = failure.finding.clone();
         entry["kind"] = self.schema.table(kind).into();
-        if entry["at"].is_null() && !self.ecef(t).is_empty() {
-          entry["at"] = json!(self.position(t, 0));
+        if entry["at"].is_null() {
+          entry["at"] = json!(self.diagnostic_pin(t));
         }
         findings.push(entry);
       }
