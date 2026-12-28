@@ -1,4 +1,4 @@
-//! Run the small swing example from [the rule guide](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md).
+//! Run the small swing example from [the rule guide](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md).
 //! Use this crate to test a change to the schema or the rule generator.
 //! Other parks need their own kinds.
 //!

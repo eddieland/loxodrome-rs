@@ -1077,63 +1077,77 @@ fn refused(mut report: Value, record_passes: bool) -> Value {
 /// Storage grows with the number of passes. A skipped comparison has no
 /// key. An older map stays allocated but must be selected again.
 ///
-/// The layout comes from `lox-schema layout`. Here `bytes` holds a small
-/// compiled module for gates with known step counts. It permits two steps.
+/// In a project beside the `loxodrome-rs` checkout, put these entries
+/// under `[dependencies]` in `Cargo.toml`. Use the checkout's Rust toolchain.
+///
+/// ```toml
+/// loxodrome-host = { path = "../loxodrome-rs/host" }
+/// loxodrome-digest = { path = "../loxodrome-rs/digest" }
+/// serde_json = "1"
+/// wat = "1"
+/// ```
+///
+/// Save this program as `src/main.rs` and run `cargo run`. One gate passes
+/// at two steps. The other fails at three. The example uses `wat` to build
+/// a small module in memory. Its integer conversion assumes a known count.
+/// For real rows, use `lox-schema layout` and a compiled rule that handles
+/// missing counts. Both inputs must use the same schema.
 ///
 /// ```
 /// use loxodrome_host::{Host, Rule, report_recording};
 /// use serde_json::json;
-/// # fn main() -> Result<(), String> {
-/// # let mut layout = json!({
-/// #     "format": 3, "crs": "OGC:CRS84", "name": "park", "version": 1,
-/// #     "limits_by": [], "quantities": {},
-/// #     "kinds": [{"name": "gate", "number": 0, "is": [], "properties": [
-/// #         {"number": 0, "name": "geometry", "type": "point", "optional": false,
-/// #          "link": "", "at_least": 0, "required": true, "severity": "error"},
-/// #         {"number": 1, "name": "steps", "type": "int", "optional": false,
-/// #          "link": "", "at_least": 0}
-/// #     ]}]
-/// # });
-/// # layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
-/// # let section = json!({
-/// #     "format": 3, "words_of_core": 3, "schema": layout["digest"], "words": {},
-/// #     "properties": [["gate", "steps"]], "kinds": [], "texts": [],
-/// #     "labels": [], "files": ["gate.rs"], "examples": [
-/// #         {"name":"two","things":[{"kind":"gate","id":"A","values":{"geometry":[0,0],"steps":2}}],"expect":[]},
-/// #         {"name":"three","things":[{"kind":"gate","id":"B","values":{"geometry":[0,0],"steps":3}}],
-/// #          "expect":[{"on":"B","value":3,"at":[0,0],"shown":{}}]}
-/// #     ],
-/// #     "rule": {"numbers": [], "id": "gate.steps", "version": 1,
-/// #         "text": "Keep the approach short.", "kind": "gate", "link": null,
-/// #         "limit": {"name": "max_steps", "value": 2, "stricter": 1,
-/// #                   "why": "Leave room for a ramp."}, "exceptions": []}
-/// # });
-/// # let text: String = section.to_string().bytes().map(|b| format!("\\{b:02x}")).collect();
-/// # let bytes = wat::parse_str(format!(r#"(module
-/// #     (import "core" "number_of" (func $read (param i32 i32) (result f64)))
-/// #     (import "property" "0" (global $steps i32))
-/// #     (memory (export "memory") 1)
-/// #     (func (export "judge") (param $gate i32) (param i32) (result i32)
-/// #       (i64.store (i32.const 16) (i64.trunc_f64_s (call $read (local.get $gate) (global.get $steps))))
-/// #       (i32.store (i32.const 24) (i32.const -1))
-/// #       (i32.const 0))
-/// #     (@custom "rule" "{text}"))"#)).unwrap();
-/// # let layout = layout.to_string();
-/// let host = Host::new()?;
-/// let mut rule = Rule::new(&host, &layout, &bytes, &[])?;
-/// assert!(rule.check()?.is_empty());
-/// let rows = r#"{"crs":"OGC:CRS84","gate":[
-///     {"id":"east","geometry":[10000,0],"steps":2},
-///     {"id":"west","geometry":[0,0],"steps":3}
-/// ]}"#;
-/// let result = report_recording(&layout, rows, &mut [rule], "", true)?;
-/// assert_eq!(result["problems"], json!([]));
-/// assert_eq!(result["stopped"], json!([]));
-/// assert_eq!(result["gaps"], json!([]));
-/// assert_eq!(result["passed"], json!(["gate.steps/east"]));
-/// assert_eq!(result["findings"][0]["subjects"], json!(["west"]));
-/// # Ok(())
-/// # }
+///
+/// fn main() -> Result<(), String> {
+///     let mut layout = json!({
+///         "format": 3, "crs": "OGC:CRS84", "name": "park", "version": 1,
+///         "limits_by": [], "quantities": {},
+///         "kinds": [{"name": "gate", "number": 0, "is": [], "properties": [
+///             {"number": 0, "name": "geometry", "type": "point", "optional": false,
+///              "link": "", "at_least": 0, "required": true, "severity": "error"},
+///             {"number": 1, "name": "steps", "type": "int", "optional": false,
+///              "link": "", "at_least": 0}
+///         ]}]
+///     });
+///     layout["digest"] = json!(loxodrome_digest::of_layout(&layout));
+///     let section = json!({
+///         "format": 3, "words_of_core": 3, "schema": layout["digest"], "words": {},
+///         "properties": [["gate", "steps"]], "kinds": [], "texts": [],
+///         "labels": [], "files": ["gate.rs"], "examples": [
+///             {"name":"two","things":[{"kind":"gate","id":"A","values":{"geometry":[0,0],"steps":2}}],"expect":[]},
+///             {"name":"three","things":[{"kind":"gate","id":"B","values":{"geometry":[0,0],"steps":3}}],
+///              "expect":[{"on":"B","value":3,"at":[0,0],"shown":{}}]}
+///         ],
+///         "rule": {"numbers": [], "id": "gate.steps", "version": 1,
+///             "text": "Keep the approach short.", "kind": "gate", "link": null,
+///             "limit": {"name": "max_steps", "value": 2, "stricter": 1,
+///                       "why": "Leave room for a ramp."}, "exceptions": []}
+///     });
+///     let text: String = section.to_string().bytes().map(|b| format!("\\{b:02x}")).collect();
+///     let bytes = wat::parse_str(format!(r#"(module
+///         (import "core" "number_of" (func $read (param i32 i32) (result f64)))
+///         (import "property" "0" (global $steps i32))
+///         (memory (export "memory") 1)
+///         (func (export "judge") (param $gate i32) (param i32) (result i32)
+///           (i64.store (i32.const 16) (i64.trunc_f64_s (call $read (local.get $gate) (global.get $steps))))
+///           (i32.store (i32.const 24) (i32.const -1))
+///           (i32.const 0))
+///         (@custom "rule" "{text}"))"#)).unwrap();
+///     let layout = layout.to_string();
+///     let host = Host::new()?;
+///     let mut rule = Rule::new(&host, &layout, &bytes, &[])?;
+///     assert!(rule.check()?.is_empty());
+///     let rows = r#"{"crs":"OGC:CRS84","gate":[
+///         {"id":"east","geometry":[10000,0],"steps":2},
+///         {"id":"west","geometry":[0,0],"steps":3}
+///     ]}"#;
+///     let result = report_recording(&layout, rows, &mut [rule], "", true)?;
+///     assert_eq!(result["problems"], json!([]));
+///     assert_eq!(result["stopped"], json!([]));
+///     assert_eq!(result["gaps"], json!([]));
+///     assert_eq!(result["passed"], json!(["gate.steps/east"]));
+///     assert_eq!(result["findings"][0]["subjects"], json!(["west"]));
+///     Ok(())
+/// }
 /// ```
 ///
 /// # Errors

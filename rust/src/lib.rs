@@ -82,8 +82,33 @@
 //! In `lib.rs`, inside `pub mod rules`, change the list to
 //! `loxodrome_rules::rules!(swing_room, swing_seats);`. From the root run
 //! `make try rule=example/playground/rules/swing_seats.rs`.
-//! For a separate park, copy the crate, match its package and binary names
-//! to the new folder and register the folder in workspace `members`.
+//!
+//! ## Copy the playground
+//!
+//! To try the same schema in `example/orchard`, copy `example/playground`
+//! there. Keep `build.rs`, `schema.toml`, `words.rs` and the rules together.
+//!
+//! 1. In the copy's `Cargo.toml` set the package name to `orchard` and the
+//!    binary name to `orchard-says`. The build looks up both by folder name.
+//!    Keep `../../rust` for `loxodrome-rules` and `../../schema` for the
+//!    `loxodrome-schema` build dependency. At a different depth, adjust both
+//!    paths relative to the new manifest.
+//! 2. In `say.rs` change `playground::rules::all()` to `orchard::rules::all()`.
+//!    In the `lib.rs` doctest change `use playground::rules` to `use
+//!    orchard::rules`. Update the paths to `example/orchard`.
+//! 3. Add `"example/orchard"` to `workspace.members` in the root `Cargo.toml`.
+//!    Run `cargo check -p orchard` there and keep the updated `Cargo.lock`. The
+//!    rule build uses `--locked` and cannot add the new package itself.
+//! 4. Run `cargo test --locked --doc -p orchard`. Then try the original map.
+//!
+//! `make try rule=example/orchard/rules/swing_room.rs
+//! map=example/data/playground.json`
+//!
+//! See [writing a rule](https://github.com/eddieland/loxodrome-rs/blob/main/skills/lox-write/SKILL.md)
+//! and [the language comparison](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md#the-words).
+//!
+//! ## Run the rule
+//!
 //! The native build calls `examples`. It can construct quantities and drawings.
 //! **Every call into the engine panics natively.** Only the WebAssembly
 //! build can read the map. The `explain` feature records source locations.

@@ -16,7 +16,7 @@
 //! If compilation stops, check the file number before interpreting the
 //! line. If a module stops later, check its stop code and build it with
 //! [`compile_with_lines`] for source positions. See
-//! [how to write a rule](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md),
+//! [how to write a rule](https://github.com/eddieland/loxodrome-rs/blob/main/skills/lox-write/SKILL.md),
 //! [limits](https://github.com/eddieland/loxodrome-rs/blob/main/docs/limits.md) and
 //! [the module contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md).
 

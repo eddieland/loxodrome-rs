@@ -11,7 +11,7 @@
 //! ```
 //!
 //! Run `make try rule=tests/park/rules/chute_crossings.rs` to judge
-//! the examples. See [which rule to copy](https://github.com/eddieland/loxodrome-rs/blob/main/AGENTS.md#which-one-to-copy)
+//! the examples. See [which rule to copy](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md#which-one-to-copy)
 //! and [the survey guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md).
 
 #![deny(
