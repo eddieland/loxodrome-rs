@@ -140,3 +140,36 @@ ${choice}` });
   }
   rule.close();
 }
+
+// Preview a real compiled rule. Compare every occurrence against a second
+// judgement with the full reading requested explicitly in adjacent settings.
+{
+  const rows = JSON.parse(readFileSync("tests/park/tethers.json"));
+  rows.slide[0].posts = ["Q", "P", "Q"];
+  const map = "target/preview.json";
+  writeFileSync(map, JSON.stringify(rows));
+  for (const language of ["py", "rs", "ts"]) {
+    const base = `target/preview.${language}`;
+    const file = base + ".wasm";
+    writeFileSync(file, readFileSync(`target/post_near.${language}.wasm`));
+    const settings = 'severity="error"\nmax_gap_mm=1500\nwhy="Reach the frame"\n';
+    const run = (...flags) => nativeReport(["--record-passes", ...flags, layout, map, file]);
+    writeFileSync(base + ".toml", settings);
+    const ordinary = run();
+    const { exact_preview, ...current } = JSON.parse(run("--preview-exact"));
+    assert.deepEqual(current, JSON.parse(ordinary));
+    assert.deepEqual(run(), ordinary);
+    assert.deepEqual(exact_preview.unavailable, []);
+    const [rule] = exact_preview.rules;
+    assert.equal(rule.passes, 3);
+    assert.equal(rule.limits[0].changed, 2);
+    assert.deepEqual(rule.changes.map(c => c.occurrence), [1, 3]);
+    writeFileSync(base + ".toml", settings + '[comparison]\nmax_gap_mm="exact"\n');
+    const exact = JSON.parse(run());
+    assert.deepEqual(exact.passed, ["post.near/S/P"]);
+    assert.deepEqual(exact.gaps, []);
+    assert.deepEqual(current.passed, [...exact.passed, ...exact.findings.map(f => f.key)].sort());
+    assert.deepEqual(rule.changes.map(c => [c.key, c.before.status, c.exact.status, c.limits[0].measured]),
+      exact.findings.map(f => [f.key, "pass", "finding", f.measured]));
+  }
+}
