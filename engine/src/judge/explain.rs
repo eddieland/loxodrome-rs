@@ -307,7 +307,10 @@ impl Rule {
       for h in self.ends.iter().flat_map(|e| e.choices(slot)).flatten() {
         for edge in std::iter::once(h.limit).chain(h.upper.map(|u| u.0)) {
           let at = edge * r.scale;
-          candidates.extend([at - 1., at, at + 1.]);
+          // A band can have adjacent whole ends. Stay inside even when
+          // the setting uses the smallest unit.
+          let step = if r.exact { (r.scale / 2.).min(1.) } else { 1. };
+          candidates.extend([at - step, at, at + step]);
         }
       }
       let now = r.value;

@@ -38,6 +38,11 @@ grid. A line drawn to be 1500 mm can measure a little more or less
 after a move or turn. No extra allowance applies. See [the six
 readings](exact-limits.md).
 
+See the same tether limit in [Python](../tests/park/rules/post_tether.py),
+[TypeScript](../tests/park/rules/post_tether.ts) and
+[Rust](../tests/park/rules/post_tether.rs). The [map](../tests/park/tethers.json)
+gives one post at 1499.696 mm and another at 1500.253 mm.
+
 For an exact finding use `fails("C", mm(1500.3), at=(0, 0))`.
 If a drawing varies between test locations, append `.within(mm(0.2))`
 to the expected finding in Python or TypeScript, or `.within(mm(0.2))`
@@ -65,7 +70,8 @@ Use `Band("level_mm", "room_mm", Length)` in Python,
 [The file](../tests/park/rules/chute_band.toml) sets the first end
 at the top and the second under `[numbers]`. Give each its own reason
 and range. An exception or profile can set either or both by name.
-Every pair must leave a whole value inside. Check exceptions together,
+For an exact quantity the lower end must be below the upper end.
+For counts or rounded quantities leave a whole value inside. Check exceptions together,
 including a place and its parent when the schema allows nested places.
 
 Return the clearance once. For an additional band use `also` with its first

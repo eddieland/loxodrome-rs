@@ -166,16 +166,7 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
       for (name, break_at) in std::iter::once((&declared.limit.name, declared.limit.break_at)).chain(names) {
         let [at, beyond] = rule.edges.get(name).copied().unwrap_or_default();
         if !at || !beyond {
-          let settings = rule.holds();
-          let primary = &declared.limit;
-          let exact = if name == &primary.name || primary.upper.as_ref() == Some(name) {
-            settings.exact && !rule.unit.of.is_empty()
-          } else {
-            settings
-              .numbers
-              .iter()
-              .any(|n| (name == &n.name || n.upper.as_ref() == Some(name)) && n.exact == Some(true) && n.of.is_some())
-          };
+          let exact = rule.holds().is_exact(&declared.limit.name, name);
           let what = match (exact, break_at, at) {
             (true, _, true) => "a finding within one unit of",
             (true, _, false) => "a pass within one unit of",

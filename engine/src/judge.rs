@@ -1349,7 +1349,6 @@ impl Rule {
       } else {
         reading.ok_or_else(|| format!("missing measurement for {name}. Supply it with also"))?
       };
-      let exact = exact && !unit.of.is_empty();
       let scale = if exact { unit.factor } else { 1. };
       let value = if exact {
         value
@@ -1416,7 +1415,7 @@ impl Rule {
           let at_edge = if reading.exact {
             // A drawing can move across equality. Test each side within
             // one named unit, and always require the actual verdict.
-            (pass || fail) && distance.abs() <= 1.
+            pass && (-1.0..=0.0).contains(&distance) || fail && (0.0..=1.0).contains(&distance)
           } else {
             let first_failure = if reading.break_at { 0. } else { 1. };
             pass && distance == first_failure - 1. || fail && distance == first_failure

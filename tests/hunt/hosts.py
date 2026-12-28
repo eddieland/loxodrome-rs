@@ -236,7 +236,16 @@ class Hosts:
         replies = [self.split.work(piece, evidence) for piece, evidence in zip(plan["pieces"], work["rows"])]
         joined = self.split.join(plan, reversed(replies))["report"]
         for other in (joined, browser):
-            for section in ("findings", "gaps", "passed", "not_in_data", "tried", "stopped", "missing_tables"):
+            for section in (
+                "findings",
+                "gaps",
+                "passed",
+                "pass_readings",
+                "not_in_data",
+                "tried",
+                "stopped",
+                "missing_tables",
+            ):
                 assert expected.get(section) == other.get(section), (section, expected.get(section), other.get(section))
         self.interpret_pieces(work, expected)
         on = Map.of_rows(PARK.schema, rows)
@@ -246,6 +255,8 @@ class Hosts:
                 section = expected["tried"] if trial else expected
                 written = decisions(section)
                 python: Answers = Counter()
+                readings = []
+                modes: list[tuple[str, str]] = []
                 columns: Counter[str] = Counter()
                 if not trial:
                     python.update(decisions(dict(findings=on.findings, gaps=[], passed=[])))
@@ -253,8 +264,20 @@ class Hosts:
                     if judge.trial == trial:
                         result = judge.all(record_passes=True)
                         python.update(decisions(vars(result)))
+                        readings.extend(result.pass_readings)
+                        modes.extend(
+                            (f["key"], f["limit"]["comparison"])
+                            for f in result.findings
+                            if "comparison" in f.get("limit", {})
+                        )
                         for (_, name), n in result.not_in_data.items():
                             columns[name] += n
+                assert sorted(readings, key=lambda r: r["key"]) == section.get("pass_readings", [])
+                assert sorted(modes) == sorted(
+                    (f["key"], f["limit"]["comparison"])
+                    for f in section["findings"]
+                    if "comparison" in f.get("limit", {})
+                )
                 assert python == written, ("Python only", python - written, "compiled only", written - python)
                 assert columns == Counter(section["not_in_data"]), (columns, section["not_in_data"])
                 answers.update(written)
@@ -264,9 +287,10 @@ class Hosts:
 
 
 @contextmanager
-def hosts(long: bool = False) -> Iterator[Hosts]:
+def hosts(long: bool = False, rules: list[Loaded] | None = None) -> Iterator[Hosts]:
     OUT.mkdir(exist_ok=True, parents=True)
-    rules = [*PARK.rules, *generated()]
+    if rules is None:
+        rules = [*PARK.rules, *generated()]
     paths = compile_rules(rules)
     print(f"Checking {len(rules)} rules", flush=True)
     with subprocess.Popen(

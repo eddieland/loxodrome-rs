@@ -54,7 +54,7 @@ settings or example name. Add a use filter to narrow the hits.
 and its TOML can sit beside `schema.toml`. It shows up to five neighbours,
 weighting compiled uses 60% and words 40%.
 
-All 36 park rules have titles. “Clearance” finds `chute.crossings`, but
+All park rules have titles. “Clearance” finds `chute.crossings`, but
 “weight” misses `net.tested` and “area” misses `pit.size`. Put the question
 in the **first line of the existing rule text**, for example “Was the net
 tested with enough weight?” Use the Python docstring, leading TypeScript

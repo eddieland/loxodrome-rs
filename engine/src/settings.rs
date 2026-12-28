@@ -343,10 +343,10 @@ impl Settings {
       }
       Ok(declared.or(choice).unwrap_or(false))
     };
-    let exact = comparison(&rule.limit.name, rule.limit.exact)?;
+    let exact = comparison(&rule.limit.name, rule.limit.exact)? && !unit.of.is_empty();
     for n in &mut numbers[..rule.numbers.len()] {
       if n.stricter != 0 {
-        n.exact = Some(comparison(&n.name, n.exact)?);
+        n.exact = Some(comparison(&n.name, n.exact)? && !n.unit.of.is_empty());
       }
     }
     if let Some(name) = choices.keys().next() {
@@ -481,6 +481,18 @@ impl Settings {
     cases
   }
 
+  /// Both names of a band use the comparison of its first end.
+  pub fn is_exact(&self, primary: &str, name: &str) -> bool {
+    if name == primary || self.upper.as_deref() == Some(name) {
+      self.exact
+    } else {
+      self
+        .slots()
+        .iter()
+        .any(|n| n.exact == Some(true) && (n.name == name || n.upper.as_deref() == Some(name)))
+    }
+  }
+
   /// A pair can come from two different exceptions. Check their intersection
   /// with the same precedence as the judge, including a more specific repair.
   fn check_bands(&self, schema: &Schema, kinds: &[u8], primary: &str) -> Result<(), String> {
@@ -493,6 +505,8 @@ impl Settings {
     for (name, low, upper) in bands {
       let Some(end) = self.end(upper) else { continue };
       let high = end.value.unwrap_or_default() as f64;
+      let exact = self.is_exact(primary, name);
+      let width = if exact { 1.0 } else { 2.0 };
       let lower = |one: &Exception| {
         if name == primary {
           one.limit
@@ -510,7 +524,7 @@ impl Settings {
       let highs = places(high, &upper);
       for (a, first) in places(low, &lower) {
         for &(b, last) in &highs {
-          if last - first >= 2.0 {
+          if last - first >= width {
             continue;
           }
           for case in self.intersections(schema, kinds, a, b) {
@@ -520,7 +534,7 @@ impl Settings {
               low = lower(one).unwrap_or(low);
               high = upper(one).unwrap_or(high);
             }
-            if high - low < 2.0 {
+            if high - low < width {
               let where_ = if is_in(a, b) {
                 told(schema, b)
               } else if is_in(b, a) {
@@ -528,6 +542,12 @@ impl Settings {
               } else {
                 format!("{} and {}", told(schema, a), told(schema, b))
               };
+              if exact {
+                return Err(format!(
+                  "{name} = {low} must be below {} = {high} for {where_}",
+                  end.name
+                ));
+              }
               return Err(format!(
                 "Leave at least one whole value between {name} = {low} and {} = {high} for {where_}",
                 end.name,

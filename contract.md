@@ -145,8 +145,10 @@ The filled section lists these in `rule.ends` in declaration order as
 additional numbers with `stricter = -1`, the same quantity and unit and
 no reading slots. Both ends use the same measurement and comparison. Fail only
 when it exceeds the lower end and falls below the upper end in the same
-selector assignment. Defaults and effective overrides must leave at least
-one whole value inside. Examples must pass at each default end and fail
+selector assignment. For exact quantities the lower value must be strictly
+below the upper value. Counts and rounded quantities must leave at least
+one whole value inside. Check both defaults and overrides. For rounded
+quantities and counts examples must pass at each default end and fail
 one unit inside each. Name the band by its lower end. A finding adds
 `limit.upper` with its own `name`, `value` and `where` from the same
 assignment as `limit.value`. For several failing pairs prefer the largest

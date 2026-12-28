@@ -1,6 +1,7 @@
 """Check the same park readings when settings, exceptions and profiles change."""
 
 import json
+import subprocess
 from contextlib import closing
 from copy import copy
 from pathlib import Path
@@ -11,6 +12,7 @@ from loxodrome.rules.check import check
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
 
+from example.judge import judge
 from tests.park.kinds import Chute
 
 PARK = Use(Path("tests/park"))
@@ -139,3 +141,78 @@ def test_never_ignore_a_bad_choice() -> None:
     assert json.loads(ride.said(SCHEMA))["rule"]["limit"]["exact"]
     with closing(Judge(SCHEMA, ride)) as judge, pytest.raises(SchemaError, match="disagrees"):
         judge.lay(file=base + '\n[comparison]\nmax_start_mm="rounded"')
+
+
+def test_a_fraction_can_fall_inside_a_single_millimetre() -> None:
+    source = copy(PARK.rule("chute.band"))
+    source.rule = copy(source.rule)
+    source.rule.limit = Band("level_mm", "room_mm", Length, exact=True)
+    source.settings = """severity = "error"
+level_mm = 1500
+why = "Clear at one level"
+[numbers]
+room_mm = {value = 1501, why = "Room above"}
+"""
+
+    def clearance(chute: Chute) -> Measured:
+        return Measured(chute.geometry.height_at(chute.start()) * 0.1)
+
+    source.judge = clearance
+    source.examples = []
+    for h in (15000, 15003, 15010):
+        chute = draw(Chute, "C", geometry=[(0, 0, mm(h)), (2, 0, mm(h))])
+        expect = [fails("C", mm(1500.3), at=(0, 0))] if h == 15003 else []
+        source.examples.append(Example(str(h), [chute], *expect))
+    assert not check(SCHEMA, source)
+    source.examples.pop()
+    assert "room_mm" in check(SCHEMA, source)[0]
+    source.rule.limit = Band("level_mm", "room_mm", Length, exact=False)
+    with pytest.raises(SchemaError, match="whole value"):
+        source.said(SCHEMA)
+
+
+def test_counts_are_unchanged() -> None:
+    rule = PARK.rule("frame.posts")
+    rows = json.loads(Path("tests/park/tethers.json").read_text())
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
+        ordinary = judge.all(record_passes=True)
+        assert ordinary.findings[0]["measured"] == 3
+        for mode in ("exact", "rounded"):
+            judge.lay(file=rule.settings + f'\n[comparison]\n{rule.rule.limit.name} = "{mode}"')
+            assert vars(ordinary) == vars(judge.all(record_passes=True))
+
+
+TETHERS = Path("tests/park/tethers.json")
+TETHER = Path("tests/park/rules/post_tether.py")
+
+
+def test_the_same_digits_in_try_and_explain(tmp_path: Path) -> None:
+    tried = json.loads(subprocess.check_output([".venv/bin/lox", "try", TETHER, "--map", TETHERS, "--json"]))
+    assert "wrong" not in tried
+    [failure] = tried["map"]["fail"]
+    assert failure[:2] == ["S/Q", "1500.253 mm"] and "exact" in failure[2]
+    passes = tried["map"]["nearly_fail"]
+    assert len(passes) == 2
+    assert all(p[:2] == ["S/P", "1499.696 mm"] and "exact" in p[2] for p in passes)
+    for post, value, verdict in [("Q", 1500.253, "fails"), ("P", 1499.696, "passes")]:
+        page = tmp_path / f"{post}.html"
+        command: list[str | Path] = [
+            ".venv/bin/lox",
+            "explain",
+            f"post.tether/S/{post}",
+            "tests/park",
+            "--map",
+            TETHERS,
+        ]
+        lines = subprocess.check_output([*command, "--html", page], text=True)
+        for text in lines, page.read_text():
+            assert f"{value} mm" in text and "(exact)" in text and verdict in text
+        answer = json.loads(subprocess.check_output([*command, "--json"]))
+        for occurrence in answer["occurrences"]:
+            [reading] = occurrence["readings"]
+            assert reading["measured"] == value and reading["comparison"] == "exact"
+
+
+if __name__ == "__main__":
+    use = Use(Path("tests/park"), only=TETHER)
+    print(json.dumps(judge(use, json.loads(TETHERS.read_text()), record_passes=True)))

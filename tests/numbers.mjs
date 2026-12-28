@@ -98,3 +98,45 @@ for (const language of ["py", "rs", "ts"]) {
   assert.equal(finding.limit.value, 1200);
   assert.deepEqual(finding.limit.upper, { name: "room_mm", value: 2800, where: { staffed: "true" } });
 }
+
+// Compare the full report, including two passes on the very same link.
+{
+  const rows = "tests/park/tethers.json";
+  const python = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.test_exact_limits"]));
+  assert.deepEqual(python.findings.map(f => [f.key, f.measured, f.unit, f.limit.value, f.limit.comparison]),
+    [["post.tether/S/Q", 1500.253, "mm", 1500, "exact"]]);
+  const pass = ["post.tether/S/P", 1499.696, "exact"];
+  assert.deepEqual(python.pass_readings.map(p => [p.key, p.readings[0].measured, p.readings[0].comparison]), [pass, pass]);
+  for (const language of ["py", "rs", "ts"]) {
+    const file = `target/post_tether.${language}.wasm`;
+    const expected = compiled(python, file);
+    assert.deepEqual(JSON.parse(nativeReport(["--record-passes", layout, rows, file])), expected);
+    assert.deepEqual(await judge(schema, readFileSync(rows, "utf8"), [readFileSync(file)], { recordPasses: true }), expected);
+  }
+}
+
+// The same stored distances must also work when only the settings change.
+openMap(core, schema, readFileSync("tests/park/tethers.json", "utf8"));
+for (const language of ["py", "rs", "ts"]) {
+  const rule = new Rule(core, schema, readFileSync(`target/post_near.${language}.wasm`));
+  rule.remember();
+  let calls = 0;
+  const one = rule.one.bind(rule);
+  rule.one = (...args) => {
+    calls++;
+    return one(...args);
+  };
+  for (const how of ["rounded", "exact", "rounded"]) {
+    rule.lay({ file: `severity="error"
+max_gap_mm=1500
+why="Reach the frame"
+[comparison]
+max_gap_mm="${how}"` });
+    const said = report(core, [rule], "", [], { recordPasses: true });
+    assert.deepEqual(said.gaps, []);
+    assert.deepEqual(said.findings.map(f => [f.measured, f.limit.comparison]), how === "exact" ? [[1500.253, "exact"]] : []);
+    assert.equal(said.passed.length, how === "exact" ? 2 : 3);
+    assert.equal(calls, 2); // Two distinct links, even though P appears twice.
+  }
+  rule.close();
+}
