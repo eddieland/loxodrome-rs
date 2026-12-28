@@ -1,4 +1,4 @@
-"""Time a whole lox find process over 200 compiled playground rules."""
+"""Time a whole lox find process over 200 compiled park rules."""
 
 import json
 import shutil
@@ -17,21 +17,34 @@ def main() -> None:
     """Compile the rules once, with distinct ids, before starting the clock."""
     with TemporaryDirectory() as temp:
         root = Path(temp)
-        folder = root / "playground"
         output = root / "out"
         output.mkdir()
-        shutil.copytree("example/playground", folder)
-        (output / "schema.json").write_text(printed("layout", folder / "schema.toml"))
-        rule = folder / "rules/swing_room.py"
-        for i in range(200):
-            source = rule.with_name(f"swing{i}.py")
-            source.write_text(rule.read_text().replace("swing.room", f"swing.room{i}"))
-            shutil.copyfile(rule.with_suffix(".toml"), source.with_suffix(".toml"))
         builds = Builds(root)
+        use = Path("tests/park")
+        builds.stage(use)
+        folder = builds.root / use
+        (output / "schema.json").write_text(printed("layout", folder / "schema.toml"))
+        for module in (folder / "measures").glob("*.wasm"):
+            shutil.copyfile(module, output / module.name)
+        rules = sorted(f for f in (folder / "rules").glob("*.py") if f.with_suffix(".toml").is_file())
         for i in range(200):
-            module = builds.module(rule.with_name(f"swing{i}.py"), use=Path("example/playground"))
-            (output / f"swing{i}.wasm").write_bytes(module)
-        command = [sys.executable, "-m", "loxodrome.rules.command", "find", str(output), "Swing.seats", "--json"]
+            rule = rules[i % len(rules)]
+            name = rule.stem.replace("_", ".")
+            source = rule.with_name(f"sample{i}.py")
+            source.write_text(rule.read_text().replace(f'"{name}"', f'"{name}{i}"'))
+            shutil.copyfile(rule.with_suffix(".toml"), source.with_suffix(".toml"))
+            (output / f"sample{i}.wasm").write_bytes(builds.module(source, use=use))
+        # Every rule qualifies. Include full JSON evidence and process startup.
+        command = [
+            sys.executable,
+            "-m",
+            "loxodrome.rules.command",
+            "find",
+            str(output),
+            "--without",
+            "Property",
+            "--json",
+        ]
         times = []
         for _ in range(6):
             start = perf_counter()
