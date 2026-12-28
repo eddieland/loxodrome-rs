@@ -6,6 +6,9 @@
 
 pub mod fuzz;
 pub mod judging;
+#[cfg(test)]
+#[path = "../../bench/full_size/nights.rs"]
+mod nights;
 mod parallel;
 pub mod pieces;
 mod running;

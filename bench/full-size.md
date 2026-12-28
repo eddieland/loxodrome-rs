@@ -248,3 +248,66 @@ merge reads at most 32 files together, always breaking ties in source
 order. A rule that stops loses its files. Stdout gets only the assembled
 report. A huge set of partners for one subject, schema findings, or
 running out of scratch space can still break a run.
+
+## Second night
+
+Replace exactly one row in every hundred. Move a sign fault, bend a
+path, shift a post and change readings, including depths and surveyed
+heights. The ids, links, schema and rules stay fixed. The second full
+map was generated independently of the edit and judged in a fresh
+four-worker packed process. It passed the same exact-key check against
+the second oracle. Then a single-threaded [experiment](full_size/nights.rs)
+reconstructed the report from the first map and the small edit.
+
+| Rows | First trace s | First jobs | Judged again | Edit and indices s | Second night s including edit | Fresh second s | Peak MiB, both nights in one process | Identical bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 100,000 | 1.68 | 932,000 | 13,019 | 0.05 | 0.125 | 0.69 | 146 | yes |
+| 1,000,000 | 18.05 | 9,320,000 | 130,020 | 0.67 | 1.50 | 5.84 | 1,296 | yes |
+| 5,000,000 | 85.23 | 46,600,000 | 650,032 | 4.05 | 8.73 | 30.16 | 6,250 | yes |
+| 10,000,000 | 158.70 | 93,200,000 | 1,300,068 | 8.76 | 23.42 | 50.19 | 12,396 | yes |
+
+The trace column times judging with dependency capture on an open map.
+Replay includes reading the edit, applying it, rebuilding indices,
+scanning the trace, judging selected jobs and making the pretty report
+in memory. It excludes comparison with the saved file. Peak includes a
+separate rule's settings cache and the comparison. Builds or another
+run overlapped some samples. A fast replay costs more memory and a
+slower first night.
+
+* A job is one rule on a first subject with all its link occurrences.
+  Keep a sequence of read ids and its nonempty answer. Use the engine's
+  `judge_reads` and `judge_near` as in Live. Include the owner itself,
+  changed ids from the edit, readers of those ids and readers of nearby
+  origins within the rule's reach. Previously empty searches matter too.
+  Prior reads cover departures. Search the new map for arrivals.
+* At 10M, `path.network` redid 14,284 of 1M jobs, `post.clear` 42,868
+  of 3.6M, and `chute.crossings` 57,130 of 400k. Reassemble retained
+  replies in original order before the usual sort. The test uses a
+  flat list of numbers instead of Live's Python dictionaries and sets.
+* The settings cache behind watch is different. On 10M, `sign.mount`
+  used 3M guest calls (12.32 s), then zero on unchanged data (3.28 s),
+  then all 3M after the edit (17.48 s). These times are for the engine
+  cache. The actual [watch evaluator](full_size/watch_cache.py) on
+  100k and 1M also made all, zero, then all calls. At 1M it took 20.74,
+  0.29 and 13.20 s and peaked at 5,700 MiB. It reopens changed JSON
+  through the general editor. I did not run that Python path at 5M
+  or 10M given the loading peak above.
+* No incremental command. These four matches do not cover insertions,
+  removals, changed links, coverage, profiles, stops, edits to the
+  rules themselves or restoring a cache after process exit. Replaying
+  saved jobs skips their fuel use. A general implementation must account
+  for that work, reproduce profile notes and retire stale jobs.
+  Repeated in-place edits also leave old vertex storage behind.
+
+Reproduce after building the country and first snapshot. Choose one
+size at a time. Run the last two lines only at 100k and 1M here.
+
+```sh
+n=1000000
+python3 bench/full_size/park.py target/full/edit$n.json "$n" --edit
+python3 -m bench.full_size.packed target/full/second$n.lox "$n" --second
+python3 bench/full_size/run.py target/full/second$n.lox target/full/night$n target/release/lox-judge --packed --jobs 4
+ROWS=$n cargo test --locked --release -p loxodrome-host --lib nights::second_night -- --ignored --nocapture
+python3 bench/full_size/park.py target/full/second$n.json "$n" --second
+.venv/bin/python bench/full_size/watch_cache.py "$n"
+```
