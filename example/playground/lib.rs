@@ -3,7 +3,7 @@
 //! Other parks need their own kinds.
 //!
 //! Start with [`kinds::Swing`], [`kinds::SwingAgeGroup`] and
-//! [`loxodrome_rules::Example`]. Inspect the drawings before building
+//! [`Example`](../loxodrome_rules/struct.Example.html). Inspect the drawings before building
 //! a module.
 //!
 //! ```

@@ -2,7 +2,7 @@
 //! Some rules fail on purpose. Keep these fixtures out of a real judgement.
 //!
 //! Begin with [`kinds::Chute`], [`kinds::Frame`] and [`kinds::Post`].
-//! Use [`loxodrome_rules::Example`] to describe a new edge case.
+//! Use [`Example`](../loxodrome_rules/struct.Example.html) to describe a new edge case.
 //!
 //! ```
 //! use park::rules::{all, chute_crossings};

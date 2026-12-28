@@ -134,7 +134,7 @@ pub type Budgets = std::collections::BTreeMap<String, loxodrome_schema::Budget>;
 /// was given. None are there without it.
 ///
 /// # Errors
-/// As [`loxodrome_schema::budgets`], and if there is no such file.
+/// As [`budgets`](../loxodrome_schema/fn.budgets.html), and if there is no such file.
 pub fn budgets_given(given: &mut Vec<String>) -> Result<Budgets, String> {
   let file = file_given(given, "--budgets")?;
   file.map_or_else(|| Ok(Budgets::new()), |file| loxodrome_schema::budgets(&file))
@@ -607,7 +607,7 @@ impl Rule {
 
   /// Multiply the step and memory allowances for subsequent starts.
   /// Zero becomes one. This setter accepts values above the file limit
-  /// of 100. Validate the grant with [`loxodrome_schema::budgets`].
+  /// of 100. Validate the grant with [`budgets`](../loxodrome_schema/fn.budgets.html).
   pub fn allow(&mut self, times: u32) {
     self.times = times.max(1);
   }

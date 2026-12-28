@@ -127,7 +127,7 @@ pub fn closest(posts: Vec<Post>, places: Vec<Place>) -> Known<Post> {
 ///
 /// # Errors
 /// `TooShort` if all vertices of either side measure zero from its
-/// start, even at different longitudes near a pole. [`AnyLine::through`]
+/// start, even at different longitudes near a pole. [`AnyLine::through`](../loxodrome_rules/struct.AnyLine.html#method.through)
 /// also rejects points over 20 km by chord from the left start.
 ///
 /// # Panics

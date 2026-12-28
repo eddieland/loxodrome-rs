@@ -200,7 +200,7 @@ impl Manifest {
       &self.rules,
     ))
   }
-  /// Stamp to pass to [`finish`] for each answer. Binds it to this delivery.
+  /// Copy this tag into every reply to bind it to this delivery.
   pub fn tag(&self) -> &str {
     &self.tag
   }
@@ -208,7 +208,7 @@ impl Manifest {
 /// Keep this at the source until all replies have been checked.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Plan {
-  /// Effective inputs in caller order. Keep the same order for [`merge`].
+  /// Effective inputs in caller order. Preserve it when merging replies.
   pub rules: Vec<Inputs>,
   /// One manifest per occupied cell. Cells without jobs need no reply.
   pub pieces: Vec<Manifest>,

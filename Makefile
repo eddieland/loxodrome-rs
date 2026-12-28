@@ -159,6 +159,7 @@ docs: ## Build Rust reference pages in target/doc, including optional APIs
 	@echo "Open target/doc/loxodrome_rules/index.html or target/doc/loxodrome_rs/index.html"
 
 check-docs: docs
+	uv run --no-project python .github/scripts/rustdoc.py
 	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D warnings" cargo test --locked --workspace --features loxodrome-host/replay --doc -q
 
 .PHONY: lint

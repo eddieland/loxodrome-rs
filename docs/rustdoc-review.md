@@ -36,7 +36,9 @@ that item. A body alone says nothing about accuracy.
   [playground](../example/playground/lib.rs) and
   [survey](../tests/survey/lib.rs) for those contracts.
 * The original four fence lines enclosed one JSON block and a single
-  compile-fail test. Now 63 examples run. Four compile without running
+  compile-fail test. Rustdoc now shows 73 blocks, including two JSON
+  blocks, two TOML blocks and one shared Rust example printed twice.
+  Of the 68 tests, 63 run. Four compile without running
   because they need WebAssembly imports. The host still tests a required
   compiler error. None are ignored. Cargo skips the Python `cdylib`.
   The engine runs [the same example](../engine/src/grid-to-point.md).
@@ -46,6 +48,47 @@ that item. A body alone says nothing about accuracy.
   count generated and nested items differently. All 13 libraries now
   deny missing docs and the three requested rustdoc lints. The same
   diagnostic build reports no warnings.
+
+## Cost in the checks
+
+The rules job already runs `make lint test test-native`. Both `lint`
+and `test` depend on `check-docs`, so that invocation builds the pages
+and runs doctests once. The remaining Cargo test step uses `--tests`
+to avoid a second doctest run. Rustdoc checks links within each crate.
+[The local page check](../.github/scripts/rustdoc.py) also catches a
+cross-crate reference left as a literal Rust path in the HTML.
+
+On this four-core Linux workspace, medians of three offline runs with
+dependencies built gave these wall times. These are estimates for CI.
+A clean runner can spend additional time compiling optional features.
+
+| Work | Time | Added to the combined check |
+| --- | ---: | ---: |
+| Previous doctest step on `1838b09` | 1.71 s | — |
+| `make check-docs` with current pages | 5.58 s | 3.87 s |
+| Same check with pages rebuilt | 7.23 s | 5.52 s |
+
+The baseline used `cargo test --locked --doc --features loxodrome-host/replay`.
+For the last row a fresh unused `--cfg` in `RUSTDOCFLAGS` forced rustdoc
+to rebuild every page without rebuilding dependencies. Running lint
+alone adds the full check time.
+
+## What to compare after a change
+
+To check the ordinary WebAssembly builds, use the same input maps and
+the pinned toolchain. Run `make test-native` on both revisions. Save the
+first set of outputs and compare the second set with `cmp`. All 38
+matched the baseline.
+
+* `page/engine.wasm` and `page/pieces.wasm`
+* `tests/park/measures/park-measures.wasm`
+* `page/swing_room.rs.wasm`, the 32 park rules and two survey rules
+  under `target/*.rs.wasm`
+
+Rust embeds some panic locations even in stripped modules. The longer
+comments on those paths use `include_str!` to keep the source positions
+stable. Profile builds intentionally carry source locations. This
+comparison covers the ordinary modules loaded by the hosts.
 
 ## Findings to settle before release
 

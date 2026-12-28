@@ -2,8 +2,8 @@
 //! Use the [survey guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md) for map input.
 //! The drawings below use local offsets, never longitude or latitude.
 //!
-//! [`kinds::Chute`] carries the survey. [`loxodrome_rules::Json`]
-//! holds the triples in each [`loxodrome_rules::Example`].
+//! [`kinds::Chute`] carries the survey. [`Json`](../loxodrome_rules/enum.Json.html)
+//! holds the triples in each [`Example`](../loxodrome_rules/struct.Example.html).
 //!
 //! ```
 //! use survey::rules::{chute_drop, chute_exit};

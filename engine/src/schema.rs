@@ -52,7 +52,7 @@ pub struct Schema {
   #[serde(skip)]
   tables: Vec<usize>,
 }
-#[doc = "A measurement. What it takes and gives is compared by\n[`loxodrome_digest::module`]."]
+#[doc = "Check argument types and order with [`fits`](../../loxodrome_digest/module/fn.fits.html)."]
 #[derive(Debug, Clone, Deserialize)]
 pub struct Measure {
   /// The digest of the module that has it, if it was built.

@@ -89,8 +89,13 @@ do
   DOCS_RS=1 RUSTDOCFLAGS="--cfg docsrs -Z unstable-options --generate-link-to-definition -D warnings" \
     cargo doc --offline --locked --no-deps --target x86_64-unknown-linux-gnu \
     --manifest-path "$dir/Cargo.toml"
+  RUSTDOCFLAGS="-D warnings" cargo test --offline --locked --doc --manifest-path "$dir/Cargo.toml"
 done
 ```
+
+Both archives passed this check offline with a populated Cargo cache.
+The extracted distance library passed 17 doctests. The rule library
+passed 15, including four compile-only examples that use host imports.
 
 Open `target/x86_64-unknown-linux-gnu/doc/` under each extracted directory.
 Check the examples, links to guides and feature choices. The optional

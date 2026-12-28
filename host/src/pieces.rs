@@ -149,7 +149,7 @@ impl Pieces {
   /// cell. Empty cuts give one cell. `max_rows` limits expansion per job.
   /// An exhausted budget can produce a gap in a successful cut.
   /// # Errors
-  /// As [pieces::cut].
+  /// As [`pieces::cut`](../../loxodrome_engine/judge/pieces/fn.cut.html).
   pub fn cut(&self, data: &str, cuts: &Cuts, max_rows: usize) -> Result<Cut, String> {
     pieces::cut(&self.layout, data, &self.inputs, cuts, max_rows)
   }
@@ -158,7 +158,7 @@ impl Pieces {
   /// the rest.
   ///
   /// # Errors
-  /// As [pieces::cut_with_owners].
+  /// As [`pieces::cut_with_owners`](../../loxodrome_engine/judge/pieces/fn.cut_with_owners.html).
   pub fn cut_with_owners(&self, data: &str, cuts: &Cuts, max_rows: usize, owners: &Owners) -> Result<Cut, String> {
     pieces::cut_with_owners(&self.layout, data, &self.inputs, cuts, max_rows, owners)
   }

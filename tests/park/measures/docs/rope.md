@@ -8,7 +8,7 @@ for n lines. It need not find the shortest route.
 
 # Errors
 An unavailable direction or a point over 20 km by chord from
-`from_spot` prevents construction. See [`AnyLine::through`].
+`from_spot` prevents construction. See [`AnyLine::through`](../loxodrome_rules/struct.AnyLine.html#method.through).
 
 # Panics
 An empty list leaves only the origin. The host requires at least

@@ -77,7 +77,7 @@ impl Counter {
   ///
   /// # Errors
   /// Host setup, measurement loading or rule validation failed. See
-  /// [`Rule::new`].
+  /// [`Rule::new`](../loxodrome_host/struct.Rule.html#method.new).
   pub fn new(schema: &str, module: &[u8], measures: &[Vec<u8>]) -> Result<Self, String> {
     let hosts = Hosts::new()?;
     let measures = Measured::new(&hosts, schema, measures)?;
