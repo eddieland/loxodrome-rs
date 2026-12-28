@@ -15,6 +15,9 @@ pub struct Place {
   pub thing: Thing,
   pub index: usize,
   pub part: f64,
+  // Among exact crossings on this edge that round to the same pin.
+  pub(crate) occurrence: u32,
+  interpolated_um: Option<f64>,
   pub position: GridPosition,
   pub ecef: Ecef,
 }
@@ -29,6 +32,8 @@ impl Place {
       thing,
       index,
       part: 0.0,
+      occurrence: 0,
+      interpolated_um: None,
       position: map.position(thing, index),
       ecef: map.ecef(thing)[index],
     }
@@ -47,8 +52,19 @@ impl Place {
     }
     let next = map.position(thing, after);
     let position = along_segment(drawn.position, next, along, whole);
+    // Use the exact station before rounding the fraction. The largest
+    // product is bounded by a survey height (2.15e12 µm) times twice
+    // the squared edge length (edges are at most 40 km).
+    let interpolated_um = map
+      .height_um(thing, index)
+      .zip(map.height_um(thing, after))
+      .map(|(a, b)| {
+        let sum = i128::from(a) * (whole - along) + i128::from(b) * along;
+        (sum / whole) as f64 + (sum % whole) as f64 / whole as f64
+      });
     Self {
       part: along as f64 / whole as f64,
+      interpolated_um,
       position,
       ecef: ecef(position.lat_ndeg, position.lon_ndeg),
       ..drawn
@@ -57,14 +73,11 @@ impl Place {
 
   /// Height above zero in micrometers, in proportion between two positions.
   pub fn height_um(&self, map: &Map) -> Option<f64> {
-    let um = |index: usize| Some(map.height_um(self.thing, index)? as f64);
-    let here = um(self.index)?;
-    let climbed = if self.part > 0.0 {
-      (um((self.index + 1) % map.ecef(self.thing).len())? - here) * self.part
+    if self.part == 0.0 {
+      Some(map.height_um(self.thing, self.index)? as f64)
     } else {
-      0.0
-    };
-    Some(here + climbed)
+      self.interpolated_um
+    }
   }
 }
 
@@ -101,6 +114,8 @@ pub fn drawn_at(lat_deg: f64, lon_deg: f64, turned_deg: f64, [x, y]: [f64; 2]) -
     thing: Thing::MAX,
     index: 0,
     part: 0.0,
+    occurrence: 0,
+    interpolated_um: None,
     position,
     ecef: ecef(position.lat_ndeg, position.lon_ndeg),
   })
@@ -227,12 +242,7 @@ impl Foot {
   }
 
   fn on(here: PlanePoint, index: usize, edge: &[PlanePoint]) -> Self {
-    let (mut distance_um, along, whole) = nearest_on_segment(here, edge);
-    // A floating-point fraction can leave a residual on an exact contact.
-    // Use the same integer test as meet.
-    if along > 0 && along < whole && crate::meet::side(edge[0], edge[1], here) == 0 {
-      distance_um = 0.;
-    }
+    let (distance_um, along, whole) = nearest_on_segment(here, edge);
     Self {
       distance_um,
       index,

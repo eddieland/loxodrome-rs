@@ -153,3 +153,78 @@ fn a_hundred_thousand_pairs_in_random_parks() {
     drop_map(handle);
   }
 }
+
+#[test]
+fn a_post_on_the_search_circle_is_found_in_both_directions() {
+  let mut map = open();
+  // In the plane at (0,0) the line is parallel to (3,4).
+  // The post projects to (37960,52965), so its distance is
+  // (3*52965 - 4*37960)/5 = 1411 µm.
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,null],[742,996,null]]},
+    {"id":"B","plan":[[742,996,null],[0,0,null]]}],
+    "left":[{"id":"P","plan":[341,479]}]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  let [a, b, p] = ["A", "B", "P"].map(|id| map.ids.find(id).unwrap() as i32);
+  judge(map);
+  begin(a, -1);
+  may_look(1.);
+  let point = place_on(p, 0);
+  assert_eq!(all(near_thing(a, kinds(&[kind(p)]), 1411.)), [p]);
+  assert_eq!(all(near_place(point, kinds(&[kind(a)]), 1411.)), [a, b]);
+  for line in [a, b] {
+    assert_eq!(distance_to_thing(point, line), 1411.);
+    assert_eq!(thing_distance(line, p), 1411.);
+  }
+}
+
+#[test]
+fn a_touch_survives_a_change_of_longitude_at_a_half_step() {
+  let y = 60_000_020_000_i64;
+  for x in [0, 40_000, -179_000_000_000_i64] {
+    let mut map = open();
+    let rows = json!({"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[x,y+10000,0],[x-40000,y,0]]},
+      {"id":"B","plan":[[x-30000,y,0],[x-50000,y,0]]}
+    ]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    judge(map);
+    may_look(1.);
+    // The northings at the three ends round to -1114122 µm.
+    assert_eq!(all(crate::session::crossings(0, 1)).len(), 1);
+    assert_eq!(thing_distance(0, 1), 0.);
+    assert_eq!(all(near_thing(0, kinds(&[0]), 0.)), [1]);
+  }
+}
+
+#[test]
+fn interpolating_a_link_cannot_create_reach() {
+  let mut map = open();
+  let rows = json!({"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,0,0],[0,2,0]]},
+    {"id":"B","plan":[[1,0,0],[1,2,0]]}
+  ]});
+  edit(&mut map, &rows.to_string()).unwrap();
+  judge(map);
+  may_look(1.);
+  let middle = place_along(1, crate::session::line_length(1) / 2.);
+  let wanted = kinds(&[0]);
+  assert_eq!(near_place(middle, wanted, M), -1);
+  assert_eq!(reason(), Some((crate::judge::BEYOND_REACH, 1)));
+  assert_eq!(all(near_place(middle, wanted, M - 111.)), [1, 0]);
+}
+
+#[test]
+fn the_meridian_of_a_polar_pin_comes_from_the_colatitudes() {
+  for pole in [-90_000_000_000_i64, 90_000_000_000] {
+    let mut map = open();
+    let rows = json!({"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,pole-pole.signum(),0],[90_000_000_000_i64,pole-2*pole.signum(),0]]}
+    ]});
+    edit(&mut map, &rows.to_string()).unwrap();
+    judge(map);
+    let middle = place_along(0, crate::session::line_length(0) / 2.);
+    // The two horizontal radii are in ratio 1:2. atan(2), to a nanodegree.
+    assert_eq!(crate::session::place_lon_ndeg(middle), 63_434_948_823.);
+  }
+}
