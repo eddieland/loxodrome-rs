@@ -1,0 +1,118 @@
+"""Solve the intersections in a drawing grid before putting either line on Earth."""
+
+import math
+import random
+from contextlib import closing
+from fractions import Fraction
+from pathlib import Path
+
+from loxodrome.rules import core
+from loxodrome.rules.load import schema_at
+from loxodrome.rules.run import Map
+
+Point = tuple[int, int]
+Line = list[Point]
+
+
+def _contacts(a: Point, b: Point, c: Point, d: Point) -> set[Fraction]:
+    # Solve a + t(b-a) = c + u(d-c) for the two parameters.
+    x, y = b[0] - a[0], b[1] - a[1]
+    v, w = d[0] - c[0], d[1] - c[1]
+    p, q = c[0] - a[0], c[1] - a[1]
+    det = x * w - y * v
+    if det:
+        t, u = Fraction(p * w - q * v, det), Fraction(p * y - q * x, det)
+        return {t} if 0 <= t <= 1 and 0 <= u <= 1 else set()
+    if p * y != q * x:
+        return set()
+    # On one straight line the overlap is an interval on either nonconstant axis.
+    i = 0 if x else 1
+    lo, hi = sorted(Fraction(e[i] - a[i], b[i] - a[i]) for e in (c, d))
+    lo, hi = max(lo, Fraction(0)), min(hi, Fraction(1))
+    return {lo, hi} if lo <= hi else set()
+
+
+def _stations(left: Line, right: Line) -> list[Fraction]:
+    return sorted(
+        {
+            i + t
+            for i, (a, b) in enumerate(zip(left, left[1:]))
+            for c, d in zip(right, right[1:])
+            for t in _contacts(a, b, c, d)
+        }
+    )
+
+
+def _meets_itself(line: Line) -> bool:
+    for i, (a, b) in enumerate(zip(line, line[1:])):
+        for j in range(i + 1, len(line) - 1):
+            contacts = _contacts(a, b, line[j], line[j + 1])
+            # Adjacent edges always touch. Their shared run must have length.
+            adjacent = j == i + 1 or (i == 0 and j == len(line) - 2 and line[0] == line[-1])
+            if len(contacts) > int(adjacent):
+                return True
+    return False
+
+
+def _height(z: list[int | None], station: Fraction) -> float | None:
+    i = int(station)
+    a = z[i]
+    if a is None or station == i:
+        return None if a is None else a * 1000
+    b = z[i + 1]
+    return None if b is None else float((a + (station - i) * (b - a)) * 1000)
+
+
+def _line(rng: random.Random) -> Line:
+    line: Line = []
+    size = rng.randint(2, 7)
+    while len(line) < size:
+        p = (rng.randint(-2, 2), rng.randint(-2, 2))
+        if not line or p != line[-1]:
+            line.append(p)
+    return line
+
+
+def _draw(turn: int, line: Line, heights: list[int | None]) -> list[list[int | None]]:
+    result: list[list[int | None]] = []
+    for (x, y), h in zip(line, heights):
+        if turn & 1:
+            x, y = -y, x
+        if turn & 2:
+            x = -x
+        result.append([313 * x + turn * 50000, 101 * y, h])
+    return result
+
+
+def test_crossing_surveys() -> None:
+    schema = schema_at(Path("tests/park"))
+    prop = schema.property(schema.module.Chute, "geometry").number
+    rng = random.Random(318)
+    for _ in range(256):
+        left, right = _line(rng), _line(rng)
+        z = [rng.choice([None, 0, -3, 5, 11]) for _ in left]
+        stations = _stations(left, right)
+        retraced = _meets_itself(left)
+        # Near the equator steps of 313 and 101 ndeg project to 34843.0006
+        # and 11168.0019 µm. Snapping is affine throughout this tiny lattice.
+        for turn in range(4):
+            rows = [
+                {"id": "L", "geometry": _draw(turn, left, z)},
+                {"id": "R", "geometry": _draw(turn, right, [None] * len(right))},
+            ]
+            with closing(Map.of_rows(schema, {"crs": "OGC:CRS84", "chute": rows})):
+                core.begin(0, -1)
+                ticket = core.geometry_of(0, prop, 2)
+                hits = core.crossings(0, 1)
+                assert core.list_count(hits) == len(stations), (rows, stations)
+                own = core.list_count(core.own_crossings(0))
+                assert own >= 0 and bool(own) == retraced, rows
+                for i, t in enumerate(stations):
+                    place = int(core.list_at(hits, i))
+                    wanted = _height(z, t)
+                    assert core.knows_height(ticket, place) == int(wanted is not None), (rows, t)
+                    actual = core.geometry_height(ticket, place)
+                    if wanted is None:
+                        assert math.isnan(actual)
+                    else:
+                        assert math.isclose(actual, wanted, abs_tol=1e-9), (rows, t, wanted, actual)
