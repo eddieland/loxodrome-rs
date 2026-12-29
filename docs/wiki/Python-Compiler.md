@@ -8,6 +8,16 @@ The same source file must work as plain Python for inspection and as a small [[m
 
 The compiler aims to match Python for the constructs it accepts. It rejects `sum` over floats because Python versions can add the numbers in different ways and disagree in the last digits. Use a loop to write the order explicitly. Compiled integers are signed 64-bit values, and overflow stops the rule.
 
+## Python expressions in a port
+
+- `x**2` with an integer base evaluates `x` once and uses one checked multiplication. Unary minus still applies after the power. A float power can differ by a bit from multiplication. For example, on Linux with Python 3.12, `2.759**2` gives `7.612080999999999` and `2.759 * 2.759` gives `7.612081`. Write the product explicitly if that is the reading you want.
+- `items.count(x)` evaluates the argument once and makes one budgeted pass with the compiler's equality test. The integer count needs no second list. A NaN can match by identity in Python, so the compiler guards against that as for membership.
+- `items += more` extends a named list from a compatible list. It pays for each append, with the same storage growth. Aliases see the changes. Taking the starting length once also handles `items += items`.
+- `pop` would shrink a shared list. Even removing the last item in constant time would require revisiting reverse iterators, which keep their starting length. For an indexed removal the tail would also need to move. Use a read at `[-1]` or loop over `reversed(items)` when no removal is needed.
+- A recursive call needs a stack bound and accounting across calls. Python and WebAssembly can run out of stack at different depths. Use a loop and an explicit list of work instead.
+
+A fixed order alone cannot make float `sum` portable. For `[1e16, 1.0, -1e16]` ordinary addition gives zero and Python 3.12's compensated sum gives one. A loop makes the rounding after each addition explicit.
+
 ## The way of a file
 
 | Step | Where | What it does |
@@ -33,7 +43,7 @@ Each refusal suggests a way to rewrite the code. Try the first case with `an_und
 - **Catching an unknown.** A `try` could hide a missing value and turn a gap into a pass.
 - **Implicit conditions.** Say what zero means. Use an explicit test on a quantity or a list.
 - **Unordered values.** Avoid sets and ordering comparisons between things.
-- **Unsupported constructs.** These include dictionaries, powers, user-defined decorators, nested functions, files and wildcard imports.
+- **Unsupported constructs.** These include dictionaries, powers other than integer squares, user-defined decorators, nested functions, files and wildcard imports.
 
 A mistake of the author gets the same care. If a name is not there, the message names the nearest one that is. A quantity that is added to a plain number gets the unit to write.
 

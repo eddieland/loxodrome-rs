@@ -190,6 +190,8 @@ Check intermediate results too. A count can overflow or lose precision before th
 | "It has none" | `None` | `null`. Only what looks in a list gives `undefined`: `list[0]`, `find`, `at` | `None` |
 | The same length, the same thing | `==` | `a.equals(b)`; `===` is refused | `==` |
 
+**In compiled Python**, use `items.count(x)` for comparable entries and `items += more` for a named list and a compatible list. Both names still see the result if they refer to the same list. Use `x**2` for an integer square. For floats write the multiplication explicitly and add in a loop. See [what can change the last bit](docs/wiki/Python-Compiler.md#python-expressions-in-a-port).
+
 **In TypeScript `judge` and what it calls have a part of the language**, and the examples have all of it. There are `const` and `let`, `if`, `for (const one of list)`, `for (let i = 0; …)`, `while`, functions at the top of the file, lists with `map`, `filter`, `find`, `some`, `every`, `reduce`, `entries`, `at`, `includes`, `indexOf`, `slice` and `[...a, ...b]`, `push` to a list that is made in the same function, a fixed table of numbers, texts or quantities at the top, `new Set([…]).has(…)`, and of `Math` `abs`, `ceil`, `floor`, `max`, `min`, `round`, `sqrt` and `trunc`. There is no `try`, `switch`, `class`, `Map`, object of your own, text that is put together, function in a function, or function that calls itself. The message has the place and what to write instead.
 
 - **Only numbers and quantities can be sorted:** `toSorted((a, b) => a - b)`, and `toSorted((a, b) => a.count("mm") - b.count("mm"))`. To sort things by what is measured on them, make a list of that with `map`, sort it, and look with `find` for the thing that has the value.
