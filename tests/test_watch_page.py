@@ -129,6 +129,7 @@ def test_save_error_undo_and_moved_source(tmp_path: Path) -> None:
         assert "mm(300.3)" in step["after"]["lines"][1]
         assert step["after"]["center"] == answer["things"][0]["points"][0]
         assert step["after"]["radius"] == 300.3
+        assert "300.117 mm" in step["after"]["distance"]
         assert answer["before"]["status"] == "Pass" and answer["after"]["status"] == "Finding"
         assert answer["before"]["limits"][0]["reading"] == "1659 mm"
         assert answer["after"]["limits"][0]["condition"] == "at least 1500 mm"
@@ -137,6 +138,7 @@ def test_save_error_undo_and_moved_source(tmp_path: Path) -> None:
             save(text)
             old = receive()
             assert old["state"] == "error" and old["error"].startswith(why)
+            assert "<frozen importlib" not in old["error"]
             assert old["edition"] == good["edition"] and old["changes"] == good["changes"]
             assert _get(url, resource)[0] == 410
         save(original)

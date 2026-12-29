@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -59,10 +60,12 @@ def _follow(watch: _Watch, board: Board, machine: bool) -> int:
         except _Changed:
             continue
         except (SchemaError, ValueError, OSError) as problem:
-            error = f"Build failed\n{problem}"
+            # A loader frame precedes the real location on Python syntax errors.
+            message = re.sub(r"<frozen importlib\.[^>]+>:\d+: ", "", str(problem))
+            error = f"Build failed\n{message}"
             result = {"build": {"error": str(problem)}}
         diff = _diff(last.result if last else {}, result) if edition else []
-        line = json.dumps(dict(result, diff=diff), ensure_ascii=False) if machine else _text(result, diff)
+        line = json.dumps(dict(result, diff=diff), ensure_ascii=False) if machine else error or _text(result, diff)
 
         def settled() -> bool:
             return dict(current, folders={}) == dict(watch.inputs(), folders={}) and not lock.exists()

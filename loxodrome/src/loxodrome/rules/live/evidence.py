@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -192,26 +193,34 @@ def _view(diff: Record) -> Record:
         view[name] = dict(status=STATUS[side["status"]], summary=side["summary"], limits=limits)
     # Keep one local frame. A changed map must never move an old point into
     # the new drawing. The plan is context, not a proof of minimality.
-    view["things"] = _scene(diff)
+    priority = []
     a, b = (steps[first][k] for k in ("before", "after"))
     if a and b and "near" in a and "near" in b:
-        joined = [i for i in b["near"] if i not in a["near"]]
-        left = [i for i in a["near"] if i not in b["near"]]
-        if len(joined) + len(left) == 1:
+        before, after = set(a["near"]), set(b["near"])
+        joined = [i for i in b["near"] if i not in before]
+        left = [i for i in a["near"] if i not in after]
+        priority = joined + left
+        if len(priority) == 1:
             view["reason"] = (
                 f"The search now returns {joined[0]}." if joined else f"The search no longer returns {left[0]}."
             )
+    view["things"] = _scene(diff, priority)
+    if len(priority) == 1 and (center := b.get("center")):
+        for thing in view["things"]:
+            if thing["id"] == priority[0] and thing["shape"] == "point":
+                mm = math.dist(thing["points"][0], center) / 1000
+                b["distance"] = f"{priority[0]} is {mm:.3f} mm from the search centre on this plan."
     return view
 
 
-def _scene(diff: Record) -> list[Record]:
+def _scene(diff: Record, priority: list[str]) -> list[Record]:
     answer = diff["after"]["occurrence"]
     things = {t["id"]: t for t in answer.get("things", [])}
     before = diff["before"]["occurrence"]
     if before.get("origin") == answer.get("origin") and diff["after"]["map"] is None:
         for item in before.get("things", []):
             things.setdefault(item["id"], item)
-    ids = list(answer.get("subjects", []))
+    ids = [*answer.get("subjects", []), *priority]
     for name in ("before", "after"):
         event = diff["steps"][diff["first"]][name]
         if not event:

@@ -3,7 +3,8 @@
 Start in a fresh checkout of this branch. Use a trusted copy. Building a
 rule runs code. Install the [build tools](../CONTRIBUTING.md#build-and-test)
 once and prepare the checkout from the root. This part can take several
-minutes on a cold machine.
+minutes on a cold machine. The first command can stay on **Building**
+while Rust compiles the native library.
 
 ```sh
 uv sync --locked

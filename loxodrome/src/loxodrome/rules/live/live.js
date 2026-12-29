@@ -312,6 +312,7 @@ function plan(scene, things, event) {
     scaleText.textContent = length < 1000 ? length + " mm" : (length / 1000) + " m";
     plot.append(scaleText);
   }
+  if (event?.distance) scene.append(create("p", event.distance, "event"));
   scene.append(create("p", things.map(t => t.id + " · " + t.kind).join("     /     "), "legend"));
 }
 
