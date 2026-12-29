@@ -545,13 +545,23 @@ class Example:
     findings or gaps. A skipped comparison also satisfies that expectation.
     Set `north_up=True` for a rule that depends on north. Otherwise the
     test can turn the example at different locations.
+
+    Use `at_limit=("A", "min_gap_mm")` to require a comparison at equality.
+    Draw a short gap from (0, 0) along positive y. The four locations help
+    whole millimetres land exactly. Still give `fails` if equality fails.
     """
 
     def __init__(
-        self, name: str, things: list[Drawn] | list[list[Drawn]], *expect: Expected, north_up: bool = False
+        self,
+        name: str,
+        things: list[Drawn] | list[list[Drawn]],
+        *expect: Expected,
+        north_up: bool = False,
+        at_limit: tuple[str, str] | None = None,
     ) -> None:
         self.name = name
         self.north_up = north_up
+        self.at_limit = at_limit
         self.things: list[Drawn] = []
         for one in things:
             self.things.extend(one if isinstance(one, list) else [one])
@@ -649,6 +659,7 @@ def section(schema: Schema, rule: Rule, examples: list[Example], measures: Itera
                 ],
                 "expect": [_expected(expected) for expected in one.expect],
                 **({"north_up": True} if one.north_up else {}),
+                **({"at_limit": one.at_limit} if one.at_limit is not None else {}),
             }
             for one in examples
         ],

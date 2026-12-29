@@ -132,7 +132,13 @@ A **gap** means no verdict. Both findings and gaps give `key` and ordered `subje
 
 ## Examples
 
-An example is a small map in meters and what the rule says about it. [`example.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) draws each at four places on the Earth: at the equator, in the middle of the north, near the line where the date changes, and far north. At three of them it is also turned. This can expose a rule that mistakes degrees for lengths. An example that says `north_up` is moved and not turned.
+An example is a small map in meters and what the rule says about it. [`example.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/example.rs) normally draws each at four places on the Earth: at the equator, in the middle of the north, near the line where the date changes, and far north. At three of them it is also turned. This can expose a rule that mistakes degrees for lengths. An example that says `north_up` is moved and not turned.
+
+For `at_limit=("S/P", "max_tether_mm")`, four other origins and quarter turns
+help a short offset up the y axis land on whole millimetres. The
+[check](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/judge/edge.rs)
+observes the ordinary comparison in each order. It requires one comparison
+on that key at exactly the named edge. See [measured errors](https://github.com/eddieland/loxodrome-rs/blob/main/docs/exact-limits.md#drawing-an-edge).
 
 A place in a finding counts as the expected one within 2 mm, since a position lies on a grid. An exact comparison can expect `mm(1500.3)`. Use `.within(mm(0.2))` on an expected finding to allow the drawing to move a little. A change of verdict still fails the example.
 

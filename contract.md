@@ -149,6 +149,21 @@ For the edge tests below, an exact quantity needs a pass and a finding
 each within one named unit of the edge. The verdict must hold in every
 drawing. There is no need to hit equality with a drawn distance.
 
+An example may add `"at_limit": ["A/B", "min_apart_mm"]`. Give the escaped
+key after the rule prefix and an exact quantity limit name (either end of
+a band). Require one comparison on that key in each order at every location.
+The reading in base units must equal the named setting times its unit factor
+for every possible case and link end. An off case, a bound on this reading,
+a gap or a skip cannot show equality. Require a pass for an inclusive edge,
+or a certain finding on that limit for `break_at`. Check `expect` as usual,
+including the finding when equality fails.
+
+Only these examples use the [four edge locations](engine/src/example.rs)
+and quarter turns. For `north_up` use their longitudes at the first edge
+latitude without turning. This helps short offsets along positive y. No
+measurement, comparison or tolerance changes. Older readers reject the new
+field.
+
 On a single limit, `break_at: true` makes equality fail. It is false
 by default. A finding includes `limit.break_at` when true. Examples then
 show a failure at the default and a pass one unit on the allowed side.

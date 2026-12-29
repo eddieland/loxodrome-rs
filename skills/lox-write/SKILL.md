@@ -24,6 +24,10 @@ import it and Ruff can edit it. The wheel builds Python.
 3. Work out the answers by hand first. At **each** edge give a pass and
    a failure. Use adjacent whole values for counts and rounded limits.
    For exact limits put both within one named unit of the edge.
+   For equality, try a short gap from (0, 0) along positive y with
+   `Example("Exactly 2 m", things, at_limit=("A/B", "min_apart_mm"))`.
+   Give the key and exact limit name. All four drawings must measure
+   equality. Include `fails` for `Above` or `Below`.
    Repeat for exceptions. Omit a needed field.
    Check the key, reading and pin. No findings alone cannot prove a pass.
 4. Copy the [complete Python rule and settings](references/bin.md) if needed.

@@ -27,6 +27,20 @@ const HOMES: [[f64; 3]; 4] = [
   [179.999_9, -17.0, 200.0],
   [-40.0, 70.0, 315.0],
 ];
+
+// At these WGS84 latitudes one millimetre spans nine nanodegrees
+// north or ten east at the origin. Rotate the drawing's positive y
+// axis onto each in turn. This helps short offsets land on whole µm.
+// Curvature and the choice of measurement plane still matter.
+const NORTH: f64 = 43.942_073_578;
+const EAST: f64 = 26.138_528_729;
+const EDGE_HOMES: [[f64; 3]; HOMES.len()] = [
+  [0., -NORTH, 0.],
+  [100., -EAST, 90.],
+  [179.999_9, NORTH, 180.],
+  [-40., EAST, 270.],
+];
+
 /// So far may a place be from where the example says, in micrometers.
 const NEAR_UM: f64 = 2_000.0;
 
@@ -41,6 +55,14 @@ pub(crate) struct Example {
   /// It is never turned, for a rule that compares with north.
   #[serde(default)]
   north_up: bool,
+  /// Escaped key after the rule prefix, and the exact limit name.
+  #[serde(default, deserialize_with = "edge")]
+  at_limit: Option<(String, String)>,
+}
+
+// A present but malformed assertion (including null) must never disappear.
+fn edge<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<(String, String)>, D::Error> {
+  Deserialize::deserialize(d).map(Some)
 }
 
 /// A thing, with positions in meters east and north. What `values` do not name
@@ -107,7 +129,7 @@ pub fn drawings(rule: i32, require_finding: bool) -> Result<usize, String> {
 #[doc = "built-in settings. Drop the map after [`example_differs`].\n\n# Errors"]
 /// Closed rule, invalid index, impossible drawing or unexpected schema defect.
 pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
-  let map = on(rule, |rule| {
+  let (map, edge) = on(rule, |rule| {
     let (example, home) = rule.example(number)?;
     let drawn = example
       .draw(&rule.schema, home)
@@ -129,13 +151,13 @@ pub fn example_open(rule: i32, number: usize) -> Result<i32, String> {
         ));
       }
     }
-    Ok(map)
+    Ok((map, example.at_limit))
   })?;
   let map = with(|session| session.hold_map(map));
   // Whatever a profile says, an example is judged by what the rule was built
   // with.
   on(rule, |rule| {
-    rule.draws(map);
+    rule.draws(map, edge);
     Ok(map)
   })
 }
@@ -151,7 +173,8 @@ pub fn example_differs(rule: i32, number: usize) -> Result<String, String> {
   let said = crate::judge::example_answers(rule)?;
   on(rule, |rule| {
     let (example, home) = rule.example(number)?;
-    let mut differs = example.differs(rule, home, &said).err();
+    let edge = rule.check_edge();
+    let mut differs = example.differs(rule, home, &said).and(edge).err();
     let declared = &rule.section.rule;
     if differs.is_none()
       && (!declared.numbers.is_empty() || !declared.ends.is_empty() || declared.limit.break_at)
@@ -189,21 +212,32 @@ impl crate::judge::Rule {
   fn example(&self, number: usize) -> Result<(Example, [f64; 3]), String> {
     let example = self.section.examples.get(number / HOMES.len());
     let example = example.cloned().ok_or("there is no such example")?;
-    let [lon, lat, turned] = HOMES[number % HOMES.len()];
-    let turned = if example.north_up { 0.0 } else { turned };
-    Ok((example, [lon, lat, turned]))
+    let home = example.home(number);
+    Ok((example, home))
   }
 }
 
 impl Example {
+  fn home(&self, number: usize) -> [f64; 3] {
+    let at = number % HOMES.len();
+    if self.at_limit.is_some() {
+      let [lon, lat, turn] = EDGE_HOMES[at];
+      return if self.north_up {
+        [lon, -NORTH, 0.]
+      } else {
+        [lon, lat, turn]
+      };
+    }
+    let [lon, lat, turn] = HOMES[at];
+    [lon, lat, if self.north_up { 0. } else { turn }]
+  }
+
   /// A text about it, with where it was drawn away from the equator.
   fn about(&self, number: usize, text: &str) -> String {
-    let at = number % HOMES.len();
-    let [lon, lat, turned] = HOMES[at];
-    let place = if at == 0 {
+    let [lon, lat, turned] = self.home(number);
+    let place = if [lon, lat, turned] == HOMES[0] {
       String::new()
     } else {
-      let turned = if self.north_up { 0.0 } else { turned };
       format!(", drawn at {lon} longitude, {lat} latitude and turned by {turned} degrees")
     };
     format!("{}{place}: {text}", self.name)
@@ -433,6 +467,7 @@ mod tests {
       things: Vec::new(),
       expect: Vec::new(),
       north_up: true,
+      at_limit: None,
     };
     assert_eq!(
       example.about(2, "no finding"),
@@ -440,3 +475,6 @@ mod tests {
     );
   }
 }
+
+#[cfg(test)]
+mod sweep;

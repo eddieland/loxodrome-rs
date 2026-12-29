@@ -532,6 +532,36 @@ fn a_rule_that_does_not_fit_is_refused() {
 }
 
 #[test]
+fn equality_needs_an_exact_active_limit_and_a_fresh_comparison() {
+  let mut section = section();
+  for bad in [Value::Null, json!(true), json!(["a"]), json!(["a", 100])] {
+    section["examples"][0]["at_limit"] = bad;
+    assert!(open(&section).is_err());
+  }
+  section["examples"][0]["at_limit"] = json!(["a", "min_width_mm"]);
+  let run = |section: &Value| {
+    let rule = open(section).unwrap();
+    example_open(rule, 0).unwrap();
+    judge(rule, &[2], width);
+    example_differs(rule, 0).unwrap()
+  };
+  assert!(run(&section).contains("exact quantity"));
+  section["rule"]["limit"]["exact"] = json!(true);
+  assert_eq!(run(&section), "");
+  let rule = open(&section).unwrap();
+  example_open(rule, 0).unwrap();
+  judge(rule, &[2], width);
+  assert_eq!(example_differs(rule, 0).unwrap(), "");
+  assert!(example_differs(rule, 0).unwrap().contains("no comparison"));
+  judge(rule, &[2], |_, _| Some(100_000_f64.next_up()));
+  assert!(example_differs(rule, 0).unwrap().contains("measured"));
+  section["examples"][0]["things"][0]["values"]["sort"] = json!("x");
+  assert!(run(&section).contains("50 expected"));
+  section["examples"][0]["at_limit"] = json!(["a", "min_typo_mm"]);
+  assert!(run(&section).contains("exact quantity"));
+}
+
+#[test]
 fn examples_are_judged_like_any_map() {
   let mut section = section();
   let rule = open(&section).unwrap();

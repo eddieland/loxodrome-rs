@@ -7,14 +7,29 @@ from copy import copy
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import AtMost, Band, Example, Length, Measured, SchemaError, also, core, draw, fails, mm
+from loxodrome.rules import (
+    Above,
+    AtLeast,
+    AtMost,
+    Band,
+    Drawn,
+    Example,
+    Length,
+    Measured,
+    SchemaError,
+    also,
+    core,
+    draw,
+    fails,
+    mm,
+)
 from loxodrome.rules.check import check
 from loxodrome.rules.keep import replay
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Map
 
 from example.judge import judge
-from tests.park.kinds import Chute
+from tests.park.kinds import Chute, Post, Slide
 
 PARK = Use(Path("tests/park"))
 SCHEMA = PARK.schema
@@ -27,6 +42,84 @@ def test_unmarked_limits_keep_the_old_section() -> None:
         assert "comparison" not in section
         assert "exact" not in section["limit"]
         assert all("exact" not in number for number in section["numbers"])
+
+
+def test_exact_gap_requires_the_real_reading_in_every_drawing() -> None:
+    passage = copy(PARK.rule("post.passage"))
+    passage.rule = copy(passage.rule)
+    passage.rule.limit = AtLeast("min_apart_mm", Length, exact=True)
+    passage.settings = 'severity = "error"\nmin_apart_mm = 2000\nwhy = "Clearance"\n'
+    post = draw(Post, "P", [(0, 0)])
+    a = draw(Slide, "A", [(0, 0), (10, 0)], posts=["P"])
+
+    def sides(y: float) -> list[Drawn]:
+        return [post, a, draw(Slide, "B", [(0, y), (10, 5)], posts=["P"])]
+
+    edge = Example("Exactly 2 m", sides(2))
+    short = fails("P", mm(1999), at=(0, 0), beside=(0, 1.999)).within(mm(0.2))
+    passage.examples = [edge, Example("1.999 m", sides(1.999), short), Example("2.001 m", sides(2.001))]
+    assert "1999.957 mm" in check(SCHEMA, passage)[0]
+    edge.at_limit = ("P", "min_apart_mm")
+    assert not check(SCHEMA, passage)
+    # The original equatorial drawing stays below the limit on a live map.
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [dict(id="P", geometry=[0, 0])],
+        "slide": [
+            dict(id="A", geometry=[[0, 0], [89832, 0]], posts=["P"]),
+            dict(id="B", geometry=[[0, 18087], [89832, 45218]], posts=["P"]),
+        ],
+        "net": [],
+    }
+    with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, passage)) as judge:
+        [finding] = judge.all().findings
+        assert finding["measured"] == 1999.957
+    edge.at_limit = ("A", "min_apart_mm")
+    assert "no comparison" in check(SCHEMA, passage)[0]
+    edge.at_limit = ("P", "min_apart_mm")
+    edge.things = sides(2.001)
+    assert "2001 mm measured" in check(SCHEMA, passage)[0]
+    edge.things = [post, a]
+    assert "no comparison" in check(SCHEMA, passage)[0]
+    edge.things = sides(2)
+    measure = passage.judge
+
+    def too_wide(post: Post) -> Measured:
+        answer = measure(post)
+        assert isinstance(answer.value, Length)
+        answer.value += mm(1)
+        return answer
+
+    passage.judge = too_wide
+    assert "2001 mm measured" in check(SCHEMA, passage)[0]
+    passage.judge = measure
+    passage.rule.limit = Above("min_apart_mm", Length, exact=True)
+    assert "a finding that is not expected" in check(SCHEMA, passage)[0]
+    edge.expect = (fails("P", mm(2000), at=(0, 0), beside=(0, 2)),)
+    assert not check(SCHEMA, passage)
+    edge.things = sides(1.999)
+    edge.expect = (fails("P", mm(2000), at=(0, 0)).within(mm(2)),)
+    assert "1999 mm measured" in check(SCHEMA, passage)[0]
+
+
+def test_the_named_edge_can_be_an_additional_limit_or_either_end_of_a_band() -> None:
+    ride = copy(PARK.rule("chute.run"))
+    ride.settings += '\n[comparison]\nmax_end_mm="exact"\n'
+    ride.examples = [copy(example) for example in ride.examples]
+    ride.examples[0].at_limit = ("C", "max_end_mm")
+    ride.examples[4].at_limit = ("C", "max_end_mm")  # 450 with staff
+    assert not check(SCHEMA, ride)
+    ride.examples[0].at_limit = ("C", "max_start_mm")
+    assert "exact quantity" in check(SCHEMA, ride)[0]
+
+    band = copy(PARK.rule("chute.band"))
+    band.settings += '\n[comparison]\nlevel_mm="exact"\n'
+    band.examples = [copy(example) for example in band.examples]
+    band.examples[0].at_limit = ("A@B", "level_mm")
+    band.examples[3].at_limit = ("A@B", "room_mm")
+    assert not check(SCHEMA, band)
+    band.examples[3].at_limit = ("A@B", "level_mm")
+    assert "1000 expected" in check(SCHEMA, band)[0]
 
 
 def test_mixed_readings_and_exceptions_follow_their_own_edges() -> None:

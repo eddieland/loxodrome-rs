@@ -167,11 +167,19 @@ impl Told {
           self.wrong(format!("example {text}"));
         }
         if differs.iter().any(|text| tried.almost(text)) {
-          self.look(
-            "a value is off by very little. If it comes from a size or a ratio, that is why: a position lies on \
+          if tried.has_exact_limit() {
+            self.look(
+              "a drawing can move across an exact limit. For equality, draw a short gap from (0, 0) along positive y \
+               and use at_limit (atLimit in TypeScript) with the key and limit name. Otherwise test both sides \
+               with room for the grid. Keep the full reading",
+            );
+          } else {
+            self.look(
+              "a value is off by very little. If it comes from a size or a ratio, that is why: a position lies on \
              0.1 mm, and an example is drawn at four places. Count in a unit that is large enough, and round to the \
              nearest one, because rounding down makes 9.99 of exactly 10",
-          );
+            );
+          }
         }
       }
       Err(error) => self.wrong(error),
@@ -389,12 +397,7 @@ impl Told {
       }
     }
     let declared = &tried.section["rule"];
-    let exact = std::iter::once(&declared["limit"])
-      .chain(declared["numbers"].as_array().into_iter().flatten())
-      .any(|n| {
-        (n["of"].is_string() || n["value"]["of"].is_string())
-          && (n["exact"] == true || declared["comparison"][text(&n["name"])] == "exact")
-      });
+    let exact = tried.has_exact_limit();
     let missing = loxodrome_engine::session::missing_tables(vec![(rule.id().to_owned(), rule.first_kinds())]);
     for table in missing.keys() {
       self.look(crate::judging::absent_table(table));
@@ -887,6 +890,16 @@ impl Tried<'_> {
       new
     };
     all.iter().filter(is_first).collect()
+  }
+
+  fn has_exact_limit(&self) -> bool {
+    let declared = &self.section["rule"];
+    std::iter::once(&declared["limit"])
+      .chain(declared["numbers"].as_array().into_iter().flatten())
+      .any(|n| {
+        (n["of"].is_string() || n["value"]["of"].is_string())
+          && (n["exact"] == true || declared["comparison"][text(&n["name"])] == "exact")
+      })
   }
 
   fn is_largest(&self) -> bool {

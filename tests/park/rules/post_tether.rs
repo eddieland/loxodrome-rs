@@ -14,6 +14,7 @@ pub fn examples() -> Vec<Example> {
   let slide = || Slide::draw("S", &[(0., 0.), (0., 2.)]).with(Frame::POSTS, "P");
   let post = |x| Post::draw("P", &[(x, 0.)]);
   vec![
+    example("Exactly 1.5 m", [slide(), Post::draw("P", &[(0., 1.5)])]).at_limit("S/P", "max_tether_mm"),
     example("Just short", [slide(), post(1.4997)]),
     example("Just long", [slide(), post(1.5003)])
       .fails("S/P", mm(1500.3), (1.5003, 0.))

@@ -739,6 +739,7 @@ export interface Example {
   readonly things: readonly Drawn[];
   readonly expect: readonly Expected[];
   readonly north_up?: true;
+  readonly at_limit?: readonly [string, string];
 }
 
 /** A small map and its expected findings and gaps. An empty list also allows skips. */
@@ -746,6 +747,10 @@ export const example = (name: string, things: readonly Drawn[], ...expect: Expec
 
 /** An example is judged at several places on the Earth, and turned there. This one is not, for a rule that compares with north. */
 export const northUp = (example: Example): Example => ({ ...example, north_up: true });
+
+/** Require a comparison at equality. Draw short gaps from (0, 0) along positive y.
+ * Still give fails if equality fails. */
+export const atLimit = (example: Example, on: string, limit: string): Example => ({ ...example, at_limit: [on, limit] });
 
 /** A finding or a gap. Keep one type so an inferred list can contain both. */
 export interface ExampleCheck extends Expected {
@@ -818,9 +823,10 @@ export function _said(rule: Rule, about: Files) {
       ...(reach && { reach: plain(reach) }),
       ...(rule.horizon !== undefined && { horizon: plain(rule.horizon) }),
     },
-    examples: examples.map(({ name, things, expect, north_up }) => ({
+    examples: examples.map(({ name, things, expect, north_up, at_limit }) => ({
       name,
       ...(north_up && { north_up }),
+      ...(at_limit && { at_limit }),
       things: things.map(({ kind, id, values }) => ({
         kind: kind._table,
         id,

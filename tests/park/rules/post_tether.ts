@@ -1,5 +1,5 @@
 /** How long is the tether from the start of a frame to each post? */
-import { Length, atMost, draw, example, fails, mm, noVerdict, rule } from "loxodrome/rules";
+import { Length, atLimit, atMost, draw, example, fails, mm, noVerdict, rule } from "loxodrome/rules";
 import { Frame, Post, Slide } from "../kinds.ts";
 
 const slide = draw(Slide, "S", [[0, 0], [0, 2]], { posts: ["P"] });
@@ -14,6 +14,7 @@ export default rule({
   },
 
   examples: [
+    atLimit(example("Exactly 1.5 m", [slide, draw(Post, "P", [[0, 1.5]])]), "S/P", "max_tether_mm"),
     example("Just short", [slide, draw(Post, "P", [[1.4997, 0]])]),
     example(
       "Just long",

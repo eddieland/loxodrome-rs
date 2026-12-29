@@ -7,6 +7,7 @@
 //! example runs with just `loxodrome-engine`, `loxodrome-digest` and
 #![doc = include_str!("docs/judge-overview.md")]
 
+mod edge;
 pub mod explain;
 pub mod pieces;
 mod reuse;
@@ -131,6 +132,7 @@ pub(crate) struct Rule {
   settings: Settings,
   /// The map of the example that was opened last.
   drawn: Option<i32>,
+  edge: Option<edge::Check>,
   /// The exceptions that said something about what was judged on a map, and
   /// whether the rule was on there.
   met: Met,
@@ -883,6 +885,7 @@ impl Rule {
       settings: own.clone(),
       own,
       drawn: None,
+      edge: None,
       met: Met::default(),
       reach,
       unit,
@@ -926,7 +929,8 @@ impl Rule {
   }
 
   /// The map of one of its examples is open from now on.
-  pub fn draws(&mut self, map: i32) {
+  pub fn draws(&mut self, map: i32, edge: Option<(String, String)>) {
+    self.edge = edge.map(|(on, name)| edge::Check::new(&self.section.rule.id, on, name));
     self.drawn = Some(map);
   }
 
@@ -1463,6 +1467,10 @@ impl Rule {
       return Err("declare the horizon on the rule".into());
     }
     let verdict = self.verdict(&readings, bound.as_ref());
+    if drawn && let Some(edge) = &mut self.edge {
+      let key = with(|s| Self::key(s, &rule.id, first, second, emitted));
+      edge.observe(&key, &self.ends, &readings, bound.is_some(), &verdict);
+    }
     let evidence = if self.trace.is_some() {
       self.explain_comparison(&readings, bound.as_ref(), &verdict, place, emitted)
     } else {

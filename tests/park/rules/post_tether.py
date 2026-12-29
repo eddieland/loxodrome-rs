@@ -12,6 +12,7 @@ def post_tether(frame: Frame, post: Post) -> Measured:
 _slide = draw(Slide, "S", [(0, 0), (0, 2)], posts=["P"])
 
 EXAMPLES = [
+    Example("Exactly 1.5 m", [_slide, draw(Post, "P", [(0, 1.5)])], at_limit=("S/P", "max_tether_mm")),
     Example("Just short", [_slide, draw(Post, "P", [(1.4997, 0)])]),
     Example(
         "Just long",

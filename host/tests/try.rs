@@ -434,6 +434,21 @@ fn a_size_is_a_little_off_and_not_the_same_everywhere() {
 }
 
 #[test]
+fn a_near_miss_on_an_exact_limit_keeps_the_full_reading() {
+  let about = json!({
+    "properties": [["pit", "depth"]],
+    "rule": {"numbers": [], "comparison":{"min_mm":"exact"},
+      "id": "pit.deep", "version": 1, "text": "Deep.", "kind": "pit", "link": null,
+      "limit": {"name": "min_mm", "value": mm(2000), "stricter": -1, "why": "So"}, "exceptions": [],
+    },
+    "examples": [example(1999, false), example(1900, true)],
+  });
+  let report = told("exact", about, &format!("{DEPTH} (i32.const 0)"), &pits(&[]));
+  says(&report, "look", &["at_limit", "nothing that this rule judges"]);
+  assert!(!report["look"].to_string().contains("round"));
+}
+
+#[test]
 fn what_a_map_shows_about_a_rule() {
   let body = format!("{DEPTH} (i32.const 0)");
   let look = |name: &str, map: &[Option<i64>], text: &str| {

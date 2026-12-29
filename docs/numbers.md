@@ -58,8 +58,13 @@ to the expected finding in Python or TypeScript, or `.within(mm(0.2))`
 after `.fails(…)` in Rust. This allows variation in the example's
 number alone. The checker compares in base units. Both ends of the
 tolerance pass. The verdict must hold at every test location. Use a
-known quantity to test equality. Leave room for the grid when testing
-a drawing on either side. Where the checker requires an edge pair,
+known quantity to test equality or draw a short gap from (0, 0) along
+positive y. Add `at_limit=("S/P", "max_tether_mm")` to the Python example,
+`atLimit(example(…), "S/P", "max_tether_mm")` in TypeScript or
+`.at_limit("S/P", "max_tether_mm")` in Rust. The [four locations](exact-limits.md#drawing-an-edge)
+help whole millimetres land exactly. A skip or any difference fails the
+example. Still give `fails` for `Above` or `Below`.
+Leave room on either side. Where the checker requires an edge pair,
 give a pass and a failure within one named unit of each exact edge.
 
 ## When equality fails

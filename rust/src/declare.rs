@@ -365,6 +365,16 @@ impl Example {
     self
   }
 
+  /// Require one comparison at equality for this key and exact limit.
+  /// Draw a short gap from (0, 0) along positive y. Four locations help
+  /// whole millimetres land exactly. Still use [`Self::fails`] if equality
+  /// fails.
+  #[must_use]
+  pub fn at_limit(mut self, on: &str, limit: &str) -> Self {
+    self.0["at_limit"] = json!([on, limit]);
+    self
+  }
+
   fn expect(mut self, one: Json) -> Self {
     self.0["expect"].as_array_mut().expect("it is a list").push(one);
     self
