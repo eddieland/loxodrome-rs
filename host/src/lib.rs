@@ -850,12 +850,8 @@ impl Rule {
           }
           return Err(why);
         }
-        if other != NEXT {
-          match self.tracking {
-            instant::Tracking::Calls => self.record_call(),
-            instant::Tracking::Preview => self.check_preview_cost()?,
-            _ => {}
-          }
+        if self.tracking == instant::Tracking::Calls && other != NEXT {
+          self.record_call();
         }
       }
       if let Some(batch) = &mut self.batch
@@ -868,11 +864,16 @@ impl Rule {
   }
 
   fn one(&mut self, first: i32, second: i32) -> Result<(), String> {
+    let answer = self.running.judge(first, second);
+    // A blocked read replaces the instance below. Its budget survives
+    // the restart, but the last call's step count does not.
+    if self.tracking == instant::Tracking::Preview {
+      self.check_preview_cost()?;
+    }
     let Self {
       number, running, asked, ..
     } = self;
     let number = *number;
-    let answer = running.judge(first, second);
     if asked.judged > 0 {
       asked.steps += running.steps;
       asked.words += running.words;

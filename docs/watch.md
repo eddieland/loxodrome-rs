@@ -57,7 +57,9 @@ near a limit, run `lox watch RULE --once --map MAP` to check the usual
 build even if the preview finished. Use `lox profile` for step counts.
 Watch uses the usual build if environment variables override the
 `watch` or `rule` profile, change inherited debug assertions or set
-`CARGO_ENCODED_RUSTFLAGS`.
+`CARGO_ENCODED_RUSTFLAGS`. Cargo configuration files with custom profiles
+or includes also select the usual build. On Python 3.10, without a
+standard TOML reader, watch does so for any Cargo configuration file.
 Only the live watcher uses the preview. It cannot be saved in a kept run
 or shipped by the regular build.
 

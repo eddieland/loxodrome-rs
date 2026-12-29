@@ -111,6 +111,12 @@ about = "A post."
 holds = "point"
 required = true
 about = "Centre."
+[kind.Tree]
+about = "A tree."
+[kind.Tree.geometry]
+holds = "point"
+required = true
+about = "Trunk."
 "#,
     )?;
     let section = json!({
@@ -160,6 +166,33 @@ about = "Centre."
     examples.running.steps = 0;
     examples.running.cap(crate::STEPS / 2);
     assert!(examples.check_preview_cost().is_err());
+    Ok(())
+  }
+
+  #[test]
+  fn confirm_an_expensive_call_even_if_a_read_blocks() -> Result<(), String> {
+    let (layout, mut rule) = module(
+      r#"
+      (global.set $calls (i32.const 20000))
+      (loop $spend
+        (drop (call $count (local.get $k)))
+        (global.set $calls (i32.sub (global.get $calls) (i32.const 1)))
+        (br_if $spend (global.get $calls)))
+      (drop (call $add (local.get $k) (f64.const 1)))
+      (drop (call $near (local.get $first) (local.get $k) (f64.const 1000000)))"#,
+    )?;
+    let rows = json!({"crs":"OGC:CRS84","post":[{"id":"P","geometry":[0,0]}]});
+    let map = open_map(&layout, &rows.to_string())?;
+    assert_eq!(rule.watched_report("")?["stopped"], json!([]));
+    assert_eq!(rule.asked().no_verdict, 1);
+    rule.follow_preview();
+    rule.lay(&layout, "", "")?;
+    let report = rule.watched_report("")?;
+    assert_eq!(
+      report["stopped"][0]["why"],
+      "check the step budget with the ordinary build"
+    );
+    loxodrome_engine::session::drop_map(map);
     Ok(())
   }
 

@@ -18,7 +18,7 @@ from typing import Any
 from loxodrome import _loxodrome_rs
 from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.watch_build import Compiler, Module, fingerprint
+from loxodrome.rules.watch_build import Compiler, Module, cargo_configs, fingerprint
 
 Record = dict[str, Any]
 Stamp = tuple[int, int, int, int]
@@ -152,6 +152,8 @@ class _Watch:
             tools.append(Path(shutil.which("node") or "node"))
         if file.suffix == ".rs" or (self.use / "measures/Cargo.toml").is_file():
             tools.extend(Path(shutil.which(name) or name) for name in ("make", "rustc", "cargo"))
+        if file.suffix == ".rs":
+            tools.extend(path for path in cargo_configs() if path.is_absolute())
         self.tools = {str(p): _stamp(p) for p in tools}
         self.dirs: dict[Path, Stamp | None] = {}
         self.paths: list[str] = []
@@ -192,7 +194,16 @@ class _Watch:
                 self.scan(Path("typescript"), (".mjs", ".ts"))
                 self.paths.extend(["node_modules/.package-lock.json", "node_modules/typescript/package.json"])
             if self.file.suffix == ".rs" or (self.use / "measures/Cargo.toml").is_file():
-                self.paths.extend(["Cargo.lock", "Cargo.toml", "Makefile", "rust-toolchain.toml", ".cargo/config.toml"])
+                self.paths.extend(
+                    [
+                        "Cargo.lock",
+                        "Cargo.toml",
+                        "Makefile",
+                        "rust-toolchain.toml",
+                        ".cargo/config",
+                        ".cargo/config.toml",
+                    ]
+                )
                 for crate in ("engine", "rust", "loxodrome-rs", "schema", "digest"):
                     self.scan(Path(crate), (".rs", ".toml"))
         paths = [*self.paths, *self.compiler.imports, str(self.file), str(self.settings), str(self.use / "schema.toml")]

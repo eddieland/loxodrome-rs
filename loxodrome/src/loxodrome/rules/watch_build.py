@@ -21,6 +21,31 @@ from loxodrome.rules.fuzz.builds import Builds, TreeReader
 from loxodrome.rules.load import printed
 
 
+def cargo_configs() -> list[Path]:
+    """Cargo reads the checkout, every ancestor and its own home."""
+    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).absolute()
+    folders = [Path(".cargo"), *(path / ".cargo" for path in Path.cwd().parents), home]
+    return [folder / name for folder in folders for name in ("config", "config.toml")]
+
+
+def _custom_profile() -> bool:
+    for path in cargo_configs():
+        if not path.is_file():
+            continue
+        if sys.version_info < (3, 11):
+            return True
+        import tomllib
+
+        try:
+            with path.open("rb") as stream:
+                config = tomllib.load(stream)
+        except (OSError, ValueError):
+            return True
+        if "profile" in config or "include" in config:
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class Module:
     """The exact output of one settled build, independent of the open map."""
@@ -98,9 +123,6 @@ class Compiler:
         typescript = (
             self.live and self.reusable and self.file.suffix == ".ts" and Path("node_modules/typescript").is_dir()
         )
-        if typescript and base != self.staged:
-            # Also replace the checker when any helper or tool changes.
-            self.close()
         # The two profiles need the same overflow and assertion behaviour.
         # Encoded flags take precedence even over the recipe's RUSTFLAGS.
         preview = (
@@ -110,7 +132,12 @@ class Compiler:
             and "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS" not in os.environ
             and "CARGO_PROFILE_SMALL_DEBUG_ASSERTIONS" not in os.environ
             and not any(key.startswith(("CARGO_PROFILE_WATCH_", "CARGO_PROFILE_RULE_")) for key in os.environ)
+            and not _custom_profile()
         )
+        # Replace a checker when helpers change. A Cargo config edit
+        # can also move a warm preview back to the ordinary build.
+        if (typescript and base != self.staged) or (self.file.suffix == ".rs" and not preview):
+            self.close()
         warm = typescript or (self.live and sys.platform == "linux" and (self.file.suffix == ".py" or preview))
         refresh = (
             not typescript

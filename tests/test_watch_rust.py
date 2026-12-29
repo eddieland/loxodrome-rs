@@ -39,6 +39,12 @@ def test_private_preview_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         Path("said").write_text(json.dumps(dict(json.loads(fixture.section), stamp=123)))
         with pytest.raises(SchemaError, match="built from something else"):
             session.build(False, b"")
+        Path(".cargo").mkdir()
+        for name in ("config.toml", "config"):
+            config = Path(".cargo", name)
+            config.write_text("[profile.rule]\ndebug-assertions = true\n")
+            assert not session.build(False, b"").preview
+            config.unlink()
     finally:
         session.close()
     final = Compiler(work, file).build(False, b"")
@@ -56,7 +62,7 @@ def test_private_preview_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
             overridden = Compiler(work, file)
             overridden.live = True
             assert not overridden.build(False, b"").preview
-    assert Path("targets").read_text().splitlines() == ["watch-rust"] * 3 + ["foreign-lines"] * 6
+    assert Path("targets").read_text().splitlines() == ["watch-rust"] * 3 + ["foreign-lines"] * 8
 
 
 @pytest.mark.parametrize("failure", ["example", "stopped", "trial", "load"])
