@@ -610,6 +610,16 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
   }
 
   #[test]
+  fn a_minus_can_make_the_integer_fit() {
+    asks("x = mm(-9223372036854775808)", &json!({})).unwrap();
+    for value in ["9223372036854775808", "-9223372036854775809", "-(-9223372036854775808)"] {
+      let body = BODY.replace("mm(1)", &format!("mm({value})"));
+      let problem = wrong(&format!("{NOTE}{body}"));
+      assert!(problem.contains("64 bits"), "{problem}");
+    }
+  }
+
+  #[test]
   fn a_module_names_the_measurements_that_it_asks() {
     let editions = json!({ "sag": "1", "spread": "2" });
     let named = |line: &str| asks(line, &editions).unwrap();

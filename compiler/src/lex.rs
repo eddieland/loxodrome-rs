@@ -6,7 +6,7 @@ use crate::ast::Span;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
   Name(String),
-  Int(i64),
+  Int(u64),
   Float(f64),
   Text(String),
   Sign(&'static str),

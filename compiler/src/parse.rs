@@ -5,6 +5,11 @@ use crate::ast::{Block, Class, Constant, Do, Each, Expr, File, Function, Kind, P
 use crate::lex::{Token, lex};
 
 type Read<T> = Result<T, Problem>;
+
+fn overflow(at: Span) -> Problem {
+  Problem::new(at, "this is no number that fits into 64 bits")
+}
+
 /// By place, and by name.
 type Arguments = (Vec<Expr>, Vec<(String, Expr)>);
 
@@ -890,9 +895,17 @@ impl Parser {
   fn minus(&mut self) -> Read<Expr> {
     let at = self.here();
     if self.takes("-") {
+      // The magnitude of the smallest signed integer only fits after the minus.
+      if self.word().0 == Token::Int(i64::MIN.unsigned_abs()) {
+        self.at += 1;
+        return Ok(Expr {
+          at: at.to(self.before()),
+          kind: Kind::Int(i64::MIN),
+        });
+      }
       let value = self.deeper(Self::minus)?;
       let kind = match value.kind {
-        Kind::Int(value) => Kind::Int(-value),
+        Kind::Int(value) => Kind::Int(value.checked_neg().ok_or_else(|| overflow(at))?),
         Kind::Float(value) => Kind::Float(-value),
         _ => Kind::Minus(Box::new(value.clone())),
       };
@@ -1057,7 +1070,7 @@ impl Parser {
     let (word, at) = self.word().clone();
     self.at += 1;
     let kind = match word {
-      Token::Int(value) => Kind::Int(value),
+      Token::Int(value) => Kind::Int(i64::try_from(value).map_err(|_| overflow(at))?),
       Token::Float(value) => Kind::Float(value),
       Token::Text(mut text) => {
         // Two texts side by side are one.
