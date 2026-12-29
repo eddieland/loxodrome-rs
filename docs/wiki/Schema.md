@@ -144,3 +144,32 @@ Each language gives kinds and quantities distinct types. A weight cannot stand i
 - **A printer that reads something that the layout does not have.** Then two languages can have two meanings for one schema.
 - **Something new in the layout that a rule can see, and that the digest leaves out.** A module could read the wrong property. The test `what_a_rule_cannot_see_does_not_count` has the list of what may be left out.
 - **A default that is new.** What is false or empty does not count in the digest. So a new name in the layout may only be written where it says something other than before.
+
+## Several wrong properties
+
+The reader needs valid TOML, names, units of measure and kind declarations
+before it can check dependencies. It then reports the first error on each
+declared property, in order, once even if inherited. A broken forward target
+already explains a failed reverse lookup. Later checks such as `limits_by`
+wait until the properties are sound. A missing key points to the table.
+
+Try these edits to a copy of [the nightly park](https://github.com/eddieland/loxodrome-rs/blob/main/example/nightly/schema.toml).
+
+```diff
+-unit = "mm"
++unit = "kg"
+-link = "Pit"
++link = "Pool"
+```
+
+Change both links. Previously only `13: Pit.depth` was reported. Now
+`lox-schema layout nightly.toml` stops with all three lines.
+
+```text
+lox-schema: nightly.toml:15: Pit.depth is a Length, which has no unit "kg". It has: um, mm, cm, m, km, in, ft
+nightly.toml:28: Chute.into links to "pool". The kinds are: Pit, Chute, Search, Visit
+nightly.toml:35: Search.pit links to "pool". The kinds are: Pit, Chute, Search, Visit
+```
+
+Restore `mm` and `Pit`. This changes the text of refusals only. Run
+`cargo test --locked -p loxodrome-schema` and `uv run --locked pytest -q tests/test_schema.py`.

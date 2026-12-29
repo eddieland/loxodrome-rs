@@ -424,7 +424,23 @@ impl Layout {
   ///
   /// # Errors
   /// Names the property and says what it can be.
-  pub(crate) fn check(&self) -> Result<(), Wrong> {
+  pub(crate) fn check(&self) -> Result<(), Vec<Wrong>> {
+    self.check_declarations().map_err(|one| vec![one])?;
+    // Each inherited property has already been checked at its declaration.
+    let mut errors = Vec::new();
+    for (table, name, one) in self.all_properties() {
+      if let Err((key, error)) = self.check_one(one) {
+        let field = format!("{}.{name}", self.kinds[table].class);
+        errors.push((format!("{field}.{key}"), format!("{field} {error}")));
+      }
+    }
+    if !errors.is_empty() {
+      return Err(errors);
+    }
+    self.check_interfaces().map_err(|one| vec![one])
+  }
+
+  fn check_declarations(&self) -> Result<(), Wrong> {
     {
       if self.crs != "OGC:CRS84" {
         return Err(("crs".into(), "use OGC:CRS84 (longitude then latitude)".into()));
@@ -470,11 +486,11 @@ impl Layout {
     }
     for kind in self.kinds.values() {
       about(&kind.class, self.check_kind(kind))?;
-      for (name, one) in &kind.properties {
-        let class = format!("{}.{name}", kind.class);
-        about(&class, self.check_one(one).map_err(|error| format!("{class} {error}")))?;
-      }
     }
+    Ok(())
+  }
+
+  fn check_interfaces(&self) -> Result<(), Wrong> {
     self.check_printed()?;
     for (name, one) in &self.measures {
       about(
@@ -639,31 +655,44 @@ impl Layout {
     Ok(())
   }
 
-  fn check_one(&self, one: &Property) -> Result<(), String> {
+  fn check_one(&self, one: &Property) -> Result<(), (&'static str, String)> {
+    let wrong = |key: &'static str, why: String| Err((key, why));
     if one.about.is_empty() {
-      return Err("does not say what it means".to_owned());
+      return wrong("about", "does not say what it means".to_owned());
     }
     if let Some(choices) = &one.choices {
       let said = |choice: &String| crate::rust::variant(choice).to_lowercase();
       if let Some(none) = choices.iter().find(|choice| said(choice).is_empty()) {
-        return Err(format!("has a choice that cannot be a name in code: {none:?}"));
+        return wrong(
+          "choice",
+          format!("has a choice that cannot be a name in code: {none:?}"),
+        );
       }
       let twice = choices
         .iter()
         .enumerate()
         .find(|(at, one)| choices[..*at].iter().any(|other| said(other) == said(one)));
       if let Some((_, twice)) = twice {
-        return Err(format!("has two choices that are one name in code: {twice:?}"));
+        return wrong(
+          "choice",
+          format!("has two choices that are one name in code: {twice:?}"),
+        );
       }
     }
     if i32::try_from(one.at_least).is_err() {
-      return Err(format!("asks for {} links, which nothing has", one.at_least));
+      return wrong(
+        "at_least",
+        format!("asks for {} links, which nothing has", one.at_least),
+      );
     }
     if one.at_least > 0 && one.link != "several" {
-      return Err("has `at_least`, which goes with `links` only".to_owned());
+      return wrong("at_least", "has `at_least`, which goes with `links` only".to_owned());
     }
     if one.link == "several" && one.optional {
-      return Err("may be none anyway, as `links` can have no thing, so leave out `may_be_none`".to_owned());
+      return wrong(
+        "may_be_none",
+        "is a list. Leave out `may_be_none`. Write [] for a known empty list".to_owned(),
+      );
     }
     if one.geometry().is_some()
       || one.required
@@ -671,9 +700,10 @@ impl Layout {
       || one.severity.is_some()
       || one.height_severity.is_some()
     {
-      for level in one.severity.iter().chain(&one.height_severity) {
+      for (level_name, level) in [("severity", &one.severity), ("height_severity", &one.height_severity)] {
+        let Some(level) = level else { continue };
         if !matches!(level.as_str(), "info" | "warning" | "error") {
-          return Err("severity is error, warning or info".into());
+          return wrong(level_name, format!("{level_name} is error, warning or info"));
         }
       }
       let z = one.geometry().is_some() && one.holds.ends_with("_z");
@@ -681,65 +711,94 @@ impl Layout {
         || one.datum.as_ref().is_some_and(|d| d.trim().is_empty())
         || (!z && one.height_severity.is_some())
       {
-        return Err("give a nonempty datum and optional height_severity only on a line with heights".into());
+        return wrong(
+          if one.height_severity.is_some() && !z {
+            "height_severity"
+          } else {
+            "datum"
+          },
+          "give a nonempty datum and optional height_severity only on a line with heights".into(),
+        );
       }
       if one.optional {
-        return Err("use required instead of may_be_none".into());
+        return wrong("may_be_none", "use required instead of may_be_none".into());
       }
       if one.geometry().is_some() {
         return match (z, one.unit.as_deref()) {
           (false, None) | (true, Some("m" | "mm" | "um")) => Ok(()),
-          (false, _) => Err("has no heights, leave out unit".into()),
-          _ => Err("needs a height unit of m, mm or um".into()),
+          (false, _) => wrong("unit", "has no heights, leave out unit".into()),
+          _ => wrong("unit", "needs a height unit of m, mm or um".into()),
         };
       }
       if !one.required || !one.link.is_empty() || one.holds != "int" {
-        return Err("required and severity apply to a line or a required whole number".into());
+        return wrong(
+          if one.required { "required" } else { "severity" },
+          "required and severity apply to geometry or a required whole number".into(),
+        );
       }
     }
     if one.at_least > 0 && one.reverse_of.is_some() {
-      return Err("follows from what links here, so `at_least` cannot be asked of it".to_owned());
+      return wrong(
+        "at_least",
+        "follows from what links here, so `at_least` cannot be asked of it".to_owned(),
+      );
     }
     if !one.link.is_empty() {
       if one.unit.is_some() {
-        return Err("is a link, so it has no unit".to_owned());
+        return wrong("unit", "is a link, so it has no unit".to_owned());
       }
       let Some(target) = self.kinds.get(&one.holds) else {
-        return Err(format!(
-          "links to {:?}. The kinds are: {}",
-          one.holds,
-          list(self.kinds.keys())
-        ));
+        return wrong(
+          if one.link == "one" { "link" } else { "links" },
+          format!(
+            "links to {:?}. The kinds are: {}",
+            one.holds,
+            list(self.kinds.values().map(|kind| &kind.class))
+          ),
+        );
       };
       if let Some(turned) = &one.reverse_of {
         let there = target.properties.get(turned);
+        // A misspelt destination is reported on the forward link itself.
+        if there.is_some_and(|p| !p.link.is_empty() && !self.kinds.contains_key(&p.holds)) {
+          return Ok(());
+        }
         if !there
           .is_some_and(|there| !there.link.is_empty() && there.reverse_of.is_none() && self.is(&one.of, &there.holds))
         {
-          return Err(format!(
-            "turns {}.{turned} around, which does not lead here",
-            target.class
-          ));
+          return wrong(
+            "reverse",
+            format!(
+              "turns {}.{turned} around, which does not lead here. Set reverse to a forward link that leads here",
+              target.class
+            ),
+          );
         }
       }
       return Ok(());
     }
     match (self.quantities.get(&one.holds), &one.unit) {
-      (Some(units), None) => Err(format!("needs a unit: {}", list(units.keys()))),
-      (Some(units), Some(unit)) if !units.contains_key(unit) => Err(format!(
-        "is a {}, which has no unit {unit:?}. It has: {}",
-        one.holds,
-        list(units.keys())
-      )),
+      (Some(units), None) => wrong("unit", format!("needs a unit: {}", list(units.keys()))),
+      (Some(units), Some(unit)) if !units.contains_key(unit) => wrong(
+        "unit",
+        format!(
+          "is a {}, which has no unit {unit:?}. It has: {}",
+          one.holds,
+          list(units.keys())
+        ),
+      ),
       (Some(_), Some(_)) => Ok(()),
-      (None, _) if !PLAIN.iter().any(|(_, plain)| *plain == one.holds) => Err(format!(
-        "holds {:?}. It can hold: {}, Length {}",
-        one.holds,
-        list(PLAIN.iter().map(|(said, _)| *said)),
-        "or a quantity of your own"
-      )),
-      (None, Some(unit)) => Err(format!("is no quantity, so it has no unit {unit:?}")),
-      (None, None) if one.choices.as_ref().is_some_and(Vec::is_empty) => Err("has no choices".to_owned()),
+      (None, _) if !PLAIN.iter().any(|(_, plain)| *plain == one.holds) => wrong(
+        "holds",
+        format!(
+          "holds {:?}. It can hold: {}, Length {}",
+          one.holds,
+          list(PLAIN.iter().map(|(said, _)| *said)),
+          "or a quantity of your own"
+        ),
+      ),
+      (None, Some(unit)) => wrong("unit", format!("is no quantity, so it has no unit {unit:?}")),
+      (None, None) if one.choices.as_ref().is_some_and(Vec::is_empty) => wrong("choice", "has no choices".to_owned()),
       (None, None) => Ok(()),
     }
   }

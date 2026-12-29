@@ -154,14 +154,61 @@ pub fn read(file: &str, text: &str) -> Result<Layout, String> {
 fn source(file: &str, text: &str) -> Result<(Layout, tables::Lines), String> {
   let (mut layout, lines) = tables::read(file, text)?;
   layout.settle();
-  layout.check().map_err(|(name, error)| {
-    // What a kind has from another one is written there.
-    let kind = name.split('.').next().unwrap_or_default();
-    let line = lines.get(&name).or_else(|| lines.get(kind)).copied().unwrap_or(1);
-    format!("{file}:{line}: {error}")
+  layout.check().map_err(|errors| {
+    errors
+      .into_iter()
+      .map(|(name, error)| {
+        // A missing key has no line of its own. Point to its table.
+        let parent = name.rsplit_once('.').map_or(name.as_str(), |(table, _)| table);
+        let line = lines.get(&name).or_else(|| lines.get(parent)).copied().unwrap_or(1);
+        format!("{file}:{line}: {error}")
+      })
+      .collect::<Vec<_>>()
+      .join("\n")
   })?;
   if !layout.shared.is_empty() {
     loxodrome_engine::schema::Schema::read(&layout.json()).map_err(|e| format!("{file}: {e}"))?;
   }
   Ok((layout, lines))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::read;
+
+  #[test]
+  fn report_independent_fields_at_their_keys() {
+    let text = include_str!("../../example/nightly/schema.toml")
+      .replace("unit = \"mm\"", "unit = \"kg\"")
+      .replace("link = \"Pit\"", "link = \"Pool\"");
+    let error = read("nightly", &text).unwrap_err();
+    assert_eq!(error.lines().count(), 3, "{error}");
+    for (line, field) in [(15, "Pit.depth"), (28, "Chute.into"), (35, "Search.pit")] {
+      assert!(error.contains(&format!("nightly:{line}: {field}")), "{error}");
+    }
+  }
+
+  #[test]
+  fn an_unknown_target_is_one_mistake_even_with_inheritance_and_a_reverse_link() {
+    let text = include_str!("../../tests/park/schema.toml").replace("links = \"Post\"", "links = \"Pole\"");
+    let error = read("park", &text).unwrap_err();
+    assert_eq!(error.lines().count(), 1, "{error}");
+    assert!(error.contains("Frame.posts links to \"pole\""), "{error}");
+    assert!(error.contains("Post"), "{error}");
+  }
+
+  #[test]
+  fn point_to_the_parent_without_suggesting_geometry() {
+    let text = include_str!("../../tests/park/schema.toml").replace("is = \"Frame\"", "is = \"Net\"");
+    let error = read("park", &text).unwrap_err();
+    assert!(error.starts_with("park:50: Net cannot be its own parent"), "{error}");
+  }
+
+  #[test]
+  fn a_bad_reverse_link_still_names_its_own_key() {
+    let text = include_str!("../../tests/park/schema.toml").replace("reverse = \"posts\"", "reverse = \"poles\"");
+    let error = read("park", &text).unwrap_err();
+    assert!(error.contains("Post.carries turns Frame.poles around"), "{error}");
+    assert!(error.contains("reverse"), "{error}");
+  }
 }

@@ -49,6 +49,10 @@ or [install the skills in your project](docs/skills.md).
 
 ## What there is on a map
 
+After a schema edit, fix any errors at the keys listed. A missing key
+points to its table. Once declarations fit together, the checker can report
+one error per property in a single run.
+
 Start with [a surveyed slide in the park](docs/geometry.md) for a complete schema, map and rule.
 Use format 3 for the schema layout, rules and measurements. See the [earlier layout 2 benchmarks](bench/lines/README.md) for the park verdicts and the 100,000-line comparison with main.
 

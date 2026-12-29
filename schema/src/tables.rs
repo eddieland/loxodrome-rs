@@ -161,10 +161,12 @@ impl File<'_> {
     };
     if let Some(is) = self.text(said, "is")? {
       let (base, of) = layout.kinds.get_key_value(&table(&is)).ok_or_else(|| {
-        self.at(
-          start,
-          &format!("{class} needs an earlier kind for is, declare geometry as a property"),
-        )
+        let advice = if table(&is) == name {
+          format!("{class} cannot be its own parent. Remove `is` or name an earlier kind")
+        } else {
+          format!("{class} needs an earlier kind for `is`. Declare {is:?} above {class} or correct its name")
+        };
+        self.at(said["is"].span().start, &advice)
       })?;
       kind.is = [base].into_iter().chain(&of.is).cloned().collect();
       kind.properties.clone_from(&of.properties);

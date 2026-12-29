@@ -407,7 +407,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
     [
         (
             lambda text: text.replace('unit = "cm"', 'unit = "ell"'),
-            r"^schema.toml:31: Frame.height is a Length, .*'?ell",
+            r"^schema.toml:33: Frame.height is a Length, .*'?ell",
         ),
         (lambda text: text.replace('unit = "kg"\n', ""), r"RopeNet.holds_up needs a unit: g, kg"),
         (lambda text: text.replace('links = "Post"', 'links = "Pole"'), r'RopeNet.posts links to "pole"'),
@@ -433,7 +433,7 @@ def measure(takes: str = '{ one = "Post" }', gives: str = '"Length"', about: str
         (lambda text: text.replace("version = 3", "version = 20261224120000"), r"^schema.toml:3: version is a whole"),
         (lambda text: text.replace('"corner"]', '"count"]'), r"^schema.toml:5: limits_by: count is no text"),
         (lambda text: text.replace('reverse = "corner"', 'reverse = "corner"\nat_least = 1'), r"things follows from"),
-        (lambda text: text.replace("at_least = 2", "may_be_none = true"), r"posts may be none anyway"),
+        (lambda text: text.replace("at_least = 2", "may_be_none = true"), r"posts is a list"),
         (lambda text: text.replace("kind.Post.count", "kind.Post.type"), r"Post.type has a name that is taken"),
         (
             lambda text: text.replace("kind.Post.count", "kind.Post.maker_"),
