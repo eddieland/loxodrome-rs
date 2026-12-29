@@ -92,6 +92,16 @@ Change which revision goes first every two saves to cover both directions.
 .venv/bin/python bench/instant.py --table < target/paired.jsonl
 ```
 
+All 402 paired replies matched byte for byte. Median and p95 were close
+in this run. The difference between runs was larger than the difference
+between watchers. These measurements cannot establish an identical cost
+on every machine.
+
+| Rows | Pairs | instant-save ms | live ms |
+| ---: | ---: | ---: | ---: |
+| 32 | 201 | 74.30 / 94.46 | 72.66 / 93.28 |
+| 100,000 | 201 | 275.49 / 369.50 | 271.31 / 345.68 |
+
 ## Check ordinary watch against instant-save
 
 Prepare separate trusted checkouts with the same toolchain, locked packages
