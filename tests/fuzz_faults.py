@@ -97,7 +97,7 @@ FAULTS = [
 
 def rust(root: Path, name: str, output: Path) -> None:
     """Build a private one-rule crate with the normal schema stamp."""
-    for path in ("build.rs", "say.rs"):
+    for path in ("build.rs", "say.rs", "rules.md"):
         shutil.copy(PARK / path, root / path)
     (root / "lib.rs").write_text(
         (PARK / "lib.rs").read_text().split("pub mod rules")[0]
