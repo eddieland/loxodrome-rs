@@ -277,7 +277,7 @@ def _print(report: Record) -> None:
             print(" ", hint)
         if failure.get("omitted"):
             print("  left out", failure["omitted"])
-        if failure["check"] == "stop":
+        if failure["check"] == "stop" and failure["example"]:
             _replay(report, failure, sys.stdout)
         if failure["check"] == "selected":
             print("  selected only", failure["selected"], "on the complete map")
@@ -302,11 +302,12 @@ def _print(report: Record) -> None:
                         }
                     ),
                 )
-        if failure.get("proposed_gap"):
+        if failure.get("proposed_gap") and failure["example"]:
             print("  check the proposed gap reason before keeping the example")
         for line in failure.get("imports", []):
             print(line)
-        print(failure["example"])
+        if failure["example"]:
+            print(failure["example"])
         if not failure["minimal"] and "error" not in failure:
             print("  time ran out while shrinking")
     _numbers(report["literals"])
@@ -319,7 +320,9 @@ def _print(report: Record) -> None:
             print(f"    {len(missed) - 5} more missed {label}, use --json for the full list")
     if "incomplete" in report:
         print("  incomplete", report["incomplete"])
-        if last := report.get("last"):
+        if failure and failure["example"] == "":
+            print("  Run again with --json and read failure.map for the failing map.")
+        elif last := report.get("last"):
             _replay(report, last, sys.stdout)
 
 

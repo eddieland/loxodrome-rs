@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import operator
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
@@ -225,6 +226,8 @@ class Judge:
         """`profile` is the text of a file that lies on top of the one beside the rule."""
         self.rule = rule
         self.kinds = schema.kinds
+        self._selected_passes: bool | None = None
+        self._running = False
         self.asked = Asked(schema, rule.measures, rule.rule.id, rule.times)
         try:
             self._profile, self._override = profile, ""
@@ -236,6 +239,7 @@ class Judge:
             raise SchemaError(f"{rule.file}: {wrong}") from None
         #: Numbers of the kinds that it judges, and how many examples it has.
         self.judges: list[int] = facts["kinds"]
+        self._subject_kinds = bytes(self.judges)
         self.examples: int = facts["examples"]
         #: What it says is seen, and does not count.
         self.trial: bool = facts["trial"]
@@ -259,6 +263,7 @@ class Judge:
         settings without overrides. Examples still use their original defaults.
         Invalid settings raise SchemaError.
         """
+        self._require_collected()
         try:
             new = core.open_rule(self._layout, self._section, file, profile)
         except ValueError as wrong:
@@ -302,6 +307,7 @@ class Judge:
         >>> result.findings, result.gaps, result.passed
         ([], [], [])
         """
+        self._require_collected()
         try:
             core.rule_texts(self.number)
         except ValueError as wrong:
@@ -323,20 +329,74 @@ class Judge:
         The list holds internal dependency numbers for later edits. Use map
         numbers from this session, never string ids from the input.
         """
+        thing = operator.index(thing)
+        self._require_collected()
         core.judge_reads(self.number, 1)
-        self.some([thing])
+        self._batch([thing], selected=True)
         return self.said()
 
-    def some(self, things: Iterable[int]) -> None:
+    def some(self, things: Iterable[int], *, record_passes: bool = False) -> None:
         """Judge selected internal thing numbers. Collect the result with `said()`.
 
+        Skip numbers outside this rule's current subjects. Named rejected
+        rows still contribute gaps. Repeated numbers are judged repeatedly.
+        Set `record_passes=True` to retain passing comparisons as in `all`.
+        Repeated calls accumulate until `said()`. Even after `some([])`,
+        call `said()` before changing recording mode or calling `all`,
+        `again` or `lay`. Otherwise these calls raise SchemaError.
+        Pass recording leaves dependency recording unchanged.
         Selection can leave a symmetric pair without its owning end.
         """
-        self._batch(list(things), selected=True)
+        self._check_selection_mode(record_passes)
+        # Iteration may fail before we start, or run another selection on this judge.
+        selected = list(map(operator.index, things))
+        self._check_selection_mode(record_passes)
+        self._batch(selected, selected=True, record_passes=record_passes)
 
-    def _batch(self, things: list[int], *, selected: bool = False) -> None:
-        core.judge_enter(self.number, things if selected else None)
+    def _check_selection_mode(self, record_passes: bool) -> None:
+        if self._selected_passes is not None and self._selected_passes != record_passes:
+            raise SchemaError("Call said() before changing pass recording")
+
+    def _require_idle(self) -> None:
+        if self._running:
+            raise SchemaError("The same judge is already running")
+
+    def _require_collected(self) -> None:
+        self._require_idle()
+        if self._selected_passes is not None:
+            raise SchemaError("Call said() to collect the selected answers first")
+
+    def _end_selection(self) -> None:
+        # Disabling recording discards the keys, so wait until the native read.
+        if self._selected_passes:
+            core.judge_passes(self.number, 0)
+        self._selected_passes = None
+
+    def _batch(self, things: list[int], *, selected: bool = False, record_passes: bool = False) -> None:
+        # A rejected selection has not started and must leave pending answers intact.
+        if selected:
+            filtered = core.judge_select(self.number, self._subject_kinds, things)
+            if filtered is not None:
+                things = filtered
+        else:
+            core.judge_enter(self.number)
+        self._running = True
         try:
+            self._run_entered(things, selected, record_passes)
+        except BaseException:
+            if selected:
+                self._forget()
+                self._end_selection()
+            raise
+        finally:
+            self._running = False
+
+    def _run_entered(self, things: list[int], selected: bool, record_passes: bool) -> None:
+        try:
+            if selected:
+                if record_passes and self._selected_passes is None:
+                    core.judge_passes(self.number, 1)
+                self._selected_passes = record_passes
             with self.asked.here():
                 token = _emitted_type.set(self.rule.rule.limit.of or int)
                 numbers = _numbers.set(self.rule.rule.numbers)
@@ -365,11 +425,18 @@ class Judge:
         """Collect the pending outcome and any recorded dependency numbers.
 
         Call after `some`. This consumes the pending answers.
+        Calling it while this judge is running raises SchemaError.
         """
+        self._require_idle()
+        return self._collect()
+
+    def _collect(self) -> tuple[Outcome, list[int]]:
         try:
             said = json.loads(core.judge_said(self.number))
         except ValueError as wrong:
             raise SchemaError(str(wrong)) from None
+        finally:
+            self._end_selection()
         out = Outcome()
         out.passed = said.get("passed")
         out.pass_readings = said.get("pass_readings", [])
@@ -396,7 +463,7 @@ class Judge:
             if measured.value is None:
                 done = core.judge_emitted(self.number)
                 if done < 0:
-                    self.said()
+                    self._collect()
                 elif done == 0:
                     core.judge_nothing(self.number)
                 return
@@ -405,7 +472,7 @@ class Judge:
                 raise self._wrong(f"it measured {value!r}, and {limit.name} is a {(limit.of or int).__name__}")
         except Unknown as gap:
             if core.judge_gap(self.number, gap.AS_SAID, 0, gap.said, -1) < 0:
-                self.said()
+                self._collect()
             return
         except NoVerdict as gap:
             about = gap.about.id if isinstance(gap.about, Thing) else str(gap.about)
@@ -433,7 +500,7 @@ class Judge:
         base = value._base if isinstance(value, Quantity) else value
         measured._send_bound()
         if core.judge_measured(self.number, base, -1 if measured.place is None else measured.place._n) < 0:
-            self.said()
+            self._collect()
 
     def _take(self, tell: Callable[..., None], *answer: Any) -> None:
         try:
@@ -481,7 +548,10 @@ class Live:
 
         With each comes what it said before. `said` has what it says now, if the thing is still there. If a rule
         stops, the edit holds, and the next one also gives what this one could not.
+        Collect any selection with `said()` first or the edit raises SchemaError.
         """
+        for judge in self.judges:
+            judge._require_collected()
         changed, came = self.on.change(rows)
         again = {one for thing in changed for one in self.readers.get(thing, ())}
         for index, judge in enumerate(self.judges):
@@ -525,8 +595,12 @@ class Live:
         core.judge_reads(judge.number, 1)
         if self._record_passes:
             core.judge_passes(judge.number, 1)
-        judge._batch([thing])
-        out, reads = judge.said()
+        try:
+            judge._batch([thing])
+            out, reads = judge.said()
+        finally:
+            if self._record_passes:
+                core.judge_passes(judge.number, 0)
         self.said[key], self.reads[key] = out, reads
         for read in reads:
             self.readers.setdefault(read, set()).add(key)

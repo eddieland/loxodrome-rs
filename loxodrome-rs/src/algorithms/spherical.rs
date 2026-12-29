@@ -39,7 +39,7 @@ impl Spherical {
   /// geodesic use [`crate::Geographiclib`].
   ///
   /// # Errors
-  /// Bad axes or a mean that overflows or rounds to zero.
+  /// Invalid axes as in [`Ellipsoid::validate`].
   pub fn from_ellipsoid(ellipsoid: Ellipsoid) -> Result<Self, GeodistError> {
     let radius_meters = ellipsoid.mean_radius()?;
     Self::with_radius(radius_meters)

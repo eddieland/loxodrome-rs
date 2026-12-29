@@ -626,3 +626,23 @@ raise SystemExit(status)
         report = json.loads(result.stdout)
         assert [s["rule"] for s in report["stopped"]] == ["gate.spare"], result.stderr
         assert list(report["builds"]) == ["gate.wide"]
+
+
+def test_judge_preserves_edited_kinds_in_both_modes(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide")
+    kinds = tmp_path / "kinds.py"
+    local = b"# Park notes\n"
+    kinds.write_bytes(local)
+    errors = []
+    for flags in ([], [PREVIEW]):
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", *ARGS, "--json", *flags],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2 and not result.stdout
+        assert "kinds.py differs from the schema" in result.stderr
+        assert kinds.read_bytes() == local
+        errors.append(result.stderr)
+    assert errors[0] == errors[1]

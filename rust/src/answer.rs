@@ -61,8 +61,8 @@ pub const fn measured<T: Value>(value: T) -> Measured<T> {
   }
 }
 
-/// Skip the comparison or finish after emitting candidates. This creates
-/// no passing comparison key by itself. For missing data return a gap.
+/// Finish after emitting candidates. Without emissions there is no pass.
+/// Return a gap for missing data. See [`crate::example`].
 ///
 /// # Errors
 /// Always returns `Ok`.
@@ -295,13 +295,13 @@ const VALUE: usize = 16;
 const PLACE: usize = 24;
 const SHOWN: usize = 28;
 const REASON: usize = 32;
-const STOPPED: usize = 48;
-const WHY: usize = 52;
 
+// Keep the memory write out of native builds, even with explain.
+#[cfg(target_arch = "wasm32")]
 fn put<T>(at: usize, value: T) {
-  // SAFETY: only a module gets here, whose words are there. The bytes 16 to 56
-  // belong to the contract. A debug build also reserves 56..60.
-  // One thread runs at a time.
+  // SAFETY: the single-threaded module reserves bytes 16..56 for the
+  // answer and panic details, plus 56..60 with the explain feature.
+  // Each offset is aligned for the word stored there.
   unsafe { std::ptr::with_exposed_provenance_mut::<T>(at).write_volatile(value) }
 }
 
@@ -386,12 +386,14 @@ fn list(shown: Vec<Shown>) -> i32 {
   })
 }
 
-/// If the rule panics, leave the number of the file and 16 bits for the line,
-/// and what it said.
+/// Record the file number, line and message if the rule panics.
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn watch(file: &'static str) {
   static ONCE: std::sync::Once = std::sync::Once::new();
   ONCE.call_once(|| {
     std::panic::set_hook(Box::new(move |said| {
+      const STOPPED: usize = 48;
+      const WHY: usize = 52;
       if let Some(text) = said.payload_as_str() {
         let text = [text.as_bytes(), &[0]].concat().leak();
         put(WHY, text.as_ptr().addr() as i32);
@@ -405,10 +407,36 @@ pub(crate) fn watch(file: &'static str) {
   });
 }
 
+// Both entry points call watch before any callback or answer write.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn watch(_: &'static str) {
+  panic!("a rule measures only as a module: build it for wasm32-unknown-unknown")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn put<T>(_: usize, _: T) {
+  unreachable!("only a WebAssembly module has answer memory")
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::AnyThing;
+
+  #[cfg(not(target_arch = "wasm32"))]
+  #[test]
+  #[should_panic(expected = "build it for wasm32-unknown-unknown")]
+  fn native_rules_refuse_even_an_empty_answer() {
+    let rule: Rule<i64> = Rule::new("gate.count", 1, crate::AtMost("max_count"));
+    run("gate.rs", &rule, |_: AnyThing| nothing(), 0, -1);
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  #[test]
+  #[should_panic(expected = "build it for wasm32-unknown-unknown")]
+  fn native_measurements_refuse_even_a_plain_number() {
+    crate::printed::made(|| Ok(1_i64));
+  }
 
   #[test]
   fn a_nonfinite_measurement_cannot_round_to_a_pass() {

@@ -138,3 +138,10 @@ def test_polygon_boundary_hausdorff_matches_zero_for_identical() -> None:
     ]
     distance = hausdorff_polygon_boundary(exterior, exterior)
     assert distance == approx(0.0)
+
+
+def test_north_rounded_to_a_full_turn_is_zero() -> None:
+    a, b = Point(0, 0), Point(1, -1e-16)
+    for result in (geodesic_with_bearings(a, b), geodesic_with_bearings_on_ellipsoid(a, b)):
+        assert result.initial_bearing_deg == result.final_bearing_deg == 0.0
+    assert geodesic_with_bearings(a, Point(1, -1e-12)).initial_bearing_deg > 359.0
