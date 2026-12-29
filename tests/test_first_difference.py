@@ -111,8 +111,8 @@ def test_incomplete_record_has_a_reason(tmp_path: Path, key: str, source: Path, 
     empty.write_text("{}")
     rows = empty if key == KEY else PARK / "results.json"
     path = tmp_path / "incomplete.loxdec"
-    args = [".venv/bin/lox", "record", key, source, "--map", rows, "--out", path]
-    for flags in (["--json"], []):
+    args: list[str | Path] = [".venv/bin/lox", "record", key, source, "--map", rows, "--out", path]
+    for flags in (("--json",), ()):
         result = subprocess.run([*args, *flags], capture_output=True, text=True)
         assert result.returncode == 2 and not path.exists()
         if flags:

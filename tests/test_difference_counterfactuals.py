@@ -329,3 +329,17 @@ def test_length_changes_under_both_edits(tmp_path: Path) -> None:
 
     result = _compare(tmp_path, "chute.bare/C", park(0, 46000), park(-18087, 59738))
     assert result["status"] == "cannot tell" and "first" not in result
+
+
+@pytest.mark.parametrize("change", [60, 110])
+def test_no_single_decisive_map_edit(tmp_path: Path, change: int) -> None:
+    # The starting clearance is 200 mm against 300 mm. With 60 mm per
+    # edit both are necessary. With 110 mm either suffices on its own.
+    def park(delta: int) -> Record:
+        data = _wet_park()
+        data["chute"][0].update(is_wet=False, geometry=[[0, 0, 2000], [18000, 0, 400 + delta]])
+        data["pit"][0]["depth"] = 200 - delta
+        return data
+
+    result = _compare(tmp_path, "chute.ends/C", park(0), park(change))
+    assert result["status"] == "cannot tell" and "first" not in result
