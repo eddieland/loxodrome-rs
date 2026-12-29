@@ -112,6 +112,208 @@ new tree for the separate judging clocks.
 .venv/bin/python -m tests.test_watch_rust_inputs
 ```
 
+## A thousand TypeScript saves
+
+The engine kept an empty slot the size of a whole map or rule for
+every handle it had closed. Each new edition opens a rule, applies its
+settings and checks its examples on temporary maps. The live objects
+went away but the two vectors kept growing. The same storage pattern
+applied to measurement modules. [The handle table](../engine/src/handles.rs)
+now keeps only live entries, with increasing numbers so an old handle
+cannot reach a replacement. Closing an entry can move later pointers.
+The watch normally holds only a few at once. Numbers do not wrap.
+A thread can open 2³¹ maps over its lifetime. At that limit the map
+number becomes −1. The long run did not exercise this limit.
+
+The allocation stacks led to `Session::hold_map` during example checks
+and `open_rule` during rule setup. Alternating two already compiled
+TypeScript guests through the watcher reproduced the growth without
+running Node. Anonymous memory went from 25,296 to 39,292 KiB between
+turns 2 and 1,000. With the fix it read 21,032 KiB at both ends.
+A regression test that holds one map and closes 100 others counted
+101 slots before the fix and one afterwards.
+
+### Resident memory after the terminal reply
+
+The machine and tool versions are the same as for the mixed builds
+below. Each column is one Linux watch of `post_clear.ts` on 32 rows. The
+driver replaces the radius on every save and checks the complete reply
+against the alternating two-finding messages from fresh runs. All
+1,000 answers agreed in each run. The measurement sums resident pages
+from `/proc/PID/stat` for the watcher and its children after the reply.
+It counts shared pages per process and misses temporary compiler peaks.
+Linux page counts are approximate and can fall under memory pressure.
+
+| Save | Before, `62ba68f` MiB | After, `749453b` MiB |
+| ---: | ---: | ---: |
+| Startup | 62.09 | 61.92 |
+| 100 | 63.84 | 61.92 |
+| 200 | 64.86 | 62.48 |
+| 300 | 66.24 | 61.36 |
+| 500 | 68.61 | 61.36 |
+| 750 | 71.49 | 61.40 |
+| 1,000 | 73.85 | 61.20 |
+| Saves 1–1,000, median / p95 | 68.61 / 73.72 | 61.40 / 62.48 |
+| Saves 501–1,000, median / p95 | 71.49 / 73.86 | 61.40 / 61.40 |
+
+The watch process itself went from 40.70 to 53.07 MiB before and
+40.57 to 40.48 MiB after. An additional 1,000 saves at `943078d`
+went from 61.90 to 61.66 MiB for the process tree. This establishes
+the behaviour for one workload. A project that keeps importing new
+paths can still grow its set of file subscriptions.
+
+The synchronous TypeScript API also let Node exit before collecting
+the checker. Those exited processes have zero RSS. A Linux child
+subreaper around the driver collected 1,006 orphans before the fix
+and zero in either fixed run, including startup and reference commands.
+The [checker test](../tests/test_watch_typescript.py) observes child
+starts and exits on both good and broken saves. TypeScript still checks
+and executes the declaration afresh on every save.
+
+The runs shared the four CPUs with other builds and tests, with
+different levels of contention. Median / nearest-rank p95 terminal
+times rose from 1,934 / 5,442 ms to 2,774 / 6,568 ms in those runs.
+Use them only as observations under load. For the same memory probe
+on the earlier revision, copy [instant_terminal.py](instant_terminal.py)
+from this checkout into its bench folder. The early run used the same
+`instant.rss` call from a separate observer.
+
+```sh
+.venv/bin/python bench/instant_terminal.py --languages ts --rows 32 --turns 1000 --memory
+```
+
+### Isolated saves and judging after the storage change
+
+The timing runs below had no competing test suite. Times are median /
+nearest-rank p95 in milliseconds. Each session changes the radius
+31 times on the 32-row park. Use the Rust profile command above. For
+TypeScript terminal times use `--turns 31` and omit `--memory` in the
+preceding command. The TypeScript probe
+wraps the same two calls as the Rust probe, with `post_clear.ts` as
+input. Exclude startup, including the first check that subscribes to
+newly discovered files. Every expected terminal message matched.
+
+| Workload | Clock | `2dcafbb` | `749453b` |
+| --- | --- | ---: | ---: |
+| TypeScript, 62 saves | Build | 786.2 / 1,847.5 | 809.7 / 1,216.8 |
+| | Judge | 0.224 / 1.158 | 0.235 / 1.883 |
+| | Terminal | 838.1 / 1,900.3 | 888.2 / 1,288.5 |
+| Rust, 31 saves | Build | 1,364.4 / 2,009.2 | 2,173.0 / 3,514.6 |
+| | Judge | 0.296 / 0.992 | 0.287 / 0.740 |
+| | Terminal | 1,565.4 / 2,208.1 | 2,341.2 / 3,668.0 |
+
+The TypeScript build medians were 588 then 782 ms when the old watch
+ran first, and 845 then 1,041 ms when the new watch ran first. The
+combined median rose and p95 fell. The variation between sessions
+makes it hard to attribute either change to waiting for the checker
+to exit.
+
+The optimized Rust watch ran first. Its median build took 809 ms more.
+Its two guest files matched ordinary builds byte for byte. Both sets
+of guests also matched the ones from the earlier profile experiment.
+Replaying them on the `749453b` host with the same 101 alternating
+pairs per workload gave these judging-only times.
+
+| Judging alone | Old watch ms | Workspace `rule` ms |
+| --- | ---: | ---: |
+| `post.clear`, 100,000 rows | 251.4 / 440.7 | 226.8 / 336.6 |
+| `chute.steep`, 262,144 stretches | 140.3 / 210.3 | 114.7 / 161.1 |
+
+All 202 timed pairs agreed apart from the module digest. The large-map
+p95 went in the opposite direction in the earlier run. The median
+improved in both runs. On the same code,
+`.venv/bin/python -m tests.test_watch_edits` matched fresh verdicts
+for all 3,000 randomized Python saves. Of the map moves, 422 needed only a partial judgement.
+
+## Mixed builds with the ordinary judge
+
+All 18 runs finished. Even the first run on main took 248 seconds
+end to end. The cold build on `2dcafbb` took 27 seconds longer than
+main, then its warm builds were faster at the median. These runs show
+how a timeout can occur on either revision. They cannot identify the
+cause of a particular timeout without its deadline, target contents
+and load.
+
+The machine ran Linux 6.18.64 x86-64 on an AMD EPYC 9V74 with a
+four-CPU quota and 16 GiB. Tools were Python 3.12.14, Rust
+nightly-2026-12-26, Node 24.22.3 and TypeScript 7.1.2. Each revision
+had its own installed extension, locked packages and initially empty
+target. The three checkouts ran in table order with no other test
+suite running. In each, run the command once cold and then five more
+times on the same target.
+
+```sh
+export CARGO_BUILD_JOBS=4
+unset CARGO_PROFILE_RELEASE_LTO
+.venv/bin/lox judge --make tests/park --map tests/park/results.json --json
+```
+
+Seconds, one cold observation and warm median / nearest-rank p95.
+With five repeats p95 is the maximum. The build clock starts at
+`build.run` and stops at the call to `core.command("judge", …)`. It
+includes validation, the measurement module and all rule builds. The
+judge command clock includes Wasmtime setup, examples, loading the
+map, judging and writing JSON. See the prebuilt guest comparison above
+for judging alone. The total clock also includes starting and exiting
+the CLI. Each column is summarised separately.
+
+| Revision | Cold build | Cold judge command | Warm build | Warm judge command | Warm total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `c6f2d26` | 238.29 | 8.14 | 59.15 / 63.05 | 8.64 / 10.00 | 68.17 / 72.03 |
+| `2dcafbb` | 265.05 | 7.53 | 48.67 / 59.11 | 8.32 / 9.82 | 57.27 / 69.38 |
+| `749453b` | 226.60 | 8.41 | 15.75 / 20.23 | 7.81 / 10.57 | 24.39 / 31.50 |
+
+The three Rust recipes alone took 50.15, 41.45 and 9.21 seconds at
+the warm median. The new recipe emits just the guest and uses fat LTO.
+The warm judge command had the slowest p95 on the last revision.
+
+The park has 32 Python sources, three Rust and three TypeScript.
+It deliberately stops four rules, including a rejected TypeScript
+declaration. Each command returned status 1 with 37 module records,
+37 findings and the four stops. Repeats within each revision gave
+identical JSON bytes. Against main, blanking just the `module` digests
+left identical reports. Five module digests changed at `2dcafbb`,
+and the three Rust digests changed as well at `749453b`.
+
+### When a Rust build crosses another save
+
+A change during a build can make the wait span two compilations.
+The watch lets the first build finish, discards it if the inputs changed
+and starts the next. The measurements below reproduce a wait longer
+than 260 seconds. They do not show that any one compiler invocation
+took that long.
+
+Run `lox watch tests/park/rules/post_clear.rs --map park.json --json`
+on the same 32 rows. Start with the ordinary rule and save three
+changes to its radius. For a fourth edit, replace `mm(300.0)` with
+`mm(if include_str!("../radius.txt") == "wide" { 300.3 } else { 300.0 })`.
+Start with `wide` in `tests/park/radius.txt`. Two seconds after
+`Compiler.build` starts, atomically replace just the text with `near`.
+Wait for the reply, then replace just the text with `wide` again.
+The two nearby posts enter and leave the findings together.
+All 12 published JSON lines across the two revisions matched separate
+`--once` runs byte for byte, including the call counts and module digests.
+
+| One sequence per revision | `2dcafbb` | `749453b` |
+| --- | ---: | ---: |
+| Superseded build, s | 141.74 | 106.73 |
+| Replacement build, s | 151.41 | 112.41 |
+| Replacement judge, ms | 0.337 | 0.182 |
+| Fourth edit through final reply, s | 293.43 | 219.32 |
+| Next text-only build, s | 159.76 | 98.27 |
+| Next text-only judge, ms | 0.340 | 2.741 |
+| All three full builds, median / p95 s | 151.41 / 159.76 | 106.73 / 112.41 |
+| Both published judgements, median / p95 ms | 0.339 / 0.340 | 1.461 / 2.741 |
+
+The build and judge clocks are the ones in the 32-row profile test.
+The discarded build never reached the judge. With so few observations
+the p95s are just the maxima. The watch reported `unverified include`
+and used a fresh Cargo target for every build of the rule with this
+text input. Ordinary verified source edits still share dependencies.
+The fallback and the wait for a superseded build belong to watch.
+Machine speed and load determine how long that work takes. The trace
+cannot identify a previous slow save without its input and build log.
+
 ## Earlier private builds through `2dcafbb`
 
 The following tables predate the return to the workspace `rule` profile.

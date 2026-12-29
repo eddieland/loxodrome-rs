@@ -15,9 +15,9 @@ from time import monotonic_ns
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
-    from .instant import LOX, RULE, checkout, park
+    from .instant import LOX, RULE, checkout, park, processes, rss
 else:
-    from instant import LOX, RULE, checkout, park
+    from instant import LOX, RULE, checkout, park, processes, rss
 
 
 def answer(proc: subprocess.Popen[bytes], expected: bytes) -> int:
@@ -34,7 +34,7 @@ def answer(proc: subprocess.Popen[bytes], expected: bytes) -> int:
     return end
 
 
-def run(root: Path, rows: int, language: str = "py", turns: int = 101) -> None:
+def run(root: Path, rows: int, language: str = "py", turns: int = 101, *, memory: bool = False) -> None:
     """Change the search distance on every save. Two keys alternate between new and gone."""
     env = checkout(root, False)
     (root / "park.json").write_bytes(park(rows))
@@ -58,14 +58,36 @@ def run(root: Path, rows: int, language: str = "py", turns: int = 101) -> None:
         reference.append(subprocess.check_output([*command, "--once"], cwd=root, env=env))
     assert reference[1] != reference[2] and all(len(x.splitlines()) == 2 for x in reference[1:])
     save(0)
+    existing = processes() if memory else set()
+
+    def sample(pid: int, turn: int) -> None:
+        if memory:
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            watch = int(fields[21]) * os.sysconf("SC_PAGE_SIZE") // 1024
+            print(
+                json.dumps(
+                    dict(
+                        language=language,
+                        rows=rows,
+                        event="resident",
+                        turn=turn,
+                        watch_kib=watch,
+                        total_kib=rss(pid, existing),
+                    )
+                ),
+                flush=True,
+            )
+
     with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE) as proc:
         try:
             answer(proc, reference[0])
+            sample(proc.pid, 0)
             for turn in range(1, turns + 1):
                 expected = reference[1 if turn % 2 else 2]
                 save(turn)
                 start = monotonic_ns()
                 end = answer(proc, expected)
+                sample(proc.pid, turn)
                 print(
                     json.dumps(
                         dict(
@@ -89,8 +111,9 @@ if __name__ == "__main__":
     parser.add_argument("--languages", default="py")
     parser.add_argument("--turns", type=int, default=101)
     parser.add_argument("--rows", default="32,100000")
+    parser.add_argument("--memory", action="store_true", help="report resident KiB after each complete answer on Linux")
     args = parser.parse_args()
     for name in args.languages.split(","):
         for size in map(int, args.rows.split(",")):
             with TemporaryDirectory() as tmp:
-                run(Path(tmp), size, name, args.turns)
+                run(Path(tmp), size, name, args.turns, memory=args.memory)
