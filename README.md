@@ -211,6 +211,10 @@ except = [
 ]
 ```
 
+On this experimental branch, Python rules can put [typed settings on the decorator](docs/settings-decorator.md).
+Preview with `lox upgrade FOLDER --settings`. Add `--write` to apply the diff.
+Keep one file for several implementations. A rule with both sources of settings is refused.
+
 A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXAMPLES` below it is a list of small maps and what the rule says about them. A file has one rule.
 
 A rule in Rust belongs to a crate like [`example/playground`](example/playground/Cargo.toml): `build.rs` prints the kinds of the schema, and `lib.rs` lists the rules. The crate is built twice, as a program that says what a rule is, and as its module. `rust` in the [`Makefile`](Makefile) has the three commands. A workspace of your own needs the profile `rule` of [`Cargo.toml`](Cargo.toml), or a whole number that no longer fits is a wrong verdict. Neither they nor what judges with the module need Python.
@@ -238,7 +242,7 @@ after a limit edit without repeating the search.
 
 ### Limits for others, and rules on trial
 
-Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of the files beside them and needs no build:
+Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of their author settings and needs no build:
 
 ```toml
 ["swing.room"]

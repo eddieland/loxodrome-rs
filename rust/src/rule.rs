@@ -5,9 +5,21 @@ use std::marker::PhantomData;
 use crate::declare::{Leads, Property};
 use crate::quantity::{Length, Value};
 
+/// How bad it is to break the rule.
+#[derive(Debug, Clone, Copy)]
+pub enum Severity {
+  /// Record an observation.
+  Info,
+  /// Warn about the measurement.
+  Warning,
+  /// Report an error.
+  Error,
+}
+
 #[doc = include_str!("docs/rule-Limit.md")]
 #[derive(Debug, Clone, Copy)]
 pub struct Limit<T> {
+  pub(crate) defaults: Option<(i64, &'static str)>,
   pub(crate) name: &'static str,
   /// 1 if a smaller limit is stricter, -1 if a larger one is.
   pub(crate) stricter: i32,
@@ -21,6 +33,7 @@ pub struct Limit<T> {
 #[allow(non_snake_case)] // As in the other languages.
 pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
+    defaults: None,
     name,
     stricter: 1,
     upper: None,
@@ -34,6 +47,7 @@ pub const fn AtMost<T: Value>(name: &'static str) -> Limit<T> {
 #[allow(non_snake_case)] // As in the other languages.
 pub const fn AtLeast<T: Value>(name: &'static str) -> Limit<T> {
   Limit {
+    defaults: None,
     name,
     stricter: -1,
     upper: None,
@@ -95,6 +109,12 @@ pub const fn input<T: Value>(name: &'static str) -> Number {
 }
 
 impl<T: Value> Limit<T> {
+  /// Give the default in the named unit and explain it.
+  pub const fn value(mut self, value: i64, why: &'static str) -> Self {
+    self.defaults = Some((value, why));
+    self
+  }
+
   /// Compare the full reading. A settings file cannot override this choice.
   pub const fn exact(mut self) -> Self {
     self.exact = Some(true);
@@ -123,6 +143,7 @@ impl<T: Value> Limit<T> {
 #[doc = include_str!("docs/rule-Rule.md")]
 #[derive(Debug, Clone, Copy)]
 pub struct Rule<T: 'static> {
+  pub(crate) severity: Option<Severity>,
   pub(crate) id: &'static str,
   pub(crate) version: u32,
   pub(crate) limit: Limit<T>,
@@ -143,6 +164,7 @@ impl<T: Value> Rule<T> {
     Self {
       id,
       version,
+      severity: None,
       limit,
       numbers: &[],
       link: None,
@@ -152,6 +174,12 @@ impl<T: Value> Rule<T> {
       horizon: None,
     }
   }
+  /// Supply severity with a limit's default value.
+  pub const fn severity(mut self, severity: Severity) -> Self {
+    self.severity = Some(severity);
+    self
+  }
+
   #[doc = include_str!("docs/rule-numbers.md")]
   pub const fn numbers(mut self, numbers: &'static [Number]) -> Self {
     self.numbers = numbers;

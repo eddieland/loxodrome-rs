@@ -37,7 +37,7 @@ impl Native {
     Self {
       name,
       said: Box::new(move || {
-        json!({
+        let mut declaration = json!({
           "format": FORMAT,
           "words_of_core": WORDS_OF_CORE,
           "schema": schema[0],
@@ -48,7 +48,14 @@ impl Native {
           "files": [format!("rules/{name}.rs"), "words.rs"],
           "rule": said(rule, J::FIRST, J::SECOND, &top(source)),
           "examples": examples().into_iter().map(|one| one.0).collect::<Vec<_>>(),
-        })
+        });
+        if rule.limit.defaults.is_some() || rule.severity.is_some() {
+          declaration["defaults"] = json!({
+            "language": "rs", "severity": rule.severity.map(|level| match level { crate::Severity::Info => "info", crate::Severity::Warning => "warning", crate::Severity::Error => "error" }),
+            "value": rule.limit.defaults.map(|(v, _)| v), "why": rule.limit.defaults.map(|(_, why)| why)
+          });
+        }
+        declaration
       }),
     }
   }

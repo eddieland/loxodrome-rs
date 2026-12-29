@@ -503,6 +503,7 @@ export type Value = Quantity<string, never> | number;
 /** What a measured value is compared with. The number stands in the file beside the rule, `swing_room.toml` for `swing_room.ts`, with how bad it is to break it. */
 export interface Limit<T extends Value> {
   readonly name: string;
+  readonly defaults?: Default;
   /** The class of the quantity. Nothing for a whole number. */
   readonly of?: Of<T>;
   readonly stricter: 1 | -1;
@@ -513,6 +514,7 @@ export interface Limit<T extends Value> {
 }
 type Of<T> = new (count: number) => T;
 type Comparison = { exact: boolean };
+type Default = { value: number; why: string };
 
 function comparison(options?: Comparison): Partial<Comparison> {
   if (!options) return {};
@@ -521,9 +523,11 @@ function comparison(options?: Comparison): Partial<Comparison> {
 }
 
 /** The largest allowed value: `atMost("max_gap_mm", Length)`, or `atMost("max_frames")` for a whole number. The name ends in its unit. */
+export function atMost(name: string, defaults: Default): Limit<number>;
 export function atMost(name: string, of?: undefined, options?: Comparison): Limit<number>;
 export function atMost<T extends Quantity<string, never>>(name: string, of: Of<T>, options?: Comparison): Limit<T>;
-export function atMost(name: string, of?: Of<Value>, options?: Comparison): Limit<Value> {
+export function atMost(name: string, of?: Of<Value> | Default, options?: Comparison): Limit<Value> {
+  if (typeof of === "object") return { name, stricter: 1, defaults: of };
   return { name, ...comparison(options), stricter: 1, ...(of && { of }) };
 }
 
@@ -663,6 +667,7 @@ export function logarithm(value: number, thing: Thing): number {
 }
 
 interface Said<T extends Value> {
+  readonly severity?: "error" | "warning" | "info";
   readonly id: string;
   readonly version: number;
   readonly limit: Limit<T>;
@@ -795,7 +800,8 @@ interface Files {
 export function _said(rule: Rule, about: Files) {
   const link = "from" in rule.each ? rule.each : null;
   const from = link ? link.from : (rule.each as Kind);
-  const { id, version, limit, examples, reach } = rule;
+  const { id, version, examples, reach, severity } = rule;
+  const { defaults, ...limit } = rule.limit;
   const named = (values: object, ...kinds: Kind[]) =>
     Object.fromEntries(
       Object.entries(values).map(([name, value]) => [kinds.find((kind) => kind._names[name])?._names[name] ?? name, plain(value)]),
@@ -803,6 +809,7 @@ export function _said(rule: Rule, about: Files) {
   return {
     format: FORMAT,
     words_of_core: WORDS_OF_CORE,
+    ...(defaults || severity ? { defaults: { language: "ts", severity, value: defaults?.value, why: defaults?.why } } : {}),
     schema: about.schema,
     declared: about.declared,
     words: about.words,

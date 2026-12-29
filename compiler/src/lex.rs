@@ -56,6 +56,7 @@ pub fn lex(source: &str, file: u32) -> Result<Vec<(Token, Span)>, Problem> {
       line,
       column: (from - start) as u32 + 1,
       length: length as u32,
+      original_line: 0,
       file,
     };
     if fresh && open == 0 {
@@ -265,6 +266,7 @@ pub fn lex(source: &str, file: u32) -> Result<Vec<(Token, Span)>, Problem> {
   }
   let end = Span {
     line,
+    original_line: 0,
     column: 1,
     length: 1,
     file,

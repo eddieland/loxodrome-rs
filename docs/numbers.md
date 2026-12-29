@@ -1,7 +1,8 @@
 # Write a rule with several numbers
 
-Read [the three reviews](limits.md) first. The settings for a rule live beside
-its source. All three languages share one TOML file. A **profile** is a
+Read [the three reviews](limits.md) first. One TOML file can serve all three languages.
+For a Python rule on its own, [the decorator](settings-decorator.md) can supply
+the same settings. Use `value=Shared("passage_mm")` for a schema reference. A **profile** is a
 separate file that chooses local values without changing the examples.
 
 ## Full readings

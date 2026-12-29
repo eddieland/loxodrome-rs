@@ -255,7 +255,7 @@ def _rules(use: Path, *, suffixes: tuple[str, ...] = (".py", ".rs", ".ts"), allo
             if file.name != "__init__.py" and file.is_file():
                 by_name.setdefault(file.stem, file)
     if not by_name and not allow_empty:
-        raise SchemaError(f"{folder} has no rules. Add a Python file and its .toml")
+        raise SchemaError(f"{folder} has no rules. Add a Python rule with settings")
     return [by_name[name] for name in sorted(by_name)]
 
 

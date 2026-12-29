@@ -17,6 +17,7 @@ from loxodrome.rules.measure import Ground
 from loxodrome.rules.measurement import Unknown, editions
 from loxodrome.rules.quantities import Length, Quantity
 from loxodrome.rules.schema import Property, Schema, Thing
+from loxodrome.rules.settings import Severity, Shared, Timing, When
 
 #: What a rule can measure.
 Value = Quantity | int
@@ -30,8 +31,8 @@ _Judge = TypeVar("_Judge", bound=Judge)
 class Limit:
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
-    The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
-    it. Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
+    Set value, range and why here or keep settings in the file beside the rule.
+    Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
     If omitted, the settings file can choose per limit. The default is rounding.
     """
 
@@ -40,7 +41,17 @@ class Limit:
     upper: str | None = None
     break_at = False
 
-    def __init__(self, name: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        of: type[Quantity] | None = None,
+        *,
+        exact: bool | None = None,
+        value: int | Shared | None = None,
+        range: tuple[int, int] | None = None,
+        why: str | None = None,
+    ) -> None:
+        self.inline = value is not None or range is not None or why is not None
         if exact is not None and (type(exact) is not bool or not self.stricter):
             raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
         self.exact = exact
@@ -58,7 +69,7 @@ class AtMost(Limit):
 
     Use `AtMost("max_apples")` for a count or `AtMost("max_gap_mm", Length)`
     for millimetres. Add `exact=True` to compare the full reading.
-    Set the number in the matching TOML file. Passing a
+    Give value= and why= or use the matching TOML file. Passing a
     number instead of a quantity type raises SchemaError.
     """
 
@@ -100,8 +111,22 @@ class Band(Limit):
     both ends. Omit `of` for whole counts.
     """
 
-    def __init__(self, name: str, upper: str, of: type[Quantity] | None = None, *, exact: bool | None = None) -> None:
-        super().__init__(name, of, exact=exact)
+    def __init__(
+        self,
+        name: str,
+        upper: str,
+        of: type[Quantity] | None = None,
+        *,
+        exact: bool | None = None,
+        value: int | Shared | None = None,
+        range: tuple[int, int] | None = None,
+        why: str | None = None,
+        upper_value: int | Shared | None = None,
+        upper_range: tuple[int, int] | None = None,
+        upper_why: str | None = None,
+    ) -> None:
+        super().__init__(name, of, exact=exact, value=value, range=range, why=why)
+        self.inline |= upper_value is not None or upper_range is not None or upper_why is not None
         self.upper = upper
 
 
@@ -206,6 +231,7 @@ class Rule:
         self.version = version
         self.limit = limit
         self.numbers = tuple(numbers)
+        self.inline = any(getattr(number, "inline", False) for number in (limit, *self.numbers))
         #: How far from what it judges it may look with `near`.
         self.reach = reach
         self.horizon = horizon
@@ -227,13 +253,18 @@ def rule(
     each: Any = None,
     reach: Length | None = None,
     horizon: Value | None = None,
+    severity: Severity | None = None,
+    trial: bool | None = None,
+    when: Timing | None = None,
+    exceptions: list[When] | None = None,
 ) -> Callable[[_Judge], _Judge]:
     """Declare which things a Python function measures and how to compare its result.
 
     The first annotated parameter selects the kind. For a link, give both
     ends as parameters and name the forward property in `each`. Keep one
-    decorated function per file and put the numeric settings in a TOML file
-    with the same stem. The decorator returns the original function.
+    decorated function per file. Use severity= and value= on the limits
+    or put all settings in a TOML file with the same stem. The loader reads
+    settings directly from source. The decorator returns the original function.
 
     :param id: Unique name used in reports, for example `"tree.load"`.
     :param version: Rule revision. Change it when the meaning changes.
@@ -266,6 +297,7 @@ def rule(
             )
         except SchemaError as wrong:
             raise SchemaError(f"{code.co_filename}:{code.co_firstlineno}: {id}: {wrong}") from None
+        made.inline |= any(field is not None for field in (severity, trial, when, exceptions))
         setattr(judge, _NOTE, made)
         return judge
 

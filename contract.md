@@ -80,7 +80,13 @@ running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
-People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
+**Only the engine interprets settings.** A build takes a single source of
+author defaults. In this [experiment](docs/settings-decorator.md), a Python
+decorator can supply the following TOML through the loader. A second
+source, even an empty file beside the rule, is an error. Several
+implementations can still share one file. The TypeScript and Rust sketches
+remove their temporary `defaults` member before filling. Module fields,
+profiles, versions and host calls stay the same.
 
 ```toml
 severity = "error"
@@ -93,7 +99,7 @@ except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "w
 ```
 
 - **`fill` puts that into what a rule says about itself**: `lox-schema finish SCHEMA.toml SAID.json RULE.toml IN.wasm OUT.wasm`, or `fill_settings(layout, said, file)` for a rule that is no module. What a library says before that has `"limit": { "name": "min_room_mm", "of": "Length", "stricter": -1 }` and none of the rest. So a module is a whole rule, and needs no other file.
-- **`open_rule` takes the same file once more**, if it is newer than the module, and a profile. Its examples are judged with what the module was built with.
+- **`open_rule` takes optional replacement settings** and a profile. The native judge reads a matching file beside the Wasm regardless of age. The page takes text explicitly. Its examples are judged with what the module was built with.
 - **A profile is one file for many rules**: a table for each id, `["swing.room"]`, with the same names but `range` and `when`, and with `version`. `why` is asked for, and `version` if it sets a number. A mismatched version is refused. It is refused if a number is out of the range; if a number or a severity of it would loosen an exception of the rule that it does not name; and if one of its exceptions does nothing, because the rule is off there and it does not say `off = false`. `off = true` for a place means all of that place, also where the rule has other limits, but not where the rule itself says `off = false`; `rule_notes` has that.
 - **`rule_notes`** says after a map is judged what whoever wrote the profile should know: which of the rule's exceptions are looser than what it sets, and in which of its places nothing lay on that map, or the rule was off. Ask while the map is still open. `strangers` says which rules it names that are not there. For [checked pieces](#checked-pieces), merge the observations behind the notes. A piece with no matching thing cannot say whether the rule was off everywhere else.
 

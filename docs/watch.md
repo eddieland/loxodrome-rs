@@ -9,6 +9,11 @@ Run `lox watch RULE [FOLDER]` on trusted code. Give a file under `rules/` or its
 filename and folder. Rust and TypeScript need a checkout. Map selection and
 `--profile FILE` work as in `judge`. Use the same files for [explain](explain.md).
 
+For [decorator settings](settings-decorator.md), changing a literal integer
+in `value=` or `upper_value=` reuses the module if every other byte stays
+the same. Inputs still invalidate readings. A constant, helper, or layout
+edit rebuilds the rule.
+
 The first answer lists the examples and keys. Save to see changes. A moved
 finding keeps its key. Gone needn't mean fixed. Check gaps and stopped rules.
 Failing examples set the rule aside. A build error or refused map keeps the last

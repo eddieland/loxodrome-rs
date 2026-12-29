@@ -130,7 +130,7 @@ pub(super) fn module(world: &World, code: &Code, needs: &Value, times: u8, build
         let source = world.inlined.get(&(at.file, at.line, at.column, count.to_bits()));
         let constant = *constant || source.is_some();
         let (file, line, column) = source.map_or(
-          (&world.names[at.file as usize], at.line, at.column),
+          (&world.names[at.file as usize], at.module_line(), at.column),
           |(name, row, col)| (name, *row, *col),
         );
         literals.push(serde_json::json!({
