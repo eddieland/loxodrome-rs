@@ -1,5 +1,7 @@
 # From a saved rule to a verdict
 
+See [the Rust compiler trace](rust-save.md) for the cost of a changed Rust body.
+
 The command here is `lox watch`, running the park's **post.clear** in
 [Python](../tests/park/rules/post_clear.py), [TypeScript](../tests/park/rules/post_clear.ts)
 and [Rust](../tests/park/rules/post_clear.rs).

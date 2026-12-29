@@ -48,9 +48,10 @@ class TimedRule:
 
     def judge(self, *args: Any) -> Any:
         """Force and time the spatial index once before judging."""
-        handle = core.open_rule(self.layout, self.section, "", "")
-        assert core.judge_near(handle, 0)
-        core.drop_rule(handle)
+        if "LOX_TRACE" not in os.environ:
+            handle = core.open_rule(self.layout, self.section, "", "")
+            assert core.judge_near(handle, 0)
+            core.drop_rule(handle)
         start = monotonic_ns()
         answer = self.rule.judge(*args)
         mark("judge", (monotonic_ns() - start) / 1e6)
