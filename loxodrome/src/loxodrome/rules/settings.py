@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections import Counter
 from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -18,7 +19,7 @@ Place = dict[str, str | bool]
 OPTIONS = ("severity", "trial", "when")
 FIELDS = ("value", "range", "why")
 EXCEPTION = {"where", "any", "severity", "why", "off"}
-COMMENT = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'|(#.*)""")
+CONSTRUCTORS = {"AtMost", "AtLeast", "Above", "Below", "Band", "Input"}
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def _toml(value: object) -> str:
     raise ValueError("use strings, booleans and integers")
 
 
-def decorator(tree: ast.Module) -> ast.Call | None:
+def _decorator(tree: ast.Module) -> ast.Call | None:
     """The direct @rule call. Legacy declarations need no rewriting."""
     calls = [
         c
@@ -95,13 +96,23 @@ def decorator(tree: ast.Module) -> ast.Call | None:
     return calls[0] if len(calls) == 1 else None
 
 
-def limits(call: ast.Call) -> list[ast.Call]:
+def _limits(tree: ast.Module, call: ast.Call) -> list[ast.Call]:
     """Direct constructors in declaration order, starting with the primary limit."""
+    # A user-defined limit can take its own unrelated value= keyword.
+    imported = {
+        alias.name
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "loxodrome.rules" and not stmt.level
+        for alias in stmt.names
+        if not alias.asname and alias.name in CONSTRUCTORS
+    }
     args = {k.arg: k.value for k in call.keywords}
     first, extra = args.get("limit"), args.get("numbers", ast.List(elts=[]))
     if isinstance(first, ast.Call) and isinstance(extra, (ast.List, ast.Tuple)):
         numbers = [first, *(n for n in extra.elts if isinstance(n, ast.Call))]
-        if len(numbers) == 1 + len(extra.elts):
+        if len(numbers) == 1 + len(extra.elts) and all(
+            isinstance(n.func, ast.Name) and n.func.id in imported for n in numbers
+        ):
             return numbers
     return []
 
@@ -115,31 +126,53 @@ def read(file: Path, source: bytes | None = None) -> Settings:
             tree = ast.parse(source)
         except SyntaxError as error:
             raise SchemaError(f"{file}:{error.lineno}: {error.msg}") from None
-        if call := decorator(tree):
+        if call := _decorator(tree):
+            numbers = _limits(tree, call)
             args = [k for k in call.keywords if k.arg in (*OPTIONS, "exceptions")]
-            args += [k for n in limits(call) for k in n.keywords if (k.arg or "").removeprefix("upper_") in FIELDS]
+            args += [k for n in numbers for k in n.keywords if (k.arg or "").removeprefix("upper_") in FIELDS]
             if args:
                 if beside.exists() or beside.is_symlink():
                     raise SchemaError(f"{file}:{args[0].lineno} and {beside} both supply settings. Keep one.")
-                return inline(file, source, tree, call)
+                return _inline(file, source, tree, call, numbers)
     return Settings(beside, beside.read_text(encoding="utf-8") if beside.is_file() else "")
 
 
-def inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call) -> Settings:
-    """Translate literal settings to TOML, including when checking an upgrade before writing."""
+def _constants(tree: ast.Module, before: int) -> dict[str, ast.expr]:
+    """Allow one direct binding. A list or dict must never escape to another reader."""
+    bound: Counter[str] = Counter()
+    reads: Counter[str] = Counter()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            (reads if isinstance(node.ctx, ast.Load) else bound)[node.id] += 1
+        elif isinstance(node, ast.alias):
+            bound[node.asname or node.name.split(".")[0]] += 1
+        elif isinstance(
+            node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
+        ):
+            if node.name:
+                bound[node.name] += 1
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound[node.rest] += 1
+    constants = {}
+    for stmt in tree.body:
+        if stmt.lineno >= before or "*" in bound:
+            break
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value:
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            if len(targets) != 1 or not isinstance(name := targets[0], ast.Name) or bound[name.id] != 1:
+                continue
+            # A measurement may read the same integer. Watch rebuilds on changes to it.
+            if reads[name.id] == 1 or isinstance(stmt.value, (ast.Constant, ast.UnaryOp)):
+                constants[name.id] = stmt.value
+    return constants
+
+
+def _inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call, numbers: list[ast.Call]) -> Settings:
+    """Translate literal settings to the engine's settings text."""
     result = Settings(file)
-    numbers = limits(call)
     if not numbers or any(k.arg is None for c in [call, *numbers] for k in c.keywords):
         raise SchemaError(f"{file}:{call.lineno}: declare limits and settings directly in @rule")
-    constants: dict[str, ast.expr] = {}
-    assigned = [n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
-    for node in tree.body:
-        if node.lineno >= call.lineno:
-            break
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value:
-            for name in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                if isinstance(name, ast.Name) and name.id.isupper() and assigned.count(name.id) == 1:
-                    constants[name.id] = node.value
+    constants = _constants(tree, call.lineno)
 
     def literal(arg: ast.expr) -> Any:
         expr = constants.get(arg.id, arg) if isinstance(arg, ast.Name) else arg
@@ -155,7 +188,9 @@ def inline(file: Path, source: bytes, tree: ast.Module, call: ast.Call) -> Setti
             _toml(value)
             return value
         except (ValueError, TypeError):
-            raise SchemaError(f"{file}:{arg.lineno}: use a literal or a local uppercase literal constant") from None
+            raise SchemaError(
+                f"{file}:{arg.lineno}: use a literal here or assign it once at module level above @rule"
+            ) from None
 
     def emit(line: int, text: str) -> None:
         result.lines.append(line)

@@ -315,6 +315,7 @@ def chute_run(chute: Chute) -> Measured:
 
 
 def ride(start: int, end: int, rail: bool = False) -> Drawn:
+    """Draw a two-metre ride with no staff at the exit."""
     return draw(Chute, "C", geometry=[(0, 0, mm(start)), (2, 0, mm(end))], staffed=False, has_rail=rail)
 
 

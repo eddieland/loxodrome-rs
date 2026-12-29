@@ -153,7 +153,9 @@ class _Watch:
                 if entry.is_dir(follow_symlinks=False) and folder != self.use and entry.name != "__pycache__":
                     self.scan(Path(entry.path), suffixes)
                 elif entry.name.startswith("words.") or entry.name.endswith(suffixes):
-                    if entry.name not in ("kinds.py", "kinds.ts") and Path(entry.path) != self.profile:
+                    if folder == self.use and entry.name in ("kinds.py", "kinds.ts"):
+                        continue
+                    if Path(entry.path) != self.profile:
                         self.paths.append(entry.path)
 
     def compile(self, sources: Record) -> None:

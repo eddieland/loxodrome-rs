@@ -27,7 +27,6 @@ classifiers = [
 
 dependencies = [
     "typing-extensions>=4.12.2",
-    "tomli>=2; python_version < '3.11'",
     "mypy>=2.4,<3",
     "ruff>=0.17,<0.18",
 ]
@@ -55,7 +54,6 @@ dev = [
     "rich>=14.0.0",
     "ruff>=0.17.8",
     "shapely>=2.0,<3.0",
-    "tomli>=2",
     "typer>=0.15.0",
     "types-shapely>=2.1.0.20250917",
 ]

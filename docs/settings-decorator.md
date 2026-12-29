@@ -38,9 +38,12 @@ For Python alone, the same rule can say
 
 Keep all defaults in one place. Even an empty file alongside decorator
 settings is refused, so an edit can never silently lose to another source.
-Write literal arguments or use a local uppercase constant assigned a literal
-once above the rule. Imported or computed settings are refused so the loader
-can read them without running Python. See [exceptions and extra numbers](numbers.md#write-the-code).
+Write literals in the decorator or assign a literal to a single name at
+the top of the same module, above the rule. Use a list or dictionary only
+once. An integer can also appear in the measurement. Watch rebuilds when
+that constant changes. Imports, aliases, calls, reassignment and mutation
+can hide the value from a reader that does not run Python, so write the
+literal directly in those cases. See [exceptions and extra numbers](numbers.md#write-the-code).
 
 The engine checks both forms and applies the same profiles. Moving the
 settings preserves the rule section, examples and verdicts. The source
@@ -50,12 +53,8 @@ for 29 of 32 Python park rules in a separate migration test.
 All 44 unchanged Python rules from the v0.1.0 park and frozen sets kept
 identical module bytes and answers on all 30 map and profile runs.
 
-## Move an unshared file if you want to
-
-Run `lox upgrade FOLDER --settings` to review the diff. Add `--write` to
-apply it. Comments move above the decorator. The command skips shared
-files and refuses a move it cannot round-trip, including a separate
-`[comparison]` table. Ordinary `lox upgrade` leaves settings alone.
+`lox upgrade` leaves settings in place. If you move them by hand, review
+the rule and its examples with `lox check` before committing both edits.
 
 TypeScript options and Rust builder methods both compiled in the study.
 Rust needed a separate guest build to keep its module digest. Both

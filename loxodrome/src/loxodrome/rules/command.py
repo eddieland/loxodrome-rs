@@ -24,7 +24,6 @@ def main() -> int:
         return made
 
     upgrade = command("upgrade", "Show changes to old rule examples without importing code")
-    upgrade.add_argument("--settings", action="store_true", help="move unshared Python settings into @rule instead")
     upgrade.add_argument("--write", action="store_true", help="apply the displayed edits")
     one = command("check", "Check the schema, and every rule with its examples")
     one.add_argument("rule", nargs="*", help="only these rules")
@@ -54,7 +53,7 @@ def main() -> int:
         if given.command == "upgrade":
             from loxodrome.rules.upgrade import run as apply_edits
 
-            return apply_edits(given.use, given.write, given.settings)
+            return apply_edits(given.use, given.write)
         if given.command == "replay":
             from loxodrome.rules import keep
 

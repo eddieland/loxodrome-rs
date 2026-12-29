@@ -19,7 +19,7 @@ For Python, write the integer `value`, `why` and optional `range` on the
 limit and `severity` and optional `trial` on `@rule`. You can rely on those
 literal arguments and on the same answers with a [separate file](settings-decorator.md).
 Existing files stay supported without warnings or an end date.
-Use one source. Only `lox upgrade --settings` offers to move settings.
+Choose one source for all settings. `lox upgrade` leaves them in place.
 
 Keep these imports and calls for those uses. Get the declared kinds and fields
 from generated `kinds`. See [the park](../tests/park/rules) for each spelling.
@@ -90,8 +90,8 @@ These work today. Keep examples if you depend on them.
   | Generated measurements | `place_along`, `length_before`, `direction_deg`, `line_direction_deg`, `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings`, `own_crossings`, `placeAlong`, `lengthBefore`, `directionDeg`, `lineDirectionDeg`, `turnDeg`, `leftOf`, `borderDistance`, `borderNearest`, `ownCrossings` and custom measures |
 
 - **Experimental Python settings.** The spelling of `When`, `Shared`,
-  extra numbers, band ends and `when`, the permitted constant expressions
-  and the formatting of upgrades may change.
+  extra numbers, band ends and `when` may change, as may the rules for
+  using module constants.
 - **Other TOML.** In the rule file, `when`, `numbers`, `value`, `except`,
   `where`, `any`, `off`, nested overrides and shared references.
   In the schema, `limits_by`, `quantity`, `units`, `shared`, `of`, `value`,

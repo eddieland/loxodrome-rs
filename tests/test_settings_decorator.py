@@ -7,11 +7,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import core, expectations, settings
+from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError
-from loxodrome.rules.load import Use
 from loxodrome.rules.report import read_snapshot
-from loxodrome.rules.upgrade import run
 
 PARK = Path("tests/park")
 
@@ -35,60 +33,69 @@ def test_file_is_supported_and_a_missing_value_still_fails(tmp_path: Path) -> No
     assert "max_tether_mm" in wrong and "value=" in wrong and "post_tether.toml" in wrong
 
 
-def test_upgrade_keeps_comments(tmp_path: Path) -> None:
-    file = park(tmp_path, "post_tether")
-    side = file.with_suffix(".toml")
-    before = b'raise RuntimeError("do not import")\r\n' + file.read_bytes().replace(b"\n", b"\r\n")
-    text = '# "A"\nseverity = "error" # Safety\nmax_tether_mm = 1500\nwhy = "Rope #3"\n'
-    file.write_bytes(before)
-    side.write_text(text)
-    cmd = [sys.executable, "-m", "loxodrome.rules.command", "upgrade", str(file.parents[1]), "--settings"]
-    ordinary = subprocess.run([*cmd[:-1], "--write"], check=True, capture_output=True)
-    assert b"settings" not in ordinary.stdout + ordinary.stderr
-    assert file.read_bytes() == before and side.read_text() == text
-    preview = subprocess.check_output(cmd)
-    assert b"+# Safety" in preview and b"+++ /dev/null" in preview
-    assert file.read_bytes() == before and side.read_text() == text
-    assert subprocess.check_output([*cmd, "--write"]) == preview
-    assert not side.exists() and not subprocess.check_output(cmd)
-    assert b'# "A"\r\n# Safety\r\n' in file.read_bytes()
-    assert 'why = "Rope #3"' in settings.read(file).text
-    assert "exact=True" in file.read_text()
-    assert expectations.rules(file.parents[1]) == [file]
+def test_subclass_with_its_own_value(tmp_path: Path) -> None:
+    file = park(tmp_path, "frame_posts")
+    custom = """class Posts(AtMost):
+    def __init__(self, *, value: str) -> None:
+        super().__init__(value)
 
 
-def test_upgrade_protects_shared_files_and_links(tmp_path: Path) -> None:
-    first = park(tmp_path, "chute_band")
-    sibling = first.with_suffix(".ts")
-    sibling.write_text("// Another reader")
-    folder = first.parents[1]
-    run(folder, True, True)
-    assert first.with_suffix(".toml").is_file()
-    sibling.unlink()
-    other = first.with_name("z.py")
-    other.write_text("")
-    other.with_suffix(".toml").symlink_to(first.with_suffix(".toml"))
-    with pytest.raises(SchemaError, match="symbolic link"):
-        run(folder, True, True)
-    assert first.with_suffix(".toml").is_file()
+"""
+    file.write_text(file.read_text().replace("@rule", custom + "@rule").replace("limit=AtMost(", "limit=Posts(value="))
+    assert "ok    frame.posts" in command(tmp_path, "check", PARK)
 
 
-@pytest.mark.parametrize("name", ["post_tether", "chute_run", "chute_band", "net_tested", "post_passage", "post_clear"])
+# Compare hand-written settings with the published park files.
+LIMITS = {
+    "frame_posts": 'AtMost("max_posts", value=2, why="The installation sheet has room for two entries."), severity="warning"',
+    "post_tether": (
+        'AtMost("max_tether_mm", Length, exact=True, value=1500, range=(1000, 2000), '
+        'why="The tether must reach the post"), severity="error"'
+    ),
+    "post_near": """AtMost("max_gap_mm", Length, value=500, range=(100, 2000), why="Nobody walks into it"),
+    severity="error", exceptions=[When({"age_group": "toddlers"}, limits={"max_gap_mm": 200})]""",
+    "chute_band": """Band("level_mm", "room_mm", Length, value=1000, range=(500, 2500),
+        why="Up to a metre counts as one level", upper_value=Shared("headroom_mm")),
+    severity="error", exceptions=[When({"staffed": True}, limits={"level_mm": 1200, "room_mm": 2800})]""",
+    "post_clear": 'AtLeast("min_room_mm", Length, value=1100, why="Walking space around a post"),\n    severity="error"',
+}
+
+
+def inline(file: Path) -> Path:
+    file.with_suffix(".toml").unlink()
+    if file.stem == "chute_run":
+        guide = Path("docs/numbers.md").read_text().split("## Write the code")[1]
+        file.write_text(guide.split("```python\n")[1].split("```")[0])
+    else:
+        start, rest = file.read_text().split("limit=", 1)
+        imports = [name for name in ("When", "Shared") if name in LIMITS[file.stem]]
+        if imports:
+            start = "from loxodrome.rules import " + ", ".join(imports) + "\n" + start
+        file.write_text(start + "limit=" + LIMITS[file.stem] + rest.split(")", 1)[1])
+    return file
+
+
+@pytest.mark.parametrize("name", ["post_tether", "chute_run", "chute_band", "frame_posts", "post_near"])
 def test_same_declaration(tmp_path: Path, name: str) -> None:
     file = park(tmp_path, name)
-    folder = file.parents[1]
-    run(folder, True, True)
-    original = Use(PARK, PARK / "rules" / file.name)
-    rule = original.rules[0]
-    before = rule.said(original.schema)
-    after = settings.read(file).fill(original.schema.layout, before)
-    assert json.loads(after) == json.loads(before)
+    side = file.with_suffix(".toml")
+    # The magnitude of the lower endpoint is one more than i64::MAX.
+    if name == "frame_posts":
+        side.write_text(side.read_text() + "range = [-9223372036854775808, 10]\n")
+
+    def declaration() -> object:
+        command(tmp_path, "compile", file.relative_to(tmp_path), "--out", "rule.wasm")
+        return json.loads(core.rule_section((tmp_path / "rule.wasm").read_bytes()))["rule"]
+
+    original = declaration()
+    inline(file)
+    if name == "frame_posts":
+        file.write_text(file.read_text().replace("value=2", "value=2, range=(-9223372036854775808, 10)"))
+    assert declaration() == original
     # Even an empty side file competes. Both paths must survive the CLI.
-    file.with_suffix(".toml").touch()
-    out = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", PARK], cwd=tmp_path, capture_output=True, text=True
-    )
-    assert out.returncode and file.name in out.stdout and file.with_suffix(".toml").name in out.stdout
+    side.touch()
+    error = command(tmp_path, "check", PARK, status=1)
+    assert file.name in error and side.name in error
 
 
 @pytest.mark.parametrize(
@@ -103,28 +110,15 @@ def test_same_declaration(tmp_path: Path, name: str) -> None:
     ],
 )
 def test_names_units_and_severity_at_source(tmp_path: Path, old: str, new: str) -> None:
-    file = park(tmp_path, "chute_run")
-    run(file.parents[1], True, True)
+    file = inline(park(tmp_path, "chute_run"))
     code = file.read_text().replace(old, new, 1)
     line = code[: code.index(new)].count("\n") + 1
     file.write_text(code)
-    result = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", PARK], cwd=tmp_path, text=True, capture_output=True
-    )
-    assert result.returncode and f"{file.name}:{line}:" in result.stdout, result
+    assert f"{file.name}:{line}:" in command(tmp_path, "check", PARK, status=1)
 
 
-def test_only_unambiguous_literals_move(tmp_path: Path) -> None:
-    file = park(tmp_path, "frame_posts")
-    side = file.with_suffix(".toml")
-    original = file.read_bytes()
-    text = side.read_text()
-    side.write_text(text + "misspelled = 12\n")
-    with pytest.raises(SchemaError, match="cannot represent"):
-        run(file.parents[1], True, True)
-    assert file.read_bytes() == original and side.is_file()
-    side.write_text(text)
-    run(file.parents[1], True, True)
+def test_literal_and_constant(tmp_path: Path) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
     raw = file.read_text()
     declared = settings.read(file)
     constant = "COUNT = 2\n" + raw.replace("value=2", "value=COUNT")
@@ -132,19 +126,82 @@ def test_only_unambiguous_literals_move(tmp_path: Path) -> None:
     assert settings.read(file).text == declared.text
     assert settings.read(file).code != settings.read(file, constant.replace("COUNT = 2", "COUNT = 3").encode()).code
     assert declared.code == settings.read(file, raw.replace("value=2", "value=30").encode()).code
-    with pytest.raises(SchemaError, match="literal"):
-        settings.read(file, constant.replace("COUNT = 2", "from helpers import COUNT").encode())
-    with pytest.raises(SchemaError, match="literal"):
-        settings.read(file, constant.replace("COUNT = 2", "COUNT = int(2)").encode())
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "from helpers import COUNT",
+        "COUNT = 2\nfrom helpers import COUNT",
+        "COUNT = 2\nimport helpers as COUNT",
+        "COUNT = 2\nfrom helpers import *",
+        "COUNT = 2\nCOUNT = 3",
+        "COUNT = OTHER = 2",
+        "OTHER = 2\nCOUNT = OTHER",
+        "COUNT = int(2)",
+        "if True:\n    COUNT = 2",
+    ],
+)
+def test_only_one_direct_binding(tmp_path: Path, assignment: str) -> None:
+    file = inline(park(tmp_path, "frame_posts"))
+    code = assignment + "\n" + file.read_text().replace("value=2", "value=COUNT")
+    line = code[: code.index("value=COUNT")].count("\n") + 1
+    with pytest.raises(SchemaError, match=rf"{file.name}:{line}: .*literal"):
+        settings.read(file, code.encode())
+
+
+@pytest.mark.parametrize(
+    "touch", ['LIMITS.setdefault("max_gap_mm", 1900)', 'LIMITS["max_gap_mm"] = 1900', "other = LIMITS"]
+)
+def test_no_mutable_defaults(tmp_path: Path, touch: str) -> None:
+    file = inline(park(tmp_path, "post_near"))
+    code = file.read_text().replace('limits={"max_gap_mm": 200}', "limits=LIMITS")
+    code = "LIMITS = {}\n" + touch + "\n" + code
+    line = code[: code.index("limits=LIMITS")].count("\n") + 1
+    with pytest.raises(SchemaError, match=rf"{file.name}:{line}: .*literal"):
+        settings.read(file, code.encode())
+
+
+def test_watch_rebuilds_a_rule_named_kinds(tmp_path: Path) -> None:
+    from tests.test_watch import MAP, comparable, full, watching
+
+    file = inline(park(tmp_path, "frame_posts"))
+    file = file.rename(file.with_name("kinds.py"))
+    shutil.copy(MAP, tmp_path / MAP)
+    source = (
+        file.read_text()
+        .replace("@rule(", "MAXIMUM = 2\n\n\n@rule(")
+        .replace("value=2", "value=MAXIMUM")
+        .replace(
+            "return Measured(frame.written(Frame.posts))",
+            "count = frame.written(Frame.posts)\n    if count == 1:\n        return Measured(2 * MAXIMUM - 2)\n    return Measured(count)",
+        )
+        .replace('["P", "Q", "P"]', '["P", "Q", "P", "P"]')
+        .replace('fails("S", 3', 'fails("S", 4')
+    )
+    file.write_text(source)
+    full(tmp_path)  # Format before comparing source digests.
+    source = file.read_text()
+    with watching(tmp_path, file.relative_to(tmp_path)) as answer:
+        first = answer()
+        assert not any(f["rule"] == "frame.posts" for f in first["judge"]["findings"]), first
+        file.write_text(source.replace("MAXIMUM = 2", "MAXIMUM = 3"))
+        changed = answer()
+        fresh = full(tmp_path)
+        assert any(f["rule"] == "frame.posts" for f in fresh["findings"]), fresh
+        assert comparable(changed["judge"]) == comparable(fresh)
+        assert changed["calls"] > 0
+        file.write_text(source.replace("MAXIMUM = 2", "MAXIMUM = 2\nfrom helpers import MAXIMUM"))
+        error = answer()["build"]["error"]
+        assert "kinds.py:" in error and "literal" in error
 
 
 def test_watch_changes_just_the_settings(tmp_path: Path) -> None:
-    from tests.test_watch import MAP, RULE, SETTINGS, comparable, full, limit, watching
+    from tests.test_watch import MAP, RULE, SETTINGS, comparable, full, watching
 
     file = park(tmp_path, "post_clear")
     shutil.copy(MAP, tmp_path / MAP)
-    (tmp_path / SETTINGS).write_text(limit(1100))
-    run(file.parents[1], True, True)
+    inline(file)
     with watching(tmp_path, RULE) as answer:
         first = answer()
         initial = file.read_text()
@@ -173,7 +230,7 @@ def test_an_older_override_beside_wasm_still_applies(tmp_path: Path) -> None:
     file = park(tmp_path, "post_tether")
     side = file.with_suffix(".toml")
     raised = side.read_text().replace("1500", "1501")
-    run(file.parents[1], True, True)
+    inline(file)
     wasm = tmp_path / "tether.wasm"
     subprocess.run(
         [sys.executable, "-m", "loxodrome.rules.command", "compile", str(file.relative_to(tmp_path)), "--out", wasm],
@@ -192,24 +249,9 @@ def test_an_older_override_beside_wasm_still_applies(tmp_path: Path) -> None:
 
 
 def test_computed_defaults_are_refused_before_import(tmp_path: Path) -> None:
-    file = park(tmp_path, "frame_posts")
-    run(file.parents[1], True, True)
+    file = inline(park(tmp_path, "frame_posts"))
     file.write_text("from missing import DEFAULT\n" + file.read_text().replace("value=2", "value=DEFAULT+1"))
-    result = subprocess.run(
-        [sys.executable, "-m", "loxodrome.rules.command", "check", PARK], cwd=tmp_path, text=True, capture_output=True
-    )
-    assert result.returncode and "local uppercase literal constant" in result.stdout
-
-
-def test_migration_changes_positions_but_keeps_the_rule_section(tmp_path: Path) -> None:
-    file = park(tmp_path, "chute_band")
-    program = [sys.executable, "-m", "loxodrome.rules.command", "compile", str(file.relative_to(tmp_path)), "--out"]
-    subprocess.run([*program, "before.wasm"], cwd=tmp_path, check=True)
-    run(file.parents[1], True, True)
-    subprocess.run([*program, "after.wasm"], cwd=tmp_path, check=True)
-    before, after = ((tmp_path / name).read_bytes() for name in ("before.wasm", "after.wasm"))
-    assert core.digest(before) != core.digest(after)
-    assert core.rule_section(before) == core.rule_section(after)
+    assert "use a literal here" in command(tmp_path, "check", PARK, status=1)
 
 
 def command(folder: Path, *args: str | Path, status: int = 0) -> str:
@@ -224,7 +266,7 @@ def command(folder: Path, *args: str | Path, status: int = 0) -> str:
 def tether(tmp_path: Path) -> Path:
     file = park(tmp_path, "post_tether")
     shutil.copy(PARK / "tethers.json", file.parents[1])
-    run(file.parents[1], True, True)
+    inline(file)
     return file
 
 
@@ -232,10 +274,7 @@ MAP = ("--map", PARK / "tethers.json")
 
 
 def test_numbers_guide(tmp_path: Path) -> None:
-    file = park(tmp_path, "chute_run")
-    file.with_suffix(".toml").unlink()
-    guide = Path("docs/numbers.md").read_text().split("## Write the code")[1]
-    file.write_text(guide.split("```python\n")[1].split("```")[0])
+    inline(park(tmp_path, "chute_run"))
     assert "chute.run: 6 examples" in command(tmp_path, "check", PARK)
 
 
@@ -277,8 +316,7 @@ def test_report_includes_the_limit(tmp_path: Path, tether: Path) -> None:
 
 
 def test_fuzz_exercises_the_exception(tmp_path: Path) -> None:
-    file = park(tmp_path, "post_near")
-    run(file.parents[1], True, True)
+    file = inline(park(tmp_path, "post_near"))
     [rule] = json.loads(
         command(tmp_path, "fuzz", file.relative_to(tmp_path), "--seed", "17", "--cases", "4", "--json")
     )["rules"]
@@ -286,8 +324,7 @@ def test_fuzz_exercises_the_exception(tmp_path: Path) -> None:
 
 
 def test_schema_change_sees_the_exception(tmp_path: Path) -> None:
-    file = park(tmp_path, "post_near")
-    run(file.parents[1], True, True)
+    inline(park(tmp_path, "post_near"))
     source = (PARK / "schema.toml").read_text()
     (tmp_path / "new.toml").write_text(source.replace('"age_group", ', ""))
     [rule] = json.loads(command(tmp_path, "schema-change", PARK, "new.toml", "--json", status=1))["rules"]
