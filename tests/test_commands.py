@@ -1,8 +1,11 @@
 """The Makefile and the Python command use the same compiler and reports."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 
 def test_example_judge_reports_bad_profile_as_setup(tmp_path: Path) -> None:
@@ -59,6 +62,49 @@ def test_build_in_the_schema_directory(tmp_path: Path) -> None:
     assert b"words.py" in module and str(tmp_path).encode() not in module
     failed = subprocess.run([lox, "judge"], cwd=tmp_path, capture_output=True, text=True)
     assert failed.returncode == 2 and "--map FILE" in failed.stderr
+
+
+def test_describe_and_types_preserve_an_unrecognized_kinds_file(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    (tmp_path / "schema.toml").write_bytes(Path("tests/park/schema.toml").read_bytes())
+    kinds = tmp_path / "kinds.py"
+    original = b"# Local declarations\r\nGARDEN = ('gate',)\r\n"
+    kinds.write_bytes(original)
+    for command in ("describe", "types"):
+        result = subprocess.run([lox, command, "."], cwd=tmp_path, capture_output=True, text=True)
+        assert kinds.read_bytes() == original, command
+        assert result.returncode == 2 and not result.stdout, result
+        assert "kinds.py differs from the schema" in result.stderr, result
+        assert "Move it aside" in result.stderr and "lox check ." in result.stderr, result
+
+
+@pytest.mark.parametrize("redirected", [False, True])
+def test_check_refreshes_same_size_bytecode_in_one_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirected: bool
+) -> None:
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    if redirected:
+        monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "prefix"))
+    lox = Path(".venv/bin/lox").resolve()
+    python = lox.with_name("python")
+    schema = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    park = Path("tests/park/schema.toml").read_text()
+    read = "import kinds; print(kinds.SCHEMA.version)"
+    schema.write_text(park)
+    subprocess.run([lox, "check", "."], cwd=tmp_path, check=True)
+    before = kinds.stat()
+    for flag in ([], ["-O"]):
+        assert subprocess.check_output([python, *flag, "-c", read], cwd=tmp_path).strip() == b"2"
+
+    schema.write_text(park.replace("version = 2", "version = 3"))
+    subprocess.run([lox, "check", "."], cwd=tmp_path, check=True)
+    # Simulate a same-second refresh without depending on the speed of the build machine.
+    assert kinds.stat().st_size == before.st_size
+    os.utime(kinds, ns=(before.st_atime_ns, before.st_mtime_ns))
+    for flag in ([], ["-O"]):
+        assert subprocess.check_output([python, *flag, "-c", read], cwd=tmp_path).strip() == b"3"
 
 
 def test_hyphen_in_python_folder_is_diagnosed_before_import(tmp_path: Path) -> None:

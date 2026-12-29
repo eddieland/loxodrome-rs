@@ -20,16 +20,16 @@ The example in [Judge.all](../loxodrome/src/loxodrome/rules/run.py) checks it.
 
 ## Checking geometry
 
-- [Polygon](../loxodrome-rs/src/polygon.rs) describes rejecting a hole outside
-  the exterior. It checks the first vertex. A shell through `(0,0), (0,2),
-  (2,2), (2,0), (0,0)` accepts a hole through `(1,1), (3,1), (1,1.5), (1,1)`.
+- [Polygon](../loxodrome-rs/src/polygon.rs) used to check only the first vertex
+  of each hole. A shell through `(0,0), (0,2),
+  (2,2), (2,0), (0,0)` now rejects a hole through `(1,1), (3,1), (1,1.5), (1,1)`.
   The second latitude lies outside the shell.
 - A [Shapely conversion](../loxodrome/src/loxodrome/ext/shapely.py) of
   `BoundingBox(-1, 1, 175, -175)` and back gives longitudes −175 to 175.
   The narrow box across the date line becomes the wide box through Greenwich.
 - On a line from `(0,0)` to `(0,1)`, `densify(0, None)` and
-  `densify(-1, None)` return just the endpoints. Supplying two absent
-  bounds raises an error. Check step sizes before sampling.
+  `densify(-1, None)` used to return just the endpoints. Both now raise
+  `InvalidGeometryError`. Use a finite positive step in at least one unit.
 
 ## Using arrays
 

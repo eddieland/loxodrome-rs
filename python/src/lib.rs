@@ -448,6 +448,28 @@ mod rules {
     with(|s| s.enter(rule, selection)).map_err(PyValueError::new_err)
   }
 
+  /// Return a replacement list only if the caller selected ineligible subjects.
+  #[pyfunction]
+  fn judge_select(rule: i32, kinds: &[u8], mut selection: Vec<Thing>) -> PyResult<Option<Vec<Thing>>> {
+    // Reject overflow before entering. judge_begin takes a signed index.
+    if selection.iter().any(|&t| t > i32::MAX as u32) {
+      return Err(pyo3::exceptions::PyOverflowError::new_err("thing number exceeds i32"));
+    }
+    with(|s| {
+      let map = s.map().ok_or_else(|| PyValueError::new_err("no map is open"))?;
+      let count = selection.len();
+      // A rejected row has no live kind. judge_begin already checks its schema
+      // evidence.
+      selection.retain(|&t| match map.kind(t) {
+        loxodrome_engine::map::NOT_HERE => true,
+        kind => kinds.contains(&kind),
+      });
+      let replacement = (selection.len() != count).then(|| selection.clone());
+      s.enter(rule, Some(selection)).map_err(PyValueError::new_err)?;
+      Ok(replacement)
+    })
+  }
+
   #[pyfunction]
   fn rule_error() -> Option<String> {
     loxodrome_engine::session::rule_error(".py")

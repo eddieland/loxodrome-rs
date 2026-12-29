@@ -74,8 +74,10 @@ def test_bad_reply_names_the_reference(tmp_path: Path, body: str) -> None:
 
 def test_stale_answer_during_reduction_cannot_change_a_witness(tmp_path: Path) -> None:
     program = tmp_path / "late.py"
+    sent = tmp_path / "park.json"
     program.write_text(
         READ
+        + f"open({str(sent)!r}, 'w').write(json.dumps(request['map']))\n"
         + """print(json.dumps({"id": request["id"], "findings": [{"key": "extra", "measured": 1}]}), flush=True)
 sys.stdin.readline()
 print(reply, flush=True)
@@ -83,8 +85,12 @@ print(reply, flush=True)
     )
     report = run(program, status=2)
     assert "wrong reply id" in report["incomplete"]
-    assert report["failure"]["expected"]["findings"][0]["key"] == "extra"
-    assert not report["failure"]["minimal"]
+    failure = report["failure"]
+    assert report["incomplete"].startswith(failure["error"] + ". example replay refused for extra")
+    assert failure["map"] == json.loads(sent.read_text())
+    assert failure["expected"]["findings"][0]["key"] == "extra"
+    assert failure["actual"] and failure["differences"]
+    assert not failure["minimal"] and failure["example"] == "" and "imports" not in failure
 
 
 def test_only_one_restart_for_the_entire_search(tmp_path: Path) -> None:
@@ -132,3 +138,26 @@ def test_a_full_pipe_is_also_bounded(tmp_path: Path) -> None:
             command.ask({"data": "x" * 2_000_000}, monotonic() + 10, "")
     finally:
         command.close()
+
+
+def test_null_pin_from_a_command_keeps_the_park_comparison(tmp_path: Path) -> None:
+    program = tmp_path / "count.py"
+    program.write_text("""import json, sys
+rows = json.load(sys.stdin)
+print(json.dumps([{"key": "frame.posts/" + row["id"], "measured": 3, "at": None} for row in rows["net"]]))
+""")
+    result = subprocess.run(
+        [LOX, "fuzz", SOURCE, "--against", f'cmd:{sys.executable} "{program}"', "--cases", "1", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    [report] = json.loads(result.stdout)["rules"]
+    failure = report["failure"]
+    assert failure["check"] == "against" and "null pin" in report["incomplete"]
+    assert failure["example"] == "" and "imports" not in failure
+    key = failure["differences"][0]["key"]
+    assert any("frame.posts/" + row["id"] == key for row in failure["map"]["net"])
+    assert any(f["key"] == key and f["at"] is None for f in failure["expected"]["findings"])
+    assert not failure["actual"]["findings"]

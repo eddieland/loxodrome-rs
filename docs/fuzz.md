@@ -54,6 +54,14 @@ values. It repeats until no such step keeps the failure or time runs out. Repeat
 * **Exit 1** means a failure. The first one per rule comes with both answers and a proposed Example.
 * **Exit 2** means setup failed or a search was incomplete. Check the other rules for failures too.
 
+A reference finding can omit `at` if the subject has a vertex to use in the example.
+An explicit `"at": null` means the finding has no pin, even if the subject has a drawing.
+A pin at longitude and latitude zero is a real point. When a finding cannot be placed,
+the command exits with 2 and explains why in the rule's `incomplete` field.
+In `--json`, read `failure.map`, `failure.actual`, `failure.expected` and `failure.differences`
+for the comparison. An empty `failure.example` means there is no example to paste.
+The last map tried during reduction can differ from the failing map.
+
 A rule can ask about missing data on purpose. For example, `chute.surveys` marks a crossing in need of a
 survey. Leaving out a height changes a pass into a finding. **Advice** shows the two answers and gives
 no Example for that change. If a finding disappears because the rule returns nothing, advice warns

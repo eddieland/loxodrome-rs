@@ -34,8 +34,9 @@ impl EcefPoint {
 }
 
 /// Surface distance and two **forward** headings clockwise from north.
-/// Read degrees modulo 360. A tiny negative angle can round to 360
-/// when shifted by a turn. Coincident points give three zeroes.
+/// Headings lie in `[0, 360)` degrees. North rounds to 0° even if
+/// adding a turn gives 360°. On the sphere and Earth-like ellipsoids,
+/// coincident points give three zeroes.
 /// At a pole the reference meridian matters. At antipodes more than
 /// one shortest route can exist.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -113,8 +114,10 @@ pub fn geodesic_distance_on_radius(radius_meters: f64, p1: Point, p2: Point) -> 
 }
 
 /// Metres on the supplied ellipsoid. To amortise setup across pairs
-/// keep a [`Geographiclib`] solver. Equal positions give zero. Either
-/// date-line spelling works. See the [WGS84 checks](crate#what-accuracy-can-i-quote).
+/// keep a [`Geographiclib`] solver. On Earth-like ellipsoids, equal
+/// positions give zero with either date-line spelling. Extreme
+/// flattening can cause a solver error even at a single pole.
+/// See the [WGS84 checks](crate#what-accuracy-can-i-quote).
 ///
 /// ```
 /// use loxodrome_rs::{Ellipsoid, Point, geodesic_distance_on_ellipsoid};
@@ -135,6 +138,8 @@ pub fn geodesic_distance_on_ellipsoid(ellipsoid: Ellipsoid, p1: Point, p2: Point
 /// Straight chord in metres between WGS84 positions, possibly through
 /// the Earth. Provide both signed ellipsoidal heights. With a missing height
 /// use a surface calculation only if height can be ignored.
+/// At either pole, equal heights and different longitudes can give a
+/// tiny positive chord through rounding in the Cartesian coordinates.
 ///
 /// ```
 /// use loxodrome_rs::{Point3D, geodesic_distance_3d};
@@ -370,7 +375,7 @@ pub fn normalize_bearing(mut degrees: f64) -> f64 {
   if degrees < 0.0 {
     degrees += 360.0;
   }
-  degrees
+  if degrees == 360.0 { 0.0 } else { degrees }
 }
 
 /// Compute spherical distance and bearings in degrees using the provided
@@ -447,6 +452,20 @@ pub fn geodetic_to_ecef(point: Point3D, ellipsoid: &Ellipsoid) -> Result<EcefPoi
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn north_rounded_to_a_full_turn_is_zero() {
+    let a = Point::new(0.0, 0.0).unwrap();
+    let b = Point::new(1.0, -1e-16).unwrap();
+    for result in [
+      geodesic_with_bearings(a, b).unwrap(),
+      geodesic_with_bearings_on_ellipsoid(Ellipsoid::wgs84(), a, b).unwrap(),
+    ] {
+      assert_eq!(result.initial_bearing_deg(), 0.0);
+      assert_eq!(result.final_bearing_deg(), 0.0);
+    }
+    assert!(normalize_bearing(-1e-10) > 359.0);
+  }
 
   #[test]
   fn resolves_a_small_angle_from_the_antipode() {
