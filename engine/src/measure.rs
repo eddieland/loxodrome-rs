@@ -343,8 +343,23 @@ impl Projected {
         continue;
       }
       let start = block * BLOCK;
+      // A block can straddle the search square while most of its edges
+      // are wholly outside it. Only skip endpoints on the same side.
+      // Round outwards to keep ties, including a rounded altitude.
+      let radius = best.distance_um.ceil() as i64 + 1;
+      let [x, y] = point;
+      let outside = |[a, b]: PlanePoint| {
+        u8::from(a < x - radius)
+          | (u8::from(a > x + radius) << 1)
+          | (u8::from(b < y - radius) << 2)
+          | (u8::from(b > y + radius) << 3)
+      };
+      let mut side = outside(self.points[start]);
       for index in start..(start + BLOCK).min(self.points.len() - 1) {
-        if index == previous {
+        let next = outside(self.points[index + 1]);
+        let skip = side & next != 0;
+        side = next;
+        if skip || index == previous {
           continue;
         }
         let candidate = near(index);
@@ -375,6 +390,22 @@ mod tests {
       map.lengthen(line, &next).unwrap().unwrap();
       assert_eq!(nearest(&map, &home, line, &from).unwrap().position, next.position);
     }
+  }
+
+  #[test]
+  fn a_crossing_with_both_ends_outside_can_win_a_tie() {
+    let frame = LocalFrame::at(GridPosition {
+      lat_ndeg: 0,
+      lon_ndeg: 0,
+    });
+    let points = vec![[-80, 0], [80, 0], [80, 20], [80, 20], [-80, 20]];
+    let mut line = Projected::new(0, frame, points);
+    assert_eq!(line.nearest([0, 20]).index, 3);
+    // The last edge is now checked first. The first edge has the same
+    // distance, with neither endpoint in the search square.
+    let foot = line.nearest([0, 10]);
+    assert_eq!((foot.index, foot.distance_um), (0, 10.0));
+    assert_eq!(foot.along * 2, foot.whole);
   }
 
   #[test]
