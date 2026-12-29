@@ -349,3 +349,18 @@ def _needle(items: list[int]) -> int:
 """
     path.write_text(path.read_text().replace("    if swing.seats", code + "    if swing.seats") + helper)
     assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
+
+
+def test_extend_list(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    code = """    items: list[int] = []
+    other = items
+    items += [1, 2]
+    items += other
+    other += other
+    items += []
+    if len(items) != 8 or len(other) != 8 or items[4] != 1 or other[7] != 2:
+        return Measured.nothing()
+"""
+    path.write_text(path.read_text().replace("    if swing.seats", code + "    if swing.seats"))
+    assert "ok    swing.a" in run(garden, "check", ".", "swing.a")

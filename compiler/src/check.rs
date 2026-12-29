@@ -998,8 +998,21 @@ impl<'s, 'a> Body<'s, 'a> {
 
   /// `count += 1` and `list[i] += 1`.
   fn change(&mut self, target: &Expr, sign: &'static str, value: &Expr, out: &mut Vec<Op>) -> Done {
-    // Only looks at what kind of value it is.
-    if let Type::List(_) = self.value(target, &mut Vec::new())? {
+    // A local list changes in place. Rebinding would leave aliases behind.
+    let mut first = Vec::new();
+    let kind = self.value(target, &mut first)?;
+    if let Type::List(of) = &kind {
+      if sign == "+" && matches!(target.kind, Kind::Name(_)) {
+        out.append(&mut first);
+        let list = self.keep(&kind, out)[0];
+        let got = self.value(value, out)?;
+        if let Type::List(more) = &got {
+          self.holds(target, &kind, more);
+        }
+        self.convert(&got, &kind, "extend this list with", value.at, out)?;
+        let other = self.keep(&kind, out)[0];
+        return self.extend_list(list, other, of, target.at, out);
+      }
       let text =
         format!("`{sign}=` changes a list wherever it is known. Write `append`, or `… = … {sign} …` for a new list");
       return Err(Problem::new(target.at, text));

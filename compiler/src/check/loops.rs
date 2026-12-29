@@ -14,6 +14,8 @@ pub(super) enum Source {
   Range(u32, u32, i64),
   /// A list, and what it holds.
   List(u32, Type),
+  /// Just the entries already present when `+=` starts, even for `a += a`.
+  Prefix(u32, u32, Type),
   /// With numbers from a start on.
   Counted(Option<(u32, Span)>, Box<Self>),
   /// With the place of `strict=True`, if it is there.
@@ -165,7 +167,10 @@ impl Body<'_, '_> {
   fn times(&mut self, source: &Source, out: &mut Vec<Op>) {
     match source {
       Source::Nearby(..) => unreachable!("a direct search loop never counts"),
-      Source::Range(_, times, _) | Source::Back(times, _) | Source::Measured(_, times, ..) => out.push(get(*times)),
+      Source::Range(_, times, _)
+      | Source::Prefix(_, times, _)
+      | Source::Back(times, _)
+      | Source::Measured(_, times, ..) => out.push(get(*times)),
       Source::List(list, _) => out.extend([get(*list), Op::W(W::I32Load(offset(COUNT, 2))), Op::W(W::I64ExtendI32U)]),
       Source::Counted(_, of) => self.times(of, out),
       Source::Zip(all, _) => {
@@ -202,7 +207,7 @@ impl Body<'_, '_> {
         ]);
         Type::Int
       }
-      Source::List(list, of) => {
+      Source::List(list, of) | Source::Prefix(list, _, of) => {
         let address = self.local(ValType::I32);
         out.extend([
           get(*list),
@@ -479,6 +484,21 @@ impl Body<'_, '_> {
     out.extend([get(made), set(list)]);
     out.append(&mut inside);
     Ok((list, of))
+  }
+
+  /// Append in place so aliases see the change. Take the length only once.
+  pub(super) fn extend_list(&mut self, list: u32, other: u32, of: &Type, at: Span, out: &mut Vec<Op>) -> Done {
+    let count = self.local(ValType::I64);
+    out.extend([
+      get(other),
+      Op::W(W::I32Load(offset(COUNT, 2))),
+      Op::W(W::I64ExtendI32U),
+      set(count),
+    ]);
+    self.each(&Source::Prefix(other, count, of.clone()), at, out, |own, kind, out| {
+      own.add(list, kind, at, out);
+      Ok(())
+    })
   }
 
   /// Add the value on the stack to a list.
