@@ -122,7 +122,9 @@ pub(super) fn invalid_json(data: &str, error: &serde_json::Error) -> String {
   let remedy = if error.is_eof() {
     "Finish writing the JSON file before reading it again."
   } else if token.starts_with("NaN") {
-    "NaN is invalid JSON. Give a finite number or omit an unknown value."
+    "NaN is invalid JSON. Give a finite number. For an unknown optional height, write null in its place."
+  } else if error.to_string().starts_with("number out of range") {
+    "Give a finite number within range."
   } else {
     "Supply a JSON object of tables and correct the syntax here."
   };
@@ -158,7 +160,7 @@ impl<'de> serde::de::Visitor<'de> for &mut Location {
   fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
     while let Some(name) = map.next_key::<String>()? {
       if matches!(name.as_str(), "crs" | "units" | "removed" | "covers") {
-        map.next_value::<serde::de::IgnoredAny>()?;
+        map.next_value::<Value>()?;
       } else {
         self.table = name;
         map.next_value_seed(&mut *self)?;
@@ -185,7 +187,9 @@ impl<'de> serde::de::DeserializeSeed<'de> for Row<'_> {
 
   fn deserialize<D: serde::Deserializer<'de>>(self, reader: D) -> Result<(), D::Error> {
     *self.0 = Some(self.1);
-    <serde::de::IgnoredAny as serde::Deserialize>::deserialize(reader)?;
+    // IgnoredAny skips conversion, so it can pass an overflowing number
+    // and blame a later syntax error. Match the original row decoder.
+    <Value as serde::Deserialize>::deserialize(reader)?;
     *self.0 = None;
     Ok(())
   }
