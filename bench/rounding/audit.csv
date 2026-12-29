@@ -1,0 +1,61 @@
+source,line,review,expression
+tests/park/rules/chute_band.py,9,near,"near(Chute, chute, mm(10))"
+tests/park/rules/chute_band.py,12,compare,gap > mm(0)
+tests/park/rules/chute_bare.py,13,compare,distance <= end
+tests/park/rules/chute_bare.py,15,compare,mark is None
+tests/park/rules/chute_bare.py,17,near_if_covered,"near_if_covered(Post, mark, meters(1))"
+tests/park/rules/chute_bare.py,18,compare,posts is None
+tests/park/rules/chute_bare.py,20,compare,len(posts) == 0
+tests/park/rules/chute_crossings.py,24,near,"near(Chute, chute, meters(1))"
+tests/park/rules/chute_drops.py,10,compare,place is None
+tests/park/rules/chute_drops.py,12,max,max(drops(chute))
+tests/park/rules/chute_drops.py,14,compare,soft is None
+tests/park/rules/chute_ends.py,24,compare,depth is None
+tests/park/rules/chute_ends.py,29,max,"max(height - depth, mm(0))"
+tests/park/rules/chute_enters.py,13,compare,len(own_crossings(chute)) > 0
+tests/park/rules/chute_enters.py,24,compare,after is None
+tests/park/rules/chute_enters.py,21,compare,swing is None
+tests/park/rules/chute_enters.py,21,compare,abs(swing) > meters(3)
+tests/park/rules/chute_grade.py,12,round,round(fall.count('mm') / chute.length().count('m'))
+tests/park/rules/chute_run.py,28,compare,"chute.geometry.length().rounded('mm') < setting('min_run_mm', Length)"
+tests/park/rules/chute_run.py,28,rounded,chute.geometry.length().rounded('mm')
+tests/park/rules/chute_shade.py,10,compare,whole is None
+tests/park/rules/chute_shade.py,13,max,"max(abs(turn_deg(0.0, whole)), abs(turn_deg(0.0, at_end)))"
+tests/park/rules/chute_steep.py,22,round,"round(fall.part_of(max(one.distance_to(next_one), mm(1))) * 1000)"
+tests/park/rules/chute_steep.py,23,compare,steep > worst
+tests/park/rules/chute_steep.py,22,max,"max(one.distance_to(next_one), mm(1))"
+tests/park/rules/chute_surveys.py,9,near,"near(Frame, chute, meters(1))"
+tests/park/rules/chute_turns.py,10,compare,len(places) == 0
+tests/park/rules/pit_sides.py,19,compare,side > longest
+tests/park/rules/pit_size.py,14,round,round(pit.geometry.square_meters() * 100)
+tests/park/rules/post_apron.py,9,near,"near(Slide, post, meters(2))"
+tests/park/rules/post_apron.py,15,near,"near(Pit, foot, meters(1))"
+tests/park/rules/post_clear.py,29,compare,"len(near(Post, place, mm(300))) > 1"
+tests/park/rules/post_clear.py,32,near,"near(Frame, post, meters(2))"
+tests/park/rules/post_clear.py,29,near,"near(Post, place, mm(300))"
+tests/park/rules/post_depth.py,28,compare,unknown is not None
+tests/park/rules/post_depth.py,19,compare,corner is not None
+tests/park/rules/post_depth.py,27,max,"max(longest, depth)"
+tests/park/rules/post_depth.py,21,compare,depth == HORIZON
+tests/park/rules/post_load.py,18,compare,frame.age_group != 'all'
+tests/park/rules/post_pair.py,11,near,"near(Post, post, SEARCH)"
+tests/park/rules/post_passage.py,10,compare,len(frames) != 2
+tests/park/rules/post_passage.py,12,min,"nearest_gap(frames[0], frames[1]).min()"
+tests/park/rules/post_room.py,23,near,"near(Frame, post, meters(2.1))"
+tests/park/rules/post_room.py,24,compare,frame.written(Frame.posts) == 0
+tests/park/rules/post_strip.py,10,compare,len(sides) != 2
+tests/park/rules/slide_gap.py,14,compare,frame == slide
+tests/park/rules/slide_gap.py,18,compare,gap > worst
+tests/park/rules/slide_offset.py,11,compare,post in seen
+tests/frozen/rules/chute_band.py,9,near,"near(Chute, chute, mm(10))"
+tests/frozen/rules/chute_band.py,12,compare,gap > mm(0)
+tests/frozen/rules/chute_ends.py,24,compare,depth is None
+tests/frozen/rules/chute_ends.py,29,max,"max(height - depth, mm(0))"
+tests/frozen/rules/chute_grade.py,12,round,round(fall.count('mm') / chute.length().count('m'))
+tests/frozen/rules/chute_run.py,28,compare,"chute.geometry.length().rounded('mm') < setting('min_run_mm', Length)"
+tests/frozen/rules/chute_run.py,28,rounded,chute.geometry.length().rounded('mm')
+tests/frozen/rules/pit_size.py,14,round,round(pit.geometry.square_meters() * 100)
+tests/frozen/rules/post_load.py,18,compare,frame.age_group != 'all'
+tests/frozen/rules/post_pair.py,11,near,"near(Post, post, SEARCH)"
+tests/frozen/rules/post_room.py,23,near,"near(Frame, post, meters(2.1))"
+tests/frozen/rules/post_room.py,24,compare,frame.written(Frame.posts) == 0

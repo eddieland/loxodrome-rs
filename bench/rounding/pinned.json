@@ -1,0 +1,74 @@
+{
+  "choices": {
+    "chute.band": {
+      "level_mm": "nearest mm"
+    },
+    "chute.crossings": {
+      "min_clearance_mm": "nearest mm"
+    },
+    "chute.drops": {
+      "max_drop_mm": "nearest mm"
+    },
+    "chute.ends": {
+      "max_fall_mm": "nearest mm"
+    },
+    "chute.enters": {
+      "max_drop_mm": "nearest mm"
+    },
+    "chute.run": {
+      "max_end_mm": "nearest mm",
+      "max_start_mm": "nearest mm"
+    },
+    "chute.shade": {
+      "max_turn_deg": "nearest deg"
+    },
+    "net.tested": {
+      "min_weight_kg": "nearest kg"
+    },
+    "pit.sides": {
+      "max_side_mm": "nearest mm"
+    },
+    "post.clear": {
+      "min_room_mm": "nearest mm"
+    },
+    "post.near": {
+      "max_gap_mm": "nearest mm"
+    },
+    "post.pair": {
+      "min_apart_mm": "nearest mm"
+    },
+    "post.passage": {
+      "min_gap_mm": "nearest mm"
+    },
+    "post.room": {
+      "min_room_mm": "nearest mm"
+    },
+    "post.rope": {
+      "max_rope_m": "nearest m"
+    },
+    "post.tether": {
+      "max_tether_mm": "full"
+    },
+    "slide.gap": {
+      "max_gap_mm": "nearest mm"
+    },
+    "slide.late": {
+      "max_total_mm": "nearest mm"
+    },
+    "slide.offset": {
+      "max_offset_mm": "nearest mm"
+    },
+    "slide.total": {
+      "max_total_mm": "nearest mm"
+    }
+  },
+  "counts": {
+    "A_rename_changes": 508,
+    "B_rename_changes": 0,
+    "C_rename_changes": 0,
+    "D_rename_changes": 0,
+    "E_rename_changes": 0,
+    "compared": 9389,
+    "with_quantity": 4638
+  }
+}

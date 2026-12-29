@@ -1,0 +1,1140 @@
+{
+  "hosts": [
+    "python",
+    "keep",
+    "replay",
+    "native-py",
+    "page-py",
+    "native-rs",
+    "page-rs",
+    "native-ts",
+    "page-ts"
+  ],
+  "median_max_um": [
+    [
+      0.0,
+      0.0
+    ],
+    [
+      0.23827183223329484,
+      0.4920657421462238
+    ],
+    [
+      207.3961822744459,
+      425.7011851670686
+    ]
+  ],
+  "hex_mm": [
+    [
+      "post.tether/S/P",
+      "P",
+      "0x1.76ec8b4395810p+10"
+    ],
+    [
+      "post.tether/S/P",
+      "P",
+      "0x1.76ec8b4395810p+10"
+    ],
+    [
+      "post.tether/S/Q",
+      "F",
+      "0x1.77103126e978dp+10"
+    ],
+    [
+      "post.tether/st0-0/t0-0",
+      "P",
+      "0x1.76e4cd064905ap+10"
+    ],
+    [
+      "post.tether/st0-1/t0-1",
+      "P",
+      "0x1.76eb66301bf0ap+10"
+    ],
+    [
+      "post.tether/st0-10/t0-10",
+      "P",
+      "0x1.76f58d9b1e441p+10"
+    ],
+    [
+      "post.tether/st0-11/t0-11",
+      "P",
+      "0x1.76f349bf8b0fep+10"
+    ],
+    [
+      "post.tether/st0-12/t0-12",
+      "P",
+      "0x1.76f7c0bebff41p+10"
+    ],
+    [
+      "post.tether/st0-13/t0-13",
+      "P",
+      "0x1.76f42d6267aeep+10"
+    ],
+    [
+      "post.tether/st0-14/t0-14",
+      "P",
+      "0x1.76fa91bf818b5p+10"
+    ],
+    [
+      "post.tether/st0-15/t0-15",
+      "P",
+      "0x1.76f94f06b53ecp+10"
+    ],
+    [
+      "post.tether/st0-16/t0-16",
+      "P",
+      "0x1.76fc7bd4dc4cfp+10"
+    ],
+    [
+      "post.tether/st0-17/t0-17",
+      "P",
+      "0x1.76fec4d6ff542p+10"
+    ],
+    [
+      "post.tether/st0-18/t0-18",
+      "P",
+      "0x1.76fd39d220776p+10"
+    ],
+    [
+      "post.tether/st0-19/t0-19",
+      "P",
+      "0x1.76fb81d705e5fp+10"
+    ],
+    [
+      "post.tether/st0-2/t0-2",
+      "P",
+      "0x1.76e84e108645fp+10"
+    ],
+    [
+      "post.tether/st0-20/t0-20",
+      "P",
+      "0x1.76fe9f864981ap+10"
+    ],
+    [
+      "post.tether/st0-21/t0-21",
+      "P",
+      "0x1.76fef6394f720p+10"
+    ],
+    [
+      "post.tether/st0-22/t0-22",
+      "F",
+      "0x1.77040c0d96ca3p+10"
+    ],
+    [
+      "post.tether/st0-23/t0-23",
+      "F",
+      "0x1.7700da22cb3e5p+10"
+    ],
+    [
+      "post.tether/st0-24/t0-24",
+      "F",
+      "0x1.7703caaf8c1d5p+10"
+    ],
+    [
+      "post.tether/st0-25/t0-25",
+      "F",
+      "0x1.77032f553e8e3p+10"
+    ],
+    [
+      "post.tether/st0-26/t0-26",
+      "F",
+      "0x1.7709e00ba210bp+10"
+    ],
+    [
+      "post.tether/st0-27/t0-27",
+      "F",
+      "0x1.770c0f188e86cp+10"
+    ],
+    [
+      "post.tether/st0-28/t0-28",
+      "F",
+      "0x1.7708daa832ee2p+10"
+    ],
+    [
+      "post.tether/st0-29/t0-29",
+      "F",
+      "0x1.770a9879f5d7dp+10"
+    ],
+    [
+      "post.tether/st0-3/t0-3",
+      "P",
+      "0x1.76e7760856498p+10"
+    ],
+    [
+      "post.tether/st0-30/t0-30",
+      "F",
+      "0x1.770dbfb7b5308p+10"
+    ],
+    [
+      "post.tether/st0-31/t0-31",
+      "F",
+      "0x1.770bbffd53df5p+10"
+    ],
+    [
+      "post.tether/st0-32/t0-32",
+      "F",
+      "0x1.770debd9b983ep+10"
+    ],
+    [
+      "post.tether/st0-33/t0-33",
+      "F",
+      "0x1.7712616bf4a5fp+10"
+    ],
+    [
+      "post.tether/st0-34/t0-34",
+      "F",
+      "0x1.770ea2c7bdc3cp+10"
+    ],
+    [
+      "post.tether/st0-35/t0-35",
+      "F",
+      "0x1.770ff6ce88741p+10"
+    ],
+    [
+      "post.tether/st0-36/t0-36",
+      "F",
+      "0x1.771571bb01a66p+10"
+    ],
+    [
+      "post.tether/st0-37/t0-37",
+      "F",
+      "0x1.771468c6c1d57p+10"
+    ],
+    [
+      "post.tether/st0-38/t0-38",
+      "F",
+      "0x1.771596c5ecc1bp+10"
+    ],
+    [
+      "post.tether/st0-39/t0-39",
+      "F",
+      "0x1.771b3eb02f0a5p+10"
+    ],
+    [
+      "post.tether/st0-4/t0-4",
+      "P",
+      "0x1.76e9bd13d2acbp+10"
+    ],
+    [
+      "post.tether/st0-5/t0-5",
+      "P",
+      "0x1.76ecb8831c8b5p+10"
+    ],
+    [
+      "post.tether/st0-6/t0-6",
+      "P",
+      "0x1.76eef5a524ec6p+10"
+    ],
+    [
+      "post.tether/st0-7/t0-7",
+      "P",
+      "0x1.76eedde278c6dp+10"
+    ],
+    [
+      "post.tether/st0-8/t0-8",
+      "P",
+      "0x1.76f29a48f69bap+10"
+    ],
+    [
+      "post.tether/st0-9/t0-9",
+      "P",
+      "0x1.76ef30f99b6d4p+10"
+    ],
+    [
+      "post.tether/st60-0/t60-0",
+      "P",
+      "0x1.76e7330f6daa0p+10"
+    ],
+    [
+      "post.tether/st60-1/t60-1",
+      "P",
+      "0x1.76e7112d70f71p+10"
+    ],
+    [
+      "post.tether/st60-10/t60-10",
+      "P",
+      "0x1.76f10f3e78e1fp+10"
+    ],
+    [
+      "post.tether/st60-11/t60-11",
+      "P",
+      "0x1.76f4850529726p+10"
+    ],
+    [
+      "post.tether/st60-12/t60-12",
+      "P",
+      "0x1.76f4084b4c611p+10"
+    ],
+    [
+      "post.tether/st60-13/t60-13",
+      "P",
+      "0x1.76f5534093509p+10"
+    ],
+    [
+      "post.tether/st60-14/t60-14",
+      "P",
+      "0x1.76f994206630ap+10"
+    ],
+    [
+      "post.tether/st60-15/t60-15",
+      "P",
+      "0x1.76fa5a1075729p+10"
+    ],
+    [
+      "post.tether/st60-16/t60-16",
+      "P",
+      "0x1.76fa2c68742bdp+10"
+    ],
+    [
+      "post.tether/st60-17/t60-17",
+      "P",
+      "0x1.76fbc84345743p+10"
+    ],
+    [
+      "post.tether/st60-18/t60-18",
+      "P",
+      "0x1.76fc397d6da70p+10"
+    ],
+    [
+      "post.tether/st60-19/t60-19",
+      "F",
+      "0x1.770176aff07f0p+10"
+    ],
+    [
+      "post.tether/st60-2/t60-2",
+      "P",
+      "0x1.76e8740b364c9p+10"
+    ],
+    [
+      "post.tether/st60-20/t60-20",
+      "P",
+      "0x1.76ffe78dd29bcp+10"
+    ],
+    [
+      "post.tether/st60-21/t60-21",
+      "F",
+      "0x1.770156e667063p+10"
+    ],
+    [
+      "post.tether/st60-22/t60-22",
+      "F",
+      "0x1.77051e4ab7524p+10"
+    ],
+    [
+      "post.tether/st60-23/t60-23",
+      "F",
+      "0x1.7701eb6d593b2p+10"
+    ],
+    [
+      "post.tether/st60-24/t60-24",
+      "F",
+      "0x1.77069109c673fp+10"
+    ],
+    [
+      "post.tether/st60-25/t60-25",
+      "F",
+      "0x1.77064733ca2ddp+10"
+    ],
+    [
+      "post.tether/st60-26/t60-26",
+      "F",
+      "0x1.770982b11929bp+10"
+    ],
+    [
+      "post.tether/st60-27/t60-27",
+      "F",
+      "0x1.770a431257a55p+10"
+    ],
+    [
+      "post.tether/st60-28/t60-28",
+      "F",
+      "0x1.770a3bbf3e1dfp+10"
+    ],
+    [
+      "post.tether/st60-29/t60-29",
+      "F",
+      "0x1.770a4919c6b0ap+10"
+    ],
+    [
+      "post.tether/st60-3/t60-3",
+      "P",
+      "0x1.76ed4f663d930p+10"
+    ],
+    [
+      "post.tether/st60-30/t60-30",
+      "F",
+      "0x1.770cf9adc35f3p+10"
+    ],
+    [
+      "post.tether/st60-31/t60-31",
+      "F",
+      "0x1.7710945354cabp+10"
+    ],
+    [
+      "post.tether/st60-32/t60-32",
+      "F",
+      "0x1.771053761a1a4p+10"
+    ],
+    [
+      "post.tether/st60-33/t60-33",
+      "F",
+      "0x1.770f601725e84p+10"
+    ],
+    [
+      "post.tether/st60-34/t60-34",
+      "F",
+      "0x1.7710e2c56a287p+10"
+    ],
+    [
+      "post.tether/st60-35/t60-35",
+      "F",
+      "0x1.7710bce349327p+10"
+    ],
+    [
+      "post.tether/st60-36/t60-36",
+      "F",
+      "0x1.7713a3480bc0dp+10"
+    ],
+    [
+      "post.tether/st60-37/t60-37",
+      "F",
+      "0x1.7712f83d5050ap+10"
+    ],
+    [
+      "post.tether/st60-38/t60-38",
+      "F",
+      "0x1.771552f00810cp+10"
+    ],
+    [
+      "post.tether/st60-39/t60-39",
+      "F",
+      "0x1.7717eed1ef33dp+10"
+    ],
+    [
+      "post.tether/st60-4/t60-4",
+      "P",
+      "0x1.76ee04d624cacp+10"
+    ],
+    [
+      "post.tether/st60-5/t60-5",
+      "P",
+      "0x1.76eb3cc4a3918p+10"
+    ],
+    [
+      "post.tether/st60-6/t60-6",
+      "P",
+      "0x1.76ef4ec1b29a6p+10"
+    ],
+    [
+      "post.tether/st60-7/t60-7",
+      "P",
+      "0x1.76ef8a55cf498p+10"
+    ],
+    [
+      "post.tether/st60-8/t60-8",
+      "P",
+      "0x1.76ef91562718dp+10"
+    ],
+    [
+      "post.tether/st60-9/t60-9",
+      "P",
+      "0x1.76f24e8b5739bp+10"
+    ],
+    [
+      "post.tether/st89-0/t89-0",
+      "P",
+      "0x1.76e7c844efda3p+10"
+    ],
+    [
+      "post.tether/st89-1/t89-1",
+      "P",
+      "0x1.76e9101931bd7p+10"
+    ],
+    [
+      "post.tether/st89-10/t89-10",
+      "P",
+      "0x1.76f38aa745825p+10"
+    ],
+    [
+      "post.tether/st89-11/t89-11",
+      "P",
+      "0x1.76f4281fc1ca2p+10"
+    ],
+    [
+      "post.tether/st89-12/t89-12",
+      "P",
+      "0x1.76f4a691de9d2p+10"
+    ],
+    [
+      "post.tether/st89-13/t89-13",
+      "P",
+      "0x1.76f675c4c8464p+10"
+    ],
+    [
+      "post.tether/st89-14/t89-14",
+      "P",
+      "0x1.76fa104f35a5dp+10"
+    ],
+    [
+      "post.tether/st89-15/t89-15",
+      "P",
+      "0x1.76f9c328215cfp+10"
+    ],
+    [
+      "post.tether/st89-16/t89-16",
+      "P",
+      "0x1.76fdb61943d0dp+10"
+    ],
+    [
+      "post.tether/st89-17/t89-17",
+      "P",
+      "0x1.76f98f7077273p+10"
+    ],
+    [
+      "post.tether/st89-18/t89-18",
+      "P",
+      "0x1.76fa1312678e7p+10"
+    ],
+    [
+      "post.tether/st89-19/t89-19",
+      "P",
+      "0x1.76fc90ebfc893p+10"
+    ],
+    [
+      "post.tether/st89-2/t89-2",
+      "P",
+      "0x1.76e89190138b8p+10"
+    ],
+    [
+      "post.tether/st89-20/t89-20",
+      "F",
+      "0x1.7702c0d0eaddep+10"
+    ],
+    [
+      "post.tether/st89-21/t89-21",
+      "F",
+      "0x1.7701a4e155c97p+10"
+    ],
+    [
+      "post.tether/st89-22/t89-22",
+      "F",
+      "0x1.7702365f15fa7p+10"
+    ],
+    [
+      "post.tether/st89-23/t89-23",
+      "F",
+      "0x1.7705cef5bc9d0p+10"
+    ],
+    [
+      "post.tether/st89-24/t89-24",
+      "F",
+      "0x1.77066545c6339p+10"
+    ],
+    [
+      "post.tether/st89-25/t89-25",
+      "F",
+      "0x1.770642a2b153bp+10"
+    ],
+    [
+      "post.tether/st89-26/t89-26",
+      "F",
+      "0x1.770ab5bc48e36p+10"
+    ],
+    [
+      "post.tether/st89-27/t89-27",
+      "F",
+      "0x1.770afe31adaf4p+10"
+    ],
+    [
+      "post.tether/st89-28/t89-28",
+      "F",
+      "0x1.77094c29019dbp+10"
+    ],
+    [
+      "post.tether/st89-29/t89-29",
+      "F",
+      "0x1.770ae33c83951p+10"
+    ],
+    [
+      "post.tether/st89-3/t89-3",
+      "P",
+      "0x1.76e7ff40a9f7ep+10"
+    ],
+    [
+      "post.tether/st89-30/t89-30",
+      "F",
+      "0x1.770d45faa30bcp+10"
+    ],
+    [
+      "post.tether/st89-31/t89-31",
+      "F",
+      "0x1.770e982c2cd1ep+10"
+    ],
+    [
+      "post.tether/st89-32/t89-32",
+      "F",
+      "0x1.770f3bddaf0a3p+10"
+    ],
+    [
+      "post.tether/st89-33/t89-33",
+      "F",
+      "0x1.77119cc023c84p+10"
+    ],
+    [
+      "post.tether/st89-34/t89-34",
+      "F",
+      "0x1.7712e90e857a1p+10"
+    ],
+    [
+      "post.tether/st89-35/t89-35",
+      "F",
+      "0x1.7712be9881c6ap+10"
+    ],
+    [
+      "post.tether/st89-36/t89-36",
+      "F",
+      "0x1.7715bdbb7f5e0p+10"
+    ],
+    [
+      "post.tether/st89-37/t89-37",
+      "F",
+      "0x1.7715e066e73a0p+10"
+    ],
+    [
+      "post.tether/st89-38/t89-38",
+      "F",
+      "0x1.771721b0434b8p+10"
+    ],
+    [
+      "post.tether/st89-39/t89-39",
+      "F",
+      "0x1.7716ebf2a87b6p+10"
+    ],
+    [
+      "post.tether/st89-4/t89-4",
+      "P",
+      "0x1.76eb8f37ecefep+10"
+    ],
+    [
+      "post.tether/st89-5/t89-5",
+      "P",
+      "0x1.76ed618b2c47cp+10"
+    ],
+    [
+      "post.tether/st89-6/t89-6",
+      "P",
+      "0x1.76edfc3872f46p+10"
+    ],
+    [
+      "post.tether/st89-7/t89-7",
+      "P",
+      "0x1.76ed12383bf49p+10"
+    ],
+    [
+      "post.tether/st89-8/t89-8",
+      "P",
+      "0x1.76f234e7b5eb9p+10"
+    ],
+    [
+      "post.tether/st89-9/t89-9",
+      "P",
+      "0x1.76f0842a81750p+10"
+    ]
+  ],
+  "snapshot": {
+    "rows": {
+      "chute": [
+        {
+          "id": "0",
+          "geometry": [
+            [
+              0,
+              0,
+              2400000
+            ],
+            [
+              20000,
+              0,
+              600000
+            ]
+          ],
+          "into": "p0",
+          "is_wet": false
+        },
+        {
+          "id": "1",
+          "geometry": [
+            [
+              0,
+              0,
+              2400000
+            ],
+            [
+              20000,
+              0,
+              600000
+            ]
+          ],
+          "into": "p1",
+          "is_wet": false
+        },
+        {
+          "id": "2",
+          "geometry": [
+            [
+              0,
+              0,
+              2400000
+            ],
+            [
+              20000,
+              0,
+              600000
+            ]
+          ],
+          "into": "p2",
+          "is_wet": false
+        },
+        {
+          "id": "3",
+          "geometry": [
+            [
+              0,
+              0,
+              2400000
+            ],
+            [
+              20000,
+              0,
+              600000
+            ]
+          ],
+          "into": "p3",
+          "is_wet": false
+        },
+        {
+          "id": "4",
+          "geometry": [
+            [
+              0,
+              0,
+              2400000
+            ],
+            [
+              20000,
+              0,
+              600000
+            ]
+          ],
+          "into": "p4",
+          "is_wet": false
+        }
+      ],
+      "pit": [
+        {
+          "id": "p0",
+          "geometry": {
+            "shell": [
+              [
+                10000,
+                -10000
+              ],
+              [
+                30000,
+                -10000
+              ],
+              [
+                20000,
+                10000
+              ]
+            ]
+          },
+          "depth": 299500
+        },
+        {
+          "id": "p1",
+          "geometry": {
+            "shell": [
+              [
+                10000,
+                -10000
+              ],
+              [
+                30000,
+                -10000
+              ],
+              [
+                20000,
+                10000
+              ]
+            ]
+          },
+          "depth": 299501
+        },
+        {
+          "id": "p2",
+          "geometry": {
+            "shell": [
+              [
+                10000,
+                -10000
+              ],
+              [
+                30000,
+                -10000
+              ],
+              [
+                20000,
+                10000
+              ]
+            ]
+          },
+          "depth": 299500
+        },
+        {
+          "id": "p3",
+          "geometry": {
+            "shell": [
+              [
+                10000,
+                -10000
+              ],
+              [
+                30000,
+                -10000
+              ],
+              [
+                20000,
+                10000
+              ]
+            ]
+          },
+          "depth": 500
+        },
+        {
+          "id": "p4",
+          "geometry": {
+            "shell": [
+              [
+                10000,
+                -10000
+              ],
+              [
+                30000,
+                -10000
+              ],
+              [
+                20000,
+                10000
+              ]
+            ]
+          },
+          "depth": 300000
+        }
+      ]
+    },
+    "covers": null,
+    "absent": [],
+    "ordinals": {},
+    "sources": null,
+    "table_columns": {},
+    "omitted": [],
+    "failures": {}
+  },
+  "input_mm": [
+    299.5004,
+    299.5006,
+    299.4999,
+    0.5005,
+    300
+  ],
+  "rounded": [
+    {
+      "key": "chute.ends/0",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "0"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 301,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {}
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.ends/2",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "2"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 301,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {}
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.ends/3",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "3"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 600,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {}
+      },
+      "shown": {}
+    }
+  ],
+  "exact": [
+    {
+      "key": "chute.ends/0",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "0"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 300.5,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.ends/1",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "1"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 300.499,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.ends/2",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "2"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 300.5,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.ends/3",
+      "rule": "chute.ends",
+      "version": 1,
+      "subjects": [
+        "3"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 20000
+      },
+      "measured": 599.5,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_fall_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 300,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    }
+  ],
+  "second_rule": [
+    {
+      "key": "chute.drops/0",
+      "rule": "chute.drops",
+      "version": 1,
+      "subjects": [
+        "0"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 0
+      },
+      "measured": 1500.5,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_drop_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 1500,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.drops/1",
+      "rule": "chute.drops",
+      "version": 1,
+      "subjects": [
+        "1"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 0
+      },
+      "measured": 1500.499,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_drop_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 1500,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.drops/2",
+      "rule": "chute.drops",
+      "version": 1,
+      "subjects": [
+        "2"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 0
+      },
+      "measured": 1500.5,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_drop_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 1500,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    },
+    {
+      "key": "chute.drops/3",
+      "rule": "chute.drops",
+      "version": 1,
+      "subjects": [
+        "3"
+      ],
+      "at": {
+        "lat_ndeg": 0,
+        "lon_ndeg": 0
+      },
+      "measured": 1799.5,
+      "unit": "mm",
+      "severity": "error",
+      "limit": {
+        "name": "max_drop_mm",
+        "certain": true,
+        "alternatives": [],
+        "value": 1500,
+        "where": {},
+        "comparison": "exact"
+      },
+      "shown": {}
+    }
+  ],
+  "report_roundtrip_um": [
+    [
+      "0x1.76ec8b4395810p+10",
+      1499696.0
+    ],
+    [
+      "0x1.76ec8b4395810p+10",
+      1499696.0
+    ],
+    [
+      "0x1.77103126e978dp+10",
+      1500253.0
+    ],
+    [
+      "0x1.76e4cd064905ap+10",
+      1499575.0
+    ],
+    [
+      "0x1.76eb66301bf0ap+10",
+      1499678.0
+    ]
+  ]
+}

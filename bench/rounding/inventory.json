@@ -1,0 +1,309 @@
+{
+  "frozen/complete": {
+    "F": 12,
+    "P": 7,
+    "all_gaps": 1,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/missing": {
+    "P": 2,
+    "all_gaps": 4,
+    "example": 440,
+    "missing_tables": 1
+  },
+  "frozen/random-0-0": {
+    "F": 106,
+    "P": 263,
+    "all_gaps": 72,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/random-0-1": {
+    "F": 109,
+    "P": 261,
+    "all_gaps": 72,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/random-60-0": {
+    "F": 107,
+    "P": 262,
+    "all_gaps": 72,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/random-60-1": {
+    "F": 102,
+    "P": 266,
+    "all_gaps": 72,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/random-89-0": {
+    "F": 104,
+    "P": 261,
+    "all_gaps": 72,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/random-89-1": {
+    "F": 106,
+    "P": 257,
+    "all_gaps": 72,
+    "example": 440,
+    "missing_tables": 0
+  },
+  "frozen/unknown": {
+    "F": 2,
+    "G": 1,
+    "P": 3,
+    "all_gaps": 8,
+    "example": 440,
+    "missing_tables": 2
+  },
+  "park/chutes": {
+    "F": 8,
+    "P": 22,
+    "all_gaps": 30,
+    "example": 1072,
+    "missing_tables": 3
+  },
+  "park/empty": {
+    "all_gaps": 0,
+    "example": 1072,
+    "missing_tables": 5
+  },
+  "park/random-0-0": {
+    "F": 221,
+    "G": 12,
+    "P": 659,
+    "all_gaps": 108,
+    "example": 1072,
+    "missing_tables": 0
+  },
+  "park/random-0-1": {
+    "F": 216,
+    "G": 12,
+    "P": 663,
+    "all_gaps": 108,
+    "example": 1072,
+    "missing_tables": 0
+  },
+  "park/random-60-0": {
+    "F": 213,
+    "G": 12,
+    "P": 666,
+    "all_gaps": 108,
+    "example": 1072,
+    "missing_tables": 0
+  },
+  "park/random-60-1": {
+    "F": 215,
+    "G": 12,
+    "P": 657,
+    "all_gaps": 108,
+    "example": 1072,
+    "missing_tables": 0
+  },
+  "park/random-89-0": {
+    "F": 211,
+    "G": 12,
+    "P": 660,
+    "all_gaps": 108,
+    "example": 1072,
+    "missing_tables": 0
+  },
+  "park/random-89-1": {
+    "F": 210,
+    "G": 12,
+    "P": 659,
+    "all_gaps": 108,
+    "example": 1072,
+    "missing_tables": 0
+  },
+  "park/results": {
+    "F": 28,
+    "G": 5,
+    "P": 31,
+    "all_gaps": 39,
+    "example": 1072,
+    "missing_tables": 1
+  },
+  "park/rides": {
+    "F": 6,
+    "G": 1,
+    "P": 26,
+    "all_gaps": 75,
+    "example": 1072,
+    "missing_tables": 4
+  },
+  "park/room": {
+    "F": 24,
+    "G": 1,
+    "P": 8,
+    "all_gaps": 4,
+    "example": 1072,
+    "missing_tables": 2
+  },
+  "park/room-unknown": {
+    "F": 22,
+    "G": 2,
+    "P": 9,
+    "all_gaps": 5,
+    "example": 1072,
+    "missing_tables": 2
+  },
+  "park/say-more": {
+    "F": 24,
+    "P": 21,
+    "all_gaps": 23,
+    "example": 1072,
+    "missing_tables": 1
+  },
+  "park/single": {
+    "F": 5,
+    "P": 2,
+    "all_gaps": 9,
+    "example": 1072,
+    "missing_tables": 3
+  },
+  "park/strip": {
+    "F": 5,
+    "G": 1,
+    "P": 12,
+    "all_gaps": 6,
+    "example": 1072,
+    "missing_tables": 2
+  },
+  "park/tethers": {
+    "F": 11,
+    "G": 2,
+    "P": 6,
+    "all_gaps": 7,
+    "example": 1072,
+    "missing_tables": 2
+  },
+  "park/three": {
+    "F": 23,
+    "G": 1,
+    "P": 9,
+    "all_gaps": 4,
+    "example": 1072,
+    "missing_tables": 2
+  },
+  "post_counts/random-0-0": [
+    {
+      "discarded": 12
+    },
+    [
+      {
+        "rule": "post.counts",
+        "why": "post.counts: it stopped at a2: it takes more than 100000000 steps for each thing, on average: 17000000000 steps in 5 calls, on a map with 120 things. Look for a loop in a loop, or for one that does not end. It used 1399999496 steps for this thing and 1 MB of memory. If it has a reason to take so much, ask for more in budgets.toml beside the schema, where a reviewer sees it: [\"post.counts\"] with times = 10 and why = \"\u2026\". Then build it again"
+      }
+    ]
+  ],
+  "post_counts/three": [
+    {
+      "discarded": 9
+    },
+    [
+      {
+        "rule": "post.counts",
+        "why": "post.counts: it stopped at Q: it takes more than 100000000 steps for each thing, on average: 5200000000 steps in 2 calls, on a map with 2 things. Look for a loop in a loop, or for one that does not end. It used 1299999874 steps for this thing and 1 MB of memory. If it has a reason to take so much, ask for more in budgets.toml beside the schema, where a reviewer sees it: [\"post.counts\"] with times = 10 and why = \"\u2026\". Then build it again"
+      }
+    ]
+  ],
+  "post_doubles/random-0-0": [
+    {
+      "discarded": 0
+    },
+    [
+      {
+        "file": "target/post_doubles.ts.wasm",
+        "rule": "post.doubles",
+        "why": "target/post_doubles.ts.wasm: example One: post.doubles: it stopped at P: rules/post_doubles.ts, line 12: whole number out of range. Check the size of the calculation"
+      }
+    ]
+  ],
+  "post_doubles/three": [
+    {
+      "discarded": 0
+    },
+    [
+      {
+        "file": "target/post_doubles.ts.wasm",
+        "rule": "post.doubles",
+        "why": "target/post_doubles.ts.wasm: example One: post.doubles: it stopped at P: rules/post_doubles.ts, line 12: whole number out of range. Check the size of the calculation"
+      }
+    ]
+  ],
+  "post_fills/random-0-0": [
+    {
+      "discarded": 8
+    },
+    [
+      {
+        "rule": "post.fills",
+        "why": "post.fills: it stopped at a0: rules/post_fills.ts, line 7: the rule ran out of memory. Keep smaller lists. It used 33428864 steps for this thing and 10 MB of memory, and wanted 20 MB. If it has a reason to take so much, ask for more in budgets.toml beside the schema, where a reviewer sees it: [\"post.fills\"] with times = 10 and why = \"\u2026\". Then build it again"
+      }
+    ]
+  ],
+  "post_fills/three": [
+    {
+      "F": 1,
+      "all_gaps": 1,
+      "example": 8,
+      "missing_tables": 0
+    },
+    []
+  ],
+  "post_keeps/random-0-0": [
+    {
+      "discarded": 16
+    },
+    [
+      {
+        "file": "target/post_keeps.rs.wasm",
+        "rule": "post.keeps",
+        "why": "target/post_keeps.rs.wasm: all: no finding on P. It says: everything passes\nall, drawn at 100 longitude, 45 latitude and turned by 90 degrees: no finding on P. It says: everything passes\nall, drawn at 179.9999 longitude, -17 latitude and turned by 200 degrees: no finding on P. It says: everything passes\nall, drawn at -40 longitude, 70 latitude and turned by 315 degrees: no finding on P. It says: everything passes"
+      }
+    ]
+  ],
+  "post_keeps/three": [
+    {
+      "discarded": 16
+    },
+    [
+      {
+        "file": "target/post_keeps.rs.wasm",
+        "rule": "post.keeps",
+        "why": "target/post_keeps.rs.wasm: all: no finding on P. It says: everything passes\nall, drawn at 100 longitude, 45 latitude and turned by 90 degrees: no finding on P. It says: everything passes\nall, drawn at 179.9999 longitude, -17 latitude and turned by 200 degrees: no finding on P. It says: everything passes\nall, drawn at -40 longitude, 70 latitude and turned by 315 degrees: no finding on P. It says: everything passes"
+      }
+    ]
+  ],
+  "post_stops/random-0-0": [
+    {
+      "discarded": 0
+    },
+    [
+      {
+        "file": "target/post_stops.ts.wasm",
+        "rule": "post.stops",
+        "why": "target/post_stops.ts.wasm: example One post carries nothing: post.stops: it stopped at P: rules/post_stops.ts, line 12: index out of bounds. Check the length before indexing"
+      }
+    ]
+  ],
+  "post_stops/three": [
+    {
+      "discarded": 0
+    },
+    [
+      {
+        "file": "target/post_stops.ts.wasm",
+        "rule": "post.stops",
+        "why": "target/post_stops.ts.wasm: example One post carries nothing: post.stops: it stopped at P: rules/post_stops.ts, line 12: index out of bounds. Check the length before indexing"
+      }
+    ]
+  ]
+}

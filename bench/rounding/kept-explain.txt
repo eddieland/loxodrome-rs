@@ -1,0 +1,25 @@
+Finding   post.tether/S/Q
+Rule · How long is the tether from the start of a frame to each post?
+Map target/rounding.lox
+Measurement
+  Error · reported against max_tether_mm
+  Measured 1500.253 mm against max_tether_mm (exact)
+  Marked (13477, 0) (longitude, latitude in nanodegrees)
+Limits here
+  Both ends must clear their active limits. Either can cause a finding.
+  S · Requires at most 1500 mm. 1500.253 mm fails.
+    max_tether_mm · source unrecorded
+  Q · Requires at most 1500 mm. 1500.253 mm fails.
+    max_tether_mm · source unrecorded
+What would change the answer
+  To pass, one possible target is 1500 mm (0.253 mm decrease).
+  The exact map edit is unknown. Recheck the comparison and its limits after any edit.
+What the rule read
+  S · slide row 1
+    posts = "Q"
+    place on S (0, 0)
+    Plan distance = 1500.253 mm · S (0, 0) to Q (13477, 0)
+  Q · post row 2
+    place on Q (13477, 0)
+Source
+  No source line recorded — rerun lox explain with --rule pointing to the Python source or use make explain with rule=FILE for Rust or TypeScript.

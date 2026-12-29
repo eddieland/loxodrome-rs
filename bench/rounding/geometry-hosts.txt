@@ -1,0 +1,1 @@
+576 × 9 native Python and page Wasm values agree exactly.
