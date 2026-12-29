@@ -1,0 +1,284 @@
+# Saving one rule in a private build
+
+On 32 rows the median terminal answer took 114 ms in Python, 562 ms in
+TypeScript and 1.35 seconds in Rust. Python and Rust met their median
+goals. TypeScript still runs a full check and declaration on every save.
+On the paired map test only Python improved at the median. The p95
+rose in all three languages.
+
+The measurements use the park clearance rule in
+[Python](../tests/park/rules/post_clear.py),
+[TypeScript](../tests/park/rules/post_clear.ts) and
+[Rust](../tests/park/rules/post_clear.rs).
+Timing cells show **median / nearest-rank p95** in
+milliseconds unless marked MiB. With seven observations the p95 is
+the maximum. Single observations have no p95. The clock runs from
+atomic replacement to the last byte of the complete answer, including
+noticing the save, building, examples, indexing, judging and writing.
+Cold timing starts at process launch.
+
+## What the terminal shows
+
+The baseline here is the full rebuild at `8e5b637`. The changes to
+the radius alternate two findings on every save. There is no memory
+sampler in this test. The final column counts new saves within the goal.
+
+| Rule | Rows | Saves before / after | Before ms | After ms | Goal ms | Within goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Python | 32 | 101 / 101 | 699.3 / 1,081.0 | 113.5 / 201.6 | 150 | 82 |
+| Python | 100,000 | 101 / 101 | 1,018.4 / 1,471.6 | 391.1 / 662.6 | — | — |
+| TypeScript | 32 | 51 / 51 | 1,179.0 / 1,946.5 | 562.1 / 840.9 | 350 | 0 |
+| Rust | 32 | 7 / 51 | 97,316.3 / 111,868.6 | 1,354.3 / 2,531.5 | 1,500 | 30 |
+
+Only 17 of 101 small Python replies arrived within 100 ms. The
+100,000-row Python rule still runs on all 50,000 posts when the body
+changes. The paired map test below changes rows with the rule unchanged.
+
+## A 1% edit against the version before the fix
+
+[Alternate the two watches](instant_maps.py), reversing their order each
+turn. Both stay open. Move the same 1,000 slides out of 100,000 rows
+on each of 21 turns per language. This includes reading the complete
+JSON snapshot and updating the index. No memory sampler runs. Time the
+two answers separately, then run a fresh command outside both clocks.
+
+| Language | Before the fix at `2a1f1fd` ms | Now ms | Calls per edit now |
+| --- | ---: | ---: | ---: |
+| Python | 600.8 / 898.5 | 556.4 / 1,087.7 | 1,000 |
+| TypeScript | 472.1 / 848.4 | 1,197.4 / 2,030.6 | 1,000 |
+| Rust | 530.8 / 655.4 | 652.8 / 1,308.5 | 50,000 |
+
+All 63 current map edits and three initial answers matched the fresh
+command. Only `calls` may differ. The older Rust profile also has a
+different module digest. All its other report bytes matched. An
+individual run can give a different ranking. For example, seven
+sequential Rust edits at `2a1f1fd` took 755 / 1,073 ms with memory
+sampling. Use the paired table to assess the map goal.
+
+## Full rebuild versus private build
+
+The before column returns to `8e5b637`. These JSON runs include a
+resident memory sampler. Each language has cold starts and rule edits at
+both sizes, plus 1% edits to the large map.
+
+| Language | Rows | Change | N each | Before ms | Now ms | Before MiB | Now MiB |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Python | 32 | cold | 21 | 1,712.5 / 2,690.1 | 1,693.4 / 2,785.1 | 47.6 / 47.8 | 93.1 / 94.4 |
+| Python | 32 | rule | 21 | 867.3 / 1,275.1 | 99.7 / 230.8 | 62.3 / 62.5 | 102.5 / 103.5 |
+| Python | 100,000 | cold | 21 | 2,810.2 / 4,684.8 | 2,538.8 / 3,702.7 | 256.6 / 257.2 | 292.3 / 292.5 |
+| Python | 100,000 | rule | 21 | 1,124.8 / 1,825.5 | 388.1 / 602.7 | 288.8 / 289.1 | 319.2 / 319.9 |
+| Python | 100,000 | map | 21 | 1,334.2 / 2,594.0 | 462.9 / 627.7 | 286.5 / 286.7 | 303.8 / 303.8 |
+| TypeScript | 32 | cold | 7 | 4,212.9 / 4,541.7 | 2,968.0 / 6,690.7 | 177.2 / 179.2 | 203.2 / 206.3 |
+| TypeScript | 32 | rule | 7 | 1,295.8 / 1,769.1 | 838.8 / 1,333.0 | 188.1 / 192.0 | 215.2 / 216.7 |
+| TypeScript | 100,000 | cold | 7 | 5,590.3 / 6,145.2 | 4,610.8 / 5,452.5 | 256.6 / 257.5 | 277.8 / 278.1 |
+| TypeScript | 100,000 | rule | 7 | 1,439.1 / 2,316.0 | 971.1 / 1,703.5 | 416.1 / 416.8 | 433.8 / 436.0 |
+| TypeScript | 100,000 | map | 7 | 1,576.7 / 4,892.1 | 1,182.0 / 1,426.8 | 414.1 / 417.1 | 435.5 / 438.7 |
+| Rust | 32 | cold | 1 | 113,842.8 | 8,913.6 | 957.7 | 1,029.0 |
+| Rust | 32 | rule | 7 | 117,195.7 / 140,541.1 | 1,583.0 / 2,442.9 | 973.5 / 1,004.8 | 401.2 / 406.8 |
+| Rust | 100,000 | cold | 1 | 100,075.6 | 12,501.7 | 934.2 | 962.9 |
+| Rust | 100,000 | rule | 7 | 104,600.9 / 113,300.2 | 2,233.0 / 2,474.3 | 1,141.5 / 1,179.0 | 566.5 / 572.0 |
+| Rust | 100,000 | map | 7 | 109,571.7 / 120,923.4 | 935.5 / 1,561.8 | 1,149.0 / 1,170.5 | 231.0 / 232.6 |
+
+The Rust map p95 fell from 1,170.5 to 232.6 MiB. The corresponding
+`2a1f1fd` result here was 202.8 MiB, so the new peak was 1.15 times
+that value. Each watch holds at most one Rust workspace. The first
+Rust build used more memory in both sizes. Small Python saves exceeded
+the 1.5× memory budget at p95. A separate compiler and its short-lived
+child share pages, which the sum counts twice. Python and TypeScript
+cold medians fell, but both small-map cold p95s grew. Seven TypeScript
+starts and one Rust start per size do not establish a reliable tail.
+
+The sampler follows the watcher and its descendants via Linux procfs,
+waiting 10 ms between samples. Each reported memory number summarizes
+per-turn peaks. Very short peaks can escape the sampler. The first
+sampler scanned the status of every process and missed short turns.
+The table uses reruns of those series with [the revised driver](instant.py),
+which skips processes present before launch. A separate Python run
+without sampling took the following times.
+
+| Python JSON | N each | Before ms | Now ms |
+| --- | ---: | ---: | ---: |
+| 32 rows, rule | 21 | 648.3 / 1,075.0 | 79.5 / 109.6 |
+| 100,000 rows, rule | 21 | 1,059.2 / 2,029.9 | 448.5 / 653.2 |
+| 100,000 rows, map | 21 | 1,405.7 / 1,761.1 | 565.6 / 675.3 |
+
+All 202 Python terminal replies, 51 TypeScript terminal replies, the
+first seven Rust terminal replies, 65 unsampled JSON replies, 105
+sampled Python replies and 35 sampled TypeScript replies agreed between
+the two revisions. All 23 Rust JSON comparisons differed only in the
+module digest. The new Rust build also matched independent empty targets
+on all 23 replies **with the module digest included**.
+
+The next measurement should separate TypeScript project creation from
+declaration execution and isolate the cost of rebuilding the spatial
+index. A change to either path needs the same fresh comparisons.
+
+## What survives a save
+
+Run `uv run --locked lox watch tests/park/rules/post_clear.py --map tests/park/results.json`
+from the checkout. The first answer includes examples. Change the search
+radius, save and read the key changes. Use the corresponding `.ts` or
+`.rs` file for the other compilers. The [watch guide](../docs/watch.md)
+describes the reasons printed on standard error.
+
+* A simple Python declaration imports the public constructors and the
+  project's generated kinds. The watcher checks the declaration syntax
+  and import search paths before staging the exact bytes. It hashes
+  names and contents, including the schema, generated kinds, settings,
+  budget, words and measurement Wasm. The identity also covers the loaded
+  compiler, interpreter and extension. One successful module can survive
+  an unchanged build. Changed inputs run in a disposable fork of a clean
+  compiler process. An imported helper or executable top-level expression,
+  including an outside read, takes a fresh interpreter with empty bytecode
+  storage. The fork template never imports a rule.
+* TypeScript starts the checker and declaration process together. The
+  latter waits for the check before executing the declaration. Both
+  processes start afresh even on map saves. A successful type check
+  cannot establish which files the declaration can read. Only the
+  Python tools that stage the project stay warm.
+* A standard Rust crate gets one private offline workspace. The installed
+  schema compiler prints its kinds. The workspace holds the rule SDK,
+  checked package archives from the lockfile and the crate's sources.
+  A changed Rust body invalidates the native and guest completion markers.
+  Cargo uses content fingerprints and rustc reports nested input paths.
+  Only the native compilation is incremental. It builds an rlib without
+  linking an unused shared library. Its library and the fully recompiled
+  guest must report matching paths, file lengths and BLAKE3 checksums.
+  The fixed declaration entry point may have no extra dependencies.
+  New files, a new schema or a changed workspace replace the target.
+  An unchanged crate keeps a verified pair of binaries. The native
+  declaration runs again and the schema library finishes the guest
+  with current settings on every turn. No Rust readings carry across
+  map edits. Both live and fresh builds use Wasm with overflow checks,
+  line tables, 16 code generation units and link-time optimization off.
+* The installed tools are trusted. Replacement of a loaded compiler,
+  interpreter or guarded tool, including through an observed link, can
+  require restarting the watch. A custom generator, modified SDK or
+  unverified input takes the full Rust build. The stock SDK fingerprint
+  intentionally covers the generator sources, workspace profiles,
+  toolchain file and lock. Changes there need a new review before
+  updating the fingerprint in [watch_rust.py](../loxodrome/src/loxodrome/rules/watch_rust.py).
+
+The [full Rust breakdown](watch_rust_cost.md) measures the regression.
+Three instrumented saves at `8e5b637` took 88.2 / 92.7 seconds. Compiling
+tools and dependencies accounted for 72.8 / 76.6 seconds. The native
+declaration, guest and schema finisher launched Cargo separately on each
+empty target. The earlier uninstrumented 67.5-second median was on
+`19c0434`. The parallel native and guest builds borrow from `b91d4c7`.
+That branch's preview and timestamp rules do not select a result here.
+
+## What the comparisons cover
+
+Run the following from the root after preparing the checkout below.
+
+```sh
+.venv/bin/python -m pytest -q tests/test_watch{,_build,_edits,_isolation,_typescript}.py
+.venv/bin/python -m tests.test_watch_rust_inputs
+.venv/bin/python -m tests.test_watch_edits
+```
+
+The live and fresh commands have separate histories. The drivers compare
+the JSON bytes including module and source digests, settings, findings,
+refusals and the diff. They omit only the per-turn work counter `calls`.
+A fresh command rebuilds from scratch and indexes the whole map. The
+ordinary terminal driver compares complete output against three fresh
+messages covering the start and the two alternating transitions.
+
+The six regressions cover a shifted clock, a nested Rust include, a
+previously missing Python import, a retargeted rule, a private TypeScript
+install and a commented inherited configuration. A separate review found
+package shadowing, replacement through linked compiler files, startup hooks
+and an edited Rust generator that read a file. These cases now force a
+fresh build or a restart. The Rust driver compared six steps with empty
+targets, changing both the included radius and the declaration version
+in a separate include.
+Independent probes also checked ten native and guest builds with backdated
+edits and nine missing, malformed or inconsistent dependency reports.
+The guard relies on the pinned compiler reporting its inputs correctly.
+
+The final checks passed with `make library`, `make lint test`,
+`make test-native`, `make test-package` and `make test-frozen`. The
+profiler timing assertion `a_stop_keeps_the_time_of_the_maps_before`
+failed once while the replay was running. It passed in isolation and
+in the full rerun without other jobs. That rerun reported 599 Python
+tests passed and 40 skipped. The assertion and frozen answers are unchanged.
+
+The random replay uses seeds 42–45 on four Python rules, 750 saves each.
+Two can use isolated builds and two exercise general imports. All 3,000
+matched, with 422 moves judged in part. The counts include 70 same-second
+rule replacements, 32 helper replacements, 32 outside edits, 33 link
+retargets, 32 configuration edits, 32 package changes including installations
+and removals, and 70 broken settings. The same seeds matched again
+after tightening tool guards and again on the final implementation.
+These are 3,000 distinct turns. Rust and TypeScript have targeted
+comparisons.
+
+Watch is for trusted code. Builds in a private directory retain normal
+operating system permissions. Native extensions, arbitrary external
+programs and network filesystems can change without a local event. Save again after
+changing unobserved files and restart after changing the environment.
+These runs cannot establish correctness for every program or write race.
+
+## Reproduce the timing runs
+
+Linux 6.18.64 x86-64 on an AMD EPYC 9V74, four CPUs by quota and
+16 GiB of memory. Python 3.12.14, Node 24.22.3 and Rust
+nightly-2026-12-26. The watches run on a shared machine. No other
+test suite ran during the timed series. Performance varied across
+the session. Use the sample counts above when comparing tails.
+
+Use separate checkouts with their own installed extension. The old
+build is `8e5b637`. The map comparison also needs `2a1f1fd`. The
+new Rust implementation is `bab97c0`. Python and TypeScript ran on
+`1d988d8`. The subsequent product change affected only the Rust compiler.
+The paired map comparison uses the final implementation for all three.
+Copy [instant.py](instant.py), [instant_terminal.py](instant_terminal.py)
+and [instant_maps.py](instant_maps.py) from `eed56f5` into `bench/` in
+each checkout before timing. Keep benchmark logs
+outside the watched folders. These commands use Bash.
+
+```sh
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_BUILD_JOBS=4
+uv sync --locked
+npm ci --no-audit --no-fund
+make measures
+mkdir -p target
+```
+
+Run the following on the full rebuild and the new version. In the
+first two terminal commands the defaults are both sizes and 101 Python
+saves, then 51 TypeScript saves on 32 rows. Set `rust_turns=7` on
+the old version and `rust_turns=51` on the new. For Rust JSON, omit
+`--verify` on the old version, which already builds a fresh target on
+each save. For every other sampled series the driver launches the fresh
+command between edits, outside the measured interval. The extra starts
+complete the cold groups.
+
+```sh
+.venv/bin/python bench/instant_terminal.py > target/terminal.jsonl
+.venv/bin/python bench/instant_terminal.py --languages ts --rows 32 --turns 51 > target/ts-terminal.jsonl
+.venv/bin/python bench/instant_terminal.py --languages rs --rows 32 --turns "$rust_turns" > target/rs-terminal.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 21 --edits 21 --no-rss > target/pipe.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 21 --edits 21 --verify > target/py.jsonl
+.venv/bin/python bench/instant.py --languages ts --turns 7 --edits 7 --verify > target/ts.jsonl
+.venv/bin/python bench/instant.py --languages py --turns 0 --edits 0 --repeat 20 >> target/py.jsonl
+.venv/bin/python bench/instant.py --languages ts --turns 0 --edits 0 --repeat 6 >> target/ts.jsonl
+.venv/bin/python bench/instant.py --languages rs --turns 7 --edits 7 --verify > target/rs.jsonl
+for series in terminal ts-terminal rs-terminal pipe py ts rs; do
+    .venv/bin/python bench/instant.py --table < "target/$series.jsonl"
+done
+```
+
+On the new revision, pass the path of the prepared `2a1f1fd`
+checkout. Only the rows marked `early` and `current` time edits.
+The two launches in each `start` group are different versions.
+
+```sh
+.venv/bin/python bench/instant_maps.py "$early_checkout" > target/paired.jsonl
+.venv/bin/python bench/instant.py --table < target/paired.jsonl
+```
+
+For the separate sequential map runs on `2a1f1fd`, add
+`--rows 100000` to the four JSON edit commands above and omit
+`--verify` for Rust. See the [earlier runs](instant.md) for the
+original phase tables and the cost of removing unsafe reuse.
