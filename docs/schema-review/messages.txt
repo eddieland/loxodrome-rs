@@ -1,0 +1,41 @@
+1 lox-schema: case01.toml: `name = "…"` is missing
+2 lox-schema: case02.toml:2: version is a whole number, and not a very large one
+3 lox-schema: The schema requires crs = "OGC:CRS84" (longitude then latitude).
+4 lox-schema: case04.toml:1: use OGC:CRS84 (longitude then latitude)
+5 lox-schema: case05.toml:4: a schema has no "limit_by" among shared, crs, name, version, limits_by, quantity, kind, measure.
+6 lox-schema: case06.toml:4: limits_by: no kind has a property status
+7 lox-schema: case07.toml:4: limits_by: beam is no text, flag or single link of consistent type
+8 lox-schema: case08.toml:6: Length is there already, with its units
+9 lox-schema: case09.toml:6: Mass: the smallest unit counts 1, and each other one how many of it
+10 lox-schema: case10.toml:20: Boat.home is a link, so it has no unit
+11 lox-schema: case11.toml:28: Boat.ballast is a Mass, which has no unit "m". It has: g, kg
+12 lox-schema: case12.toml:41: Boat.beam needs a unit: um, mm, cm, m, km, in, ft
+13 lox-schema: case13.toml:28: Boat.ballast holds "Weight". It can hold: text, number, whole number, yes or no, Length or a quantity of your own
+14 lox-schema: case14.toml:12: Dock and dock are both dock in the data
+15 lox-schema: case15.toml:17: Boat needs `about = "…"`: what it is
+16 lox-schema: case16.toml:9: Dock needs an earlier kind for is, declare geometry as a property
+17 lox-schema: case17.toml:17: Boat needs an earlier kind for is, declare geometry as a property
+18 lox-schema: case18.toml:41: Boat.class has a name that is taken, here or in one of the languages. Choose another
+19 lox-schema: case19.toml:41: Boat.constructor has a name that is taken, here or in one of the languages. Choose another
+20 lox-schema: case20.toml:41: Boat.state_ has the name of something else in code: State. Choose another
+21 lox-schema: case21.toml:51: BoatState is the name of something else in code already. Choose another
+22 lox-schema: case22.toml:41: this is no TOML: duplicate key
+23 lox-schema: case23.toml:48: a property has no "atleast" among datum, required, severity, height_severity, holds, unit, choice, link, links, reverse, at_least, may_be_none, about.
+24 lox-schema: case24.toml:31: may_be_none is true or false, without quotes
+25 lox-schema: case25.toml:28: Boat.ballast required and severity apply to a line or a required whole number
+26 lox-schema: case26.toml:12: Dock.fleet turns Boat.home around, which does not lead here
+27 lox-schema: case27.toml:12: Dock.fleet has `reverse`, which goes with `links` only
+28 lox-schema: case28.toml:12: Dock.fleet turns Boat.berth around, which does not lead here
+29 lox-schema: case29.toml:12: Dock.fleet follows from what links here, so `at_least` cannot be asked of it
+30 lox-schema: case30.toml:48: at_least is a whole number, and not a very large one
+31 lox-schema: case31.toml:46: Boat.stops may be none anyway, as `links` can have no thing, so leave out `may_be_none`
+32 lox-schema: case32.toml:20: Boat.home needs one of these: `holds`, `choice`, `link` or `links`
+33 lox-schema: case33.toml:24: Boat.state needs one of these: `holds`, `choice`, `link` or `links`
+34 lox-schema: case34.toml:24: Boat.state has two choices that are one name in code: "on_loan"
+35 lox-schema: case35.toml:34: Boat.trip give a nonempty datum and optional height_severity only on a line with heights
+36 lox-schema: case36.toml:34: Boat.trip needs a height unit of m, mm or um
+37 lox-schema: case37.toml:34: Boat.trip give a nonempty datum and optional height_severity only on a line with heights
+38 lox-schema: case38.toml:34: Boat.trip severity is error, warning or info
+39 lox-schema: case39.toml:17: only one geometry per kind is built yet
+40 lox-schema: case40.toml:51: switch has a name that is taken in one of the languages. Choose another
+41 lox-schema: case41.toml:12: Dock.fleet turns Boat.home around, which does not lead here

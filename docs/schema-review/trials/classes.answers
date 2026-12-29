@@ -1,0 +1,19 @@
+seats = field(holds="whole number", about="Seats still fitted.")
+---
+staffed = field(holds="yes or no", about="Keeper present.")
+---
+width = field(holds="Length", unit="cm", about="Door width.")
+---
+spare = field(holds="Mass", unit="kg", may_be_none=True, about="Spare ballast.")
+---
+state = field(choice=["open", "on-loan", "shut"], about="Use at noon.")
+---
+berth = field(link="Dock", may_be_none=True, about="Reserved berth.")
+---
+calls = field(links="Dock", at_least=2, about="Calls in order.")
+---
+fleet = field(links="Boat", reverse="home", about="Boats kept here.")
+---
+route = field(holds="line_maybe_z", required=True, unit="mm", datum="east-sill", height_severity="warning", about="Walk to the water.")
+---
+ticket = field(holds="text", about="Keeper's \"open\" sign.")

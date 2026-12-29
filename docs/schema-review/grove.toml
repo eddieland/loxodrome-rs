@@ -1,0 +1,15 @@
+name = "Willow Grove"
+version = 1
+crs = "OGC:CRS84"
+
+[kind.Bench]
+about = "A seat beside the pond."
+
+[kind.Bench.spot]
+holds = "point"
+required = true
+about = "Middle of the seat."
+
+[kind.Bench.planks]
+holds = "whole number"
+about = "Boards still fitted, including loose ones."

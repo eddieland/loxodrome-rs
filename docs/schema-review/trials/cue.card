@@ -1,0 +1,3 @@
+Use CUE. Give just one field inside the Hut struct, one line with an inline struct. Use double quotes for strings.
+span: {holds: "Length", unit: "m", about: "Inside span."}
+For the property type use exactly one of holds, choice (array of strings), link (kind as string), links (kind as string). Values for holds are "whole number", "yes or no", "text", "Length", "Mass", "line_maybe_z". Options are unit and datum (strings), may_be_none and required (booleans), at_least (integer), height_severity (string) and reverse (name of a forward property as string, with links). Always give about (string).

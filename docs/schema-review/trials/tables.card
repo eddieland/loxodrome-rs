@@ -1,0 +1,6 @@
+Use TOML tables. Include the heading. Give a field per line.
+[kind.Hut.span]
+holds = "Length"
+unit = "m"
+about = "Inside span."
+For the property type use exactly one of holds, choice (array of strings), link (kind as string), links (kind as string). Values for holds are "whole number", "yes or no", "text", "Length", "Mass", "line_maybe_z". Options are unit and datum (strings), may_be_none and required (booleans), at_least (integer), height_severity (string) and reverse (name of a forward property as string, with links). Always give about (string).

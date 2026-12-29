@@ -1,0 +1,179 @@
+name = "Quarry Park"
+version = 1
+crs = "OGC:CRS84"
+limits_by = ["state"]
+
+[kind.Section]
+about = "The section on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Bench]
+about = "The bench on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.DrinkingTap]
+about = "The drinking tap on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Lamp]
+about = "The lamp on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Gate]
+about = "The gate on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Pier]
+about = "The pier on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Path]
+about = "The path on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Bridge]
+about = "The bridge on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Boat]
+about = "The boat on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Tree]
+about = "The tree on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Shelter]
+about = "The shelter on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Fountain]
+about = "The fountain on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Court]
+about = "The court on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Fence]
+about = "The fence on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Bin]
+about = "The bin on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Sign]
+about = "The sign on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Kiosk]
+about = "The kiosk on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Bed]
+about = "The bed on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Arch]
+about = "The arch on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Maze]
+about = "The maze on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Slide]
+about = "The slide on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Ramp]
+about = "The ramp on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Rail]
+about = "The rail on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Swing]
+about = "The swing on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."
+
+[kind.Dock]
+about = "The dock on the inventory."
+survey_day = "whole number | Days since 2020-01-01."
+surveyor = "text | Initials on the field sheet."
+state = "choice [\"open\",\"closed\",\"work\"] | Public access that day."
+section = "link Section none | Enclosing section. None at the root."

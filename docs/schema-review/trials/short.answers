@@ -1,0 +1,19 @@
+seats = "whole number | Seats still fitted."
+---
+staffed = "yes or no | Keeper present."
+---
+width = "Length unit cm | Door width."
+---
+spare = "Mass unit kg none | Spare ballast."
+---
+state = "choice [\"open\",\"on-loan\",\"shut\"] | Use at noon."
+---
+berth = "link Dock none | Reserved berth."
+---
+calls = "links Dock min 2 | Calls in order."
+---
+fleet = "links Boat reverse home | Boats kept here."
+---
+route = "line_maybe_z unit mm datum east-sill required height_severity warning | Walk to the water."
+---
+ticket = "text | Keeper's \"open\" sign."

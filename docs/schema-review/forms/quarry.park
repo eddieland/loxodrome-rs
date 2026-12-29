@@ -1,0 +1,154 @@
+name "Quarry Park"
+version 1
+crs "OGC:CRS84"
+limits_by ["state"]
+
+kind Section | The section on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Bench | The bench on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind DrinkingTap | The drinking tap on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Lamp | The lamp on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Gate | The gate on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Pier | The pier on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Path | The path on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Bridge | The bridge on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Boat | The boat on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Tree | The tree on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Shelter | The shelter on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Fountain | The fountain on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Court | The court on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Fence | The fence on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Bin | The bin on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Sign | The sign on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Kiosk | The kiosk on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Bed | The bed on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Arch | The arch on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Maze | The maze on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Slide | The slide on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Ramp | The ramp on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Rail | The rail on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Swing | The swing on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.
+
+kind Dock | The dock on the inventory.
+  survey_day: whole number | Days since 2020-01-01.
+  surveyor: text | Initials on the field sheet.
+  state: choice ["open","closed","work"] | Public access that day.
+  section: link Section none | Enclosing section. None at the root.

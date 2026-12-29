@@ -1,0 +1,179 @@
+name = 'Quarry Park'
+version = 1
+crs = 'OGC:CRS84'
+limits_by = ['state']
+
+class Section(Kind):
+    "The section on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Bench(Kind):
+    "The bench on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class DrinkingTap(Kind):
+    "The drinking tap on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Lamp(Kind):
+    "The lamp on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Gate(Kind):
+    "The gate on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Pier(Kind):
+    "The pier on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Path(Kind):
+    "The path on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Bridge(Kind):
+    "The bridge on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Boat(Kind):
+    "The boat on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Tree(Kind):
+    "The tree on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Shelter(Kind):
+    "The shelter on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Fountain(Kind):
+    "The fountain on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Court(Kind):
+    "The court on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Fence(Kind):
+    "The fence on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Bin(Kind):
+    "The bin on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Sign(Kind):
+    "The sign on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Kiosk(Kind):
+    "The kiosk on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Bed(Kind):
+    "The bed on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Arch(Kind):
+    "The arch on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Maze(Kind):
+    "The maze on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Slide(Kind):
+    "The slide on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Ramp(Kind):
+    "The ramp on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Rail(Kind):
+    "The rail on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Swing(Kind):
+    "The swing on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")
+
+class Dock(Kind):
+    "The dock on the inventory."
+    survey_day = field(holds="whole number", about="Days since 2020-01-01.")
+    surveyor = field(holds="text", about="Initials on the field sheet.")
+    state = field(choice=["open", "closed", "work"], about="Public access that day.")
+    section = field(link="Section", may_be_none=True, about="Enclosing section. None at the root.")

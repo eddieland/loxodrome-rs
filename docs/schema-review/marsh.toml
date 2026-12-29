@@ -1,0 +1,49 @@
+name = "Marsh Garden"
+version = 1
+crs = "OGC:CRS84"
+limits_by = ["state"]
+
+[quantity.Mass]
+units = { g = 1, kg = 1000 }
+
+[kind.Dock]
+about = "A landing beside the reed beds."
+
+[kind.Dock.fleet]
+links = "Boat"
+reverse = "home"
+about = "Boats based here, including those on loan."
+
+[kind.Boat]
+about = "A rowing boat for hire."
+
+[kind.Boat.home]
+link = "Dock"
+about = "Where the key is kept."
+
+[kind.Boat.state]
+choice = ["ready", "on-loan", "in-repair"]
+about = "Availability at opening time."
+
+[kind.Boat.ballast]
+holds = "Mass"
+unit = "kg"
+may_be_none = true
+about = "Removable ballast. None if the hull has no tray."
+
+[kind.Boat.trip]
+holds = "line_z"
+required = true
+unit = "mm"
+datum = "marsh-sill"
+about = "Trial row from the dock. Heights above the sluice sill."
+
+[kind.Boat.beam]
+holds = "Length"
+unit = "cm"
+about = "Widest part of the hull."
+
+[kind.Boat.stops]
+links = "Dock"
+at_least = 1
+about = "Scheduled calls in order, including repeats."

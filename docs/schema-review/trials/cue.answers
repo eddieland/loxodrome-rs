@@ -1,0 +1,19 @@
+seats: {holds: "whole number", about: "Seats still fitted."}
+---
+staffed: {holds: "yes or no", about: "Keeper present."}
+---
+width: {holds: "Length", unit: "cm", about: "Door width."}
+---
+spare: {holds: "Mass", unit: "kg", may_be_none: true, about: "Spare ballast."}
+---
+state: {choice: ["open", "on-loan", "shut"], about: "Use at noon."}
+---
+berth: {link: "Dock", may_be_none: true, about: "Reserved berth."}
+---
+calls: {links: "Dock", at_least: 2, about: "Calls in order."}
+---
+fleet: {links: "Boat", reverse: "home", about: "Boats kept here."}
+---
+route: {holds: "line_maybe_z", required: true, unit: "mm", datum: "east-sill", height_severity: "warning", about: "Walk to the water."}
+---
+ticket: {holds: "text", about: "Keeper's \"open\" sign."}

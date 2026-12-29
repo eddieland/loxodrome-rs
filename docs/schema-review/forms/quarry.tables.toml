@@ -1,0 +1,504 @@
+name = "Quarry Park"
+version = 1
+crs = "OGC:CRS84"
+limits_by = ["state"]
+
+[kind.Section]
+about = "The section on the inventory."
+
+[kind.Section.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Section.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Section.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Section.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Bench]
+about = "The bench on the inventory."
+
+[kind.Bench.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Bench.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Bench.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Bench.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.DrinkingTap]
+about = "The drinking tap on the inventory."
+
+[kind.DrinkingTap.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.DrinkingTap.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.DrinkingTap.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.DrinkingTap.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Lamp]
+about = "The lamp on the inventory."
+
+[kind.Lamp.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Lamp.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Lamp.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Lamp.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Gate]
+about = "The gate on the inventory."
+
+[kind.Gate.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Gate.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Gate.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Gate.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Pier]
+about = "The pier on the inventory."
+
+[kind.Pier.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Pier.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Pier.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Pier.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Path]
+about = "The path on the inventory."
+
+[kind.Path.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Path.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Path.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Path.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Bridge]
+about = "The bridge on the inventory."
+
+[kind.Bridge.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Bridge.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Bridge.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Bridge.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Boat]
+about = "The boat on the inventory."
+
+[kind.Boat.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Boat.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Boat.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Boat.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Tree]
+about = "The tree on the inventory."
+
+[kind.Tree.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Tree.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Tree.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Tree.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Shelter]
+about = "The shelter on the inventory."
+
+[kind.Shelter.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Shelter.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Shelter.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Shelter.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Fountain]
+about = "The fountain on the inventory."
+
+[kind.Fountain.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Fountain.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Fountain.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Fountain.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Court]
+about = "The court on the inventory."
+
+[kind.Court.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Court.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Court.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Court.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Fence]
+about = "The fence on the inventory."
+
+[kind.Fence.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Fence.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Fence.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Fence.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Bin]
+about = "The bin on the inventory."
+
+[kind.Bin.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Bin.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Bin.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Bin.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Sign]
+about = "The sign on the inventory."
+
+[kind.Sign.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Sign.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Sign.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Sign.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Kiosk]
+about = "The kiosk on the inventory."
+
+[kind.Kiosk.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Kiosk.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Kiosk.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Kiosk.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Bed]
+about = "The bed on the inventory."
+
+[kind.Bed.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Bed.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Bed.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Bed.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Arch]
+about = "The arch on the inventory."
+
+[kind.Arch.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Arch.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Arch.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Arch.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Maze]
+about = "The maze on the inventory."
+
+[kind.Maze.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Maze.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Maze.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Maze.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Slide]
+about = "The slide on the inventory."
+
+[kind.Slide.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Slide.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Slide.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Slide.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Ramp]
+about = "The ramp on the inventory."
+
+[kind.Ramp.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Ramp.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Ramp.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Ramp.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Rail]
+about = "The rail on the inventory."
+
+[kind.Rail.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Rail.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Rail.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Rail.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Swing]
+about = "The swing on the inventory."
+
+[kind.Swing.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Swing.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Swing.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Swing.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."
+
+[kind.Dock]
+about = "The dock on the inventory."
+
+[kind.Dock.survey_day]
+holds = "whole number"
+about = "Days since 2020-01-01."
+
+[kind.Dock.surveyor]
+holds = "text"
+about = "Initials on the field sheet."
+
+[kind.Dock.state]
+choice = ["open", "closed", "work"]
+about = "Public access that day."
+
+[kind.Dock.section]
+link = "Section"
+may_be_none = true
+about = "Enclosing section. None at the root."

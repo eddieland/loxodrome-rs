@@ -1,0 +1,49 @@
+[kind.Hut.seats]
+holds = "whole number"
+about = "Seats still fitted."
+---
+[kind.Hut.staffed]
+holds = "yes or no"
+about = "Keeper present."
+---
+[kind.Hut.width]
+holds = "Length"
+unit = "cm"
+about = "Door width."
+---
+[kind.Hut.spare]
+holds = "Mass"
+unit = "kg"
+may_be_none = true
+about = "Spare ballast."
+---
+[kind.Hut.state]
+choice = ["open", "on-loan", "shut"]
+about = "Use at noon."
+---
+[kind.Hut.berth]
+link = "Dock"
+may_be_none = true
+about = "Reserved berth."
+---
+[kind.Hut.calls]
+links = "Dock"
+at_least = 2
+about = "Calls in order."
+---
+[kind.Hut.fleet]
+links = "Boat"
+reverse = "home"
+about = "Boats kept here."
+---
+[kind.Hut.route]
+holds = "line_maybe_z"
+required = true
+unit = "mm"
+datum = "east-sill"
+height_severity = "warning"
+about = "Walk to the water."
+---
+[kind.Hut.ticket]
+holds = "text"
+about = "Keeper's \"open\" sign."

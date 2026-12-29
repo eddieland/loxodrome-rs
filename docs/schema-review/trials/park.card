@@ -1,0 +1,3 @@
+Use a park language. Give one line inside Hut with no indent.
+span: Length unit m | Inside span.
+Start the value with the exact type phrase whole number, yes or no, text, Length, Mass, line_maybe_z, choice ["a","b"], link Kind or links Kind. Append space-separated options in this order when used. Write unit m, datum north, required, none, min 1, reverse owner, height_severity info. Replace example arguments with yours. none allows explicit absence. reverse takes the forward property name and goes with links. Finish with space, pipe, space and the bare description.
