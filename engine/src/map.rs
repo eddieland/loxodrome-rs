@@ -591,11 +591,11 @@ impl Map {
   /// before changing the map.
   pub fn add(&mut self, batch: &Batch<'_>) -> Result<Vec<Thing>, String> {
     self.fits(batch)?;
-    Ok(self.add_checked(batch))
+    Ok(self.add_checked(batch, 0))
   }
 
   // Whole table loads check every batch before changing any of them.
-  pub(crate) fn add_checked(&mut self, batch: &Batch<'_>) -> Vec<Thing> {
+  pub(crate) fn add_checked(&mut self, batch: &Batch<'_>, offset: usize) -> Vec<Thing> {
     let mut bad = Defects::default();
     for (p, cells) in &batch.cells {
       if let Cells::Texts(values) = cells
@@ -617,7 +617,7 @@ impl Map {
         }
       }
     }
-    self.add_rows(batch, bad)
+    self.insert_rows(batch, bad, offset)
   }
 
   // JSON batches have aligned, typed columns by construction. Their ids
@@ -816,23 +816,26 @@ impl Map {
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
     self.check_positions(batch)?;
-    self.check_columns::<false>(batch, &mut HashSet::with_capacity(batch.ids.len()))
+    self.check_columns::<false>(batch, 0, &mut HashSet::with_capacity(batch.ids.len()))
   }
 
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn check_tables(&self, batches: &[Batch<'_>]) -> Result<(), String> {
+  pub(crate) fn check_tables(&self, batches: &[Batch<'_>]) -> Result<Vec<usize>, String> {
     if self.ids.count() != 0 {
       return Err("load_tables needs a fresh map".into());
     }
-    let mut seen = HashSet::new();
+    // Only a row claims an id. Count even rejected rows so later batches
+    // of this table keep the same source numbers as one combined batch.
+    let mut rows = BTreeMap::new();
+    let mut offsets = Vec::with_capacity(batches.len());
     let mut ids = HashSet::with_capacity(batches.iter().map(|b| b.ids.len()).sum());
     for batch in batches {
-      if !seen.insert(batch.kind) {
-        return Err(format!("Supply the {} table only once.", self.schema.table(batch.kind)));
-      }
-      self.check_columns::<true>(batch, &mut ids)?;
+      let offset = rows.entry(batch.kind).or_insert(0);
+      self.check_columns::<true>(batch, *offset, &mut ids)?;
+      offsets.push(*offset);
+      *offset += batch.ids.len();
     }
-    Ok(())
+    Ok(offsets)
   }
 
   // A checked piece also knows about links from outside its own rows.
@@ -846,8 +849,8 @@ impl Map {
   }
 
   /// Fill a private map with one buffer of coordinates at a time. Supply
-  /// ids and cells first. For each table in order, return its offsets,
-  /// latitudes, longitudes and survey. Connect links after the last table.
+  /// ids and cells first. For each batch in order, return its offsets,
+  /// latitudes, longitudes and survey. Connect links after the last batch.
   ///
   /// # Errors
   /// Reject populated maps, invalid tables, duplicate ids or bad buffers.
@@ -859,11 +862,11 @@ impl Map {
     batches: Vec<Batch<'_>>,
     mut positions: impl FnMut(usize) -> Result<TablePositions, String>,
   ) -> Result<Self, String> {
-    self.check_tables(&batches)?;
-    for (index, mut batch) in batches.into_iter().enumerate() {
+    let offsets = self.check_tables(&batches)?;
+    for (index, (mut batch, offset)) in batches.into_iter().zip(offsets).enumerate() {
       (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions(index)?;
       self.check_positions(&batch)?;
-      self.add_checked(&batch);
+      self.add_checked(&batch, offset);
     }
     self.connect_tables();
     Ok(self)
@@ -927,6 +930,7 @@ impl Map {
   fn check_columns<'a, const IMPORT: bool>(
     &self,
     batch: &'a Batch<'a>,
+    offset: usize,
     ids: &mut HashSet<&'a &'a str>,
   ) -> Result<(), String> {
     let kind = self
@@ -948,14 +952,20 @@ impl Map {
       }
     }
     for (row, id) in batch.ids.iter().enumerate() {
+      let number = offset + row + 1;
       if IMPORT {
-        check_id(id).map_err(|why| format!("{} row {}: give {why}.", kind.name, row + 1))?;
+        check_id(id).map_err(|why| format!("{} row {number}: give {why}.", kind.name))?;
       }
       if !ids.insert(id) {
+        if !IMPORT {
+          return Err(format!(
+            "{} row {number} repeats id {id:?}. Give each row a unique id and update links to it.",
+            kind.name
+          ));
+        }
         return Err(format!(
-          "{} row {} repeats id {id:?}. Give each row a unique id and update links to it.",
-          kind.name,
-          row + 1
+          "{} row {number}: {id} appears twice. Give each row a unique id and update links to it.",
+          kind.name
         ));
       }
     }

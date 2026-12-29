@@ -1175,7 +1175,7 @@ fn table_load_reads_coordinates_only_after_headers_and_stops_at_the_first_error(
     ..Batch::default()
   };
   let unread = |_| panic!("coordinates requested after a bad header");
-  for last in [header(3, "L"), header(0, "B"), header(255, "B"), header(3, "bad id")] {
+  for last in [header(3, "L"), header(0, "L"), header(255, "B"), header(3, "bad id")] {
     assert!(
       session
         .try_load(|m| m.with_tables(vec![header(0, "L"), last], unread))
@@ -1215,4 +1215,34 @@ fn table_load_reads_coordinates_only_after_headers_and_stops_at_the_first_error(
       .try_load(|_| panic!("a populated map cannot be loaded again"))
       .is_err()
   );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_connects_batches_once_and_counts_source_rows_across_them() {
+  use crate::map::{Batch, Cells};
+  let row = |id, target| Batch {
+    kind: 2,
+    ids: vec![id],
+    starts: vec![0, 0],
+    cells: vec![(2, Cells::Links(vec![Some((0, 1))], vec![target]))],
+    ..Batch::default()
+  };
+  let mut session = crate::session::Session::default();
+  session.hold_map(open());
+  let stamp = session.map_stamp();
+  let mut batches = [row("A", "B"), row("B", "C"), row("A", "A")];
+  let error = session.load_tables(&batches).unwrap_err();
+  assert!(error.contains("row 3") && error.contains("A appears twice"), "{error}");
+  assert_eq!(session.map_stamp(), stamp);
+  assert_eq!(session.map().unwrap().ids.count(), 0);
+  batches[2] = row("C", "A");
+  let map = session.load_tables(&batches).unwrap();
+  for (i, id) in ["A", "B", "C"].into_iter().enumerate() {
+    let t = map.ids.find(id).unwrap();
+    assert_eq!(map.source_row(t), Some(i + 1));
+    assert_eq!(map.links(t, 2).unwrap(), &[(t + 1) % 3]);
+    assert_eq!(map.links(t, 3).unwrap(), &[(t + 2) % 3]);
+  }
+  assert_eq!(session.map_stamp().1, stamp.1 + 1);
 }

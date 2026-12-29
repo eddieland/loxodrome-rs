@@ -328,24 +328,24 @@ impl Session {
     self.maps.get_mut(self.open)?.as_mut()
   }
 
-  /// Load one batch per supplied table into a map with no ids. Existing
+  /// Load batches into a map with no ids. A table may span batches. Existing
   /// coverage and declarations of empty tables still apply. Returns the
   /// updated map for recording source ids.
   ///
   /// # Errors
-  /// Refuse a missing, shared or populated map, repeated tables or ids,
+  /// Refuse a missing, shared or populated map, repeated ids,
   /// or a batch that fails [`Map::fits`]. A refusal leaves the judgement,
   /// its scratch handles and the map revision alone.
   #[cfg(not(target_arch = "wasm32"))]
   pub fn load_tables(&mut self, batches: &[crate::map::Batch<'_>]) -> Result<&mut Map, String> {
     let map = self.map().ok_or("no map is open")?;
-    map.check_tables(batches)?;
+    let offsets = map.check_tables(batches)?;
     for batch in batches {
       map.check_positions(batch)?;
     }
     let map = self.map_mut().ok_or("cannot load tables while the map is shared")?;
-    for batch in batches {
-      map.add_checked(batch);
+    for (batch, offset) in batches.iter().zip(offsets) {
+      map.add_checked(batch, offset);
     }
     map.connect_tables();
     Ok(map)

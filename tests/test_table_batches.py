@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
-from loxodrome.ext.tables import Table, open_map
+from loxodrome.ext.tables import Table, _read, open_map
 from loxodrome.rules import SchemaError, core
 from loxodrome.rules.load import Use, schema_at
 from loxodrome.rules.run import Judge, Map
@@ -72,19 +72,28 @@ def test_column_load_and_row_edit(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_one_id_across_batches_of_a_load() -> None:
-    pa = pytest.importorskip("pyarrow")
-    line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
-    batches = [pa.record_batch({"id": ["N"], "geometry": [line], "tested_with_kg": [kg]}) for kg in (10, 250)]
-    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
-    with _unchanged_map(), pytest.raises(SchemaError, match="N appears twice"):
-        open_map(schema, corner={"id": ["C"]}, net=Table(reader, crs="OGC:CRS84"))
+    pytest.importorskip("numpy")
+    line = [[(0, 0), (0.00001, 0)]]
+    batches = [
+        _read(
+            schema,
+            schema.module.Net,
+            Table({"id": ["N"], "geometry": line, "tested_with_kg": [kg]}, crs="OGC:CRS84"),
+            {},
+            None,
+        )
+        for kg in (10, 250)
+    ]
+    with closing(Map(schema)), pytest.raises(ValueError, match="N appears twice"):
+        core.load_tables(batches)
 
 
 def test_forward_links_and_later_edits_are_not_duplicate_rows() -> None:
-    pa = pytest.importorskip("pyarrow")
-    batches = [pa.record_batch({"id": [key], "part_of": [target]}) for key, target in [("A", "B"), ("B", "A")]]
-    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
-    with closing(open_map(schema, corner=reader)) as on:
+    def corner(key: str, target: str) -> object:
+        return _read(schema, schema.module.Corner, Table({"id": [key], "part_of": [target]}), {}, None)
+
+    with closing(Map(schema)) as on:
+        core.load_tables([corner("A", "B"), corner("B", "A")])
         assert not on.findings
         on.change({"crs": "OGC:CRS84", "corner": [{"id": "A", "part_of": "C"}, {"id": "C"}]})
         assert core.id_of(core.link_at(0, schema.module.Corner.part_of.number, 0)) == "C"
@@ -99,9 +108,8 @@ def test_repeated_unit_in_a_mapping(recover: bool) -> None:
             return [("tested_with", "kg"), ("tested_with", "g")]
 
     data = {"id": ["N"], "geometry": [[(0, 0), (0.00001, 0)]], "tested_with": [250]}
-    net = Table(data, crs="OGC:CRS84", units=Units(tested_with="kg"))
-    with _unchanged_map(), pytest.raises(SchemaError, match="tested_with.*once"):
-        open_map(schema, corner={"id": ["C"]}, net=net, recover=recover)
+    with pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84", units=Units(tested_with="kg")), recover=recover)
 
 
 @pytest.mark.parametrize("accessor", ["getlist", "getall"])
@@ -121,8 +129,27 @@ def test_items_can_hide_a_second_unit_or_column(accessor: str, column: bool) -> 
         return [source[key], more] if key == "tested_with" else [source[key]]
 
     setattr(data if column else units, accessor, values)
-    with _unchanged_map(), pytest.raises(SchemaError, match="tested_with.*once"):
-        open_map(schema, corner={"id": ["C"]}, net=Table(data, crs="OGC:CRS84", units=units))
+    with pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84", units=units))
+
+
+def test_one_id_across_arrow_batches() -> None:
+    pa = pytest.importorskip("pyarrow")
+    line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
+    batches = [pa.record_batch({"id": ["N"], "geometry": [line], "tested_with_kg": [kg]}) for kg in (10, 250)]
+    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    with _unchanged_map(), pytest.raises(SchemaError, match="N appears twice"):
+        open_map(schema, corner={"id": ["C"]}, net=Table(reader, crs="OGC:CRS84"))
+
+
+def test_arrow_forward_links_and_later_edits_are_not_duplicate_rows() -> None:
+    pa = pytest.importorskip("pyarrow")
+    batches = [pa.record_batch({"id": [key], "part_of": [target]}) for key, target in [("A", "B"), ("B", "A")]]
+    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    with closing(open_map(schema, corner=reader)) as on:
+        assert not on.findings
+        on.change({"crs": "OGC:CRS84", "corner": [{"id": "A", "part_of": "C"}, {"id": "C"}]})
+        assert core.id_of(core.link_at(0, schema.module.Corner.part_of.number, 0)) == "C"
 
 
 def test_invalid_rows_never_reach_judgement() -> None:
@@ -498,12 +525,9 @@ def test_recovery_requires_one_id_for_a_single_link() -> None:
         assert core.id_of(core.link_at(1, schema.module.Corner.part_of.number, 0)) == "C:1"
 
 
-def test_one_batch_per_table_and_one_row_per_source_id() -> None:
+def test_one_row_per_source_id_across_tables() -> None:
     first = batch(schema.module.Corner, "A")
     with closing(Map(schema)) as on:
-        with pytest.raises(ValueError, match="corner.*once"):
-            core.load_tables([first, batch(schema.module.Corner, "B")])
-        assert not core.things(first.number)
         other = batch(schema.module.Property, "A")
         with pytest.raises(ValueError, match="property row 1.*A.*unique"):
             core.load_tables([first, other])
@@ -666,7 +690,7 @@ def test_refuse_table_headers_before_reading_any_coordinates() -> None:
     line.positions.lat.pop()
     other = batch(schema.module.Corner, "C")
     with closing(Map(schema)):
-        with pytest.raises(ValueError, match="chute.*once"):
+        with pytest.raises(ValueError, match="chute row 2.*L appears twice"):
             core.load_tables([line, line])
         with pytest.raises(ValueError, match="corner row 1.*unique"):
             core.load_tables([line, batch(schema.module.Corner, "L")])
@@ -790,15 +814,17 @@ def test_last_table_cannot_supply_a_second_geometry(recover: bool) -> None:
         open_map(schema, corner={"id": ["C"]}, post=last, recover=recover)
 
 
-@pytest.mark.parametrize("repeat", ["table", "column", "id"])
+@pytest.mark.parametrize("repeat", ["names", "column", "id"])
 def test_last_table_is_checked_before_drawing_or_selecting(repeat: str) -> None:
     def unread(index: int) -> None:
         pytest.fail(f"read drawing {index} before checking the last id")
 
     last = framed(schema.module.Post, "P", [0])
-    if repeat == "table":
-        last = framed(schema.module.Slide, "T", [0, 10000])
-        why = "slide.*once"
+    if repeat == "names":
+        last = linked_slide()
+        last.ids = ["T"]
+        last.names = {"posts": "supports"}
+        why = "slide.*column names"
     elif repeat == "column":
         last.texts = [(schema.module.Post.age_group.number, ["all"], set())] * 2
         why = "post.age_group.*once"

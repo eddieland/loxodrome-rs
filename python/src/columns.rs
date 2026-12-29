@@ -20,11 +20,26 @@ pub(crate) struct Positions {
 type TextColumn = (usize, Vec<Option<String>>, HashSet<usize>);
 type LinkColumn = (usize, Vec<Option<Vec<String>>>);
 
+// The table adapter has already checked the CRS and planar edges.
+// Raw native columns can arrive without the adapter's source declaration.
+#[derive(FromPyObject, PartialEq, Eq)]
+struct Source {
+  id: String,
+  prefix: String,
+  geometry: String,
+  z: Option<String>,
+  nulls: BTreeMap<String, String>,
+}
+
 #[derive(FromPyObject)]
 pub(crate) struct Columns {
+  #[pyo3(default)]
+  table: Option<Source>,
   number: u8,
   ids: Vec<String>,
   names: BTreeMap<String, String>,
+  #[pyo3(default)]
+  units: BTreeMap<String, String>,
   prefix_bytes: u8,
   integer_ids: Vec<bool>,
   positions: Option<Positions>,
@@ -80,6 +95,25 @@ pub(crate) fn load(
   tables: &mut [Columns],
   mut draw: impl FnMut(usize) -> Result<Option<Positions>, String>,
 ) -> Result<Map, String> {
+  // Several batches can declare the same table. Its source columns
+  // and units must have one meaning before any drawing is read.
+  let mut groups = BTreeMap::<u8, Vec<usize>>::new();
+  for (i, table) in tables.iter().enumerate() {
+    let group = groups.entry(table.number).or_default();
+    if let Some(&index) = group.first() {
+      let first = &tables[index];
+      let name = map.schema.table(table.number);
+      if first.names != table.names || first.prefix_bytes != table.prefix_bytes || first.table != table.table {
+        return Err(format!(
+          "{name}: use the same column names, id prefix, height unit and null policies in every batch."
+        ));
+      }
+      if first.units != table.units {
+        return Err(format!("{name}: use the same units in every batch."));
+      }
+    }
+    group.push(i);
+  }
   let mut buffers = Vec::with_capacity(tables.len());
   let mut headers = Vec::with_capacity(tables.len());
   for table in tables.iter_mut() {
@@ -100,8 +134,20 @@ pub(crate) fn load(
       Some(p) => p.read(py).map_err(|e| e.to_string()),
     }
   })?;
-  for table in tables {
-    table.remember(&mut map);
+  for group in groups.values() {
+    let first = &tables[group[0]];
+    // Rejected rows are numbered through the whole table. Gather their
+    // source types in that order, leaving each batch's ids in place.
+    if group.len() == 1 {
+      first.remember(&mut map);
+    } else {
+      let mut types = Vec::new();
+      for &i in group {
+        tables[i].remember_ids(&mut map);
+        types.append(&mut tables[i].integer_ids);
+      }
+      tables[group[0]].remember_table(&mut map, &types);
+    }
   }
   Ok(map)
 }
@@ -134,6 +180,11 @@ impl Positions {
 
 impl Columns {
   pub(crate) fn remember(&self, map: &mut Map) {
+    self.remember_table(map, &self.integer_ids);
+    self.remember_ids(map);
+  }
+
+  fn remember_table(&self, map: &mut Map, integer_ids: &[bool]) {
     let fields = map
       .schema
       .of(self.number)
@@ -142,7 +193,10 @@ impl Columns {
       .collect();
     let table = map.schema.table(self.number).to_owned();
     map.table_columns.insert(table, fields);
-    map.remember_rejected(self.number, self.prefix_bytes, &self.integer_ids);
+    map.remember_rejected(self.number, self.prefix_bytes, integer_ids);
+  }
+
+  fn remember_ids(&self, map: &mut Map) {
     let count = map.ids.count();
     map.table_ids.resize(count, None);
     for (id, &integer) in self.ids.iter().zip(&self.integer_ids) {

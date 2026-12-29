@@ -84,7 +84,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
     covers = tables.pop("covers", None)
     kinds = {k.table: k for k in schema.kinds}
     batches = []
-    drawings = []
+    drawings: list[Any] = []
     # A table named recover remains a table. A flag cannot be table data.
     recover = tables.pop("recover") if isinstance(tables.get("recover"), bool) else False
     rows: dict[str, Any] | None = {"crs": "OGC:CRS84", "units": {}} if recover else None
@@ -93,9 +93,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
         if name not in kinds:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
-        batch, drawing = _read(schema, kinds[name], table, seen, rows)
-        batches.append(batch)
-        drawings.append(drawing)
+        batches.append(_read(schema, kinds[name], table, seen, rows, drawings=drawings))
     prefixed = any(batch.table.prefix for batch in batches)
     if prefixed:
         _connect(schema, batches, seen, rows, covers)
@@ -168,6 +166,7 @@ class _Batch:
     positions: Positions | None
     number: int
     names: dict[str, str] = field(default_factory=dict)
+    units: dict[str, str] = field(default_factory=dict)
     numbers: list[tuple[int, list[float]]] = field(default_factory=list)
     texts: list[tuple[int, list[str | None], set[int]]] = field(default_factory=list)
     links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
@@ -215,8 +214,14 @@ def _connect(
 
 
 def _read(
-    schema: Schema, kind: type[Thing], table: Table, seen: dict[str, type[Thing]], rows: dict[str, Any] | None
-) -> tuple[_Batch, Any]:
+    schema: Schema,
+    kind: type[Thing],
+    table: Table,
+    seen: dict[str, type[Thing]],
+    rows: dict[str, Any] | None,
+    *,
+    drawings: list[Any] | None = None,
+) -> _Batch:
     name = kind.table
     if not isinstance(table.prefix, str) or not re.fullmatch("[!-~]{0,63}", table.prefix):
         raise SchemaError(f"{name}: prefix must be 0 to 63 printable ASCII characters without spaces")
@@ -272,7 +277,7 @@ def _read(
         storage(data, kind, table)
         data = {table.geometry: table.data[table.geometry]}
     if rows is not None:
-        return _recover(schema, kind, table, data, raw, fields, rows, seen), None
+        return _recover(schema, kind, table, data, raw, fields, rows, seen)
 
     expected_ids = len(raw)
     ids = []
@@ -299,6 +304,7 @@ def _read(
                     f"{where}: expected one consistent unit from {list(prop.type.units)}, got {sorted(units)}"
                 )
             unit = units.pop()
+            batch.units[key] = unit
             factor = prop.type.factor(unit)
         elif units:
             raise SchemaError(f"{where}: this property has no unit")
@@ -323,7 +329,13 @@ def _read(
             batch.texts.append((prop.number, [None] * len(ids), set()))
         else:
             batch.numbers.append((prop.number, [math.nan] * len(ids)))
-    return batch, data if spatial else None
+    # A standalone batch is ready for the native loader. A whole map
+    # defers its drawings until the last header has been checked.
+    if drawings is not None:
+        drawings.append(data if spatial else None)
+    elif spatial:
+        batch.positions = _positions_of(batch, data)
+    return batch
 
 
 def _positions_of(batch: _Batch, data: Any) -> Positions:
