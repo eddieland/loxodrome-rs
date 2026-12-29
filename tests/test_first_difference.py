@@ -100,3 +100,23 @@ def test_cli_in_an_empty_directory(tmp_path: Path) -> None:
     assert failure.returncode == 2 and json.loads(failure.stdout)["status"] == "cannot tell"
     assert subprocess.run([lox, "difference", first, second, "--html", first]).returncode == 2
     assert load(first) == lost
+
+
+@pytest.mark.parametrize(
+    ("key", "source", "reason"),
+    [(KEY, RULE, "crs"), ("post.stops/P", PARK / "rules/post_stops.ts", "index out of bounds")],
+)
+def test_incomplete_record_has_a_reason(tmp_path: Path, key: str, source: Path, reason: str) -> None:
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}")
+    rows = empty if key == KEY else PARK / "results.json"
+    path = tmp_path / "incomplete.loxdec"
+    args = [".venv/bin/lox", "record", key, source, "--map", rows, "--out", path]
+    for flags in (["--json"], []):
+        result = subprocess.run([*args, *flags], capture_output=True, text=True)
+        assert result.returncode == 2 and not path.exists()
+        if flags:
+            error = json.loads(result.stdout)
+            assert error["status"] == "cannot tell" and reason in error["reason"]
+        else:
+            assert "cannot tell" in result.stderr and reason in result.stderr

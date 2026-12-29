@@ -126,9 +126,12 @@ def _side(record: Record) -> Record:
     data = json.loads(record["rows"])
     schema = json.loads(built["layout"])
     answer = deepcopy(record["evidence"])
+    if answer["status"] in ("unknown_id", "refused", "stopped", "schema", "unknown_rule") or not isinstance(
+        answer.get("occurrences"), list
+    ):
+        why = answer.get("why") or (answer.get("problem") or {}).get("text")
+        raise SchemaError(why or f"{key} has no complete judgement ({answer['status']}).")
     complete(answer, _parts(key)[1], data, schema)
-    if answer["status"] in ("unknown_id", "refused", "stopped"):
-        raise SchemaError("The map lacks this key or the judgement was incomplete.")
     sources = dict(built["sources"])
     for file in built["files"].values():
         if file["file"] in sources and sources[file["file"]] != file["text"]:
