@@ -31,10 +31,11 @@ under `tried`. Trials do not set the exit status.
 Explain reruns one key. Check build warnings, then inspect every
 occurrence. Verify the row, units and drawing against the source.
 Follow a gap's `cause` to any schema finding. Compute the reading by
-hand. Check the rounded value, applied limit, exception and profile
-against the requirement. Bad input needs correction. A wrong reading
-or policy needs a rule or settings fix. Report a real violation only
-when the input, measurement and policy all hold.
+hand. Check whether the limit uses the rounded or full reading.
+Verify the applied limit, exception and profile against the requirement.
+Bad input needs correction. A wrong reading or policy needs a rule or
+settings fix. Report a real violation only when the input, measurement
+and policy all hold.
 
 Report writes offline HTML. Check omissions before printing. Keep
 the full JSON. For sharing a repeatable run, interpreting a key or
