@@ -1,24 +1,14 @@
 name: Release Publishing
 
-# A tag builds everything and publishes nothing. Only who starts it by hand, on a tag, can publish. See docs/publishing.md.
 on:
-  push:
-    tags: ["v*.*.*"]
-  workflow_dispatch:
-    inputs:
-      publish_live:
-        description: "Upload to PyPI, only on a tag"
-        default: false
-        type: boolean
-      publish_npm:
-        description: "Upload to npm, only on a tag"
-        default: false
-        type: boolean
+  release:
+    types: [published]
+  workflow_dispatch: {} # Rehearse any branch. No publishing inputs.
 
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -26,66 +16,36 @@ env:
 
 jobs:
   check:
-    name: Version, lints and tests
+    name: Version and main CI
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 3
     permissions:
       contents: read
+      actions: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check that the release tag points to a commit on main
-        if: github.ref_type == 'tag'
-        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
-
-      - name: The packages and locks have the version of the tag
-        if: github.ref_type == 'tag'
-        run: python3 .github/scripts/version.py check "$GITHUB_REF_NAME"
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false
-
-      - name: Setup Node with npm 11.21.3
-        uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
-        with:
-          node-version: "24.24.0"
-          package-manager-cache: false
-
-      - name: Lint and test
-        run: make library lint test test-native
-
-      - name: Build and test the npm tarball
+      - name: Check the release commit and the latest ci-passed on that exact push
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          rustup component add rust-docs
-          make test-package
+          test "$GITHUB_REPOSITORY" = eddieland/loxodrome-rs
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          [[ "$TAG" == v* ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          python3 .github/scripts/version.py check "$TAG"
+          python3 .github/scripts/review.py ci
 
-      - name: Keep the tested npm tarball
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm-local
-          path: target/eddieland-loxodrome-*.tgz
-          if-no-files-found: error
-          retention-days: 7
-
-      # The owner needs a first public version to register the trusted publisher.
-      - name: Pack and test the first npm prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0'
-        run: node tests/package.mjs --rc
-
-      - name: Keep the prerelease separate for manual upload
-        if: github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm-rc
-          path: target/npm-rc/eddieland-loxodrome-0.1.0-rc.1.tgz
-          if-no-files-found: error
-          retention-days: 7
+      - name: Check versions without requiring a tag or main CI
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 .github/scripts/version.py check
 
   wheels:
     name: ${{ matrix.platform.runner }} / ${{ matrix.build.abi }}
@@ -104,11 +64,22 @@ jobs:
         build:
           - { abi: cp310, python: "3.10", interpreter: cp310-cp310, features: "", test: "3.10" }
           - { abi: abi3, python: "3.11", interpreter: cp311-cp311, features: "--features abi3", test: "3.11 3.12 3.13 3.14" }
+    env:
+      ARTIFACT: wheels-${{ matrix.platform.target }}-${{ matrix.build.abi }}
+      TEST_NPM: ${{ matrix.platform.runner == 'ubuntu-24.04' && matrix.build.abi == 'abi3' }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # On a full retry keep the original tested files, even if a rebuild would change timestamps.
+      - name: Recover this run's wheel if the build finished
+        if: github.run_attempt != '1'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.ARTIFACT }}
+          path: loxodrome/dist
+          merge-multiple: true
 
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -122,6 +93,12 @@ jobs:
           INTERPRETER: ${{ matrix.build.interpreter }}
           PYTHON_VERSION: ${{ matrix.build.python }}
         run: |
+          if [ -f loxodrome/dist/SHA256SUMS ]; then
+            (cd loxodrome/dist && shasum -a 256 -c SHA256SUMS)
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p target loxodrome/dist
           rustup component add rust-docs
           python3 .github/scripts/notices.py
           sed -n 's/^channel = "\(.*\)"$/channel=\1/p' rust-toolchain.toml >> "$GITHUB_OUTPUT"
@@ -136,6 +113,7 @@ jobs:
           fi
 
       - name: Build wheel
+        if: steps.build.outputs.restored != 'true'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           rust-toolchain: ${{ steps.build.outputs.channel }}
@@ -146,78 +124,215 @@ jobs:
           sccache: false
 
       - name: Install the wheel and run the README outside the checkout
+        if: steps.build.outputs.restored != 'true'
         env:
           TEST_PYTHONS: ${{ matrix.build.test }}
         run: |
+          wheels=(loxodrome/dist/*.whl)
+          test "${#wheels[@]}" = 1
+          (cd loxodrome/dist && shasum -a 256 loxodrome-*.whl > SHA256SUMS)
           read -ra versions <<< "$TEST_PYTHONS"
-          bash .github/scripts/wheel.sh loxodrome/dist/*.whl "${versions[@]}"
+          bash .github/scripts/wheel.sh "${wheels[0]}" "${versions[@]}"
+          (cd loxodrome/dist && shasum -a 256 -c SHA256SUMS)
 
-      - name: Keep only the tested wheel
+      - name: Keep only the tested wheel and checksum
+        if: steps.build.outputs.restored != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wheels-${{ matrix.platform.target }}-${{ matrix.build.abi }}
-          path: loxodrome/dist/*.whl
+          name: ${{ env.ARTIFACT }}
+          path: |
+            loxodrome/dist/*.whl
+            loxodrome/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    name: PyPI
-    needs: wheels
-    if: >-
-      github.repository == 'eddieland/loxodrome-rs' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.ref_type == 'tag' &&
-      startsWith(github.ref_name, 'v') &&
-      inputs.publish_live
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      id-token: write # PyPI verifies the workflow and environment through OIDC.
-    environment:
-      name: pypi
-      url: https://pypi.org/p/loxodrome
-    steps:
-      - name: Get the wheels
+      - name: Recover this run's tested tarball on a retry
+        if: env.TEST_NPM == 'true' && github.run_attempt != '1'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wheels-*
-          path: dist
+          pattern: npm-local
+          path: target
           merge-multiple: true
 
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: dist
-
-  publish_npm:
-    name: npm
-    needs: wheels
-    if: >-
-      github.repository == 'eddieland/loxodrome-rs' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.ref_type == 'tag' &&
-      startsWith(github.ref_name, 'v') &&
-      inputs.publish_npm
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      id-token: write # npm verifies the workflow and environment through OIDC.
-    environment:
-      name: npm
-      url: https://www.npmjs.com/package/@eddieland/loxodrome
-    steps:
       - name: Setup Node with npm 11.21.3
+        if: env.TEST_NPM == 'true'
         uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
         with:
           node-version: "24.24.0"
           package-manager-cache: false
 
-      - name: Get the tested npm tarball
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Test npm with the Linux wheel while ARM builds
+        if: env.TEST_NPM == 'true'
+        id: npm
+        run: |
+          if [ -f target/SHA256SUMS ]; then
+            (cd target && sha256sum -c SHA256SUMS)
+            exit 0
+          fi
+          rustup component add rust-docs
+          wheels=(loxodrome/dist/*.whl)
+          LOX_WHEEL="${wheels[0]}" make test-package
+          (cd target && sha256sum eddieland-loxodrome-*.tgz > SHA256SUMS)
+          echo "packed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the tested npm tarball and checksum
+        if: steps.npm.outputs.packed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-local
+          path: |
+            target/eddieland-loxodrome-*.tgz
+            target/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Publish to npm with trusted publishing
+  rehearsal:
+    name: Verify the dry run downloads
+    if: github.event_name == 'workflow_dispatch'
+    needs: wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &download
+        name: Get this run's tested packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: tested
+
+      - name: Verify all six wheels and the npm tarball without contacting a registry
+        run: python3 .github/scripts/registry.py rehearse
+
+  publish:
+    name: PyPI
+    needs: wheels
+    if: &live >-
+      github.repository == 'eddieland/loxodrome-rs' &&
+      github.event_name == 'release' && github.event.action == 'published' &&
+      github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: &publisher
+      contents: read
+      actions: read
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/p/loxodrome
+    steps:
+      - &scripts
+        name: Get the reviewed checks at the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/review.py
+            /.github/scripts/registry.py
+
+      - name: Require the owner's PyPI approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/review.py pypi
+
+      - *download
+      - name: Verify all six wheels and stage only missing files
+        id: missing
+        run: python3 .github/scripts/registry.py pypi
+
+      - name: Publish to PyPI
+        if: steps.missing.outputs.wheels == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+
+      - name: Wait for all six matching files on PyPI
+        run: python3 .github/scripts/registry.py verify
+
+  publish_npm:
+    name: npm
+    needs: publish
+    if: *live
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: *publisher
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@eddieland/loxodrome
+    steps:
+      - *scripts
+      - name: Require the owner's npm approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/review.py npm
+
+      - *download
+      - name: Recheck PyPI and compare the tested tarball with npm
+        id: missing
+        run: python3 .github/scripts/registry.py npm
+
+      - name: Setup Node with npm 11.21.3
+        if: steps.missing.outputs.npm == 'true'
+        uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Publish the tested tarball with trusted publishing
+        if: steps.missing.outputs.npm == 'true'
         run: |
           test "$(npm --version)" = "11.21.3"
-          npm publish "./eddieland-loxodrome-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts
+          npm publish "./tested/npm-local/eddieland-loxodrome-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts
+
+      - name: Confirm the published tarball's integrity before crates.io
+        run: python3 .github/scripts/registry.py verify-npm
+
+  publish_crates:
+    name: crates.io
+    needs: publish_npm
+    if: >-
+      github.repository == 'eddieland/loxodrome-rs' &&
+      github.event_name == 'release' && github.event.action == 'published' &&
+      github.ref_type == 'tag' && startsWith(github.ref_name, 'v') &&
+      vars.PUBLISH_CRATES == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: *publisher
+    environment: crates-io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Require the owner's crates.io approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/review.py crates-io
+
+      - name: Check both manifest guards and look up each crate's version
+        id: missing
+        run: python3 .github/scripts/registry.py crates
+
+      - name: Obtain a temporary crates.io token
+        if: steps.missing.outputs.rs == 'true' || steps.missing.outputs.rules == 'true'
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        id: auth
+
+      - name: Publish distances first
+        if: steps.missing.outputs.rs == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked -p loxodrome-rs
+
+      - name: Publish rules
+        if: steps.missing.outputs.rules == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked -p loxodrome-rules

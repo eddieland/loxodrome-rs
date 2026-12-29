@@ -217,10 +217,11 @@ page/engine.wasm:
 .PHONY: page
 page: types page/engine.wasm ## Build what the page needs, then open page/index.html from a server in this folder
 	cargo run -q --locked -p loxodrome-schema -- layout example/playground/schema.toml > page/schema.json
-	uv sync -q --locked
+	uv sync -q --locked $(if $(LOX_WHEEL),--no-install-workspace)
+	$(if $(LOX_WHEEL),uv pip install --python .venv/bin/python --no-deps --no-index "$(LOX_WHEEL)")
 	$(call rust,example/playground,swing_room,page/swing_room.rs.wasm)
 	$(call script,example/playground,swing_room,page/swing_room.ts.wasm)
-	$(call module,example/playground/rules/swing_room.py,page/swing_room.py.wasm)
+	$(if $(LOX_WHEEL),.venv/bin/lox,uv run -q --locked lox) compile example/playground/rules/swing_room.py --out page/swing_room.py.wasm
 
 .PHONY: test-wasm
 test-wasm: test-say-more test-try test-typescript page measures ## Judge the small map with what a page loads, in Node, and compare with Python
