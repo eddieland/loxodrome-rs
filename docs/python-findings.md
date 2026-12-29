@@ -5,10 +5,9 @@ The documentation changes leave the calculations and checks alone.
 
 ## Installing the package
 
-When checked, PyPI listed the distance tools and lacked the release needed
-for the rule tutorial. The [package README](../loxodrome/README.md#start-an-empty-project)
-uses a local wheel. Its pinned command applies only once you confirm that
-PyPI has a compatible wheel for that exact version.
+The first check needed a local wheel. PyPI now supplies the rule commands
+in 0.1.0. The [package README](../loxodrome/README.md#start-an-empty-project)
+starts from an empty project with the published package.
 
 ## Comparing runs
 

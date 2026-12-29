@@ -1,6 +1,7 @@
 [project]
 name = "loxodrome"
-description = "Distances on the Earth, and rules on a map of your own, over kernels in Rust."
+description = "Check map data against your schema and rules. Test rules in Python and compile them to WebAssembly."
+keywords = ["map validation", "geospatial", "GIS", "data quality", "rules", "WebAssembly", "geodesy"]
 authors = [
     { name="Edward Jones", email="e@eddie.land" },
 ]
