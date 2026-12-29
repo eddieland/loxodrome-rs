@@ -52,7 +52,7 @@ impl Survey {
   }
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub(super) struct Lines {
   heights: Vec<i64>,
   missing: Vec<u64>,
@@ -61,7 +61,7 @@ pub(super) struct Lines {
 
 // The geometry property belongs to the table. All point rows share
 // the same zero length. Only surveyed lines need a height offset.
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub(super) struct Plans {
   property: Option<usize>,
   point: bool,

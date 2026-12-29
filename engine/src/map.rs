@@ -91,7 +91,7 @@ pub(crate) struct Kind {
   pub properties: Vec<Property>,
 }
 /// Some links for each thing of one kind.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Links {
   first: Vec<u32>,
   count: Vec<u32>,
@@ -107,7 +107,7 @@ impl Links {
   }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Column {
   Numbers(Vec<f64>),
   Texts(Vec<u32>),
@@ -115,7 +115,7 @@ enum Column {
 }
 
 /// Columns of one kind, by number of the property.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Table {
   things: Vec<Thing>,
   plans: lines::Plans,
@@ -133,6 +133,11 @@ pub(crate) enum Incomplete {
 }
 
 pub(crate) type Coverage = BTreeMap<usize, Incomplete>;
+/// Vertex offsets, latitudes, longitudes and survey for one table.
+/// Coordinates use integer nanodegrees in the order of [`Batch::ids`].
+#[cfg(not(target_arch = "wasm32"))]
+pub type TablePositions = (Vec<u32>, Vec<i64>, Vec<i64>, Survey);
+
 /// Parallel input columns for one table. Use [`Map::fits`] to check lengths
 /// and types before [`Map::add`]. Geometry defects can still reject a row.
 #[derive(Debug, Default)]
@@ -183,7 +188,7 @@ pub struct TableId {
   pub integer: bool,
 }
 /// A forward id without a row. Only a complete survey can establish a fault.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum MissingTarget {
   Table(u8),
   Outside(u8),
@@ -218,7 +223,7 @@ pub struct Map {
   pub(crate) made: Made,
 }
 /// Shared map storage. Row numbers must match the id and kind indices.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Columns {
   /// Numbering used by all columns. Reopen the map to change it.
   pub schema: Arc<Schema>,
@@ -797,13 +802,81 @@ impl Map {
   #[doc = "A successful check does not validate the shape of a drawing.\n\n# Errors"]
   /// Reports the first incompatible column, count, range or duplicate id.
   pub fn fits(&self, batch: &Batch<'_>) -> Result<(), String> {
-    self.check_batch(batch, &mut HashSet::with_capacity(batch.ids.len()))
+    self.check_positions(batch)?;
+    self.check_columns(batch, &mut HashSet::with_capacity(batch.ids.len()), false)
   }
 
-  // A whole import shares one set of ids across all of its batches.
-  pub(crate) fn check_batch<'a>(&self, batch: &Batch<'a>, ids: &mut HashSet<&'a str>) -> Result<(), String> {
-    let kind = self.layout.get(usize::from(batch.kind));
-    let kind = kind.ok_or("there is no such kind")?;
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn check_tables(&self, batches: &[Batch<'_>]) -> Result<(), String> {
+    if self.ids.count() != 0 {
+      return Err("load_tables needs a fresh map".into());
+    }
+    let mut seen = HashSet::new();
+    let mut ids = HashSet::with_capacity(batches.iter().map(|b| b.ids.len()).sum());
+    for batch in batches {
+      if !seen.insert(batch.kind) {
+        return Err(format!("Supply the {} table only once.", self.schema.table(batch.kind)));
+      }
+      self.check_columns(batch, &mut ids, true)?;
+    }
+    Ok(())
+  }
+
+  // A checked piece also knows about links from outside its own rows.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn connect_tables(&mut self) {
+    let whole = (!self.piece_columns.is_empty()).then(|| std::mem::take(&mut self.incomplete));
+    self.connect();
+    if let Some(known) = whole {
+      self.incomplete.extend(known);
+    }
+  }
+
+  /// Fill a private map with one buffer of coordinates at a time. Supply
+  /// ids and cells first. For each table in order, return its offsets,
+  /// latitudes, longitudes and survey. Connect links after the last table.
+  ///
+  /// # Errors
+  /// Reject populated maps, invalid tables, duplicate ids or bad buffers.
+  /// An error drops the entire unfinished map. For an open map use
+  /// [`Session::try_load`](crate::session::Session::try_load).
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn with_tables(
+    mut self,
+    batches: Vec<Batch<'_>>,
+    mut positions: impl FnMut(usize) -> Result<TablePositions, String>,
+  ) -> Result<Self, String> {
+    self.check_tables(&batches)?;
+    for (index, mut batch) in batches.into_iter().enumerate() {
+      (batch.starts, batch.lat_ndeg, batch.lon_ndeg, batch.survey) = positions(index)?;
+      self.check_positions(&batch)?;
+      self.add_checked(&batch);
+    }
+    self.connect_tables();
+    Ok(self)
+  }
+
+  // Only called before a first load. Copy all evidence, including
+  // coverage and empty declarations. Scratch handles stay on the reader.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn staged(&self) -> Self {
+    Self {
+      data: Arc::new((*self.data).clone()),
+      ..Self::default()
+    }
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn publish(&mut self, loaded: Self) {
+    self.data = loaded.data;
+    self.projected.take();
+  }
+
+  pub(crate) fn check_positions(&self, batch: &Batch<'_>) -> Result<(), String> {
+    let kind = self
+      .layout
+      .get(usize::from(batch.kind))
+      .ok_or("there is no such kind")?;
     let count = batch.ids.len();
     let positions = batch.lat_ndeg.len();
     let heights_fit = batch.survey.heights.is_empty() || batch.survey.heights.len() == positions;
@@ -830,7 +903,23 @@ impl Map {
         {
           return Err(format!("{name}: height column differs from {}", p.holds));
         }
-      } else if p.required
+      }
+    }
+    Ok(())
+  }
+
+  // Whole imports share one set of ids and check all non-spatial columns
+  // before reading a potentially large coordinate buffer.
+  fn check_columns<'a>(&self, batch: &Batch<'a>, ids: &mut HashSet<&'a str>, import: bool) -> Result<(), String> {
+    let kind = self
+      .layout
+      .get(usize::from(batch.kind))
+      .ok_or("there is no such kind")?;
+    let count = batch.ids.len();
+    for p in self.schema.of(batch.kind) {
+      let name = &p.name;
+      if !p.geometry()
+        && p.required
         && count != 0
         && !batch.cells.iter().any(|(index, values)| {
           *index == p.number
@@ -841,6 +930,9 @@ impl Map {
       }
     }
     for (row, &id) in batch.ids.iter().enumerate() {
+      if import {
+        check_id(id).map_err(|why| format!("{} row {}: give {why}.", kind.name, row + 1))?;
+      }
       if !ids.insert(id) {
         return Err(format!(
           "{} row {} repeats id {id:?}. Give each row a unique id and update links to it.",

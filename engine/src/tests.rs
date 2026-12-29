@@ -1157,3 +1157,61 @@ fn a_second_table_load_leaves_live_rows_rejections_and_readings_intact() {
   assert!(session.load_tables(&[]).unwrap_err().contains("fresh map"));
   check(session.map().unwrap());
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_reads_coordinates_only_after_headers_and_stops_at_the_first_error() {
+  use crate::map::{Batch, Survey};
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","right":[]}"#).unwrap();
+  let before = map.snapshot().unwrap();
+  let mut session = crate::session::Session::default();
+  session.hold_map(map);
+  let stamp = session.map_stamp();
+  let header = |kind, id| Batch {
+    kind,
+    ids: vec![id],
+    ..Batch::default()
+  };
+  let unread = |_| panic!("coordinates requested after a bad header");
+  for last in [header(3, "L"), header(0, "B"), header(255, "B"), header(3, "bad id")] {
+    assert!(
+      session
+        .try_load(|m| m.with_tables(vec![header(0, "L"), last], unread))
+        .is_err()
+    );
+  }
+  let mut read = Vec::new();
+  let tables = || vec![header(0, "L"), header(3, "P"), header(4, "Q")];
+  let line = || (vec![0, 2], vec![0, 0], vec![0, 1000], Survey::default());
+  let error = session.try_load(|m| {
+    m.with_tables(tables(), |i| {
+      read.push(i);
+      if i == 1 {
+        return Err("short buffer".into());
+      }
+      Ok(line())
+    })
+  });
+  assert_eq!(error.unwrap_err(), "short buffer");
+  assert_eq!(read, [0, 1]);
+  assert_eq!(session.map_stamp(), stamp);
+  assert_eq!(session.map().unwrap().snapshot().unwrap(), before);
+  session
+    .try_load(|m| {
+      m.with_tables(tables(), |i| {
+        if i == 0 {
+          return Ok(line());
+        }
+        Ok((vec![0, 1], vec![0], vec![1000], Survey::default()))
+      })
+    })
+    .unwrap();
+  assert_eq!(session.map().unwrap().ids.count(), 3);
+  assert_eq!(session.map_stamp().1, stamp.1 + 1);
+  assert!(
+    session
+      .try_load(|_| panic!("a populated map cannot be loaded again"))
+      .is_err()
+  );
+}
