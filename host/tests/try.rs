@@ -64,14 +64,14 @@ fn pits(depths: &[Option<i64>]) -> Value {
 
 /// What it says of any rule, from what that says about itself, and a map.
 #[track_caller]
-fn told(name: &str, about: Value, body: &str, map: &Value) -> Value {
-  let said = run(name, about, body, map, true);
+fn told<'a>(name: &str, about: Value, body: &str, map: impl Into<Option<&'a Value>>) -> Value {
+  let said = run(name, about, body, map.into(), true);
   let told: Value = serde_json::from_slice(&said.stdout).expect("it says JSON");
   assert_eq!(said.status.success(), told["wrong"].is_null(), "{told:#}");
   told
 }
 
-fn run(name: &str, about: Value, body: &str, map: &Value, as_json: bool) -> Output {
+fn run(name: &str, about: Value, body: &str, map: Option<&Value>, as_json: bool) -> Output {
   let layout = loxodrome_schema::open(SCHEMA).expect("the schema is sound");
   let mut section = json!({
     "format": 3, "words_of_core": 3, "schema": layout.digest(), "words": {}, "kinds": [], "texts": [], "labels": [],
@@ -105,7 +105,11 @@ fn run(name: &str, about: Value, body: &str, map: &Value, as_json: bool) -> Outp
     .args(budgets.iter().flat_map(|file| [Path::new("--budgets"), file]))
     .args(as_json.then_some("--json"))
     .arg(write("schema.json", layout.json().as_bytes()))
-    .arg(write("map.json", map.to_string().as_bytes()))
+    .arg(
+      map
+        .map(|rows| write("map.json", rows.to_string().as_bytes()))
+        .unwrap_or_default(),
+    )
     .arg(write(
       "rule.wasm",
       &wat::parse_str(module).expect("the module is sound"),
@@ -299,7 +303,7 @@ fn what_nobody_knows_of_the_other_end() {
     },
     "examples": [into(200, false), into(199, true)],
   });
-  let told = told("other-end", about, body, &json!({}));
+  let told = told("other-end", about, body, None);
   says(
     &told,
     "look",
@@ -341,7 +345,7 @@ fn a_link_taken_for_none() {
     },
     "examples": [slide("On a post", json!(["P"]), json!([])), slide("On none", json!([]), none)],
   });
-  let told = told("link-none", about, body, &json!({}));
+  let told = told("link-none", about, body, None);
   says(
     &told,
     "look",
@@ -396,7 +400,7 @@ fn a_link_that_nobody_knows_may_pass() {
     },
     "examples": examples,
   });
-  let told = told("link", about, body, &json!({}));
+  let told = told("link", about, body, None);
   says(&told, "wrong", &[]);
   says(&told, "look", &["no map was given"]);
 }
@@ -760,7 +764,7 @@ fn the_text_for_people() {
     })
   };
   let body = format!("{DEPTH} (i32.const 0)");
-  let said = run("text", about(&sound()), &body, &pits(&[Some(100); 25]), false);
+  let said = run("text", about(&sound()), &body, Some(&pits(&[Some(100); 25])), false);
   let text = String::from_utf8(said.stdout).expect("it is a text");
   for line in [
     "pit.deep 1: 2 examples",
@@ -774,7 +778,7 @@ fn the_text_for_people() {
   // What the compiler of rules in Python gives for a division by zero in line
   // 3.
   let body = format!("(i32.const {})", -((2 << 24) + 3));
-  let said = run("reason", about(&sound()), &body, &pits(&[Some(100)]), false);
+  let said = run("reason", about(&sound()), &body, Some(&pits(&[Some(100)])), false);
   let text = String::from_utf8(said.stdout).expect("it is a text");
   assert!(text.contains("rules/some.py, line 3: division by zero"), "{text}");
   assert!(!text.contains("budgets.toml"), "{text}");
@@ -782,7 +786,7 @@ fn the_text_for_people() {
   // And if its own steps or memory are used up, which is no trap.
   for (reason, why) in [(3, "the rule ran out of steps"), (4, "the rule ran out of memory")] {
     let body = format!("(i32.const {})", -((reason << 24) + 3));
-    let said = run("budget", about(&sound()), &body, &pits(&[Some(100)]), false);
+    let said = run("budget", about(&sound()), &body, Some(&pits(&[Some(100)])), false);
     let text = String::from_utf8(said.stdout).expect("it is a text");
     assert!(
       text.contains(why) && text.contains("It used ") && text.contains("[\"pit.deep\"] with times = 10"),
