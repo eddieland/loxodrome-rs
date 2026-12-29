@@ -147,3 +147,13 @@ A stable merge reads up to 32 runs at once per list, including any recorded
 passes. One first subject can still produce a large batch. The engine also
 holds validation findings in memory. See the
 [measurements](https://github.com/eddieland/loxodrome-rs/blob/main/bench/full-size.md).
+
+### Replaying a watched decision
+
+The watch thread can call `live_decisions` on its selected map after a successful
+ordinary run. The host reads one first subject, including all its links and
+emissions, for independent Python and TypeScript calls. Rust and custom
+measurements may carry state, so they run in order from the beginning.
+A replay has to reproduce the selected answer with and without probes.
+A Rust build with ordinary line tables can locate reads but lacks the markers
+for return values. The observer leaves those locations empty.

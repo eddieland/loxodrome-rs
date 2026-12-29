@@ -48,10 +48,18 @@ impl Recording {
 // Exceeding the allowance invalidates the entire observation.
 const MAX_EVENTS: usize = 32_768;
 
+#[derive(Clone, Copy)]
 enum Input {
   Rows,
   Snapshot,
   Decisions,
+  Live { independent: bool, record: bool },
+}
+
+impl Input {
+  fn recording(self) -> bool {
+    matches!(self, Self::Decisions | Self::Live { record: true, .. })
+  }
 }
 
 thread_local! {
@@ -111,6 +119,36 @@ pub fn decisions(
   inspect(layout, rows, key, modules, files, times, Input::Decisions)
 }
 
+/// Explain a settled watch result on this thread's **selected** map.
+/// Call only after examples and the ordinary judgement succeeded. Set
+/// `independent` only for compiler-generated calls that share no state.
+/// Compare the ordinary module (`record = false`) with the probed module
+/// (`record = true`) before presenting a decision. An unmarked Rust build
+/// can supply read locations but no return marker.
+///
+/// # Errors
+/// As [decisions]. An absent map, invalid subject or interrupted replay
+/// can produce a stopped observation. Discard its evidence.
+pub fn live_decisions(
+  layout: &str,
+  key: &str,
+  modules: &[Vec<u8>],
+  files: &Value,
+  times: u32,
+  independent: bool,
+  record: bool,
+) -> Result<Value, String> {
+  inspect(
+    layout,
+    "",
+    key,
+    modules,
+    files,
+    times,
+    Input::Live { independent, record },
+  )
+}
+
 /// `changed` replaces the whole stored snapshot. Supply a complete
 /// edited snapshot even for a one-cell change. `None` uses the kept one.
 ///
@@ -139,14 +177,16 @@ fn inspect(
   input: Input,
 ) -> Result<Value, String> {
   let before = session::selected();
-  let map = if matches!(input, Input::Snapshot) {
-    let map = Map::from_snapshot(Schema::read(layout)?, rows)?;
-    session::with(|s| s.hold_map(map))
-  } else {
-    match open_map(layout, rows) {
-      Ok(map) => map,
-      Err(e) => return Ok(json!({"status":"refused","problem":rows::refused(layout,rows,&e)["problems"][0]})),
+  let map = match input {
+    Input::Live { .. } => None,
+    Input::Snapshot => {
+      let map = Map::from_snapshot(Schema::read(layout)?, rows)?;
+      Some(session::with(|s| s.hold_map(map)))
     }
+    Input::Rows | Input::Decisions => match open_map(layout, rows) {
+      Ok(map) => Some(map),
+      Err(e) => return Ok(json!({"status":"refused","problem":rows::refused(layout,rows,&e)["problems"][0]})),
+    },
   };
   let profile = files["profile"]["text"].as_str().unwrap_or_default();
   let result = session::validation(profile).and_then(|validation| {
@@ -160,15 +200,7 @@ fn inspect(
     let said: Value = serde_json::from_str(&says(module)?).map_err(|e| e.to_string())?;
     let rule = &said["rule"];
     let mut out = json!({"rule":rule["id"],"text":rule["text"],"version":rule["version"],"link":rule["link"]});
-    match judge(
-      layout,
-      (module, measures),
-      files,
-      key,
-      (times, matches!(input, Input::Decisions)),
-      &said,
-      &mut out,
-    ) {
+    match judge(layout, (module, measures), files, key, (times, input), &said, &mut out) {
       Err(why) => {
         out["status"] = "stopped".into();
         out["why"] = why.into();
@@ -189,7 +221,7 @@ fn inspect(
                 .collect();
             }
           }
-          let context = if matches!(input, Input::Decisions) {
+          let context = if input.recording() {
             files["context"].as_array().map_or(&[][..], Vec::as_slice)
           } else {
             &[]
@@ -207,8 +239,10 @@ fn inspect(
     }
     Ok(out)
   });
-  session::drop_map(map);
-  session::select(before);
+  if let Some(map) = map {
+    session::drop_map(map);
+    session::select(before);
+  }
   result
 }
 
@@ -217,13 +251,13 @@ fn judge(
   (module, measures): (&[u8], &[Vec<u8>]),
   files: &Value,
   key: &str,
-  (times, record): (u32, bool),
+  (times, input): (u32, Input),
   said: &Value,
   out: &mut Value,
 ) -> Result<(Vec<Value>, bool), String> {
   let mut config = Config::new();
   config.wasm_backtrace_details(WasmBacktraceDetails::Disable);
-  let watch = if record {
+  let watch = if input.recording() {
     Watch {
       link: link_recording,
       ..WATCH
@@ -248,8 +282,9 @@ fn judge(
   let marked = loxodrome_digest::module::section(module, ".debug_lox") == Some(b"1");
   let marks_nothing = loxodrome_digest::module::section(module, ".debug_lox_nothing") == Some(b"1");
   let copy;
-  let (bytes, recording) = if record {
-    if !marked || !lines.are_there() {
+  let (bytes, recording) = if input.recording() {
+    let rust_lines = matches!(input, Input::Live { .. }) && paths.iter().any(|path| path.ends_with(".rs"));
+    if !(marked || rust_lines) || !lines.are_there() {
       return Err("recording needs an explanation build with source lines".into());
     }
     Module::validate(host.engine(), module).map_err(|e| e.to_string())?;
@@ -286,13 +321,19 @@ fn judge(
   };
   let before = CURRENT.replace(Some(observer));
   let result = (|| {
-    let wrong = rule.check()?;
-    if !wrong.is_empty() {
-      return Err(wrong.join("\n"));
+    if !matches!(input, Input::Live { .. }) {
+      let wrong = rule.check()?;
+      if !wrong.is_empty() {
+        return Err(wrong.join("\n"));
+      }
     }
     let number = rule.observe(key, files)?;
     CURRENT.with_borrow_mut(|o| o.as_mut().unwrap().number = number);
-    Ok((evidence::finish(number, &rule.all()?)?, rule.is_on_trial()))
+    let report = match input {
+      Input::Live { independent: true, .. } => rule.for_decision(key)?,
+      _ => rule.all()?,
+    };
+    Ok((evidence::finish(number, &report)?, rule.is_on_trial()))
   })();
   let Some(o) = CURRENT.replace(before) else {
     return result;
@@ -368,7 +409,7 @@ const WATCH: Watch = Watch {
         && let Some(mut event) = evidence::recorded_exit(o.number, code, memory)
       {
         let rust = o.files.iter().any(|name| name.ends_with(".rs"));
-        let site = if matches!(code, Some(0 | 2)) || (code == Some(1) && o.marks_nothing) {
+        let site = if o.marked && (matches!(code, Some(0 | 2)) || (code == Some(1) && o.marks_nothing)) {
           o.site(memory)
         } else {
           None

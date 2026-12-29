@@ -110,6 +110,31 @@ mod rules {
       .map_err(PyValueError::new_err)
   }
 
+  /// Replay a verified watch key without rereading or editing the selected map.
+  #[pyfunction]
+  #[pyo3(signature = (layout, key, modules, files, times, independent, record=true))]
+  #[expect(
+    clippy::too_many_arguments,
+    reason = "Python token for releasing the GIL during replay"
+  )]
+  fn live_decisions(
+    py: Python<'_>,
+    layout: &str,
+    key: &str,
+    modules: Vec<Vec<u8>>,
+    files: &str,
+    times: u32,
+    independent: bool,
+    record: bool,
+  ) -> PyResult<String> {
+    let files = serde_json::from_str(files).map_err(|e| PyValueError::new_err(format!("{e}")))?;
+    py.detach(|| {
+      loxodrome_profile::explain::live_decisions(layout, key, &modules, &files, times, independent, record)
+        .map(|v| v.to_string())
+    })
+    .map_err(PyValueError::new_err)
+  }
+
   /// Validate the manifest before calling the standard library inflater.
   #[pyfunction]
   fn kept_length(line: &str) -> PyResult<usize> {

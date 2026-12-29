@@ -3,7 +3,7 @@
 
 mod split;
 
-use loxodrome_engine::judge;
+use loxodrome_engine::{judge, session};
 use serde_json::Value;
 
 use crate::{Rule, report_open};
@@ -52,6 +52,48 @@ impl Rule {
     let fresh = report_open(std::slice::from_mut(self), profile);
     self.follow(true);
     fresh
+  }
+
+  /// Replay the first subject of a recorded key, including *all* its links
+  /// and emissions. Use a fresh rule with [Self::observe], only after the
+  /// full judgement succeeded and only for independent calls. A measurement
+  /// module can carry state, so it still requires a full replay.
+  ///
+  /// # Errors
+  /// As [Self::all], or the subject is absent, rejected or of another kind.
+  pub fn for_decision(&mut self, key: &str) -> Result<Value, String> {
+    if !self.measures.is_empty() {
+      return self.all();
+    }
+    let prefix = judge::result_key(self.id(), [""], []);
+    let subject = key
+      .strip_prefix(&prefix)
+      .ok_or("the key belongs to another rule")?
+      .split(['/', '@', '#'])
+      .next()
+      .unwrap_or_default();
+    // Split before decoding and restore % last, so an id containing
+    // the literal text %2F is distinct from one containing a slash.
+    let name = subject
+      .replace("%2F", "/")
+      .replace("%40", "@")
+      .replace("%23", "#")
+      .replace("%25", "%");
+    let kinds = self.first_kinds();
+    let thing = session::with(|s| {
+      let map = s.map()?;
+      let t = map.ids.find(&name)?;
+      kinds.contains(&map.kind(t)).then_some(t)
+    })
+    .ok_or("the selected key has no accepted subject of this kind")?;
+    self.start()?;
+    let done = self.on_things(vec![thing]);
+    let report = judge::judge_said(self.number);
+    done?;
+    if self.running.grew() {
+      return Err("the rule grew its memory during replay".into());
+    }
+    report
   }
 
   pub(super) fn record_call(&mut self) {
@@ -124,6 +166,24 @@ about = "Centre."
     let schema = layout.json();
     let rule = Rule::new(&Host::new()?, &schema, &bytes, &[])?;
     Ok((schema, rule))
+  }
+
+  #[test]
+  fn a_live_decision_replays_one_subject_with_the_original_map() -> Result<(), String> {
+    let (layout, mut rule) = module("")?;
+    let map = open_map(&layout, &posts(1000).replace(r#""P1""#, r##""A@/%2F#""##))?;
+    let key = "post.close/A%40%2F%252F%23";
+    let full = rule.all()?;
+    assert_eq!(full["findings"].as_array().unwrap().len(), 2);
+    let selected = rule.for_decision(key)?;
+    assert_eq!(rule.asked().judged, 1);
+    assert_eq!(selected["findings"], json!([full["findings"][0]]));
+    assert_eq!(selected["findings"][0]["key"], key);
+    assert!(rule.for_decision("other.rule/P0").is_err());
+    assert!(rule.for_decision("post.close/absent").is_err());
+    assert_eq!(rule.all()?, full);
+    loxodrome_engine::session::drop_map(map);
+    Ok(())
   }
 
   #[test]
