@@ -41,6 +41,57 @@ This measures the browser compositor. A physical display can add latency.
 Capture itself takes work and can miss an intermediate frame. PNG delivery
 and the checks may finish well after its timestamp.
 
+## Painted frames
+
+The machine ran Linux 6.18.64 on an EPYC 9V74 with a four-CPU quota and
+16 GiB. Revision `b8f4ad5` used Python 3.12.14, Node 24.22.3, Rust
+nightly-2026-12-26 and Chromium 156.0.8078.79. The native extension
+was built without LTO. Rust rules kept the usual optimized profile.
+Other builds finished before measurement. Each size starts a separate
+watch. Times are in milliseconds, **median / nearest-rank p95**.
+
+| Rule | Rows | Saves | Changed list | List and detail |
+| --- | ---: | ---: | ---: | ---: |
+| Python | 32 | 101 | 103.3 / 161.0 | 152.3 / 213.2 |
+| Python | 100,000 | 101 | 281.5 / 427.6 | 328.4 / 477.6 |
+| TypeScript | 32 | 21 | 292.0 / 574.8 | 342.0 / 608.2 |
+| TypeScript | 100,000 | 21 | 475.7 / 805.0 | 492.4 / 888.4 |
+| Rust | 32 | 21 | 10,008.2 / 11,562.5 | 10,357.2 / 11,962.4 |
+| Rust | 100,000 | 21 | 10,365.0 / 13,485.9 | 11,082.2 / 14,285.9 |
+
+On 32 rows the Python list arrived within 300 ms on 100 of 101 saves.
+The complete view met that time on 97. On 100,000 rows it was 68 and 14
+respectively. The second clock includes checking both sides of the selected
+decision. Rust also replays the earlier calls in order, because a guest can
+keep state. For the short walkthrough start with Python.
+
+## Terminal without the page
+
+Two sets of 101 saves per size and revision used the
+[plain terminal workload](instant_terminal.py). The order of revisions was
+reversed in the second set. Each reply had to match the expected complete
+message. All 404 changed replies matched across revisions, as did the first
+answers. Here are the combined times in milliseconds, median / p95.
+
+| Rows | Saves per revision | instant-save | live |
+| ---: | ---: | ---: | ---: |
+| 32 | 202 | 79.1 / 130.2 | 84.4 / 205.5 |
+| 100,000 | 202 | 262.0 / 478.3 | 266.3 / 424.6 |
+
+All 24 [JSON comparisons](#check-ordinary-watch-against-instant-save) matched.
+The terminal runs varied, especially at the tail. Only `--page` uses the
+page server, decision build and replay.
+
+For a closer [paired comparison](live_terminal.py), keep both watchers open.
+Give the path to a second trusted checkout prepared as below. Save on one
+side, read its complete reply and immediately save on the other side.
+Change which revision goes first every two saves to cover both directions.
+
+```sh
+.venv/bin/python bench/live_terminal.py ../instant-save > target/paired.jsonl
+.venv/bin/python bench/instant.py --table < target/paired.jsonl
+```
+
 ## Check ordinary watch against instant-save
 
 Prepare separate trusted checkouts with the same toolchain, locked packages
