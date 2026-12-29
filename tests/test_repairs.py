@@ -75,3 +75,21 @@ def test_nan_in_a_height_keeps_its_place(garden: Path) -> None:
         message = run(garden, *cmd, status=status)
         assert "chute row 1" in message and "null" in message and "height" in message
     assert [g["reason"] for g in repaired(garden, rows)["gaps"]] == ["missing_height"]
+
+
+def test_remove_the_unit_from_a_boolean(garden: Path) -> None:
+    rows = dict(crs=CRS, chute=[dict(id="C", geometry=[[0, 0, 0], [10000, 0, 0]], is_wet=True)])
+    garden.write_text(json.dumps(dict(rows, units={"chute": {"is_wet": "m"}})))
+    for cmd, status in [(["judge"], 4), (["try", RULE], 0)]:
+        message = run(garden, *cmd, status=status)
+        assert "chute row 1" in message and "Remove" in message and "units.chute.is_wet" in message
+    assert not repaired(garden, rows)["gaps"]
+
+
+def test_use_a_printable_ascii_id(garden: Path) -> None:
+    post = dict(id="é", geometry=[0, 0])
+    garden.write_text(json.dumps(dict(crs=CRS, post=[post])))
+    for cmd, status in [(["judge"], 4), (["try", RULE], 0)]:
+        message = run(garden, *cmd, status=status)
+        assert "post row 1" in message and "1 to 64 printable ASCII" in message and "without spaces" in message
+    repaired(garden, dict(crs=CRS, post=[dict(post, id="e" * 64)]))

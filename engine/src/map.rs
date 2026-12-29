@@ -1102,7 +1102,7 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   if fits {
     Ok(())
   } else {
-    Err("an id has 1 to 64 letters, digits or signs, and no spaces".into())
+    Err("an id of 1 to 64 printable ASCII characters without spaces".into())
   }
 }
 

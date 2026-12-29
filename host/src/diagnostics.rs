@@ -17,7 +17,11 @@ pub(crate) fn advise(file: &str, findings: &[Value], report: &Value) {
       "invalid_number" => "Give a finite number without quotes.",
       "required" => "Supply the required whole number without quotes.",
       "duplicate_id" => "Give each row a unique id across all tables and update its links.",
-      "invalid_id" => "Give the row a nonempty, unique id without spaces.",
+      "invalid_id" => "Give the row a unique id of 1 to 64 printable ASCII characters without spaces.",
+      "invalid_unit" if unitless(kind, property) => {
+        eprintln!("{file}: {kind} row {row}, {property}. Remove units.{kind}.{property}. This property has no unit.");
+        continue;
+      }
       "invalid_unit" | "missing_unit" => "Declare the unit under \"units\" and convert the values to match.",
       "unknown_property" => "Convert the row to the current schema or use the matching schema and rules.",
       "geometry" => "Supply the drawing in integer nanodegrees, longitude first.",
@@ -31,6 +35,14 @@ pub(crate) fn advise(file: &str, findings: &[Value], report: &Value) {
       gaps(file, report, map);
     }
   });
+}
+
+fn unitless(kind: &str, property: &str) -> bool {
+  loxodrome_engine::session::with(|session| {
+    let schema = &session.map()?.schema;
+    let field = schema.of(schema.kind(kind).ok()?).find(|p| p.name == property)?;
+    Some(!schema.quantities.contains_key(&field.holds))
+  }) == Some(true)
 }
 
 fn gaps(file: &str, report: &Value, map: &Map) {
