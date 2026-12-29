@@ -232,11 +232,11 @@ jobs:
             /page/README.md
 
       - *download
-      - name: Verify all six wheels and stage only missing files
+      - name: Check npm integrity and stage only missing wheels
         id: missing
         run: python3 .github/scripts/registry.py pypi
 
-      - name: Recheck the approval, release and live tag
+      - name: Recheck the required reviewer, release and live tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/review.py pypi
@@ -280,7 +280,7 @@ jobs:
           node-version: "24.24.0"
           package-manager-cache: false
 
-      - name: Recheck the approval, release and live tag
+      - name: Recheck the required reviewer, release and live tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/review.py npm
@@ -314,7 +314,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      - name: Require the owner's crates.io approval
+      - name: Check the required reviewer for crates.io
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/review.py crates-io

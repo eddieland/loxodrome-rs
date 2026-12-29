@@ -1,17 +1,31 @@
 # Release loxodrome
 
-**Set up once.** Verify trusted publishing for `eddieland/loxodrome-rs`, `release.yml`, environment `pypi` on PyPI and `npm` on npm.
-Restrict both environments to `v*` tags. Require only eddieland, allow self-review and disable bypass. Never approve the old `v0.1.0` workflow.
+<details>
+<summary>Set up trusted publishing once, before the first run</summary>
+
+Restrict `pypi` and `npm` to `v*` tags. Require eddieland alone, allow self-review and disable bypass. Verify PyPI trusts `eddieland/loxodrome-rs`, `release.yml`, environment `pypi`. Never approve the old `v0.1.0` workflow.
+
+Use npm 11.21.3, two-factor authentication and `npm login`. **Only if `npm view @eddieland/loxodrome` returns E404** and the name is free, verify Python 0.1.0 on PyPI and download that release’s tested `npm-local` tarball. Repeat this command without `--dry-run` only if its full `sha512-` matches the build log.
+
+`npm publish ./eddieland-loxodrome-0.1.0.tgz --access public --ignore-scripts --dry-run --json`
+
+Check `npm trust list @eddieland/loxodrome`. If no publisher is listed, register below. Check the list again, then `npm logout`.
+
+`npm trust github @eddieland/loxodrome --repository eddieland/loxodrome-rs --file release.yml --environment npm --allow-publish`
+
+</details>
+
+**Replace every `0.1.1` below** with a version newer than both registries, including in tags and URLs.
 
 1. On clean, current `main`, run `bash .github/scripts/prepare.sh 0.1.1`. Merge its PR. Wait for `ci-passed` on the merged SHA.
-2. Choose a version newer than both registries and an unused tag. `git ls-remote --tags origin refs/tags/v0.1.1` must succeed with no output.
-3. Use the full SHA in `gh release create v0.1.1 --target SHA --title v0.1.1 --generate-notes`. Keep the release stable and the tag unchanged.
-4. Check the SHA and seven files in Actions. Approve `pypi`, verify six [wheels](https://pypi.org/project/loxodrome/0.1.1/#files), then approve `npm`. Compare `npm view @eddieland/loxodrome@latest version dist.integrity` with the run.
+2. Confirm `git ls-remote --tags origin refs/tags/v0.1.1` succeeds silently. Substitute the full SHA in `gh release create v0.1.1 --target SHA --title v0.1.1 --generate-notes`. Leave the stable release and tag unchanged.
+3. Check the SHA and seven files in Actions. Approve `pypi`. Match all six wheel SHA-256 values at `https://pypi.org/project/loxodrome/0.1.1/#files` by filename against **Verify all seven downloads**.
+4. Approve `npm`. Match `npm view @eddieland/loxodrome@latest version dist.integrity` to the version and full `sha512-` in **Test npm with the Linux wheel**.
 
-**Retry.** Choose **Re-run all jobs** within seven days. This reuses a complete set and uploads only missing files.
+**Retry or mistaken rejection.** Choose **Re-run all jobs** within seven days. Approve afresh. Only missing files upload.
 
-**Expired files.** Before any upload, rebuild all. After a partial upload, stop. Yank the incomplete PyPI release or deprecate the affected npm version and ship a new patch. Never reuse the tag.
+**Expiry.** Rebuild only before any upload. After a partial upload with lost files, yank the incomplete PyPI release or deprecate the affected npm version and ship a new patch.
 
-**Overlapping releases.** Let the running release finish. Check both registries before retrying a displaced run. If a newer version shipped first, carry missing changes into a newer patch.
+**Overlap.** Wait for the running release. Recheck both registries before retrying. If superseded, ship a newer patch. Never reuse a tag.
 
 [Dry runs and safeguards](release-design.md) · [Optional Rust publishing](publishing-crates.md)

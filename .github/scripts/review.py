@@ -16,14 +16,15 @@ REPO = "eddieland/loxodrome-rs"
 def live_release() -> None:
     """Match the published event to the release by ID and the live tag to the build SHA."""
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    original = event["release"]
-    tag = original["tag_name"]
+    original = event.get("release") or {}
+    tag = original.get("tag_name") or ""
     if (
         os.environ["GITHUB_REPOSITORY"] != REPO
-        or event["action"] != "published"
-        or original["draft"] is not False
-        or original["prerelease"] is not False
-        or not original["published_at"]
+        or event.get("action") != "published"
+        or not original.get("id")
+        or original.get("draft") is not False
+        or original.get("prerelease") is not False
+        or not original.get("published_at")
         or not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag)
         or os.environ["GITHUB_REF"] != f"refs/tags/{tag}"
         or os.environ["GITHUB_REF_NAME"] != tag
@@ -31,69 +32,69 @@ def live_release() -> None:
         sys.exit("Publish a stable release with a tag such as v1.2.3.")
 
     live = _api(f"releases/{original['id']}")
-    fields = ("id", "tag_name", "target_commitish", "draft", "prerelease", "published_at", "updated_at", "name", "body")
-    if any(live[key] != original[key] for key in fields):
-        sys.exit(f"Release {tag} changed after publication. Stop and check it on GitHub.")
-    target = _api(f"git/ref/tags/{tag}")["object"]
-    if target["type"] == "tag":  # Annotated tag
-        target = _api(f"git/tags/{target['sha']}")["object"]
-    if target["type"] != "commit" or target["sha"] != os.environ["GITHUB_SHA"]:
+    fields = ["id", "tag_name", "target_commitish", "draft", "prerelease", "published_at", "name", "body"]
+    if "updated_at" in original and "updated_at" in live:
+        fields.append("updated_at")
+    for key in fields:
+        if key not in original or key not in live:
+            sys.exit(f"GitHub omitted {key} for release {tag}.")
+        if live[key] != original[key]:
+            sys.exit(f"Release {tag} changed after publication. Stop and check it on GitHub.")
+    target = _api(f"git/ref/tags/{tag}").get("object") or {}
+    if target.get("type") == "tag" and target.get("sha"):  # Annotated tag
+        target = _api(f"git/tags/{target['sha']}").get("object") or {}
+    if target.get("type") != "commit" or target.get("sha") != os.environ["GITHUB_SHA"]:
         sys.exit(f"Tag {tag} no longer points to the release commit.")
 
 
 def check_ci(sha: str) -> None:
     """Check the latest push, including its latest attempt, without filtering out failures."""
     runs = _api(f"actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={sha}&per_page=1")
-    if not runs["workflow_runs"]:
+    if not runs.get("workflow_runs"):
         sys.exit(f"No ci.yml push on main for {sha}. Wait for that commit's CI and re-run this release.")
     run = runs["workflow_runs"][0]
+    workflow = ".github/workflows/ci.yml"
     if not (
-        run["head_repository"]["full_name"] == REPO
-        and run["path"] == ".github/workflows/ci.yml"
-        and run["head_branch"] == "main"
-        and run["event"] == "push"
+        (run.get("head_repository") or {}).get("full_name") == REPO
+        and run.get("path") in (workflow, f"{workflow}@main", f"{workflow}@refs/heads/main")
+        and run.get("head_branch") == "main"
+        and run.get("event") == "push"
+        and run.get("id")
+        and run.get("run_attempt")
         and _passed(run, sha)
     ):
-        sys.exit(f"Expected a successful ci.yml push on main for {sha}, got {run['html_url']}")
+        sys.exit(f"GitHub did not confirm a successful ci.yml push on main for {sha}.")
     attempt = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}"
     page = _api(f"{attempt}/jobs?per_page=100")
-    jobs = [job for job in page["jobs"] if job["name"] == "ci-passed"]
-    if page["total_count"] != len(page["jobs"]) or len(jobs) != 1 or not _passed(jobs[0], sha):
-        sys.exit(f"Missing or unsuccessful ci-passed on {sha} in {run['html_url']}")
-    print(f"Using ci-passed for {sha} from {run['html_url']} attempt {run['run_attempt']}")
+    jobs = page.get("jobs") or []
+    checks = [job for job in jobs if job.get("name") == "ci-passed"]
+    if page.get("total_count") != len(jobs) or len(checks) != 1 or not _passed(checks[0], sha):
+        sys.exit(f"Missing or unsuccessful ci-passed on {sha} in {attempt}.")
+    print(f"Using ci-passed for {sha} from {attempt}.")
 
 
-def approved(name: str) -> None:
-    """An unprotected environment starts automatically. Require the rule and the actual review."""
+def check_reviewer(name: str) -> None:
+    """GitHub enforces approval. Make sure the environment still requires the owner."""
     environment = _api(f"environments/{name}")
-    owner = int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])
     reviewers = [
         entry
-        for rule in environment["protection_rules"]
-        if rule["type"] == "required_reviewers"
-        for entry in rule["reviewers"]
+        for rule in environment.get("protection_rules") or []
+        if rule.get("type") == "required_reviewers"
+        for entry in rule.get("reviewers") or []
     ]
     if (
-        environment["name"] != name
+        environment.get("name") != name
         or len(reviewers) != 1
-        or reviewers[0]["type"] != "User"
-        or reviewers[0]["reviewer"]["id"] != owner
+        or reviewers[0].get("type") != "User"
+        or (reviewers[0].get("reviewer") or {}).get("id") != int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])
     ):
-        sys.exit(f"Set eddieland as the sole required reviewer of {name}")
-    reviews = _api(f"actions/runs/{os.environ['GITHUB_RUN_ID']}/approvals")
-    # GitHub exposes run history without attempt IDs, timestamps or a guaranteed order.
-    # The protected environment prompts per attempt. Never let a past yes mask a rejection.
-    answers = [
-        review
-        for review in reviews
-        if any(env["id"] == environment["id"] and env["name"] == name for env in review["environments"])
-    ]
-    if not answers or any(answer["state"] != "approved" or answer["user"]["id"] != owner for answer in answers):
-        sys.exit(f"Missing or conflicting approval by eddieland for {name} in this run")
+        sys.exit(f"Set eddieland as the sole required reviewer of {name}.")
 
 
 def _passed(record: dict[str, Any], sha: str) -> bool:
-    return bool(record["head_sha"] == sha and record["status"] == "completed" and record["conclusion"] == "success")
+    return (
+        record.get("head_sha") == sha and record.get("status") == "completed" and record.get("conclusion") == "success"
+    )
 
 
 def _api(path: str) -> Any:
@@ -108,7 +109,7 @@ if __name__ == "__main__":
         case ["ci"]:
             check_ci(os.environ["GITHUB_SHA"])
         case [("pypi" | "npm" | "crates-io") as name]:
-            approved(name)
+            check_reviewer(name)
         case _:
             sys.exit("Choose ci, pypi, npm or crates-io")
     tag = os.environ["GITHUB_REF_NAME"]

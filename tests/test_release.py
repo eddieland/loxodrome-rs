@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import runpy
 import shutil
@@ -59,12 +60,13 @@ def test_release_versions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_only_latest_main_ci_attempt_qualifies() -> None:
-    sha = "1" * 40
+    # GitHub REST "List workflow runs for a workflow", adapted to a successful main push here.
+    sha = "acb5820ced9479c074f688cc328bf03f341a511d"
     passed = {"head_sha": sha, "status": "completed", "conclusion": "success"}
     run = dict(
         passed,
-        id=61,
-        run_attempt=2,
+        id=30433642,
+        run_attempt=1,
         event="push",
         head_branch="main",
         path=".github/workflows/ci.yml",
@@ -73,17 +75,21 @@ def test_only_latest_main_ci_attempt_qualifies() -> None:
     )
     job = dict(passed, name="ci-passed")
     jobs = {"total_count": 1, "jobs": [job]}
-    api = Mock(side_effect=[{"workflow_runs": [run]}, jobs])
-    with patch.object(review, "_api", api):
-        review.check_ci(sha)
-    assert f"ci.yml/runs?branch=main&event=push&head_sha={sha}" in api.call_args_list[0].args[0]
-    assert "runs/61/attempts/2/jobs" in api.call_args_list[1].args[0]
+    for suffix, attempt in (("@main", 1), ("", 2), ("@refs/heads/main", 3)):
+        record = dict(run, path=f".github/workflows/ci.yml{suffix}", run_attempt=attempt)
+        api = Mock(side_effect=[{"workflow_runs": [record]}, jobs])
+        with patch.object(review, "_api", api):
+            review.check_ci(sha)
+        assert f"ci.yml/runs?branch=main&event=push&head_sha={sha}" in api.call_args_list[0].args[0]
+        assert f"runs/30433642/attempts/{attempt}/jobs" in api.call_args_list[1].args[0]
 
     for invalid in (
         [],
         [dict(run, event="pull_request")],
         [dict(run, head_branch="other")],
-        [dict(run, path="other.yml")],
+        [dict(run, path="other.yml@main")],
+        [dict(run, path=".github/workflows/ci.yml@other")],
+        [{k: v for k, v in run.items() if k != "run_attempt"}],
         [dict(run, head_sha="other")],
         [dict(run, conclusion="failure"), run],
     ):
@@ -92,6 +98,7 @@ def test_only_latest_main_ci_attempt_qualifies() -> None:
     for wrong in (
         [],
         [dict(job, head_sha="other")],
+        [{"name": "ci-passed"}],
         [dict(job, name="test")],
         [job, job],
         [dict(job, status="in_progress")],
@@ -107,35 +114,25 @@ def test_only_latest_main_ci_attempt_qualifies() -> None:
             review.check_ci(sha)
 
 
-def test_owner_and_environment_both_required(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_the_environment_rule_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_REPOSITORY_OWNER_ID", "10")
-    monkeypatch.setenv("GITHUB_RUN_ID", "27")
-    pypi = {"name": "pypi", "id": 8}
-    owner = {"id": 10}
-    user = {"type": "User", "reviewer": owner}
+    user = {"type": "User", "reviewer": {"id": 10}}
     rule = {"type": "required_reviewers", "reviewers": [user]}
-    environment = dict(pypi, protection_rules=[rule])
-    approved = {"user": owner, "state": "approved", "environments": [pypi]}
-    with patch.object(review, "_api", side_effect=[environment, [approved]]) as api:
-        review.approved("pypi")
-        api.assert_called_with("actions/runs/27/approvals")
+    env = {"name": "pypi", "protection_rules": [rule]}
+    with patch.object(review, "_api", return_value=env) as api:
+        review.check_reviewer("pypi")
+        api.assert_called_once_with("environments/pypi")
     for rules in (
         [],
         [dict(rule, reviewers=[])],
         [dict(rule, reviewers=[user, user])],
         [dict(rule, reviewers=[dict(user, type="Team")])],
+        [dict(rule, reviewers=[dict(user, reviewer={"id": 11})])],
+        [{"type": "required_reviewers"}],
+        [dict(rule, reviewers=[{"type": "User"}])],
     ):
-        with patch.object(review, "_api", return_value=dict(pypi, protection_rules=rules)), pytest.raises(SystemExit):
-            review.approved("pypi")
-    for reviews in (
-        [],
-        [dict(approved, user={"id": 11})],
-        [dict(approved, state="rejected")],
-        [dict(approved, environments=[dict(pypi, id=9)])],
-        [dict(approved, environments=[dict(pypi, name="npm")])],
-    ):
-        with patch.object(review, "_api", side_effect=[environment, reviews]), pytest.raises(SystemExit):
-            review.approved("pypi")
+        with patch.object(review, "_api", return_value=dict(env, protection_rules=rules)), pytest.raises(SystemExit):
+            review.check_reviewer("pypi")
 
 
 def artifact(folder: str, filename: str) -> Path:
@@ -147,7 +144,7 @@ def artifact(folder: str, filename: str) -> Path:
     return path
 
 
-def test_partial_pypi_and_changed_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def make_wheels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PACKAGE_ATTEMPT", "1")
     for target, platform in [
@@ -157,12 +154,43 @@ def test_partial_pypi_and_changed_files(tmp_path: Path, monkeypatch: pytest.Monk
     ]:
         for abi, tag in [("cp310", "cp310-cp310"), ("abi3", "cp311-abi3")]:
             artifact(f"wheels-{target}-{abi}", f"loxodrome-1.2.3-{tag}-{platform}.whl")
+
+
+@pytest.mark.parametrize("integrity", ["different", "missing", "matching", "unpublished"])
+def test_check_npm_before_pypi_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, integrity: str) -> None:
+    make_wheels(tmp_path, monkeypatch)
+    tarball = artifact("npm-local", "eddieland-loxodrome-1.2.3.tgz")
+    monkeypatch.setenv("GITHUB_REF_NAME", "v1.2.3")
+    monkeypatch.setenv("GITHUB_OUTPUT", "output")
+    monkeypatch.setattr(sys, "argv", ["registry.py", "pypi"])
+    digest = "sha512-" + base64.b64encode(hashlib.sha512(tarball.read_bytes()).digest()).decode()
+
+    missing = HTTPError("https://example.org", 404, "missing", Message(), None)
+    dist = {"integrity": digest if integrity == "matching" else "sha512-other"}
+    data = {"name": "@eddieland/loxodrome", "version": "1.2.3", "dist": {} if integrity == "missing" else dist}
+    npm = missing if integrity == "unpublished" else io.BytesIO(json.dumps(data).encode())
+    script_path = str(ROOT / ".github/scripts/registry.py")
+    with patch("urllib.request.urlopen", side_effect=[npm, missing]) as request:
+        if integrity in ("matching", "unpublished"):
+            runpy.run_path(script_path, run_name="__main__")
+            assert len(list(Path("dist").glob("*.whl"))) == 6
+        else:
+            with pytest.raises(SystemExit, match="npm"):
+                runpy.run_path(script_path, run_name="__main__")
+            assert not Path("dist").exists() and not Path("output").exists()
+        assert request.call_args_list[0].args[0].full_url == f"{registry.NPM}/1.2.3"
+
+
+def test_partial_pypi_and_changed_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    make_wheels(tmp_path, monkeypatch)
     expected = registry.wheels("1.2.3")
     assert len(expected) == 6
     urls = [{"filename": p.name, "digests": {"sha256": digest}, "yanked": False} for p, digest in expected.items()]
     data = {"info": {"name": "loxodrome", "version": "1.2.3"}, "urls": urls}
     with patch.object(registry, "_get", return_value=None):
         assert registry.missing_wheels("1.2.3", expected) == list(expected)
+    with patch.object(registry, "_get", return_value={"info": data["info"]}), pytest.raises(SystemExit, match="PyPI"):
+        registry.missing_wheels("1.2.3", expected)
     with patch.object(registry, "_get", return_value=data):
         assert not registry.missing_wheels("1.2.3", expected)
         urls.pop()
@@ -224,45 +252,33 @@ def test_crates_guard_and_independent_versions() -> None:
     rules["publish"] = None
     with (
         patch.object(subprocess, "check_output", return_value=json.dumps(metadata)),
+        patch.object(registry, "_get", return_value={}),
+        pytest.raises(SystemExit, match="loxodrome-rs"),
+    ):
+        registry.missing_crates()
+    with (
+        patch.object(subprocess, "check_output", return_value=json.dumps(metadata)),
         patch.object(registry, "_get", side_effect=[found, None]) as lookup,
     ):
         assert registry.missing_crates() == {"rs": False, "rules": True}
         assert lookup.call_args.args[0].endswith("/loxodrome-rules/0.0.1")
 
 
-def test_latest_rejection_stops_upload(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER_ID", "10")
-    monkeypatch.setenv("GITHUB_RUN_ID", "27")
-    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    owner = {"id": 10}
-    env = {"id": 8, "name": "pypi"}
-    rule = {"type": "required_reviewers", "reviewers": [{"type": "User", "reviewer": owner}]}
-    environment = dict(env, protection_rules=[rule])
-    yes = {"user": owner, "state": "approved", "environments": [env]}
-    no = dict(yes, state="rejected")
-    # The API promises neither ordering nor an attempt number. Ambiguous history must stop.
-    for answers in ([yes, no], [no, yes]):
-        with patch.object(review, "_api", side_effect=[environment, answers]), pytest.raises(SystemExit):
-            review.approved("pypi")
-    other = dict(no, environments=[{"id": 9, "name": "npm"}])
-    with patch.object(review, "_api", side_effect=[environment, [yes, other, yes]]):
-        review.approved("pypi")
-
-
 def test_only_the_original_published_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sha = "a" * 40
-    tag = "v1.2.3"
-    original = dict(
-        id=42,
+    # Fields from GitHub REST "Get a release". Its example omits updated_at.
+    tag = "v1.0.0"
+    live = dict(
+        id=1,
         tag_name=tag,
         draft=False,
         prerelease=False,
-        published_at="then",
-        updated_at="then",
-        target_commitish=sha,
+        published_at="2013-02-27T19:35:32Z",
+        target_commitish="master",
         name=tag,
-        body="notes",
+        body="Description of the release",
     )
+    original = dict(live, updated_at="2013-02-27T19:35:32Z")
     event = tmp_path / "event.json"
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_REPOSITORY", review.REPO)
@@ -272,13 +288,30 @@ def test_only_the_original_published_release(tmp_path: Path, monkeypatch: pytest
     event.write_text(json.dumps({"action": "published", "release": original}))
     commit = {"object": {"type": "commit", "sha": sha}}
     annotation = {"object": {"type": "tag", "sha": "b" * 40}}
+    with (
+        patch.object(review, "_api", side_effect=[live, {"object": {"type": "commit"}}]),
+        pytest.raises(SystemExit, match="commit"),
+    ):
+        review.live_release()
     with patch.object(review, "_api", side_effect=[original, annotation, commit]) as api:
         review.live_release()
         assert [call.args[0] for call in api.call_args_list] == [
-            "releases/42",
+            "releases/1",
             f"git/ref/tags/{tag}",
             "git/tags/" + "b" * 40,
         ]
+    for answer in (live, original):
+        with patch.object(review, "_api", side_effect=[answer, commit]):
+            review.live_release()
+    with (
+        patch.object(review, "_api", side_effect=[dict(live, body="edited"), commit]),
+        pytest.raises(SystemExit, match="changed"),
+    ):
+        review.live_release()
+    for key in ("id", "tag_name", "prerelease", "target_commitish", "published_at"):
+        incomplete = {k: v for k, v in live.items() if k != key}
+        with patch.object(review, "_api", side_effect=[incomplete, commit]), pytest.raises(SystemExit, match=key):
+            review.live_release()
     for change in (
         {"draft": True},
         {"prerelease": True},
@@ -343,6 +376,8 @@ def test_restore_one_complete_attempt_or_build_everything() -> None:
     names = [f"wheels-{target}-{abi}" for target in registry.PLATFORMS for abi in registry.ABIS] + ["npm-local"]
     saved = [{"name": "1-" + name, "expired": False} for name in names]
     assert registry.select_attempt(2, saved) == 1
+    with pytest.raises(SystemExit, match="artifact"):
+        registry.select_attempt(2, [{"name": "1-npm-local"}])
     for lost in range(7):
         partial = [row for i, row in enumerate(saved) if i != lost]
         assert registry.select_attempt(2, partial) == 2
@@ -391,7 +426,6 @@ def test_version_checked_again_after_approval(tmp_path: Path, monkeypatch: pytes
     version_files(tmp_path, monkeypatch)
     Path("page/package.json").write_text('  "version": "1.2.4"')
     monkeypatch.setenv("GITHUB_REPOSITORY_OWNER_ID", "10")
-    monkeypatch.setenv("GITHUB_RUN_ID", "27")
     monkeypatch.setenv("GITHUB_REF_NAME", "v1.2.3")
     monkeypatch.setitem(sys.modules, "version", version)
     monkeypatch.setitem(sys.modules, "registry", registry)
@@ -399,10 +433,10 @@ def test_version_checked_again_after_approval(tmp_path: Path, monkeypatch: pytes
     rule = {"type": "required_reviewers", "reviewers": [{"type": "User", "reviewer": owner}]}
     for name in ("pypi", "npm", "crates-io"):
         env = {"name": name, "id": 123}
-        replies = [dict(env, protection_rules=[rule]), [{"state": "approved", "user": owner, "environments": [env]}]]
+        environment = dict(env, protection_rules=[rule])
         monkeypatch.setattr(sys, "argv", ["review.py", name])
         with (
-            patch.object(subprocess, "check_output", side_effect=list(map(json.dumps, replies))),
+            patch.object(subprocess, "check_output", return_value=json.dumps(environment)),
             pytest.raises(SystemExit, match="page/package.json"),
         ):
             runpy.run_path(str(ROOT / ".github/scripts/review.py"), run_name="__main__")

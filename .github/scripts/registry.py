@@ -45,6 +45,8 @@ def check_order(version: str) -> None:
 def select_attempt(current: int, artifacts: list[dict[str, Any]]) -> int:
     """Use seven files from one attempt or build all seven in the current attempt."""
     required = {f"wheels-{target}-{abi}" for target in PLATFORMS for abi in ABIS} | {"npm-local"}
+    if any(not item.get("name") or not isinstance(item.get("expired"), bool) for item in artifacts):
+        sys.exit("GitHub omitted an artifact name or expiry status.")
     available = {item["name"] for item in artifacts if not item["expired"]}
     for attempt in range(current - 1, 0, -1):
         if all(f"{attempt}-{name}" in available for name in required):
@@ -89,8 +91,11 @@ def missing_wheels(version: str, expected: dict[Path, str]) -> list[Path]:
     data = _get(f"{PYPI}/{version}/json")
     if data is None:
         return list(expected)
-    if data["info"]["name"] != "loxodrome" or data["info"]["version"] != version:
-        sys.exit("Unexpected PyPI project or version")
+    info = data.get("info") or {}
+    if info.get("name") != "loxodrome" or info.get("version") != version:
+        sys.exit("PyPI did not confirm the project and version.")
+    if not isinstance(data.get("urls"), list) or any(not item.get("filename") for item in data["urls"]):
+        sys.exit(f"PyPI omitted the file list or a filename for {version}.")
     files = {item["filename"]: item for item in data["urls"]}
     extra = files.keys() - {wheel.name for wheel in expected}
     if extra or len(files) != len(data["urls"]):
@@ -98,8 +103,8 @@ def missing_wheels(version: str, expected: dict[Path, str]) -> list[Path]:
     for wheel, digest in expected.items():
         if wheel.name in files:
             item = files[wheel.name]
-            if item["yanked"] or item["digests"]["sha256"] != digest:
-                sys.exit(f"Yanked or different file on PyPI: {wheel.name}")
+            if item.get("yanked") is not False or (item.get("digests") or {}).get("sha256") != digest:
+                sys.exit(f"Yanked, different or unverifiable file on PyPI: {wheel.name}")
     return [wheel for wheel in expected if wheel.name not in files]
 
 
@@ -111,11 +116,11 @@ def missing_npm(version: str) -> bool:
         return True
     digest = base64.b64encode(hashlib.sha512(tarball.read_bytes()).digest()).decode()
     if (
-        data["name"] != "@eddieland/loxodrome"
-        or data["version"] != version
-        or data["dist"]["integrity"] != f"sha512-{digest}"
+        data.get("name") != "@eddieland/loxodrome"
+        or data.get("version") != version
+        or (data.get("dist") or {}).get("integrity") != f"sha512-{digest}"
     ):
-        sys.exit(f"Different tarball on npm for {version}")
+        sys.exit(f"Different or unverifiable tarball on npm for {version}.")
     return False
 
 
@@ -132,9 +137,9 @@ def missing_crates() -> dict[str, bool]:
         version = package["version"]
         data = _get(f"https://crates.io/api/v1/crates/{name}/{version}")
         if data is not None:
-            found = data["version"]
-            if found["crate"] != name or found["num"] != version or found["yanked"]:
-                sys.exit(f"Unexpected or yanked version for {name} {version}")
+            found = data.get("version") or {}
+            if found.get("crate") != name or found.get("num") != version or found.get("yanked") is not False:
+                sys.exit(f"crates.io did not confirm an unyanked {name} {version}.")
         missing[key] = data is None
     return missing
 
@@ -194,7 +199,7 @@ if __name__ == "__main__":
             wheels(version)
             _tarball(version)
         case ["pypi"]:
-            _tarball(version)
+            missing_npm(version)  # A conflict would strand the Python release.
             missing = missing_wheels(version, wheels(version))
             Path("dist").mkdir()
             for wheel in missing:
