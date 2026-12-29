@@ -51,6 +51,12 @@ rustc and 279 ms in Wasm rustc, overlapping, with 170 ms in Cargo
 outside the jobs. Finishing in the worker cost 4.5 ms, loading the
 module 124 ms and checking examples 8.5 ms.
 
+An extra `bench/instant.py --languages rs --rows 32 --turns 1 --edits 0
+--verify --no-rss` run checked the live answers against `--once`.
+Both startup and the edit agreed. With four other builds competing
+for the same CPUs the edit took 2.84 seconds. This single observation
+is outside the timing series.
+
 ## Before
 
 Four CPUs by quota on an EPYC 9V74, 16 GiB, pinned nightly-2026-12-26,
@@ -250,7 +256,7 @@ Use `--start` to resume at a particular body. A run seeds the previous
 comparison with the preceding body, map and override.
 
 ```sh
-.venv/bin/python bench/rust_edits.py --seed 42 --count 750 > target/edits.jsonl
+.venv/bin/python bench/rust_edits.py --seed 42 --count 250 > target/edits.jsonl
 ```
 
 Each turn saves a changed Rust body, replaces the map and then saves an
@@ -276,6 +282,23 @@ The two clocks on a body record the preview and then the **additional**
 wait for an ordinary module and answer. They exclude the terminal,
 polling and the next two edits. Use one process on an idle machine
 for timings. Parallel comparison runs compete for the same CPUs.
+
+### Results on the park
+
+With seed 42, the first 250 bodies per rule gave **3,000 matching
+answers** across 1,000 distinct source digests. There were 1,000 Rust
+edits, 1,000 map edits and 1,000 settings edits. The imported readings
+also agreed in every comparison. These counts come from runs on
+`caa9ab9` with the high-cost and blocked-read guards enabled. Each row
+includes normal and trial results. Stops and failed examples can
+occur together.
+
+| Rule | Answers compared | Findings | Gaps | Stops | Answers with failed examples |
+|---|---:|---:|---:|---:|---:|
+| post.clear | 750 | 3,839 | 1,076 | 27 | 27 |
+| post.room | 750 | 3,830 | 952 | 27 | 27 |
+| post.load | 750 | 762 | 1,526 | 75 | 27 |
+| post.near | 750 | 11,590 | 1,630 | 27 | 27 |
 
 ## Which answers to trust
 
