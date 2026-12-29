@@ -5,6 +5,9 @@ TypeScript. We also renamed a local, moved a line and reversed the pit
 rows without changing any verdict. See [the cases](decisions.py) and
 [how to compare a pair](../docs/first-difference.md).
 
+For one consequential edit alongside a harmless one, see the
+[paired trials](decision-pairs.md).
+
 ## Reproduce
 
 From a checkout with the build tools, run

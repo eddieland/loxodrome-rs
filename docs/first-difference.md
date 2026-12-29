@@ -129,5 +129,6 @@ neighbours. `--maps` writes `before.json` and `after.json` on a difference
 only. Add `--json` to `record` for the original evidence before shrinking. Its `comparisons` array gives
 the engine comparisons per occurrence, with precision, setting and return.
 
-See the [recording format](../contract.md#decision-recordings) and
-[twenty park edits](../bench/decisions.md).
+See the [recording format](../contract.md#decision-recordings),
+[twenty park edits](../bench/decisions.md) and
+[mixed changes](../bench/decision-pairs.md).
