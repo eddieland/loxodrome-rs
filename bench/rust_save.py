@@ -12,9 +12,12 @@ from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from instant import LOX, PARK, checkout, park
+if TYPE_CHECKING or __package__:
+    from .instant import LOX, PARK, checkout, park
+else:
+    from instant import LOX, PARK, checkout, park
 
 # Cargo, its two native programs, and all rustc jobs share a clock. Save
 # compiler passes separately so Cargo cannot replay them on a fresh hit.
@@ -35,6 +38,13 @@ case $name in
          if [[ " $* " == *" --target wasm32-unknown-unknown "* ]]; then
            name=guest
            echo "$@" > "$LOX_TRACE/guest.args"
+           if [[ $LOX_LLVM == 1 ]]; then
+             for arg in "$@"; do
+               if [[ $previous == --out-dir ]]; then timeline=$arg/park.llvm_timings.json; fi
+               previous=$arg
+             done
+             set -- "$@" -Zllvm-time-trace
+           fi
          fi
          set -- "$@" -Ztime-passes -Ztime-passes-format=json ;;
      esac
@@ -48,6 +58,7 @@ case "$name" in
  *) "$@"; status=$? ;;
 esac
 echo "$start $EPOCHREALTIME $$ $name" >> "$LOX_TRACE/jobs"
+if [[ $status == 0 && -n $timeline ]]; then cp "$timeline" "$LOX_TRACE/llvm.json" || exit 1; fi
 exit $status
 """
 
@@ -134,11 +145,29 @@ def change(name: str, rule: str, turn: int) -> str:
     return rule.replace("distance_to(post.place())", f"distance_to(post.place()) {sign} mm({0.06 + turn / 100000:.5f})")
 
 
-def run(root: Path, name: str, turns: int, trace: Path | None) -> None:
+def run(root: Path, name: str, turns: int, trace: Path | None, trial: str) -> None:
     """Measure through the full reply, retaining the first source save."""
     env = checkout(root, False)
     if trace:
         instrument(root, env)
+    if trial == "serial":
+        with (root / "Makefile").open("a") as make:
+            print("\n.NOTPARALLEL:", file=make)
+    elif trial == "restart":
+        # Include interpreter startup and a new private copy on every save.
+        probe = root / "restart"
+        probe.mkdir()
+        (probe / "sitecustomize.py").write_text("""
+import sys
+if sys.argv[0] != "-m":
+    from loxodrome.rules.watch_build import Compiler
+    build = Compiler.build
+    def restart(self, *args, **kwargs):
+        self.close()
+        return build(self, *args, **kwargs)
+    Compiler.build = restart
+""")
+        env["PYTHONPATH"] = os.pathsep.join([str(probe), *filter(None, [env.get("PYTHONPATH")])])
     rule = PARK / f"rules/{name}.rs"
     original = rule.read_text()
     data = json.loads(park(32))
@@ -166,7 +195,9 @@ def run(root: Path, name: str, turns: int, trace: Path | None) -> None:
             key = "post.tether/S0/P0" if name == "post_tether" else "post.clear/P0"
             keys = {f["key"] for f in report["findings"]}
             assert (key in keys) == (bool(i % 2) == (name == "post_clear")), keys
-            stats: dict[str, Any] = dict(rule=name, turn=i, wall=round(wall, 2))
+            stats: dict[str, Any] = dict(
+                rule=name, turn=i, wall=round(wall, 2), trial=trial, preview=answer["build"].get("preview", False)
+            )
             if trace:
                 stats.update(summarize(root / "trace", trace / name / str(i)))
             print(json.dumps(stats), flush=True)
@@ -180,12 +211,14 @@ def main() -> None:
     """Copy the full park once per cold start. See bench/rust-save.md."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--turns", type=int, choices=range(1, 1001), default=5, metavar="N")
-    parser.add_argument("--trace", type=Path)
+    clocks = parser.add_mutually_exclusive_group()
+    clocks.add_argument("--trace", type=Path)
+    clocks.add_argument("--trial", choices=("restart", "serial"), default="live")
     parser.add_argument("--rule", choices=("post_tether", "post_clear"))
     args = parser.parse_args()
     for name in [args.rule] if args.rule else ["post_tether", "post_clear"]:
         with TemporaryDirectory() as tmp:
-            run(Path(tmp), name, args.turns, args.trace)
+            run(Path(tmp), name, args.turns, args.trace, args.trial)
 
 
 if __name__ == "__main__":

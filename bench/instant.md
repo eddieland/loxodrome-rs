@@ -131,9 +131,10 @@ series is a separate measurement. Its p95 can be quite different.
 | Rust 32 | 7 | 10,495.3 / 11,744.7 | 10,003.4 / 11,060.0 | 491.1 / 499.3 | 493.3 / 499.5 |
 | Rust 100,000 | 7 | 10,035.5 / 10,426.5 | 8,618.4 / 9,307.0 | 653.8 / 659.0 | 656.0 / 661.6 |
 
-A new body still requires all 50,000 subjects in the larger park. Each
-version of the Rust rule still goes through optimized code generation.
-A single new Rust save can still take more than ten seconds.
+A new body still requires all 50,000 subjects in the larger park. Both
+revisions here built the ordinary Rust module on each save. This could
+take more than ten seconds. See [Rust previews](rust-save.md) for the
+next experiment.
 
 | 1% of 100,000 rows | Saves each | Before | Watch | Before MiB | Watch MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -261,10 +262,13 @@ between revisions.
 Use the same checkout setup as above. Keep verification runs separate from
 timing runs. Each `--once` comparison starts a new process, rebuilds Wasm,
 opens the whole map and judges in order with no saved readings. It keeps
-only its own previous comparison for the next diff. The check compares
+only its own previous comparison for the next diff. The original check compared
 the bytes on the pipe, including build digests, examples, trial results,
 errors, order and the diff. It removes just the operational `calls` counter.
 A reduced call count is one of the effects being measured.
+For a [Rust preview](rust-save.md) the current driver also removes
+`build.preview` and the two different Wasm digests after checking
+their form. It keeps the source digests and the rest of the answer.
 
 ```sh
 .venv/bin/python -m tests.test_watch_edits

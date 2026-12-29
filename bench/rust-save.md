@@ -68,6 +68,29 @@ line and `maybe_perform_lto` takes under a millisecond. Wasm setup includes
 Wasmtime compilation and, on first use, the park measurements. Total
 also includes polling, copying, loading, examples, judgement and output.
 
+### Inside LLVM
+
+On the original checkout repeat with `LOX_LLVM=1`, `--turns 2` and a
+new trace directory. This adds `-Zllvm-time-trace` only to the park
+guest. Allow about 1.4 GB for the six `llvm.json` files. These probes
+slow down the build considerably. Read each row within this trace
+instead of adding it to the clocks above.
+
+| Original guest, ms | Tether start | Save 1 | Save 2 | Clearance start | Save 1 | Save 2 |
+|---|---:|---:|---:|---:|---:|---:|
+| IR optimization and writing | 5,993 | 6,325 | 6,123 | 6,014 | 6,918 | 6,912 |
+| ↳ Inlining pipeline | 3,793 | 4,373 | 4,615 | 4,384 | 4,940 | 4,962 |
+| ↳ Inliner pass | 952 | 1,109 | 1,650 | 792 | 1,516 | 1,528 |
+| ↳ Instruction combining | 641 | 771 | 672 | 619 | 1,062 | 688 |
+| Backend | 1,893 | 2,125 | 2,002 | 2,209 | 2,478 | 2,408 |
+
+On the `opt cgu.0` thread measure from `Annotation2MetadataPass` to
+the start of `OptModule` for the park unit, then take its duration
+for the backend. The first interval includes the bitcode writer.
+Read `Total ModuleInlinerWrapperPass`, `Total InlinerPass` and
+`Total InstCombinePass` for the other rows. They overlap. Optimizing
+the reusable Rust library dominates even a short rule's first save.
+
 ## Change one part
 
 To isolate compiler work, I built successive edits of `post.clear` in a
@@ -130,6 +153,43 @@ The separate library saves a little more time but changes type ownership
 and needs another manifest and invalidation path. Hiding siblings can
 change the registry, hide errors or break cross-rule imports. Neither
 change is needed for watch.
+
+### Warm worker and parallel builds
+
+Run the drivers on this branch. Keep unrelated builds off the four CPUs.
+For JSON the clock stops at the final newline. For the terminal it stops
+at the last expected byte. The [terminal driver](instant_terminal.py) checks
+each message against fresh Python results on the same park, plus the Rust
+preview line. The two visible keys alternate on every save. Include the
+first edit in the median and nearest-rank p95. Count startup separately.
+
+```sh
+.venv/bin/python bench/rust_save.py --turns 51 > target/save.jsonl
+.venv/bin/python bench/instant_terminal.py --rust > target/terminal.jsonl
+.venv/bin/python bench/instant.py --table < target/terminal.jsonl
+.venv/bin/python bench/rust_save.py --rule post_clear --turns 21 --trial restart
+.venv/bin/python bench/rust_save.py --rule post_clear --turns 21 --trial serial
+```
+
+The first preview (`08f7c18`) used the incremental O3 guest and still
+ran `cargo run` to attach the declaration. Change one thing at a time.
+The restart trial closes the Python worker and stages the tree again,
+keeping the same private Cargo target. The serial trial adds
+`.NOTPARALLEL:` to the private Makefile. Rustc itself starts anew for
+each compilation. All times below are in ms.
+
+| Clearance, 32 rows, JSON | Saves | Median | p95 |
+|---|---:|---:|---:|
+| Warm worker, parallel | 51 | 995.3 | 1,562.1 |
+| Restart worker | 21 | 1,187.7 | 1,671.3 |
+| Serial builds | 21 | 1,273.3 | 1,669.3 |
+
+A separate four-save trace of this preview put native rustc at 423 ms
+and Wasm rustc at 285 ms, overlapping. No dependency recompiled.
+The last Cargo invocation alone took 103 ms at the median. Wasm setup
+took 105 ms. Even on the same machine, timings drift between runs.
+At the terminal 101 saves took 936 / 1,361 ms on 32 rows and
+1,390 / 2,122 ms on 100,000.
 
 ## Compare the answers
 
