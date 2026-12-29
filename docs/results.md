@@ -60,9 +60,10 @@ Judge exits 4 because another swing fails. Check every entry in
 is 1218 mm. Keep the archive private as it contains the whole map.
 
 The short list in `lox try` helps choose examples. For a rounded
-limit, `map.nearly_fail` can show a reading before rounding. For
-example, 1500.6 mm can appear there when the comparison used 1501 mm.
-Use the kept run to check the value compared.
+limit, `map.nearly_fail` can show a reading before rounding. With
+`Above("min_gap_mm", Length)` and an 800 mm limit, a clearance of 800.6 mm
+appears as 800.6 mm on the short list. Explain the passing key in
+the kept run to see the 801 mm used for the comparison.
 
 For rules with a [full reading](numbers.md#full-readings), look for
 `limit.comparison` in a finding and `pass_readings` beside `passed`.
