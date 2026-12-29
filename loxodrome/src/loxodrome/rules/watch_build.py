@@ -210,7 +210,9 @@ def _compile(work: Path, file: Path, observe: bool) -> int:
         os.stat = probed
     try:
         builds.stage(file.parent.parent)
-        (work / "rule.wasm").write_bytes(builds.module(file))
+        # Rust uses the ordinary judge module even on a full checkout build.
+        wasm = builds.plain(file, 1) if file.suffix == ".rs" else builds.module(file)
+        (work / "rule.wasm").write_bytes(wasm)
     except (SchemaError, OSError, ValueError, subprocess.CalledProcessError) as problem:
         print(problem, file=sys.stderr)
         return 1

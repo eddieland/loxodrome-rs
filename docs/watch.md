@@ -14,8 +14,9 @@ finding keeps its key. Gone needn't mean fixed. Check gaps and stopped rules.
 Failing examples set the rule aside. A build error or refused map keeps the last
 comparison. Ctrl-C removes the private build.
 
-Watch builds from source with line information. In `builds` the module
-digest can differ from that of `judge` even with the same source digest.
+Rust watch builds use the same module as `judge`. Python and TypeScript
+include line information, so their module digests in `builds` can differ
+from those of `judge` even with the same source digest.
 To compare two maps, judge both with the same build.
 Keep the report from that build for [explain](explain.md).
 
@@ -52,10 +53,11 @@ the ordinary build, the watcher prints the reason on standard error.
   Changes to the schema, native entry point or file list replace the target.
   An unchanged crate can keep both binaries. Watch runs the native
   declaration and finishes the Wasm with current settings on every save.
-  The guest uses the rule optimization level with 16 code generation
-  units and link-time optimization off. Live and `--once` use this same
-  profile for eligible crates. A changed SDK, custom build script or
-  unverified input can require the full checkout build on every save.
+  Both live watch and `--once` use the workspace `rule` profile for the
+  guest, with fat link-time optimization, one code generation unit and
+  overflow checks. As in `judge`, the finished module omits line tables.
+  A changed SDK, custom build script or unverified input can require
+  the full checkout build on every save.
 
 On Linux the watcher listens for writes and renames in the checkout and
 Python search paths, including new packages and link targets. The Python

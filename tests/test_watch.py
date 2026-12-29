@@ -69,7 +69,7 @@ def full(root: Path, *flags: str) -> Record:
 
 
 def comparable(report: Record) -> Record:
-    # Watch loads a module with lines and can keep it across settings changes.
+    # For Python, watch loads a module with lines and can keep it across settings changes.
     # A fresh judge compiles those changes into a different binary.
     builds = {}
     for name, build in report["builds"].items():

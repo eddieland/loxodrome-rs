@@ -249,13 +249,12 @@ mod rules {
     loxodrome_schema::fill_for_compiler(&layout, said, settings).map_err(PyValueError::new_err)
   }
 
-  /// Finish a watch build with its line tables, checking the native stamp
-  /// and the measurement editions as the standalone schema command does.
+  /// Finish the Rust guest exactly as the ordinary schema command does.
   #[pyfunction]
   fn finish_rule(schema: &str, said: &str, settings: &str, guest: &[u8]) -> PyResult<Vec<u8>> {
     let layout = loxodrome_schema::open(schema).map_err(PyValueError::new_err)?;
     let filled = loxodrome_schema::fill(&layout, said, settings).map_err(PyValueError::new_err)?;
-    loxodrome_schema::finish_with_lines(&layout, &filled, guest).map_err(PyValueError::new_err)
+    loxodrome_schema::finish(&layout, &filled, guest).map_err(PyValueError::new_err)
   }
 
   /// What single rules may take more than others: by their id, how many times

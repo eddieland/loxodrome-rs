@@ -129,6 +129,8 @@ def _files(folder: Path) -> tuple[dict[Path, bytes], dict[Path, bytes]]:
     members = [Path(name) for name in manifest["workspace"]["members"]]
     _check(folder in members, "not a workspace member")
     fixed = {p: p.read_bytes() for p in map(Path, ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))}
+    wrapper = Path("rust/guest-rustc.sh")
+    fixed[wrapper] = wrapper.read_bytes()
     sources = {}
     for member in (folder, Path("rust"), Path("engine"), Path("schema"), Path("digest")):
         _check(
@@ -194,7 +196,7 @@ def _write(root: Path, files: dict[Path, bytes]) -> None:
 
 # Bind the shortcut for the stock generator to its implementation, SDK,
 # profiles and lockfile. A locally modified generator must execute normally.
-_SDK = "aac96536f33265e1784726ae93a6121102cc472452f63b91192b76236afb2641"
+_SDK = "3d177682b33dc99ad1cebdc8e6a8c91936004c5d09838775baf6b84eb1833c4a"
 
 
 def _sdk(fixed: dict[Path, bytes]) -> bytes:
@@ -208,6 +210,10 @@ def _vendor(root: Path) -> None:
     # with the locked archives instead of executable code in a mutable
     # registry/src directory or a network resolver.
     crates = {
+        "equivalent",
+        "foldhash",
+        "hashbrown",
+        "indexmap",
         "itoa",
         "memchr",
         "proc-macro2",
@@ -220,9 +226,11 @@ def _vendor(root: Path) -> None:
         "unicode-ident",
         "zmij",
     }
+    # Only one of the locked versions is in the SDK declaration tree.
+    selected = {"syn": "3.", "hashbrown": "0.17."}
     for package in _manifest(root / "Cargo.lock")["package"]:
         name, version = package["name"], package["version"]
-        if name not in crates or (name == "syn" and not version.startswith("3.")):
+        if name not in crates or not version.startswith(selected.get(name, "")):
             continue
         stem = f"{name}-{version}"
         paths = list((_HOME / "registry/cache").glob(f"*/{stem}.crate"))
@@ -256,6 +264,14 @@ def _workspace(root: Path, folder: Path, fixed: dict[Path, bytes]) -> None:
     # Only the guest needs a dynamic library. Its rustc command below
     # sets the crate type explicitly, leaving one native rlib to link.
     files[manifest] = re.sub(rb"(?m)^[ \t]*crate-type[ \t]*=.*$", b'crate-type = ["rlib"]', files[manifest], count=1)
+    # Cargo unifies these serde_json features for the workspace's native
+    # declaration. In particular, preserve_order determines the exact bytes
+    # of the rule section. The ordinary Wasm build selects only this crate.
+    files[Path("rust/Cargo.toml")] += b"""
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.serde_json]
+version = "1"
+features = ["preserve_order", "float_roundtrip", "raw_value"]
+"""
     members = json.dumps(["rust", str(folder)])
     files[Path("Cargo.toml")] = re.sub(
         rb"(?m)^members = .*", f"members = {members}".encode(), files[Path("Cargo.toml")]
@@ -268,6 +284,7 @@ def _workspace(root: Path, folder: Path, fixed: dict[Path, bytes]) -> None:
 }
 """
     _write(root, files)
+    (root / "rust/guest-rustc.sh").chmod(0o700)
     expected = _manifest(manifest)
     del expected["build-dependencies"]
     expected["lib"]["crate-type"] = ["rlib"]
@@ -394,8 +411,8 @@ class Rust:
         return child
 
     def _compile(self, root: Path, target: Path, file: Path) -> None:
-        # Identical profile for --once and live. Rebuild the full guest
-        # on each source change. Only the native declaration is incremental.
+        # Match the ordinary Rust recipe, including trimming panic locations.
+        # Only the native declaration is incremental.
         name = file.parent.parent.name
         env = dict(
             {k: os.environ[k] for k in ("PATH", "HOME", "RUSTUP_HOME", "CARGO_BUILD_JOBS") if k in os.environ},
@@ -405,22 +422,16 @@ class Rust:
             CARGO_BUILD_FINGERPRINT="content",
             CARGO_PROFILE_DEV_DEBUG="false",
             CARGO_INCREMENTAL="0",
-            CARGO_PROFILE_RULE_LTO="off",
-            CARGO_PROFILE_RULE_CODEGEN_UNITS="16",
-            CARGO_PROFILE_RULE_DEBUG="line-tables-only",
         )
         command = ["cargo", "-Zchecksum-freshness"]
         if self.products is None:
             setup = self._start([*command, "generate-lockfile", "--offline"], root, env)
             _check(setup.wait() == 0, "locked packages unavailable")
             self.children.clear()
-        flags = (
-            f"--remap-path-prefix={root}=. --remap-path-prefix={Path.home()}=~ "
-            f"--remap-path-prefix={_HOME}=.cargo --remap-path-prefix={target}=./target/lines "
-            "-Coverflow-checks=on -Cdebug-assertions=off"
-        )
         native = dict(env, CARGO_INCREMENTAL="1", RUSTFLAGS="-Zincremental-verify-ich=yes")
         self._start([*command, "build", "-q", "--frozen", "--bin", f"{name}-says"], root, native)
+        # Cargo hashes the workspace wrapper name. Use the same bare name
+        # here and in Make so no private absolute path affects the guest.
         self._start(
             [
                 *command,
@@ -438,7 +449,13 @@ class Rust:
                 name,
             ],
             root,
-            dict(env, RULE=file.stem, RUSTFLAGS=flags),
+            dict(
+                env,
+                RULE=file.stem,
+                CARGO_PROFILE_RULE_TRIM_PATHS="all",
+                PATH=os.pathsep.join((str(root / "rust"), env["PATH"])),
+                RUSTC_WORKSPACE_WRAPPER="guest-rustc.sh",
+            ),
         )
         for child in self.children:
             _check(child.wait() == 0, "isolated Cargo build failed")

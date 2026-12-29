@@ -3,6 +3,7 @@
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from loxodrome.rules.watch_build import Compiler
@@ -126,6 +127,20 @@ def test_rust_untracked_build_script(tmp_path: Path, monkeypatch: pytest.MonkeyP
         Path(name).touch()
     with pytest.raises(_Open):
         _stock(PARK, tmp_path)
+
+
+def test_rust_guest_inherits_rule_profile(tmp_path: Path) -> None:
+    rust = Rust()
+    with patch.object(rust, "_start") as start:
+        start.return_value.wait.return_value = 0
+        rust._compile(tmp_path, tmp_path / "target", PARK / "rules/post_clear.rs")
+    (guest,) = [call.args for call in start.call_args_list if "--target" in call.args[0]]
+    command, _, env = guest
+    assert command[command.index("--profile") + 1] == "rule"
+    assert {k: v for k, v in env.items() if k.startswith("CARGO_PROFILE_RULE_")} == {
+        "CARGO_PROFILE_RULE_TRIM_PATHS": "all"
+    }
+    assert "RUSTFLAGS" not in env
 
 
 def test_rust_external_dep_info(tmp_path: Path) -> None:

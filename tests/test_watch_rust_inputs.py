@@ -9,6 +9,9 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from loxodrome.rules import core
+from loxodrome.rules.watch_build import Compiler
+
 from bench.instant import LOX, PARK, RULE, checkout, verdict
 
 
@@ -18,6 +21,19 @@ def rust_inputs(tmp: Path) -> None:
     env = checkout(root, phases=False)
     source = RULE.with_suffix(".rs")
     rule = source.read_text()
+    # A different key order in the declaration or a build directory hash
+    # in the panic location of generated kinds also changes the Wasm bytes.
+    for file in (source, source.with_name("chute_steep.rs")):
+        subprocess.run(
+            ["make", "-s", "foreign-plain", f"rule={file}", f"profiling={tmp}"], cwd=root, env=env, check=True
+        )
+        compiler = Compiler(tmp, file)
+        try:
+            module = compiler.build(False)
+            assert compiler.rust.session and module.wasm == (tmp / f"{file.name}.plain.wasm").read_bytes()
+        finally:
+            compiler.close()
+    ordinary = core.digest((tmp / f"{source.name}.plain.wasm").read_bytes())
     radius = PARK / "params/radius.rs"
     (root / radius.parent).mkdir()
     # The posts are 300.12 mm apart. Both enter and leave the findings together.
@@ -51,7 +67,10 @@ def rust_inputs(tmp: Path) -> None:
             assert live and "judge" in json.loads(live), live
             fresh = subprocess.check_output([*command, "--once"], cwd=root, timeout=600)
             assert verdict(live) == verdict(fresh), (change, live, fresh)
-            assert json.loads(live)["judge"]["builds"]["post.clear"]["version"] == version
+            build = json.loads(live)["judge"]["builds"]["post.clear"]
+            assert build["version"] == version
+            if change == "start":
+                assert build["module"] == ordinary, (build, ordinary)
             keys = [item["key"] for item in json.loads(live)["judge"]["findings"]]
             assert keys == (["post.clear/P", "post.clear/Q"] if both else []), (change, keys)
             print(change, "matched", flush=True)

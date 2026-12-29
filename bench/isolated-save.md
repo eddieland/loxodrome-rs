@@ -1,8 +1,12 @@
 # Saving one rule in a private build
 
+## Earlier private builds through `2dcafbb`
+
+The following tables predate the return to the workspace `rule` profile.
+They measure complete saves, including both building and judging.
 On 32 rows the median terminal answer took 114 ms in Python, 562 ms in
-TypeScript and 1.35 seconds in Rust. Python and Rust met their median
-goals. TypeScript still runs a full check and declaration on every save.
+TypeScript and 1.35 seconds in Rust. Python met its median
+goal. TypeScript still runs a full check and declaration on every save.
 On the paired map test only Python improved at the median. The p95
 rose in all three languages.
 
@@ -28,7 +32,7 @@ sampler in this test. The final column counts new saves within the goal.
 | Python | 32 | 101 / 101 | 699.3 / 1,081.0 | 113.5 / 201.6 | 150 | 82 |
 | Python | 100,000 | 101 / 101 | 1,018.4 / 1,471.6 | 391.1 / 662.6 | — | — |
 | TypeScript | 32 | 51 / 51 | 1,179.0 / 1,946.5 | 562.1 / 840.9 | 350 | 0 |
-| Rust | 32 | 7 / 51 | 97,316.3 / 111,868.6 | 1,354.3 / 2,531.5 | 1,500 | 30 |
+| Rust | 32 | 7 / 51 | 97,316.3 / 111,868.6 | 1,354.3 / 2,531.5 | — | — |
 
 Only 17 of 101 small Python replies arrived within 100 ms. The
 100,000-row Python rule still runs on all 50,000 posts when the body
@@ -149,8 +153,9 @@ describes the reasons printed on standard error.
   An unchanged crate keeps a verified pair of binaries. The native
   declaration runs again and the schema library finishes the guest
   with current settings on every turn. No Rust readings carry across
-  map edits. Both live and fresh builds use Wasm with overflow checks,
-  line tables, 16 code generation units and link-time optimization off.
+  map edits. The timings above used Wasm with overflow checks, line
+  tables, 16 code generation units and link-time optimization off.
+  Rust watch now uses the same `rule` profile and finisher as `judge`.
 * The installed tools are trusted. Replacement of a loaded compiler,
   interpreter or guarded tool, including through an observed link, can
   require restarting the watch. A custom generator, modified SDK or
