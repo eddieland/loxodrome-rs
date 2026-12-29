@@ -75,10 +75,13 @@ fallback that could unexpectedly require a Rust compiler.
 
 ### JavaScript
 
-The [private package](../page/README.md) handles a whole map with trusted compiled modules, including measurements,
+The npm package [`@eddieland/loxodrome`](../page/README.md) handles a whole map with trusted compiled modules, including measurements,
 profile overrides and example checks. The viewer uses the same function. The public API does not include the
 editor, incremental edits, pieces, profiling, source compilers or a fuel limit for arbitrary WebAssembly.
 Use a worker with a deadline if a long-running module could freeze the page.
+
+In TypeScript rule sources, `loxodrome/rules` maps to [the checkout's rule library](../typescript/rules.ts)
+through [tsconfig.json](../tsconfig.json). The npm package exports `judge` and the engine for running compiled rules.
 
 ### Measured sizes
 
@@ -91,7 +94,7 @@ Sizes vary with the platform and toolchain.
 | Checkout before packaging, CPython 3.12 | 6,174,178 | 21,206,916 |
 | 0.1.0, CPython 3.10 | 7,705,104 | 27,572,415 |
 | 0.1.0, CPython 3.11 stable ABI | 7,700,309 | 27,563,046 |
-| 0.1.0, private npm tarball | 529,596 | 3,775,492 |
+| 0.1.0, npm tarball before scoping | 529,596 | 3,775,492 |
 
 The shared wheel adds 1,526,131 bytes (1.46 MiB) to the checkout wheel. This is the net difference,
 including the ABI change. The compressed native extension accounts for 1,277,355 bytes of the increase

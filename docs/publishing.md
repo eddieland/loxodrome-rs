@@ -1,74 +1,179 @@
 # Release loxodrome
 
-Only a maintainer changes settings, tags a commit or publishes. PyPI comes first.
-The [release workflow](../.github/workflows/release.yml) keeps local artifacts for seven days.
-A push of a release tag rehearses the build. A release tag must point to a commit on main.
-Only a manual run on a release tag in the upstream repository can reach the PyPI job.
+Only the owner changes settings, tags or publishes. For 0.1.0 follow these five steps in order.
+The [workflow](../.github/workflows/release.yml) keeps artifacts for seven days.
+For [later releases](#later-releases) skip the manual npm upload and trust setup.
 
-## Check the release
+## 1. Tag the reviewed commit and check the rehearsal
 
-1. In GitHub open **Code → main**. Verify the release commit and passing checks. For a new version use
-   `python3 .github/scripts/version.py set 0.1.0` with the new number, update the README pins and lock files,
-   run `python3 .github/scripts/notices.py` with the pinned toolchain and rust-docs, then review and merge the changes.
-   Run `python3 .github/scripts/version.py check v0.1.0` from the repository root. The engine format and words
-   have [separate versions](../contract.md#package-and-engine-versions).
-2. Open **Actions → Release Publishing → Run workflow**, choose the release branch, leave
-   **Upload to PyPI, only on a tag** clear and click **Run workflow**. Check the tests, the private npm tarball
-   and all six wheel jobs. Each job installs its wheel in a temporary uv project
-   with source builds disabled and runs the packaged README.
-3. In the run summary under **Artifacts**, download the wheels for your computer. Unzip them and check
-   the version, platform, license texts, included Rust notices and size. Try the [package README](../loxodrome/README.md)
-   in an empty folder with the wheel path. Compare the report with the example. There is no source archive.
-4. In **Releases → Draft a new release → Choose a tag**, enter `v0.1.0`, choose **Create new tag**
-   and select the reviewed commit as target. Check the commit again before **Publish release**. Alternatively
-   push only the annotated tag from that commit. A public release can be copied immediately. Never move or reuse
-   a published tag. Wait for the tag's **Release Publishing** rehearsal and review its artifacts again.
+After merging, verify green checks on the exact commit on `main`. In that checkout,
+`python3 .github/scripts/version.py check v0.1.0` must exit 0 without output.
 
-## PyPI
+**A public tag can be copied immediately. Never move or reuse it.** Replace `REVIEWED_SHA`
+with the full commit ID. Check that the tag is unused before creating it.
 
-1. Sign in with two-factor authentication. In **Your projects → loxodrome → Manage → Publishing** verify
-   the GitHub trusted publisher. The owner is `eddieland`, repository `loxodrome-rs`, workflow `release.yml`,
-   environment `pypi`. If missing, use **Add a new publisher → GitHub**, enter these values and add it.
-   This authorizes releases without a stored API token. Check that the version is unused in **Releases**.
-2. On GitHub open **Settings → Environments → pypi**. Before enabling publication verify **Required reviewers**
-   includes a maintainer and **Deployment branches and tags → Selected branches and tags** permits only tags
-   matching `v*`. Save any required protections before proceeding. A workflow can otherwise create an unprotected
-   environment automatically.
-3. Dispatch the workflow on the tag with `gh workflow run release.yml --ref v0.1.0 -f publish_live=true`.
-   This rebuilds and retests everything. In **Actions → Release Publishing**, review the run's commit,
-   all six tested wheels and the pending **PyPI** deployment.
-4. Choose **Review deployments → pypi → Approve and deploy** only when ready to make them public.
-   The job downloads only `wheels-*`. **Uploaded filenames cannot be replaced**, even if deleted.
-   Uploads can partly succeed. Check which files arrived before retrying. For a bad release use
-   **Manage → Releases → Options → Yank**, give a reason and release a new patch. Exact pins can still install a yank.
-5. Check the files and README at <https://pypi.org/project/loxodrome/0.1.0/>. In a fresh folder run
-   `uv init --bare`, then `uv add loxodrome==0.1.0` and the README example without a wheel path.
+```bash
+gh release create v0.1.0 -R eddieland/loxodrome-rs --target REVIEWED_SHA --title v0.1.0 --generate-notes
+```
 
-## npm stays off
+In **Actions → Release Publishing**, open the **push** run for that tag and commit.
+Expect a green `check`, six tested wheels, both publishers skipped and artifacts
+`wheels-*`, `npm-local` and `npm-rc`. Save the numeric run ID from the URL as `PUSH_ID`.
+Only the `v0.1.0` push packs and tests the RC from a copy of the built page.
+[version.py](../.github/scripts/version.py) requires the same three numeric parts in Python,
+Rust, npm and the locks. A separate RC tag would fail.
 
-**There is no npm publication step, token or trusted publisher in this workflow.** Download `npm-local` from
-the successful run and unpack the artifact zip. Inspect the tarball with `tar -tzf loxodrome-0.1.0.tgz`.
-In a fresh project use `npm install --ignore-scripts ./loxodrome-0.1.0.tgz` and follow
-[the JavaScript README](../page/README.md). The tarball is private and installable locally.
+## 2. Publish and verify Python first
 
-For a later, separate enabling change, after PyPI is verified, the maintainer must do all of the following.
+In **GitHub → Settings → Environments**, protect `pypi` and `npm` before dispatching.
+Each needs a maintainer as **Required reviewer** and only the tag rule `v*` under
+**Selected branches and tags**. On PyPI sign in with two-factor authentication.
+Under **loxodrome → Manage → Publishing** verify or add the GitHub publisher
+`eddieland`, `loxodrome-rs`, `release.yml`, `pypi`. Check that 0.1.0 is unused.
 
-1. Confirm the package name is available or controlled by the project at npmjs.com. Sign in with two-factor
-   authentication. Decide who can release it. The unscoped name is public.
-2. In [page/package.json, line 3](../page/package.json#L3) remove `"private": true,`. In
-   [tests/package.mjs, line 21](../tests/package.mjs#L21) replace `assert.equal(pkg.private, true)` with
-   `assert.ok(!pkg.private)`. Keep the no-scripts, no-dependencies, types and Python comparisons.
-   Leave the repository root package private. Update the npm README installation line to use the registry.
-3. Review and merge that change. Use a new reviewed tag and a fresh rehearsal, never repoint the Python tag.
-   Download and inspect the newly tested tarball. Check the exact name, version and file list with
-   `npm publish ./loxodrome-0.1.0.tgz --access public --dry-run --ignore-scripts` using the actual filename.
-4. For the first release, from the artifact directory use `npm login`, follow the browser prompt and verify
-   `npm whoami`. Only after approval repeat the dry run command without `--dry-run`, confirm the two-factor prompt
-   and check the package's **Versions** and **Code** tabs. Verify a fresh install with
-   `npm install --save-exact loxodrome@0.1.0` using the released version.
-   **A published name and version can never be reused.** Deprecate a faulty version with a reason and release a patch.
-5. If automating subsequent releases, add a separate manual input, default false, under `workflow_dispatch.inputs`
-   and a separate tag-only job alongside `publish` in `release.yml`. Require the tested jobs and approval in a protected
-   `npm` environment. Download only `npm-local`. Give only that job OIDC permission and use a supported Node/npm
-   version and npm trusted publishing. In **npm → Packages → loxodrome → Settings → Trusted Publisher → GitHub Actions**
-   register the repository, workflow filename and environment. The PyPI switch must never authorize npm.
+```bash
+gh workflow run release.yml -R eddieland/loxodrome-rs --ref v0.1.0 -f publish_live=true -f publish_npm=false
+```
+
+Verify the commit, six green wheel jobs, **npm** skipped and **PyPI** waiting.
+Inspect the wheel for your machine, including the license and Rust notices.
+**PyPI filenames cannot be reused, even after deletion.** Choose **Review deployments →
+pypi → Approve and deploy**. Check all six wheels at [PyPI](https://pypi.org/project/loxodrome/0.1.0/).
+On a supported platform, test the npm README's Python install in an empty folder named `orchard`.
+
+```bash
+uv init --bare
+uv add loxodrome==0.1.0
+uv run lox --help
+```
+
+Expect `loxodrome==0.1.0` and help listing `compile`. **Stop if this fails.**
+Even the first npm preview tells readers to install this Python version.
+
+## 3. Upload the tested npm preview by hand once
+
+[npm trust](https://docs.npmjs.com/cli/v11/commands/npm-trust#prerequisites) requires an existing package.
+Use Node `24.24.0` with npm `11.21.3` and two-factor authentication. In an empty directory
+check that `npm config get registry` returns `https://registry.npmjs.org/` and
+`npm config get '@eddieland:registry'` returns the same or `undefined`.
+Run `npm login`. Confirm `npm whoami` names the account with publish rights for `@eddieland`.
+Expect `npm view @eddieland/loxodrome versions` to return `E404`. If it exists, inspect
+ownership, versions and trust before proceeding.
+
+Replace `PUSH_ID` with the rehearsal run ID from step 1. Keep the downloaded file unchanged.
+
+```bash
+gh run download PUSH_ID -R eddieland/loxodrome-rs --name npm-rc
+rc=./eddieland-loxodrome-0.1.0-rc.1.tgz
+npm publish "$rc" --access public --tag next --ignore-scripts --dry-run --json
+```
+
+Check `@eddieland/loxodrome@0.1.0-rc.1`, `next`, public access and [the ten files](#npm-files).
+Match the full `sha512-` integrity to **Pack and test the first npm prerelease** in the push run.
+
+**The RC is public immediately. Its [name and version can never be reused](https://docs.npmjs.com/cli/v11/commands/npm-publish#description).**
+Even with [`--tag next`](https://docs.npmjs.com/cli/v11/commands/npm-dist-tag), `latest` can also
+point to the sole RC. Anyone installing by name may get it. Confirm the upload with two-factor authentication.
+
+```bash
+npm publish "$rc" --access public --tag next --ignore-scripts
+npm dist-tag ls @eddieland/loxodrome
+npm view @eddieland/loxodrome@0.1.0-rc.1 dist.integrity
+```
+
+Expect `next: 0.1.0-rc.1` and the same integrity. Check `latest` and leave it alone until step 5.
+
+## 4. Register the npm trusted publisher once
+
+Check the prompt before confirming. Use the workflow filename alone.
+
+```bash
+npm trust github @eddieland/loxodrome --repository eddieland/loxodrome-rs --file release.yml --environment npm --allow-publish
+npm trust list @eddieland/loxodrome --json
+npm logout
+```
+
+Expect one GitHub Actions publisher for `eddieland/loxodrome-rs`, `release.yml`, environment
+`npm`, with publish permission. [Trusted publishing](https://docs.npmjs.com/trusted-publishers)
+uses OpenID Connect. Keep npm credentials out of GitHub and the checkout.
+
+## 5. Publish stable npm through the workflow
+
+Verify `npm view @eddieland/loxodrome@next versions --json` shows only the RC.
+Dispatch early enough for fresh builds.
+
+```bash
+gh workflow run release.yml -R eddieland/loxodrome-rs --ref v0.1.0 -f publish_live=false -f publish_npm=true
+```
+
+Expect the same reviewed commit, green checks and six wheels, **PyPI** skipped and **npm**
+waiting for review. Replace `NPM_ID` with this run's numeric ID. Use an empty directory.
+
+```bash
+gh run download NPM_ID -R eddieland/loxodrome-rs --name npm-local
+npm publish ./eddieland-loxodrome-0.1.0.tgz --access public --ignore-scripts --dry-run --json
+```
+
+Check `@eddieland/loxodrome@0.1.0`, `latest`, public access and [the ten files](#npm-files).
+Compare `integrity` with **Build and test the npm tarball** in this run.
+
+**Approval makes 0.1.0 public and moves `latest`. This version can never be reused.**
+At release time choose **Review deployments → npm → Approve and deploy**.
+The job publishes that tested file without rebuilding. Expect `+ @eddieland/loxodrome@0.1.0`.
+In the Python project from step 2 verify the registry and install.
+
+```bash
+npm dist-tag ls @eddieland/loxodrome
+npm view @eddieland/loxodrome@0.1.0 dist.integrity
+npm init -y
+npm install --save-exact @eddieland/loxodrome@0.1.0
+npm ls @eddieland/loxodrome
+```
+
+Expect `latest: 0.1.0`, `next: 0.1.0-rc.1`, matching integrity and the exact stable version.
+Run the [Node example](../page/README.md). Under `tried`, B has four apples and C has no count.
+
+## Later releases
+
+Use the new number throughout. Before review, run `python3 .github/scripts/version.py set 0.1.1`,
+update README pins and locks, and run `python3 .github/scripts/notices.py` with the pinned Rust
+toolchain and rust-docs. After merging, repeat step 1. Expect no `npm-rc`.
+
+Once both publishers and protected environments are in place, a single dispatch is safe
+for a new version unused on both registries, newer than npm's current stable version.
+Check PyPI **Releases** and `npm view @eddieland/loxodrome versions --json` first.
+
+```bash
+gh workflow run release.yml -R eddieland/loxodrome-rs --ref v0.1.1 -f publish_live=true -f publish_npm=true
+```
+
+The workflow does not enforce upload order. **Approve only `pypi` first.** Verify the new Python
+install as in step 2, then inspect this same run's `npm-local`, approve `npm` and verify as in step 5.
+If Python fails, reject the pending npm deployment.
+
+After a failure, check both registries for partial uploads. Re-running keeps the original
+switches. Wait for that run to finish. If a registry received nothing, dispatch only its publisher
+on the same tag. Check for individual missing wheels before attempting a partial PyPI repair.
+For a bad release, yank the affected Python release under **Manage → Releases** or use
+`npm deprecate @eddieland/loxodrome@0.1.0 "REASON"` with the affected version and reason.
+Release a new patch.
+
+### npm files
+
+`COPYRIGHT-library.html`, `LICENSE`, `README.md`, `THIRD_PARTY.txt`, `core.mjs`, `engine.wasm`,
+`index.d.mts`, `index.mjs`, `package.json`, `rules.mjs`.
+
+## Which jobs run
+
+Manual runs in `eddieland/loxodrome-rs` after successful checks. Both switches default to false.
+`wheels` means all six jobs.
+
+| `publish_live` | `publish_npm` | Branch | Reviewed version tag |
+| --- | --- | --- | --- |
+| false | false | check, wheels | check, wheels |
+| false | true  | check, wheels | check, wheels, publish_npm (npm) |
+| true  | false | check, wheels | check, wheels, publish (PyPI) |
+| true  | true  | check, wheels | check, wheels, publish (PyPI), publish_npm (npm) |
+
+A matching tag push runs only `check` and `wheels`. Branch pushes and pull requests do not
+start this workflow. Forks cannot publish.
