@@ -254,3 +254,21 @@ def test_select_only_current_subjects_including_rejected_posts() -> None:
         with pytest.raises(SchemaError, match="said"):
             judge.some([SelectAgain()])  # type: ignore[list-item]
         assert judge.said()[0].passed == whole.passed
+
+
+def test_select_many_rejected_posts_in_order() -> None:
+    park = Use(Path("tests/park"))
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": f"P{i}"} for i in range(800)],
+        "corner": [{"id": "East"}],
+    }
+    with closing(Map.of_rows(park.schema, rows)), closing(Judge(park.schema, park.rule("post.load"))) as judge:
+        posts = core.subjects(judge.judges)
+        assert len(posts) == 800
+        selection = [*reversed(posts), posts[0]]
+        assert core.selected_subjects(judge.judges, [12345, *selection]) == selection
+        judge.some(selection)
+        answers, _ = judge.said()
+        assert len(answers.gaps) == len(selection)
+        assert answers.passed is None and not answers.findings

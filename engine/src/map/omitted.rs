@@ -197,28 +197,27 @@ impl Map {
   pub fn subjects(&self, kinds: &[u8]) -> Vec<Thing> {
     let mut subjects: Vec<_> = kinds.iter().flat_map(|&kind| self.things(kind)).collect();
     let mut rejected = std::collections::HashSet::new();
-    for o in &self.omitted {
-      if !o.finding["subjects"][0].is_null()
-        && kinds.contains(&o.kind)
-        && let Some(t) = self.ids.find(&o.id)
-        && rejected.insert(t)
-      {
-        subjects.push(t);
-      }
-    }
+    subjects.extend(self.rejected_subjects(kinds).filter(|&t| rejected.insert(t)));
     subjects
   }
 
-  /// Whether this number belongs to [`Self::subjects`], including named
-  /// rejections.
-  pub fn is_subject(&self, thing: Thing, kinds: &[u8]) -> bool {
-    let kind = self.kind(thing);
-    if kind != NOT_HERE {
-      return kinds.contains(&kind);
-    }
-    self.omitted.iter().any(|row| {
-      kinds.contains(&row.kind) && !row.finding["subjects"][0].is_null() && self.ids.find(&row.id) == Some(thing)
-    })
+  fn rejected_subjects(&self, kinds: &[u8]) -> impl Iterator<Item = Thing> {
+    self
+      .omitted
+      .iter()
+      .filter(|row| kinds.contains(&row.kind) && !row.finding["subjects"][0].is_null())
+      .filter_map(|row| self.ids.find(&row.id))
+  }
+
+  /// Keep only [`Self::subjects`] in a selection, preserving order and repeats.
+  pub fn retain_subjects(&self, kinds: &[u8], selection: &mut Vec<Thing>) {
+    let mut rejected: Option<std::collections::HashSet<_>> = None;
+    selection.retain(|&t| match self.kind(t) {
+      NOT_HERE => rejected
+        .get_or_insert_with(|| self.rejected_subjects(kinds).collect())
+        .contains(&t),
+      kind => kinds.contains(&kind),
+    });
   }
 
   pub(crate) fn omission(&self, t: Thing) -> Option<&Omitted> {

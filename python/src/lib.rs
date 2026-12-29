@@ -361,7 +361,7 @@ mod rules {
     }
     with(|session| {
       let map = session.map()?;
-      selection.retain(|&t| map.is_subject(t, &kinds));
+      map.retain_subjects(&kinds, &mut selection);
       Some(selection)
     })
     .ok_or_else(|| PyValueError::new_err("no map is open"))
