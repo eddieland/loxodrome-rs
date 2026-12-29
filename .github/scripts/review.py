@@ -4,11 +4,41 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 REPO = "eddieland/loxodrome-rs"
+
+
+def live_release() -> None:
+    """Match the published event to the release by ID and the live tag to the build SHA."""
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    original = event["release"]
+    tag = original["tag_name"]
+    if (
+        os.environ["GITHUB_REPOSITORY"] != REPO
+        or event["action"] != "published"
+        or original["draft"] is not False
+        or original["prerelease"] is not False
+        or not original["published_at"]
+        or not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag)
+        or os.environ["GITHUB_REF"] != f"refs/tags/{tag}"
+        or os.environ["GITHUB_REF_NAME"] != tag
+    ):
+        sys.exit("Publish a stable release with a tag such as v1.2.3.")
+
+    live = _api(f"releases/{original['id']}")
+    fields = ("id", "tag_name", "target_commitish", "draft", "prerelease", "published_at", "updated_at", "name", "body")
+    if any(live[key] != original[key] for key in fields):
+        sys.exit(f"Release {tag} changed after publication. Stop and check it on GitHub.")
+    target = _api(f"git/ref/tags/{tag}")["object"]
+    if target["type"] == "tag":  # Annotated tag
+        target = _api(f"git/tags/{target['sha']}")["object"]
+    if target["type"] != "commit" or target["sha"] != os.environ["GITHUB_SHA"]:
+        sys.exit(f"Tag {tag} no longer points to the release commit.")
 
 
 def check_ci(sha: str) -> None:
@@ -51,13 +81,15 @@ def approved(name: str) -> None:
     ):
         sys.exit(f"Set eddieland as the sole required reviewer of {name}")
     reviews = _api(f"actions/runs/{os.environ['GITHUB_RUN_ID']}/approvals")
-    if not any(
-        review["state"] == "approved"
-        and review["user"]["id"] == owner
-        and any(env["id"] == environment["id"] and env["name"] == name for env in review["environments"])
+    # GitHub exposes run history without attempt IDs, timestamps or a guaranteed order.
+    # The protected environment prompts per attempt. Never let a past yes mask a rejection.
+    answers = [
+        review
         for review in reviews
-    ):
-        sys.exit(f"No approval by eddieland for {name} in this run")
+        if any(env["id"] == environment["id"] and env["name"] == name for env in review["environments"])
+    ]
+    if not answers or any(answer["state"] != "approved" or answer["user"]["id"] != owner for answer in answers):
+        sys.exit(f"Missing or conflicting approval by eddieland for {name} in this run")
 
 
 def _passed(record: dict[str, Any], sha: str) -> bool:
@@ -69,6 +101,9 @@ def _api(path: str) -> Any:
 
 
 if __name__ == "__main__":
+    from registry import check_order
+    from version import main as check_version
+
     match sys.argv[1:]:
         case ["ci"]:
             check_ci(os.environ["GITHUB_SHA"])
@@ -76,3 +111,7 @@ if __name__ == "__main__":
             approved(name)
         case _:
             sys.exit("Choose ci, pypi, npm or crates-io")
+    tag = os.environ["GITHUB_REF_NAME"]
+    check_version("check", tag)
+    check_order(tag.removeprefix("v"))
+    live_release()
