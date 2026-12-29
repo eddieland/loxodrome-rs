@@ -11,7 +11,9 @@ Distances on the Earth, and rules on a map of your own.
 
 **Start without a checkout** with the [Python package example](loxodrome/README.md#rules-on-a-map-of-your-own).
 It builds a Python rule, checks its examples, judges a map and writes WebAssembly for another host.
-For Node or a browser, the [private JavaScript tarball](page/README.md) runs the same modules.
+For Node or a browser, run `npm install --save-exact @eddieland/loxodrome@0.1.0`.
+The [JavaScript example](page/README.md) uses the layout and rule compiled with Python
+`loxodrome==0.1.0` and the same JSON map. You only need Python to compile the rule.
 [Package contents, sizes and platforms](docs/packages.md) and [release instructions](docs/publishing.md).
 
 **To write or review a rule**, [choose a guide](AGENTS.md)

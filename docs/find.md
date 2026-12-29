@@ -78,4 +78,7 @@ measurement and rule digests.
 `id`, `title`, `file`, `line`, `reason`, `matches`, all `uses`, and where
 applicable `score`, `excerpt` and `similarity`. A binary alone has no source
 line to open (`null`) or TOML comments. Exit 0 includes no hits. Setup and
-usage errors exit 2.
+usage errors exit 2. For a field or word search, “No matches” means the search
+examined rules. “No rules to search” means the folder had no candidates.
+Check the path before starting a new rule. A draft given to `--like`
+is excluded from its own results.

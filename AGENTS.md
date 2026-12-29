@@ -2,11 +2,27 @@
 
 For changes to the engine, libraries or tools read [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Start in the folder with `schema.toml`. Run source commands only on
-trusted code. They import the rules and Ruff can edit them. Search for
-an existing rule first. Agree what the rule should say before writing
-it. Keep limits in settings. Work out examples by hand. An unknown
-value stays unknown. A gap never proves a pass.
+Run source commands only on trusted code. They import the rules and
+Ruff can edit them. Search for an existing rule first. Agree what the
+rule should say before writing it. Keep limits in settings. Work out
+examples by hand. An unknown value stays unknown. A gap never proves a pass.
+
+## Where to start
+
+With a source archive, install uv and rustup. Run `uv sync --locked`
+beside `uv.lock` once. The first Rust build can take several minutes.
+Use `uv run --locked lox` wherever a skill says `lox` inside the archive.
+With an installed wheel, use `lox` directly.
+
+- **New project.** Make a folder such as `park/` with `schema.toml`
+  and `rules/` inside. Work there. Use `from kinds import Bin` as in the
+  [complete example](skills/lox-write/references/bin.md).
+  From the root, `uv run --locked --directory park lox check .`
+  runs inside `park/` with the same imports.
+- **Existing package.** Start where its imports begin. For
+  `from example.playground.kinds import Swing`, stay at the archive root.
+  Use `example/playground` in place of `.` and prefix the paths too.
+  Try `uv run --locked lox try example/playground/rules/swing_room.py`.
 
 Choose the page for the task. Open its references only as needed.
 
@@ -30,6 +46,5 @@ The skills are linked in this checkout. For other projects see
 A live Rust watch gives a [preview](docs/watch.md#rust-previews). Check
 step limits with `--once` and the usual build.
 
-Use `uv run --locked lox` from the root for Python. For park examples,
-language differences, Rust, TypeScript, custom measurements and large
-nightly runs see [RULES.md](RULES.md).
+For park examples, language differences, Rust, TypeScript, custom
+measurements and large nightly runs see [RULES.md](RULES.md).
