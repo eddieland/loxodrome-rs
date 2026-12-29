@@ -366,8 +366,9 @@ A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MiB and giv
 Live `lox watch` can run a private Rust preview. Its outer `build.preview`
 is true and the module digest names the bytes judged. The same limits
 and overflow checks apply. Different instruction counts can change
-when a budget runs out. Watch retries stops and failing examples with
-the ordinary optimized build. Use `--once` to check that build directly.
+when a budget runs out. Watch retries stops, failing examples and
+[high step counts](docs/watch.md#rust-previews) with the ordinary
+optimized build. Use `--once` to check that build directly.
 A preview is never an input to a kept run.
 
 For a native snapshot, `lox-judge --rule-steps N` lowers each rule's

@@ -149,7 +149,13 @@ class Measures:
 
 class WatchRule:
     def __init__(
-        self, layout: str, module: bytes, measures: list[Measures], times: int, independent: bool = ...
+        self,
+        layout: str,
+        module: bytes,
+        measures: list[Measures],
+        times: int,
+        independent: bool = ...,
+        preview: bool = ...,
     ) -> None: ...
     def patch(self, previous: str, next: str) -> bool: ...
     def check(self, layout: str, section: str) -> list[tuple[str, list[str]]]: ...

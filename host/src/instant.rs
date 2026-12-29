@@ -11,6 +11,7 @@ use crate::{Rule, report_open};
 #[derive(PartialEq, Eq)]
 pub(super) enum Tracking {
   Off,
+  Preview,
   Calls,
   Grew,
 }
@@ -23,6 +24,25 @@ impl Rule {
     let eligible = independent && self.measures.is_empty();
     self.tracking = if eligible { Tracking::Calls } else { Tracking::Off };
     self.remember(eligible);
+  }
+
+  /// Run a provisional module serially. Request an ordinary build if a
+  /// call reaches a subject's average allowance or the map spends half
+  /// its fuel. The caller must recheck every stop before reporting it.
+  pub fn follow_preview(&mut self) {
+    self.follow(false);
+    self.tracking = Tracking::Preview;
+  }
+
+  pub(super) fn check_preview_cost(&self) -> Result<(), String> {
+    // A different instruction stream can *finish* where the normal one
+    // would stop. Keep headroom for both long calls and repeated links.
+    if self.running.steps >= crate::STEPS_EACH * u64::from(self.times)
+      || self.running.charged(None) >= self.running.budget().2
+    {
+      return Err("check the step budget with the ordinary build".to_owned());
+    }
+    Ok(())
   }
 
   /// Replace the selected, exclusively owned map from its old and new JSON.
@@ -39,7 +59,7 @@ impl Rule {
   /// The profile or the open map is invalid.
   pub fn watched_report(&mut self, profile: &str) -> Result<Value, String> {
     let report = report_open(std::slice::from_mut(self), profile);
-    if self.tracking == Tracking::Off {
+    if matches!(self.tracking, Tracking::Off | Tracking::Preview) {
       return report;
     }
     let clean = report
@@ -124,6 +144,23 @@ about = "Centre."
     let schema = layout.json();
     let rule = Rule::new(&Host::new()?, &schema, &bytes, &[])?;
     Ok((schema, rule))
+  }
+
+  #[test]
+  fn confirm_expensive_previews_even_when_the_guest_returns() -> Result<(), String> {
+    let (layout, mut rule) = module("")?;
+    rule.follow_preview();
+    let mut examples = rule.again(&layout, &rule.section)?;
+    assert!(matches!(examples.tracking, super::Tracking::Preview));
+    examples.running.expect(2);
+    examples.running.steps = crate::STEPS_EACH - 1;
+    examples.check_preview_cost()?;
+    examples.running.steps += 1;
+    assert!(examples.check_preview_cost().is_err());
+    examples.running.steps = 0;
+    examples.running.cap(crate::STEPS / 2);
+    assert!(examples.check_preview_cost().is_err());
+    Ok(())
   }
 
   #[test]

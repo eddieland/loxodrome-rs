@@ -512,6 +512,9 @@ impl Rule {
       self.watch,
     )?;
     again.times = self.times;
+    if self.tracking == instant::Tracking::Preview {
+      again.follow_preview();
+    }
     Ok(again)
   }
 
@@ -847,8 +850,12 @@ impl Rule {
           }
           return Err(why);
         }
-        if self.tracking == instant::Tracking::Calls && other != NEXT {
-          self.record_call();
+        if other != NEXT {
+          match self.tracking {
+            instant::Tracking::Calls => self.record_call(),
+            instant::Tracking::Preview => self.check_preview_cost()?,
+            _ => {}
+          }
         }
       }
       if let Some(batch) = &mut self.batch

@@ -318,7 +318,12 @@ class _Watch:
                 if core.fill_settings(self.layout, self.active.section, settings) == module.section:
                     return
         self.rule = core.WatchRule(
-            self.layout, module.wasm, self.measures, module.times, not self.fresh and self.file.suffix in (".py", ".ts")
+            self.layout,
+            module.wasm,
+            self.measures,
+            module.times,
+            not self.fresh and self.file.suffix in (".py", ".ts"),
+            module.preview,
         )
         self.active = module
 

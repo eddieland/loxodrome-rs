@@ -48,7 +48,11 @@ watch discards that target. The next build can take as long as the first.
 Overflow still stops a rule. The same step and memory limits apply, but
 different Wasm instructions can cost different numbers of steps. Watch
 checks failed examples, traps and stops again with the usual optimized
-build before printing an answer. That save can take longer. For a rule
+build before printing an answer. It also checks a successful preview
+again if any call spends at least the per-subject allocation (100 million
+steps times the budget multiplier), or the run spends half its total
+allowance. These checks leave the actual limits unchanged.
+They cannot prove a bound on the cost of arbitrary Rust. For a rule
 near a limit, run `lox watch RULE --once --map MAP` to check the usual
 build even if the preview finished. Use `lox profile` for step counts.
 Overriding the `watch` or `rule` profile with environment variables or

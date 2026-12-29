@@ -494,20 +494,25 @@ mod rules {
   #[pymethods]
   impl WatchRule {
     #[new]
-    #[pyo3(signature = (layout, module, measures, times, independent=false))]
+    #[pyo3(signature = (layout, module, measures, times, independent=false, preview=false))]
     fn new(
       layout: &str,
       module: &[u8],
       measures: Vec<PyRef<'_, Measures>>,
       times: u32,
       independent: bool,
+      preview: bool,
     ) -> PyResult<Self> {
       let measures: Vec<_> = measures.iter().map(|m| m.0.clone()).collect();
       let mut rule = HOST
         .with(|host| loxodrome_host::Rule::new(host.as_ref()?, layout, module, &measures))
         .map_err(PyValueError::new_err)?;
       rule.allow(times);
-      rule.follow(independent);
+      if preview {
+        rule.follow_preview();
+      } else {
+        rule.follow(independent);
+      }
       Ok(Self(rule))
     }
 
