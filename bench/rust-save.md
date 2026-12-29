@@ -130,3 +130,38 @@ The separate library saves a little more time but changes type ownership
 and needs another manifest and invalidation path. Hiding siblings can
 change the registry, hide errors or break cross-rule imports. Neither
 change is needed for watch.
+
+## Compare the answers
+
+Run the [edit driver](rust_edits.py) at the root after `make measures`.
+For parallel runs give each process a different name with `--rules`.
+Use `--start` to resume at a particular body. A run seeds the previous
+comparison with the preceding body, map and override.
+
+```sh
+.venv/bin/python bench/rust_edits.py --seed 42 --count 750 > target/edits.jsonl
+```
+
+Each turn saves a changed Rust body, replaces the map and then saves an
+override, judging after **each** save. The draws change distances,
+counts, thresholds and declarations in `post.clear`, `post.room`,
+`post.load` and `post.near`. They include absent tables and fields,
+repeated links, trial settings, failed examples, signed overflow and
+an out-of-bounds index. The driver uses the live worker and its private
+Cargo target. It asks for the preview answer directly, before watch can
+replace a stop with an ordinary verdict.
+
+The reference builds with `foreign-plain` in a separate tree and target,
+using the unmodified `rule` profile and stamp check. Each comparison
+opens a fresh map and rule for that module. The driver checks each
+source and module digest against the actual bytes, removes the two
+module digests and preview label, then requires identical JSON including
+examples, calls, findings, gaps, stops, trial results, keys, order and
+diffs. It also compares the declarations and counts any differences in
+the lists of imported readings separately. A wrong answer fails the run
+at that edit. Do not enable a preview that differs.
+
+The two clocks on a body record the preview and then the **additional**
+wait for an ordinary module and answer. They exclude the terminal,
+polling and the next two edits. Use one process on an idle machine
+for timings. Parallel comparison runs compete for the same CPUs.
