@@ -38,7 +38,9 @@ def run(args: argparse.Namespace) -> int:
         raise SchemaError(f"give a .py, .rs or .ts file in {use / 'rules'}")
     rows = build._map(use, args.map, "watch")
     assert rows is not None
-    identity = json.dumps([str(file), str(rows.absolute()), str(args.profile)])
+    # Automatic selection is one comparison stream, even if the first
+    # file in data/ changes between two --once invocations.
+    identity = json.dumps([str(file), str(rows.absolute()) if args.map else None, str(args.profile)])
     state = Path("target/watch", hashlib.sha256(identity.encode()).hexdigest() + ".json")
     last: Record = {}
     if args.once:
@@ -177,7 +179,10 @@ class _Watch:
             assert rows is not None
             self.rows = rows
         if self.monitor:
-            self.monitor.direct.update((self.file.absolute(), self.settings.absolute(), self.rows.absolute()))
+            # Retargeting a link retires its old target. It can still
+            # trigger a build, but is no longer an explicit save.
+            paths = (self.alias, self.file, self.settings, self.use / "schema.toml", self.profile, self.rows)
+            self.monitor.direct = {p.absolute() for p in paths if p is not None}
         if current != self.inputs():
             raise _Changed
         try:

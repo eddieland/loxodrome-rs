@@ -55,9 +55,6 @@ class Inputs:
         self.search = {Path(p).absolute() for p in sys.path[1:]}
         self.host = {Path(sys.executable), Path(_loxodrome_rs.__file__), Path(__file__).parent}
         self.direct = self.paths.copy()
-        self.direct.update(
-            (paths[0].with_suffix(".toml").absolute(), paths[0].absolute().parent.parent / "schema.toml")
-        )
         self.request = 0
         self.generation = 0
         self.restart = False

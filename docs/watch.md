@@ -15,7 +15,9 @@ Failing examples set the rule aside. A build error or refused map keeps the last
 comparison. Ctrl-C removes the private build.
 
 `--once --json` compares with the last successful run for this rule, map and profile
-in `target/watch/`. Read `build`, `examples` (empty lists pass), `judge` and `diff`.
+in `target/watch/`. Automatic map selection keeps its own history even if
+a different file becomes first in `data/`. Read `build`, `examples` (empty
+lists pass), `judge` and `diff`.
 A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 

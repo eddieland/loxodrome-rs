@@ -2,6 +2,8 @@
 
 import json
 import os
+import select
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -198,6 +200,11 @@ def test_retarget_rule_link(tmp_path: Path) -> None:
             assert result["build"]["file"] == str(target)
             assert len(result["judge"]["findings"]) == count
             assert result["judge"] == _fresh(tmp_path, alias)
+            if target == other:
+                (tmp_path / RULE).touch()
+                settings = tmp_path / other.with_suffix(".toml")
+                settings.write_text("trial = true\n" + settings.read_text())
+                assert answer()["judge"] == _fresh(tmp_path, alias)
             rows.write_text(rows.read_text() + " ")
             assert answer()["judge"] == _fresh(tmp_path, alias)
 
@@ -276,3 +283,26 @@ def test_default_map_and_override_are_resolved_again(tmp_path: Path, monkeypatch
         if session.opened is not None:
             core.drop_map(session.opened)
         core.select(before)
+
+
+def test_default_map_keeps_one_diff_stream(tmp_path: Path) -> None:
+    park(tmp_path)
+    data = tmp_path / MAP.parent / "data"
+    data.mkdir()
+    (tmp_path / MAP).rename(data / "original.json")
+    first = data / "a.json"
+    command: list[str | Path] = [LOX, "watch", RULE, "--json"]
+    with subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.PIPE) as proc:
+        try:
+            for turn in range(3):
+                if turn == 1:
+                    first.write_text('{"crs":"OGC:CRS84","post":[],"net":[],"slide":[]}')
+                if turn == 2:
+                    first.unlink()
+                assert proc.stdout and select.select([proc.stdout], [], [], 30)[0]
+                live = json.loads(proc.stdout.readline())
+                fresh = json.loads(subprocess.check_output([*command, "--once"], cwd=tmp_path))
+                assert live["judge"] == fresh["judge"] and live["diff"] == fresh["diff"]
+        finally:
+            proc.send_signal(signal.SIGINT)
+            assert proc.wait(timeout=20) == 130
