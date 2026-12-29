@@ -8,6 +8,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
@@ -344,22 +345,22 @@ about = "Rides hanging from this post."
         open_map(rides, post=post, net=net, slide=Table({"id": [5, 6]}, prefix="S"))
 
 
+def batch(kind: Any, name: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        number=schema.kinds.index(kind),
+        ids=[name],
+        positions=None,
+        names={},
+        prefix_bytes=0,
+        integer_ids=[False],
+        numbers=[],
+        texts=[],
+        links=[],
+    )
+
+
 def test_failed_table_load_leaves_the_map_ready_to_retry() -> None:
     from array import array
-    from types import SimpleNamespace
-
-    def batch(kind: Any, name: str) -> SimpleNamespace:
-        return SimpleNamespace(
-            number=schema.kinds.index(kind),
-            ids=[name],
-            positions=None,
-            names={},
-            prefix_bytes=0,
-            integer_ids=[False],
-            numbers=[],
-            texts=[],
-            links=[],
-        )
 
     net, corner = schema.module.Net, schema.module.Corner
     first, last = batch(net, "N"), batch(corner, "C")
@@ -440,3 +441,20 @@ def test_recovery_requires_one_id_for_a_single_link() -> None:
     with closing(open_map(schema, corner=corners(1), recover=True)) as on:
         assert not on.findings
         assert core.id_of(core.link_at(1, schema.module.Corner.part_of.number, 0)) == "C:1"
+
+
+def test_one_batch_per_table_and_one_row_per_source_id() -> None:
+    first = batch(schema.module.Corner, "A")
+    with closing(Map(schema)) as on:
+        with pytest.raises(ValueError, match="corner.*once"):
+            core.load_tables([first, batch(schema.module.Corner, "B")])
+        assert not core.things(first.number)
+        other = batch(schema.module.Property, "A")
+        with pytest.raises(ValueError, match="property row 1.*A.*unique"):
+            core.load_tables([first, other])
+        assert not core.things(first.number)
+        other.ids = ["B"]
+        core.load_tables([first, other])
+        assert not on.findings
+        assert [core.id_of(t) for t in core.things(first.number)] == ["A"]
+        assert [core.id_of(t) for t in core.things(other.number)] == ["B"]

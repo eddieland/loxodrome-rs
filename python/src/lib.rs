@@ -303,6 +303,7 @@ mod rules {
       }
       Map::new((*map.schema).clone())
     })?;
+    super::columns::check_names(&loaded, &tables)?;
     for table in &mut tables {
       let batch = table.batch(py)?;
       loaded.add(&batch).map_err(PyValueError::new_err)?;
