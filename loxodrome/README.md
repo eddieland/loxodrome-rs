@@ -81,8 +81,9 @@ Give rings nonzero area and keep each hole strictly inside its
 exterior. Use finite positive sampling steps or
 `None` to turn one off. The sampler names all invalid steps together.
 Each part needs a sample for its first point and one for the end of
-each nonzero arc. Comparisons report the larger count across both
-inputs. A count within the cap can still exceed available memory.
+each nonzero arc. Comparisons sample and clip the first input before
+checking the second. A cap error gives the count for the failing input
+only. A count within the cap can still exceed available memory.
 
 ## Many at once
 

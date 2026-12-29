@@ -88,6 +88,8 @@ pub enum GeodistError {
   },
   /// The sample count exceeds vector capacity or allocation failed.
   SampleStorageExceeded {
+    /// Zero-based comparison input, or none when sampling a path alone.
+    input_index: Option<usize>,
     /// Samples needed even without any subdivisions.
     minimum: usize,
   },
@@ -106,16 +108,17 @@ pub enum GeodistError {
     error: VertexValidationError,
   },
   /// The requested spacing exceeds the per-input sample cap.
-  /// Comparisons take the larger count on each measure separately.
+  /// A comparison stops at the first failing input.
   SampleCapExceeded {
+    /// Zero-based comparison input, or none when sampling a path alone.
+    input_index: Option<usize>,
     /// Samples at the requested spacing, including endpoints.
     expected: usize,
     /// Samples needed even without any subdivisions.
     minimum: usize,
     /// Maximum number allowed for one side, including all parts.
     cap: usize,
-    /// First zero-based part over the cap on the side needing
-    /// `expected` samples, or none for one line.
+    /// First zero-based part over the cap, or none for one line.
     part_index: Option<usize>,
   },
 }
@@ -127,6 +130,21 @@ pub enum VertexValidationError {
   Latitude(f64),
   /// Longitude must lie within `[-180.0, 180.0]` and be finite.
   Longitude(f64),
+}
+
+const fn sampling_input(input_index: Option<usize>) -> &'static str {
+  match input_index {
+    Some(0) => " for the first input",
+    Some(_) => " for the second input",
+    None => "",
+  }
+}
+
+fn finish_sample_error(f: &mut fmt::Formatter<'_>, input_index: Option<usize>) -> fmt::Result {
+  if input_index == Some(0) {
+    write!(f, ". The other input may need more.")?;
+  }
+  Ok(())
 }
 
 impl fmt::Display for GeodistError {
@@ -197,11 +215,13 @@ impl fmt::Display for GeodistError {
         f,
         "invalid {fields}. Each step must be finite and positive. Samples must fit sample_cap={cap}"
       ),
-      Self::SampleStorageExceeded { minimum } => {
+      Self::SampleStorageExceeded { minimum, input_index } => {
+        let input = sampling_input(*input_index);
         write!(
           f,
-          "too many samples to store at this spacing. Any spacing needs at least {minimum} samples"
-        )
+          "too many samples to store at this spacing{input}. Any spacing needs at least {minimum} samples"
+        )?;
+        finish_sample_error(f, *input_index)
       }
       Self::DegeneratePolyline { part_index } => match part_index {
         Some(index) => write!(f, "polyline part {index} must contain at least two distinct vertices"),
@@ -229,6 +249,7 @@ impl fmt::Display for GeodistError {
         }
       }
       Self::SampleCapExceeded {
+        input_index,
         expected,
         minimum,
         cap,
@@ -241,13 +262,14 @@ impl fmt::Display for GeodistError {
         } else {
           write!(f, "{expected} samples at this spacing")?;
         }
+        f.write_str(sampling_input(*input_index))?;
         if let Some(index) = part_index {
           write!(f, " (part {index} exceeds the cap first)")?;
         }
         if expected != minimum {
           write!(f, ". Any spacing needs at least {minimum} samples")?;
         }
-        Ok(())
+        finish_sample_error(f, *input_index)
       }
     }
   }

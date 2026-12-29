@@ -371,9 +371,10 @@ def hausdorff_polygon_boundary(
     for the same outline. Supply a positive arc length in metres, a central
     angle in degrees or both. The tighter bound controls each segment.
     Use finite positive steps. The cap covers all rings of one polygon,
-    including closing vertices. A cap error reports the larger sample
-    count across both polygons. Invalid rings, invalid steps and counts
-    above the cap raise InvalidGeometryError. Return only the distance.
+    including closing vertices. If the first polygon exceeds the cap,
+    its count says nothing about the second polygon, which may need more.
+    Invalid rings, invalid steps and counts above the cap raise
+    InvalidGeometryError. Return only the distance.
     """
     polygon_a = Polygon(exterior_a, holes_a)
     polygon_b = Polygon(exterior_b, holes_b)

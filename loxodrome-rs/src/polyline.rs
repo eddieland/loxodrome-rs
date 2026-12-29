@@ -20,8 +20,8 @@ use crate::{GeodistError, Point, VertexValidationError};
 /// Supply at least one step. Each supplied step must be finite and
 /// positive. Use `None` to disable one. The minimum per part is one
 /// sample for the start and one for each nonzero arc's end. Comparisons
-/// check both inputs before sampling and report the larger count for
-/// the requested spacing and the larger minimum. A count within the cap
+/// sample and clip the first input before checking the second. A cap
+/// error describes only the input that failed. A count within the cap
 /// can still exceed available storage.
 ///
 /// ```
@@ -45,26 +45,6 @@ pub struct DensificationOptions {
   /// Clipping happens later. Leave room for one plus the sum of the
   /// subdivision counts per part.
   pub sample_cap: usize,
-}
-
-trait SegmentGeometry {
-  type SegmentData: Copy;
-
-  fn describe_segment(
-    &self,
-    start: Point,
-    end: Point,
-    options: &DensificationOptions,
-    start_index: usize,
-  ) -> Result<Option<SegmentDescriptor<Self::SegmentData>>, GeodistError>;
-
-  fn interpolate_segment(
-    &self,
-    start: Point,
-    end: Point,
-    descriptor: &SegmentDescriptor<Self::SegmentData>,
-    samples: &mut Vec<Point>,
-  );
 }
 
 impl Default for DensificationOptions {
@@ -204,12 +184,10 @@ impl FlattenedPolyline {
 /// vector can hold. The cap includes the first sample.
 pub fn densify_polyline(vertices: &[Point], options: DensificationOptions) -> Result<Vec<Point>, GeodistError> {
   options.validate()?;
-  let vertices = validate_polyline(vertices, None)?;
-  let segments = build_segments(&vertices, &options, &GreatCircleGeometry)?;
-  let count = SampleCount::for_part(&segments);
-  let minimum = count.check(options.sample_cap)?;
-  let mut samples = sample_buffer(count.expected, minimum)?;
-  append_samples(&mut samples, &segments, &vertices, &GreatCircleGeometry);
+  let mut count = SampleCount::default();
+  count.add_part(vertices, options, None)?;
+  let mut samples = count.buffer(options.sample_cap, None)?;
+  append_samples(&mut samples, vertices, options);
   Ok(samples)
 }
 
@@ -235,124 +213,57 @@ pub fn densify_multiline(
   parts: &[Vec<Point>],
   options: DensificationOptions,
 ) -> Result<FlattenedPolyline, GeodistError> {
-  densify_parts(parts, options)
+  densify_parts(parts, options, None)
 }
 
 pub fn densify_parts<'a>(
-  parts: impl IntoIterator<Item = &'a Vec<Point>>,
+  parts: impl IntoIterator<Item = &'a Vec<Point>, IntoIter: Clone>,
   options: DensificationOptions,
+  input_index: Option<usize>,
 ) -> Result<FlattenedPolyline, GeodistError> {
-  let plan = SamplingPlan::new(parts, options)?;
-  let minimum = plan.count.check(options.sample_cap)?;
-  plan.sample(minimum, None)
+  options.validate()?;
+  let parts = parts.into_iter();
+  let mut count = SampleCount::default();
+  for (index, part) in parts.clone().enumerate() {
+    if let Err(error) = count.add_part(part, options, Some(index)) {
+      // Count valid parts for the total, but preserve an earlier cap
+      // failure if a later part is invalid.
+      if count.part_index.is_some() {
+        break;
+      }
+      return Err(error);
+    }
+  }
+  if count.minimum == 0 {
+    return Err(GeodistError::DegeneratePolyline { part_index: None });
+  }
+
+  let mut samples = count.buffer(options.sample_cap, input_index)?;
+  let mut part_offsets = Vec::with_capacity(parts.size_hint().0 + 1);
+  part_offsets.push(0);
+  for part in parts {
+    append_samples(&mut samples, part, options);
+    part_offsets.push(samples.len());
+  }
+  Ok(FlattenedPolyline { samples, part_offsets })
 }
 
 pub fn densify_pair<'a>(
-  a: impl IntoIterator<Item = &'a Vec<Point>>,
-  b: impl IntoIterator<Item = &'a Vec<Point>>,
+  a: impl IntoIterator<Item = &'a Vec<Point>, IntoIter: Clone>,
+  b: impl IntoIterator<Item = &'a Vec<Point>, IntoIter: Clone>,
   options: DensificationOptions,
   bounding_box: Option<&crate::BoundingBox>,
 ) -> Result<(FlattenedPolyline, FlattenedPolyline), GeodistError> {
-  let a = SamplingPlan::new(a, options)?;
-  let b = SamplingPlan::new(b, options)?;
-  // Each input gets the same budget. Check both before allocating either.
-  let mut count = if a.count.expected >= b.count.expected {
-    a.count
-  } else {
-    b.count
+  let clip = |path: FlattenedPolyline| match bounding_box {
+    Some(bbox) => path.clip(bbox),
+    None => Ok(path),
   };
-  count.minimum = a.count.minimum.max(b.count.minimum);
-  let minimum = count.check(options.sample_cap)?;
-  Ok((a.sample(minimum, bounding_box)?, b.sample(minimum, bounding_box)?))
+  let first = clip(densify_parts(a, options, Some(0))?)?;
+  let second = clip(densify_parts(b, options, Some(1))?)?;
+  Ok((first, second))
 }
 
-struct SamplingPlan {
-  parts: Vec<(Vec<Point>, Vec<SegmentDescriptor<f64>>)>,
-  offsets: Vec<usize>,
-  count: SampleCount,
-}
-
-impl SamplingPlan {
-  fn new<'a>(
-    parts: impl IntoIterator<Item = &'a Vec<Point>>,
-    options: DensificationOptions,
-  ) -> Result<Self, GeodistError> {
-    options.validate()?;
-    let parts = parts.into_iter();
-    let mut prepared = Vec::with_capacity(parts.size_hint().0);
-    let mut offsets = Vec::with_capacity(parts.size_hint().0 + 1);
-    offsets.push(0);
-    let mut count = SampleCount::default();
-    for (part_index, part) in parts.enumerate() {
-      let vertices = validate_polyline(part, Some(part_index))?;
-      let segments = build_segments(&vertices, &options, &GreatCircleGeometry)?;
-      let part_count = SampleCount::for_part(&segments);
-      count.expected = count.expected.saturating_add(part_count.expected);
-      count.minimum += part_count.minimum;
-      if count.expected > options.sample_cap && count.part_index.is_none() {
-        count.part_index = Some(part_index);
-      }
-      offsets.push(count.expected);
-      prepared.push((vertices, segments));
-    }
-    if prepared.is_empty() {
-      return Err(GeodistError::DegeneratePolyline { part_index: None });
-    }
-    Ok(Self {
-      parts: prepared,
-      offsets,
-      count,
-    })
-  }
-
-  fn sample(
-    self,
-    minimum: usize,
-    bounding_box: Option<&crate::BoundingBox>,
-  ) -> Result<FlattenedPolyline, GeodistError> {
-    let mut samples = sample_buffer(self.count.expected, minimum)?;
-    for (vertices, segments) in self.parts {
-      append_samples(&mut samples, &segments, &vertices, &GreatCircleGeometry);
-    }
-    let path = FlattenedPolyline {
-      samples,
-      part_offsets: self.offsets,
-    };
-    match bounding_box {
-      Some(bbox) => path.clip(bbox),
-      None => Ok(path),
-    }
-  }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct SegmentDescriptor<G> {
-  start_index: usize,
-  end_index: usize,
-  split_count: usize,
-  geometry: G,
-}
-
-fn build_segments<G: SegmentGeometry>(
-  vertices: &[Point],
-  options: &DensificationOptions,
-  geometry: &G,
-) -> Result<Vec<SegmentDescriptor<G::SegmentData>>, GeodistError> {
-  let mut segments = Vec::with_capacity(vertices.len().saturating_sub(1));
-
-  for (index, window) in vertices.windows(2).enumerate() {
-    let start = window[0];
-    let end = window[1];
-
-    if let Some(descriptor) = geometry.describe_segment(start, end, options, index)? {
-      segments.push(descriptor);
-    }
-  }
-
-  Ok(segments)
-}
-
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 struct SampleCount {
   expected: usize,
   minimum: usize,
@@ -360,26 +271,35 @@ struct SampleCount {
 }
 
 impl SampleCount {
-  fn for_part<T>(segments: &[SegmentDescriptor<T>]) -> Self {
+  fn add_part(
+    &mut self,
+    vertices: &[Point],
+    options: DensificationOptions,
+    part_index: Option<usize>,
+  ) -> Result<(), GeodistError> {
+    validate_vertices(vertices, part_index)?;
     // The first point and each nonzero arc's end survive any spacing.
-    // A single split count can already have saturated at usize::MAX.
-    Self {
-      expected: segments
-        .iter()
-        .fold(1usize, |n, segment| n.saturating_add(segment.split_count)),
-      minimum: 1 + segments.len(),
-      part_index: None,
+    self.expected = self.expected.saturating_add(1);
+    self.minimum += 1;
+    for segment in segments(vertices, options) {
+      self.expected = self.expected.saturating_add(segment.split_count);
+      self.minimum += 1;
     }
+    if self.part_index.is_none() && self.expected > options.sample_cap {
+      self.part_index = part_index;
+    }
+    Ok(())
   }
 
-  const fn check(self, cap: usize) -> Result<usize, GeodistError> {
+  fn buffer(self, cap: usize, input_index: Option<usize>) -> Result<Vec<Point>, GeodistError> {
     let Self {
       expected,
       minimum,
       part_index,
     } = self;
+    let storage_error = GeodistError::SampleStorageExceeded { minimum, input_index };
     if Layout::array::<Point>(expected).is_err() {
-      return Err(GeodistError::SampleStorageExceeded { minimum });
+      return Err(storage_error);
     }
     if expected > cap {
       return Err(GeodistError::SampleCapExceeded {
@@ -387,32 +307,51 @@ impl SampleCount {
         minimum,
         cap,
         part_index,
+        input_index,
       });
     }
-    Ok(minimum)
+    let mut samples = Vec::new();
+    samples
+      .try_reserve_exact(expected)
+      .map_err(|_allocation| storage_error)?;
+    Ok(samples)
   }
 }
 
-fn sample_buffer(expected: usize, minimum: usize) -> Result<Vec<Point>, GeodistError> {
-  let mut samples = Vec::new();
-  samples
-    .try_reserve_exact(expected)
-    .map_err(|_allocation| GeodistError::SampleStorageExceeded { minimum })?;
-  Ok(samples)
+struct Segment {
+  start: Point,
+  end: Point,
+  central_angle_rad: f64,
+  split_count: usize,
 }
 
-fn append_samples<G: SegmentGeometry>(
-  samples: &mut Vec<Point>,
-  segments: &[SegmentDescriptor<G::SegmentData>],
-  vertices: &[Point],
-  geometry: &G,
-) {
-  let first = segments.first().map_or(0, |segment| segment.start_index);
-  samples.push(vertices[first]);
-  for segment in segments {
-    let start = vertices[segment.start_index];
-    let end = vertices[segment.end_index];
-    geometry.interpolate_segment(start, end, segment, samples);
+// Walk the same arcs for counting and interpolation. Neither pass
+// allocates segment storage. Keep the first coordinate of each run.
+fn segments(vertices: &[Point], options: DensificationOptions) -> impl Iterator<Item = Segment> + '_ {
+  let mut previous = None;
+  vertices.chunk_by(|a, b| a == b).filter_map(move |run| {
+    let end = run[0];
+    let start = previous.replace(end)?;
+    let central_angle_rad = great_circle_angle_rad(start, end);
+    let distance = EARTH_RADIUS_METERS * central_angle_rad;
+    if distance == 0.0 {
+      return None;
+    }
+    let split_count = GreatCircleGeometry::segment_split_count(distance, central_angle_rad, &options);
+    Some(Segment {
+      start,
+      end,
+      central_angle_rad,
+      split_count,
+    })
+  })
+}
+
+fn append_samples(samples: &mut Vec<Point>, vertices: &[Point], options: DensificationOptions) {
+  let mut arcs = segments(vertices, options).peekable();
+  samples.push(arcs.peek().map_or(vertices[0], |arc| arc.start));
+  for arc in arcs {
+    GreatCircleGeometry::interpolate_segment(arc.start, arc.end, arc.central_angle_rad, arc.split_count, samples);
   }
 }
 
@@ -472,45 +411,6 @@ impl GreatCircleGeometry {
   }
 }
 
-impl SegmentGeometry for GreatCircleGeometry {
-  type SegmentData = f64;
-
-  fn describe_segment(
-    &self,
-    start: Point,
-    end: Point,
-    options: &DensificationOptions,
-    start_index: usize,
-  ) -> Result<Option<SegmentDescriptor<Self::SegmentData>>, GeodistError> {
-    let central_angle_rad = great_circle_angle_rad(start, end);
-    let distance = EARTH_RADIUS_METERS * central_angle_rad;
-
-    // Skip zero-length segments while preserving ordering.
-    if distance == 0.0 {
-      return Ok(None);
-    }
-
-    let split_count = Self::segment_split_count(distance, central_angle_rad, options);
-
-    Ok(Some(SegmentDescriptor {
-      start_index,
-      end_index: start_index + 1,
-      split_count,
-      geometry: central_angle_rad,
-    }))
-  }
-
-  fn interpolate_segment(
-    &self,
-    start: Point,
-    end: Point,
-    descriptor: &SegmentDescriptor<Self::SegmentData>,
-    samples: &mut Vec<Point>,
-  ) {
-    Self::interpolate_segment(start, end, descriptor.geometry, descriptor.split_count, samples);
-  }
-}
-
 /// Collapse consecutive duplicate vertices while preserving order.
 ///
 /// Intended as a preprocessing step before sampling so zero-length segments do
@@ -529,21 +429,19 @@ pub fn collapse_duplicates(vertices: &[Point]) -> Vec<Point> {
   deduped
 }
 
-/// Validate polyline vertices and collapse consecutive duplicates.
-///
-/// Ensures all vertices fall within valid latitude/longitude ranges and that
-/// the resulting polyline retains at least two distinct vertices. Returns the
-/// deduplicated vertices for downstream sampling.
+/// Validate a Python line and retain one copy of each run of vertices.
+#[cfg(feature = "bindings")]
 pub fn validate_polyline(vertices: &[Point], part_index: Option<usize>) -> Result<Vec<Point>, GeodistError> {
-  let validator = VertexValidator::new(part_index);
-  validator.check_vertices(vertices)?;
-  let deduped = collapse_duplicates(vertices);
+  validate_vertices(vertices, part_index)?;
+  Ok(collapse_duplicates(vertices))
+}
 
-  if deduped.len() < 2 {
+fn validate_vertices(vertices: &[Point], part_index: Option<usize>) -> Result<(), GeodistError> {
+  VertexValidator::new(part_index).check_vertices(vertices)?;
+  if vertices.windows(2).all(|pair| pair[0] == pair[1]) {
     return Err(GeodistError::DegeneratePolyline { part_index });
   }
-
-  Ok(deduped)
+  Ok(())
 }
 
 struct VertexValidator {
@@ -660,6 +558,7 @@ mod tests {
     assert_eq!(
       err,
       GeodistError::SampleCapExceeded {
+        input_index: None,
         expected: 1,
         minimum: 1,
         cap: 0,
@@ -672,6 +571,7 @@ mod tests {
     assert_eq!(
       densify_multiline(&[line.to_vec(), line.to_vec()], opts).unwrap_err(),
       GeodistError::SampleCapExceeded {
+        input_index: None,
         expected: 2,
         minimum: 2,
         cap: 1,
@@ -692,6 +592,7 @@ mod tests {
     assert_eq!(
       error,
       GeodistError::SampleCapExceeded {
+        input_index: None,
         expected: 3,
         minimum: 3,
         cap: 1,
@@ -802,7 +703,63 @@ mod tests {
   }
 
   #[test]
-  fn comparisons_count_both_inputs_before_sampling() {
+  fn comparisons_stop_at_the_first_failing_input() {
+    use crate::{BoundingBox, ChamferReduction, chamfer_polyline, hausdorff_polyline, hausdorff_polyline_clipped};
+    let a = Point::new(0., 0.).unwrap();
+    let b = Point::new(0., 1.).unwrap();
+    let three = [vec![a, b, a]];
+    let four = [vec![a, b], vec![a, b]];
+    let opts = DensificationOptions {
+      max_segment_length_m: None,
+      max_segment_angle_deg: Some(180.),
+      sample_cap: 2,
+    };
+    let first = chamfer_polyline(&three, &four, opts, ChamferReduction::Max).unwrap_err();
+    assert_eq!(
+      first.to_string(),
+      "sample_cap=2 cannot hold the minimum of 3 samples for the first input (part 0 exceeds the cap first). The other input may need more."
+    );
+    assert_eq!(hausdorff_polyline(&three, &[], opts).unwrap_err(), first);
+    assert!(matches!(
+      hausdorff_polyline(&three, &[], DensificationOptions { sample_cap: 3, ..opts }),
+      Err(GeodistError::DegeneratePolyline { part_index: None })
+    ));
+    let bbox = BoundingBox::new(10., 20., 10., 20.).unwrap();
+    assert_eq!(
+      hausdorff_polyline_clipped(&four[..1], &three, opts, bbox).unwrap_err(),
+      GeodistError::EmptyPointSet
+    );
+    let later = hausdorff_polyline(&three, &four, DensificationOptions { sample_cap: 3, ..opts }).unwrap_err();
+    assert_eq!(
+      later.to_string(),
+      "sample_cap=3 cannot hold the minimum of 4 samples for the second input (part 1 exceeds the cap first)"
+    );
+    assert!(hausdorff_polyline(&three, &four, DensificationOptions { sample_cap: 4, ..opts }).is_ok());
+  }
+
+  #[test]
+  fn a_later_invalid_part_does_not_hide_a_cap_failure() {
+    let line = vec![Point::new(0., 0.).unwrap(), Point::new(0., 1.).unwrap()];
+    let parts = [line, vec![]];
+    let opts = DensificationOptions {
+      sample_cap: 1,
+      ..Default::default()
+    };
+    assert!(matches!(
+      densify_multiline(&parts, opts),
+      Err(GeodistError::SampleCapExceeded {
+        part_index: Some(0),
+        ..
+      })
+    ));
+    assert!(matches!(
+      densify_multiline(&parts, Default::default()),
+      Err(GeodistError::DegeneratePolyline { part_index: Some(1) })
+    ));
+  }
+
+  #[test]
+  fn each_comparison_count_covers_just_one_input() {
     use crate::{ChamferReduction, chamfer_polyline, hausdorff_polyline};
     let pole = vec![Point::new(90., 0.).unwrap(), Point::new(90., 10.).unwrap()];
     let parts = vec![pole; 3];
@@ -815,21 +772,21 @@ mod tests {
       let err = chamfer_polyline(a, b, opts, ChamferReduction::Max).unwrap_err();
       assert_eq!(
         err.to_string(),
-        "sample_cap=1 cannot hold the minimum of 3 samples (part 1 exceeds the cap first)"
+        format!(
+          "sample_cap=1 cannot hold the minimum of {} samples for the first input (part 1 exceeds the cap first). The other input may need more.",
+          a.len()
+        )
       );
       assert_eq!(hausdorff_polyline(a, b, opts).unwrap_err(), err);
       opts.sample_cap = 3;
       assert!(chamfer_polyline(a, b, opts, ChamferReduction::Max).is_ok());
       assert!(hausdorff_polyline(a, b, opts).is_ok());
     }
-
-    // The larger count and the larger minimum can come from different sides.
     let line = [vec![Point::new(0., 0.).unwrap(), Point::new(0., 1.).unwrap()]];
-    opts.sample_cap = 1;
     let err = chamfer_polyline(&parts, &line, opts, ChamferReduction::Max).unwrap_err();
     assert_eq!(
       err.to_string(),
-      "sample_cap=1 cannot hold 1113 samples at this spacing (part 0 exceeds the cap first). Any spacing needs at least 3 samples"
+      "sample_cap=3 cannot hold 1113 samples at this spacing for the second input (part 0 exceeds the cap first). Any spacing needs at least 2 samples"
     );
     opts.sample_cap = 1113;
     assert!(chamfer_polyline(&parts, &line, opts, ChamferReduction::Max).is_ok());
@@ -1059,6 +1016,7 @@ mod tests {
 
     let result = densify_multiline(&[part_a, part_b], options);
     let Err(GeodistError::SampleCapExceeded {
+      input_index: None,
       expected,
       minimum,
       cap,

@@ -74,10 +74,10 @@ impl Polygon {
   /// # Errors
   /// As for [`densify_multiline`](crate::densify_multiline).
   pub fn densify_boundaries(&self, options: DensificationOptions) -> Result<FlattenedPolyline, GeodistError> {
-    densify_parts(self.rings(), options)
+    densify_parts(self.rings(), options, None)
   }
 
-  fn rings(&self) -> impl Iterator<Item = &Vec<Point>> {
+  fn rings(&self) -> impl Iterator<Item = &Vec<Point>> + Clone {
     std::iter::once(&self.exterior).chain(&self.holes)
   }
 }
@@ -560,7 +560,7 @@ mod tests {
   }
 
   #[test]
-  fn the_boundary_cap_includes_the_larger_rings_closing_vertex() {
+  fn the_boundary_cap_counts_closing_vertices_in_input_order() {
     let triangle = Polygon::new(ring(&[(0., 0.), (0., 1.), (1., 0.), (0., 0.)]), vec![]).unwrap();
     let square = Polygon::new(ccw_square(), vec![]).unwrap();
     let mut opts = DensificationOptions {
@@ -571,11 +571,43 @@ mod tests {
     let err = hausdorff_boundary(&triangle, &square, opts).unwrap_err();
     assert_eq!(
       err.to_string(),
-      "sample_cap=1 cannot hold the minimum of 5 samples (part 0 exceeds the cap first)"
+      "sample_cap=1 cannot hold the minimum of 4 samples for the first input (part 0 exceeds the cap first). The other input may need more."
     );
-    assert_eq!(hausdorff_boundary_directed(&square, &triangle, opts).unwrap_err(), err);
+    assert_eq!(
+      hausdorff_boundary_directed(&square, &triangle, opts)
+        .unwrap_err()
+        .to_string(),
+      "sample_cap=1 cannot hold the minimum of 5 samples for the first input (part 0 exceeds the cap first). The other input may need more."
+    );
     opts.sample_cap = 5;
     assert!(hausdorff_boundary(&triangle, &square, opts).is_ok());
+
+    let six = Polygon::new(
+      ring(&[(0., 0.), (0., 0.5), (0., 1.), (1., 1.), (1., 0.), (0., 0.)]),
+      vec![],
+    )
+    .unwrap();
+    let hole = ring(&[(0.2, 0.2), (0.7, 0.2), (0.2, 0.7), (0.2, 0.2)]);
+    let nine = Polygon::new(ccw_square(), vec![hole]).unwrap();
+    assert!(matches!(
+      hausdorff_boundary(&six, &nine, opts),
+      Err(GeodistError::SampleCapExceeded {
+        expected: 6,
+        part_index: Some(0),
+        ..
+      })
+    ));
+    opts.sample_cap = 6;
+    assert!(matches!(
+      hausdorff_boundary(&six, &nine, opts),
+      Err(GeodistError::SampleCapExceeded {
+        expected: 9,
+        part_index: Some(1),
+        ..
+      })
+    ));
+    opts.sample_cap = 9;
+    assert!(hausdorff_boundary(&six, &nine, opts).is_ok());
   }
 
   #[test]
