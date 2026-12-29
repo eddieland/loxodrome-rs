@@ -329,6 +329,64 @@ impl Session {
     self.clear();
     self.maps.get_mut(self.open)?.as_mut()
   }
+
+  /// Load batches into a map with no ids. A table may span batches. Existing
+  /// coverage and declarations of empty tables still apply. Returns the
+  /// updated map for recording source ids.
+  ///
+  /// # Errors
+  /// Refuse a missing, shared or populated map, repeated ids,
+  /// or a batch that fails [`Map::fits`]. A refusal leaves the judgement,
+  /// its scratch handles and the map revision alone.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn load_tables(&mut self, batches: &[crate::map::Batch<'_>]) -> Result<&mut Map, String> {
+    let map = self.map().ok_or("no map is open")?;
+    let offsets = map.check_tables(batches)?;
+    for batch in batches {
+      map.check_positions(batch)?;
+    }
+    let map = self.map_mut().ok_or("cannot load tables while the map is shared")?;
+    for (batch, offset) in batches.iter().zip(offsets) {
+      map.add_checked(batch, offset);
+    }
+    map.connect_tables();
+    Ok(map)
+  }
+
+  /// Check whether a reader should start collecting input for
+  /// [`Self::try_load`].
+  ///
+  /// # Errors
+  /// Refuse an absent, populated or shared map without retiring any readings.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn for_load(&self) -> Result<&Map, String> {
+    let map = self.map().ok_or("no map is open")?;
+    if map.ids.count() != 0 {
+      return Err("load_tables needs a fresh map".into());
+    }
+    if !map.exclusive() {
+      return Err("cannot load tables while the map is shared".into());
+    }
+    Ok(map)
+  }
+
+  /// Read tables into a private copy of the selected map before its first
+  /// row. Publish the columns together, retiring readings only on success.
+  ///
+  /// # Errors
+  /// Reject an absent, populated or shared map before calling the reader.
+  /// A reader error discards the private copy and leaves the session intact.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn try_load(&mut self, read: impl FnOnce(Map) -> Result<Map, String>) -> Result<(), String> {
+    let map = self.for_load()?;
+    let staged = read(map.staged())?;
+    self
+      .map_mut()
+      .ok_or("cannot load tables while the map is shared")?
+      .publish(staged);
+    Ok(())
+  }
+
   fn open_map(&mut self) -> Option<&mut Map> {
     self.maps.get_mut(self.open)?.as_mut()
   }

@@ -506,10 +506,18 @@ fn an_exception_and_the_stricter_end_of_a_link() {
   ];
   // The frame is for all, and one of its posts for toddlers.
   let at = json!([[0, 0], [2_000, 0]]);
-  let map = json!({
+  let mut map = json!({
     "crs":"OGC:CRS84","net": [{"id": "F", "geometry": at, "posts": ["P", "Q"], "age_group": "all"}],
     "post": [{"id": "P", "geometry":[0,0], "age_group": "all"}, {"id": "Q", "geometry":[0,0], "age_group": "toddlers"}],
   });
+  let partial = told("net-only", posts(&near), POSTS, &map);
+  assert_eq!(partial["map"]["missing_tables"], json!({"slide": ["frame.posts"]}));
+  says(
+    &partial,
+    "look",
+    &[r#"The slide table is absent from the map. Supply it or write "slide": [] if it is empty."#],
+  );
+  map["slide"] = json!([]);
   let said = told("exception", posts(&near), POSTS, &map);
   says(&said, "wrong", &[]);
   says(&said, "look", &[]);

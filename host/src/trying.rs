@@ -395,6 +395,10 @@ impl Told {
         (n["of"].is_string() || n["value"]["of"].is_string())
           && (n["exact"] == true || declared["comparison"][text(&n["name"])] == "exact")
       });
+    let missing = loxodrome_engine::session::missing_tables(vec![(rule.id().to_owned(), rule.first_kinds())]);
+    for table in missing.keys() {
+      self.look(crate::judging::absent_table(table));
+    }
     let said = rule.all_recording(exact)?;
     if let Some(file) = source {
       crate::diagnostics::advise(file, &left_out, &said);
@@ -534,6 +538,9 @@ impl Told {
       "why_no_verdict": reasons, "not_in_data": absent,
       "steps_each": each,
     });
+    if !missing.is_empty() {
+      self.0["map"]["missing_tables"] = json!(missing);
+    }
     // The first one can do what is needed once, and is left out.
     if let Some(others) = asked.judged.checked_sub(1).filter(|&others| others > 0) {
       let each = |count: u64| (count as f64 / others as f64 * 10.0).round() / 10.0;

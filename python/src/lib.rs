@@ -301,33 +301,66 @@ mod rules {
     })
   }
 
-  /// Fill a fresh map, then connect links once all kinds are present.
+  /// Check all columns and source ids before publishing any rows.
   #[pyfunction]
-  fn load_tables(py: Python<'_>, mut tables: Vec<super::columns::Columns>) -> PyResult<()> {
-    on_map(|map| {
-      if map.ids.count() != 0 {
-        return Err("load_tables needs a fresh map".into());
-      }
-      Ok(())
-    })?;
-    for table in &mut tables {
-      let batch = table.batch(py)?;
-      on_map(|map| {
-        map.check_new_ids(&batch)?;
-        map.add(&batch).map(|_| ())
-      })?;
+  fn load_tables(py: Python<'_>, tables: &Bound<'_, PyAny>) -> PyResult<()> {
+    // Python iterators can call back into the session. Release the borrow
+    // before extraction and check the destination again when publishing.
+    let schema = with(|s| s.for_load().map(|map| map.schema.clone())).map_err(PyValueError::new_err)?;
+    let mut tables = super::columns::extract(tables, &schema)?;
+    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables, |_| Ok(None))))
+      .map_err(PyValueError::new_err)
+  }
+
+  /// Check a new table map in isolation. A strict row refusal returns the
+  /// first finding for the adapter to name its original column and row.
+  #[pyfunction]
+  fn open_tables(
+    py: Python<'_>,
+    schema: &str,
+    mut tables: Vec<super::columns::Columns>,
+    edit: &str,
+    recover: bool,
+    draw: &Bound<'_, PyAny>,
+  ) -> PyResult<(i32, Option<String>)> {
+    super::columns::check_sources(&tables)?;
+    let mut map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+    if !recover {
+      // Ask the adapter for one drawing at a time, outside any borrow of
+      // the session. Preserve the adapter's original exception on refusal.
+      let mut failure = None;
+      let read = |index: usize| {
+        draw.call1((index,)).and_then(|p| p.extract()).map_err(|error| {
+          failure = Some(error);
+          String::new()
+        })
+      };
+      map = super::columns::load(py, map, &mut tables, read)
+        .map_err(|why| failure.unwrap_or_else(|| PyValueError::new_err(why)))?;
     }
-    on_map(|map| {
-      map.connect();
-      Ok(())
-    })?;
-    table_sources(tables)
+    if !edit.is_empty() {
+      rows::edit(&mut map, edit).map_err(|why| PyValueError::new_err(format!("the data does not fit: {why}")))?;
+    }
+    if recover {
+      for table in &tables {
+        table.remember(&mut map);
+      }
+    } else if let Some(problem) = map.validation("").map_err(PyValueError::new_err)?.findings.first() {
+      return Ok((-1, Some(problem.to_string())));
+    }
+    Ok((with(|session| session.hold_map(map)), None))
   }
 
   /// Keep the source ids also when the row reader recovered the tables.
   #[pyfunction]
   fn table_sources(tables: Vec<super::columns::Columns>) -> PyResult<()> {
-    on_map(|map| tables.iter().try_for_each(|table| table.remember(map)))
+    super::columns::check_sources(&tables)?;
+    on_map(|map| {
+      for table in &tables {
+        table.remember(map);
+      }
+      Ok(())
+    })
   }
 
   /// Add, replace and take away things. Gives those that changed, and those

@@ -240,6 +240,55 @@ height remains measurable in two dimensions. Bad declarations such as
 conflicting units, an unknown column, missing null policy, incompatible
 Arrow storage, different column lengths or a missing CRS still stop import.
 
+## What survives a column load
+
+A map with no ids can already describe a survey. For example, an empty
+`net` table says there are no nets in the area covered. A later load of
+slides and posts keeps both that answer and the survey boundary.
+
+`core.load_tables` refuses a populated map before asking for tables.
+It checks table names, ids and property columns before copying coordinates.
+It then works on a private copy of the selected map's columns, including
+everything the map already knows without rows. It converts one table's
+coordinates at a time. Only a complete load replaces the columns.
+A bad row that produces a schema finding is part of that completed load.
+
+`open_map` builds a new map. In strict mode it checks the rows, links
+and survey window before selecting it. Python releases each converted
+drawing buffer before reading the next table. Recovery still builds
+one JSON edit to keep the evidence from rejected rows. If either mode
+refuses the map, the previous selection, readings and matched exceptions
+remain available.
+
+| What [Map and Columns](../engine/src/map.rs) hold | What a successful load does |
+| --- | --- |
+| Shared storage (`data`), `schema` and numbered `layout` | Keeps the same map and numbering. A live loan prevents a write. |
+| Name pools (`ids`, `texts`) and submission number (`edit`) | Keeps text numbers and the submission number. Adds ids for rows and link targets. An existing id, even for a rejected row, prevents a second load. |
+| `tables`, each with a supplied flag (`is_told`), things, plans and property columns | Keeps supplied empty tables. Fills the new numeric, text and forward link columns and rebuilds reverse links. |
+| `kinds`, `rows` and original row numbers (`source_rows`) | Records where each thing went, including source numbers after skipped rows. |
+| Original id types and prefixes (`table_ids`) and supplied fields (`table_columns`) | Records sources for the tables just loaded. Keeps declarations for other tables. |
+| Drawing offsets and counts (`first`, `count`), grid `positions`, Earth-centred coordinates (`ecef`), plans and `lines` | Stores geometry properties, lengths, height offsets, samples, missing heights and survey findings. |
+| Survey `window` | Keeps the original claim, common outline, per-kind overrides and bounds on incoming links. |
+| Rejected rows (`omitted`) | Records each kind, id, outline, links, missing or bad targets, finding, source and any repair. |
+| Absent destinations (`missing_targets`) and incomplete reverse links (`incomplete`) | Checks targets after all rows arrive. A previously empty destination can establish a missing target. |
+| Answers from the whole map on a checked piece (`piece_columns` and incoming evidence in `incomplete`) | Keeps what the worker cannot infer from its rows. |
+| Spatial index (`tree`), nearest projection (`projected`) and temporary lines (`made`) | Invalidates geometry caches when storing rows and retires temporary lines. |
+
+The [session](../engine/src/session.rs) keeps the map slots and selection
+(`maps`, `open`). One successful write advances `revision` and `map_epoch`
+once. It clears current readings (`call`) and retires views, profiles
+(`along`), places, lists, search prefixes and reasons (`why` points to the
+last unclaimed reason). Handle counters, including `made`, prevent reuse.
+The session also keeps its comparison log (`comparisons`) and active
+and suspended judgements (`active`, `parents`).
+
+A refused load leaves those readings and counters alone. Even if it fails
+on another map, selecting the judged map again gives the same matched
+exceptions in `Judge.notes()` without another judgement. The
+[column tests](../tests/test_table_batches.py) check verdicts and sources.
+The [engine tests](../engine/src/tests.rs) also check the state that a
+snapshot leaves out, including the reader’s temporary handles.
+
 ## What the owner says
 
 The same choices apply to Python columns and Arrow fields. Give Python columns in row order and with the same length. `nulls` and `units` use source names, including any suffix.

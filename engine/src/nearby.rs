@@ -97,14 +97,14 @@ impl Item {
 }
 
 /// Only interior nodes need a box. The leaves test the items directly.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Part {
   around: Extent,
   /// Where the second half is. The first one follows this part.
   second: usize,
 }
 /// Where everything on a map lies. After an edit it is made anew.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Tree {
   things: Vec<Item>,
   high: Vec<Ecef>,
