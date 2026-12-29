@@ -11,10 +11,9 @@ from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
-from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
+from loxodrome.rules import Quantity, Schema, SchemaError, Thing
 from loxodrome.rules.drawing import Geometry
 from loxodrome.rules.errors import unique_names
-from loxodrome.rules.measurement import edited
 from loxodrome.rules.quantities import whole
 from loxodrome.rules.run import Covers, Map, Outcome
 from loxodrome.rules.schema import Property
@@ -85,6 +84,7 @@ def open_map(schema: Schema, **tables: Any) -> Map:
     covers = tables.pop("covers", None)
     kinds = {k.table: k for k in schema.kinds}
     batches = []
+    drawings: list[Any] = []
     # A table named recover remains a table. A flag cannot be table data.
     recover = tables.pop("recover") if isinstance(tables.get("recover"), bool) else False
     rows: dict[str, Any] | None = {"crs": "OGC:CRS84", "units": {}} if recover else None
@@ -93,41 +93,31 @@ def open_map(schema: Schema, **tables: Any) -> Map:
         if name not in kinds:
             raise SchemaError(f"{name}: expected a table of {', '.join(kinds)}")
         table = data if isinstance(data, Table) else Table(data)
-        batches.append(_read(schema, kinds[name], table, seen, rows))
+        batches.append(_read(schema, kinds[name], table, seen, rows, drawings=drawings))
     prefixed = any(batch.table.prefix for batch in batches)
     if prefixed:
         _connect(schema, batches, seen, rows, covers)
-    previous = core.selected()
-    on = Map(schema)
-    try:
-        if rows is not None:
-            if covers is not None:
-                rows["covers"] = covers
-            on.change(rows)
-            core.table_sources(batches)
-            return on
-        edited()
-        try:
-            core.load_tables(batches)
-        except ValueError as e:
-            raise SchemaError(str(e)) from None
-        if covers is not None:
-            on.change({"crs": "OGC:CRS84", "covers": covers})
-        if problems := on.findings:
-            problem = problems[0]
-            target = next(iter(problem["subjects"]), None)
-            for batch in batches:
-                if target in batch.ids:
-                    col = batch.names.get(problem["property"], batch.table.geometry)
-                    raise SchemaError(
-                        f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {problem['detail']}"
-                    )
-            raise SchemaError(problem["detail"])
-        return on
-    except BaseException:
-        on.close()
-        core.select(previous)
-        raise
+    del seen
+
+    # A later table can still refuse an id or a column. Only convert
+    # coordinates after every strict table has passed those checks.
+    def draw(index: int) -> Positions | None:
+        data = drawings[index]
+        return _positions_of(batches[index], data) if data is not None else None
+
+    if covers is not None:
+        if rows is None:
+            rows = {"crs": "OGC:CRS84"}
+        rows["covers"] = covers
+    result = Map._from_tables(schema, batches, rows, recover, draw)
+    if isinstance(result, Map):
+        return result
+    target = next(iter(result["subjects"]), None)
+    for batch in batches:
+        if target in batch.ids:
+            col = batch.names.get(result["property"], batch.table.geometry)
+            raise SchemaError(f"{batch.kind.table}.{col} row {batch.ids.index(target)} ({target}): {result['detail']}")
+    raise SchemaError(result["detail"])
 
 
 def to_arrow(outcome: Outcome, *, geometry: bool = False) -> Any:
@@ -176,6 +166,7 @@ class _Batch:
     positions: Positions | None
     number: int
     names: dict[str, str] = field(default_factory=dict)
+    units: dict[str, str] = field(default_factory=dict)
     numbers: list[tuple[int, list[float]]] = field(default_factory=list)
     texts: list[tuple[int, list[str | None], set[int]]] = field(default_factory=list)
     links: list[tuple[int, list[list[str] | None]]] = field(default_factory=list)
@@ -223,7 +214,13 @@ def _connect(
 
 
 def _read(
-    schema: Schema, kind: type[Thing], table: Table, seen: dict[str, type[Thing]], rows: dict[str, Any] | None
+    schema: Schema,
+    kind: type[Thing],
+    table: Table,
+    seen: dict[str, type[Thing]],
+    rows: dict[str, Any] | None,
+    *,
+    drawings: list[Any] | None = None,
 ) -> _Batch:
     name = kind.table
     if not isinstance(table.prefix, str) or not re.fullmatch("[!-~]{0,63}", table.prefix):
@@ -235,7 +232,7 @@ def _read(
     gp = sys.modules.get("geopandas")
     geoframe = gp is not None and isinstance(data, gp.GeoDataFrame)
     if arrow:
-        from ._arrow import as_table, column, geometry, storage
+        from ._arrow import as_table, column, storage
 
         try:
             # The inherited pandas stream cannot export geometry.
@@ -279,21 +276,9 @@ def _read(
     if spatial and arrow and geoframe and gp is not None and isinstance(table.data[table.geometry], gp.GeoSeries):
         storage(data, kind, table)
         data = {table.geometry: table.data[table.geometry]}
-        arrow = False
     if rows is not None:
         return _recover(schema, kind, table, data, raw, fields, rows, seen)
 
-    points = None
-    if spatial:
-        if arrow:
-            points = geometry(data, kind, table)
-        else:
-            try:
-                from ._positions import python_positions
-
-                points = python_positions(data[table.geometry], kind, table)
-            except ModuleNotFoundError as e:
-                raise ImportError("Install NumPy to read coordinates or loxodrome[shapely] for Shapely objects") from e
     expected_ids = len(raw)
     ids = []
     integer_ids = []
@@ -308,9 +293,7 @@ def _read(
         ids.append(key)
     if len(ids) != expected_ids:
         raise SchemaError(f"{name}.{table.id}: column length differs from its values")
-    batch = _Batch(table, kind, ids, len(table.prefix), integer_ids, points, schema.kinds.index(kind))
-    if points is not None and len(points.starts) != len(ids) + 1:
-        raise SchemaError(f"{name}.{table.geometry}: length differs from {table.id}")
+    batch = _Batch(table, kind, ids, len(table.prefix), integer_ids, None, schema.kinds.index(kind))
     for key, prop, values, units, policy in fields:
         where = f"{name}.{key}"
         batch.names[prop.name] = key
@@ -321,6 +304,7 @@ def _read(
                     f"{where}: expected one consistent unit from {list(prop.type.units)}, got {sorted(units)}"
                 )
             unit = units.pop()
+            batch.units[key] = unit
             factor = prop.type.factor(unit)
         elif units:
             raise SchemaError(f"{where}: this property has no unit")
@@ -345,7 +329,31 @@ def _read(
             batch.texts.append((prop.number, [None] * len(ids), set()))
         else:
             batch.numbers.append((prop.number, [math.nan] * len(ids)))
+    # A standalone batch is ready for the native loader. A whole map
+    # defers its drawings until the last header has been checked.
+    if drawings is not None:
+        drawings.append(data if spatial else None)
+    elif spatial:
+        batch.positions = _positions_of(batch, data)
     return batch
+
+
+def _positions_of(batch: _Batch, data: Any) -> Positions:
+    table = batch.table
+    if isinstance(data, Mapping):
+        try:
+            from ._positions import python_positions
+
+            points = python_positions(data[table.geometry], batch.kind, table)
+        except ModuleNotFoundError as e:
+            raise ImportError("Install NumPy to read coordinates or loxodrome[shapely] for Shapely objects") from e
+    else:
+        from ._arrow import geometry
+
+        points = geometry(data, batch.kind, table)
+    if len(points.starts) != len(batch.ids) + 1:
+        raise SchemaError(f"{batch.kind.table}.{table.geometry}: length differs from {table.id}")
+    return points
 
 
 _Field = tuple[str, Property, Any, set[str], str | None]
@@ -425,7 +433,13 @@ def _recover(
                 if policy == "unknown":
                     continue
             elif prop.links:
-                value = [_row_id(v) for v in value] if isinstance(value, (list, tuple)) else _row_id(value)
+                # JSON accepts a scalar as a singleton list. Letting it through
+                # here would skip source-id resolution in _connect.
+                if prop.several and not isinstance(value, (list, tuple)):
+                    raise SchemaError(f"{where} row {i}: expected a list of ids")
+                if not prop.several and isinstance(value, (list, tuple)):
+                    raise SchemaError(f"{where} row {i}: expected one id")
+                value = [_row_id(v) for v in value] if prop.several else _row_id(value)
             row[prop.name] = _json_cell(value)
         if prop.links:
             links: list[list[str] | None] = []

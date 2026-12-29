@@ -173,3 +173,29 @@ def test_judge_distinguishes_absent_and_empty_tables(tmp_path: Path) -> None:
     result = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 4 and "schema.missing_target" in result.stdout
     assert "table is absent" not in result.stdout
+
+
+def test_try_names_missing_starting_tables_even_when_a_link_passes(tmp_path: Path) -> None:
+    lox = Path(".venv/bin/lox").resolve()
+    (tmp_path / "rules").mkdir()
+    rule = "rules/post_near.py"
+    for path in ("schema.toml", rule, "rules/post_near.toml"):
+        (tmp_path / path).write_text((Path("tests/park") / path).read_text().replace("from tests.park.", "from "))
+    file = tmp_path / "park.json"
+    rows = dict(
+        crs="OGC:CRS84",
+        slide=[dict(id="S", geometry=[[0, 0], [10000, 0]], posts=["P"], age_group="all")],
+        post=[dict(id="P", geometry=[0, 0], age_group="all")],
+    )
+    file.write_text(json.dumps(rows))
+    cmd = [str(lox), "try", rule, "--map", str(file)]
+    missing = json.loads(subprocess.check_output([*cmd, "--json"], cwd=tmp_path))
+    assert missing["map"]["judged"] == 1 and missing["map"]["findings"] == 0
+    assert missing["map"]["missing_tables"] == {"net": ["post.near"]}
+    message = subprocess.check_output(cmd, cwd=tmp_path, text=True)
+    assert "net table is absent" in message and '"net": []' in message
+    file.write_text(json.dumps(dict(rows, net=[])))
+    complete = json.loads(subprocess.check_output([*cmd, "--json"], cwd=tmp_path))
+    assert "missing_tables" not in complete["map"]
+    assert complete["map"]["judged"] == 1 and complete["map"]["findings"] == 0
+    assert "net table is absent" not in subprocess.check_output(cmd, cwd=tmp_path, text=True)

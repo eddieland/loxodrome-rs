@@ -37,7 +37,7 @@ enum Override {
   Scope(String),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Window {
   pub(super) claim: Value,
   tables: Vec<Option<Arc<Outline>>>,

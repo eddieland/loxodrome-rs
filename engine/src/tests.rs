@@ -992,3 +992,257 @@ fn schema_kind_and_column_names_are_unambiguous() {
   }
   Schema::read(&schema().to_string()).unwrap();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_commits_once_and_preserves_rowless_state() {
+  use std::sync::Arc;
+
+  use crate::map::{ABSENT, Batch};
+  use crate::session::line_new;
+
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","right":[],"thing":[]}"#).unwrap();
+  let schema = Arc::clone(&map.schema);
+  let text = map.texts.number("garden");
+  let edit = map.edit;
+  let before = map.snapshot().unwrap();
+  // Make the empty spatial index before there is any drawing to find.
+  map.tree();
+  let slot = with(|s| s.hold_map(map));
+  let scratch = line_new();
+  let list = list_new();
+  list_add(list, 7.0);
+  let mut path = Batch {
+    kind: 0,
+    ids: vec!["A"],
+    starts: vec![0, 2],
+    lon_ndeg: vec![0, 10_000],
+    lat_ndeg: vec![0, 0],
+    ..Batch::default()
+  };
+  path.survey.heights = vec![1000, ABSENT];
+  let short = Batch {
+    kind: 3,
+    ids: vec!["B"],
+    starts: vec![0],
+    ..Batch::default()
+  };
+  let batches = [path, short];
+  let retained = |map: &Map| {
+    assert!(Arc::ptr_eq(&map.schema, &schema));
+    assert_eq!(map.texts.name(text), "garden");
+    assert_eq!(map.edit, edit);
+    assert_eq!(map.missing_table(4), None);
+    assert_eq!(map.missing_table(2), None);
+    assert_eq!(map.missing_table(3), Some("left"));
+  };
+  let (stamp, epoch) = with(|s| {
+    let before_stamp = (s.map_stamp(), s.map_epoch());
+    let loan = s.share().unwrap();
+    assert!(s.load_tables(&batches[..1]).unwrap_err().contains("shared"));
+    drop(loan);
+    assert!(s.load_tables(&batches).unwrap_err().contains("length"));
+    assert_eq!((s.map_stamp(), s.map_epoch()), before_stamp);
+    let map = s.map().unwrap();
+    retained(map);
+    assert_eq!(map.snapshot().unwrap(), before);
+    assert!(map.made.get(scratch as u32).is_some());
+    before_stamp
+  });
+  assert_eq!(list_at(list, 0), 7.);
+  with(|s| {
+    let map = s.load_tables(&batches[..1]).unwrap();
+    retained(map);
+    assert!(map.made.get(scratch as u32).is_none());
+    let a = map.ids.find("A").unwrap();
+    assert_eq!(map.kind(a), 0);
+    assert_eq!(map.source_row(a), Some(1));
+    assert_eq!(map.position(a, 1).unwrap().lon_ndeg, 10_000);
+    assert_eq!(map.height_um(a, 0), Some(1000));
+    assert_eq!(map.height_um(a, 1), None);
+    assert_eq!(map.tree().around(map.ecef(a), 0.), vec![a]);
+    let after = map.snapshot().unwrap();
+    assert_eq!(s.map_stamp(), (slot, stamp.1 + 1));
+    assert_eq!(s.map_epoch(), epoch + 1);
+    assert!(s.load_tables(&[]).unwrap_err().contains("fresh map"));
+    assert_eq!(s.map().unwrap().snapshot().unwrap(), after);
+    assert_eq!(s.map_stamp(), (slot, stamp.1 + 1));
+    assert_eq!(s.map_epoch(), epoch + 1);
+    assert_eq!(s.selected(), slot);
+  });
+  assert_eq!(list_count(list), -1);
+  crate::session::drop_map(slot);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_keeps_the_whole_maps_evidence_on_a_piece() {
+  use crate::map::{Batch, Cells, Incomplete};
+  let mut map = open();
+  map.piece_columns = vec![true, false, true, true, false, true];
+  map.incomplete.insert(3, Incomplete::Incoming("B".into()));
+  let columns = map.piece_columns.clone();
+  let incoming = map.incomplete.clone();
+  let mut session = crate::session::Session::default();
+  session.hold_map(map);
+  let mut thing = Batch {
+    kind: 2,
+    ids: vec!["A"],
+    starts: vec![0, 0],
+    cells: vec![(2, Cells::Links(vec![], vec![]))],
+    ..Batch::default()
+  };
+  assert!(session.load_tables(std::slice::from_ref(&thing)).is_err());
+  assert_eq!(session.map().unwrap().piece_columns, columns);
+  assert_eq!(session.map().unwrap().incomplete, incoming);
+  thing.cells[0].1 = Cells::Links(vec![Some((0, 0))], vec![]);
+  let loaded = session.load_tables(&[thing]).unwrap();
+  assert_eq!(loaded.piece_columns, columns);
+  assert_eq!(loaded.incomplete, incoming);
+  assert_eq!(loaded.blocked_incoming(0, 3), Some(("unknown_incoming", "B".into())));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_second_table_load_leaves_live_rows_rejections_and_readings_intact() {
+  use crate::map::{Batch, Cells, Text};
+
+  let map = open();
+  // The rejected line makes the next line's source row differ from its
+  // storage row. A long plan also lets us exercise the projection cache.
+  let mut paths = Batch {
+    kind: 0,
+    ids: vec!["short", "path"],
+    starts: vec![0, 1, 17],
+    lat_ndeg: vec![0; 17],
+    lon_ndeg: (0..17).map(|i| i * 1000).collect(),
+    ..Batch::default()
+  };
+  let plan = map.schema.of(0).find(|p| p.geometry()).unwrap();
+  paths
+    .survey
+    .fail(1, "path", plan, Some((0, 16, Value::Null)), "Missing heights".into());
+  let things = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![
+      (0, Cells::Numbers(vec![7., 8.])),
+      (1, Cells::Texts(vec![Text::Is("x"), Text::Is("y")])),
+      (2, Cells::Links(vec![Some((0, 1)), Some((1, 0))], vec!["B"])),
+    ],
+    ..Batch::default()
+  };
+  let mut session = crate::session::Session::default();
+  session.hold_map(map);
+  let map = session.load_tables(&[paths, things]).unwrap();
+  let path = map.ids.find("path").unwrap();
+  let a = map.ids.find("A").unwrap();
+  let b = map.ids.find("B").unwrap();
+  let from = drawn_at(0., 0., 0., [0., 0.]).unwrap();
+  nearest(map, &Home::at(&from), path, &from).unwrap();
+  let snapshot = map.snapshot().unwrap();
+  let check = |map: &Map| {
+    assert_eq!(map.source_row(path), Some(2));
+    assert_eq!(map.omitted[0].id, "short");
+    assert_eq!(map.validation("").unwrap().findings.len(), 2);
+    assert_eq!(map.number(a, 0), 7.);
+    assert_eq!(map.texts.name(map.text(b, 1)), "y");
+    assert_eq!(map.links(a, 2).unwrap(), [b]);
+    assert_eq!(map.links(b, 3).unwrap(), [a]);
+    assert!(map.projected.borrow().is_some());
+    assert_eq!(map.snapshot().unwrap(), snapshot);
+  };
+  check(map);
+  assert!(session.load_tables(&[]).unwrap_err().contains("fresh map"));
+  check(session.map().unwrap());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_reads_coordinates_only_after_headers_and_stops_at_the_first_error() {
+  use crate::map::{Batch, Survey};
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","right":[]}"#).unwrap();
+  let before = map.snapshot().unwrap();
+  let mut session = crate::session::Session::default();
+  session.hold_map(map);
+  let stamp = session.map_stamp();
+  let header = |kind, id| Batch {
+    kind,
+    ids: vec![id],
+    ..Batch::default()
+  };
+  let unread = |_| panic!("coordinates requested after a bad header");
+  for last in [header(3, "L"), header(0, "L"), header(255, "B"), header(3, "bad id")] {
+    assert!(
+      session
+        .try_load(|m| m.with_tables(vec![header(0, "L"), last], unread))
+        .is_err()
+    );
+  }
+  let mut read = Vec::new();
+  let tables = || vec![header(0, "L"), header(3, "P"), header(4, "Q")];
+  let line = || (vec![0, 2], vec![0, 0], vec![0, 1000], Survey::default());
+  let error = session.try_load(|m| {
+    m.with_tables(tables(), |i| {
+      read.push(i);
+      if i == 1 {
+        return Err("short buffer".into());
+      }
+      Ok(line())
+    })
+  });
+  assert_eq!(error.unwrap_err(), "short buffer");
+  assert_eq!(read, [0, 1]);
+  assert_eq!(session.map_stamp(), stamp);
+  assert_eq!(session.map().unwrap().snapshot().unwrap(), before);
+  session
+    .try_load(|m| {
+      m.with_tables(tables(), |i| {
+        if i == 0 {
+          return Ok(line());
+        }
+        Ok((vec![0, 1], vec![0], vec![1000], Survey::default()))
+      })
+    })
+    .unwrap();
+  assert_eq!(session.map().unwrap().ids.count(), 3);
+  assert_eq!(session.map_stamp().1, stamp.1 + 1);
+  assert!(
+    session
+      .try_load(|_| panic!("a populated map cannot be loaded again"))
+      .is_err()
+  );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_load_connects_batches_once_and_counts_source_rows_across_them() {
+  use crate::map::{Batch, Cells};
+  let row = |id, target| Batch {
+    kind: 2,
+    ids: vec![id],
+    starts: vec![0, 0],
+    cells: vec![(2, Cells::Links(vec![Some((0, 1))], vec![target]))],
+    ..Batch::default()
+  };
+  let mut session = crate::session::Session::default();
+  session.hold_map(open());
+  let stamp = session.map_stamp();
+  let mut batches = [row("A", "B"), row("B", "C"), row("A", "A")];
+  let error = session.load_tables(&batches).unwrap_err();
+  assert!(error.contains("row 3") && error.contains("A appears twice"), "{error}");
+  assert_eq!(session.map_stamp(), stamp);
+  assert_eq!(session.map().unwrap().ids.count(), 0);
+  batches[2] = row("C", "A");
+  let map = session.load_tables(&batches).unwrap();
+  for (i, id) in ["A", "B", "C"].into_iter().enumerate() {
+    let t = map.ids.find(id).unwrap();
+    assert_eq!(map.source_row(t), Some(i + 1));
+    assert_eq!(map.links(t, 2).unwrap(), &[(t + 1) % 3]);
+    assert_eq!(map.links(t, 3).unwrap(), &[(t + 2) % 3]);
+  }
+  assert_eq!(session.map_stamp().1, stamp.1 + 1);
+}

@@ -4,7 +4,7 @@
 use std::hash::{BuildHasher, RandomState};
 
 /// Texts or ids, each once. The assigned number remains stable across growth.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Names {
   text: String,
   ends: Vec<usize>,
