@@ -178,8 +178,7 @@ def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: boo
     if file.suffix == ".py":
         from loxodrome.rules.fuzz.resources import resources
 
-        with resources(origin):
-            status = build._compile(folder, file, base, module, True, explain=explain)
+        status = build._compile(folder, file, base, module, True, explain=explain, resources=resources(origin))
     else:
         tools = _typescript(origin, base.parent.parent)
         schema = folder / "schema.toml"

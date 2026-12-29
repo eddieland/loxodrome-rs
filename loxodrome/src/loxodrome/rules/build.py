@@ -6,6 +6,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from loxodrome.rules import core, folder
@@ -323,14 +324,26 @@ def _validate(files: list[Path]) -> int:
 
 
 def _compile(
-    use: Path, file: Path, base: Path, module: Path, lines: bool, *, explain: bool = False, coverage: bool = False
+    use: Path,
+    file: Path,
+    base: Path,
+    module: Path,
+    lines: bool,
+    *,
+    explain: bool = False,
+    coverage: bool = False,
+    resources: AbstractContextManager[None] | None = None,
 ) -> int:
     if not lines and (status := _validate([file])):
         return status
-    loaded = Use(use, file)
-    one = loaded.rule(str(file))
+    # A rule can read project resources while declaring examples. Output
+    # publication then needs the real filesystem, including temporary files.
+    with resources if resources is not None else nullcontext():
+        loaded = Use(use, file)
+        one = loaded.rule(str(file))
+        declared = one.said(loaded.schema)
     flags = ["--explain"] if explain else ["--lines"] if lines or coverage else []
-    return folder.compile_rule(file, base, module, one.said(loaded.schema), one.times, flags)
+    return folder.compile_rule(file, base, module, declared, one.times, flags)
 
 
 def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) -> int:
