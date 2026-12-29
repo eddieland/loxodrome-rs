@@ -199,7 +199,7 @@ test-rust:
 
 test-python: check measures
 	uv run lox check tests/park
-	uv run pytest -q
+	uv run pytest -q $(if $(workers),-n $(workers) --dist loadfile)
 
 .PHONY: library
 library: measures ## Check and test the Python package and loxodrome-rs: distances, and the types of loxodrome.rules
