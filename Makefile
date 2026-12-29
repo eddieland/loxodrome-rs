@@ -229,97 +229,50 @@ page/engine.wasm:
 	cargo build -q --locked --lib --profile small --target wasm32-unknown-unknown -p loxodrome-engine
 	cp $(WASM)/loxodrome_engine.wasm $@
 
-.PHONY: page
-page: types page/engine.wasm ## Build what the page needs, then open page/index.html from a server in this folder
+.PHONY: page page-rules
+page: types page/engine.wasm page-rules ## Build what the page needs, then open page/index.html from a server in this folder
+page-rules:
 	cargo run -q --locked -p loxodrome-schema -- layout example/playground/schema.toml > page/schema.json
 	uv sync -q --locked
 	$(call rust,example/playground,swing_room,page/swing_room.rs.wasm)
 	$(call script,example/playground,swing_room,page/swing_room.ts.wasm)
 	$(call module,example/playground/rules/swing_room.py,page/swing_room.py.wasm)
 
-.PHONY: test-wasm
-test-wasm: test-say-more test-try test-typescript page measures ## Judge the small map with what a page loads, in Node, and compare with Python
-	cargo run -q --locked -p loxodrome-schema -- layout tests/park/schema.toml > target/park.json
-	$(call module,tests/park/rules/net_tested.py,target/net_tested.py.wasm)
-	$(call module,tests/park/rules/post_near.py,target/post_near.py.wasm)
-	$(call module,tests/park/rules/post_passage.py,target/post_passage.py.wasm)
-	$(call module,tests/park/rules/post_strip.py,target/post_strip.py.wasm)
-	$(call module,tests/park/rules/post_load.py,target/post_load.py.wasm)
-	$(call module,tests/park/rules/chute_ends.py,target/chute_ends.py.wasm)
-	$(call module,tests/park/rules/chute_steep.py,target/chute_steep.py.wasm)
-	$(call module,tests/park/rules/chute_band.py,target/chute_band.py.wasm)
-	$(call rust,tests/park,chute_band,target/chute_band.rs.wasm)
-	$(call script,tests/park,chute_band,target/chute_band.ts.wasm)
-	$(call module,tests/park/rules/chute_run.py,target/chute_run.py.wasm)
-	$(call module,tests/park/rules/pit_size.py,target/pit_size.py.wasm)
-	$(call rust,tests/park,net_tested,target/net_tested.rs.wasm)
-	$(call rust,tests/park,post_near,target/post_near.rs.wasm)
-	$(call rust,tests/park,post_passage,target/post_passage.rs.wasm)
-	$(call rust,tests/park,post_strip,target/post_strip.rs.wasm)
-	$(call rust,tests/park,post_load,target/post_load.rs.wasm)
-	$(call rust,tests/park,chute_ends,target/chute_ends.rs.wasm)
-	$(call rust,tests/park,chute_steep,target/chute_steep.rs.wasm)
-	$(call rust,tests/park,chute_run,target/chute_run.rs.wasm)
-	$(call rust,tests/park,pit_size,target/pit_size.rs.wasm)
-	$(call module,tests/park/rules/pit_sides.py,target/pit_sides.py.wasm)
-	$(call rust,tests/park,pit_sides,target/pit_sides.rs.wasm)
-	$(call module,tests/park/rules/chute_drops.py,target/chute_drops.py.wasm)
-	$(call rust,tests/park,chute_drops,target/chute_drops.rs.wasm)
-	$(call module,tests/park/rules/post_rope.py,target/post_rope.py.wasm)
-	$(call module,tests/park/rules/slide_total.py,target/slide_total.py.wasm)
-	$(call module,tests/park/rules/slide_late.py,target/slide_late.py.wasm)
-	$(call module,tests/park/rules/chute_shade.py,target/chute_shade.py.wasm)
-	$(call module,tests/park/rules/post_clear.py,target/post_clear.py.wasm)
-	$(call module,tests/park/rules/chute_enters.py,target/chute_enters.py.wasm)
-	$(call module,tests/park/rules/chute_turns.py,target/chute_turns.py.wasm)
-	$(call rust,tests/park,post_rope,target/post_rope.rs.wasm)
-	$(call rust,tests/park,slide_total,target/slide_total.rs.wasm)
-	$(call rust,tests/park,chute_shade,target/chute_shade.rs.wasm)
-	$(call rust,tests/park,post_clear,target/post_clear.rs.wasm)
-	$(call rust,tests/park,chute_enters,target/chute_enters.rs.wasm)
-	$(call rust,tests/park,chute_turns,target/chute_turns.rs.wasm)
-	$(call rust,tests/park,post_doubles,target/post_doubles.rs.wasm)
-	$(call rust,tests/park,post_stops,target/post_stops.rs.wasm)
-	$(call rust,tests/park,post_keeps,target/post_keeps.rs.wasm)
-	$(call script,tests/park,net_tested,target/net_tested.ts.wasm)
-	$(call script,tests/park,post_near,target/post_near.ts.wasm)
-	$(call script,tests/park,post_passage,target/post_passage.ts.wasm)
-	$(call script,tests/park,post_strip,target/post_strip.ts.wasm)
-	$(call script,tests/park,post_load,target/post_load.ts.wasm)
-	$(call script,tests/park,chute_ends,target/chute_ends.ts.wasm)
-	$(call script,tests/park,chute_steep,target/chute_steep.ts.wasm)
-	$(call script,tests/park,chute_run,target/chute_run.ts.wasm)
-	$(call script,tests/park,pit_size,target/pit_size.ts.wasm)
-	$(call script,tests/park,pit_sides,target/pit_sides.ts.wasm)
-	$(call script,tests/park,chute_drops,target/chute_drops.ts.wasm)
-	$(call script,tests/park,post_rope,target/post_rope.ts.wasm)
-	$(call script,tests/park,slide_total,target/slide_total.ts.wasm)
-	$(call script,tests/park,chute_shade,target/chute_shade.ts.wasm)
-	$(call script,tests/park,post_clear,target/post_clear.ts.wasm)
-	$(call script,tests/park,chute_enters,target/chute_enters.ts.wasm)
-	$(call script,tests/park,chute_turns,target/chute_turns.ts.wasm)
-	$(call script,tests/park,post_doubles,target/post_doubles.ts.wasm)
-	$(call script,tests/park,post_stops,target/post_stops.ts.wasm)
-	$(call script,tests/park,post_fills,target/post_fills.ts.wasm)
-	$(call script,tests/park,post_counts,target/post_counts.ts.wasm)
-	$(call module,tests/park/rules/post_room.py,target/post_room.py.wasm)
-	$(call rust,tests/park,post_room,target/post_room.rs.wasm)
-	$(call script,tests/park,post_room,target/post_room.ts.wasm)
-	$(call module,tests/park/rules/chute_grade.py,target/chute_grade.py.wasm)
-	$(call rust,tests/park,chute_grade,target/chute_grade.rs.wasm)
-	$(call script,tests/park,chute_grade,target/chute_grade.ts.wasm)
+# Fixtures in all three languages and the cases specific to one or two.
+say_more = post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
+park_all = $(say_more) net_tested post_near post_passage post_strip post_load chute_ends chute_steep chute_band chute_run \
+           pit_size pit_sides chute_drops post_rope slide_total chute_shade post_clear chute_enters chute_turns post_room chute_grade
+park_rs = $(park_all) post_doubles post_stops post_keeps
+park_ts = $(park_all) post_doubles post_stops post_fills post_counts
+park_py = $(park_all) slide_late
+
+park_modules = $(foreach name,$(1),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true
+park_rust = $(foreach name,$(1),$(call rust,tests/park,$(name),target/$(name).rs.wasm) && ) true
+park_scripts = $(foreach name,$(1),$(call script,tests/park,$(name),target/$(name).ts.wasm) && ) true
+
+.PHONY: test-say-more
+test-say-more: types measures
+	$(call park_modules,$(say_more))
+	$(call park_rust,$(say_more))
+	$(call park_scripts,$(say_more))
+
+.PHONY: park-sources park-rust park-layout
+park-layout:
+	$(schema) layout tests/park/schema.toml > target/park.json
+park-sources: park-layout
+	$(call park_modules,$(park_py))
+	$(call park_scripts,$(park_ts))
+park-rust:
+	$(call park_rust,$(park_rs))
+
+.PHONY: test-wasm wasm-checks
+test-wasm: types measures test-try test-typescript page park-sources park-rust wasm-checks ## Judge the small map with what a page loads, in Node, and compare with Python
+wasm-checks:
 	node tests/wasm.mjs
 	node tests/along.mjs
 	node tests/when.mjs
 	node tests/page-profile.mjs
 	node tests/mistakes.mjs
-
-say_more = post_tether slide_offset chute_crossings chute_surveys post_depth frame_posts frame_sheet post_pair post_apron chute_bare
-.PHONY: test-say-more
-test-say-more: types measures
-	$(foreach name,$(say_more),$(call module,tests/park/rules/$(name).py,target/$(name).py.wasm) && ) true
-	$(foreach name,$(say_more),$(call rust,tests/park,$(name),target/$(name).rs.wasm) && ) true
-	$(foreach name,$(say_more),$(call script,tests/park,$(name),target/$(name).ts.wasm) && ) true
 
 .PHONY: test-random-rules
 test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.wasm ## Compare generated rules in three languages [seed=0 count=48]
@@ -327,21 +280,27 @@ test-random-rules: node_modules/.package-lock.json page/engine.wasm page/pieces.
 	cargo build -q --locked -p loxodrome-schema -p loxodrome-compiler
 	$(if $(CI),timeout 120s) node tests/random_rules/run.mjs $(if $(count),$(or $(seed),0) $(count),$(seed))
 
-.PHONY: test-native
-test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules ## Judge with the same modules outside of a browser, and compare with Python
+.PHONY: test-native host-checks piece-checks explain-checks replay-checks combinations host-bin
+test-native: test-wasm test-geometry test-profile page/pieces.wasm test-random-rules explain-checks host-checks piece-checks replay-checks ## Judge with the same modules outside of a browser, and compare with Python
+explain-checks:
 	.venv/bin/python -m tests.test_explain
+host-bin:
 	cargo build -q --locked -p loxodrome-host
+combinations:
+	.venv/bin/python -m tests.test_combinations > target/combinations.json
+host-checks: host-bin combinations
 	node tests/native.mjs
 	node --experimental-strip-types tests/results.mjs
 	node tests/numbers.mjs
-	.venv/bin/python -m tests.test_combinations > target/combinations.json
 	node tests/combinations.mjs
-	node --experimental-strip-types tests/pieces.mjs
 	node tests/bad-rows.mjs
 	node tests/bad-row-pairs.mjs
 	node tests/coverage-pairs.mjs
 	node tests/windows.mjs
+replay-checks: combinations
 	cargo test -q --locked -p loxodrome-host --test pieces replay_ -- --ignored
+piece-checks: host-bin
+	node --experimental-strip-types tests/pieces.mjs
 
 .PHONY: test-page
 test-page: page ## Compare the page with Python in Chromium. Needs Playwright, installed globally
