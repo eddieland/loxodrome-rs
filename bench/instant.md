@@ -3,9 +3,10 @@
 The command here is `lox watch`, running the park's **post.clear** in
 [Python](../tests/park/rules/post_clear.py), [TypeScript](../tests/park/rules/post_clear.ts)
 and [Rust](../tests/park/rules/post_clear.rs).
-The original watcher already kept the map on a source save. Its Python path builds with line information,
-runs the examples and judges the map. It skips the formatter and external type checker
-used by some other commands. Timings of a separate `make try` include different work.
+The original watcher already kept the map on a source save. Its Python path
+builds with line information, runs the examples and judges the map. It skips
+the formatter and external type checker used by some other commands.
+Timings of a separate `make try` include different work.
 
 ## Repeat on Linux
 
@@ -73,7 +74,28 @@ instead of `--repeat`. Each run of successive edits contributes its first
 cold observation too. The two Rust cold starts per revision are single
 observations, one per size. The private Cargo target starts empty each time.
 
-### Python saves without a memory sampler
+### What appears at the terminal
+
+Run `.venv/bin/python bench/instant_terminal.py > target/terminal.jsonl`
+and `.venv/bin/python bench/instant.py --table < target/terminal.jsonl` on
+each revision. Copy [the terminal driver](instant_terminal.py) alongside
+`instant.py` on the baseline. This runs the Python rule with plain
+`lox watch`. The first three one-shot runs establish the exact initial
+message and the two possible changes. Each of 101 new radii must then
+produce the expected two lines for P0 and P1. The clock stops on the
+last byte. It excludes memory sampling and screen rendering.
+
+| Rows | Saves each | Before ms, median / p95 | Watch ms, median / p95 |
+| ---: | ---: | ---: | ---: |
+| 32 | 101 | 239.7 / 357.4 | 82.1 / 130.2 |
+| 100,000 | 101 | 579.4 / 911.9 | 260.1 / 397.1 |
+
+The small park beat 300 ms at p95. Only 82 of 101 saves finished in
+under 100 ms. On the large park 82 of 101 finished in under 300 ms.
+All 202 terminal replies matched the baseline. The runs below request
+the full JSON report. Timings varied between series, particularly at p95.
+
+### Python JSON saves without a memory sampler
 
 The parent reads one complete JSON line from the pipe. This longer run
 leaves out the extra thread walking `/proc` for memory every 10 ms.
@@ -143,6 +165,14 @@ a save. An earlier version held the TypeScript checker during the first
 large load and reached 355 MiB. Watch now releases it before loading a
 map of at least 1 MiB and pays to start it again at the next source edit.
 The samples give no memory bound for a different rule or map.
+
+### An experiment left out
+
+I tried keeping a digest of unchanged dependencies across edits and
+omitting identical, unique findings before grouping the diff. The same
+101-save JSON run gave 73.5 / 155.8 ms on 32 rows and 245.5 / 304.5 ms on
+100,000. The 51 map edits took 331.7 / 678.9 ms. The small change to the
+large rule time and worse map-edit tail did not justify the extra paths.
 
 ## Where the time went before the change
 
