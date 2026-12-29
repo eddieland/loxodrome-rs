@@ -313,7 +313,7 @@ piece-checks: host-bin
 # Rust test binaries run one at a time too. Tests that start threads still do.
 .PHONY: ci-rust ci-python ci-surveys ci-packages
 ci-rust: export RUST_TEST_THREADS := 1
-ci-rust: check-docs lint-rust test-rust
+ci-rust: measures check-docs lint-rust test-rust
 ci-python: workers = 3
 ci-python: lint-python test-python
 ci-surveys: test-typescript test-geometry test-random-rules
