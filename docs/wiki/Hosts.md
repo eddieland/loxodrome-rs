@@ -102,7 +102,7 @@ The schema, rows and report cross the boundary as text through one function, `ca
 
 ### Rounds
 
-[`when.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/when.mjs) runs each rule at its time while somebody drags a swing. For the timing targets and API see the [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#when-a-rule-runs).
+[`when.mjs`](https://github.com/eddieland/loxodrome-rs/blob/main/page/when.mjs) runs each rule at its time while somebody drags a swing. For the timing targets and API see the [guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/packages.md#when-a-rule-runs).
 
 - **Measure in the page.** Map size and hardware affect the cost. The rule's `when` is the earliest time it can run.
 - **The middle of five rounds counts.** One slow round is mostly something else that the browser did.
