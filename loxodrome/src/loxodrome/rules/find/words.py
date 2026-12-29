@@ -51,8 +51,8 @@ def lines(file: Path, section: Record, schema: Path) -> list[Line]:
 
     # A lowered helper can be invisible in the author's wording. Keep the
     # evidence separate from the actual title and from map dependencies.
-    if section.get("reachable") or "reachable" in tokens(rule["text"]):
-        add("operation", "reachable: connected things downstream through links, breadth first", file)
+    if section.get("reachable") or re.search(r"\breachable\b", rule["text"], re.IGNORECASE):
+        add("operation", "reachable: connected things downstream through links, by hop count", file)
     if section.get("in_order"):
         add("operation", "in_order: first by id, stable sort with ties by id", file)
     add("id", rule["id"], file)

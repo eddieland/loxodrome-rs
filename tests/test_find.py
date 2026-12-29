@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from loxodrome.rules.find import words
 from loxodrome.rules.fuzz.builds import _module
 
 LOX = Path(".venv/bin/lox").resolve()
@@ -490,3 +491,11 @@ def test_find_connected_and_downstream(compiled: Path) -> None:
     assert "walk.sideways" in hits(
         compiled, "Walk.beside", "Walk.left", "Walk.right", "Edging.left_of", "Edging.right_of"
     )
+
+
+def test_downstream_from_a_description_without_a_marker(tmp_path: Path) -> None:
+    rule = dict(id="walk.route", text="Reachable walks", limit={}, numbers=[])
+    lines = words.lines(tmp_path / "walk.wasm", dict(rule=rule), tmp_path / "schema.toml")
+    corpus = words.Corpus({"walk.route": lines})
+    assert corpus.search("downstream", "walk.route")
+    assert not corpus.search("first by id", "walk.route")
