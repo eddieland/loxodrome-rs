@@ -45,9 +45,10 @@ the verdict.
 +about = "Intended age group. Null means no designation. Omit if unknown."
 ```
 
-**One decision for Eddie.** When a survey says a swing has −1 seats,
-should a rule that only measures the beam still run? I would keep the beam
-and block reads of the count. Decide that before adding property ranges.
+**Eddie’s decision, 29 December 2026.** When a survey says a swing has
+−1 seats, keep the swing. A rule that measures only its beam still runs.
+Only rules that read the count give no verdict. [How ranges would work](#property-ranges-after-010)
+follows the evidence below.
 
 ---
 
@@ -307,6 +308,49 @@ comparison exceeds the cost of parsing a new key. Look at
 [required counts and damaged heights](geometry.md) for two useful precedents.
 Profiles can adjust the severity of schema findings. That does not restore
 missing evidence.
+
+### Property ranges after 0.1.0
+
+Add one line under `[kind.Swing.seats]` in the playground and one under
+`[kind.Net.tested_with]` in the park, respectively.
+
+```toml
+range = { at_least = 0 }                  # seats, a whole number
+```
+
+```toml
+range = { at_least = 0, at_most = 12.5 }  # test weight, in the declared kg
+```
+
+Either end may stand alone. Both are inclusive. Accept signed integers for
+whole numbers and finite numbers for quantities. Compare in whole base
+units after the [usual conversion](../contract.md#what-a-word-gives) on each
+side, rounding halves away from zero. Reject an empty range, reversed
+ends, overflow, extra keys and other types. A bare `at_least` already
+counts links. A pair like `[0, 4]` needs a convention for an open end.
+Keep safety limits, exceptions and their reasons in rules.
+
+Check each supplied value once in the engine, after conversion from rows
+or tables, or directly in base units from a packed map. Keep the row and
+its links. Give one `schema.out_of_range/S@seats` finding at the source
+row, even with no rules. A read in Python, Rust or TypeScript gives a gap
+with reason `out_of_range` and that finding as its cause. Never clamp,
+substitute zero or record a pass. A skipped read has no effect. Missing
+values keep their existing reasons. A corrected value clears the finding.
+
+Omit `range` entirely when unused. Keep format 3, the digest and all three
+generated files byte for byte for those schemas. Otherwise include the
+normalised bounds in the digest, rebuild modules and repack maps. No
+getter needs a new type. In [`lox schema-change`](schema-change.md), mark
+readers **LOOK AT IT** and unrelated rules **FITS**. Name the column, ends,
+unit and line. Adding or tightening a bound can invalidate old data
+(exit 1). Widening or removing one can restore verdicts (advice, exit 0).
+
+**Compatibility test before implementation.** A format 3 engine must
+refuse a ranged layout it cannot enforce, even with a matching digest.
+If it accepts one, reserve format 4 for ranged layouts and stop for a
+decision. A blanket bump would change every digest because it includes
+`format`. Supporting both would change the project's single-format policy.
 
 ## 3. Generated code
 
@@ -627,7 +671,7 @@ byte. All six gave `8b4687cc16845638` for Park and `d0e101edddf5a5b1`
 for Quarry. Isolation keeps neighbouring helpers and compiled measurements
 constant. Source lines are supposed to change.
 
-The [contract](../contract.md#what-a-digest-is) and
+The [contract](../contract.md#what-a-word-gives) and
 [digest implementation](../digest/src/lib.rs) exclude descriptions,
 class spelling, author version, words and measurements from the layout
 digest. Names of data tables and columns, slot order, choice order,
