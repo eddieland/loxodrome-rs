@@ -51,7 +51,8 @@ For a join import `line_through` from `loxodrome.rules` and
 
 Repeat the start to close a ring. Call `own_crossings` on the ring to
 include both joins. A collapsed line or a vertex over 20 km from the
-start gives a gap. Never search from this line or its pins.
+start gives a gap. Check each required side separately. A collapsed
+side can leave a simple triangle. Never search from this line or its pins.
 
 Fix each `wrong` against the request. A `look` can mean that a different
 limit still fits all examples. Remove `--once --json` to watch saves.

@@ -47,7 +47,10 @@ impl Session {
     let (reason, line) = match error {
       Error::Limit => return,
       Error::Short(line) => (TOO_SHORT, line),
-      Error::Height(line) => (MISSING_HEIGHT, line),
+      Error::Height(line, index) => {
+        let source = self.map().and_then(|m| m.made.get(line)?.missing_height(index));
+        (MISSING_HEIGHT, source.unwrap_or(line))
+      }
     };
     let subject = if line < made::FIRST {
       line
@@ -334,6 +337,39 @@ mod tests {
     let back = along_open(2, side(&[1]), -1);
     let end = along_stat(back, 4, 0.);
     assert_eq!(reading_length(along_read(back, 2, end), 0), 700_000.);
+  }
+
+  #[test]
+  fn missing_height_follows_the_source_through_a_second_join() {
+    use crate::session::{line_add, line_length, line_new, place_along, place_on};
+
+    let mut map = open();
+    crate::rows::edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","line":[
+      {"id":"A","plan":[[0,0,700],[0,1000,800]]},
+      {"id":"B","plan":[[1000,0,null],[1000,1000,null]]}
+    ]}"#,
+    )
+    .unwrap();
+    with(|s| s.hold_map(map));
+    begin(0, -1);
+    let join = line_new();
+    line_add(join, place_on(0, 0));
+    line_add(join, place_on(1, 0));
+    let middle = place_along(join, line_length(join) / 2.);
+    assert_eq!(place_thing(middle), 0);
+    let next = line_new();
+    line_add(next, middle);
+    line_add(next, place_on(0, 1));
+    let profile = along_open(2, side(&[next]), -1);
+    assert_eq!(reading_length(along_read(profile, 2, line_length(next)), 0), 800_000.);
+    assert_eq!(along_read(profile, 2, 0.), -1);
+    let n = why();
+    with(|s| {
+      let gap = s.reason(n).unwrap();
+      assert_eq!((gap.reason, gap.subject), (MISSING_HEIGHT, 1));
+    });
   }
 
   #[test]

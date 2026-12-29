@@ -15,7 +15,9 @@ pub struct Line {
   pub positions: Vec<GridPosition>,
   /// Cartesian metres on the ellipsoid. Survey height stays separate.
   pub ecef: Vec<Ecef>,
-  heights_um: Vec<Option<i64>>,
+  // Keep the source of a missing height, even when a vertex comes from
+  // the middle of a join whose first end has a known height.
+  heights_um: Vec<Result<i64, Thing>>,
   broken_surveys: Vec<Option<Thing>>,
   /// For each position the thing that it lay on.
   things: Vec<Thing>,
@@ -24,7 +26,11 @@ pub struct Line {
 impl Line {
   /// Whole micrometres, or `None` for a missing sample or index.
   pub fn height_um(&self, index: usize) -> Option<i64> {
-    *self.heights_um.get(index)?
+    self.heights_um.get(index)?.ok()
+  }
+
+  pub(crate) fn missing_height(&self, index: usize) -> Option<Thing> {
+    self.heights_um.get(index)?.err()
   }
 }
 /// Scratch storage for the current judgement. Keep handles only for that
@@ -92,7 +98,15 @@ impl Map {
   /// # Panics
   /// If a forged or stale place indexes beyond a live temporary line.
   pub fn lengthen(&mut self, line: Thing, place: &Place) -> Option<Known<usize>> {
-    let height = place.height_um(self);
+    let height = place.height_um(self).map(|um| um.round() as i64).ok_or_else(|| {
+      let Some(source) = self.made.get(place.thing) else {
+        return place.thing;
+      };
+      source
+        .missing_height(place.index)
+        .or_else(|| source.missing_height((place.index + 1) % source.positions.len()))
+        .unwrap_or(place.thing)
+    });
     let broken = self.broken_sample(place);
     let thing = self.owner(place).unwrap_or(place.thing);
     let at = line.checked_sub(FIRST + self.made.before)?;
@@ -104,7 +118,7 @@ impl Map {
     {
       return Some(Err(TooShort(thing)));
     }
-    line.heights_um.push(height.map(|um| um.round() as i64));
+    line.heights_um.push(height);
     line.broken_surveys.push(broken);
     line.positions.push(place.position);
     line.ecef.push(place.ecef);

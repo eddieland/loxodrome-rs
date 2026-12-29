@@ -81,8 +81,10 @@ hits = own_crossings(ring)
 ```
 
 The joins can cross even when neither kerb touches the other.
-For a simple outline first check that each kerb has some extent in plan,
-as in the [park rule](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py).
+`line_through` checks the whole path for two distinct places on the
+plan grid. A collapsed kerb and a good one can still form a simple
+triangle. The [park rule](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py)
+checks each kerb separately for that reason.
 
 For a pin between the kerbs, take half the length three times.
 The first two places are on the kerbs. The third is on the join.
@@ -107,8 +109,10 @@ Give at least two places from this judgement, in order. Use
 `kerb.start()` for a place, since `kerb.geometry.start()` gives a
 survey vertex. Repeats are kept. A line that shrinks to one point on
 the plan grid or has a place over 20 km from the first gives
-`too_short`. Height profiles use the available samples. A missing
-sample stays missing. Use the line for measurements, never as
+`too_short`. You can measure the plan even if both kerbs lack heights.
+A height at a vertex needs only that sample. Between vertices it needs
+both. A `missing_height` gap names the source kerb in `about`. The walk
+remains the subject. Use the line for measurements, never as
 the centre of a nearby search, even through a place on it.
 
 [Test a rule](test.md) · [Rule reference](rules.rst)

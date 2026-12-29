@@ -458,7 +458,10 @@ on it stops the rule. Use original drawings for searches and stations.
 
 Copy the height at each input station, rounded to whole micrometres,
 halves away from zero. Interpolation needs both observations. Preserve
-missing samples and broken surveys for height profiles. Construction
+missing samples and broken surveys for height profiles. A required
+missing sample gives `missing_height` with its source drawing in `about`,
+even through a second construction. If both ends are missing, use the
+first required sample in walking order. Construction
 does no datum conversion. Only compare heights in a common datum.
 The plan works without heights.
 

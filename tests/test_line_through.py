@@ -30,7 +30,7 @@ def _kerbs() -> list[Kerb]:
 
 def test_repeat_close_cross_and_reuse_a_place() -> None:
     with closing(Map.of_rows(PARK.schema, json.loads(WALKS.read_text()))):
-        a, b, c, d, far, _, pole = _kerbs()
+        a, b, c, d, far, _, _ = _kerbs()
         core.begin(far._n, -1)  # The judgement plane is half a world away.
         assert not crossings(a, b) and not own_crossings(a) and not own_crossings(b)
         retraced = line_through([a.start(), a.end(), a.start()])
@@ -50,9 +50,20 @@ def test_repeat_close_cross_and_reuse_a_place() -> None:
         assert heights(unknown).at(mm(0)).value == mm(1500)
         with pytest.raises(NoVerdict):
             heights(unknown).mean()
-        for places in [[mid, mid], pole.places(), [mid, c.end(), far.start()]]:
+        for places in [[mid, mid], [mid, c.end(), far.start()]]:
             with pytest.raises(NoVerdict):
                 line_through(places)
+
+
+def test_one_collapsed_kerb_can_leave_a_simple_triangle() -> None:
+    with closing(Map.of_rows(PARK.schema, WALKS.read_text())):
+        *_, right, left = _kerbs()
+        core.begin(left._n, -1)
+        with pytest.raises(NoVerdict) as gap:
+            line_through(left.places())
+        assert (gap.value.reason, gap.value.about) == ("too_short", "polar")
+        ring = line_through(left.places() + right.places()[::-1] + [left.start()])
+        assert not own_crossings(ring)
 
 
 def test_short_inputs_and_expired_places_stop() -> None:
@@ -114,7 +125,7 @@ def test_replay_a_passing_pin_after_the_line_expires() -> None:
         assert [p["lat_ndeg"] for p in finding["constructed"]] == [27132, 0]
 
 
-def _probe(tmp_path: Path, body: str) -> dict[str, Any]:
+def _probe(tmp_path: Path, body: str, walk: str = "W") -> dict[str, Any]:
     builds = Builds(tmp_path)
     folder = Path("tests/park")
     builds.stage(folder)
@@ -134,7 +145,7 @@ EXAMPLES = []
 ''')
     engine = core.Fuzzer(PARK.schema.layout, [builds.module(file, use=folder)], [], {})
     rows = json.loads(WALKS.read_text())
-    rows["walk"] = rows["walk"][:1]
+    rows["walk"] = [row for row in rows["walk"] if row["id"] == walk]
     return dict(json.loads(engine.run(json.dumps(rows), "whole", "", [[], []])))
 
 
@@ -142,6 +153,13 @@ EXAMPLES = []
 def test_even_a_dynamic_short_list_stops(tmp_path: Path, points: str) -> None:
     result = _probe(tmp_path, f"ring = line_through({points})")
     assert "two places" in result["stopped"]
+
+
+def test_repeats_alone_give_a_gap_in_a_compiled_rule(tmp_path: Path) -> None:
+    result = _probe(tmp_path, "ring = line_through([left.start(), left.start()])")
+    assert not result["passed"] and not result["findings"]
+    [gap] = result["gaps"]
+    assert (gap["reason"], gap["about"]) == ("too_short", "WL")
 
 
 def test_name_a_source_explicitly(tmp_path: Path) -> None:
@@ -158,9 +176,21 @@ def test_a_search_needs_an_origin_on_the_map(tmp_path: Path, search: str, origin
     assert "not on the map" in result["stopped"]
 
 
-def test_missing_heights_do_not_pass_in_a_compiled_rule(tmp_path: Path) -> None:
-    result = _probe(tmp_path, "ring = line_through(left.places())\n    high = heights(ring).max()")
-    assert not result["passed"] and result["gaps"][0]["reason"] == "missing_height"
+@pytest.mark.parametrize(
+    ("walk", "read", "source"),
+    [
+        ("W", "at(mm(0)).value", "WL"),
+        ("W", "at(ring.length()).value", "WR"),
+        ("S", "at(ring.length() * 0.5).value", "SR"),
+        ("S", "max().value", "SR"),
+    ],
+)
+def test_missing_height_names_the_kerb(tmp_path: Path, walk: str, read: str, source: str) -> None:
+    body = f"ring = line_through([left.start(), walk.right.start()])\n    high = heights(ring).{read}"
+    result = _probe(tmp_path, body, walk)
+    assert not result["passed"] and not result["findings"]
+    [gap] = result["gaps"]
+    assert (gap["reason"], gap["about"], gap["subjects"]) == ("missing_height", source, [walk])
 
 
 def test_inspect_the_two_rules_with_only_the_installed_tools(tmp_path: Path) -> None:

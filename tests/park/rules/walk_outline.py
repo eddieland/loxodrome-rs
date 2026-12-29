@@ -7,6 +7,7 @@ from tests.park.kinds import Kerb, Walk, own_crossings
 def walk_outline(walk: Walk) -> Measured:
     """The kerbs and their joins must enclose one simple area."""
     left, right = walk.left, walk.right
+    # One collapsed kerb can leave a simple triangle with no crossings.
     for side in [left, right]:
         if all(side.start().distance_to(p) == mm(0) for p in side.places()):
             raise NoVerdict("too_short", side)

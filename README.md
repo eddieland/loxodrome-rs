@@ -288,7 +288,8 @@ Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for
 
 A Python rule can join places from different drawings with
 `line_through([a, b])` from `loxodrome.rules`. Use the line in this
-judgement, including for a pin between the drawings. See the
+judgement, including for a pin between the drawings. A missing height
+stays unknown and a gap identifies the source drawing. See the
 [walk outline and middle](docs/python/write.md#join-places).
 TypeScript has `lineThrough` and Rust has `AnyLine::through`.
 
