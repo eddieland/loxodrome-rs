@@ -22,7 +22,7 @@ from loxodrome.rules.load import Loaded, Use, check_duplicates, rule_ids
 from loxodrome.rules.schema import Schema
 
 # Bound the type checker's working set and the size of a retry after a bad file.
-_BATCH = 64
+_BATCH = 320
 
 
 @dataclass

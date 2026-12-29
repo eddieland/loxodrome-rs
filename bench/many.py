@@ -153,11 +153,11 @@ def check_times() -> None:
             generate(folder, count)
             for state in ("cold", "unchanged"):
                 start = time.monotonic()
-                status, output, error, _ = run(folder, "check", folder.name)
+                status, output, error, peak = run(folder, "check", folder.name)
                 seconds = time.monotonic() - start
                 if status or output.count("ok    tray.") != count:
                     raise RuntimeError(f"{status=}\n{error[-1200:]}\n{output[:600]}")
-                print(f"{count:3} {state:9} {seconds:.3f} s", flush=True)
+                print(f"{count:3} {state:9} {seconds:.3f} s {peak / 1024:.1f} MiB", flush=True)
 
 
 def main() -> None:

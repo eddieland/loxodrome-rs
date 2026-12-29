@@ -64,7 +64,7 @@ An example with no findings can also mean the rule skipped a comparison.
 
 ## What changed
 
-One process loads a folder. It checks types and formats up to 64 files at a time.
+One process loads a folder. It checks types and formats up to 320 files at a time.
 If one fails it checks the survivors again. It remembers successful compiles
 under `target/try`. It checks the compiler, sources including helpers and
 generated kinds, settings, schema, examples, budget, build mode and output
@@ -83,9 +83,22 @@ starts in a fresh directory without generated kinds, tool caches or modules.
 The second process checks the same files unchanged. Both runs include CLI
 startup and use three examples per rule. Neither includes installation.
 
-Median wall seconds over three runs per version on Linux x86-64, four CPUs,
-Python 3.12.14. Each pair gives **cold / unchanged**. Using the same script
-and interpreter, alternate the installed code from `41f0c76` and this build.
+With 300 rules, raising the batch size from 64 to 320 cut the median cold
+check from 9.09 s to 7.45 s and the median unchanged check from 5.15 s to
+4.25 s. Cold peak memory of the largest process rose from 96 to 103 MiB.
+The two sizes alternated twice on the same code, each time with one cold
+check and three unchanged checks on Linux x86-64 with four CPUs and Python
+3.12.14.
+
+At this size the larger batch starts the tools once instead of five times.
+One bad file can make up to 319 neighbours repeat validation. Python imports
+and examples can read inputs outside the compiler's source list, so a module
+cache hit cannot prove a verdict.
+
+The original comparison of Python alone (`41f0c76`) and the first compiled
+check (`0ebb65d`, 64 files per batch) used the same script and interpreter
+for both versions. Each pair gives median **cold / unchanged** wall seconds
+over three runs on Linux x86-64 with four CPUs and Python 3.12.14.
 
 - 1 rule went from 0.203 / 0.183 to 2.830 / 0.564.
 - 30 rules went from 0.255 / 0.302 to 2.788 / 1.226.
