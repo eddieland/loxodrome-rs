@@ -113,6 +113,81 @@ without edits. In the passing run the third long-slide call took
 2.634 µs. Use the step and position counts as well as the ranking
 when investigating this test.
 
+## Checking rule bytes and reports after the input fixes
+
+I used the pinned toolchain on `e55fac8` and `18c7478`. After
+`make test-native`, I saved these files under the same relative paths
+and ran `cmp` on each pair. All 108 matched. This covers 34 Python,
+36 Rust and 37 TypeScript rule modules, plus the park measurements.
+The engine and pieces modules contain the changed host interface and
+are outside this comparison.
+
+```sh
+find page target tests/park/measures -maxdepth 1 -type f \
+  \( -name '*.rs.wasm' -o -name '*.py.wasm' -o -name '*.ts.wasm' \
+     -o -name 'park-measures.wasm' \) | LC_ALL=C sort | xargs sha256sum | sha256sum
+# 3955595bcf244b8e45b3af3cbbfac031eb3b911881b2b0d5478567ffcdad91d2
+```
+
+I saved `target/debug/lox-judge` standard output unchanged, including
+whitespace, and compared all 39 pairs byte for byte. Each language
+gave the same bytes as its own earlier build.
+
+* Run `swing_room` on `example/data/playground.json` with `page/schema.json`.
+  Use the default report, `--profile example/data/busy.toml`, `--text`
+  and `--record-passes` separately.
+* Use `target/park.json` with the park maps `rides`, `strip`, `chutes`,
+  `empty`, `single`, `three`, `say-more`, `tethers` and `results`.
+  The last also checks a schema finding. Supply these modules from
+  `target` in order, then the park measurements. Use one language
+  throughout each run.
+
+```text
+net_tested post_near chute_steep post_clear pit_size chute_ends
+post_passage post_load chute_turns post_strip chute_drops slide_total
+```
+
+The six rule modules and all three `target/bench/*.report.json` files
+from `make bench` also matched byte for byte. Each file has the report,
+the result of the edit and the new report. The complete window reports
+in `make test-native` gave the same SHA-256 on both builds,
+`d3a277c590329c8940e9d1c5ef2cd1655581e86507214eb39e97d52c3a19834a`.
+
+### Time on the same maps
+
+I used seed 42 on Linux x86-64 with Node 24.22.3. Converting every
+unsigned difference to floating point slowed down nearest-edge searches.
+The engine now tries checked signed subtraction first. It also skips a
+distance calculation when both ends of an edge lie beyond the same side
+of the search square. An edge crossing the square can still win a tie.
+
+The two standard runs were hours apart. For example, judging the
+large map took 90 ms then 120 ms natively and 145 ms then 164 ms in
+WebAssembly. Short batches also varied, especially on the smallest
+map. I checked the timing again with both saved builds on the same
+machine, verifying that the binaries matched the final builds.
+
+I alternated native executables every nine runs, discarding
+the first three in each batch. I alternated WebAssembly engines on each
+map after eight warmups per engine. I repeated both checks with the
+starting order reversed. Every run also checked the answers.
+
+I added the times for opening, judging and editing within each run.
+The table gives the median total and median absolute deviation in ms.
+
+| Host | Things | Samples per revision | Main | Branch |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 96 | 96 | 3.43 ± 0.88 | 2.96 ± 0.48 |
+| Native | 768 | 96 | 23.01 ± 3.11 | 21.97 ± 2.38 |
+| Native | 6,144 | 96 | 191.50 ± 17.02 | 187.62 ± 21.85 |
+| WebAssembly | 96 | 256 | 4.68 ± 0.78 | 4.56 ± 0.74 |
+| WebAssembly | 768 | 256 | 26.62 ± 2.90 | 25.56 ± 2.94 |
+| WebAssembly | 6,144 | 96 | 224.00 ± 23.60 | 200.08 ± 19.75 |
+
+All six median totals were lower in these pairs. Some individual
+stages took slightly longer, within the observed variation. The
+measurements cannot rule out small regressions.
+
 ## Which reading decides a limit?
 
 **Default.** Send the reading in base units. The engine divides
