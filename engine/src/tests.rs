@@ -366,6 +366,7 @@ fn a_quantity_comes_in_any_of_its_units() {
       "no property \"breadth\"",
     ),
     (json!({"thing": {"with": "mm"}}), "no property \"with\""),
+    (json!({"thing": {"likes": "kg"}}), "thing.likes has no unit"),
   ] {
     let given = json!({"crs":"OGC:CRS84","units": units, "thing": [{"id": "a", "width": 1, "count": 2}]});
     let said = edit(&mut map, &given.to_string()).unwrap_err();

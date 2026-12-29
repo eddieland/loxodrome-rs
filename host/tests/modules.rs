@@ -74,6 +74,10 @@ fn a_custom_section_alone_is_no_rule() {
     refused(loxodrome_host::says(&bytes), "Rebuild");
   }
   refused(loxodrome_host::says(&module("")), "judge");
+  refused(
+    loxodrome_host::says(&module(r#"(@custom "rule" "{}")"#)),
+    "rule section appears twice",
+  );
   let bytes = judge("(i32.const 0)");
   let text = loxodrome_host::says(&bytes).unwrap();
   assert_eq!(Some(text.as_bytes()), loxodrome_digest::module::section(&bytes, "rule"));

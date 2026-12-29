@@ -85,31 +85,43 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
       }
     }
   }
-  for name in units
-    .keys()
-    .filter(|name| !all.contains_key(*name) && !input.tables.contains_key(*name))
-  {
-    schema.kind(name)?;
-  }
+  check_units(schema, units)?;
   for (name, data) in &input.tables {
     let kind = schema.kind(name)?;
     let rows = data
       .as_deref()
       .ok_or_else(|| format!("{name}: write a list of things, each with its `id`"))?;
-    let of_kind = units.get(name).map_or(Some(&nothing), Value::as_object);
-    let of_kind = of_kind.ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
-    given.tables.push(table(schema, kind, rows, of_kind, false)?);
+    let of_kind = units.get(name).and_then(Value::as_object).unwrap_or(&nothing);
+    given.tables.push(table(schema, kind, rows, of_kind, false));
   }
   Ok(given)
 }
 
-fn table<'a>(
-  schema: &Schema,
-  kind: u8,
-  rows: &'a [Drawn],
-  units: &Row,
-  base: bool,
-) -> Result<(Batch<'a>, Defects), String> {
+// A unit names a property of the declared table, even if the table is
+// absent or the property is inherited. Bad quantity units stay row findings.
+fn check_units(schema: &Schema, units: &Row) -> Result<(), String> {
+  for (name, fields) in units {
+    let kind = schema.kind(name)?;
+    let fields = fields
+      .as_object()
+      .ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
+    for (key, unit) in fields {
+      let one = property(schema, kind, key)?;
+      if one.geometry() {
+        return Err(format!("{name}.{key} takes its height unit from the schema"));
+      }
+      if one.required || !one.link.is_empty() {
+        return Err(format!("{name}.{key} has no unit"));
+      }
+      if one.holds == "str" {
+        return Err(format!("{name}.{key} has no unit, and the data says {unit}"));
+      }
+    }
+  }
+  Ok(())
+}
+
+fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row, base: bool) -> (Batch<'a>, Defects) {
   let mut batch = Batch {
     kind,
     starts: vec![0],
@@ -167,35 +179,23 @@ fn table<'a>(
         .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), expected));
     }
   }
-  for key in units.keys() {
-    property(schema, kind, key)?;
-  }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     if one.geometry() {
-      if units.contains_key(&one.name) {
-        return Err(format!("{} takes its height unit from the schema", one.column()));
-      }
       continue;
     }
+    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     let cells = if one.required {
-      if units.contains_key(&one.name) {
-        return Err(format!("{} has no unit", one.column()));
-      }
       named::required(&mut batch, one, &values)
     } else if !one.link.is_empty() {
       links(one, &values, &mut bad)
     } else if one.holds == "str" {
-      if let Some(unit) = units.get(&one.name) {
-        return Err(format!("{} has no unit, and the data says {unit}", one.column()));
-      }
       texts(one, &values, &mut bad)
     } else {
       numbers(schema, one, &values, units.get(&one.name), &mut bad, base)
     };
     batch.cells.push((one.number, cells));
   }
-  Ok((batch, bad))
+  (batch, bad)
 }
 
 /// The property that data has under this name.
@@ -582,7 +582,7 @@ pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(
       malformed: None,
     });
   }
-  let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true)?;
+  let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true);
   if !bad.rows.is_empty() {
     return Err("Invalid live row in the kept map.".into());
   }

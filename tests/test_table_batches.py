@@ -71,6 +71,59 @@ def test_column_load_and_row_edit(monkeypatch: pytest.MonkeyPatch) -> None:
         assert core.text_of(0, prop.fields.number) == -1
 
 
+def test_one_id_across_batches_of_a_load() -> None:
+    pa = pytest.importorskip("pyarrow")
+    line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
+    batches = [pa.record_batch({"id": ["N"], "geometry": [line], "tested_with_kg": [kg]}) for kg in (10, 250)]
+    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    with pytest.raises(SchemaError, match="N appears twice"):
+        open_map(schema, net=Table(reader, crs="OGC:CRS84"))
+
+
+def test_forward_links_and_later_edits_are_not_duplicate_rows() -> None:
+    pa = pytest.importorskip("pyarrow")
+    batches = [pa.record_batch({"id": [key], "part_of": [target]}) for key, target in [("A", "B"), ("B", "A")]]
+    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    with closing(open_map(schema, corner=reader)) as on:
+        assert not on.findings
+        on.change({"crs": "OGC:CRS84", "corner": [{"id": "A", "part_of": "C"}, {"id": "C"}]})
+        assert core.id_of(core.link_at(0, schema.module.Corner.part_of.number, 0)) == "C"
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_repeated_unit_in_a_mapping(recover: bool) -> None:
+    pytest.importorskip("numpy")
+
+    class Units(dict[str, str]):
+        def items(self) -> Any:
+            return [("tested_with", "kg"), ("tested_with", "g")]
+
+    data = {"id": ["N"], "geometry": [[(0, 0), (0.00001, 0)]], "tested_with": [250]}
+    with pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84", units=Units(tested_with="kg")), recover=recover)
+
+
+@pytest.mark.parametrize("accessor", ["getlist", "getall"])
+@pytest.mark.parametrize("column", [False, True])
+def test_items_can_hide_a_second_unit_or_column(accessor: str, column: bool) -> None:
+    pytest.importorskip("numpy")
+
+    class First(dict[str, Any]):
+        pass
+
+    data = First(id=["N"], geometry=[[(0, 0), (0.00001, 0)]], tested_with=[250])
+    units = First(tested_with="kg")
+    more = [10] if column else "g"
+
+    def values(key: str) -> list[Any]:
+        source = data if column else units
+        return [source[key], more] if key == "tested_with" else [source[key]]
+
+    setattr(data if column else units, accessor, values)
+    with pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84", units=units))
+
+
 def test_invalid_rows_never_reach_judgement() -> None:
     s = pytest.importorskip("shapely")
     with pytest.raises(SchemaError, match="post.id row 0.*twice"):
@@ -459,6 +512,13 @@ def test_one_batch_per_table_and_one_row_per_source_id() -> None:
         assert not on.findings
         assert [core.id_of(t) for t in core.things(first.number)] == ["A"]
         assert [core.id_of(t) for t in core.things(other.number)] == ["B"]
+
+
+def test_a_forward_link_can_name_a_row_in_the_last_table() -> None:
+    with closing(Map(schema)) as on:
+        core.load_tables([linked_slide(), framed(schema.module.Post, "P", [0])])
+        assert not on.findings
+        assert core.id_of(core.link_at(0, schema.module.Slide.posts.number, 0)) == "P"
 
 
 def empty_batch(kind: Any) -> SimpleNamespace:

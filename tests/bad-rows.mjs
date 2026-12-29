@@ -11,7 +11,28 @@ import { Rule, ask, openMap, report } from "../page/rules.mjs";
 const read = name => readFileSync(name, "utf8");
 const layout = "target/park.json", path = "target/post_near.py.wasm";
 const rule = readFileSync(path);
+// A second rule section must stop the module in both hosts.
+{
+  const twice = Buffer.concat([rule, Buffer.from("\0\x07\x04rule{}")]);
+  const file = "target/two-sections.wasm", rows = "tests/park/single.json";
+  writeFileSync(file, twice);
+  const cmd = spawnSync("target/debug/lox-judge", [layout, rows, file], { encoding: "utf8" });
+  const web = await judge(read(layout), read(rows), [twice]);
+  assert.deepEqual([JSON.parse(cmd.stdout).stopped.length, web.stopped.length], [1, 1]);
+  assert.equal(cmd.status, 1);
+  const repeated = /rule section appears twice/;
+  assert.match(JSON.parse(cmd.stdout).stopped[0].why, repeated);
+  assert.match(web.stopped[0].why, repeated);
+  const core = await loadCore(readFileSync("page/pieces.wasm"));
+  assert.throws(() => new Pieces(core, read(layout), [twice]), repeated);
+}
 const pieces = new Pieces(await loadCore(readFileSync("page/pieces.wasm")), read(layout), [rule]);
+{
+  const rows = JSON.stringify({ crs: "OGC:CRS84", slide: [{ id: "N", geometry: [[0, 0], [10000, 0]] }] });
+  const args = JSON.stringify([read(layout), rows, pieces.inputs, [[], []], 4096, { N: [0, 0] }]);
+  const repeated = args.replace('"N":[0,0]', '"N":[9,9],"N":[0,0]');
+  assert.throws(() => ask(pieces.core, "piece_cut", repeated), /N.*once/);
+}
 const park = JSON.parse(read("tests/park/single.json"));
 park.slide.push({ id: "T", geometry: [[0, 0], [10000, 0]], posts: ["Q"], age_group: "all" });
 park.post.push({ id: "Q", geometry: [10000, 10000], age_group: "all" });

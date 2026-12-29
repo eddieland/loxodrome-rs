@@ -44,6 +44,16 @@ def test_absent_starting_tables_include_each_concrete_kind_and_trial_rules() -> 
     assert "missing_tables" not in judge(use, {"crs": "wrong"})
 
 
+@pytest.mark.parametrize("kind", ["slide", "net"])
+@pytest.mark.parametrize("present", [False, True])
+def test_link_unit_names_the_declared_table_even_when_absent(kind: str, present: bool) -> None:
+    data: dict[str, Any] = {"crs": "OGC:CRS84", "units": {kind: {"posts": "kg"}}}
+    if present:
+        data[kind] = []
+    with pytest.raises(SchemaError, match=rf"{kind}\.posts has no unit"):
+        Map.of_rows(USE.schema, data)
+
+
 def test_rejected_subjects_have_no_public_positions() -> None:
     rows = {
         "crs": "OGC:CRS84",
@@ -65,6 +75,20 @@ def test_bad_declarations_raise_value_errors() -> None:
         core.fill_settings(USE.schema.layout, "[]", "")
     with pytest.raises(ValueError, match="Rebuild"):
         core.rule_section(b"\0asm\x01\0\0\0\0\x06\x04rule?")
+
+
+def test_explain_refuses_repeated_settings() -> None:
+    files = r'{"profile":{"text":"bad","te\u0078t":""}}'
+    with pytest.raises(ValueError, match="text.*once"):
+        core.explain(USE.schema.layout, '{"crs":"OGC:CRS84"}', "post.room/P", [], files, 1)
+
+
+@pytest.mark.parametrize(
+    "settings", ['[{"post.room":"bad","post.room":""},{},false]', '[{},{"post.room":0,"post.room":1},false]']
+)
+def test_pieces_refuse_repeated_settings(settings: str) -> None:
+    with pytest.raises(ValueError, match="post.room.*once"):
+        core.Pieces(USE.schema.layout, [], "", settings)
 
 
 def test_live_table_presence_changes_without_any_subjects() -> None:

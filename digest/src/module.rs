@@ -96,9 +96,9 @@ const EXPORTS: u8 = 7;
 /// Of what is imported or exported.
 const FUNCTION: u8 = 0;
 
-/// Borrow the payload after the first matching custom section name.
-/// The name comparison is byte exact. A missing section, bad header or
-/// truncated section before the match can give `None`. A present but empty
+/// Borrow the payload of the sole matching custom section.
+/// The name comparison is byte exact. A missing or repeated section, bad header
+/// or truncated section before the match can give `None`. A present but empty
 /// payload gives `Some(&[])`. This scans sections without compiling code.
 ///
 /// ```
@@ -108,10 +108,23 @@ const FUNCTION: u8 = 0;
 /// assert_eq!(section(park, "measures"), None);
 /// ```
 pub fn section<'a>(module: &'a [u8], name: &str) -> Option<&'a [u8]> {
-  sections(module).find_map(|(kind, mut body)| {
+  single_section(module, name).ok().flatten()
+}
+
+/// As [`section`], distinguishing a repeat from an absent section.
+///
+/// # Errors
+/// More than one custom section has this name.
+pub fn single_section<'a>(module: &'a [u8], name: &str) -> Result<Option<&'a [u8]>, String> {
+  let mut matching = sections(module).filter_map(|(kind, mut body)| {
     let named = kind == CUSTOM && take(&mut body)? == name.as_bytes();
     named.then_some(body)
-  })
+  });
+  let first = matching.next();
+  if matching.next().is_some() {
+    return Err(format!("the {name} section appears twice"));
+  }
+  Ok(first)
 }
 
 /// Function names in section order. Skips memories and other exports.
@@ -290,6 +303,9 @@ mod tests {
     assert_eq!(section(&module, "rule"), Some(&b""[..]));
     assert_eq!(section(&module, "name"), Some(&b"{}"[..]));
     assert_eq!(section(&module, "none"), None);
+    let repeated = [module.as_slice(), b"\x00\x07\x04rule{}"].concat();
+    assert_eq!(section(&repeated, "rule"), None);
+    assert_eq!(section(&repeated, "name"), Some(&b"{}"[..]));
     assert_eq!(exports(&module), Some(vec!["sag".to_owned()]));
     assert_eq!(imports(&module, "measure"), Some(vec!["sag".to_owned()]));
     assert_eq!(imports(&module, "core"), Some(vec!["why".to_owned()]));
