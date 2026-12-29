@@ -317,7 +317,7 @@ pub fn run<T: Value, Taken>(
   #[cfg(feature = "explain")]
   FILE.set(file);
   let said = match judge.judge(first, second) {
-    Ok(said) => said,
+    Ok(said) => said.returned(),
     Err(why) => {
       #[cfg(feature = "explain")]
       mark(why.location);
@@ -329,9 +329,9 @@ pub fn run<T: Value, Taken>(
       return 2;
     }
   };
-  #[cfg(feature = "explain")]
-  mark(said.location);
   let Some(value) = said.value else { return 1 };
+
+  // Only a primary reading has bounds and pins to send.
   said.send_bound();
   if T::NAME.is_empty() {
     put(VALUE, value.base() as i64);
@@ -403,6 +403,16 @@ pub(crate) fn watch(file: &'static str) {
       }
     }));
   });
+}
+
+impl<T> Measured<T> {
+  // Record the actual return, even if the rule ends with nothing()
+  // after emitting a candidate at a different line.
+  fn returned(self) -> Self {
+    #[cfg(feature = "explain")]
+    mark(self.location);
+    self
+  }
 }
 
 // Earlier builds only mark measurements and gaps at byte 56.

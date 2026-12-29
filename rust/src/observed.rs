@@ -1,14 +1,14 @@
 //! Expand the ordinary operation verbatim except in a decision recording.
 //! Select the macro here because the quantity may belong to another crate.
+//! Pass the original method through with its own source spans. Emitting the
+//! same expression here would change the line table in ordinary modules.
 
 #[doc(hidden)]
 #[cfg(not(all(feature = "decisions", target_arch = "wasm32")))]
 #[macro_export]
 macro_rules! __lox_operation {
-  ($name:ident($this:ident, $other:ident: $ty:ty), $tag:literal, $op:tt $rhs:expr) => {
-    fn $name($this, $other: $ty) -> Self {
-      Self($this.0 $op $rhs)
-    }
+  ($tag:literal, $method:item) => {
+    $method
   };
 }
 
@@ -16,11 +16,15 @@ macro_rules! __lox_operation {
 #[cfg(all(feature = "decisions", target_arch = "wasm32"))]
 #[macro_export]
 macro_rules! __lox_operation {
-  ($name:ident($this:ident, $other:ident: $ty:ty), $tag:literal, $op:tt $rhs:expr) => {
+  ($tag:literal,
+    fn $method:ident($this:ident, $other:ident: $ty:ty) -> Self {
+      Self($left:ident.0 $op:tt $rhs:expr)
+    }
+  ) => {
     #[track_caller]
-    fn $name($this, $other: $ty) -> Self {
-      let result = $this.0 $op $rhs;
-      $crate::observed::operand($tag, $this.0, $rhs, result);
+    fn $method($this, $other: $ty) -> Self {
+      let result = $left.0 $op $rhs;
+      $crate::observed::operand($tag, $left.0, $rhs, result);
       Self(result)
     }
   };
