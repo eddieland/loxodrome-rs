@@ -64,7 +64,7 @@ module:
 .PHONY: own-measures foreign foreign-lines foreign-plain foreign-try
 foreign-plain:
 	@$(call rust,$(use),$(one),$(profiled).plain.wasm,$(profiling))
-own-measures:
+own-measures: $(use)/schema.toml $(use)/measures/Cargo.toml
 	@$(call measures,$(use),$(own))
 foreign: $(if $(filter %.ts,$(rule)),kinds)
 	@$(try$(suffix $(rule)))
@@ -198,7 +198,11 @@ test: check measures check-docs test-rust test-python ## Test distances, the eng
 test-rust:
 	cargo test -q --locked --features loxodrome-host/replay --tests
 
-test-python: check measures
+# Finish lint-python, including generation of tests/survey/kinds.py,
+# before any of the three pytest workers starts collecting tests.
+ci-python: workers = 3
+ci-python: lint-python
+test-python ci-python: check measures
 	uv run lox check tests/park
 	uv run pytest -q $(if $(workers),-n $(workers) --dist loadfile)
 
@@ -274,10 +278,10 @@ park-three:
 	$(call park_rust,$(wordlist 23,$(words $(park_rs)),$(park_rs)),target/park-three)
 
 .PHONY: test-wasm wasm-checks
-test-wasm: test-try test-typescript page ## Judge the small map with what a page loads, in Node, and compare with Python
+test-wasm: test-try test-typescript ## Judge the small map with what a page loads, in Node, and compare with Python
 	$(MAKE) park-sources park-rust
 	$(MAKE) wasm-checks
-wasm-checks:
+wasm-checks: page-rules
 	node tests/wasm.mjs
 	node tests/along.mjs
 	node tests/when.mjs
@@ -318,8 +322,6 @@ piece-checks: host-bin
 .PHONY: ci-rust ci-python ci-surveys ci-packages
 ci-rust: export RUST_TEST_THREADS := 1
 ci-rust: measures check-docs lint-rust test-rust
-ci-python: workers = 3
-ci-python: lint-python test-python
 ci-surveys: test-typescript test-geometry test-random-rules
 ci-packages: test-frozen
 
@@ -333,7 +335,7 @@ ci-hosts: types measures
 	uv sync -q --locked
 	uv run lox check tests/park
 	$(MAKE) -j5 park-one park-two park-three park-sources ci-engines
-	$(MAKE) page-rules wasm-checks
+	$(MAKE) wasm-checks
 	$(MAKE) -j2 host-checks piece-checks
 
 # Build only the inputs to each standalone comparison. The hosts above
