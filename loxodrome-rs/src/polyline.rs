@@ -297,10 +297,6 @@ impl SampleCount {
       minimum,
       part_index,
     } = self;
-    let storage_error = GeodistError::SampleStorageExceeded { minimum, input_index };
-    if Layout::array::<Point>(expected).is_err() {
-      return Err(storage_error);
-    }
     if expected > cap {
       return Err(GeodistError::SampleCapExceeded {
         expected,
@@ -309,6 +305,10 @@ impl SampleCount {
         part_index,
         input_index,
       });
+    }
+    let storage_error = GeodistError::SampleStorageExceeded { minimum, input_index };
+    if Layout::array::<Point>(expected).is_err() {
+      return Err(storage_error);
     }
     let mut samples = Vec::new();
     samples
@@ -637,6 +637,26 @@ mod tests {
   }
 
   #[test]
+  fn cap_failure_keeps_the_part_even_when_samples_cannot_be_stored() {
+    let pole = vec![Point::new(90., 0.).unwrap(), Point::new(90., 10.).unwrap()];
+    let line = vec![Point::new(0., 0.).unwrap(), Point::new(0., 1.).unwrap()];
+    let options = DensificationOptions {
+      max_segment_length_m: Some(1e-14),
+      max_segment_angle_deg: None,
+      sample_cap: 1,
+    };
+    assert!(matches!(
+      densify_multiline(&[pole, line], options),
+      Err(GeodistError::SampleCapExceeded {
+        cap: 1,
+        minimum: 3,
+        part_index: Some(1),
+        ..
+      })
+    ));
+  }
+
+  #[test]
   fn impossible_sample_counts_fail_before_allocation() {
     let a = Point::new(0., 0.).unwrap();
     let b = Point::new(0., 1.).unwrap();
@@ -654,11 +674,30 @@ mod tests {
         sample_cap: cap,
       };
       let err = densify_polyline(&[a, b], opts).unwrap_err();
+      let multi = densify_multiline(&[vec![a, b, a]], opts).unwrap_err();
+      if cap < usize::MAX {
+        assert!(matches!(
+          err,
+          GeodistError::SampleCapExceeded {
+            minimum: 2,
+            part_index: None,
+            ..
+          }
+        ));
+        assert!(matches!(
+          multi,
+          GeodistError::SampleCapExceeded {
+            minimum: 3,
+            part_index: Some(0),
+            ..
+          }
+        ));
+        continue;
+      }
       assert_eq!(
         err.to_string(),
         "too many samples to store at this spacing. Any spacing needs at least 2 samples"
       );
-      let multi = densify_multiline(&[vec![a, b, a]], opts).unwrap_err();
       assert_eq!(
         multi.to_string(),
         "too many samples to store at this spacing. Any spacing needs at least 3 samples"

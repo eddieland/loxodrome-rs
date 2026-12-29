@@ -240,6 +240,14 @@ def test_missing_steps_do_not_suggest_defaults_that_exceed_the_cap() -> None:
     assert line.densify(None, 180.0, 2) == [Point(0, 0), Point(0, 1)]
 
 
+def test_cap_failure_keeps_the_part_even_when_samples_cannot_be_stored() -> None:
+    pole = _loxodrome_rs.LineString([(90, 0), (90, 10)])
+    line = _loxodrome_rs.LineString([(0, 0), (0, 1)])
+    options = _loxodrome_rs.DensificationOptions(1e-14, None, 1)
+    with pytest.raises(InvalidGeometryError, match=r"sample_cap=1 .*part 1 exceeds the cap first"):
+        _loxodrome_rs.hausdorff_polyline([pole, line], [pole], options)
+
+
 @pytest.mark.parametrize(
     ("length", "angle", "cap"),
     [
@@ -255,11 +263,16 @@ def test_impossible_sample_counts_fail_before_allocation(length: float, angle: f
     line = LineString([(0, 0), (0, 1)])
     with pytest.raises(InvalidGeometryError) as error:
         line.densify(length, angle, cap)
-    assert str(error.value) == "too many samples to store at this spacing. Any spacing needs at least 2 samples"
     part = _loxodrome_rs.LineString([(0, 0), (0, 1), (0, 0)])
     options = _loxodrome_rs.DensificationOptions(length, angle, cap)
     with pytest.raises(InvalidGeometryError) as multi:
         _loxodrome_rs.hausdorff_polyline([part], [part], options)
+    if cap < 2 * sys.maxsize + 1:
+        assert str(error.value).startswith(f"sample_cap={cap} cannot hold ")
+        assert str(multi.value).startswith(f"sample_cap={cap} cannot hold ")
+        assert "part 0 exceeds the cap first" in str(multi.value)
+        return
+    assert str(error.value) == "too many samples to store at this spacing. Any spacing needs at least 2 samples"
     assert str(multi.value) == (
         "too many samples to store at this spacing for the first input. "
         "Any spacing needs at least 3 samples. The other input may need more."
