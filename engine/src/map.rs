@@ -653,13 +653,9 @@ impl Map {
     let offset = self.tables[usize::from(batch.kind)].things.len();
     self.insert_rows(batch, Defects::default(), offset);
     if let Some(row) = self.omitted.first() {
-      return Err(
-        row.finding["detail"]
-          .as_str()
-          .unwrap_or("invalid packed row")
-          .trim_end_matches('.')
-          .to_owned(),
-      );
+      let key = row.finding["key"].as_str().unwrap_or_default();
+      let detail = row.finding["detail"].as_str().unwrap_or("invalid packed row");
+      return Err(format!("{key} {}", detail.trim_end_matches('.')));
     }
     Ok(())
   }
