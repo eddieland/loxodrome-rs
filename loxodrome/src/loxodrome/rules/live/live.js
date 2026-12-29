@@ -121,7 +121,7 @@ function list() {
   items.querySelector("[aria-current=true]").scrollIntoView({block: "nearest", inline: "nearest"});
 }
 
-async function choose(index) {
+async function choose(index, repeating = false) {
   if (index < 0 || !snapshot || index >= Math.max(snapshot.changes.length, 1)) return;
   request?.abort();
   selected = index;
@@ -141,6 +141,10 @@ async function choose(index) {
   detail.dataset.status = "pending";
   detail.replaceChildren(create("p", "Checking both decisions…", "hint"));
   try {
+    if (repeating) {
+      await new Promise(resolve => setTimeout(resolve, 55));
+      if (current.signal.aborted) return;
+    }
     const response = await fetch("detail/" + snapshot.version + "/" + index, {signal: current.signal});
     if (!response.ok) throw Error();
     const data = await response.json();
@@ -163,7 +167,7 @@ function uncertain(change, why) {
     const item = change[name];
     if (!item) continue;
     let text = item.reason || item.detail;
-    if (item.measured != null) text = item.measured + " " + item.unit + " · limit " + item.limit.value + " " + item.unit;
+    if (!text && item.measured != null) text = item.measured + " " + item.unit + " · limit " + item.limit.value + " " + item.unit;
     detail.append(create("p", title(name) + " · " + (text || change.kind)));
   }
 }
@@ -195,7 +199,7 @@ function step(index) {
   scene.append(create("h3", "Map context"));
   bottom.append(readings, scene);
   detail.replaceChildren(create("p", evidence.reason, "reason"), controls, pair, bottom);
-  plan(scene, evidence.things);
+  plan(scene, evidence.things, chosen.after);
   detail.dataset.status = "different";
 }
 
@@ -244,7 +248,7 @@ function reading(name, data) {
   return block;
 }
 
-function plan(scene, things) {
+function plan(scene, things, event) {
   if (!things.length) {
     scene.append(create("p", "No verified geometry for this comparison.", "hint"));
     return;
@@ -263,8 +267,19 @@ function plan(scene, things) {
     west = Math.min(west, x); east = Math.max(east, x);
     north = Math.max(north, y); south = Math.min(south, y);
   }
-  const scale = Math.min((w - 112) / Math.max(east - west, 1), (h - 70) / Math.max(north - south, 1));
+  const scale = Math.min(Math.max(10, w - 112) / Math.max(east - west, 1), (h - 70) / Math.max(north - south, 1));
   const point = ([x, y]) => [w / 2 + (x - (east + west) / 2) * scale, h / 2 - (y - (north + south) / 2) * scale];
+  // Only a point search with a recorded centre has a circular footprint.
+  if (event?.center && event.radius > 0) {
+    const [cx, cy] = point(event.center);
+    const r = event.radius * 1000 * scale;
+    if (r > 1 && r < Math.hypot(w, h)) {
+      plot.append(svg("circle", {cx, cy, r, fill: "var(--selected)", stroke: "var(--accent)", "stroke-dasharray": "3 3"}));
+      const note = svg("text", {class: "scale", "text-anchor": "end", x: w - 12, y: h - 12});
+      note.textContent = "After · " + event.radius + " mm radius";
+      plot.append(note);
+    }
+  }
   const spots = [];
   for (const [i, thing] of things.entries()) {
     const points = thing.points.map(point);
@@ -277,7 +292,7 @@ function plan(scene, things) {
     plot.append(svg("circle", {cx: x, cy: y, r: i === 0 ? 6 : 4, fill: ink, stroke: "var(--paper)", "stroke-width": 1.5}));
     const left = x < w / 2;
     const label = svg("text", {"text-anchor": left ? "end" : "start", y: y + 4, x: x + (left ? -11 : 11)});
-    label.textContent = thing.id;
+    label.textContent = thing.id.length > 22 ? thing.id.slice(0, 19) + "…" : thing.id;
     plot.append(label);
     const width = label.getComputedTextLength();
     const start = Math.max(6, Math.min(w - width - 6, left ? x - 11 - width : x + 11));
@@ -304,7 +319,7 @@ window.addEventListener("resize", () => { if (evidence) step(position); });
 window.addEventListener("keydown", e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !snapshot) return;
   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-    if (document.body.dataset.state === "ready") choose(selected + (e.key === "ArrowUp" ? -1 : 1));
+    if (document.body.dataset.state === "ready") choose(selected + (e.key === "ArrowUp" ? -1 : 1), e.repeat);
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     step(position + (e.key === "ArrowLeft" ? -1 : 1));
   } else return;

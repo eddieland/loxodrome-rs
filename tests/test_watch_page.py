@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
@@ -46,6 +47,26 @@ def test_only_the_private_read_only_routes() -> None:
             assert _get(url, method=method)[0] in (405, 501)
     with serve(Board("", "")) as second:
         assert addr.path != urlsplit(second).path
+
+
+def test_arrow_repeats_prioritize_the_last_selection() -> None:
+    board = Board("", "")
+    board.publish("ready", {"changes": [{}] * 3})
+    with ThreadPoolExecutor(max_workers=4) as clients:
+        try:
+
+            def select(index: int) -> None:
+                with board.changed:
+                    clients.submit(board.get, board.version, index)
+                    assert board.changed.wait_for(lambda: board.requested(0) == index, 2)
+
+            for index in (0, 1, 2, 1):
+                select(index)
+            board.provide(1, {})
+            assert board.requested(0) == 2
+        finally:
+            board.publish("checking")
+    assert board.requested(0) is None
 
 
 @contextmanager
@@ -106,6 +127,8 @@ def test_save_error_undo_and_moved_source(tmp_path: Path) -> None:
         assert (step["before"]["line"], step["after"]["line"]) == (29, 30)
         assert "mm(300)" in step["before"]["lines"][1]
         assert "mm(300.3)" in step["after"]["lines"][1]
+        assert step["after"]["center"] == answer["things"][0]["points"][0]
+        assert step["after"]["radius"] == 300.3
         assert answer["before"]["status"] == "Pass" and answer["after"]["status"] == "Finding"
         assert answer["before"]["limits"][0]["reading"] == "1659 mm"
         assert answer["after"]["limits"][0]["condition"] == "at least 1500 mm"

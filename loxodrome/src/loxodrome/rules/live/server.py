@@ -55,7 +55,9 @@ class Board:
         """Wake the watch thread for a decision or its next file poll."""
         with self.changed:
             self.changed.wait_for(lambda: bool(self.pending), timeout)
-            return next(iter(self.pending), None)
+            # Arrow repeats can overtake a slow replay. Serve the user's
+            # latest choice first, even on a return to a pending key.
+            return next(reversed(self.pending), None)
 
     def provide(self, index: int, data: Record) -> None:
         """Finish on the watch thread before polling for another save."""
@@ -74,6 +76,7 @@ class Board:
             if not self.ready:
                 return self.cache.get(index)
             if index not in self.cache:
+                self.pending.pop(index, None)
                 self.pending[index] = None
                 self.changed.notify_all()
                 self.changed.wait_for(lambda: self.stopped or self.version != version or index in self.cache, 60)

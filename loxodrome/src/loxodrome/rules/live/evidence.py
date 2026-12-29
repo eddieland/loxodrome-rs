@@ -160,6 +160,11 @@ def _view(diff: Record) -> Record:
     view = dict(status="different", reason=diff["reason"], first=first, steps=steps)
     for name in ("before", "after"):
         side = diff[name]
+        points = {
+            (p["lon_ndeg"], p["lat_ndeg"]): p.get("xy_um")
+            for thing in side["occurrence"].get("things", [])
+            for p in thing["points"]
+        }
         limits = []
         for step, original in zip(steps, events):
             event = original[name]
@@ -170,6 +175,8 @@ def _view(diff: Record) -> Record:
             if event.get("op", "").startswith("near_") and isinstance(event.get("value"), list):
                 entry["near"] = event["value"]
                 entry["radius"] = event.get("within_mm")
+                if event["op"].startswith("near_place") and (at := event.get("at")):
+                    entry["center"] = points.get((at["lon_ndeg"], at["lat_ndeg"]))
             if site := verified(side, event.get("code")):
                 path, line = site["file"], site["line"]
                 lines = side["sources"][path].split("\n")
@@ -187,7 +194,7 @@ def _view(diff: Record) -> Record:
     # the new drawing. The plan is context, not a proof of minimality.
     view["things"] = _scene(diff)
     a, b = (steps[first][k] for k in ("before", "after"))
-    if "near" in a and "near" in b:
+    if a and b and "near" in a and "near" in b:
         joined = [i for i in b["near"] if i not in a["near"]]
         left = [i for i in a["near"] if i not in b["near"]]
         if len(joined) + len(left) == 1:
@@ -207,6 +214,8 @@ def _scene(diff: Record) -> list[Record]:
     ids = list(answer.get("subjects", []))
     for name in ("before", "after"):
         event = diff["steps"][diff["first"]][name]
+        if not event:
+            continue
         ids.extend([event.get("id"), event.get("other")])
         if event.get("op", "").startswith("near_"):
             ids.extend(event.get("value") or [])
