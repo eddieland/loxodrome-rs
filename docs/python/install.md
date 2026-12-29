@@ -1,9 +1,32 @@
 # Choose or build a wheel
 
-```{include} ../../loxodrome/README.md
-:start-after: "## Choose a wheel"
-:end-before: "## Start an empty project"
+Install the published package with `uv add loxodrome` in a uv project.
+If you receive a wheel directly, use a trusted builder. Record the source
+commit and wheel filename with your project.
+
+The project targets CPython 3.10–3.14 on Linux (x86-64 or arm64,
+glibc 2.28 or newer) and macOS (Apple silicon). Check the wheel filename
+against your operating system, processor and Python.
+
+- `cp312-cp312` needs CPython 3.12. A local build usually matches one
+  Python minor version. `cp310-cp310` needs CPython 3.10.
+- `cp311-abi3` covers CPython 3.11–3.14 in the project’s test range.
+- A local build can require a newer system. For example,
+  `manylinux_2_35_x86_64` needs x86-64 Linux with glibc 2.35 or newer.
+
+## Build from source
+
+Skip this step if you have a compatible wheel. A first build takes extra
+time. Start at the root of a [source checkout](https://github.com/eddieland/loxodrome-rs/blob/main/README.md)
+with uv, rustup and a C compiler.
+
+```bash
+cd loxodrome
+uv build --wheel --python 3.12 --out-dir dist
 ```
+
+The wheel is in `loxodrome/dist/` relative to the checkout root. Without
+`--out-dir dist`, uv uses `dist/` at the workspace root.
 
 ## Use the wheel
 

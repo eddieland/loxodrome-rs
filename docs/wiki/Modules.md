@@ -46,7 +46,7 @@ The limits inside a module are fixed when it is built. So a rule has to be built
 
 ## Measurements that rules share
 
-A schema can declare a measurement that the engine does not have, and a module makes it. Rules in each language call the same one. In [`tests/park`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) there are nine, such as how deep the sand is at the foot of a chute. How to write one is in the [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#measurements-for-all-three).
+A schema can declare a measurement that the engine does not have, and a module makes it. Rules in each language call the same one. In [`tests/park`](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) there are nine, such as how deep the sand is at the foot of a chute. How to write one is in the [geometry guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
 
 **The host links the function directly into the rule.** No list of names is looked up during a judgement. Only a host that counts puts a function of its own between the two.
 
