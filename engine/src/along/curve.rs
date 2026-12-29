@@ -40,7 +40,29 @@ impl Curve {
 
   pub fn value(self, t: f64) -> f64 {
     let p = between(self.a, self.b, t);
-    if self.signed { p[0] } else { norm(p) }
+    if self.signed {
+      return p[0];
+    }
+    let value = norm(p);
+    if value == 0. && self.a != self.b {
+      self.altitude()
+    } else {
+      value
+    }
+  }
+
+  // When the two products round alike a close miss can still have
+  // positive area. Take out the common rounded product before subtracting.
+  fn altitude(self) -> f64 {
+    let [x, y] = self.a;
+    let [u, v] = self.b;
+    let product = x * v;
+    let cross = libm::fma(x, v, -product) - libm::fma(y, u, -product);
+    cross.abs() / norm(minus(self.b, self.a))
+  }
+
+  pub fn equal_products(self) -> bool {
+    self.a[0] * self.b[1] == self.a[1] * self.b[0]
   }
 
   // The only possible interior extremum is the foot from the origin.
@@ -53,18 +75,11 @@ impl Curve {
     let whole = dot(d, d);
     if along > 0.0 && along < whole {
       let t = along / whole;
-      let [x, y] = self.a;
-      let [u, v] = self.b;
-      let mut value = self.value(t);
-      // Interpolating at a rounded fraction can lose a zero or invent one.
-      // At possible contact use the triangle height |a × b| / |b - a|.
-      // Subtract the same rounded product inside both fused operations:
-      // even when xv and yu round alike, their remainders can differ.
-      let product = x * v;
-      if value == 0. || product == y * u {
-        let cross = libm::fma(x, v, -product) - libm::fma(y, u, -product);
-        value = cross.abs() / whole.sqrt();
-      }
+      let value = if self.equal_products() {
+        self.altitude()
+      } else {
+        self.value(t)
+      };
       Some((t, value))
     } else {
       None

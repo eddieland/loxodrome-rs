@@ -816,6 +816,7 @@ dependencies = [
  "libm",
  "loxodrome-digest",
  "loxodrome-rs",
+ "num-bigint",
  "num-rational",
  "num-traits",
  "serde",
