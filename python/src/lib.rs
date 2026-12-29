@@ -353,21 +353,6 @@ mod rules {
   }
 
   #[pyfunction]
-  fn selected_subjects(kinds: Vec<u8>, mut selection: Vec<Thing>) -> PyResult<Vec<Thing>> {
-    // judge_begin takes a signed index. Reject the entire batch before entering
-    // it.
-    if selection.iter().any(|&t| t > i32::MAX as u32) {
-      return Err(pyo3::exceptions::PyOverflowError::new_err("thing number exceeds i32"));
-    }
-    with(|session| {
-      let map = session.map()?;
-      map.retain_subjects(&kinds, &mut selection);
-      Some(selection)
-    })
-    .ok_or_else(|| PyValueError::new_err("no map is open"))
-  }
-
-  #[pyfunction]
   fn things(kind: u8) -> PyResult<Vec<Thing>> {
     with(|session| Some(session.map()?.things(kind).collect())).ok_or_else(|| PyValueError::new_err("no map is open"))
   }
@@ -455,6 +440,23 @@ mod rules {
   #[pyo3(signature = (rule, selection=None))]
   fn judge_enter(rule: i32, selection: Option<Vec<u32>>) -> PyResult<()> {
     with(|s| s.enter(rule, selection)).map_err(PyValueError::new_err)
+  }
+
+  /// Return a replacement list only if the caller selected ineligible subjects.
+  #[pyfunction]
+  fn judge_select(rule: i32, kinds: &[u8], mut selection: Vec<Thing>) -> PyResult<Option<Vec<Thing>>> {
+    // Reject overflow before entering. judge_begin takes a signed index.
+    if selection.iter().any(|&t| t > i32::MAX as u32) {
+      return Err(pyo3::exceptions::PyOverflowError::new_err("thing number exceeds i32"));
+    }
+    with(|s| {
+      let map = s.map().ok_or_else(|| PyValueError::new_err("no map is open"))?;
+      let count = selection.len();
+      map.retain_subjects(kinds, &mut selection);
+      let replacement = (selection.len() != count).then(|| selection.clone());
+      s.enter(rule, Some(selection)).map_err(PyValueError::new_err)?;
+      Ok(replacement)
+    })
   }
 
   #[pyfunction]

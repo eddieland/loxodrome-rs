@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import operator
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
@@ -238,6 +239,7 @@ class Judge:
             raise SchemaError(f"{rule.file}: {wrong}") from None
         #: Numbers of the kinds that it judges, and how many examples it has.
         self.judges: list[int] = facts["kinds"]
+        self._subject_kinds = bytes(self.judges)
         self.examples: int = facts["examples"]
         #: What it says is seen, and does not count.
         self.trial: bool = facts["trial"]
@@ -327,9 +329,10 @@ class Judge:
         The list holds internal dependency numbers for later edits. Use map
         numbers from this session, never string ids from the input.
         """
+        thing = operator.index(thing)
         self._require_collected()
         core.judge_reads(self.number, 1)
-        self.some([thing])
+        self._batch([thing], selected=True)
         return self.said()
 
     def some(self, things: Iterable[int], *, record_passes: bool = False) -> None:
@@ -346,7 +349,7 @@ class Judge:
         """
         self._check_selection_mode(record_passes)
         # Iteration may fail before we start, or run another selection on this judge.
-        selected = core.selected_subjects(self.judges, list(things))
+        selected = list(map(operator.index, things))
         self._check_selection_mode(record_passes)
         self._batch(selected, selected=True, record_passes=record_passes)
 
@@ -371,7 +374,12 @@ class Judge:
 
     def _batch(self, things: list[int], *, selected: bool = False, record_passes: bool = False) -> None:
         # A rejected selection has not started and must leave pending answers intact.
-        core.judge_enter(self.number, things if selected else None)
+        if selected:
+            filtered = core.judge_select(self.number, self._subject_kinds, things)
+            if filtered is not None:
+                things = filtered
+        else:
+            core.judge_enter(self.number)
         self._running = True
         try:
             self._run_entered(things, selected, record_passes)

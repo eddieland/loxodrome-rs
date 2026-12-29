@@ -254,9 +254,14 @@ def test_select_only_current_subjects_including_rejected_posts() -> None:
         with pytest.raises(SchemaError, match="said"):
             judge.some([SelectAgain()])  # type: ignore[list-item]
         assert judge.said()[0].passed == whole.passed
+        with pytest.raises(SchemaError, match="said"):
+            judge.again(SelectAgain())  # type: ignore[arg-type]
+        selected, reads = judge.said()
+        assert selected.passed == whole.passed and not reads
+        assert judge.again(a)[1] == [a]
 
 
-def test_select_many_rejected_posts_in_order() -> None:
+def test_select_many_rejected_posts_including_repeats() -> None:
     park = Use(Path("tests/park"))
     rows = {
         "crs": "OGC:CRS84",
@@ -267,8 +272,7 @@ def test_select_many_rejected_posts_in_order() -> None:
         posts = core.subjects(judge.judges)
         assert len(posts) == 800
         selection = [*reversed(posts), posts[0]]
-        assert core.selected_subjects(judge.judges, [12345, *selection]) == selection
-        judge.some(selection)
+        judge.some([12345, *selection])
         answers, _ = judge.said()
-        assert len(answers.gaps) == len(selection)
+        assert [gap["subjects"] for gap in answers.gaps] == sorted([core.id_of(n)] for n in selection)
         assert answers.passed is None and not answers.findings
