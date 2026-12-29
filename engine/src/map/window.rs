@@ -131,7 +131,7 @@ impl Window {
     let Some(&start) = map.ecef(target).first() else {
       return Some(first);
     };
-    let plane = LocalFrame::at(map.position(target, 0));
+    let plane = LocalFrame::at(map.vertex(target, 0));
     self.outside(sources, start, &plane, &nearby::shape(map, &plane, target), radius)
   }
 }

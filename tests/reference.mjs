@@ -75,7 +75,7 @@ const inNode = (run) => class extends Rule {
   start(before) {
     const { core, facts, number } = this;
     if (before) return;
-    const texts = ask(core, "rule_texts", "", number);
+    const texts = ask(core, "report_texts", "", number);
     const parts = this.measures.map((one) => ({
       facts: one.facts, exports: start(core, one.module, one.facts, ask(core, "measures_texts", "", one.number)),
     }));

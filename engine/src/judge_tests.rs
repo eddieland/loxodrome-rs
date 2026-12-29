@@ -288,6 +288,23 @@ fn a_map_on_another_schema_is_refused() {
 }
 
 #[test]
+fn text_lookup_distinguishes_an_omitted_table_from_an_empty_one() {
+  let mut section = section();
+  section["texts"] = json!([]);
+  let rule = open(&section).unwrap();
+  map(&json!({}));
+  let why = rule_texts(rule).unwrap_err();
+  assert!(
+    why.contains("thing.wide") && why.contains("thing") && why.contains("[]"),
+    "{why}"
+  );
+  assert!(crate::judge::report_texts(rule).unwrap().is_empty());
+  map(&json!({"thing":[]}));
+  assert!(rule_texts(rule).unwrap().is_empty());
+  drop_rule(rule);
+}
+
+#[test]
 fn a_gap_says_what_is_missing() {
   let mut section = section();
   section["rule"]["exceptions"] = json!([]);
@@ -1294,6 +1311,24 @@ fn flags_and_alternatives_only_admit_possible_limits() {
 const NUMBERS: &str = "severity='warning'\nmin_width_mm=100\nwhy='space'\nrange=[1,200]\n[numbers]\nahead_mm={value=80,why='look',range=[1,90]}\nmax_posts={value=2,why='room',range=[1,5]}";
 
 #[test]
+fn settings_require_a_rule_object() {
+  let layout = on().to_string();
+  for input in [
+    "[]",
+    "true",
+    "42",
+    "null",
+    r#""gate""#,
+    "{}",
+    r#"{"rule":[]}"#,
+    r#"{"rule":null}"#,
+  ] {
+    let error = crate::settings::fill(&layout, input, "").unwrap_err();
+    assert!(error.contains("object") && error.contains("rule"), "{input}: {error}");
+  }
+}
+
+#[test]
 fn a_rule_needs_the_current_format_and_number_declarations_even_with_a_settings_file() {
   let mut old = section();
   old["rule"].as_object_mut().unwrap().remove("numbers");
@@ -1323,6 +1358,26 @@ fn numbered() -> Value {
     {"name":"max_posts","stricter":1}
   ]);
   said
+}
+
+#[test]
+fn declare_each_setting_once_in_both_the_source_and_the_module() {
+  let fill = |text: &str| crate::settings::fill(&on().to_string(), text, NUMBERS);
+  let mut source = numbered();
+  source["rule"]["comparison"] = json!({"min_width_mm":"exact"});
+  let repeat = |s: &str| {
+    s.replace(
+      r#""min_width_mm":"exact""#,
+      r#""min_width_mm":"rounded","min_width_mm":"exact""#,
+    )
+  };
+  let text = source.to_string();
+  let error = fill(&repeat(&text)).unwrap_err();
+  assert!(error.contains("min_width_mm") && error.contains("once"), "{error}");
+  let complete = fill(&text).unwrap();
+  let error = crate::rule::Section::parse(&repeat(&complete)).unwrap_err();
+  assert!(error.contains("min_width_mm") && error.contains("once"), "{error}");
+  crate::rule::Section::parse(&complete).unwrap();
 }
 
 #[test]

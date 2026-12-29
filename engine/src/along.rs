@@ -99,7 +99,7 @@ impl Edge {
 // Consecutive lines must meet. Try both directions of the first, so that
 // even a pair drawn towards each other has a well-defined start.
 fn chain(map: &Map, lines: &[Thing]) -> Answer<Vec<(Thing, bool)>> {
-  let ends = |line| [map.position(line, 0), map.position(line, map.ecef(line).len() - 1)];
+  let ends = |line| [map.vertex(line, 0), map.vertex(line, map.ecef(line).len() - 1)];
   let mut result = Vec::with_capacity(lines.len());
   for first in [false, true] {
     let mut last = None;
@@ -125,7 +125,7 @@ fn chain(map: &Map, lines: &[Thing]) -> Answer<Vec<(Thing, bool)>> {
 
 fn ends(map: &Map, side: &[(Thing, bool)]) -> [Place; 2] {
   let endpoint = |(line, backwards), at_end| {
-    Place::drawn(
+    Place::vertex(
       map,
       line,
       if backwards == at_end {

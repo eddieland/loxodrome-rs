@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use loxodrome_digest::json::Unique;
 use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
@@ -45,7 +46,10 @@ impl<'de> Visitor<'de> for Tables<'_> {
           }
         }
         "units" if !started => {
-          units = input.next_value()?;
+          let Unique(Value::Object(fields)) = input.next_value()? else {
+            return Err(A::Error::custom("bad units"));
+          };
+          units = fields;
           for key in units.keys() {
             self.0.schema.kind(key).map_err(A::Error::custom)?;
           }
@@ -96,8 +100,11 @@ impl<'de> Visitor<'de> for Rows<'_> {
     let mut rows = Vec::new();
     loop {
       while rows.len() < BATCH {
-        let Some(mut values) = input.next_element::<Row>()? else {
+        let Some(Unique(row)) = input.next_element()? else {
           break;
+        };
+        let Value::Object(mut values) = row else {
+          return Err(A::Error::custom("expected a row"));
         };
         rows.push(Drawn {
           id: values.remove("id").unwrap_or_default(),
@@ -143,6 +150,11 @@ mod tests {
     for bad in [
       text.replace("last\",\"likes", "x1\",\"likes"),
       text.replace("CRS84", "CRS85"),
+      text.replace(r#""x1""#, r#""bad","id":"x1""#),
+      text.replace(
+        r#""thing":["#,
+        r#""units":{"thing":{"width":"mm","width":"in"}},"thing":["#,
+      ),
       text + " !",
     ] {
       assert!(read(&mut open(), &bad).is_none());

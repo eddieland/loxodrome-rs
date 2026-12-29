@@ -26,15 +26,24 @@ pub struct Place {
 }
 
 impl Place {
-  #[doc = "A position as drawn.\n\n# Panics\nIf the thing does not have so many."]
-  pub fn drawn(map: &Map, thing: Thing, index: usize) -> Self {
+  /// A position as drawn.
+  ///
+  /// # Errors
+  /// As for [`Map::position`] if the drawing or vertex is unavailable.
+  pub fn drawn(map: &Map, thing: Thing, index: usize) -> Result<Self, String> {
+    map.check_vertex(thing, index)?;
+    Ok(Self::vertex(map, thing, index))
+  }
+
+  // For loops over the vertices of a known drawing.
+  pub(crate) fn vertex(map: &Map, thing: Thing, index: usize) -> Self {
     Self {
       thing,
       index,
       part: 0.0,
       occurrence: 0,
       interpolated_um: None,
-      position: map.position(thing, index),
+      position: map.vertex(thing, index),
       ecef: map.ecef(thing)[index],
     }
   }
@@ -44,13 +53,13 @@ impl Place {
   pub(crate) fn between(map: &Map, thing: Thing, index: usize, along: i128, whole: i128) -> Self {
     let after = (index + 1) % map.ecef(thing).len();
     if along == whole {
-      return Self::drawn(map, thing, after);
+      return Self::vertex(map, thing, after);
     }
-    let drawn = Self::drawn(map, thing, index);
+    let drawn = Self::vertex(map, thing, index);
     if along == 0 {
       return drawn;
     }
-    let next = map.position(thing, after);
+    let next = map.vertex(thing, after);
     let position = along_segment(drawn.position, next, along, whole);
     // Use the exact station before rounding the fraction. The largest
     // product is bounded by a survey height (2.15e12 µm) times twice
@@ -174,7 +183,7 @@ pub fn holds(map: &Map, area: Thing, place: &Place) -> bool {
 }
 
 fn area_frame(map: &Map, area: Thing) -> LocalFrame {
-  LocalFrame::at(Place::drawn(map, area, 0).position)
+  LocalFrame::at(Place::vertex(map, area, 0).position)
 }
 
 /// Whether a closed ring holds a point. Its border belongs to it.
@@ -334,8 +343,23 @@ impl Projected {
         continue;
       }
       let start = block * BLOCK;
+      // A block can straddle the search square while most of its edges
+      // are wholly outside it. Only skip endpoints on the same side.
+      // Round outwards to keep ties, including a rounded altitude.
+      let radius = best.distance_um.ceil() as i64 + 1;
+      let [x, y] = point;
+      let outside = |[a, b]: PlanePoint| {
+        u8::from(a < x - radius)
+          | (u8::from(a > x + radius) << 1)
+          | (u8::from(b < y - radius) << 2)
+          | (u8::from(b > y + radius) << 3)
+      };
+      let mut side = outside(self.points[start]);
       for index in start..(start + BLOCK).min(self.points.len() - 1) {
-        if index == previous {
+        let next = outside(self.points[index + 1]);
+        let skip = side & next != 0;
+        side = next;
+        if skip || index == previous {
           continue;
         }
         let candidate = near(index);
@@ -366,6 +390,22 @@ mod tests {
       map.lengthen(line, &next).unwrap().unwrap();
       assert_eq!(nearest(&map, &home, line, &from).unwrap().position, next.position);
     }
+  }
+
+  #[test]
+  fn a_crossing_with_both_ends_outside_can_win_a_tie() {
+    let frame = LocalFrame::at(GridPosition {
+      lat_ndeg: 0,
+      lon_ndeg: 0,
+    });
+    let points = vec![[-80, 0], [80, 0], [80, 20], [80, 20], [-80, 20]];
+    let mut line = Projected::new(0, frame, points);
+    assert_eq!(line.nearest([0, 20]).index, 3);
+    // The last edge is now checked first. The first edge has the same
+    // distance, with neither endpoint in the search square.
+    let foot = line.nearest([0, 10]);
+    assert_eq!((foot.index, foot.distance_um), (0, 10.0));
+    assert_eq!(foot.along * 2, foot.whole);
   }
 
   #[test]

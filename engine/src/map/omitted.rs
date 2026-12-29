@@ -38,13 +38,16 @@ pub(crate) struct Defects {
 pub(crate) struct Omitted {
   pub kind: u8,
   pub id: String,
+  #[serde(deserialize_with = "read_plan")]
   pub plan: Vec<[i64; 2]>,
   // Absence of a list leaves every possible destination in doubt.
+  #[serde(deserialize_with = "super::snapshot::distinct")]
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
+  #[serde(deserialize_with = "super::snapshot::finding")]
   pub finding: Value,
   // A duplicate id does not identify a single table row.
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,10 +56,21 @@ pub(crate) struct Omitted {
   pub repair: Option<Box<crate::rows::Repair>>,
 }
 
+// Kept maps and workers can supply an omitted row without going through
+// the live columns. Its outline still participates in distance checks.
+fn read_plan<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<[i64; 2]>, D::Error> {
+  let plan = Vec::<[i64; 2]>::deserialize(reader)?;
+  for &[x, y] in &plan {
+    super::check_grid(y, x).map_err(serde::de::Error::custom)?;
+  }
+  Ok(plan)
+}
+
 impl Omitted {
   pub(super) fn from_batch(
     batch: &Batch<'_>,
     row: usize,
+    offset: usize,
     located: bool,
     defect: Defect,
     kind: &Kind,
@@ -90,7 +104,7 @@ impl Omitted {
       source: None,
       repair: None,
     };
-    omitted.describe(kind, row, defect, edit);
+    omitted.describe(kind, row + offset, defect, edit);
     omitted
   }
 

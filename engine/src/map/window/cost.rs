@@ -60,10 +60,10 @@ fn survey_cost() {
   let start = Instant::now();
   let mut window = Window::read(&map, &header).unwrap();
   let prepare = start.elapsed();
-  let home = Home::at(&Place::drawn(&map, 0, 0));
+  let home = Home::at(&Place::drawn(&map, 0, 0).unwrap());
   let probes: Vec<_> = (0..N)
     .map(|t| {
-      let p = Place::drawn(&map, t as _, 0);
+      let p = Place::drawn(&map, t as _, 0).unwrap();
       let frame = home.plane_from(&p);
       (p.ecef, frame, frame.project(p.ecef))
     })

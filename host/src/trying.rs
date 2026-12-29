@@ -16,7 +16,7 @@ use std::fs;
 use loxodrome_schema::how_to_ask;
 use serde_json::{Value, json};
 
-use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, says};
+use crate::{Asked, Budgets, Host, Measures, Rule, STEPS_EACH, budgets_given, open_map, rule_section};
 
 /// How many findings the text lists. As JSON, all are there.
 const LISTED: usize = 20;
@@ -52,11 +52,10 @@ pub fn with_coverage(mut given: Vec<String>, coverage: Option<Coverage>) -> u8 {
   let before = given.len();
   given.retain(|one| one != "--json");
   let as_json = given.len() < before;
-  let Some(told) = inspect(given, coverage) else {
+  let Some(told) = check(given, coverage, !as_json) else {
     eprintln!("usage: lox-try [--json] [--budgets FILE] SCHEMA.json MAP.json RULE.wasm [MEASURES.wasm…]");
     return 2;
   };
-  let told = Told(told);
   if as_json {
     println!("{:#}", told.0);
   } else {
@@ -67,16 +66,26 @@ pub fn with_coverage(mut given: Vec<String>, coverage: Option<Coverage>) -> u8 {
 
 /// Check one compiled rule without printing. Returns None for missing
 /// arguments.
-pub fn inspect(mut given: Vec<String>, coverage: Option<Coverage>) -> Option<Value> {
+pub fn inspect(given: Vec<String>, coverage: Option<Coverage>) -> Option<Value> {
+  check(given, coverage, false).map(|told| told.0)
+}
+
+struct MapFile<'a> {
+  name: &'a str,
+  as_text: bool,
+}
+
+fn check(mut given: Vec<String>, coverage: Option<Coverage>, as_text: bool) -> Option<Told> {
   let budgets = budgets_given(&mut given);
   let [schema, rows, module, measures @ ..] = given.as_slice() else {
     return None;
   };
   let mut told = Told::default();
+  let rows = MapFile { name: rows, as_text };
   if let Err(error) = budgets.and_then(|budgets| told.look_at(schema, rows, module, measures, &budgets, coverage)) {
     told.wrong(error);
   }
-  Some(told.0)
+  Some(told)
 }
 
 /// What there is to say: `rule`, `map`, and the lists `wrong` and `look`.
@@ -113,14 +122,15 @@ impl Told {
   fn look_at(
     &mut self,
     schema: &str,
-    rows: &str,
+    file: MapFile<'_>,
     module: &String,
     measures: &[String],
     budgets: &Budgets,
     coverage: Option<Coverage>,
   ) -> Result<(), String> {
     let text = |name: &str| fs::read_to_string(name).map_err(|error| format!("{name}: {error}"));
-    let (schema, rows) = (text(schema)?, text(rows)?);
+    let schema = text(schema)?;
+    let rows = (!file.name.is_empty()).then(|| text(file.name)).transpose()?;
     let bytes = |name: &String| fs::read(name).map_err(|error| format!("{name}: {error}"));
     let host = Host::new()?;
     let open = |name| Measures::new(&host, &schema, &bytes(name)?).map_err(|error| format!("{name}: {error}"));
@@ -130,10 +140,11 @@ impl Told {
     let budget = budgets.get(rule.id());
     let times = budget.map_or(1, |budget| budget.times);
     rule.allow(times);
-    let section: Value = serde_json::from_str(&says(&bytes)?).map_err(|error| error.to_string())?;
+    let declaration = rule_section(&bytes)?;
+    let section: Value = serde_json::from_str(declaration).map_err(|error| error.to_string())?;
     let layout: Value = serde_json::from_str(&schema).map_err(|error| error.to_string())?;
     let tried = Tried {
-      rule: rule.again(&schema, &says(&bytes)?)?,
+      rule: rule.again(&schema, declaration)?,
       schema: &schema,
       unit: Unit::of(&layout, &section["rule"]["limit"]),
       layout,
@@ -171,12 +182,21 @@ impl Told {
         Err(error) => self.look(format!("could not measure branch coverage: {error}")),
       }
     }
-    if rows.trim() == "{}" {
-      self.look("no map was given, so only the examples were tried. Add --map FILE");
+    let Some(rows) = rows else {
+      // The installed command supplies the coverage callback and accepts --map.
+      let hint = if coverage.is_some() {
+        "Add --map FILE"
+      } else {
+        "Use lox-try SCHEMA.json MAP.json RULE.wasm"
+      };
+      self.look(format!("no map was given, so only the examples were tried. {hint}"));
       return Ok(());
-    }
-    let map = open_map(&schema, &rows)?;
-    let result = self.look_at_map(&tried, &mut rule);
+    };
+    let map = open_map(&schema, &rows).map_err(|error| {
+      let report = loxodrome_engine::rows::refused(&schema, &rows, &error);
+      crate::diagnostics::refusal(file.name, &report["problems"][0], false)
+    })?;
+    let result = self.look_at_map(&tried, &mut rule, file.as_text.then_some(file.name));
     loxodrome_engine::session::drop_map(map);
     result
   }
@@ -358,7 +378,7 @@ impl Told {
     }
   }
 
-  fn look_at_map(&mut self, tried: &Tried<'_>, rule: &mut Rule) -> Result<(), String> {
+  fn look_at_map(&mut self, tried: &Tried<'_>, rule: &mut Rule, source: Option<&str>) -> Result<(), String> {
     let left_out = loxodrome_engine::session::validation("")?.findings;
     if let Some(first) = left_out.first() {
       let example = text(&first["detail"]);
@@ -380,6 +400,9 @@ impl Told {
       self.look(crate::judging::absent_table(table));
     }
     let said = rule.all_recording(exact)?;
+    if let Some(file) = source {
+      crate::diagnostics::advise(file, &left_out, &said);
+    }
     let asked = rule.asked();
     let each = asked.steps / asked.judged.saturating_sub(1).max(1) as u64;
     let cost = format!("it takes about {each} steps for one thing");
