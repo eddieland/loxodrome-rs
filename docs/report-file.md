@@ -7,7 +7,7 @@ lox report --map map.json --profile local.toml --out inspection.html
 lox report --map map.json --record-passes --time "27 Dec 2026, 20:42 UTC"
 ```
 
-Only the map is required. The default is `report.html` with no date. As with `lox judge`, Ruff can format Python rules. Other languages can supply `rules/*.wasm`. Neither Node nor a connection is needed.
+Only the map is required. The default is `report.html` with no date. Ruff can format Python rules on disk when `lox report` builds them. Other languages can supply `rules/*.wasm`. Neither Node nor a connection is needed.
 To [publish a copy to Louvre](louvre.md), install `loxodrome[louvre]` and add `--to louvre`. The file stays on disk.
 
 ![The invented park filtered to post.near, largest difference first](report-park.webp)

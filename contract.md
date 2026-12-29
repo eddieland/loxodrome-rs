@@ -558,7 +558,7 @@ The judge still runs the other modules. A refused map takes precedence.
 
 Optional top-level `missing_tables` maps each absent concrete starting table to the sorted, distinct ids of its rules, including trials. Omit it when there are none. An explicit `[]` supplies a table. Use the source map even when a checked plan has no jobs. The notice adds no verdict and leaves exit status unchanged.
 
-`builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.
+`builds` maps each loaded rule id (including trials and stops) to its declared `version` and a `module` digest of the exact bytes loaded. A source run adds `source` for the rule file alone. For Python rules, `lox judge` hashes the bytes after formatting and lint fixes in memory, with or without a preview. Interpreted rules omit `module`. Both digests use FNV-1a over the bytes, in 16 lowercase hex digits. A refused map has empty `builds`. Older reports can omit it.
 
 Source runs of `lox judge` add `map_digest`, the same digest over the exact bytes of the map file, even on refusal if the file was readable as UTF-8. This identifies an input for replay. It does not authenticate a report.
 

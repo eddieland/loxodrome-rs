@@ -62,11 +62,15 @@ this. Until then an unmarked limit rounds. Counts stay whole.
 ## Preview a map
 
 Run this in a trusted rule folder. Use the same `--profile FILE` as
-usual. Python rules and examples load at their usual paths, from the
-same working directory. Ruff's edits and the compiled Python rules stay
-in memory. A checkout build writes Rust and TypeScript modules and custom
-measurements to a separate output directory. Previewing leaves your
-rule sources and cached Wasm modules alone.
+usual. With or without preview, `judge` loads Python rules and examples
+at their usual paths. Both runs generate `schema.json` before importing
+the rules. Ruff's fixes stay in memory. An example that reads its own
+file sees the bytes you saved. If you save during validation, `judge`
+retries once. A further change or a save during import stops the build.
+
+Preview can reuse a verified module from the ordinary cache. It keeps
+new Python modules in memory and writes Rust and TypeScript modules and
+custom measurements to a separate directory.
 
 ```sh
 lox judge . --map map.json --preview-exact

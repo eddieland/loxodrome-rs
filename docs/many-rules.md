@@ -1,7 +1,9 @@
 # One folder of 256 rules
 
 From the directory where imports start, run these commands on trusted Python
-sources. As with a single file, Ruff can change them.
+sources. Ruff can change them during `compile` and `try`. In `judge`,
+with or without [a preview](exact-limits.md#preview-a-map), it applies
+fixes in memory and leaves the rule files alone.
 
 ```sh
 lox check nursery
