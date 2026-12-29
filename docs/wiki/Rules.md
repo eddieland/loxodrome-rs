@@ -96,10 +96,10 @@ A drawing need not hit equality for an exact limit. The expected verdict must ho
 
 A rule can read inputs such as a search distance. A host can keep readings on an unchanged map with `remember`, then `lay` new settings on the rule. Changing an input discards the readings. Changing a limit repeats the comparisons. See [the park example and when to run again](https://github.com/eddieland/loxodrome-rs/blob/main/docs/numbers.md#when-to-run-again).
 
-[`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) is the only code that reads the TOML beside a rule, and a profile. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
+[`settings.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/engine/src/settings.rs) interprets author settings and profiles. The build takes the same TOML from a separate file or the final comment block. Preview a move with `lox upgrade FOLDER --settings`. Keep one file for several implementations. A host hands over texts. If each host read them, there would be one reader in each language, and the smallest difference would be another verdict.
 
 - **`fill`** puts the file into what a rule says about itself, when a module is built. So a module is a whole rule and needs no other file.
-- **`open_rule`** takes a newer file and a profile on top, when a map is judged.
+- **`open_rule`** takes optional replacement settings and a profile on top, when a map is judged.
 
 Examples keep the settings from the build. Live maps use the current settings. The engine knows which maps it drew itself. Without that, a profile with another limit would make sound examples fail.
 

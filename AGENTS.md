@@ -4,7 +4,9 @@ For changes to the engine, libraries or tools read [CONTRIBUTING.md](CONTRIBUTIN
 
 Run source commands only on trusted code. They import the rules and
 Ruff can edit them. Search for an existing rule first. Agree what the
-rule should say before writing it. Keep limits in settings. Work out
+rule should say before writing it. Keep limits in settings. Use one TOML file for rules shared across
+languages. A single source can carry the same TOML in a final
+[settings block](docs/settings-inside.md). Work out
 examples by hand. An unknown value stays unknown. A gap never proves a pass.
 
 ## Where to start

@@ -1413,15 +1413,15 @@ fn number_declaration_errors_tell_authors_what_to_change() {
     (missing, "Add max_posts = { value = …, why = … } under [numbers]"),
     (
       format!("{NUMBERS}\nextra={{value=1,why='room'}}"),
-      "Remove `extra` from [numbers] or declare it in the rule",
+      "line 8: Remove `extra` from [numbers] or declare it in the rule",
     ),
     (
       NUMBERS.replace("value=2", "value=nan"),
-      "max_posts: Use a whole number for `value` in its named unit",
+      "max_posts: line 7: Use a whole number for `value` in its named unit",
     ),
     (
       NUMBERS.replace("value=2", "value=2.5"),
-      "max_posts: Use a whole number for `value` in its named unit",
+      "max_posts: line 7: Use a whole number for `value` in its named unit",
     ),
   ] {
     assert_eq!(fill(&declared, &file).unwrap_err(), fix);

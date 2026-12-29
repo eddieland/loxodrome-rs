@@ -1,7 +1,8 @@
 # Write a rule with several numbers
 
-Read [the three reviews](limits.md) first. The settings for a rule live beside
-its source. All three languages share one TOML file. A **profile** is a
+Read [the three reviews](limits.md) first. All three languages can share
+one TOML file. A rule in one language can instead keep that TOML in
+[a final comment block](settings-inside.md). A **profile** is a
 separate file that chooses local values without changing the examples.
 
 ## Full readings

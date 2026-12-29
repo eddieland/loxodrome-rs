@@ -211,6 +211,10 @@ except = [
 ]
 ```
 
+A single source can also carry [the same settings at the end](docs/settings-inside.md).
+Preview the move with `lox upgrade FOLDER --settings`. Add `--write` to apply it.
+Keep the file when several languages share it. A source block and file together are an error.
+
 A rule on a link takes both ends, and `each=Slide.ladders` says which link. `EXAMPLES` below it is a list of small maps and what the rule says about them. A file has one rule.
 
 A rule in Rust belongs to a crate like [`example/playground`](example/playground/Cargo.toml): `build.rs` prints the kinds of the schema, and `lib.rs` lists the rules. The crate is built twice, as a program that says what a rule is, and as its module. `rust` in the [`Makefile`](Makefile) has the three commands. A workspace of your own needs the profile `rule` of [`Cargo.toml`](Cargo.toml), or a whole number that no longer fits is a wrong verdict. Neither they nor what judges with the module need Python.
@@ -238,7 +242,7 @@ after a limit edit without repeating the search.
 
 ### Limits for others, and rules on trial
 
-Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of the files beside them and needs no build:
+Whoever runs the rules for somebody else writes a profile, one file for many rules. It lies on top of the author settings and needs no build:
 
 ```toml
 ["swing.room"]

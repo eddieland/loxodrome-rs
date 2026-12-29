@@ -80,7 +80,15 @@ running. The [park guide](docs/geometry.md) gives row and schema syntax.
 
 ### The file beside a rule, and a profile
 
-People set the limit, the severity and the exceptions in TOML, outside of the code. **Only the engine reads it**, so that all hosts read it in one way.
+People set the limit, severity and exceptions in TOML. **Only the engine interprets it.**
+The build accepts one source of author settings per rule. Use the file beside it
+or a final comment block. In Python put `# /// lox` and `# ///` on lines of
+their own. In Rust and TypeScript use `// region lox` and `// endregion`.
+Start each line in column one. Remove the comment prefix and one optional
+space from each interior line to get the TOML. Reserve the opening line
+for this purpose. Reject repeated blocks and a block with a matching
+settings file, even an empty one. See [examples](docs/settings-inside.md).
+This changes no module fields, versions or host calls.
 
 ```toml
 severity = "error"
@@ -93,7 +101,7 @@ except = [{ where = { age_group = "toddlers" }, min_room_mm = 900, severity = "w
 ```
 
 - **`fill` puts that into what a rule says about itself**: `lox-schema finish SCHEMA.toml SAID.json RULE.toml IN.wasm OUT.wasm`, or `fill_settings(layout, said, file)` for a rule that is no module. What a library says before that has `"limit": { "name": "min_room_mm", "of": "Length", "stricter": -1 }` and none of the rest. So a module is a whole rule, and needs no other file.
-- **`open_rule` takes the same file once more**, if it is newer than the module, and a profile. Its examples are judged with what the module was built with.
+- **`open_rule` takes an optional replacement text** and a profile. The native judge reads a matching file beside the Wasm whenever present. A page passes the text explicitly. Its examples are judged with what the module was built with.
 - **A profile is one file for many rules**: a table for each id, `["swing.room"]`, with the same names but `range` and `when`, and with `version`. `why` is asked for, and `version` if it sets a number. A mismatched version is refused. It is refused if a number is out of the range; if a number or a severity of it would loosen an exception of the rule that it does not name; and if one of its exceptions does nothing, because the rule is off there and it does not say `off = false`. `off = true` for a place means all of that place, also where the rule has other limits, but not where the rule itself says `off = false`; `rule_notes` has that.
 - **`rule_notes`** says after a map is judged what whoever wrote the profile should know: which of the rule's exceptions are looser than what it sets, and in which of its places nothing lay on that map, or the rule was off. Ask while the map is still open. `strangers` says which rules it names that are not there. For [checked pieces](#checked-pieces), merge the observations behind the notes. A piece with no matching thing cannot say whether the rule was off everywhere else.
 
@@ -485,7 +493,7 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 ## What a host does
 
 1. Before its first map, a rule has to say what its examples expect: `example_count`, `example_open` and `example_differs` go around the steps below. A rule without examples is refused here. That they hold does not say that the rule is right, only that the module does what its author wrote down.
-2. `open_rule` with the layout of the schema, the text above, a newer file beside the rule and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
+2. `open_rule` with the layout of the schema, the text above, replacement settings and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
 3. Before judging a map and after each edit, call `rule_texts` for the `text` globals. It requires every starting table, including an explicit `[]` for a known empty table. Hosts that report `missing_tables` separately call `report_texts` to judge partial maps. Both check the schema even if a rule has no texts. Start the measurements named in the facts before starting the rule module.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
 On a stopped search, read `near_error()` before leaving the judgement

@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import unquote
 
-from loxodrome.rules import build, core
+from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import Use, printed
@@ -123,8 +123,9 @@ def explain(
             override = beside if source.suffix == ".wasm" else Path("target/try", use, beside.name)
             if override.is_file():
                 files["override"] = files["rule"] = _source(override)
-            elif source.suffix != ".wasm" and (builds.root / beside).is_file():
-                files["rule"] = _source(builds.root / beside, beside)
+            elif source.suffix != ".wasm":
+                author = settings.read(builds.root / source)
+                files["rule"] = {"file": str(author.path.relative_to(builds.root)), "text": author.text}
             times = core.budgets(str(folder / "budgets.toml")).get(selected, (1, ""))[0]
             if report:
                 current["version"] = json.loads(core.rule_section(module))["rule"]["version"]
@@ -253,7 +254,7 @@ def _build(builds: Builds, use: Path, selected: str, rule: Path | None, make: bo
             if not make:
                 skipped = True
                 continue
-            if not rule and not file.with_suffix(".toml").is_file():
+            if not rule and not settings.read(file).path.is_file():
                 continue
         data = builds.module(file, explain=True)
         declaration = json.loads(core.rule_section(data))

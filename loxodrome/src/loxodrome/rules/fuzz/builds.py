@@ -195,7 +195,7 @@ def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: boo
             prefix = os.path.relpath(Path.cwd(), origin) + os.sep
             raise SchemaError(result.stderr.strip().replace(prefix, "") or f"could not build {file}")
         said = Path(f"{base}.said.json")
-        filled = core.fill_for_compiler(str(schema), said.read_text(encoding="utf-8"), str(file.with_suffix(".toml")))
+        filled = core.fill_for_compiler(str(schema), said.read_text(encoding="utf-8"), str(file))
         said.write_text(filled, encoding="utf-8")
         times = core.budgets(str(folder / "budgets.toml")).get(json.loads(filled)["rule"]["id"], (1, ""))[0]
         status = core.command(

@@ -11,7 +11,7 @@ lox-schema typescript SCHEMA.toml
 
 lox-schema finish SCHEMA.toml SAID.json RULE.toml IN.wasm OUT.wasm
     The last step of a module with these kinds in it. SAID.json is what the rule says about itself, and RULE.toml the
-    file beside it, with its limit.
+    file beside it, with its limit. For finish and fill you can also pass RULE.rs or RULE.ts in its place.
 lox-schema finish-lines …
     The same, and names of functions, files and lines stay in it, to measure where the rule spends its time. The build
     has to write them: for Rust, CARGO_PROFILE_RULE_DEBUG=line-tables-only and `--remap-path-prefix`.

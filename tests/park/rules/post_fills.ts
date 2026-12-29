@@ -28,3 +28,9 @@ export default rule({
     ),
   ],
 });
+
+// region lox
+// severity = "info"
+// max_posts = 0
+// why = "So that somebody sees it"
+// endregion

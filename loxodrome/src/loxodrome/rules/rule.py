@@ -30,9 +30,9 @@ _Judge = TypeVar("_Judge", bound=Judge)
 class Limit:
     """The limit that a measured value is compared with: its name, which ends in its unit, and what it is.
 
-    The number stands in the file beside the rule, `swing_room.toml` for `swing_room.py`, with how bad it is to break
-    it. Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
-    If omitted, the settings file can choose per limit. The default is rounding.
+    Set the number and severity in TOML beside the rule or at the end of its source.
+    Set `exact=True` to compare the full reading or `exact=False` to round to the named unit.
+    If omitted, the settings can choose per limit. The default is rounding.
     """
 
     #: 1 if a smaller limit is stricter, -1 if a larger one is.
@@ -45,9 +45,7 @@ class Limit:
             raise SchemaError(f"{name}: use exact=True or exact=False on a limit")
         self.exact = exact
         if of is not None and not (isinstance(of, type) and issubclass(of, Quantity)):
-            raise SchemaError(
-                f"{name} is {of!r}: write what it is, such as `Length`. The number stands beside the rule"
-            )
+            raise SchemaError(f"{name} is {of!r}: write what it is, such as `Length`. The number belongs in settings")
         self.name = name
         #: Nothing for a whole number.
         self.of = of
@@ -58,7 +56,7 @@ class AtMost(Limit):
 
     Use `AtMost("max_apples")` for a count or `AtMost("max_gap_mm", Length)`
     for millimetres. Add `exact=True` to compare the full reading.
-    Set the number in the matching TOML file. Passing a
+    Set the number in TOML. Passing a
     number instead of a quantity type raises SchemaError.
     """
 
@@ -611,7 +609,7 @@ def no_verdict(on: str, reason: str) -> Expected:
 
 
 def section(schema: Schema, rule: Rule, examples: list[Example], measures: Iterable[str] = ()) -> str:
-    """What a rule says about itself, without the file beside it."""
+    """What a rule says about itself, before filling settings."""
 
     def declaration(n: Limit) -> dict[str, Any]:
         data: dict[str, Any] = dict(

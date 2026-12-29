@@ -17,7 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from loxodrome.rules import build, core
+from loxodrome.rules import build, core, settings
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import printed
@@ -191,21 +191,38 @@ class _Watch:
         section = core.rule_section(module)
         rule = json.loads(section)["rule"]
         self.name = rule["id"]
-        self.build = dict(
-            version=rule["version"],
-            module=core.digest(module),
-            source=core.digest((self.work / "source" / self.file).read_bytes()),
-        )
+        staged = self.work / "source" / self.file
+        source = staged.read_bytes()
+        self.code = settings.read(staged, source).code
+        # Rebuilding is necessary if a stored exact comparison might disappear.
+        if rule.get("comparison"):
+            self.code = None
+        self.build = dict(version=rule["version"], module=core.digest(module), source=core.digest(source))
         times = core.budgets(str(folder / "budgets.toml")).get(self.name, (1, ""))[0]
         self.rule = core.WatchRule(layout, module, self.measures, times)
         self.section, self.sources = section, sources
 
+    def prepare(self, current: Record) -> tuple[str, str]:
+        """Rebuild for code changes. A trailing block alone can reuse the guest."""
+        sources = current["sources"]
+        source = self.file.read_bytes()
+        author = settings.read(self.file, source)
+        if not self.sources or sources != self.sources:
+            if (
+                self.sources
+                and author.code is not None
+                and author.code == self.code
+                and sources == {**self.sources, str(self.file): current["file"]}
+            ):
+                self.sources = sources
+                self.build = dict(self.build, source=core.digest(source))
+            else:
+                self.compile(sources)
+        return author.fill(self.layout, self.section), author.text
+
     def evaluate(self, current: Record) -> Record:
-        if not self.sources or current["sources"] != self.sources:
-            self.compile(current["sources"])
-        settings = self.settings.read_text(encoding="utf-8")
-        section = core.fill_settings(self.layout, self.section, settings)
-        override = self.override.read_text(encoding="utf-8") if current["override"] else settings
+        section, text = self.prepare(current)
+        override = self.override.read_text(encoding="utf-8") if current["override"] else text
         profile = self.profile.read_text(encoding="utf-8") if self.profile else ""
         examples = []
         trial = False

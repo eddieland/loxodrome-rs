@@ -242,6 +242,12 @@ mod rules {
     loxodrome_profile::expectations::read(layout, module, &measures).map_err(PyValueError::new_err)
   }
 
+  /// Byte offset and line-preserving TOML of a settings block, if present.
+  #[pyfunction]
+  fn inside(file: &str, source: &str) -> PyResult<Option<(usize, String)>> {
+    loxodrome_schema::inside(file, source).map_err(PyValueError::new_err)
+  }
+
   /// Apply the same declaration and measurement checks as lox-schema fill.
   #[pyfunction]
   fn fill_for_compiler(schema: &str, said: &str, settings: &str) -> PyResult<String> {

@@ -8,7 +8,7 @@ times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
 	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
+	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).rs $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
 measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
@@ -20,7 +20,7 @@ measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-
 schema = cargo run -q --locked -p loxodrome-schema --
 typescript = $(schema) layout $(1)/schema.toml > $(4).schema.json && $(schema) python $(1)/schema.toml > $(4).kinds.py \
 	&& node typescript/build.mjs $(4).schema.json $(1) $(1)/rules/$(2).ts $(4) \
-	&& $(schema) fill $(1)/schema.toml $(4).said.json $(1)/rules/$(2).toml > $(4).ts.json \
+	&& $(schema) fill $(1)/schema.toml $(4).said.json $(1)/rules/$(2).ts > $(4).ts.json \
 	&& times=$$($(call times,$(1),$(4).ts.json)) \
 	&& cargo run -q --locked -p loxodrome-compiler -- $(5) $(4).tree.json $(4).kinds.py $(4).ts.json $(3) $$times
 script = $(call typescript,$(1),$(2),$(3),target/$(2))
@@ -126,7 +126,7 @@ lines_target = target/lines
 lines.rs = cargo run -q --locked --bin $(notdir $(use))-says $(one) > $(profiled).said.json \
 	&& RULE=$(one) CARGO_PROFILE_RULE_DEBUG=line-tables-only RUSTFLAGS="--remap-path-prefix=$(CURDIR)=. --remap-path-prefix=$(HOME)=~ --remap-path-prefix=$(cargo_home)=.cargo" \
 	  cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown --target-dir $(lines_target) $(if $(explain),--features loxodrome-rules/explain) -p $(notdir $(use)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(basename $(rule)).toml \
+	&& cargo run -q --locked -p loxodrome-schema -- finish-lines $(use)/schema.toml $(profiled).said.json $(rule) \
 	  $(lines_target)/wasm32-unknown-unknown/rule/$(notdir $(use)).wasm $(profiled).wasm
 lines.ts = $(call typescript,$(use),$(one),$(profiled).wasm,$(profiled),--lines)
 

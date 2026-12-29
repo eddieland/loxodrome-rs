@@ -31,3 +31,9 @@ EXAMPLES = [
         fails("S", mm(1001), at=(2, 1.001), beside=(2, 0)),
     ),
 ]
+
+# /// lox
+# severity = "warning"
+# max_gap_mm = 1000
+# why = "The net runs alongside the slide."
+# ///

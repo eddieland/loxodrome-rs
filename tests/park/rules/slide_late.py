@@ -27,3 +27,9 @@ EXAMPLES = [
     Example("Each has all", [draw(Slide, "S", [(0, 0), (4, 0)])], fails("S", mm(2220), at=(0, 0))),
     Example("There is none", []),
 ]
+
+# /// lox
+# severity = "info"
+# max_total_mm = 0
+# why = "Every slide shows what it measures"
+# ///

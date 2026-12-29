@@ -24,3 +24,9 @@ pub fn examples() -> Vec<Example> {
     })
     .into()
 }
+
+// region lox
+// severity = "info"
+// max_posts = 1
+// why = "So that somebody sees what it keeps"
+// endregion

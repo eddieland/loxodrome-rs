@@ -1,8 +1,9 @@
 //! What people decide about a rule and not its author's code: the limit, how
 //! bad it is to break it, and where something else holds.
 //!
-//! It stands as TOML in a file beside the rule. A profile has the same for many
-//! rules, by their ids, and lies on top. The form of both is in `contract.md`.
+//! The build supplies TOML from the rule or the file beside it. A profile has
+//! the same for many rules, by their ids, and lies on top. The form of both is
+//! in `contract.md`.
 
 use std::collections::BTreeMap;
 
@@ -48,7 +49,7 @@ pub fn shared(name: &str, table: &DeTable<'_>) -> Result<Shared, String> {
     .remove("of")
     .map(|v| a_text(v.get_ref()).ok_or_else(|| format!("Name a quantity for {name}")))
     .transpose()?;
-  let lines = Lines::of(&entry, "value", &[], false).map_err(|e| format!("{name}: {e}"))?;
+  let lines = Lines::of(&entry, "value", &[], false, "").map_err(|e| format!("{name}: {e}"))?;
   Ok(Shared {
     of,
     value: lines.limit.ok_or_else(|| format!("{name} needs a whole value"))?,
@@ -124,6 +125,7 @@ struct Lines {
 
 #[derive(Debug, Clone)]
 struct Except {
+  selector_start: usize,
   place: BTreeMap<String, Value>,
   numbers: BTreeMap<String, i64>,
   limit: Option<i64>,
@@ -162,6 +164,7 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
     numbers.push(serde_json::from_value(end).map_err(|e| e.to_string())?);
   }
   check_names(&name, &numbers)?;
+  let source = file;
   let file = parsed(file)?;
   let mut table = file.get_ref().clone();
   // Unmarked source and old modules round to the named unit. An
@@ -184,14 +187,20 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
       let mode = match value.get_ref().as_str() {
         Some("exact") => Comparison::Exact,
         Some("rounded") => Comparison::Rounded,
-        _ => return Err(format!("Choose exact or rounded for {}", key.get_ref())),
+        _ => {
+          return Err(located(
+            source,
+            key.span().start,
+            format!("Choose exact or rounded for {}", key.get_ref()),
+          ));
+        }
       };
       comparison.insert(key.get_ref().to_string(), mode);
     }
   }
-  let mut lines = Lines::of(&table, &name, &numbers, false)?;
+  let mut lines = Lines::of(&table, &name, &numbers, false, source)?;
   if let Some(key) = &lines.shared {
-    let entry = reference(&schema, key, &name, &unit)?;
+    let entry = reference(&schema, key, &name, &unit).map_err(|e| located(source, table[&*name].span().start, e))?;
     if lines.range.is_some() || lines.why.is_some() {
       return Err(format!("Keep why and range with {key} in schema.toml"));
     }
@@ -203,14 +212,15 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
     let table = file.get_ref().get("numbers").and_then(|all| all.get_ref().as_table());
     for number in &mut numbers {
       let name = &number.name;
-      let item = table.and_then(|all| all.get(name.as_str())).map(|one| one.get_ref());
+      let missing = || format!("Add {name} = {{ value = …, why = … }} under [numbers]");
+      let item = table.and_then(|all| all.get(name.as_str())).ok_or_else(missing)?;
       number.shared = None;
-      if let Some(key) = item.and_then(DeValue::as_str) {
+      if let Some(key) = item.get_ref().as_str() {
         if number.stricter == 0 {
           return Err(format!("Give input {name} its own value and why"));
         }
         let unit = Unit::named(&schema, name, number.of.as_deref().unwrap_or_default())?;
-        let entry = reference(&schema, key, name, &unit)?;
+        let entry = reference(&schema, key, name, &unit).map_err(|e| located(source, item.span().start, e))?;
         number.shared = Some(key.to_owned());
         number.value = Some(entry.value);
         number.why = Some(entry.why.clone());
@@ -219,14 +229,19 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
         continue;
       }
       let entry = item
-        .and_then(DeValue::as_table)
-        .ok_or_else(|| format!("Add {name} = {{ value = …, why = … }} under [numbers]"))?;
+        .get_ref()
+        .as_table()
+        .ok_or_else(|| located(source, item.span().start, missing()))?;
       for key in entry.keys() {
         if !matches!(&**key.get_ref(), "why" | "value" | "range") {
-          return Err(format!("{name} has no `{}`. Use value, why and range", key.get_ref()));
+          return Err(located(
+            source,
+            key.span().start,
+            format!("{name} has no `{}`. Use value, why and range", key.get_ref()),
+          ));
         }
       }
-      let values = Lines::of(entry, "value", &[], false).map_err(|e| format!("{name}: {e}"))?;
+      let values = Lines::of(entry, "value", &[], false, source).map_err(|e| format!("{name}: {e}"))?;
       number.value = values.limit;
       number.why = values.why;
       number.range = values.range;
@@ -236,7 +251,9 @@ pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
     rule["ends"] = json!(&numbers[slots..]);
   }
   for one in &lines.except {
-    schema.place(&one.place)?;
+    schema
+      .place(&one.place)
+      .map_err(|e| located(source, one.selector_start, e))?;
     check_exception(&numbers, &one.numbers, false)?;
   }
   let missing = |what: &str| format!("it needs `{what}`. The smallest file is\n{}", smallest(&name));
@@ -622,6 +639,7 @@ impl Settings {
         &rule.limit.name,
         &self.numbers,
         true,
+        "",
       )?,
       None => Lines::default(),
     };
@@ -993,8 +1011,18 @@ fn a_text(value: &DeValue<'_>) -> Option<String> {
   (!text.trim().is_empty()).then(|| text.to_owned())
 }
 
+// Only the build has the original settings source. Profiles and shared
+// definitions have their own enclosing locations.
+fn located(text: &str, offset: usize, error: String) -> String {
+  if text.is_empty() {
+    return error;
+  }
+  let line = text.as_bytes()[..offset].iter().filter(|&&b| b == b'\n').count() + 1;
+  format!("line {line}: {error}")
+}
+
 impl Lines {
-  fn of(table: &Table<'_>, limit: &str, numbers: &[Number], is_profile: bool) -> Result<Self, String> {
+  fn of(table: &Table<'_>, limit: &str, numbers: &[Number], is_profile: bool, source: &str) -> Result<Self, String> {
     let mut all = Self::default();
     let own: &[&str] = if is_profile { &["version"] } else { &["range", "when"] };
     let mut known: Vec<&str> = [limit, "severity", "why", "trial", "except"]
@@ -1007,13 +1035,18 @@ impl Lines {
       known.push("numbers");
     }
     for (name, value) in table {
+      let start = name.span().start;
+      let at = |error| located(source, start, error);
       let (name, value) = (&**name.get_ref(), value.get_ref());
-      let needs = |what: &str| format!("`{name}` is {what}");
+      let needs = |what: &str| at(format!("`{name}` is {what}"));
       if !known.contains(&name) {
-        return Err(format!("there is no `{name}` here. There are: {}", known.join(", ")));
+        return Err(at(format!(
+          "there is no `{name}` here. There are: {}",
+          known.join(", ")
+        )));
       }
       match name {
-        "severity" => all.severity = Some(Severity::read(value.as_str().unwrap_or_default())?),
+        "severity" => all.severity = Some(Severity::read(value.as_str().unwrap_or_default()).map_err(at)?),
         "why" => all.why = Some(a_text(value).ok_or_else(|| needs("a text, for whoever reviews it"))?),
         "trial" => all.trial = Some(is_yes(value).ok_or_else(|| needs("true or false"))?),
         "version" => all.version = Some(whole(value).ok_or_else(|| needs("a whole number"))?),
@@ -1042,9 +1075,10 @@ impl Lines {
           let entries = value.as_table().ok_or_else(|| needs("a table of named numbers"))?;
           for key in entries.keys() {
             if !numbers.iter().any(|n| n.name == **key.get_ref()) {
-              return Err(format!(
-                "Remove `{}` from [numbers] or declare it in the rule",
-                key.get_ref()
+              return Err(located(
+                source,
+                key.span().start,
+                format!("Remove `{}` from [numbers] or declare it in the rule", key.get_ref()),
               ));
             }
           }
@@ -1056,7 +1090,7 @@ impl Lines {
               .get_ref()
               .as_table()
               .ok_or_else(|| needs("a list of { where = … }"))?;
-            for one in Except::of(one, limit, numbers)? {
+            for one in Except::of(one, limit, numbers, source)? {
               if all.except.iter().any(|other| other.place == one.place) {
                 return Err(format!("two exceptions for {}: make one of them", describe(&one.place)));
               }
@@ -1072,7 +1106,7 @@ impl Lines {
             all.shared = Some(key.to_owned());
             continue;
           }
-          let value = whole(value).ok_or_else(|| format!("Use a whole number for `{name}` in its named unit"))?;
+          let value = whole(value).ok_or_else(|| at(format!("Use a whole number for `{name}` in its named unit")))?;
           if name == limit {
             all.limit = Some(value);
           } else {
@@ -1116,9 +1150,10 @@ fn selector(value: &DeValue<'_>) -> Result<BTreeMap<String, Value>, String> {
 }
 
 impl Except {
-  fn of(table: &Table<'_>, limit: &str, numbers: &[Number]) -> Result<Vec<Self>, String> {
+  fn of(table: &Table<'_>, limit: &str, numbers: &[Number], source: &str) -> Result<Vec<Self>, String> {
     let mut places = Vec::new();
     let mut one = Self {
+      selector_start: 0,
       place: BTreeMap::new(),
       numbers: BTreeMap::new(),
       limit: None,
@@ -1129,10 +1164,15 @@ impl Except {
     let mut known = vec!["where", "any", limit, "off", "severity", "why"];
     known.extend(numbers.iter().filter(|n| n.stricter != 0).map(|n| n.name.as_str()));
     for (name, value) in table {
+      let start = name.span().start;
+      let at = |error| located(source, start, error);
       let (name, value) = (&**name.get_ref(), value.get_ref());
-      let needs = |what: &str| format!("`{name}` of an exception is {what}");
+      let needs = |what: &str| at(format!("`{name}` of an exception is {what}"));
       if !known.contains(&name) {
-        return Err(format!("an exception has no `{name}`. There are: {}", known.join(", ")));
+        return Err(at(format!(
+          "an exception has no `{name}`. There are: {}",
+          known.join(", ")
+        )));
       }
       match name {
         "where" | "any" => {
@@ -1140,18 +1180,18 @@ impl Except {
             return Err("use either where or any, never both".into());
           }
           if name == "where" {
-            places.push(selector(value)?);
+            places.push((start, selector(value)?));
           } else {
             let list = value
               .as_array()
               .filter(|list| !list.is_empty())
               .ok_or_else(|| needs("a nonempty list of places"))?;
             for item in list {
-              places.push(selector(item.get_ref())?);
+              places.push((item.span().start, selector(item.get_ref())?));
             }
           }
         }
-        "severity" => one.severity = Some(Severity::read(value.as_str().unwrap_or_default())?),
+        "severity" => one.severity = Some(Severity::read(value.as_str().unwrap_or_default()).map_err(at)?),
         "why" => one.why = Some(a_text(value).ok_or_else(|| needs("a text"))?),
         "off" => one.off = Some(is_yes(value).ok_or_else(|| needs("true or false"))?),
         _ => {
@@ -1170,10 +1210,19 @@ impl Except {
     if one.numbers.is_empty() && one.limit.is_none() && one.off.is_none() && one.severity.is_none() {
       return Err(format!(
         "the exception for {} changes nothing: give it {limit}, severity or off = true",
-        describe(&places[0])
+        describe(&places[0].1)
       ));
     }
-    Ok(places.into_iter().map(|place| Self { place, ..one.clone() }).collect())
+    Ok(
+      places
+        .into_iter()
+        .map(|(selector_start, place)| Self {
+          selector_start,
+          place,
+          ..one.clone()
+        })
+        .collect(),
+    )
   }
 }
 
@@ -1226,7 +1275,7 @@ pub fn validation(profile: &str, mut findings: Vec<Value>) -> Result<Validation,
       continue;
     }
     let table = entry.get_ref().as_table().ok_or("expected a profile table")?;
-    let lines = Lines::of(table, "required", &[], true).map_err(|e| format!("{id}: {e}"))?;
+    let lines = Lines::of(table, "required", &[], true, "").map_err(|e| format!("{id}: {e}"))?;
     if lines.version.is_some_and(|v| v != 1) || lines.trial.is_some() || lines.limit.is_some() {
       return Err(format!("{id}: only severity can change"));
     }

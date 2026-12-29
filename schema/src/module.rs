@@ -25,13 +25,22 @@ const DEBUG: &[u8] = b".debug_";
 const STAMP: &[u8] = b"\x05stamp";
 
 /// Combine a rule declaration in JSON with its settings in TOML.
-/// A missing settings file counts as empty. Required limits still
-/// need values.
+/// Supply the side file or a Rust or TypeScript source with an optional
+/// trailing settings block. A missing settings file counts as empty. Required
+/// limits still need values.
 ///
 /// # Errors
 /// An unreadable file, invalid JSON or settings rejected by the engine.
 /// The message includes the file name.
 pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
+  let path = std::path::Path::new(file);
+  if matches!(path.extension().and_then(|s| s.to_str()), Some("rs" | "ts")) {
+    let source = std::fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?;
+    if let Some((_, text)) = crate::inside(file, &source)? {
+      return loxodrome_engine::settings::fill(&layout.json(), said, &text).map_err(|e| format!("{file}: {e}"));
+    }
+    return fill(layout, said, &path.with_extension("toml").to_string_lossy());
+  }
   let text = match std::fs::read_to_string(file) {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
     text => text.unwrap_or_default(),

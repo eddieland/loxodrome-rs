@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import types
+from dataclasses import replace
 from hashlib import sha256
 from importlib.util import cache_from_source
 from pathlib import Path
@@ -15,7 +16,7 @@ from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
 
-from loxodrome.rules import core
+from loxodrome.rules import core, settings
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.rule import Example, Judge, rules_in, section
@@ -33,7 +34,8 @@ class Loaded:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
-        self.source = core.digest(file.read_bytes()) if file.is_file() else None
+        source = file.read_bytes() if file.is_file() else None
+        self.source = core.digest(source) if source is not None else None
         found = rules_in(module)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
@@ -46,10 +48,11 @@ class Loaded:
         self.times = 1
         #: Names of the measurements that it can ask for.
         self.measures = named_in(module)
-        #: Path to the TOML file with the limit, severity and reason.
+        #: Path where a separate settings file would live.
         self.beside = file.with_suffix(".toml")
-        #: Text of that file, empty if the file is absent.
-        self.settings = self.beside.read_text(encoding="utf-8") if self.beside.is_file() else ""
+        self._settings = settings.read(file, source)
+        #: Author settings, empty if absent.
+        self.settings = self._settings.text
 
     def said(self, schema: Schema) -> str:
         """Return the rule declaration as JSON for this schema, including settings.
@@ -60,10 +63,7 @@ class Loaded:
             said = section(schema, self.rule, self.examples, self.measures)
         except (TypeError, AttributeError, ValueError) as error:
             raise SchemaError(f"{self.file}: cannot read the rule or its examples. {told(error)}") from None
-        try:
-            return core.fill_settings(schema.layout, said, self.settings)
-        except ValueError as wrong:
-            raise SchemaError(f"{self.beside}: {wrong}") from None
+        return replace(self._settings, text=self.settings).fill(schema.layout, said)
 
 
 class Use:

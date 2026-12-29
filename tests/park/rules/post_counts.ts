@@ -16,3 +16,9 @@ export default rule({
 
   examples: [example("Any post", [draw(Post, "P", [[2, 1]], {})], fails("P", 1, [2, 1]))],
 });
+
+// region lox
+// severity = "info"
+// max_ones = 0
+// why = "So that somebody sees that it ran"
+// endregion
