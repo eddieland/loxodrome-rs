@@ -552,6 +552,15 @@ def some(post: Post) -> Measured:\n    {line}\n    return Measured(mm(1))\n\n\n\
   }
 
   #[test]
+  fn only_integer_squares_use_checked_multiplication() {
+    for expression in ["x**3", "x**-2", "x**x", "x**2**2", "x**2.0", "float(x)**2"] {
+      let helper = format!("def count(x: int) -> int:\n    return {expression}\n");
+      let error = binding(&helper, 3).unwrap_err();
+      assert!(error.text.contains("Here is `**`"), "{expression}: {error}");
+    }
+  }
+
+  #[test]
   fn an_underscore_cannot_be_assigned_twice_in_one_target() {
     for target in ["_, _ = _ // 2 * 2, _", "_, _ = [0, _]", "_, (a, _) = 0, (1, _)"] {
       let helper = format!("def count(_: int) -> int:\n    {target}\n    return _");

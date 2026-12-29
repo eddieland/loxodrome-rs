@@ -310,3 +310,21 @@ def test_check_reports_each_compiler_refusal(garden: Path) -> None:
     assert result.returncode == 1 and result.stdout.count("FAILS") == 3 and "ok " not in result.stdout
     for name, reason in zip("abc", ["pop", "add floats in a loop", "calls itself"]):
         assert any(f"rules/{name}.py:" in line and reason in line for line in result.stderr.splitlines()), result
+
+
+def test_integer_square(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    helper = """
+
+def _number(seen: list[int]) -> int:
+    seen.append(1)
+    return -3
+"""
+    code = """    seen: list[int] = []
+    if -_number(seen)**2 != -9 or len(seen) != 1 or (-3)**2 != 9:
+        return Measured.nothing()
+"""
+    path.write_text(path.read_text().replace("    if swing.seats", code + "    if swing.seats") + helper)
+    assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
+    path.write_text(path.read_text().replace("return -3", "return 3037000500"))
+    assert "stopped" in run(garden, "check", ".", "swing.a", code=1)

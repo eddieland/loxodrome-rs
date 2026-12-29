@@ -60,6 +60,7 @@ pub enum Kind {
   Slice(Option<Box<Expr>>, Option<Box<Expr>>, bool),
   Not(Box<Expr>),
   Minus(Box<Expr>),
+  Square(Box<Expr>, Span),
   Math(&'static str, Box<Expr>, Box<Expr>),
   /// `a < b < c` has two comparisons.
   Compare(Box<Expr>, Vec<(&'static str, Expr)>),
@@ -212,7 +213,12 @@ impl Expr {
   fn parts<'e>(&'e self, see: &mut dyn FnMut(&'e Self)) {
     match &self.kind {
       Kind::Int(_) | Kind::Float(_) | Kind::Text(_) | Kind::Bool(_) | Kind::Nothing | Kind::Name(_) => {}
-      Kind::Attribute(one, _) | Kind::Not(one) | Kind::Minus(one) | Kind::Star(one) | Kind::Lambda(_, one) => see(one),
+      Kind::Attribute(one, _)
+      | Kind::Not(one)
+      | Kind::Minus(one)
+      | Kind::Square(one, _)
+      | Kind::Star(one)
+      | Kind::Lambda(_, one) => see(one),
       Kind::Call(function, values, named) => {
         see(function);
         values.iter().for_each(&mut *see);

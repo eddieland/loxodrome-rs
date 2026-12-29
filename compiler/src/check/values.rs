@@ -200,6 +200,19 @@ impl Body<'_, '_> {
         }
         Type::Bool
       }
+      Kind::Square(inner, sign) => {
+        // Python float powers can round differently from multiplication.
+        if self.value(inner, out)? != Type::Int {
+          return Err(Problem::new(
+            *sign,
+            "a compiled rule has no powers for this type: write `x * x` for multiplication. Here is `**`",
+          ));
+        }
+        let base = self.local(ValType::I64);
+        out.extend([tee(base), get(base)]);
+        self.whole(Helper::Mul, *sign, out);
+        Type::Int
+      }
       Kind::Minus(inner) => match self.value(inner, out)? {
         Type::Int => {
           let number = self.keep(&Type::Int, out)[0];

@@ -882,7 +882,7 @@ impl Parser {
       };
     }
     if self.is("**") {
-      return self.wrong("a compiled rule has no powers: write `x * x`");
+      return self.wrong("only an integer squared with `**2` compiles. For a square write `x * x`");
     }
     Ok(left)
   }
@@ -901,7 +901,18 @@ impl Parser {
         kind,
       });
     }
-    self.part()
+    // Power binds more tightly than unary minus. Leave chains and all
+    // other exponents for the ordinary diagnostic in math.
+    let base = self.part()?;
+    if self.is("**") && matches!(self.words[self.at + 1].0, Token::Int(2)) {
+      let sign = self.here();
+      self.at += 2;
+      return Ok(Expr {
+        at: base.at.to(self.before()),
+        kind: Kind::Square(Box::new(base), sign),
+      });
+    }
+    Ok(base)
   }
 
   /// A value with everything that follows it: calls, names after a dot, `[…]`.
