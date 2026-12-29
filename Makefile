@@ -140,12 +140,12 @@ node_modules/.package-lock.json: package-lock.json
 
 .PHONY: kinds
 kinds: node_modules/.package-lock.json
-	@test ! -f "$(rule)" || $(schema) typescript $(use)/schema.toml > $(use)/kinds.ts
+	@test ! -f "$(rule)" || node typescript/kinds.mjs "$(use)" $(schema)
 
 .PHONY: types
 types: node_modules/.package-lock.json ## Print the kinds for TypeScript, and check the types of its rules
 	for folder in $(patsubst %/schema.toml,%,$(wildcard */*/schema.toml)); do \
-	  cargo run -q --locked -p loxodrome-schema -- typescript $$folder/schema.toml > $$folder/kinds.ts || exit 1; done
+	  node typescript/kinds.mjs "$$folder" $(schema) || exit 1; done
 	node typescript/check.mjs tsconfig.json
 
 .PHONY: measures
@@ -394,7 +394,7 @@ frozen = target/frozen
 .PHONY: test-frozen
 test-frozen: node_modules/.package-lock.json ## Build the frozen rules unchanged and check their examples and maps
 	@mkdir -p $(frozen)
-	@$(schema) typescript $(fixed)/schema.toml > $(fixed)/kinds.ts
+	@node typescript/kinds.mjs "$(fixed)" $(schema)
 	@uv sync -q --locked
 	$(foreach name,$(fixtures),$(call rust,$(fixed),$(name),$(frozen)/$(name).rs.wasm,$(frozen)) && ) true
 	$(foreach name,$(fixtures),$(call typescript,$(fixed),$(name),$(frozen)/$(name).ts.wasm,$(frozen)/$(name)) && ) true

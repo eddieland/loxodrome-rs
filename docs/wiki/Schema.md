@@ -135,6 +135,34 @@ Each language gives kinds and quantities distinct types. A weight cannot stand i
 
 **A value that nobody knows is no value in the types.** To read it ends the rule, with an exception in Python and TypeScript and with `?` in Rust. A value that can be none is in the type, as `None`, `null` or an `Option`. So the author has to say what none means, and does not have to think of what is not known.
 
+## Refresh TypeScript without losing the previous file
+
+Try the change on a copy of [the playground](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/schema.toml).
+After generating once, change line 21 and run the same Make target.
+
+```diff
+-choice = ["toddlers", "all"]
++choices = ["toddlers", "all"]
+```
+
+| With the typo | After correcting it and adding a choice |
+| --- | --- |
+| Before, shell redirection emptied `kinds.ts` before the check. | A successful run replaced even local edits. |
+| Now the command fails and leaves the previous file in place. It can be stale. | Make replaces only a recognised copy. If the bytes already agree it leaves the source alone. |
+
+The three Make recipes use `typescript/kinds.mjs`. Print in a temporary directory
+under `.lox_cache`. Remember the printed bytes as `kinds.ts.last` and install
+the completed file by rename. If the cache is lost or the old file differs,
+move the old file aside, rebuild and compare. An exact match restores a lost
+record. Keep this cache private and trusted. It costs one copy per park.
+
+Close editors and stop other writers before refreshing. The comparison and
+replacement require exclusive access. A crash can separate the record from the
+file. Direct shell redirection and private test builds bypass this safeguard.
+
+From the root run `make types`, then `node --test tests/kinds.mjs` with Cargo's
+default target directory. The tests use copies of the playground.
+
 ## What the engine measures
 
 [`engine.toml`](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/engine.toml) declares some measurements of the engine, such as `crossings`, in the same form in which a schema declares its own. They are printed with each schema. They are no part of its digest. If a schema declares one with the same name, its own is printed instead. How a schema gets measurements of its own is on the page [[Modules]].
