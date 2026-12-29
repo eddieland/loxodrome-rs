@@ -158,9 +158,9 @@ class Folder:
         except ValueError as error:
             raise SchemaError(str(error)) from None
         failed = False
-        for file, why in self.errors.items():
+        for file, reason in self.errors.items():
             if file.suffix != ".py":
-                print(f"FAILS {file}: {why}")
+                print(f"FAILS {file}: {reason}")
                 failed = True
         for file in set(files):
             module = str(work / f"{file.stem}.wasm")
