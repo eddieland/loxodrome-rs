@@ -46,6 +46,9 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 
 ### Package and engine versions
 
+Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
+The layout format and core revision below are independent of that number.
+
 Use format 3 for schema layouts, rules and measurements, with core revision 3.
 The host refuses an older section before decoding its body. Rebuild the rule
 and keep its layout and measurements together. The author versions of the
