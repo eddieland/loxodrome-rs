@@ -70,7 +70,7 @@ fn words_of(kind: &Type) -> Vec<&'static str> {
     Type::Ground => vec!["distance_to"],
     Type::Surveyed | Type::MaybeSurveyed => vec!["distance_to", "height_um"],
     Type::Measured => vec!["at", "show", "lower_bound", "upper_bound", "so_far"],
-    Type::List(_) => vec!["append", "sort"],
+    Type::List(_) => vec!["append", "count", "sort"],
     _ => vec![],
   }
 }
@@ -1016,7 +1016,7 @@ impl Body<'_, '_> {
       (Type::Measured, "at") | (Type::Geometry(_), "holds" | "height_at" | "knows_height") => &[Type::Ground],
       (Type::Quantity(_), "count" | "rounded") => &[Type::Text],
       (Type::Quantity(_), "part_of") => std::slice::from_ref(&kind),
-      (Type::List(_), "append") => &[Type::Unknown],
+      (Type::List(_), "append" | "count") => &[Type::Unknown],
       _ => &[],
     };
     if let Some((word, value)) = named.first() {
@@ -1044,6 +1044,11 @@ impl Body<'_, '_> {
         out.extend([float(factor), Op::W(W::F64Mul)]);
         self.exact(at, out);
         return Ok(kind);
+      }
+      (Type::List(of), "count") => {
+        let list = self.keep(&kind, out)[0];
+        self.count_in(list, of, &values[0], at, out)?;
+        return Ok(Type::Int);
       }
       (Type::List(of), "append") => {
         let list = self.keep(&kind, out)[0];
@@ -1336,6 +1341,8 @@ impl Body<'_, '_> {
     let called = format!("{name}()");
     let more = if name == "nearest" && matches!(kind, Type::Geometry(_)) {
       ". Call nearest on the line itself, as in `slide.nearest(post.place())`".into()
+    } else if name == "pop" && matches!(kind, Type::List(_)) {
+      ". To read the last value use `items[-1]`. To visit values from the end use `reversed(items)`".into()
     } else if property {
       ". It is a property: leave out the `()`".into()
     } else if known.contains(&called) {

@@ -328,3 +328,24 @@ def _number(seen: list[int]) -> int:
     assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
     path.write_text(path.read_text().replace("return -3", "return 3037000500"))
     assert "stopped" in run(garden, "check", ".", "swing.a", code=1)
+
+
+def test_list_count(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    helper = """
+
+def _needle(items: list[int]) -> int:
+    items.append(2)
+    return 2
+"""
+    code = """    items: list[int] = []
+    if items.count(2) != 0:
+        return Measured.nothing()
+    items.append(2)
+    if items.count(_needle(items)) != 2 or len(items) != 2:
+        return Measured.nothing()
+    if [1, 2, 1].count(1) != 2 or [0.0, -0.0].count(0.0) != 2 or ["a", "b"].count("b") != 1:
+        return Measured.nothing()
+"""
+    path.write_text(path.read_text().replace("    if swing.seats", code + "    if swing.seats") + helper)
+    assert "ok    swing.a" in run(garden, "check", ".", "swing.a")

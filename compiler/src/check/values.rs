@@ -563,6 +563,42 @@ impl Body<'_, '_> {
     Ok(())
   }
 
+  /// Evaluate the argument once, even for an empty list. Equality is the same
+  /// as for `in`.
+  pub(super) fn count_in(&mut self, list: u32, of: &Type, one: &Expr, at: Span, out: &mut Vec<Op>) -> Done {
+    let kind = self.value(one, out)?;
+    let slots = self.keep(&kind, out);
+    if *of == Type::Unknown {
+      out.push(Op::W(W::I64Const(0)));
+      return Ok(());
+    }
+    if matches!(kind, Type::Float | Type::Quantity(_)) {
+      self.reject_nan(slots[0], one.at, out);
+    }
+    let count = self.local(ValType::I64);
+    out.extend([Op::W(W::I64Const(0)), set(count)]);
+    self.each(
+      &super::loops::Source::List(list, of.clone()),
+      at,
+      out,
+      |own, item, out| {
+        let mut needle = Vec::new();
+        gets(&slots, &mut needle);
+        own.compare("==", [item, &kind], [&mut Vec::new(), &mut needle], at, out)?;
+        out.extend([Op::W(W::I64ExtendI32U), get(count), Op::W(W::I64Add), set(count)]);
+        Ok(())
+      },
+    )?;
+    out.push(get(count));
+    Ok(())
+  }
+
+  fn reject_nan(&self, slot: u32, at: Span, out: &mut Vec<Op>) {
+    // Python finds a NaN by its identity, which a compiled number lacks.
+    out.extend([get(slot), get(slot), Op::W(W::F64Ne)]);
+    self.fail_if(code(Fault::NoNumber, at), out);
+  }
+
   /// `slide in slides`, or a number in `(1, 2)`.
   fn contains(&mut self, one: &Expr, list: &Expr, holds: bool, out: &mut Vec<Op>) -> Done {
     let called = |name: &str, at: Span| Expr {
@@ -577,10 +613,7 @@ impl Body<'_, '_> {
     if let Some(held) = self.names.get(" one")
       && matches!(held.kind, Type::Float | Type::Quantity(_))
     {
-      // Python finds what is no number by its identity.
-      let slot = held.slots[0];
-      out.extend([get(slot), get(slot), Op::W(W::F64Ne)]);
-      self.fail_if(code(Fault::NoNumber, one.at), out);
+      self.reject_nan(held.slots[0], one.at, out);
     }
     if let Kind::Tuple(all) | Kind::List(all) = &list.kind
       && !all.iter().any(|one| matches!(one.kind, Kind::Each(_)))
