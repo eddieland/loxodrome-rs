@@ -336,6 +336,7 @@ test-page: page ## Compare the page with Python in Chromium. Needs Playwright, i
 	$(MAKE) -s show use=example/playground
 	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/page.mjs
 	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/report.mjs
+	NODE_PATH=$$(npm root -g):"$$NODE_PATH" node tests/live.mjs
 
 .PHONY: bench bench-build
 bench: bench-build ## Time opening, judging and one edit on three maps, native and WebAssembly
