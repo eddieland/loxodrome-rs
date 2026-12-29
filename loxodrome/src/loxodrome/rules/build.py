@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -154,19 +155,25 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
     rows = None if args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
-    if private is None or args.make:
+    if private is None:
         work.mkdir(parents=True, exist_ok=True)
         out.mkdir(parents=True, exist_ok=True)
     built: dict[str, bytes] = {}
+    measure = None
     if args.make and (use / "measures/Cargo.toml").is_file():
-        _make("own-measures", f"use={use}")
-    measures = sorted((use / "measures").glob("*.wasm"))
+        if private:
+            (private / "measures").mkdir()
+        _make("own-measures", f"use={use}", private=private)
+        if private:
+            [measure] = (private / "measures").glob("*.wasm")
+            built[str(use / "measures" / measure.name)] = measure.read_bytes()
     layout = (private or out) / "schema.json"
-    schema = schema_at(use)
+    schema = schema_at(use, measure=measure)
+    measures = schema.measure_files()
     layout.write_text(schema.layout, encoding="utf-8")
     edits: dict[str, str] | None = {} if private is not None else None
     validate = partial(_validate, edits=edits)
-    batch = folder.Folder(use, files, validate, edits) if directory or args.command == "judge" else None
+    batch = folder.Folder(use, files, validate, schema, edits) if directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -197,7 +204,9 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
                     raise SchemaError(f"Use the compiled module {module} from the saved run.")
             else:
                 target = "foreign-try" if args.command == "try" else "foreign-lines" if lines else "foreign"
-                _make(target, f"rule={file}", *([f"trying={out}"] if directory else []))
+                _make(target, f"rule={file}", *([f"trying={out}"] if directory else []), private=private)
+                if private:
+                    built[str(module)] = (private / module.name).read_bytes()
         except (ValueError, SchemaError, subprocess.CalledProcessError) as error:
             if not batch:
                 raise
@@ -399,5 +408,6 @@ def _profile(args: argparse.Namespace, use: Path, base: Path, flags: list[str]) 
     return status
 
 
-def _make(target: str, *variables: str) -> None:
-    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], check=True)
+def _make(target: str, *variables: str, private: Path | None = None) -> None:
+    env = dict(os.environ, preview_build=str(private)) if private else None
+    subprocess.run(["make", "-s", "--no-print-directory", target, *variables], check=True, env=env)

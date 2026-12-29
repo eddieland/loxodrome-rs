@@ -362,8 +362,9 @@ def _module(schema: Schema, name: str) -> core.Measures:
     if key not in opened:
         edition = editions(schema, [name])[name]
         # Another one can be left from before, under another name.
-        for file in sorted(schema.folder.glob("measures/*.wasm")):
-            module = file.read_bytes()
+        for file in schema.measure_files():
+            built = schema._measure
+            module = (built if built and built.name == file.name else file).read_bytes()
             own, names = core.measures_in(module)
             if name in names and own == edition:
                 try:

@@ -70,11 +70,18 @@ class Use:
     and malformed declarations raise SchemaError.
     """
 
-    def __init__(self, folder: Path, only: Path | None = None, *, errors: dict[Path, str] | None = None) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        only: Path | None = None,
+        *,
+        errors: dict[Path, str] | None = None,
+        schema: Schema | None = None,
+    ) -> None:
         self.folder = folder
         python_folder(folder)
         #: Schema generated for this folder.
-        self.schema: Schema = schema_at(folder)
+        self.schema: Schema = schema or schema_at(folder)
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
@@ -112,14 +119,14 @@ class Use:
         self.rules = [one for one in loaded if errors is None or one.file not in errors]
 
     @classmethod
-    def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
+    def collect(cls, folder: Path, errors: dict[Path, str], *, schema: Schema | None = None) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
         # Ignore old timestamp-based bytecode, even for same-size edits.
         with TemporaryDirectory() as cache:
             previous = sys.pycache_prefix
             try:
                 sys.pycache_prefix = cache
-                return cls(folder, errors=errors)
+                return cls(folder, errors=errors, schema=schema)
             finally:
                 sys.pycache_prefix = previous
 
@@ -155,7 +162,7 @@ def files(folder: Path) -> list[Path]:
     return sorted(file for file in folder.glob("*.py") if file.name != "__init__.py")
 
 
-def schema_at(folder: Path) -> Schema:
+def schema_at(folder: Path, *, measure: Path | None = None) -> Schema:
     """Load the folder's schema and generate kinds.py when needed.
 
     Run from a directory where the generated module can be imported.
@@ -164,10 +171,10 @@ def schema_at(folder: Path) -> Schema:
     file, kinds = folder / "schema.toml", folder / "kinds.py"
     if not file.is_file():
         raise SchemaError(f"{folder} has no schema.toml")
-    text = printed("python", file)
+    text = printed("python", file, measure)
     stale = not kinds.is_file() or kinds.read_text(encoding="utf-8") != text
     name = _name(kinds)
-    layout = printed("layout", file)
+    layout = printed("layout", file, measure)
     if name in sys.modules:
         schema = schema_of(sys.modules[name])
         if stale or (schema.layout and json.loads(schema.layout)["digest"] != json.loads(layout)["digest"]):
@@ -192,13 +199,14 @@ def schema_at(folder: Path) -> Schema:
             if prop.datum:
                 prop.height_unit = field["unit"]
     schema.folder = folder
+    schema._measure = measure
     return schema
 
 
-def printed(what: str, file: Path) -> str:
+def printed(what: str, file: Path, measure: Path | None = None) -> str:
     """A schema as `python`, or as plain data: `layout`."""
     try:
-        return core.print_schema(what, file.as_posix())
+        return core.print_schema(what, file.as_posix(), measure)
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
 

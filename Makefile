@@ -6,18 +6,26 @@ module = uv run -q --locked lox compile $(1) --out $(2)
 times = cargo run -q --locked -p loxodrome-schema -- times $(1)/schema.toml $(2)
 # The same from a rule in Rust: the folder, the name of the file, and what to write.
 # Trim the absolute OUT_DIR of generated kinds from panic locations in the ordinary module.
+# A preview keeps build products separate while running from the original checkout.
+rule_out = $(if $(preview_build),$(preview_build)/cargo/wasm32-unknown-unknown/rule,$(dir $(WASM))rule)
+rule_target = $(if $(preview_build),--target-dir $(preview_build)/cargo)
 rust = cargo run -q --locked --bin $(notdir $(1))-says $(2) > $(or $(4),target)/$(2).rs.json \
-	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(notdir $(1)) \
-	&& cargo run -q --locked -p loxodrome-schema -- finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(dir $(WASM))rule/$(notdir $(1)).wasm $(3)
+	&& RULE=$(2) CARGO_PROFILE_RULE_TRIM_PATHS=all cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown $(rule_target) -p $(notdir $(1)) \
+	&& $(schema) finish $(1)/schema.toml $(or $(4),target)/$(2).rs.json $(1)/rules/$(2).toml $(rule_out)/$(notdir $(1)).wasm $(3)
 # A module of measurements in Rust, for rules in every language: the folder with the schema, and the name of its crate. It
 # goes where rules, hosts and `lox-schema` look for it.
-measures = cargo build -q --locked --lib --profile rule --target wasm32-unknown-unknown -p $(2) \
+measure_out = $(if $(preview_build),$(preview_build),$(1))/measures/$(2).wasm
+# Measurement modules retain panic locations. Give generated files their
+# ordinary paths even when rustc writes elsewhere.
+measures = cargo $(if $(preview_build),rustc,build) -q --locked --lib --profile rule --target wasm32-unknown-unknown $(rule_target) -p $(2) \
+	  $(if $(preview_build),-- --remap-path-prefix=$(preview_build)/cargo=$(abspath target)) \
 	&& cargo run -q --locked -p loxodrome-schema -- measures $(1)/schema.toml measures/lib.rs \
-	  $(dir $(WASM))rule/$(subst -,_,$(2)).wasm $(1)/measures/$(2).wasm
+	  $(rule_out)/$(subst -,_,$(2)).wasm $(call measure_out,$(1),$(2))
 
 # The same from a rule in TypeScript: `build.mjs` checks it and reads it, and the compiler of rules in Python does the
 # rest. The folder, the name of the file, what to write, what the files between are called, and `--lines` or nothing.
-schema = cargo run -q --locked -p loxodrome-schema --
+built_measure = $(if $(preview_build),$(wildcard $(preview_build)/measures/*.wasm))
+schema = cargo run -q --locked -p loxodrome-schema -- $(if $(built_measure),--built-measure $(built_measure))
 typescript = $(schema) layout $(1)/schema.toml > $(4).schema.json && $(schema) python $(1)/schema.toml > $(4).kinds.py \
 	&& node typescript/build.mjs $(4).schema.json $(1) $(1)/rules/$(2).ts $(4) \
 	&& $(schema) fill $(1)/schema.toml $(4).said.json $(1)/rules/$(2).toml > $(4).ts.json \
@@ -32,7 +40,7 @@ override use := $(patsubst %/,%,$(use))
 endif
 one = $(basename $(notdir $(rule)))
 map ?= $(firstword $(wildcard $(use)/data/*.json $(dir $(use))data/$(notdir $(use)).json))
-trying = target/try/$(use)
+trying = $(if $(preview_build),$(preview_build),target/try/$(use))
 # What a recipe says would stand in the JSON.
 $(if $(json),.SILENT:)
 own = $(shell sed -n 's/^name = "\(.*\)"/\1/p;/^\[lib/q' $(wildcard $(use)/measures/Cargo.toml) < /dev/null)
@@ -108,7 +116,7 @@ show: modules ## The same in a page, with the map drawn: make show use=FOLDER [m
 	@printf '%s\n' $(notdir $(all_modules)) > $(showing)/modules.txt
 	@echo "python3 -m http.server --bind 127.0.0.1 --directory $(showing) 8000   # then open http://127.0.0.1:8000"
 
-try.rs = cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && $(call rust,$(use),$(one),$(trying)/$(one).wasm)
+try.rs = cargo clippy -q --locked -p $(notdir $(use)) --lib -- -D warnings && $(call rust,$(use),$(one),$(trying)/$(one).wasm,$(preview_build))
 try.ts = $(call typescript,$(use),$(one),$(trying)/$(one).wasm,$(trying)/$(one))
 
 # The same modules with names and lines in them: only to measure a rule, never for a host. Beside the last report lies

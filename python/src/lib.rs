@@ -260,8 +260,9 @@ mod rules {
 
   /// A schema that is written as TOML, as `python` or as `layout`.
   #[pyfunction]
-  fn print_schema(what: &str, file: &str) -> PyResult<String> {
-    loxodrome_schema::print(what, file).map_err(PyValueError::new_err)
+  #[pyo3(signature = (what, file, measure=None))]
+  fn print_schema(what: &str, file: &str, measure: Option<std::path::PathBuf>) -> PyResult<String> {
+    loxodrome_schema::print_with(what, file, measure.as_deref()).map_err(PyValueError::new_err)
   }
 
   #[pyfunction]

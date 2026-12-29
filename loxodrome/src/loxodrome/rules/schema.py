@@ -404,8 +404,16 @@ class Schema:
         self.module: types.ModuleType
         #: Where its files are, such as the modules in `measures/`.
         self.folder = Path()
+        self._measure: Path | None = None
         #: The schema as the core reads it.
         self.layout = ""
+
+    def measure_files(self) -> list[Path]:
+        """Names beside the schema, including any privately built module."""
+        files = set(self.folder.glob("measures/*.wasm"))
+        if self._measure:
+            files.add(self.folder / "measures" / self._measure.name)
+        return sorted(files)
 
     def complete(self, module: types.ModuleType) -> Schema:
         """Take the kinds of the module, and check them. Called once by `load`."""

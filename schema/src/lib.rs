@@ -71,6 +71,15 @@ pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_l
 /// As for [`read`]. Also reports file and directory errors or two
 /// matching modules that export the same measurement.
 pub fn open(file: &str) -> Result<Layout, String> {
+  open_with(file, None)
+}
+
+/// As [open], taking one freshly built measurement module in place of
+/// the file of the same name in the schema's measures directory.
+///
+/// # Errors
+/// As for [open], including errors reading the new module.
+pub fn open_with(file: &str, measure: Option<&Path>) -> Result<Layout, String> {
   let text = |path: &Path| fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()));
   let mut layout = read(file, &text(Path::new(file))?)?;
   let folder = Path::new(file).parent().filter(|folder| !folder.as_os_str().is_empty());
@@ -95,7 +104,11 @@ pub fn open(file: &str) -> Result<Layout, String> {
       }
     }
   }
-  built.sort();
+  if let Some(path) = measure {
+    built.retain(|old| old.file_name() != path.file_name());
+    built.push(path.to_owned());
+  }
+  built.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
   for path in built {
     let bytes = fs::read(&path).map_err(|error| wrong(&path, error))?;
     layout
@@ -114,13 +127,21 @@ pub fn open(file: &str) -> Result<Layout, String> {
 /// Unknown format, unreadable input or invalid schema. Loading neighbours
 /// can also fail as for [`open`].
 pub fn print(what: &str, file: &str) -> Result<String, String> {
+  print_with(what, file, None)
+}
+
+/// As [print()], using the measurement module supplied to [open_with].
+///
+/// # Errors
+/// As for [print()] and [open_with].
+pub fn print_with(what: &str, file: &str, measure: Option<&Path>) -> Result<String, String> {
   // A proposal needs no generated files, helpers or measurement modules.
   if what == "source" {
     let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
     let (layout, lines) = source(file, &text)?;
     return Ok(serde_json::json!({"layout": layout.whole(), "lines": lines}).to_string());
   }
-  let layout = open(file)?;
+  let layout = open_with(file, measure)?;
   match what {
     "layout" => Ok(layout.json()),
     "python" => Ok(python::print(&layout)),

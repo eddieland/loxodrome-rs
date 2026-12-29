@@ -19,6 +19,7 @@ from loxodrome import _loxodrome_rs
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import Loaded, Use
+from loxodrome.rules.schema import Schema
 
 # Bound the type checker's working set and the size of a retry after a bad file.
 _BATCH = 64
@@ -60,7 +61,12 @@ class Folder:
     """Share the schema and tools. Cache successful compiles only, never verdicts."""
 
     def __init__(
-        self, use: Path, files: list[Path], validate: Callable[[list[Path]], int], edits: dict[str, str] | None = None
+        self,
+        use: Path,
+        files: list[Path],
+        validate: Callable[[list[Path]], int],
+        schema: Schema,
+        edits: dict[str, str] | None = None,
     ) -> None:
         self.edits = edits
         self.errors: dict[Path, str] = {}
@@ -77,7 +83,7 @@ class Folder:
                 sys.meta_path.insert(sys.meta_path.index(importlib.machinery.PathFinder), finder)
             try:
                 with redirect_stdout(sys.stderr):
-                    loaded = Use.collect(use, self.errors)
+                    loaded = Use.collect(use, self.errors, schema=schema)
             finally:
                 if finder:
                     sys.meta_path.remove(finder)

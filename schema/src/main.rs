@@ -41,10 +41,14 @@ fn main() -> ExitCode {
 
 fn run(words: &[&str]) -> Result<String, String> {
   let bytes = |file: &str| std::fs::read(file).map_err(|error| format!("{file}: {error}"));
+  let (measure, words) = match words {
+    ["--built-measure", path, rest @ ..] => (Some(std::path::Path::new(path)), rest),
+    _ => (None, words),
+  };
   match *words {
-    [what, file] => loxodrome_schema::print(what, file),
+    [what, file] => loxodrome_schema::print_with(what, file, measure),
     [what @ ("finish" | "finish-lines"), schema, said, file, from, to] => {
-      let layout = loxodrome_schema::open(schema)?;
+      let layout = loxodrome_schema::open_with(schema, measure)?;
       let said = loxodrome_schema::fill(&layout, &String::from_utf8_lossy(&bytes(said)?), file)?;
       let finish = if what == "finish" {
         loxodrome_schema::finish
@@ -56,7 +60,7 @@ fn run(words: &[&str]) -> Result<String, String> {
       Ok(String::new())
     }
     ["fill", schema, said, file] => {
-      let layout = loxodrome_schema::open(schema)?;
+      let layout = loxodrome_schema::open_with(schema, measure)?;
       loxodrome_schema::fill_for_compiler(&layout, &String::from_utf8_lossy(&bytes(said)?), file)
     }
     ["measures", schema, source, from, to] => {

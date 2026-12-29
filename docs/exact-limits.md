@@ -59,7 +59,9 @@ this. Until then an unmarked limit rounds. Counts stay whole.
 Run this in a trusted rule folder. Use the same `--profile FILE` as
 usual. Python rules and examples load at their usual paths, from the
 same working directory. Ruff's edits and the compiled Python rules stay
-in memory. The preview leaves your sources and cached Python modules alone.
+in memory. A checkout build writes Rust and TypeScript modules and custom
+measurements to a separate output directory. Previewing leaves your
+rule sources and cached Wasm modules alone.
 
 ```sh
 lox judge . --map map.json --preview-exact

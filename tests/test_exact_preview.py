@@ -371,3 +371,36 @@ def test_original_inputs_and_isolated_outputs(tmp_path: Path, case: str, monkeyp
         assert {p.name: p.read_bytes() for p in seen.iterdir()} == {
             name: contents for name, (contents, _) in baseline.items() if name.endswith(".wasm")
         }
+
+
+def test_preview_uses_fresh_measure_without_installing_it(tmp_path: Path) -> None:
+    park = Path("tests/park")
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "measures").mkdir()
+    for name in ("schema.toml", "rules/chute_drops.toml", "measures/Cargo.toml"):
+        (tmp_path / name).write_bytes((park / name).read_bytes())
+    (tmp_path / "map.json").write_bytes((park / "chutes.json").read_bytes())
+    source = (park / "rules/chute_drops.py").read_text().replace("tests.park.kinds", "kinds")
+    (tmp_path / "rules/chute_drops.py").write_text(
+        source.replace('AtMost("max_drop_mm", Length)', 'AtMost("max_drop_mm", Length, exact=True)')
+    )
+    # Use the real park build from make test in place of running Cargo again.
+    module = Path("measures/park-measures.wasm")
+    (tmp_path / "Makefile").write_text(
+        f"include {Path('Makefile').resolve()}\n"
+        "measure_out ?= $(1)/measures/$(2).wasm\n"
+        f"measures = cp {(park / module).resolve()} $(call measure_out,$(1),$(2))\n"
+    )
+    args = ["--make", "--json", "--record-passes"]
+    ordinary = json.loads(run(tmp_path, *args, code=0))
+    assert ordinary["findings"] and ordinary["gaps"] and not ordinary["stopped"]
+    cached = tmp_path / module
+    assert cached.read_bytes() == (park / module).read_bytes()
+    cached.unlink()
+    for previous in [None, b"old module"]:
+        if previous:
+            cached.write_bytes(previous)
+        report = json.loads(run(tmp_path, *args, PREVIEW, code=0))
+        assert not report.pop("exact_preview")["rules"][0]["changes"]
+        assert report == ordinary
+        assert (cached.read_bytes() if cached.exists() else None) == previous
