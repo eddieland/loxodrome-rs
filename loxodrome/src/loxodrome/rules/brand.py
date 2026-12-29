@@ -5,8 +5,8 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-# Keep the two approved paths in one place. The dark mark changes only
-# the second ink. Inline SVG inherits its namespace from HTML.
+# Keep the approved paths in one place. The dark mark only fills the ground
+# behind the two inks. Inline SVG inherits its namespace from HTML.
 _ICON = Path(__file__).with_name("icon.svg").read_text(encoding="utf-8").strip()
 TITLE_MARK_SVG = _ICON.replace('xmlns="http://www.w3.org/2000/svg"', 'class="title-mark" aria-hidden="true"')
 

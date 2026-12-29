@@ -85,12 +85,12 @@ def test_title_mark_and_favicon() -> None:
     approved = Path(__file__).resolve().parents[2] / "docs/brand"
     source = Path(brand.__file__).with_name("icon.svg").read_bytes()
     assert source == (approved / "icon.svg").read_bytes()
-    assert source.replace(b"#02243d", b"#f7f1e6") == (approved / "icon-dark.svg").read_bytes()
+    assert source.replace(b'fill="none"', b'fill="#f7f1e6"') == (approved / "icon-dark.svg").read_bytes()
     [encoded] = re.findall(r'href="data:image/svg[+]xml;base64,([^"]+)"', brand.FAVICON)
     tab = base64.b64decode(encoded, validate=True)
     assert b"<rect " in tab and b'fill="#f7f1e6"' in tab
     paths = re.findall(rb"<path [^>]+>", source)
-    assert len(paths) == 2
+    assert len(paths) == 3
     for svg in (brand.TITLE_MARK_SVG.encode(), tab):
         assert re.findall(rb"<path [^>]+>", svg) == paths
 

@@ -35,10 +35,10 @@ try {
   const current = report.locator("#list [aria-current]");
   const mark = report.locator("header h1 .title-mark");
   const inks = el => [...el.querySelectorAll("path")].map(p => getComputedStyle(p).fill);
-  assert.deepEqual(await mark.evaluate(inks), ["rgb(238, 59, 32)", "rgb(2, 36, 61)"]);
+  assert.deepEqual(await mark.evaluate(inks), ["none", "rgb(238, 59, 32)", "rgb(2, 36, 61)"]);
   assert.equal((await mark.boundingBox()).width, 20);
   await report.locator("#theme").click();
-  assert.deepEqual(await mark.evaluate(inks), ["rgb(238, 59, 32)", "rgb(247, 241, 230)"]);
+  assert.deepEqual(await mark.evaluate(inks), ["rgb(247, 241, 230)", "rgb(238, 59, 32)", "rgb(2, 36, 61)"]);
   assert.equal(await report.locator("[data-set=Findings] code").innerText(), "3");
   // 505 mm is also the difference. Round the reading first so the displayed numbers add up.
   assert.deepEqual((await current.locator("td").allInnerTexts()).slice(3), ["0.51 m", "≥ 1.01 m", "0.50 m short"]);
@@ -77,7 +77,7 @@ try {
   assert.equal(await report.locator("#sheets .fault[data-fault]").count(), 3);
   await page.emulateMedia({ media: "print" });
   const onPaper = report.locator("#sheets h1 .title-mark");
-  assert.deepEqual(await onPaper.first().evaluate(inks), ["rgb(0, 0, 0)", "rgb(0, 0, 0)"]);
+  assert.deepEqual(await onPaper.first().evaluate(inks), ["none", "rgb(0, 0, 0)", "rgb(0, 0, 0)"]);
   await page.emulateMedia({ media: "screen" });
   await body.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.equal(await report.locator("#sheets article").count(), 0);
