@@ -16,10 +16,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from loxodrome.rules import core
+
 from tests.test_watch import LOX, MAP, PARK, RULE, SCHEMA, Record, park
 
 PROFILE = Path("busy.toml")
-DEPENDENCIES = ["helper", "retarget", "config", "optional", "package"]
+DEPENDENCIES = ["helper", "retarget", "config", "optional", "package", "outside", "replace helper"]
 
 
 def _environment(root: Path) -> dict[str, str]:
@@ -128,6 +130,10 @@ def _prepare(root: Path) -> None:
     installed.write_text("PAVILIONS = 1\n")
     py_compile.compile(str(installed), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
 
+    # This is neither in the checkout nor on the Python search path.
+    ponds = root.parent / "water/ponds"
+    ponds.parent.mkdir()
+    ponds.write_text("1")
     plants = root / "plants"
     plants.mkdir(parents=True)
     (plants / "__init__.py").write_text("")
@@ -141,11 +147,13 @@ def _prepare(root: Path) -> None:
     (root / PARK).mkdir(parents=True)
     (root / PARK / "shade.py").symlink_to(plants / "oak.py")
     (plants / "helpers.py").write_text(
+        "from pathlib import Path\n"
         "from tests.park.shade import LEVEL\n"
         "from plants.trees import TREES\n"
         "try:\n    from plants.constants import BEDS\nexcept ImportError:\n    BEDS = 0\n"
         "try:\n    from pavilions import PAVILIONS\nexcept ImportError:\n    PAVILIONS = 0\n"
-        "REVISION = 1000 * LEVEL + 100 * TREES + 10 * BEDS + PAVILIONS\n"
+        f"PONDS = int(Path({str(ponds)!r}).read_text())\n"
+        "REVISION = 10000 * LEVEL + 1000 * TREES + 100 * BEDS + 10 * PAVILIONS + PONDS\n"
     )
 
 
@@ -159,7 +167,19 @@ def _revision(root: Path) -> int:
     trees = json.loads((root / "plants/defaults.json").read_bytes())["trees"]
     beds = number(root / "plants/constants.py")
     installed = number(root.parent / "site-packages/pavilions/__init__.py")
-    return int(f"{level}{trees}{beds}{installed}")
+    ponds = int((root.parent / "water/ponds").read_text())
+    return int(f"{level}{trees}{beds}{installed}{ponds}")
+
+
+def _replace(root: Path, path: Path, text: str) -> None:
+    # Simulate a same-second editor save with a different inode and the
+    # exact previous size and timestamp, even on slow test machines.
+    original = path.stat()
+    pending = root.parent / "saving"
+    pending.write_text(text)
+    assert pending.stat().st_size == original.st_size
+    os.utime(pending, ns=(original.st_atime_ns, original.st_mtime_ns))
+    pending.replace(path)
 
 
 def _dependency(root: Path, what: str, rng: random.Random) -> str:
@@ -186,40 +206,61 @@ def _dependency(root: Path, what: str, rng: random.Random) -> str:
         if rng.randrange(3) == 0:
             path.unlink()
             return "uninstall"
-    elif what == "helper":
+    elif what in ("helper", "replace helper"):
         path = shade.resolve()
+    elif what == "outside":
+        path = root.parent / "water/ponds"
     else:
         path = plants / "defaults.json"
     stat = path.stat()
     text = path.read_text()
     # Keep the two link targets distinct in every edition.
     used = text
-    if what == "helper":
+    if what in ("helper", "replace helper"):
         used += (plants / ("oak.py" if path.name == "elm.py" else "elm.py")).read_text()
     digit = rng.choice([d for d in "123456789" if d not in used])
-    path.write_text(re.sub(r"\d", digit, text))
-    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    changed = re.sub(r"\d", digit, text)
+    if what in ("replace helper", "outside"):
+        _replace(root, path, changed)
+    else:
+        path.write_text(changed)
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     return what
 
 
-def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
-    rule = "from plants.helpers import REVISION\n" + re.sub(
-        r'Example\(\s*"[^"]+"', "Example(str(REVISION)", source.read_text(), count=1
-    )
+def _edits(root: Path, source: Path, rng: random.Random, dependencies: bool) -> Iterator[str]:
+    rule = source.read_text()
     settings = source.with_suffix(".toml")
     name = source.stem.replace("_", ".")
     file = root / source
-    file.write_text(rule)
-    yield "imports"
+    if dependencies:
+        rule = "from plants.helpers import REVISION\n" + re.sub(
+            r'Example\(\s*"[^"]+"', "Example(str(REVISION)", rule, count=1
+        )
+        file.write_text(rule)
+        yield "imports"
     rows = _rows()
     slides = rows["slide"]
     (root / MAP).write_text(json.dumps(rows))
     yield "draw"
     while True:
-        for what in rng.sample(DEPENDENCIES, len(DEPENDENCIES)):
-            yield _dependency(root, what, rng)
+        if dependencies:
+            for what in rng.sample(DEPENDENCIES, len(DEPENDENCIES)):
+                yield _dependency(root, what, rng)
         yield from _move(root, rows, rng)
-        scenarios = ["row", "refused", "broken", "gone", "rename", "id", "settings", "profile", "schema", "source"]
+        scenarios = [
+            "row",
+            "refused",
+            "broken",
+            "gone",
+            "rename",
+            "id",
+            "settings",
+            "profile",
+            "schema",
+            "source",
+            "replace rule",
+        ]
         rng.shuffle(scenarios)
         for what in scenarios:
             if what == "row":
@@ -240,6 +281,10 @@ def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
                 (root / PROFILE).write_text(f'[shared]\nversion=2\nwhy="Extra space"\npassage_mm={mm}\n')
                 yield what
             elif what == "settings":
+                # The failed build between two different settings must
+                # neither publish old Wasm nor discard the last good diff.
+                (root / settings).write_text("trial = [")
+                yield "broken settings"
                 (root / settings).write_text("trial = true\n" + settings.read_text())
                 yield what
                 (root / settings).write_text(settings.read_text())
@@ -261,6 +306,9 @@ def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
                     file.write_text("def unfinished(")
                 elif what == "id":
                     file.write_text(rule.replace(name, "post.test"))
+                elif what == "replace rule":
+                    version = rng.randint(6, 9)
+                    _replace(root, file, re.sub(r"version=\d+", f"version={version}", rule, count=1))
                 else:
                     edits = {
                         "post.clear": ("mm(300)", "mm(299)"),
@@ -277,31 +325,35 @@ def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
                 yield "mend"
 
 
-def _run(source: Path, turns: int, seed: int) -> Counter[str]:
+def _run(source: Path, turns: int, seed: int, dependencies: bool) -> Counter[str]:
     with TemporaryDirectory() as tmp:
         root = Path(tmp) / "park"
-        _prepare(root)
+        if dependencies:
+            _prepare(root)
         counts: Counter[str] = Counter()
         with _watch(root, source) as proc:
             assert _compare(root, proc, "start")[0]["calls"]
-            saves = _edits(root, source, random.Random(seed))
+            saves = _edits(root, source, random.Random(seed), dependencies)
             for i in range(turns):
                 change = next(saves)
                 result, calls = _compare(root, proc, f"{source} {seed=} save {i + 1} ({change})")
                 counts[change] += 1
                 if change.startswith("move") and 0 < result["calls"] < calls:
                     counts["partial moves"] += 1
-                if change in ("gone", "rename", "broken"):
+                if change in ("gone", "rename", "broken", "broken settings"):
                     assert "error" in result["build"]
                 elif change != "refused or absent":
                     assert not result["judge"]["problems"]
-                    assert str(_revision(root)) in result["examples"]
+                    build = result["judge"]["builds"][result["build"]["rule"]]
+                    assert build["source"] == core.digest((root / source).read_bytes())
+                    if dependencies:
+                        assert str(_revision(root)) in result["examples"]
         return counts
 
 
 def test_live_bytes() -> None:
-    counts = _run(RULE, turns=12, seed=43)
-    assert counts["partial moves"] > 0 and counts["package"] > 0
+    counts = _run(RULE, turns=16, seed=43, dependencies=True)
+    assert all(counts[k] for k in ["partial moves", "package", "outside", "replace helper"])
 
 
 def test_helper_and_budget(tmp_path: Path) -> None:
@@ -367,10 +419,13 @@ def test_unrelated_install_does_not_queue_an_old_answer(tmp_path: Path) -> None:
 
 
 if __name__ == "__main__":
-    test = ["post_clear", "post_load", "post_near", "post_room"]
+    # Keep half the watches on ordinary park rules with no extra import
+    # path. The other two also change packages and external data.
+    test = [("post_clear", False), ("post_load", True), ("post_near", True), ("post_room", False)]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        jobs = [pool.submit(_run, PARK / f"rules/{name}.py", 750, 42 + i) for i, name in enumerate(test)]
+        jobs = [pool.submit(_run, PARK / f"rules/{name}.py", 750, 42 + i, deps) for i, (name, deps) in enumerate(test)]
         counts = sum((job.result() for job in jobs), Counter())
         partial = counts.pop("partial moves", 0)
         assert partial > 0
+        assert all(counts[k] for k in [*DEPENDENCIES, "install", "uninstall", "replace rule", "broken settings"])
         print(f"{counts.total()} matching saves, {partial} moves judged in part", counts)
