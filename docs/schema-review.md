@@ -47,8 +47,9 @@ the verdict.
 
 **Eddie’s decision, 29 December 2026.** When a survey says a swing has
 −1 seats, keep the swing. A rule that measures only its beam still runs.
-Only rules that read the count give no verdict. [How ranges would work](#property-ranges-after-010)
-follows the evidence below.
+Only rules that read the count give no verdict. [The tests](#why-format-3-is-unsafe)
+found that an old engine could silently pass an impossible count. Property
+ranges need a new layout format. Work stopped at design and tests.
 
 ---
 
@@ -311,46 +312,90 @@ missing evidence.
 
 ### Property ranges after 0.1.0
 
-Add one line under `[kind.Swing.seats]` in the playground and one under
-`[kind.Net.tested_with]` in the park, respectively.
+Give a property one `range` table. Here the scales used on the net
+can measure up to 250.5 kg. How much weight a net must bear for the
+children's safety still belongs in a rule.
 
-```toml
-range = { at_least = 0 }                  # seats, a whole number
-```
+```diff
+ [kind.Swing.seats]
+ holds = "whole number"
++range = { at_least = 0 }
 
-```toml
-range = { at_least = 0, at_most = 12.5 }  # test weight, in the declared kg
+ [kind.Net.tested_with]
+ holds = "Weight"
+ unit = "kg"
++range = { at_least = 0, at_most = 250.5 }
 ```
 
 Either end may stand alone. Both are inclusive. Accept signed integers for
-whole numbers and finite numbers for quantities. Compare in whole base
-units after the [usual conversion](../contract.md#what-a-word-gives) on each
-side, rounding halves away from zero. Reject an empty range, reversed
-ends, overflow, extra keys and other types. A bare `at_least` already
-counts links. A pair like `[0, 4]` needs a convention for an open end.
-Keep safety limits, exceptions and their reasons in rules.
+whole numbers and finite numbers in the declared unit for quantities.
+Compare whole base counts after the [usual conversion](../contract.md#what-a-word-gives)
+on both sides, rounding halves away from zero. Reject an empty range,
+reversed ends, overflow, extra keys and other types. A bare `at_least`
+already counts links. A pair like `[0, 4]` needs a convention for an open end.
 
-Check each supplied value once in the engine, after conversion from rows
+Check each supplied value once in the engine after conversion from rows
 or tables, or directly in base units from a packed map. Keep the row and
 its links. Give one `schema.out_of_range/S@seats` finding at the source
-row, even with no rules. A read in Python, Rust or TypeScript gives a gap
-with reason `out_of_range` and that finding as its cause. Never clamp,
-substitute zero or record a pass. A skipped read has no effect. Missing
-values keep their existing reasons. A corrected value clears the finding.
+row with the value and broken bound, even with no rules. An actual read
+in Python, Rust or TypeScript gives a gap with reason `out_of_range` and
+that finding as its cause. Never clamp, substitute zero or record a pass.
+A skipped read has no effect. Missing values keep their existing reasons.
+A corrected value clears the finding.
 
-Omit `range` entirely when unused. Keep format 3, the digest and all three
-generated files byte for byte for those schemas. Otherwise include the
-normalised bounds in the digest, rebuild modules and repack maps. No
-getter needs a new type. In [`lox schema-change`](schema-change.md), mark
-readers **LOOK AT IT** and unrelated rules **FITS**. Name the column, ends,
-unit and line. Adding or tightening a bound can invalidate old data
-(exit 1). Widening or removing one can restore verdicts (advice, exit 0).
+In [`lox schema-change`](schema-change.md), mark readers **LOOK AT IT**
+and unrelated rules **FITS**. Name the column, ends, unit and line.
+Adding or tightening a bound can invalidate old data (exit 1).
+Widening or removing one can restore verdicts (advice, exit 0).
+These are proposed changes. The command today refuses the new key.
 
-**Compatibility test before implementation.** A format 3 engine must
-refuse a ranged layout it cannot enforce, even with a matching digest.
-If it accepts one, reserve format 4 for ranged layouts and stop for a
-decision. A blanket bump would change every digest because it includes
-`format`. Supporting both would change the project's single-format policy.
+### Why format 3 is unsafe
+
+I tested [the reader](../engine/src/schema.rs) on `f979235`. It verifies
+the digest of the full JSON but ignores unfamiliar property fields.
+I added `"range":{"at_least":0,"at_most":5}` to `seats` in the playground
+layout. The reader refused the old digest. The
+[ordinary digest calculation](../digest/src/lib.rs) changed
+`1330dd2a8a5d83a0` to `24895d7803c7e8cc`. The reader accepted that layout,
+reported no map finding and returned −1 on a read. With format 4 and a
+fresh digest it refused the layout before opening a map.
+
+For each language I compiled `swing.room` and changed only the schema
+digest in the module declaration to simulate a matching build. I used
+a beam about ten metres long and recorded passes. **All nine runs**
+(three languages × rows, tables and packed maps) gave these same answers.
+
+| Row and seats | Format 3 | Required |
+| --- | --- | --- |
+| 1 · A, 5 | Pass | Pass |
+| 2 · B, −1 | Room finding at −10,019 mm | One map finding on B, gap for the rule |
+| 3 · C, 6 | **Pass** | One map finding on C, gap for the rule |
+| 4 · D, 0 | Skipped by the rule | Skipped by the rule |
+
+**Stop here.** I recommend format 4 for a ranged schema. Store the
+bounds in base counts on the declaring property. The [digest](../contract.md#what-a-digest-is)
+covers both the format and the ends. Rebuild the layout, generated
+files, rules and measurement modules together. Getter types stay the same.
+Repack snapshots with the new digest. The `LOXROW1` row encoding can stay.
+
+For a schema without ranges, omit the field and keep format 3. I compared
+the six layouts and eighteen printed files byte for byte with a separate
+build of `f979235`. All matched. A blanket bump would change every digest.
+Supporting both formats across hosts would change the [one-format policy](../CONTRIBUTING.md#what-has-to-stay-true).
+Defer ranges until that cost is agreed. No reader or writer changed.
+
+[Tests on `schema/ranges`](https://github.com/eddieland/loxodrome-rs/commit/cd5374d61c1e56ebb057cf35376d4a2e5349069b)
+include a Rust check of the old reader and ten passing Python checks of
+compatibility and the unsafe verdict. Four more tests specify declarations
+and digests, the effects of edits on two count rules and a beam rule,
+weights supplied in grams, and `schema-change`. All four stop at the unsupported TOML key.
+Run them on that branch with `--runxfail` to see those failures.
+
+```sh
+cargo test --locked -p loxodrome-schema --test ranges
+make measures types
+uv run --locked --with numpy python -m pytest -q tests/ranges.py --runxfail
+```
 
 ## 3. Generated code
 
@@ -671,7 +716,7 @@ byte. All six gave `8b4687cc16845638` for Park and `d0e101edddf5a5b1`
 for Quarry. Isolation keeps neighbouring helpers and compiled measurements
 constant. Source lines are supposed to change.
 
-The [contract](../contract.md#what-a-word-gives) and
+The [contract](../contract.md#what-a-digest-is) and
 [digest implementation](../digest/src/lib.rs) exclude descriptions,
 class spelling, author version, words and measurements from the layout
 digest. Names of data tables and columns, slot order, choice order,
