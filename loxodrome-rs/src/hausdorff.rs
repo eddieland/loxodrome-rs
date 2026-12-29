@@ -6,7 +6,7 @@ use rstar::{AABB, PointDistance, RTree, RTreeObject};
 
 use crate::algorithms::{GeodesicAlgorithm, Spherical};
 use crate::distance::{EcefPoint, geodetic_to_ecef};
-use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_multiline};
+use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_pair};
 use crate::{BoundingBox, Distance, Ellipsoid, GeodistError, Point, Point3D};
 
 // Keep the O(n*m) fallback for small collections where index build overhead
@@ -378,9 +378,6 @@ pub fn hausdorff_3d_on_ellipsoid(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -396,9 +393,6 @@ pub fn hausdorff_directed_polyline(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -423,9 +417,6 @@ pub fn hausdorff_directed_polyline_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -442,9 +433,6 @@ pub fn hausdorff_polyline(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -550,9 +538,6 @@ pub fn hausdorff_clipped_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -570,9 +555,6 @@ pub fn hausdorff_directed_polyline_clipped(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -591,9 +573,6 @@ pub fn hausdorff_directed_polyline_clipped_with<A: GeodesicAlgorithm>(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_clipped(
   a: &[Vec<Point>],
   b: &[Vec<Point>],
@@ -611,9 +590,6 @@ pub fn hausdorff_polyline_clipped(
 ///
 /// # Errors
 /// A [sampling error](crate::densify_multiline), an empty side after filtering, a solver error or an invalid distance.
-///
-/// # Panics
-/// Extreme subdivision counts can overflow as in [`crate::densify_multiline`].
 pub fn hausdorff_polyline_clipped_with<A: GeodesicAlgorithm>(
   algorithm: &A,
   a: &[Vec<Point>],
@@ -722,8 +698,7 @@ fn hausdorff_directed_polyline_internal<A: GeodesicAlgorithm>(
   options: DensificationOptions,
   bounding_box: Option<BoundingBox>,
 ) -> Result<PolylineDirectedWitness, GeodistError> {
-  let samples_a = densify_and_clip(a, options, bounding_box.as_ref())?;
-  let samples_b = densify_and_clip(b, options, bounding_box.as_ref())?;
+  let (samples_a, samples_b) = densify_pair(a, b, options, bounding_box.as_ref())?;
   hausdorff_directed_polyline_from_samples(algorithm, &samples_a, &samples_b)
 }
 
@@ -734,8 +709,7 @@ fn hausdorff_polyline_internal<A: GeodesicAlgorithm>(
   options: DensificationOptions,
   bounding_box: Option<BoundingBox>,
 ) -> Result<PolylineHausdorffWitness, GeodistError> {
-  let samples_a = densify_and_clip(a, options, bounding_box.as_ref())?;
-  let samples_b = densify_and_clip(b, options, bounding_box.as_ref())?;
+  let (samples_a, samples_b) = densify_pair(a, b, options, bounding_box.as_ref())?;
   hausdorff_polyline_from_samples(algorithm, &samples_a, &samples_b)
 }
 
@@ -810,19 +784,6 @@ fn filter_points_3d(points: &[Point3D], bounding_box: &BoundingBox) -> Vec<Posit
     .filter(|(_, point)| bounding_box.contains_3d(point))
     .map(|(index, point)| Positioned { point, index })
     .collect()
-}
-
-fn densify_and_clip(
-  parts: &[Vec<Point>],
-  options: DensificationOptions,
-  bounding_box: Option<&BoundingBox>,
-) -> Result<FlattenedPolyline, GeodistError> {
-  let densified = densify_multiline(parts, options)?;
-
-  match bounding_box {
-    Some(bbox) => densified.clip(bbox),
-    None => Ok(densified),
-  }
 }
 
 fn to_ecef_points(

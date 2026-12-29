@@ -329,10 +329,10 @@ impl Drawn {
 #[derive(Debug, Clone)]
 pub struct Example(Json);
 
-/// A bare example cannot distinguish a skip from a pass.
-/// Collect the rows now. With no expectations, require no findings or
-/// gaps. Include a failing example elsewhere so the host can check the
-/// limit. Empty input draws no rows.
+/// A bare example checks for no findings and no gaps. Both a pass and
+/// [`crate::nothing`] without emissions satisfy it. To tell them apart,
+/// record passes and check the comparison key. Include a failing case
+/// to test the limit. Empty input draws no rows.
 ///
 /// ```
 /// use loxodrome_rules::{Drawn, example, mm};

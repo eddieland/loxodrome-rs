@@ -38,7 +38,7 @@ pub enum GeodistError {
   /// Bounding boxes must have ordered latitudes within valid ranges. Longitudes
   /// may wrap the antimeridian (`min_lon > max_lon`).
   InvalidBoundingBox {
-    /// Southern latitude in degrees. All fields are zero for a rejected hole.
+    /// Southern latitude in degrees.
     min_lat: f64,
     /// Northern latitude in degrees.
     max_lat: f64,
@@ -46,6 +46,21 @@ pub enum GeodistError {
     min_lon: f64,
     /// Eastern longitude in degrees.
     max_lon: f64,
+  },
+  /// A hole touches, crosses or lies outside the exterior.
+  HoleOutsideExterior {
+    /// One for the first hole, then two and so on.
+    part_index: usize,
+  },
+  /// Too few vertices to enclose a region or a missing closing vertex.
+  IncompleteRing {
+    /// None for the exterior, one for the first hole, then two and so on.
+    part_index: Option<usize>,
+  },
+  /// A ring with zero signed area has no orientation.
+  ZeroAreaRing {
+    /// None for the exterior, one for the first hole, then two and so on.
+    part_index: Option<usize>,
   },
   /// Polygon rings must follow orientation conventions (CCW exterior, CW
   /// holes).
@@ -59,11 +74,28 @@ pub enum GeodistError {
   },
   /// One side has no points, possibly after clipping both sets.
   EmptyPointSet,
-  /// Both spacing fields are `None`. Supply a finite positive step.
-  MissingDensificationKnob,
-  /// Too few coordinates after removing repeats, no parts or an open ring.
+  /// Both spacing fields are absent.
+  MissingDensificationKnob {
+    /// Maximum number of samples for one input.
+    cap: usize,
+  },
+  /// One or both steps are nonpositive or non-finite.
+  InvalidDensificationStep {
+    /// Names of all invalid steps.
+    fields: &'static str,
+    /// Maximum number of samples for one input.
+    cap: usize,
+  },
+  /// The sample count exceeds vector capacity or allocation failed.
+  SampleStorageExceeded {
+    /// Zero-based comparison input, or none when sampling a path alone.
+    input_index: Option<usize>,
+    /// Samples needed even without any subdivisions.
+    minimum: usize,
+  },
+  /// Too few coordinates after removing repeats or no parts.
   DegeneratePolyline {
-    /// Zero-based part, or none for a single line, exterior or absent list.
+    /// Zero-based part, or none for a single line or absent list.
     part_index: Option<usize>,
   },
   /// Vertex validation failed with part/vertex index context.
@@ -75,13 +107,18 @@ pub enum GeodistError {
     /// First invalid axis. Latitude is tested first.
     error: VertexValidationError,
   },
-  /// The predicted total for this line or through this part exceeds the cap.
+  /// The requested spacing exceeds the per-input sample cap.
+  /// A comparison stops at the first failing input.
   SampleCapExceeded {
-    /// Number of samples through the offending part, including endpoints.
+    /// Zero-based comparison input, or none when sampling a path alone.
+    input_index: Option<usize>,
+    /// Samples at the requested spacing, including endpoints.
     expected: usize,
+    /// Samples needed even without any subdivisions.
+    minimum: usize,
     /// Maximum number allowed for one side, including all parts.
     cap: usize,
-    /// Zero-based part that would cross the cap, or none for one line.
+    /// First zero-based part over the cap, or none for one line.
     part_index: Option<usize>,
   },
 }
@@ -93,6 +130,21 @@ pub enum VertexValidationError {
   Latitude(f64),
   /// Longitude must lie within `[-180.0, 180.0]` and be finite.
   Longitude(f64),
+}
+
+const fn sampling_input(input_index: Option<usize>) -> &'static str {
+  match input_index {
+    Some(0) => " for the first input",
+    Some(_) => " for the second input",
+    None => "",
+  }
+}
+
+fn finish_sample_error(f: &mut fmt::Formatter<'_>, input_index: Option<usize>) -> fmt::Result {
+  if input_index == Some(0) {
+    write!(f, ". The other input may need more.")?;
+  }
+  Ok(())
 }
 
 impl fmt::Display for GeodistError {
@@ -120,6 +172,26 @@ impl fmt::Display for GeodistError {
         f,
         "invalid bounding box [{min_lat}, {max_lat}] x [{min_lon}, {max_lon}]; expected finite degrees with min_lat <= max_lat and longitudes in [{MIN_LON_DEGREES}, {MAX_LON_DEGREES}]"
       ),
+      Self::HoleOutsideExterior { part_index } => {
+        write!(
+          f,
+          "keep hole {part_index} strictly inside the exterior without touching or crossing it"
+        )
+      }
+      Self::IncompleteRing { part_index } => {
+        match part_index {
+          Some(index) => write!(f, "close hole {index}")?,
+          None => write!(f, "close the exterior ring")?,
+        }
+        write!(
+          f,
+          " by repeating the first vertex after at least three distinct vertices"
+        )
+      }
+      Self::ZeroAreaRing { part_index } => match part_index {
+        Some(index) => write!(f, "draw ring {index} with nonzero area"),
+        None => write!(f, "draw the exterior ring with nonzero area"),
+      },
       Self::InvalidRingOrientation {
         part_index,
         expected,
@@ -135,10 +207,22 @@ impl fmt::Display for GeodistError {
         )
       }
       Self::EmptyPointSet => write!(f, "point sets must be non-empty"),
-      Self::MissingDensificationKnob => write!(
+      Self::MissingDensificationKnob { cap } => write!(
         f,
-        "polyline densification requires at least one knob: set max_segment_length_m (default 100 m) and/or max_segment_angle_deg (default 0.1 deg)"
+        "at least one finite positive step is required (max_segment_length_m or max_segment_angle_deg). Samples must fit sample_cap={cap}"
       ),
+      Self::InvalidDensificationStep { fields, cap } => write!(
+        f,
+        "invalid {fields}. Each step must be finite and positive. Samples must fit sample_cap={cap}"
+      ),
+      Self::SampleStorageExceeded { minimum, input_index } => {
+        let input = sampling_input(*input_index);
+        write!(
+          f,
+          "too many samples to store at this spacing{input}. Any spacing needs at least {minimum} samples"
+        )?;
+        finish_sample_error(f, *input_index)
+      }
       Self::DegeneratePolyline { part_index } => match part_index {
         Some(index) => write!(f, "polyline part {index} must contain at least two distinct vertices"),
         None => write!(f, "polyline must contain at least two distinct vertices"),
@@ -165,16 +249,28 @@ impl fmt::Display for GeodistError {
         }
       }
       Self::SampleCapExceeded {
+        input_index,
         expected,
+        minimum,
         cap,
         part_index,
-      } => match part_index {
-        Some(index) => write!(
-          f,
-          "densification exceeds sample_cap={cap}; expected {expected} samples (part {index})"
-        ),
-        None => write!(f, "densification exceeds sample_cap={cap}; expected {expected} samples"),
-      },
+      } => {
+        write!(f, "sample_cap={cap} cannot hold ")?;
+        if expected == minimum {
+          let unit = if *expected == 1 { "sample" } else { "samples" };
+          write!(f, "the minimum of {expected} {unit}")?;
+        } else {
+          write!(f, "{expected} samples at this spacing")?;
+        }
+        f.write_str(sampling_input(*input_index))?;
+        if let Some(index) = part_index {
+          write!(f, " (part {index} exceeds the cap first)")?;
+        }
+        if expected != minimum {
+          write!(f, ". Any spacing needs at least {minimum} samples")?;
+        }
+        finish_sample_error(f, *input_index)
+      }
     }
   }
 }
@@ -183,7 +279,7 @@ impl fmt::Display for GeodistError {
 /// There is no unwrapping at the date line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingOrientation {
-  /// Required for holes. A zero sum also falls in this branch.
+  /// Negative signed area, required for holes.
   Clockwise,
   /// Positive signed area, required for the outer ring.
   CounterClockwise,
@@ -359,8 +455,8 @@ impl Ellipsoid {
   /// Use finite axes in metres with `0 < b ≤ a`.
   ///
   /// # Errors
-  /// [`GeodistError::InvalidEllipsoid`] for nonpositive, reversed or non-finite
-  /// axes.
+  /// [`GeodistError::InvalidRadius`] for nonpositive or non-finite axes.
+  /// [`GeodistError::InvalidEllipsoid`] for reversed axes.
   pub fn new(semi_major_axis_m: f64, semi_minor_axis_m: f64) -> Result<Self, GeodistError> {
     validate_ellipsoid(semi_major_axis_m, semi_minor_axis_m)?;
     Ok(Self {
@@ -379,19 +475,27 @@ impl Ellipsoid {
 
   /// Arithmetic mean of the three radii, `(2a + b) / 3` metres.
   /// This differs from the rounded [`crate::EARTH_RADIUS_METERS`].
-  /// The intermediate sum can overflow to infinity for very large axes.
+  /// The mean stays finite even when the sum exceeds `f64::MAX`.
   ///
   /// # Errors
-  /// As for [`Self::new`]. Only the inputs are checked.
+  /// As for [`Self::new`].
   pub fn mean_radius(&self) -> Result<f64, GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)?;
-    Ok((2.0 * self.semi_major_axis_m + self.semi_minor_axis_m) / 3.0)
+    let (a, b) = (self.semi_major_axis_m, self.semi_minor_axis_m);
+    let sum = 2.0 * a + b;
+    if sum.is_finite() {
+      Ok(sum / 3.0)
+    } else {
+      // Preserve ordinary rounding above. Here 0 < b <= a bounds the
+      // difference.
+      Ok(a - (a - b) / 3.0)
+    }
   }
 
   /// Check an externally supplied pair before using it as radii.
   ///
   /// # Errors
-  /// As for [`Self::new`]. A sphere passes.
+  /// As for [`Self::new`].
   pub fn validate(&self) -> Result<(), GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)
   }
@@ -618,6 +722,32 @@ mod tests {
     let ellipsoid = Ellipsoid::wgs84();
     let radius = ellipsoid.mean_radius().unwrap();
     assert!(radius > 6_300_000.0);
+  }
+
+  #[test]
+  fn large_finite_axes_have_a_finite_mean() {
+    for radius in [6e307, f64::MAX, f64::from_bits(1)] {
+      let model = Ellipsoid::new(radius, radius).unwrap();
+      assert!(model.validate().is_ok());
+      assert_eq!(model.mean_radius().unwrap(), radius);
+    }
+    let unequal = Ellipsoid::new(9e307, 3e307).unwrap();
+    assert!((unequal.mean_radius().unwrap() / 7e307 - 1.).abs() < 1e-15);
+    let sphere = Ellipsoid::new(6e307, 6e307).unwrap();
+    let d =
+      crate::geodesic_distance_on_ellipsoid(sphere, Point::new(0., 0.).unwrap(), Point::new(0., 1.).unwrap()).unwrap();
+    assert_eq!(d.meters(), 1.0471975511965977e306);
+  }
+
+  #[test]
+  fn reject_nonfinite_distances_from_extreme_models() {
+    let origin = Point::new(0., 0.).unwrap();
+    for (a, b, lat, lon) in [(1., 1e-20, 1., 1.), (5.9e307, 5.9e307, 0., 180.)] {
+      let model = Ellipsoid::new(a, b).unwrap();
+      let dest = Point::new(lat, lon).unwrap();
+      let error = crate::geodesic_distance_on_ellipsoid(model, origin, dest).unwrap_err();
+      assert!(matches!(error, GeodistError::InvalidDistance(d) if !d.is_finite()));
+    }
   }
 
   #[test]
