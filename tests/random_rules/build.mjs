@@ -47,6 +47,12 @@ export async function build(rules, suffix = "") {
   return buildModules(folder, rules, r => prepare(r, suffix), { interpret, title, examples });
 }
 
+// Drain every writer before another batch can reuse its directory.
+async function together(work) {
+  const results = await Promise.allSettled(work);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+}
+
 // Both generators share the toolchain, never the answer calculation.
 export async function buildModules(folder, rules, prepare, { interpret, title, examples }) {
   const schema = `${folder}/schema.toml`;
@@ -64,14 +70,11 @@ export async function buildModules(folder, rules, prepare, { interpret, title, e
       ...python.map(c => `${c.base}.py`)], { stdio: "inherit" });
   }
   const rust = cases.filter(c => c.langs.includes("rs"));
-  // The three builds write separate outputs. Wait for all of them, even
-  // after an error, before a following batch can reuse this directory.
-  const builds = await Promise.allSettled([
+  await together([
     python.length && interpret(python),
     rust.length && buildRust(rust, folder, print, examples),
     buildTypescript(cases, folder, layout, print, examples, title),
   ]);
-  for (const build of builds) if (build.status === "rejected") throw build.reason;
   return { layout, cases };
 }
 
@@ -159,7 +162,7 @@ async function buildRust(cases, folder, print, examples) {
   const modules = names => `pub mod kinds;\npub mod rules { loxodrome_rules::rules!(${names.join(", ")}); }\n`;
   writeFileSync(crate, modules(cases.map(c => c.name)) + "fn main() -> std::process::ExitCode { loxodrome_rules::say(&rules::all()) }\n");
   await promisify(execFile)("rustc", [...native, crate, "-o", says]);
-  // Compile independent crates in small groups. Keep a separate input and
+  // Compile independent crates. Keep a separate input and
   // output for each so the linker can never pick up its neighbour's rule.
   async function link({ base, name, r }) {
     const source = `${folder}/${name}.rs`, raw = `${base}.raw.wasm`;
@@ -171,5 +174,11 @@ async function buildRust(cases, folder, print, examples) {
       "-Coverflow-checks=yes", source, "-o", raw], { env: { ...process.env, RULE: name } });
     print("finish", `${base}.rs.json`, `${base}.toml`, raw, `${base}.rs.wasm`);
   }
-  for (let i = 0; i < cases.length; i += 4) await Promise.all(cases.slice(i, i + 4).map(link));
+  // Keep up to four compilers busy. As soon as a worker finishes a rule,
+  // it takes another one without waiting for the slowest of the four.
+  const pending = cases.values();
+  async function worker() {
+    for (const item of pending) await link(item);
+  }
+  await together(Array.from({ length: Math.min(4, cases.length) }, worker));
 }
