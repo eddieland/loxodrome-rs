@@ -65,7 +65,7 @@ impl Body<'_, '_> {
           let thing = own.local(ValType::I32);
           out.extend([tee(thing), get(thing)]);
           let by = own.unary(key, item, out)?;
-          if !matches!(by, Type::Int | Type::Float | Type::Quantity(_)) {
+          if !by.has_order() {
             return Err(Problem::new(key.at, "order by a number or quantity"));
           }
           add(own, &Type::Tuple(vec![item.clone(), by]), out)
@@ -177,7 +177,7 @@ impl Body<'_, '_> {
       get(right),
       get(stop),
       I32GeU,
-      BrIf(3),
+      BrIf(2), // Finished both runs. Resume at stop, the next pair.
       int(1),
       Else,
       get(right),

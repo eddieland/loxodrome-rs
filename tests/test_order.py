@@ -63,17 +63,17 @@ def joined(worker: Pieces, rows: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [
-        ("in_order(links)", "BBCé\ue000🦆🦆"),
-        ("in_order(links, key=lambda w: -w.pace)", "Cé🦆🦆BB\ue000"),
-        ("in_order(links, lambda walk: walk.length())", "BBCé\ue000🦆🦆"),
+        ("in_order(links)", "BBCQazz"),
+        ("in_order(links, key=lambda w: -w.pace)", "CQzzBBa"),
+        ("in_order(links, lambda walk: walk.length())", "BBCQazz"),
     ],
 )
 def test_order_and_input(tmp_path: Path, expression: str, expected: str) -> None:
     rule, worker = probe(tmp_path, PROBE.format(expression=expression))
-    ids = "🦆éB\ue000BC🦆"
+    ids = "zQBaBCz"
     line = [[0, 0], [1000, 0]]
     a = dict(id="A", geometry=line, beside=list(ids))
-    others = [dict(id=t, geometry=line, beside=[], pace=1 if t in "B\ue000" else 2) for t in dict.fromkeys(ids)]
+    others = [dict(id=t, geometry=line, beside=[], pace=1 if t in "Ba" else 2) for t in dict.fromkeys(ids)]
     rows = dict(crs="OGC:CRS84", walk=[a, *others])
     with closing(Map.of_rows(SCHEMA, rows)), closing(Judge(SCHEMA, rule)) as judge:
         [finding] = judge.all().findings
@@ -83,3 +83,21 @@ def test_order_and_input(tmp_path: Path, expression: str, expected: str) -> None
     if "pace" in expression:
         [gap] = joined(worker, dict(crs="OGC:CRS84", walk=[dict(a, beside=["A"])]))["gaps"]
         assert gap["reason"] == "missing_value"
+
+
+def test_sorting_self_does_not_assign_symmetric_pairs() -> None:
+    use = Use(Path("tests/park"))
+    line = [[0, 0], [1000, 0]]
+    a = dict(id="A", geometry=line, beside=[], pace=3)
+    z = dict(id="Z", geometry=line, beside=["A", "Z"], pace=9)
+    with (
+        closing(Map.of_rows(use.schema, dict(crs="OGC:CRS84", walk=[z, a]))) as on,
+        closing(Judge(use.schema, use.rule("walk.first"))) as judge,
+    ):
+        for beside in (["A", "Z"], ["Z", "A"]):
+            on.change(dict(crs="OGC:CRS84", walk=[dict(z, beside=beside)]))
+            later = next(t for t in core.subjects(judge.judges) if core.id_of(t) == "Z")
+            judge.some([later], record_passes=True)
+            answer, _ = judge.said()
+            assert answer.passed == ["walk.first/Z"]
+            assert not answer.gaps

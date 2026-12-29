@@ -130,7 +130,7 @@ def test_first_needs_all_targets_but_only_one_pace() -> None:
     assert passed["passed"] == ["walk.first/A"]
     [finding] = failed["findings"]
     assert finding["key"] == "walk.first/A"
-    assert finding["measured"] == 9 and finding["at"] == [0, 0]
+    assert finding["measured"] == 9 and finding["at"] == {"lat_ndeg": 0, "lon_ndeg": 0}
     for report, reason in zip(
         (pace, absent, window, unknown), ("missing_value", "schema", "outside_coverage", "missing_link")
     ):

@@ -4,6 +4,12 @@
 /** On these things each of them is judged. Some values are not known, and some are none. */
 export const MAP = { crs: "OGC:CRS84",
   units: { pit: { depth: "mm" }, net: { tested_with: "kg" } },
+  walk: [
+    { id: "A", geometry: [[0, 0], [100, 0]], beside: ["C", "B", "A", "C"], pace: 4 },
+    { id: "C", geometry: [[0, 0], [300, 0]], beside: ["B"], pace: 8 },
+    { id: "B", geometry: [[0, 0], [200, 0]], beside: ["A"], pace: 8 },
+    { id: "D", geometry: [[0, 0], [200, 0]], beside: ["D"] },
+  ],
   corner: [{ id: "north", part_of: null }, { id: "sand", part_of: "north" }, { id: "lost" }],
   post: [
     { id: "P1", geometry: [0, 0], age_group: "all" },
@@ -38,6 +44,8 @@ const size = (kind, body, top = "") => ({ kind, body, top, limit: ", Length" });
 
 /** The module says the same as Node, or both stop. */
 export const SAME = [
+  count("Walk", "for (const w of inOrder(it.beside, w => -w.pace)) w.nameInFinding(); return it.beside.length;"),
+  count("Walk", "for (const w of inOrder(it.beside, w => it.distanceTo(w))) w.nameInFinding(); return it.beside.length;"),
   count("Slide", "return it.written(Frame.posts);"),
   count("Slide", "const posts = nearIfCovered(Post, it, meters(1)); if (posts === null) return { value: 0, soFar: true }; return posts.length;"),
   count("Slide", 'return it.knows("corner") ? 1 : 0;'),
