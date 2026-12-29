@@ -57,3 +57,32 @@ has only been checked for a limited set of replacements.
   Otherwise allow scratch space for two sets of sorted runs plus stdout.
   `--record-passes` can make the report much larger. If loading dominates,
   check the input format and vertex count before adding cores.
+
+## Judge a map in pieces
+
+A host with one snapshot can send work to several workers. Each job gets findings, a pass, or a reason for no verdict and the ids of any missing rows. A worker that lost the far end of a linked line cannot pass it. Rule files stay the same.
+
+In the [three-tree project](../loxodrome/README.md#rules-on-a-map-of-your-own),
+compile the rule with `uv run lox compile rules/tree_load.py`. Save this
+as `pieces.py` and run `uv run python pieces.py`.
+
+```python
+from pathlib import Path
+
+from loxodrome.rules.pieces import Pieces
+
+built = Path("target/try")
+layout_text = (built / "schema.json").read_text()
+module_bytes = [(built / "tree_load.wasm").read_bytes()]
+map_text = Path("data/rows.json").read_text()
+host = Pieces(layout_text, module_bytes)
+cut = host.cut(map_text, [[5000], [0]])
+plan = cut["plan"]
+replies = [host.work(piece, rows) for piece, rows in zip(plan["pieces"], cut["rows"])]
+result = host.join(plan, replies)
+print(result["jobs"], result["report"])
+```
+
+For a gate drawn only by its posts, the host can pass `owners={"gate7": [1, 0]}` to `cut` to give its jobs to another piece. Other jobs follow their first drawn position or default to (0, 0) without one.
+
+Keep the plan at the source. Each call of `work` can run elsewhere with the same modules and settings. Read `result["jobs"]` as well as `result["report"]`. Run whole when the native host's map-wide fuel limit matters. [Host calls in Rust, Python and TypeScript](wiki/Hosts.md#checked-pieces) · [What is checked](../contract.md#checked-pieces) · [When cutting pays](../bench/pieces/README.md).
