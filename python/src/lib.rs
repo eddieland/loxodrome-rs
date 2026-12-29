@@ -299,7 +299,47 @@ mod rules {
     // before extraction and check the destination again when publishing.
     let schema = with(|s| s.for_load().map(|map| map.schema.clone())).map_err(PyValueError::new_err)?;
     let mut tables = super::columns::extract(tables, &schema)?;
-    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables))).map_err(PyValueError::new_err)
+    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables, |_| Ok(None))))
+      .map_err(PyValueError::new_err)
+  }
+
+  /// Check a new table map in isolation. A strict row refusal returns the
+  /// first finding for the adapter to name its original column and row.
+  #[pyfunction]
+  fn open_tables(
+    py: Python<'_>,
+    schema: &str,
+    mut tables: Vec<super::columns::Columns>,
+    edit: &str,
+    recover: bool,
+    draw: &Bound<'_, PyAny>,
+  ) -> PyResult<(i32, Option<String>)> {
+    super::columns::check_sources(&tables)?;
+    let mut map = Schema::read(schema).and_then(Map::new).map_err(PyValueError::new_err)?;
+    if !recover {
+      // Ask the adapter for one drawing at a time, outside any borrow of
+      // the session. Preserve the adapter's original exception on refusal.
+      let mut failure = None;
+      let read = |index: usize| {
+        draw.call1((index,)).and_then(|p| p.extract()).map_err(|error| {
+          failure = Some(error);
+          String::new()
+        })
+      };
+      map = super::columns::load(py, map, &mut tables, read)
+        .map_err(|why| failure.unwrap_or_else(|| PyValueError::new_err(why)))?;
+    }
+    if !edit.is_empty() {
+      rows::edit(&mut map, edit).map_err(|why| PyValueError::new_err(format!("the data does not fit: {why}")))?;
+    }
+    if recover {
+      for table in &tables {
+        table.remember(&mut map);
+      }
+    } else if let Some(problem) = map.validation("").map_err(PyValueError::new_err)?.findings.first() {
+      return Ok((-1, Some(problem.to_string())));
+    }
+    Ok((with(|session| session.hold_map(map)), None))
   }
 
   /// Keep the source ids also when the row reader recovered the tables.

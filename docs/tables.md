@@ -246,10 +246,19 @@ A map with no ids can already describe a survey. For example, an empty
 `net` table says there are no nets in the area covered. A later load of
 slides and posts keeps both that answer and the survey boundary.
 
-`core.load_tables` checks all batches and source ids before editing the
-selected map. A refusal leaves the map and session as they were at entry.
-A successful load writes the supplied tables together. A bad row that
-produces a schema finding is part of that completed load.
+`core.load_tables` refuses a populated map before asking for tables.
+It checks table names, ids and property columns before copying coordinates.
+It then works on a private copy of the selected map's columns, including
+everything the map already knows without rows. It converts one table's
+coordinates at a time. Only a complete load replaces the columns.
+A bad row that produces a schema finding is part of that completed load.
+
+`open_map` builds a new map. In strict mode it checks the rows, links
+and survey window before selecting it. Python releases each converted
+drawing buffer before reading the next table. Recovery still builds
+one JSON edit to keep the evidence from rejected rows. If either mode
+refuses the map, the previous selection, readings and matched exceptions
+remain available.
 
 | What [Map and Columns](../engine/src/map.rs) hold | What a successful load does |
 | --- | --- |

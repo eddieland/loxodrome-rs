@@ -634,6 +634,83 @@ def test_refuse_table_headers_before_reading_any_coordinates() -> None:
             core.load_tables([line])
 
 
+@pytest.mark.parametrize("problem", ["window", "recovered window", "target", "line"])
+def test_refused_open_keeps_notes_and_scratch_handles(problem: str) -> None:
+    pytest.importorskip("numpy")
+    profile = """
+["post.load"]
+version = 1
+why = "The smallest children have a separate corner."
+except = [{where={age_group="toddlers"}, severity="error"}, {where={age_group="all"}, severity="info"}]
+"""
+    rows = dict(crs="OGC:CRS84", post=[dict(id="P", geometry=[0, 0], age_group="toddlers")], net=[], slide=[])
+    with closing(Map.of_rows(schema, rows)) as on, closing(Judge(schema, park.rule("post.load"), profile)) as judge:
+        assert judge.all(record_passes=True).passed == ["post.load/P"]
+        notes = judge.notes()
+        assert len(notes) == 1 and '"all"' in notes[0]
+        saved = core.list_new()
+        core.list_add(saved, 7.0)
+        place = core.place_on(0, 0)
+        if problem.endswith("window"):
+            with pytest.raises(SchemaError, match="covers"):
+                open_map(schema, covers={"shell": []}, recover=problem.startswith("recovered"))
+        elif problem == "target":
+            post = Table({"id": [], "geometry": []}, crs="OGC:CRS84")
+            data = {"id": ["S"], "geometry": [[(0, 0), (0.00001, 0)]], "posts": [["missing"]]}
+            with pytest.raises(SchemaError, match="slide.posts row 0.*missing"):
+                open_map(schema, post=post, slide=Table(data, crs="OGC:CRS84"))
+        else:
+            with pytest.raises(SchemaError, match="chute.geometry row 0"):
+                open_map(schema, chute=Table({"id": ["C"], "geometry": [[(0, 0), (0, 1)]]}, crs="OGC:CRS84"))
+        assert core.selected() == on.number
+        assert judge.notes() == notes
+        assert core.list_at(saved, 0) == 7
+        assert core.place_lon_ndeg(place) == 0
+
+
+def test_open_checks_every_table_before_copying_drawings(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("numpy")
+    from loxodrome.ext import _positions
+
+    def unread(*args: Any) -> None:
+        pytest.fail("read the first drawing before checking the next table")
+
+    first = Table({"id": ["A"], "geometry": [[(0, 0), (0.00001, 0)]]}, crs="OGC:CRS84")
+    with monkeypatch.context() as patch:
+        patch.setattr(_positions, "python_positions", unread)
+        with pytest.raises(SchemaError, match="no_table: expected a table"):
+            open_map(schema, chute=first, no_table={"id": []})
+        with pytest.raises(SchemaError, match="property.id row 0.*twice"):
+            open_map(schema, chute=first, property={"id": ["A"]})
+        with pytest.raises(SchemaError, match="property.typo"):
+            open_map(schema, chute=first, property={"id": ["B"], "typo": ["ok"]})
+    with closing(open_map(schema, chute=first, property={"id": ["B"]})) as on:
+        assert not on.findings
+
+
+def test_open_releases_each_table_drawing_before_converting_the_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    import weakref
+
+    pytest.importorskip("numpy")
+    from loxodrome.ext import _positions
+
+    draw = _positions.python_positions
+    converted: list[weakref.ReferenceType[Any]] = []
+
+    def track(*args: Any) -> _positions.Positions:
+        assert all(old() is None for old in converted)
+        points = draw(*args)
+        converted.append(weakref.ref(points.lon))
+        return points
+
+    monkeypatch.setattr(_positions, "python_positions", track)
+    a = Table({"id": ["A"], "geometry": [[(0, 0), (0.00001, 0)]]}, crs="OGC:CRS84")
+    b = Table({"id": ["B"], "geometry": [(0, 0)]}, crs="OGC:CRS84")
+    with closing(open_map(schema, chute=a, post=b)) as on:
+        assert not on.findings
+        assert len(converted) == 2 and all(old() is None for old in converted)
+
+
 def test_direct_load_stops_before_asking_for_the_next_table() -> None:
     table = batch(schema.module.Corner, "C")
     table.links = [(schema.module.Corner.part_of.number, [])]

@@ -128,6 +128,25 @@ class Map:
         self.schema = schema
         self.number = core.open_map(schema.layout)
 
+    @classmethod
+    def _from_tables(
+        cls, schema: Schema, batches: Sequence[object], rows: Rows | None, recover: bool, draw: Callable[[int], object]
+    ) -> Map | Said:
+        """Select the finished map or return the first strict row finding."""
+        try:
+            data = json.dumps(rows, default=_no_json) if rows is not None else ""
+            number, problem = core.open_tables(schema.layout, batches, data, recover, draw)
+        except ValueError as wrong:
+            raise SchemaError(str(wrong)) from None
+        if problem is not None:
+            finding: Said = json.loads(problem)
+            return finding
+        edited()
+        on = cls.__new__(cls)
+        on.schema = schema
+        on.number = number
+        return on
+
     @property
     def findings(self) -> list[Said]:
         """Schema findings on the current map, once per broken promise."""

@@ -10,7 +10,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 #[derive(FromPyObject)]
-struct Positions {
+pub(crate) struct Positions {
   starts: PyBuffer<u32>,
   lat: PyBuffer<i64>,
   lon: PyBuffer<i64>,
@@ -74,7 +74,12 @@ pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
 
 // Borrow ids and cell values while checking the table headers. Only the
 // current table needs a native copy of its coordinate buffers.
-pub(crate) fn load(py: Python<'_>, map: Map, tables: &mut [Columns]) -> Result<Map, String> {
+pub(crate) fn load(
+  py: Python<'_>,
+  map: Map,
+  tables: &mut [Columns],
+  mut draw: impl FnMut(usize) -> Result<Option<Positions>, String>,
+) -> Result<Map, String> {
   let mut buffers = Vec::with_capacity(tables.len());
   let mut headers = Vec::with_capacity(tables.len());
   for table in tables.iter_mut() {
@@ -89,7 +94,8 @@ pub(crate) fn load(py: Python<'_>, map: Map, tables: &mut [Columns]) -> Result<M
   }
   let mut map = map.with_tables(headers, |index| {
     let (count, positions) = &buffers[index];
-    match positions {
+    let current = draw(index)?;
+    match current.as_ref().or(*positions) {
       None => Ok((vec![0; count + 1], Vec::new(), Vec::new(), Survey::default())),
       Some(p) => p.read(py).map_err(|e| e.to_string()),
     }
