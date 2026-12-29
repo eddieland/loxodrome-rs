@@ -97,7 +97,7 @@ may_be_none = true
 
 [measures/lib.rs](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) lists `sand` in `kinds::make!` and defines `pub fn sand(chute: Chute) -> Known<Option<Length>>`. It reads `chute.into()?.depth()`. From the repository root run `make measures` to build the park measurements, then rebuild the rules. Each language gets a typed `sand` in its generated kinds. See [[Modules]] for the edition check.
 
-After a change, run the `make try` line for your rule and language as in [[A tour]]. It regenerates the kinds it needs, builds the module and checks examples. For a new property add an example with it missing. Do not edit generated files. The [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#what-there-is-on-a-map) lists other declarations.
+After a change, run the `make try` line for your rule and language as in [[A tour]]. It regenerates the kinds it needs, builds the module and checks examples. For a new property add an example with it missing. Do not edit generated files. The [geometry guide](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#what-there-is-on-a-map) lists other declarations.
 
 ## The layout
 
