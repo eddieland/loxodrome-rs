@@ -7,7 +7,7 @@ import struct
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -76,8 +76,8 @@ def test_one_id_across_batches_of_a_load() -> None:
     line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
     batches = [pa.record_batch({"id": ["N"], "geometry": [line], "tested_with_kg": [kg]}) for kg in (10, 250)]
     reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
-    with pytest.raises(SchemaError, match="N appears twice"):
-        open_map(schema, net=Table(reader, crs="OGC:CRS84"))
+    with _unchanged_map(), pytest.raises(SchemaError, match="N appears twice"):
+        open_map(schema, corner={"id": ["C"]}, net=Table(reader, crs="OGC:CRS84"))
 
 
 def test_forward_links_and_later_edits_are_not_duplicate_rows() -> None:
@@ -99,8 +99,9 @@ def test_repeated_unit_in_a_mapping(recover: bool) -> None:
             return [("tested_with", "kg"), ("tested_with", "g")]
 
     data = {"id": ["N"], "geometry": [[(0, 0), (0.00001, 0)]], "tested_with": [250]}
-    with pytest.raises(SchemaError, match="tested_with.*once"):
-        open_map(schema, net=Table(data, crs="OGC:CRS84", units=Units(tested_with="kg")), recover=recover)
+    net = Table(data, crs="OGC:CRS84", units=Units(tested_with="kg"))
+    with _unchanged_map(), pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, corner={"id": ["C"]}, net=net, recover=recover)
 
 
 @pytest.mark.parametrize("accessor", ["getlist", "getall"])
@@ -120,8 +121,8 @@ def test_items_can_hide_a_second_unit_or_column(accessor: str, column: bool) -> 
         return [source[key], more] if key == "tested_with" else [source[key]]
 
     setattr(data if column else units, accessor, values)
-    with pytest.raises(SchemaError, match="tested_with.*once"):
-        open_map(schema, net=Table(data, crs="OGC:CRS84", units=units))
+    with _unchanged_map(), pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, corner={"id": ["C"]}, net=Table(data, crs="OGC:CRS84", units=units))
 
 
 def test_invalid_rows_never_reach_judgement() -> None:
@@ -694,23 +695,39 @@ def test_refuse_table_headers_before_reading_any_coordinates() -> None:
             core.load_tables([line])
 
 
-@pytest.mark.parametrize("problem", ["window", "recovered window", "target", "line"])
-def test_refused_open_keeps_notes_and_scratch_handles(problem: str) -> None:
-    pytest.importorskip("numpy")
+@contextmanager
+def _unchanged_map() -> Iterator[None]:
     profile = """
 ["post.load"]
 version = 1
 why = "The smallest children have a separate corner."
 except = [{where={age_group="toddlers"}, severity="error"}, {where={age_group="all"}, severity="info"}]
 """
-    rows = dict(crs="OGC:CRS84", post=[dict(id="P", geometry=[0, 0], age_group="toddlers")], net=[], slide=[])
+    shell = [[-100000, -100000], [100000, -100000], [100000, 100000], [-100000, 100000]]
+    covers = {"shell": shell, "incoming_m": {"frame.posts": 3}}
+    post = dict(id="P", geometry=[0, 0], age_group="toddlers")
+    rows = dict(crs="OGC:CRS84", covers=covers, post=[post], net=[], slide=[])
     with closing(Map.of_rows(schema, rows)) as on, closing(Judge(schema, park.rule("post.load"), profile)) as judge:
+        before = snapshot()
+        assert json.loads(before)["covers"] == covers
         assert judge.all(record_passes=True).passed == ["post.load/P"]
         notes = judge.notes()
         assert len(notes) == 1 and '"all"' in notes[0]
         saved = core.list_new()
         core.list_add(saved, 7.0)
         place = core.place_on(0, 0)
+        yield
+        assert core.selected() == on.number
+        assert judge.notes() == notes
+        assert core.list_at(saved, 0) == 7
+        assert core.place_lon_ndeg(place) == 0
+        assert snapshot() == before
+
+
+@pytest.mark.parametrize("problem", ["window", "recovered window", "target", "line"])
+def test_refused_open_keeps_notes_and_scratch_handles(problem: str) -> None:
+    pytest.importorskip("numpy")
+    with _unchanged_map():
         if problem.endswith("window"):
             with pytest.raises(SchemaError, match="covers"):
                 open_map(schema, covers={"shell": []}, recover=problem.startswith("recovered"))
@@ -722,10 +739,77 @@ except = [{where={age_group="toddlers"}, severity="error"}, {where={age_group="a
         else:
             with pytest.raises(SchemaError, match="chute.geometry row 0"):
                 open_map(schema, chute=Table({"id": ["C"], "geometry": [[(0, 0), (0, 1)]]}, crs="OGC:CRS84"))
-        assert core.selected() == on.number
-        assert judge.notes() == notes
-        assert core.list_at(saved, 0) == 7
-        assert core.place_lon_ndeg(place) == 0
+
+
+@pytest.mark.parametrize("recover", [False, True])
+@pytest.mark.parametrize(
+    ("units", "geometry", "field", "repeated"),
+    [
+        (["kg", "g"], '{"crs":"OGC:CRS84"}', "tested_with.*unit", True),
+        (["g"], '{"crs":"OGC:CRS84"}', "tested_with.*unit", False),
+        (["kg"], '{"crs":"EPSG:3857","crs":"OGC:CRS84"}', "geometry.*crs", True),
+        (["kg"], '{"crs":"EPSG:3857"}', "geometry.*crs", False),
+        (["kg"], '{"crs":"OGC:CRS84","edges":"spherical","edges":"planar"}', "geometry.*edges", True),
+        (["kg"], '{"crs":"OGC:CRS84","edges":"spherical"}', "geometry.*edges", False),
+    ],
+)
+def test_last_table_declarations_keep_the_judged_map(
+    recover: bool, units: list[str], geometry: str, field: str, repeated: bool
+) -> None:
+    pa = pytest.importorskip("pyarrow")
+    line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
+
+    def net(key: str, weights: list[str], metadata: str) -> Any:
+        unit = pa.KeyValueMetadata([("unit", u) for u in weights])
+        shape = {"ARROW:extension:name": "geoarrow.wkb", "ARROW:extension:metadata": metadata}
+        data = pa.table({"id": [key]})
+        data = data.append_column(pa.field("tested_with", pa.int64(), metadata=unit), pa.array([250]))
+        data = data.append_column(pa.field("geometry", pa.binary(), metadata=shape), pa.array([line]))
+        return data.to_batches()[0]
+
+    first = net("A", ["kg"], '{"crs":"OGC:CRS84"}')
+    last = net("B", units, geometry)
+    reader = pa.RecordBatchReader.from_batches(first.schema, [first, last])
+    why = field + (".*once" if repeated else ".*batch 2")
+    chute = Table({"id": ["C"], "geometry": [[(0, 0), (0.00001, 0)]]}, crs="OGC:CRS84")
+    with _unchanged_map(), pytest.raises(SchemaError, match=why):
+        open_map(schema, chute=chute, net=reader, recover=recover)
+    # On a plain Arrow table, geometry metadata is checked while drawing.
+    # In strict mode the chute has already been added to the private map.
+    if repeated:
+        with _unchanged_map(), pytest.raises(SchemaError, match=why):
+            open_map(schema, chute=chute, net=last, recover=recover)
+
+
+@pytest.mark.parametrize("recover", [False, True])
+def test_last_table_cannot_supply_a_second_geometry(recover: bool) -> None:
+    pytest.importorskip("numpy")
+    data = {"id": ["Q"], "outline": [(0, 0)], "geometry": [[0, 0]]}
+    last = Table(data, geometry="outline", crs="OGC:CRS84")
+    with _unchanged_map(), pytest.raises(SchemaError, match="post.geometry.*already supplied as outline"):
+        open_map(schema, corner={"id": ["C"]}, post=last, recover=recover)
+
+
+@pytest.mark.parametrize("repeat", ["table", "column", "id"])
+def test_last_table_is_checked_before_drawing_or_selecting(repeat: str) -> None:
+    def unread(index: int) -> None:
+        pytest.fail(f"read drawing {index} before checking the last id")
+
+    last = framed(schema.module.Post, "P", [0])
+    if repeat == "table":
+        last = framed(schema.module.Slide, "T", [0, 10000])
+        why = "slide.*once"
+    elif repeat == "column":
+        last.texts = [(schema.module.Post.age_group.number, ["all"], set())] * 2
+        why = "post.age_group.*once"
+    else:
+        last.ids = ["S"]
+        why = "post row 1.*S.*unique"
+    tables = [linked_slide(), last]
+    with _unchanged_map(), pytest.raises(ValueError, match="fresh map"):
+        core.load_tables(tables)
+    with _unchanged_map(), pytest.raises(ValueError, match=why):
+        core.open_tables(schema.layout, tables, "", False, unread)
 
 
 def test_open_checks_every_table_before_copying_drawings(monkeypatch: pytest.MonkeyPatch) -> None:
