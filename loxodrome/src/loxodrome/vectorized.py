@@ -495,7 +495,8 @@ def geodesic_distance_batch(
     Give PointBatch objects or latitude and longitude rows in degrees.
     The default is a sphere. Pass an Ellipsoid or its two axes in metres
     for ellipsoidal distances. Unequal lengths and invalid coordinates
-    raise InvalidGeometryError.
+    raise InvalidGeometryError. A negative or non-finite distance in
+    any row raises InvalidDistanceError for the entire batch.
 
     >>> from loxodrome.vectorized import geodesic_distance_batch
     >>> result = geodesic_distance_batch([[0, 0]], [[0, 1]])
@@ -533,7 +534,8 @@ def geodesic_with_bearings_batch(
     Return metres and forward bearings clockwise from north in degrees.
     The default is a sphere. Pass an Ellipsoid or major and minor axes
     in metres to change it. Unequal lengths and invalid coordinates
-    raise InvalidGeometryError.
+    raise InvalidGeometryError. A negative or non-finite distance in
+    any row raises InvalidDistanceError for the entire batch.
     """
     origin_batch = _coerce_point_batch(origins)
     destination_batch = _coerce_point_batch(destinations)
@@ -569,7 +571,8 @@ def geodesic_distance_to_many(
     Give a Point or a latitude and longitude pair in degrees and a batch
     or array of destinations. The default is a sphere. An Ellipsoid or
     a pair of axes in metres selects that surface. Invalid coordinates
-    raise InvalidGeometryError.
+    raise InvalidGeometryError. A negative or non-finite distance in
+    any row raises InvalidDistanceError for the entire batch.
     """
     lat, lon = _coerce_point_like(origin)
     destination_batch = _coerce_point_batch(destinations)

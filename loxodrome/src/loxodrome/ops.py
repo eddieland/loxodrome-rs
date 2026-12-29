@@ -34,8 +34,9 @@ __all__ = (
 class GeodesicResult:
     """Distance in metres and the forward direction at each end.
 
-    Angles run clockwise from true north in degrees. The final bearing
-    points along the route at arrival. Coincident points give three zeros.
+    Bearings lie in ``[0, 360)`` degrees clockwise from true north. The final
+    bearing points along the route at arrival. On the sphere and Earth-like
+    ellipsoids, coincident points give three zeros.
     """
 
     distance_m: Meters
@@ -93,7 +94,8 @@ def geodesic_distance_on_ellipsoid(
 
     Omit `ellipsoid` for WGS84. To use another model, give an Ellipsoid
     with both axes in metres. One degree along the equator on WGS84 is
-    about 111,319 metres.
+    about 111,319 metres. A negative or non-finite distance from the
+    solver raises InvalidDistanceError.
     """
     model = ellipsoid or Ellipsoid.wgs84()
     return float(
@@ -109,7 +111,9 @@ def geodesic_distance_3d(origin: Point3D, destination: Point3D) -> Meters:
     """Return the straight chord between two Point3D positions in metres.
 
     Both heights count. On a long journey this line can pass through Earth.
-    For travel on the surface, use two Points and a surface distance.
+    At either pole, different longitudes at the same height can give
+    a tiny positive chord through rounding. For travel on the surface,
+    use two Points and a surface distance.
     """
     return float(_loxodrome_rs.geodesic_distance_3d(origin._handle, destination._handle))
 
@@ -137,7 +141,9 @@ def geodesic_with_bearings_on_ellipsoid(
     """Return metres and forward bearings in degrees clockwise from north.
 
     The route runs from origin to destination on WGS84 unless you supply
-    another Ellipsoid. For coincident points both bearings are zero.
+    another Ellipsoid. On Earth-like ellipsoids, both bearings are zero for
+    coincident points. Extreme flattening can cause an InvalidDistanceError
+    even at a single pole.
     """
     model = ellipsoid or Ellipsoid.wgs84()
     solution = _loxodrome_rs.geodesic_with_bearings_on_ellipsoid(
@@ -364,7 +370,10 @@ def hausdorff_polygon_boundary(
     All rings contribute. The result depends on the sample spacing, even
     for the same outline. Supply a positive arc length in metres, a central
     angle in degrees or both. The tighter bound controls each segment.
-    Invalid rings, no spacing bound or an exceeded sample cap can raise
+    Use finite positive steps. The cap covers all rings of one polygon,
+    including closing vertices. If the first polygon exceeds the cap,
+    its count says nothing about the second polygon, which may need more.
+    Invalid rings, invalid steps and counts above the cap raise
     InvalidGeometryError. Return only the distance.
     """
     polygon_a = Polygon(exterior_a, holes_a)

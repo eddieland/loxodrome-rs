@@ -761,7 +761,9 @@ fn source_gaps(rule: &str, first: &str, ends: &[String], reason: &str, missing: 
 /// A rejected first id gets one job, but its links can come from different
 /// rows. Keep the finding of the row that supplied each occurrence.
 fn schema_gaps(rule: &str, first: &str, kinds: &[u8], each: Option<usize>, omitted: &[Omitted]) -> Option<Vec<Value>> {
-  let mut rows = omitted.iter().filter(|o| o.id == first && kinds.contains(&o.kind));
+  let mut rows = omitted
+    .iter()
+    .filter(|o| o.id == first && kinds.contains(&o.kind) && !o.finding["subjects"][0].is_null());
   let owner = rows.next()?;
   let gaps = |row: &Omitted, ends: &[String]| {
     let mut gaps = source_gaps(rule, first, ends, "schema", &row.reason().1);
@@ -1159,15 +1161,23 @@ impl Rule {
       if map.kind(thing as Thing) != crate::map::NOT_HERE {
         return None;
       }
-      schema_gaps(
-        &self.section.rule.id,
-        map.ids.name(thing as Thing),
-        &self.kinds,
-        self.link.as_ref().map(|l| l.number),
-        &map.omitted,
-      )
+      // Reuse this lookup for selections. An absent number without a named
+      // rejection has neither a measurement nor a schema gap.
+      let gaps = map.ids.get(thing as Thing).and_then(|id| {
+        schema_gaps(
+          &self.section.rule.id,
+          id,
+          &self.kinds,
+          self.link.as_ref().map(|l| l.number),
+          &map.omitted,
+        )
+      });
+      gaps.or_else(|| s.call.selection.is_some().then(Vec::new))
     });
     if let Some(gaps) = rejected {
+      if gaps.is_empty() {
+        return 0;
+      }
       self.turn(thing, NOTHING);
       self.gaps.extend(gaps);
       return 0;

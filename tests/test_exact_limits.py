@@ -7,7 +7,7 @@ from copy import copy
 from pathlib import Path
 
 import pytest
-from loxodrome.rules import AtMost, Band, Example, Length, Measured, SchemaError, also, draw, fails, mm
+from loxodrome.rules import AtMost, Band, Example, Length, Measured, SchemaError, also, core, draw, fails, mm
 from loxodrome.rules.check import check
 from loxodrome.rules.keep import replay
 from loxodrome.rules.load import Use
@@ -68,6 +68,11 @@ def test_mixed_readings_and_exceptions_follow_their_own_edges() -> None:
             (2000, "rounded"),
             (300, "exact"),
         ]
+        level = next(n for n in core.subjects(judge.judges) if core.id_of(n) == "level")
+        judge.some([level], record_passes=True)
+        selected, _ = judge.said()
+        assert selected.pass_readings == first.pass_readings
+        assert selected.passed == first.passed and not selected.gaps and not selected.findings
         judge.lay(profile=PROFILE + "max_end_mm=301")
         changed = judge.all(record_passes=True).sorted()
         assert changed.passed == ["chute.run/level", "chute.run/ordinary", "chute.run/unknown"]
