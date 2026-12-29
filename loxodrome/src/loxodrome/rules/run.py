@@ -190,6 +190,8 @@ class Map:
         Return two sets of internal numbers, the things affected and those
         with incoming rows. These numbers belong to this map.
         """
+        if not isinstance(rows, Mapping):
+            raise SchemaError("Supply a JSON object of tables with a crs.")
         self.use()
         try:
             edited()

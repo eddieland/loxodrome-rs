@@ -209,3 +209,16 @@ def test_map_diagnostics_name_the_source_and_the_repair(tmp_path: Path) -> None:
         tried = json.loads(run(file, "try", rule, "--json"))
         assert tried["map"]["judged"] == len(json.loads(fixed)["net"])
         assert tried["map"]["findings"] == tried["map"]["no_verdict"] == 0
+
+
+@pytest.mark.parametrize("text", ["[]", "true", "42", "null"])
+def test_a_decoded_non_object_is_refused_like_its_json(text: str) -> None:
+    schema = Use(PARK).schema
+    for rows in (text, json.loads(text)):
+        with pytest.raises(SchemaError, match="JSON object of tables"):
+            Map.of_rows(schema, rows)
+    with closing(Map.of_rows(schema, {"crs": CRS})) as on:
+        with pytest.raises(SchemaError, match="JSON object of tables"):
+            on.change(json.loads(text))
+        on.change({"crs": CRS, "post": [{"id": "P", "geometry": [0, 0]}]})
+        assert not on.findings
