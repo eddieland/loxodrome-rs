@@ -12,7 +12,15 @@ filename and folder. Rust and TypeScript need a checkout. Map selection and
 The first answer lists the examples and keys. Save to see changes. A moved
 finding keeps its key. Gone needn't mean fixed. Check gaps and stopped rules.
 Failing examples set the rule aside. A build error or refused map keeps the last
-comparison. Ctrl-C removes the private build.
+comparison. A repair that restores the same answers says the rule is
+running again. During a long Rust build the terminal reports elapsed
+seconds on standard error.
+
+Ctrl-C removes the private build. Closing the terminal or the reader of
+standard output also stops the watch. A separate process supervises each
+compiler group, including Cargo and its children. If the watcher itself
+is killed, the supervisor stops the group. A forced kill can leave files
+in the temporary directory.
 
 Rust watch builds use the same module as `judge`. Python and TypeScript
 include line information, so their module digests in `builds` can differ

@@ -6,11 +6,17 @@ import argparse
 import hashlib
 import json
 import os
+import select
+import signal
+import sys
+import threading
 import time
 from collections import defaultdict
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import FrameType
 from typing import Any
 
 from loxodrome.rules import build, core
@@ -54,7 +60,8 @@ def run(args: argparse.Namespace) -> int:
             watch.fresh = args.once
             watch.default_map = args.map is None
             try:
-                return _loop(watch, last, state if args.once else None, args.json)
+                with _terminal(watch, args.json):
+                    return _loop(watch, last, state if args.once else None, args.json)
             finally:
                 watch.close()
                 if watch.opened is not None:
@@ -62,6 +69,44 @@ def run(args: argparse.Namespace) -> int:
                 core.select(before)
     except KeyboardInterrupt:
         return 130
+
+
+@contextmanager
+def _terminal(watch: _Watch, machine: bool) -> Iterator[None]:
+    """Notice a lost reader or terminal even while blocked on a compiler."""
+    done = threading.Event()
+    outputs = select.poll()
+    for fd in (0, 1, 2):
+        if fd == 1 or os.isatty(fd):
+            outputs.register(fd, 0)  # Errors and hangups only.
+
+    def interrupt(number: int, frame: FrameType | None) -> None:
+        if not done.is_set():
+            done.set()
+            raise KeyboardInterrupt
+
+    def listen() -> None:
+        announced = 0.0
+        while not done.wait(0.1):
+            if outputs.poll(0):
+                os.kill(os.getpid(), signal.SIGINT)
+                return
+            start = watch.building
+            now = time.monotonic()
+            if start and not machine and now - start >= 2 and now - announced >= 5:
+                with suppress(OSError):
+                    print(f"Building {watch.file} … {int(now - start)} s elapsed.", file=sys.stderr, flush=True)
+                announced = now
+
+    previous = {sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)}
+    thread = threading.Thread(target=listen, daemon=True)
+    try:
+        thread.start()
+        yield
+    finally:
+        done.set()
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int:
@@ -97,6 +142,8 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
         # final output before moving the comparison point forward.
         if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
             continue
+        if line == "No change." and "error" in published.get("build", {}):
+            line = f"{watch.file} is running again."
         previous, published = current, result
         if good:
             last = result
@@ -121,6 +168,7 @@ class _Watch:
     def __init__(self, work: Path, file: Path, rows: Path, profile: Path | None) -> None:
         self.work, self.alias, self.rows, self.profile = work, file, rows, profile
         self.compiler = Compiler(work, file)
+        self.building: float | None = None
         self._target(file)
         self.monitor: Inputs | None = None
         self.fresh = False
@@ -189,9 +237,12 @@ class _Watch:
             self.monitor.direct = {p.absolute() for p in paths if p is not None}
         if current != self.inputs():
             raise _Changed
+        if file.suffix == ".rs":
+            self.building = time.monotonic()
         try:
             module = self.compiler.build(self.monitor is not None)
         finally:
+            self.building = None
             if self.monitor:
                 self.monitor.extend(self.compiler.reads, self.compiler.search)
         if current != self.inputs():

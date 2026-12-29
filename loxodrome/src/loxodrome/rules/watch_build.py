@@ -5,16 +5,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from loxodrome.rules import core
+from loxodrome.rules import core, watch_process
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import printed
@@ -74,14 +72,7 @@ class Compiler:
         self.rust.close()
         if (proc := self.worker) is not None:
             self.worker = None
-            with suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGTERM)
-            try:
-                proc.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                with suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+            watch_process.stop(proc)
 
     def build(self, observe: bool) -> Module:
         """Never infer the compiler inputs from a previous successful import."""
@@ -160,9 +151,7 @@ class Compiler:
             cmd.append("observe")
         log = work / "diagnostics"
         with log.open("wb") as stream:
-            self.worker = subprocess.Popen(
-                cmd, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream
-            )
+            self.worker = watch_process.start(cmd, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream)
             try:
                 failed = self.worker.wait() != 0
                 self.worker = None

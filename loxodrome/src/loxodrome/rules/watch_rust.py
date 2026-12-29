@@ -14,16 +14,14 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tarfile
-from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from loxodrome.rules import core
+from loxodrome.rules import core, watch_process
 from loxodrome.rules.fuzz.builds import Builds
 from loxodrome.rules.load import printed
 
@@ -54,9 +52,7 @@ def tool_paths() -> set[Path]:
         if path:
             tools.update((Path(path).absolute(), Path(path).resolve()))
     try:
-        sysroot = Path(
-            subprocess.check_output(["rustc", "--print", "sysroot"], stderr=subprocess.DEVNULL, text=True).strip()
-        )
+        sysroot = Path(watch_process.output(["rustc", "--print", "sysroot"]).decode().strip())
     except (OSError, subprocess.SubprocessError):
         return set()
     if not sysroot.is_absolute():
@@ -312,10 +308,7 @@ class Rust:
     def close(self) -> None:
         """Do not leave partial output for a subsequent build."""
         for child in self.children:
-            if child.poll() is None:
-                with suppress(ProcessLookupError):
-                    os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
+            watch_process.stop(child)
         self.children.clear()
         if self.session:
             self.session.cleanup()
@@ -344,7 +337,7 @@ class Rust:
                 if not tool:
                     raise _Open(f"missing {name}")
                 digest.update(hashlib.sha256(Path(tool).read_bytes()).digest())
-                digest.update(subprocess.check_output([tool, "-vV"], stderr=subprocess.DEVNULL))
+                digest.update(watch_process.output([tool, "-vV"]))
             self.version = digest.digest()
         return self.version
 
@@ -403,14 +396,13 @@ class Rust:
     def _start(
         self, command: list[str], cwd: Path, env: dict[str, str], *, stdout: int = subprocess.DEVNULL
     ) -> subprocess.Popen[bytes]:
-        child = subprocess.Popen(
+        child = watch_process.start(
             command,
             cwd=cwd,
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             stderr=subprocess.DEVNULL,
-            start_new_session=True,
         )
         self.children.append(child)
         return child

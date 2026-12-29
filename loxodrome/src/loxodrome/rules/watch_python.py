@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 from contextlib import suppress
@@ -20,7 +19,7 @@ from importlib.machinery import all_suffixes
 from pathlib import Path
 
 from loxodrome import _loxodrome_rs, rules
-from loxodrome.rules import build
+from loxodrome.rules import build, watch_process
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.load import printed
 
@@ -217,12 +216,7 @@ class Python:
             if proc.stdin:
                 with suppress(BrokenPipeError):
                     proc.stdin.close()
-            try:
-                proc.wait(timeout=0.25)
-            except subprocess.TimeoutExpired:
-                with suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+            watch_process.stop(proc)
             if proc.stdout:
                 proc.stdout.close()
 
@@ -274,7 +268,7 @@ class Python:
             script = (
                 "import sys; sys.path.insert(0,sys.argv[1]); from loxodrome.rules.watch_python import serve; serve()"
             )
-            self.worker = subprocess.Popen(
+            self.worker = watch_process.start(
                 [
                     sys.executable,
                     "-I",
@@ -286,7 +280,6 @@ class Python:
                     script,
                     str(_TOOLS.parent),
                 ],
-                start_new_session=True,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
