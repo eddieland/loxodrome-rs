@@ -294,20 +294,12 @@ mod rules {
 
   /// Check all columns and source ids before publishing any rows.
   #[pyfunction]
-  fn load_tables(py: Python<'_>, mut tables: Vec<super::columns::Columns>) -> PyResult<()> {
-    super::columns::check_sources(&tables)?;
-    with(|session| {
-      let batches = tables
-        .iter_mut()
-        .map(|table| table.batch(py))
-        .collect::<PyResult<Vec<_>>>()?;
-      let map = session.load_tables(&batches).map_err(PyValueError::new_err)?;
-      drop(batches);
-      for table in &tables {
-        table.remember(map);
-      }
-      Ok(())
-    })
+  fn load_tables(py: Python<'_>, tables: &Bound<'_, PyAny>) -> PyResult<()> {
+    // Python iterators can call back into the session. Release the borrow
+    // before extraction and check the destination again when publishing.
+    let schema = with(|s| s.for_load().map(|map| map.schema.clone())).map_err(PyValueError::new_err)?;
+    let mut tables = super::columns::extract(tables, &schema)?;
+    with(|session| session.try_load(|map| super::columns::load(py, map, &mut tables))).map_err(PyValueError::new_err)
   }
 
   /// Keep the source ids also when the row reader recovered the tables.

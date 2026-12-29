@@ -596,3 +596,51 @@ except = [{where={age_group="toddlers"}, severity="error"}, {where={age_group="a
                     core.load_tables([framed(schema.module.Post, "Q", [0]), bad])
                 on.use()
             assert judge.notes() == notes
+
+
+def test_refuse_table_headers_before_reading_any_coordinates() -> None:
+    # The coordinates would fail a length check. Every header error must
+    # win even when it comes from a later table.
+    line = framed(schema.module.Chute, "L", [0, 1000])
+    line.positions.lat.pop()
+    other = batch(schema.module.Corner, "C")
+    with closing(Map(schema)):
+        with pytest.raises(ValueError, match="chute.*once"):
+            core.load_tables([line, line])
+        with pytest.raises(ValueError, match="corner row 1.*unique"):
+            core.load_tables([line, batch(schema.module.Corner, "L")])
+        with pytest.raises(ValueError, match="no such kind"):
+            core.load_tables([line, SimpleNamespace(**(vars(other) | {"number": 255}))])
+        other.names = {"unknown": "unknown"}
+        with pytest.raises(ValueError, match="corner.*column unknown"):
+            core.load_tables([line, other])
+        other.names = {}
+        other.links = [(schema.module.Corner.part_of.number, [])]
+        with pytest.raises(ValueError, match="corner.part_of.*length"):
+            core.load_tables([line, other])
+        other.links = []
+        other.ids = ["bad id"]
+        with pytest.raises(ValueError, match="printable ASCII"):
+            core.load_tables([line, other])
+        other.ids = ["C"]
+        with pytest.raises(ValueError, match="position columns"):
+            core.load_tables([other, line])
+        assert not core.things(other.number)
+        line.positions.lat.append(0)
+        core.load_tables([other, line])
+        assert len(core.things(line.number)) == 1
+        line.positions.lat.pop()
+        with pytest.raises(ValueError, match="fresh map"):
+            core.load_tables([line])
+
+
+def test_direct_load_stops_before_asking_for_the_next_table() -> None:
+    table = batch(schema.module.Corner, "C")
+    table.links = [(schema.module.Corner.part_of.number, [])]
+    with closing(Map(schema)):
+        with pytest.raises(ValueError, match="corner.part_of.*length"):
+            core.load_tables([table, object()])
+        table.links = [(schema.module.Corner.part_of.number, [[]])]
+        core.load_tables([table])
+        with pytest.raises(ValueError, match="fresh map"):
+            core.load_tables([object()])

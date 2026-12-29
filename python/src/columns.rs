@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use loxodrome_engine::map::{ABSENT, Batch, Cells, Map, TableId, Text};
+use loxodrome_engine::map::{ABSENT, Batch, Cells, Map, Survey, TableId, TablePositions, Text};
+use loxodrome_engine::schema::Schema;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -32,6 +33,36 @@ pub(crate) struct Columns {
   links: Vec<LinkColumn>,
 }
 
+// Check cheap, local shape errors before extracting even the ids of
+// the next table. The engine checks the combined input against the layout.
+pub(crate) fn extract(input: &Bound<'_, PyAny>, schema: &Schema) -> PyResult<Vec<Columns>> {
+  let mut tables = Vec::new();
+  for item in input.try_iter()? {
+    let table: Columns = item?.extract()?;
+    let name = schema.table(table.number);
+    if name.is_empty() {
+      return Err(PyValueError::new_err("there is no such kind"));
+    }
+    check_sources(std::slice::from_ref(&table))?;
+    let sizes = table
+      .numbers
+      .iter()
+      .map(|(p, v)| (p, v.len()))
+      .chain(table.texts.iter().map(|(p, v, _)| (p, v.len())))
+      .chain(table.links.iter().map(|(p, v)| (p, v.len())));
+    for (&p, size) in sizes {
+      if size != table.ids.len() {
+        let column = schema.properties.get(p).map_or("?", |field| field.name.as_str());
+        return Err(PyValueError::new_err(format!(
+          "{name}.{column}: the column differs in length"
+        )));
+      }
+    }
+    tables.push(table);
+  }
+  Ok(tables)
+}
+
 pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
   for table in tables {
     if table.integer_ids.len() != table.ids.len() {
@@ -39,6 +70,60 @@ pub(crate) fn check_sources(tables: &[Columns]) -> PyResult<()> {
     }
   }
   Ok(())
+}
+
+// Borrow ids and cell values while checking the table headers. Only the
+// current table needs a native copy of its coordinate buffers.
+pub(crate) fn load(py: Python<'_>, map: Map, tables: &mut [Columns]) -> Result<Map, String> {
+  let mut buffers = Vec::with_capacity(tables.len());
+  let mut headers = Vec::with_capacity(tables.len());
+  for table in tables.iter_mut() {
+    for name in table.names.keys() {
+      if !map.schema.of(table.number).any(|p| p.name == *name) {
+        return Err(format!("{} has no column {name}.", map.schema.table(table.number)));
+      }
+    }
+    let (batch, positions) = table.header()?;
+    buffers.push((batch.ids.len(), positions));
+    headers.push(batch);
+  }
+  let mut map = map.with_tables(headers, |index| {
+    let (count, positions) = &buffers[index];
+    match positions {
+      None => Ok((vec![0; count + 1], Vec::new(), Vec::new(), Survey::default())),
+      Some(p) => p.read(py).map_err(|e| e.to_string()),
+    }
+  })?;
+  for table in tables {
+    table.remember(&mut map);
+  }
+  Ok(map)
+}
+
+impl Positions {
+  fn read(&self, py: Python<'_>) -> PyResult<TablePositions> {
+    let mut survey = Survey::default();
+    if let Some(z) = &self.heights {
+      // Keep all signed 32-bit millimeters available for measurements.
+      survey.heights = z
+        .to_vec(py)?
+        .into_iter()
+        .map(|mm| {
+          if mm.is_nan() {
+            ABSENT
+          } else {
+            (mm.round() * 1000.0) as i64
+          }
+        })
+        .collect();
+    }
+    Ok((
+      self.starts.to_vec(py)?,
+      self.lat.to_vec(py)?,
+      self.lon.to_vec(py)?,
+      survey,
+    ))
+  }
 }
 
 impl Columns {
@@ -65,34 +150,13 @@ impl Columns {
     }
   }
 
-  pub(crate) fn batch(&mut self, py: Python<'_>) -> PyResult<Batch<'_>> {
+  fn header(&mut self) -> Result<(Batch<'_>, Option<&Positions>), String> {
     let n = self.ids.len();
     let mut batch = Batch {
       kind: self.number,
       ids: self.ids.iter().map(String::as_str).collect(),
       ..Batch::default()
     };
-    if let Some(p) = &self.positions {
-      batch.starts = p.starts.to_vec(py)?;
-      batch.lat_ndeg = p.lat.to_vec(py)?;
-      batch.lon_ndeg = p.lon.to_vec(py)?;
-      if let Some(z) = &p.heights {
-        // Keep all signed 32-bit millimeters available for measurements.
-        batch.survey.heights = z
-          .to_vec(py)?
-          .into_iter()
-          .map(|mm| {
-            if mm.is_nan() {
-              ABSENT
-            } else {
-              (mm.round() * 1000.0) as i64
-            }
-          })
-          .collect();
-      }
-    } else {
-      batch.starts = vec![0; n + 1];
-    }
     for (number, values) in self.numbers.drain(..) {
       batch.cells.push((number, Cells::Numbers(values)));
     }
@@ -118,12 +182,12 @@ impl Columns {
         }));
       }
       if targets.len() > u32::MAX as usize {
-        return Err(PyValueError::new_err("too many links"));
+        return Err("too many links".into());
       }
       batch.cells.push((*number, Cells::Links(ranges, targets)));
     }
     // The order of the link columns determines the numbers of their targets.
     batch.cells.sort_by_key(|(number, _)| *number);
-    Ok(batch)
+    Ok((batch, self.positions.as_ref()))
   }
 }
