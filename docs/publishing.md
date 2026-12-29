@@ -135,45 +135,30 @@ Run the [Node example](../page/README.md). Under `tried`, B has four apples and 
 
 ## Later releases
 
-Use the new number throughout. Before review, run `python3 .github/scripts/version.py set 0.1.1`,
-update README pins and locks, and run `python3 .github/scripts/notices.py` with the pinned Rust
-toolchain and rust-docs. After merging, repeat step 1. Expect no `npm-rc`.
+Prepare one version PR with the manifests, locks, README pins and notices.
+After merge, create the GitHub release at the reviewed SHA with generated
+notes from merged PR titles. Only `release.published` can publish. A tag push
+alone does nothing. A manual run on any branch only builds and tests.
 
-Once both publishers and protected environments are in place, a single dispatch is safe
-for a new version unused on both registries, newer than npm's current stable version.
-Check PyPI **Releases** and `npm view @eddieland/loxodrome versions --json` first.
+Keep the tag, version and main ancestry checks. Trust the protected main
+branch, its reviewed workflows and GitHub's Actions records. Require the
+latest `ci.yml` push on main for that SHA and its `ci-passed` job to have
+succeeded. A PR check, a namesake, a previous green attempt or an unreadable
+or missing record cannot qualify. A release without that evidence stops
+before building. Re-run it after that exact push passes. Never move the tag.
 
-```bash
-gh workflow run release.yml -R eddieland/loxodrome-rs --ref v0.1.1 -f publish_live=true -f publish_npm=true
-```
+Run all six native builds together. Keep all fifteen isolated installs.
+Use the Linux x86-64 stable ABI wheel in the npm consumer test while ARM
+builds. Keep tested bytes and digests in this run. We ruled out a second
+dispatch, rebuilding at publish time, sharing caches with PRs and dropping
+platforms. The slowest wheel took 510 seconds in run 52541602616. That
+leaves 90 seconds for the gate and overhead, subject to runner queues.
 
-The workflow does not enforce upload order. **Approve only `pypi` first.** Verify the new Python
-install as in step 2, then inspect this same run's `npm-local`, approve `npm` and verify as in step 5.
-If Python fails, reject the pending npm deployment.
-
-After a failure, check both registries for partial uploads. Re-running keeps the original
-switches. Wait for that run to finish. If a registry received nothing, dispatch only its publisher
-on the same tag. Check for individual missing wheels before attempting a partial PyPI repair.
-For a bad release, yank the affected Python release under **Manage → Releases** or use
-`npm deprecate @eddieland/loxodrome@0.1.0 "REASON"` with the affected version and reason.
-Release a new patch.
-
-### npm files
-
-`COPYRIGHT-library.html`, `LICENSE`, `README.md`, `THIRD_PARTY.txt`, `core.mjs`, `engine.wasm`,
-`index.d.mts`, `index.mjs`, `package.json`, `rules.mjs`.
-
-## Which jobs run
-
-Manual runs in `eddieland/loxodrome-rs` after successful checks. Both switches default to false.
-`wheels` means all six jobs.
-
-| `publish_live` | `publish_npm` | Branch | Reviewed version tag |
-| --- | --- | --- | --- |
-| false | false | check, wheels | check, wheels |
-| false | true  | check, wheels | check, wheels, publish_npm (npm) |
-| true  | false | check, wheels | check, wheels, publish (PyPI) |
-| true  | true  | check, wheels | check, wheels, publish (PyPI), publish_npm (npm) |
-
-A matching tag push runs only `check` and `wheels`. Branch pushes and pull requests do not
-start this workflow. Forks cannot publish.
+Only the owner approves, separately for `pypi`, then `npm`, then optional
+[crates.io](publishing-crates.md). Keep each environment restricted to
+`v*` tags with eddieland as sole reviewer, allow self-review and disable
+bypass. A bare environment can start unasked. Check its reviewer rule and
+the run's approval before upload. Bind registry trust to this repository,
+`release.yml` and the corresponding environment. Only publishers get OIDC.
+Retry failed jobs with the same artifacts. Compare registry digests, upload
+only missing files and require all six wheels on PyPI before npm.
