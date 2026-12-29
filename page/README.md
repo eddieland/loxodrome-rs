@@ -1,12 +1,14 @@
 # @eddieland/loxodrome
 
-Judge a map with compiled rules in Node or a browser. Install from npm with
+Loxodrome checks map data against rules you write in Python, TypeScript or Rust.
+
+This package runs trusted WebAssembly rules in Node or a browser. To write rules in TypeScript or Rust, use the [checkout](https://github.com/eddieland/loxodrome-rs/blob/main/RULES.md). Install from npm with
 `npm install --save-exact @eddieland/loxodrome@0.1.0`. The package includes the WebAssembly engine,
 ES modules and TypeScript declarations. It has no install scripts or runtime dependencies.
 
 If you already have a layout, compiled rule and JSON map, you can run them without Python.
-To build the example, start a uv project in a folder such as `orchard`. Install the matching
-Python wheel with `uv add loxodrome==0.1.0` or `uv add ./*.whl` for a local wheel. Copy the four files in
+For the park example, start in an empty folder with the npm install above. In that folder run `uv init --bare --name park --python 3.12`,
+`uv add loxodrome==0.1.0` and `mkdir rules data`. Copy the four files in
 [Rules on a map of your own](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/README.md#rules-on-a-map-of-your-own).
 Run `uv run lox compile rules/tree_load.py` beside `schema.toml`. It writes the two files under
 `target/try/`. Save this example as `judge.mjs` in the same project and run `node judge.mjs`.
@@ -32,7 +34,7 @@ Split off an optional `#vertex` or `#segment:longitude:latitude` first, then spl
 `measured`. With `bound: "upper"` it means at most that much. A partner's gap can accompany another partner's finding. Read `limit.certain` and `limit.alternatives` for possible breaches. An `arithmetic` or `cannot_measure`
 gap means the rule could give no verdict. Check the same fields under `tried` for trial rules.
 
-For a page, serve `node_modules/@eddieland/loxodrome/` at `/loxodrome/`, including `engine.wasm`. In a module script use
+For a page, serve `node_modules/@eddieland/loxodrome/` at `/loxodrome/`, including `engine.wasm`. Serve the two files from `target/try/` and `data/rows.json` at the site root. In a module script use
 
 ```js
 import { judge } from "/loxodrome/index.mjs";
@@ -41,6 +43,7 @@ const layout = await (await fetch("/schema.json")).text();
 const map = await (await fetch("/rows.json")).text();
 const rule = await (await fetch("/tree_load.wasm")).arrayBuffer();
 const report = await judge(layout, map, [rule]);
+console.log(report.tried);
 ```
 
 For a survey window give a `covers` header of type `Covers` with a shell of longitude and latitude pairs in integer nanodegrees. A search or incoming link beyond the guaranteed extent gives `outside_coverage`. See [map coverage](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage).

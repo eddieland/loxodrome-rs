@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,68 @@ def run(path: Path, *args: str, code: int = 0) -> str:
     )
     assert result.returncode == code, (result.stderr, result.stdout)
     return result.stdout
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_reader_keeps_the_previous_build(garden: Path, batch: bool) -> None:
+    out = garden / "target/try"
+    out.mkdir(parents=True)
+    names = ["schema.json", "a.said.json", "a.wasm"]
+    if batch:
+        names.append("a.cache")
+    # Keep the old files open across the rebuild. Truncating a shared file
+    # changes what an existing reader sees, even if the write is very fast.
+    with ExitStack() as stack:
+        for name in names:
+            (out / name).write_bytes(b"previous")
+        readers = [stack.enter_context((out / name).open("rb")) for name in names]
+        run(garden, "compile", "." if batch else "rules/a.py")
+        for name, reader in zip(names, readers, strict=True):
+            assert reader.read() == b"previous", name
+            assert (out / name).read_bytes() not in (b"", b"previous")
+    assert not list(out.glob("*.tmp"))
+
+
+def test_rebuild_in_a_directory_that_takes_no_new_files(garden: Path) -> None:
+    out = garden / "target/try"
+    out.mkdir(parents=True)
+    files = [out / name for name in ("schema.json", "a.said.json", "a.wasm")]
+    for path in files:
+        path.write_bytes(b"previous")
+    out.chmod(0o555)
+    try:
+        run(garden, "compile", "rules/a.py")
+    finally:
+        out.chmod(0o755)
+    for path in files:
+        assert path.read_bytes() not in (b"", b"previous")
+
+
+def test_rebuild_keeps_output_mode(garden: Path) -> None:
+    module = garden / "a.wasm"
+    module.write_bytes(b"previous")
+    module.chmod(0o640)
+    run(garden, "compile", "rules/a.py", "--out", "a.wasm")
+    assert module.read_bytes().startswith(b"\0asm")
+    assert module.stat().st_mode & 0o777 == 0o640
+
+
+def test_rebuild_respects_read_only_output(garden: Path) -> None:
+    module = garden / "a.wasm"
+    module.write_bytes(b"previous")
+    module.chmod(0o444)
+    run(garden, "compile", "rules/a.py", "--out", "a.wasm", code=2)
+    assert module.read_bytes() == b"previous"
+
+
+def test_rebuild_follows_output_symlink(garden: Path) -> None:
+    module = garden / "a.wasm"
+    target = garden / "saved.wasm"
+    target.write_bytes(b"previous")
+    module.symlink_to(target.name)
+    run(garden, "compile", "rules/a.py", "--out", "a.wasm")
+    assert module.is_symlink()
+    assert target.read_bytes().startswith(b"\0asm")
 
 
 def test_rebuild(garden: Path) -> None:
@@ -225,6 +288,7 @@ def test_output_error_is_a_setup_failure(garden: Path, suffix: str) -> None:
         )
         assert result.returncode == 2
         assert not result.stdout and str(blocked) in result.stderr
+        assert not list((garden / blocked.parent).glob("*.tmp"))
 
 
 def test_invalid_examples(garden: Path) -> None:
