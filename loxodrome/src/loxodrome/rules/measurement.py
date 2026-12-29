@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import importlib.machinery
 import inspect
 import json
 import math
@@ -416,19 +417,26 @@ def named_in(module: types.ModuleType) -> list[str]:
             if isinstance(vars(other).get("SCHEMA"), Schema) and Path(other.__file__ or "").stem == "kinds":
                 if other is value:
                     # `import kinds`: it has all of them, and `kinds.sag` stands in the file.
-                    used = {
-                        node.attr
-                        for node in ast.walk(ast.parse(inspect.getsource(one)))
-                        if isinstance(node, ast.Attribute)
-                    }
+                    # The loader can hold the formatted rule in memory.
+                    loader = one.__loader__
+                    source = (
+                        loader.get_source(one.__name__)
+                        if isinstance(loader, importlib.machinery.SourceFileLoader)
+                        else None
+                    )
+                    tree = ast.parse(source if source is not None else inspect.getsource(one))
+                    used = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
                     some = [
                         here
                         for here in vars(other).values()
                         if isinstance(here, Measurement) and not isinstance(here, EngineWord)
                     ]
                     found.update(here.name for here in some if here.name in used)
-            elif Path(getattr(other, "__file__", None) or "/").resolve().is_relative_to(folder):
-                left.append(other)
+            else:
+                # Resolve each imported module once, even for a long list of names.
+                seen.add(other.__name__)
+                if Path(getattr(other, "__file__", None) or "/").resolve().is_relative_to(folder):
+                    left.append(other)
     return sorted(found)
 
 

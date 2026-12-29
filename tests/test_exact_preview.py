@@ -1,6 +1,7 @@
 """Compare the preview with two independent builds on the same park gates."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -239,12 +240,17 @@ def test_preview_compiles_the_formatted_source(tmp_path: Path) -> None:
     gate_cases(tmp_path, "wide")
     source = tmp_path / "rules/wide.py"
     original = source.read_text().replace("return Measured(gate.width)", "return Measured(gate.width);")
+    original = original.replace('Example("1234",', 'Example("Entrée",')
     source.write_text(original)
     report = json.loads(run(tmp_path, PREVIEW, "--json"))
     assert source.read_text() == original
     assert report.pop("exact_preview")["rules"][0]["changes"][0]["key"] == "gate.wide/near"
     assert report == json.loads(run(tmp_path, "--json"))
     assert "gate.wide/over" in [f["key"] for f in report["findings"]]
+    # Compare with an independent compile that runs Ruff on disk.
+    compile_wide(tmp_path, "wide")
+    assert (tmp_path / "rules/wide.wasm").read_bytes() == (tmp_path / "target/try/wide.wasm").read_bytes()
+    assert report == json.loads(run(tmp_path, "--json"))
 
 
 def test_make_zero_disables_preview(tmp_path: Path) -> None:
@@ -451,3 +457,172 @@ def test_typescript_output_path_is_one_argument(monkeypatch: pytest.MonkeyPatch)
             assert preview == ordinary
         finally:
             shutil.rmtree(cache)
+
+
+def gate_with_gap(root: Path) -> Path:
+    gate_cases(root, "wide")
+    data = json.loads((root / "map.json").read_text())
+    data["gate"].append(dict(id="missing", geometry=[4, 0], staffed=False))
+    (root / "map.json").write_text(json.dumps(data))
+    return root / "rules/wide.py"
+
+
+@pytest.mark.parametrize("case", ["generated", "self", "dependency"])
+def test_same_inputs_at_import(tmp_path: Path, case: str) -> None:
+    root = tmp_path / "park"
+    root.mkdir()
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    wide = gate_with_gap(root)
+    prefix = "from pathlib import Path\n"
+    if case == "generated":
+        label = 'str(next(Path(".").rglob("schema.json")))'
+    elif case == "self":
+        label = "str(len(Path(__file__).read_bytes()))"
+    else:
+        (root / "rules/labels.py").write_text('LABEL = "Gate";\n\ndef name() -> str:\n    return LABEL;\n')
+        prefix = "from rules.labels import LABEL\n"
+        label = "LABEL"
+    wide.write_text(prefix + wide.read_text().replace('Example("1234",', f"Example({label},"))
+    original = {p: p.read_bytes() for p in wide.parent.glob("*.py")}
+    args = ["--json", "--record-passes"]
+    code = 1 if case == "dependency" else 4
+    cold = subprocess.run(
+        [sys.executable, "-c", CAPTURE, *ARGS, *args, PREVIEW], cwd=root, capture_output=True, text=True
+    )
+    assert cold.returncode == code, (cold.stderr, cold.stdout)
+    preview = json.loads(cold.stdout)
+    module = root / "target/try/wide.wasm"
+    assert not module.exists()
+    ordinary = json.loads(run(root, *args, code=code))
+    assert module.read_bytes() == (seen / module.name).read_bytes()
+    assert all(p.read_bytes() == data for p, data in original.items())
+    assert len(ordinary["findings"]) == 2 and len(ordinary["gaps"]) == 1
+    if case == "dependency":
+        [stopped] = ordinary["stopped"]
+        assert stopped["file"] == "rules/labels.py" and "D103" in stopped["why"]
+    preview.pop("exact_preview")
+    assert preview == ordinary
+
+
+@pytest.mark.parametrize("change", ["unused", "semicolon"])
+def test_validation_ignores_ruff_metadata_cache(tmp_path: Path, change: str) -> None:
+    wide = gate_with_gap(tmp_path)
+    if change == "unused":
+        wide.write_text(wide.read_text().replace("return Measured", "_unused = gate.width\n    return Measured"))
+        before, after = "_unused", "unusedx"
+    else:
+        wide.write_text(wide.read_text().replace("return Measured(gate.width)", "return Measured(gate.width)  # gate"))
+        before, after = "width)  # gate", "width); # gate"
+    args = ["--json", "--record-passes"]
+    run(tmp_path, *args)
+    run(tmp_path, *args)
+    stat = wide.stat()
+    assert before in wide.read_text()
+    wide.write_text(wide.read_text().replace(before, after))
+    os.utime(wide, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert wide.stat().st_size == stat.st_size
+    code = 1 if change == "unused" else 4
+    preview = json.loads(run(tmp_path, *args, PREVIEW, code=code))
+    ordinary = json.loads(run(tmp_path, *args, code=code))
+    preview.pop("exact_preview")
+    assert preview == ordinary
+    if change == "unused":
+        assert "F841" in ordinary["stopped"][0]["why"]
+    else:
+        assert len(ordinary["findings"]) == 2 and len(ordinary["gaps"]) == 1
+
+
+def test_save_after_validation(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide")
+    path = tmp_path / "rules/wide.py"
+    source = path.read_text()
+    data = json.loads((tmp_path / "map.json").read_text())
+    data["gate"] = data["gate"][:1]
+    (tmp_path / "map.json").write_text(json.dumps(data))
+    script = """
+from pathlib import Path
+from loxodrome.rules import build, command
+validate = build._validate
+def save(*args, **kwargs):
+    status = validate(*args, **kwargs)
+    path = Path("rules/wide.py")
+    text = path.read_text()
+    if "exact=True" not in text:
+        path.write_text(text.replace('AtMost("edge_mm", Length)', 'AtMost("edge_mm", Length, exact=True)'))
+    return status
+build._validate = save
+raise SystemExit(command.main())
+"""
+    reports = []
+    for flags in ([], [PREVIEW]):
+        path.write_text(source)
+        result = subprocess.run(
+            [sys.executable, "-c", script, *ARGS, "--json", *flags], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert result.returncode == 4, (result.stderr, result.stdout)
+        report = json.loads(result.stdout)
+        report.pop("exact_preview", None)
+        assert [f["key"] for f in report["findings"]] == ["gate.wide/near"]
+        reports.append(report)
+    assert reports[0] == reports[1]
+
+
+def test_save_during_import_refuses_a_mixed_build(tmp_path: Path) -> None:
+    wide = gate_with_gap(tmp_path)
+    # Simulate an editor saving while the example is being evaluated.
+    script = """
+from pathlib import Path
+from loxodrome.rules import command
+from loxodrome.rules.load import Use
+collect = Use.collect
+def save(*args, **kwargs):
+    loaded = collect(*args, **kwargs)
+    path = Path("rules/wide.py")
+    path.write_text(path.read_text().replace("Check the park gate.", "Measure this opening."))
+    return loaded
+Use.collect = staticmethod(save)
+raise SystemExit(command.main())
+"""
+    for flags in ([], [PREVIEW]):
+        original = wide.read_text()
+        result = subprocess.run(
+            [sys.executable, "-c", script, *ARGS, "--json", *flags], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert result.returncode == 2 and not result.stdout
+        assert "rules/wide.py changed during import" in result.stderr
+        assert not (tmp_path / "target/try/wide.wasm").exists()
+        wide.write_text(original)
+
+
+def test_one_read_per_selected_rule(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide", "spare")
+    wide = tmp_path / "rules/wide.py"
+    wide.write_text("import kinds\n" + wide.read_text().replace("draw(Gate,", "draw(kinds.Gate,"))
+    spare = tmp_path / "rules/spare.py"
+    spare.write_text(spare.read_text() + '\nx: int = "park"\n')
+    script = """
+import sys
+from pathlib import Path
+from loxodrome.rules import command
+from collections import Counter
+reads = Counter()
+def count(event, args):
+    if event == "open" and isinstance(args[0], str):
+        path = Path(args[0])
+        if path.name in {"wide.py", "spare.py"}:
+            reads[path.name] += 1
+sys.addaudithook(count)
+status = command.main()
+if reads != {"wide.py": 1, "spare.py": 1}:
+    raise SystemExit(f"unexpected reads {reads}")
+raise SystemExit(status)
+"""
+    for flags in ([], [PREVIEW]):
+        result = subprocess.run(
+            [sys.executable, "-c", script, *ARGS, "--json", *flags], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert result.returncode == 1 and "unexpected reads" not in result.stderr, result.stderr
+        report = json.loads(result.stdout)
+        assert [s["rule"] for s in report["stopped"]] == ["gate.spare"], result.stderr
+        assert list(report["builds"]) == ["gate.wide"]

@@ -4,17 +4,55 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.abc
+import importlib.machinery
 import json
 import sys
 import types
+from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import CodeType, ModuleType
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
 from loxodrome.rules.measurement import named_in
 from loxodrome.rules.rule import Example, Judge, rules_in, section
 from loxodrome.rules.schema import Schema, schema_of
+
+
+class _Source(importlib.machinery.SourceFileLoader):
+    """Compile edited text at the path found by Python, without bytecode caching."""
+
+    def __init__(self, name: str, path: str, text: str) -> None:
+        super().__init__(name, path)
+        self.text = text
+
+    def get_source(self, fullname: str) -> str:
+        return self.text
+
+    def get_code(self, fullname: str) -> CodeType:
+        return self.source_to_code(self.text, self.path)
+
+
+class Sources(importlib.abc.MetaPathFinder):
+    """Keep the ordinary module spec, including packages and resolved links."""
+
+    def __init__(self, selected: list[Path], edits: dict[str, str]) -> None:
+        self.files = selected
+        self.edits = edits
+
+    def find_spec(
+        self, fullname: str, path: Sequence[str] | None, target: ModuleType | None = None
+    ) -> importlib.machinery.ModuleSpec | None:
+        """Supply the prepared text at the path Python would normally load."""
+        spec = importlib.machinery.PathFinder.find_spec(fullname, path, target)
+        if spec and spec.origin and isinstance(spec.loader, importlib.machinery.SourceFileLoader):
+            text = self.edits.get(str(Path(spec.origin).resolve()))
+            if text is not None:
+                spec.loader = _Source(fullname, spec.origin, text)
+                return spec
+        return None
 
 
 class Loaded:
@@ -28,7 +66,12 @@ class Loaded:
         #: Path to the rule's Python file.
         self.file = file
         #: Digest of the source bytes if the file exists.
-        self.source = core.digest(file.read_bytes()) if file.is_file() else None
+        self.source: str | None
+        loader = module.__loader__
+        if isinstance(loader, _Source):
+            self.source = core.digest(loader.text.encode())
+        else:
+            self.source = core.digest(file.read_bytes()) if file.is_file() else None
         found = rules_in(module)
         if len(found) != 1:
             raise SchemaError(f"{file} has {len(found)} functions with `@rule(…)` above them. Write one in each file")
@@ -77,6 +120,7 @@ class Use:
         *,
         errors: dict[Path, str] | None = None,
         schema: Schema | None = None,
+        sources: Sources | None = None,
     ) -> None:
         self.folder = folder
         python_folder(folder)
@@ -85,7 +129,7 @@ class Use:
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
-        for file in files(folder / "rules"):
+        for file in sources.files if sources else files(folder / "rules"):
             if only is not None and only != file:
                 continue
             if errors is None or file not in errors:
@@ -101,7 +145,8 @@ class Use:
                     loaded.append(one)
                     continue
             # Do not execute a rejected file just to find out which id it claims.
-            if (declared := _declared_id(file)) is not None:
+            text = sources.edits.get(str(file.resolve()), "") if sources else None
+            if (declared := _declared_id(file, text)) is not None:
                 self.ids[file] = declared
         by_id: dict[str, list[Path]] = {}
         for file, name in self.ids.items():
@@ -119,16 +164,22 @@ class Use:
         self.rules = [one for one in loaded if errors is None or one.file not in errors]
 
     @classmethod
-    def collect(cls, folder: Path, errors: dict[Path, str], *, schema: Schema | None = None) -> Use:
+    def collect(
+        cls, folder: Path, errors: dict[Path, str], *, schema: Schema | None = None, sources: Sources | None = None
+    ) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
         # Ignore old timestamp-based bytecode, even for same-size edits.
         with TemporaryDirectory() as cache:
             previous = sys.pycache_prefix
+            if sources:
+                sys.meta_path.insert(sys.meta_path.index(importlib.machinery.PathFinder), sources)
             try:
                 sys.pycache_prefix = cache
-                return cls(folder, errors=errors, schema=schema)
+                return cls(folder, errors=errors, schema=schema, sources=sources)
             finally:
                 sys.pycache_prefix = previous
+                if sources:
+                    sys.meta_path.remove(sources)
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
@@ -223,15 +274,16 @@ def _name(file: Path) -> str:
     here = Path.cwd()
     if str(here) not in sys.path:
         sys.path.insert(0, str(here))
-    if not file.resolve().is_relative_to(here.resolve()):
+    resolved = file.resolve()
+    if not resolved.is_relative_to(here):
         raise SchemaError(f"{file} is not below {here}. Run this from the folder that holds yours")
-    return ".".join(file.resolve().relative_to(here.resolve()).with_suffix("").parts)
+    return ".".join(resolved.relative_to(here).with_suffix("").parts)
 
 
-def _declared_id(file: Path) -> str | None:
+def _declared_id(file: Path, text: str | None) -> str | None:
     """Recover a single literal @rule id when validation or import failed."""
     try:
-        body = ast.parse(file.read_bytes(), filename=str(file)).body
+        body = ast.parse(file.read_bytes() if text is None else text, filename=str(file)).body
     except (OSError, SyntaxError, ValueError):
         return None
     names = {"rule", "loxodrome.rules.rule"}

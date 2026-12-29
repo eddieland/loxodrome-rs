@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from loxodrome.rules import core, folder
 from loxodrome.rules.errors import NEAREST, SchemaError
@@ -105,7 +108,7 @@ def run(args: argparse.Namespace) -> int:
     preview = args.command == "judge" and args.preview_exact
     if preview and (args.keep or args.spill):
         raise SchemaError("--preview-exact needs a fresh in-memory report. Omit --keep and --spill.")
-    if preview:
+    if preview and args.make:
         with TemporaryDirectory(prefix="lox_preview_") as private:
             return _run(args, Path(private))
     return _run(args)
@@ -119,7 +122,8 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         if not args.report:
             raise SchemaError("Give the map to judge with --map FILE.")
         args.map = args.report.with_name("map.json")
-    multi = args.command == "judge" or export
+    judging = args.command == "judge"
+    multi = judging or export
     lines = args.command == "profile"
     directory = args.command in ("compile", "try") and args.rule.is_dir()
     use = _relative(args.use if multi else args.rule if directory else args.rule.parent.parent)
@@ -132,9 +136,9 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         if rule.parent.name != "rules" or not rule.is_file():
             raise SchemaError(f"{rule}: give a file in rules/ beside schema.toml")
         files = [rule]
+    if any(file.suffix == ".py" for file in files):
+        python_folder(use)
     for file in files:
-        if file.suffix == ".py":
-            python_folder(use)
         if export and (file.suffix == ".wasm" or (args.report and file.suffix in (".ts", ".rs"))):
             continue
         if file.suffix != ".py" and not (args.make and file.suffix in (".rs", ".ts")):
@@ -155,9 +159,8 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
     rows = None if args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
-    if private is None:
-        work.mkdir(parents=True, exist_ok=True)
-        out.mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     built: dict[str, bytes] = {}
     measure = None
     if args.make and (use / "measures/Cargo.toml").is_file():
@@ -167,13 +170,21 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         if private:
             [measure] = (private / "measures").glob("*.wasm")
             built[str(use / "measures" / measure.name)] = measure.read_bytes()
-    layout = (private or out) / "schema.json"
+    layout = out / "schema.json"
     schema = schema_at(use, measure=measure)
     measures = schema.measure_files()
-    layout.write_text(schema.layout, encoding="utf-8")
-    edits: dict[str, str] | None = {} if private is not None else None
+    # Examples can discover the layout through the project directory.
+    # Publish a complete file, and leave an unchanged build alone.
+    if not judging:
+        layout.write_text(schema.layout, encoding="utf-8")
+    elif not layout.is_file() or layout.read_bytes() != schema.layout.encode():
+        with TemporaryDirectory(dir=out) as scratch:
+            generated = Path(scratch) / layout.name
+            generated.write_bytes(schema.layout.encode())
+            generated.replace(layout)
+    edits: dict[str, str] | None = {} if judging else None
     validate = partial(_validate, edits=edits)
-    batch = folder.Folder(use, files, validate, schema, edits) if directory or args.command == "judge" else None
+    batch = folder.Folder(use, files, validate, schema, edits) if directory or judging else None
     modules = []
     sources = {}
     for file in files:
@@ -191,7 +202,9 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         try:
             if file.suffix == ".py":
                 if batch:
-                    data = batch.compile(file, base, module, args.command == "try")
+                    data = batch.compile(
+                        file, base, module, args.command == "try", publish=not (judging and args.preview_exact)
+                    )
                     if data is not None:
                         built[str(module)] = data
                 else:
@@ -214,8 +227,12 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
             continue
         modules.append(module)
         if multi:
-            text = edits.get(str(file.resolve())) if edits else None
-            sources[str(module)] = core.digest(text.encode() if text is not None else file.read_bytes())
+            if batch and file.suffix == ".py":
+                digest = batch.rules[file].source
+                assert digest is not None
+                sources[str(module)] = digest
+            else:
+                sources[str(module)] = core.digest(file.read_bytes())
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)
@@ -312,11 +329,66 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
+_RUFF = ["--config", str(Path(__file__).with_name("rule.toml"))]
+_STEPS = (["format"], ["check", "-q", "--fix", "--output-format", "concise"])
+
+
 def _validate(files: list[Path], *, edits: dict[str, str] | None = None) -> int:
-    # Use this interpreter's tools even when the virtual environment is not activated.
-    run = [sys.executable, "-m"]
+    # Check the types and prepare the formatted sources independently. Neither
+    # changes the files the other reads. Type errors take precedence.
+    ruff = [sys.executable, "-m", "ruff", *_RUFF]
+    if edits is not None:
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            prepared = worker.submit(_prepare, files, ruff, edits)
+            if status := _types(files):
+                return status
+            results = prepared.result()
+        failed = any(error for _, _, error in results)
+        for key, text, error in results:
+            # Keep a rejected helper's formatted text. On a retry, surviving
+            # rules need their original bytes for the formatter's offsets.
+            if error or not failed:
+                edits[key] = text
+            if error:
+                print(error, file=sys.stderr, end="")
+        return int(failed)
+    if status := _types(files):
+        return status
+    what = files[0] if len(files) == 1 else f"{len(files)} files"
+    print(
+        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+        file=sys.stderr,
+        flush=True,
+    )
+    for step in _STEPS:
+        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
+        if result.returncode:
+            # The formatter reports parse errors on stderr. Keep the file and
+            # location so a bad rule can be set aside like a lint violation.
+            if step[0] == "format" and result.stderr.startswith("error: Failed to parse "):
+                print(result.stderr.removeprefix("error: Failed to parse "), file=sys.stderr, end="")
+                return result.returncode
+            if result.returncode != 1 or not result.stdout.strip():
+                raise SchemaError(
+                    (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
+                )
+            print(result.stdout + result.stderr, file=sys.stderr, end="")
+            return result.returncode
+    return 0
+
+
+def _types(files: list[Path]) -> int:
     checked = subprocess.run(
-        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--config-file=",
+            "--strict",
+            "--explicit-package-bases",
+            "--no-error-summary",
+            *files,
+        ],
         capture_output=True,
         text=True,
     )
@@ -334,49 +406,82 @@ def _validate(files: list[Path], *, edits: dict[str, str] | None = None) -> int:
         ):
             print(NEAREST, file=sys.stderr)
         return checked.returncode
-    config = Path(__file__).with_name("rule.toml")
-    ruff = [*run, "ruff", "--config", str(config)]
-    steps = (["format"], ["check", "-q", "--fix", "--output-format", "concise"])
-    if edits is not None:
-        # Use the real file name for Ruff's import grouping and per-file rules.
-        # Keep the resulting text for both Python and the module compiler.
-        for file in files:
-            key = str(file.resolve())
-            data = edits[key].encode() if key in edits else file.read_bytes()
-            for step in steps:
-                formatted = subprocess.run(
-                    [*ruff, *step, "--stdin-filename", file, "-"], input=data, capture_output=True
-                )
-                if formatted.returncode:
-                    error = formatted.stderr.decode().removeprefix("error: Failed to parse ")
-                    if str(file) not in error:
-                        raise SchemaError(error.strip() or f"Ruff failed with exit {formatted.returncode}")
-                    print(error, file=sys.stderr, end="")
-                    return formatted.returncode
-                data = formatted.stdout
-            edits[key] = data.decode()
-        return 0
-    what = files[0] if len(files) == 1 else f"{len(files)} files"
-    print(
-        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-        file=sys.stderr,
-        flush=True,
-    )
-    for step in steps:
-        result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
-        if result.returncode:
-            # The formatter reports parse errors on stderr. Keep the file and
-            # location so a bad rule can be set aside like a lint violation.
-            if step[0] == "format" and result.stderr.startswith("error: Failed to parse "):
-                print(result.stderr.removeprefix("error: Failed to parse "), file=sys.stderr, end="")
-                return result.returncode
-            if result.returncode != 1 or not result.stdout.strip():
-                raise SchemaError(
-                    (result.stderr or result.stdout).strip() or f"Ruff failed with exit {result.returncode}"
-                )
-            print(result.stdout + result.stderr, file=sys.stderr, end="")
-            return result.returncode
     return 0
+
+
+def _formatted(text: str, fix: dict[str, Any]) -> str:
+    """Apply Ruff's single replacement. Its rows and Unicode columns start at one."""
+    [change] = fix["edits"]
+    lines = text.split("\n")
+
+    def offset(point: dict[str, int]) -> int:
+        return sum(len(line) + 1 for line in lines[: point["row"] - 1]) + point["column"] - 1
+
+    return text[: offset(change["location"])] + str(change["content"]) + text[offset(change["end_location"]) :]
+
+
+def _prepare(files: list[Path], ruff: list[str], edits: dict[str, str]) -> list[tuple[str, str, str]]:
+    """Check a whole batch without writing or trusting file sizes and timestamps."""
+
+    def check(group: list[Path], *args: str) -> list[dict[str, Any]]:
+        if not group:
+            return []
+        result = subprocess.run(
+            [*ruff, *args, "--no-cache", "--output-format", "json", *group], capture_output=True, text=True
+        )
+        if not result.returncode:
+            return []
+        # Format returns 2 for syntax errors as well as setup errors. Only
+        # diagnostics with a file can be isolated and retried on stdin.
+        issues: list[dict[str, Any]] = json.loads(result.stdout) if result.stdout.strip() else []
+        if not issues:
+            raise SchemaError(result.stderr.strip() or f"Ruff failed with exit {result.returncode}")
+        return issues
+
+    # Lint the formatted result. Files that were already formatted can be
+    # checked in one call. For the rest, Ruff has already supplied the edit.
+    dirty: dict[str, str | None] = {}
+    for issue in check(files, "format", "--check"):
+        key = str(Path(issue["filename"]).resolve())
+        replacement = issue["fix"]
+        text = edits[key]
+        if replacement and len(replacement["edits"]) == 1 and not text.startswith("\ufeff") and "\r" not in text:
+            dirty[key] = _formatted(text, replacement)
+        else:
+            dirty[key] = None
+    keys = {file: str(file.resolve()) for file in files}
+    clean = [file for file in files if keys[file] not in dirty]
+    for issue in check(clean, "check"):
+        key = str(Path(issue["filename"]).resolve())
+        dirty[key] = edits[key]
+    if not dirty:
+        return []
+
+    # Only rules with diagnostics need individual fixes. Skip the Python
+    # launcher when this environment has its own Ruff executable.
+    binary = shutil.which("ruff", path=str(Path(sys.executable).parent))
+    if binary:
+        ruff = [binary, *_RUFF]
+
+    def fix(file: Path) -> tuple[str, str, str]:
+        key = keys[file]
+        formatted = dirty[key]
+        data = (edits[key] if formatted is None else formatted).encode()
+        error = ""
+        for step in _STEPS if formatted is None else _STEPS[1:]:
+            fixed = subprocess.run([*ruff, *step, "--stdin-filename", file, "-"], input=data, capture_output=True)
+            if fixed.returncode:
+                error = fixed.stderr.decode().removeprefix("error: Failed to parse ")
+                if str(file) not in error:
+                    raise SchemaError(error.strip() or f"Ruff failed with exit {fixed.returncode}")
+                if fixed.returncode != 1:
+                    break
+            data = fixed.stdout
+        return key, data.decode(), error
+
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        changed = [file for file in files if keys[file] in dirty]
+        return list(workers.map(fix, changed))
 
 
 def _compile(
