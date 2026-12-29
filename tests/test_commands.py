@@ -68,7 +68,7 @@ def test_describe_and_types_preserve_an_unrecognized_kinds_file(tmp_path: Path) 
     lox = Path(".venv/bin/lox").resolve()
     (tmp_path / "schema.toml").write_bytes(Path("tests/park/schema.toml").read_bytes())
     kinds = tmp_path / "kinds.py"
-    original = b"# Local declarations\r\nCATALOG = ('telescope',)\r\n"
+    original = b"# Local declarations\r\nGARDEN = ('gate',)\r\n"
     kinds.write_bytes(original)
     for command in ("describe", "types"):
         result = subprocess.run([lox, command, "."], cwd=tmp_path, capture_output=True, text=True)

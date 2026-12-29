@@ -192,21 +192,21 @@ def test_any_text_can_stand_in_the_schema(tmp_path: Path) -> None:
     assert next(one.about for one in schema.properties if one.name == "maker") == 'x a\\U""" \u0301'
 
 
-CATALOG = """
-name = "observatory"
+GARDEN = """
+name = "garden"
 version = 1
 crs = "OGC:CRS84"
 
-[kind.Telescope]
-about = "A telescope in the park observatory."
+[kind.Gate]
+about = "An entrance to the garden."
 """
 
 
-@pytest.mark.parametrize("sentinel", [b"# local catalog\n", b"\xff", b""])
+@pytest.mark.parametrize("sentinel", [b"# local gate\n", b"\xff", b""])
 def test_load_preserves_an_unrecognized_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sentinel: bytes) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
-    (tmp_path / "schema.toml").write_text(CATALOG)
+    (tmp_path / "schema.toml").write_text(GARDEN)
     kinds = tmp_path / "kinds.py"
     kinds.write_bytes(sentinel)
     with pytest.raises(SchemaError, match=r"kinds.py.*Move it aside.*lox check"):
@@ -219,14 +219,14 @@ def test_matching_output_needs_no_record(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
     file = tmp_path / "schema.toml"
-    file.write_text(CATALOG)
+    file.write_text(GARDEN)
     kinds = tmp_path / "kinds.py"
     compatible = printed("python", file).replace("\n", "\r\n").encode()
     kinds.write_bytes(compatible)
     assert schema_at(tmp_path).version == 1
     assert kinds.read_bytes() == compatible
     monkeypatch.delitem(sys.modules, "kinds")
-    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
     with pytest.raises(SchemaError, match="Move it aside"):
         schema_at(tmp_path)
     assert kinds.read_bytes() == compatible
@@ -235,11 +235,11 @@ def test_matching_output_needs_no_record(tmp_path: Path, monkeypatch: pytest.Mon
 def test_preserve_edits_even_with_a_generated_heading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
-    (tmp_path / "schema.toml").write_text(CATALOG)
+    (tmp_path / "schema.toml").write_text(GARDEN)
     kinds = tmp_path / "kinds.py"
     assert schema_at(tmp_path).version == 1
     monkeypatch.delitem(sys.modules, "kinds")
-    edited = kinds.read_bytes() + b"# local catalog\n"
+    edited = kinds.read_bytes() + b"# local gate\n"
     kinds.write_bytes(edited)
     with pytest.raises(SchemaError, match="Move it aside"):
         schema_at(tmp_path)
@@ -250,7 +250,7 @@ def test_preserve_edits_even_with_a_generated_heading(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.parametrize("existing", [False, True])
-def test_cache_write_failure_leaves_the_catalog_untouched(
+def test_cache_write_failure_leaves_the_gate_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool
 ) -> None:
     monkeypatch.chdir(tmp_path)
@@ -259,11 +259,11 @@ def test_cache_write_failure_leaves_the_catalog_untouched(
     kinds = tmp_path / "kinds.py"
     receipt = tmp_path / "__pycache__" / "kinds.py.sha256"
     if existing:
-        file.write_text(CATALOG)
+        file.write_text(GARDEN)
         assert schema_at(tmp_path).version == 1
         monkeypatch.delitem(sys.modules, "kinds")
     before = {path: path.read_bytes() for path in (kinds, receipt) if path.exists()}
-    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
     replace = Path.replace
 
     def guarded(path: Path, target: Path) -> Path:
@@ -284,12 +284,12 @@ def test_refresh_respects_permissions(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
     file = tmp_path / "schema.toml"
     kinds = tmp_path / "kinds.py"
-    file.write_text(CATALOG)
+    file.write_text(GARDEN)
     schema_at(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds")
     original = kinds.read_bytes()
     kinds.chmod(0o444)
-    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
     with pytest.raises(SchemaError, match="read-only"):
         schema_at(tmp_path)
     assert kinds.read_bytes() == original
@@ -307,10 +307,10 @@ def test_refresh_preserves_a_concurrent_save(
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
     file = tmp_path / "schema.toml"
     kinds = tmp_path / "kinds.py"
-    file.write_text(CATALOG)
+    file.write_text(GARDEN)
     schema_at(tmp_path)
     monkeypatch.delitem(sys.modules, "kinds")
-    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
     rename = Path.rename
 
     def save(path: Path, target: Path) -> Path:
@@ -340,11 +340,11 @@ def test_generation_without_links_preserves_an_open_writer(tmp_path: Path, monke
     file = tmp_path / "schema.toml"
     kinds = tmp_path / "kinds.py"
     with patch("os.link", side_effect=OSError("links unsupported")):
-        file.write_text(CATALOG)
+        file.write_text(GARDEN)
         assert schema_at(tmp_path).version == 1
         monkeypatch.delitem(sys.modules, "kinds")
         with kinds.open("ab") as writer:
-            file.write_text(CATALOG.replace("version = 1", "version = 2"))
+            file.write_text(GARDEN.replace("version = 1", "version = 2"))
             assert schema_at(tmp_path).version == 2
             monkeypatch.delitem(sys.modules, "kinds")
             writer.write(b"# late save")
@@ -359,11 +359,11 @@ def test_failed_rename_keeps_the_previous_record(tmp_path: Path, monkeypatch: py
     file = tmp_path / "schema.toml"
     kinds = tmp_path / "kinds.py"
     receipt = tmp_path / "__pycache__" / "kinds.py.sha256"
-    file.write_text(CATALOG)
+    file.write_text(GARDEN)
     assert schema_at(tmp_path).version == 1
     monkeypatch.delitem(sys.modules, "kinds")
     before = (kinds.read_bytes(), receipt.read_bytes())
-    file.write_text(CATALOG.replace("version = 1", "version = 2"))
+    file.write_text(GARDEN.replace("version = 1", "version = 2"))
     with (
         patch.object(Path, "rename", side_effect=PermissionError("busy")),
         pytest.raises(PermissionError, match="busy"),
@@ -506,7 +506,7 @@ def test_edited_after_import_gives_a_usable_command(tmp_path: Path, monkeypatch:
     monkeypatch.chdir(tmp_path)
     folder = Path("east gate")
     folder.mkdir()
-    (folder / "schema.toml").write_text(CATALOG)
+    (folder / "schema.toml").write_text(GARDEN)
     monkeypatch.delitem(sys.modules, "east gate.kinds", raising=False)
     schema_at(folder)
     kinds = folder / "kinds.py"
@@ -525,11 +525,11 @@ def test_refresh_never_removes_a_late_edit(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.delitem(sys.modules, "kinds", raising=False)
     schema = tmp_path / "schema.toml"
     kinds = tmp_path / "kinds.py"
-    schema.write_text(CATALOG)
+    schema.write_text(GARDEN)
     schema_at(tmp_path)
     original = kinds.read_bytes()
     monkeypatch.delitem(sys.modules, "kinds")
-    schema.write_text(CATALOG.replace("version = 1", "version = 2"))
+    schema.write_text(GARDEN.replace("version = 1", "version = 2"))
     first, second = b"# east entrance", b"# west entrance"
     exposed = False
     chmod, unlink, rename, link = os.fchmod, Path.unlink, Path.rename, os.link
