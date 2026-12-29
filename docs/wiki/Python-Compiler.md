@@ -1,6 +1,6 @@
 # Python compiler
 
-Use `lox check FOLDER` before judging a map. It checks strict types, runs Ruff, builds the same modules as `lox judge` and requires the examples to pass in both Python and WebAssembly. The host shares the judge's checks through settings, budgets and compiled examples. Run `lox judge` with the map and profile to check the actual rows. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
+Use `lox check FOLDER` before judging a map. It checks types with strict mypy, runs Ruff and checks types again if Ruff edited the source. An import that looks unused to Ruff can supply a name in a type comment. The checked source builds the same module as `lox judge`. Examples must pass in both Python and WebAssembly. The host shares the judge's checks through settings, budgets and compiled examples. Run `lox judge` with the map and profile to check the actual rows. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
 
 ## Why there is one
 
@@ -28,7 +28,7 @@ A fixed order alone cannot make float `sum` portable. For `[1e16, 1.0, -1e16]` o
 | Types and code | [`check.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/check.rs) | A type for each expression, and its instructions |
 | Bytes | [`module.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/compiler/src/module.rs) | The module, with its imports and its section |
 
-Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. An unused helper can have a type error or an unsupported body. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
+Types and code come in one pass. When the type of an expression is known, there is nothing left to find out about it. The pass begins at the rule and goes only where the rule leads. The compiler skips unused helpers. Strict mypy still checks their types, so an unsupported body can pass there only if it is well typed. Code that runs when Python loads the file still has to be readable. A `try` at the top is refused.
 
 The compiler has no kind of the playground in it, and no quantity but the length. It reads `kinds.py` like any other file. A schema of your own needs no change here.
 

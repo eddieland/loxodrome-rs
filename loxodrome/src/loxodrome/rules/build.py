@@ -283,11 +283,14 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _validate(files: list[Path]) -> int:
+def _types(files: list[Path], *, fresh: bool = False) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
+    flags = ["--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary"]
+    if fresh:
+        flags.append("--no-incremental")
     checked = subprocess.run(
-        [*run, "mypy", "--config-file=", "--strict", "--explicit-package-bases", "--no-error-summary", *files],
+        [*run, "mypy", *flags, *files],
         capture_output=True,
         text=True,
     )
@@ -304,9 +307,16 @@ def _validate(files: list[Path]) -> int:
             for line in checked.stdout.splitlines()
         ):
             print(NEAREST, file=sys.stderr)
-        return checked.returncode
+    return checked.returncode
+
+
+def _validate(files: list[Path]) -> int:
+    # Catch errors in imports before Ruff can remove them.
+    if status := _types(files):
+        return status
+    before = [file.read_bytes() for file in files]
     config = Path(__file__).with_name("rule.toml")
-    ruff = [*run, "ruff", "--config", str(config)]
+    ruff = [sys.executable, "-m", "ruff", "--config", str(config)]
     what = files[0] if len(files) == 1 else f"{len(files)} files"
     print(
         f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
@@ -327,6 +337,12 @@ def _validate(files: list[Path]) -> int:
                 )
             print(result.stdout + result.stderr, file=sys.stderr, end="")
             return result.returncode
+    # An import can be used only by a type comment. Check the text we will build.
+    # mypy accepts an old cache entry for same-size edits in the same second.
+    after = [file.read_bytes() for file in files]
+    if after != before:
+        fresh = any(a != b and len(a) == len(b) for a, b in zip(before, after))
+        return _types(files, fresh=fresh)
     return 0
 
 

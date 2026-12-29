@@ -428,3 +428,13 @@ def test_extend_list(garden: Path) -> None:
 """
     path.write_text(path.read_text().replace("    if swing.seats", code + "    if swing.seats"))
     assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
+
+
+def test_check_types_after_ruff(garden: Path) -> None:
+    path = garden / "rules/a.py"
+    path.write_text("from typing import Literal\n" + path.read_text() + "\nCOUNT = 1  # type: Literal[1]\n")
+    checked = run(garden, "check", ".", code=1)
+    assert "import Literal" not in path.read_text()
+    assert "FAILS swing.a" in checked and "Literal" in checked and "ok    swing.b" in checked
+    [stop] = json.loads(run(garden, "judge", ".", "--map", "map.json", "--json", code=1))["stopped"]
+    assert stop["rule"] == "swing.a" and "Literal" in stop["why"]
