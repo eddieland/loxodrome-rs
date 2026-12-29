@@ -201,7 +201,7 @@ def _write(root: Path, files: dict[Path, bytes]) -> None:
 
 # Bind the shortcut for the stock generator to its implementation, SDK,
 # profiles and lockfile. A locally modified generator must execute normally.
-_SDK = "50649e731f3e21e7e1fb73b0e9df26e820e55d8990f6ad94acfcf86f286cd645"
+_SDK = "5027dbb92a13a7e7dde829f3ae81b6ab8f67e72016f924b860b0b8ae7a93877c"
 
 
 def _sdk(fixed: dict[Path, bytes]) -> bytes:

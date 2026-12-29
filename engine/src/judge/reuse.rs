@@ -45,10 +45,7 @@ pub(super) enum Saved {
 
 pub(super) fn transfer(previous: i32, next: i32) -> i32 {
   RULES.with_borrow_mut(|all| {
-    let Ok([before, after]) = all.get_disjoint_mut([previous as usize, next as usize]) else {
-      return -1;
-    };
-    let (Some(before), Some(after)) = (before, after) else {
+    let Some((before, after)) = all.pair(previous, next) else {
       return -1;
     };
     let Some(mut cache) = before.cache.take() else { return 0 };

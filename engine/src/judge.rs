@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use serde_json::{Map as Object, Value, json};
 
+use crate::handles::Handles;
 use crate::map::{Omitted, Shape, Thing};
 use crate::rule::{Number, Section, Severity, Unit};
 use crate::schema::{Answer, Kind, Property, Schema};
@@ -166,7 +167,7 @@ pub(crate) struct Rule {
 }
 
 thread_local! {
-  static RULES: RefCell<Vec<Option<Rule>>> = RefCell::default();
+  static RULES: RefCell<Handles<Rule>> = RefCell::default();
 }
 
 /// A rule by its number.
@@ -175,9 +176,7 @@ thread_local! {
 /// Says that it is not open, or what the call says.
 pub(crate) fn on<T>(number: i32, call: impl FnOnce(&mut Rule) -> Result<T, String>) -> Result<T, String> {
   RULES.with_borrow_mut(|all| {
-    let one = usize::try_from(number)
-      .ok()
-      .and_then(|number| all.get_mut(number)?.as_mut());
+    let one = all.get_mut(number);
     call(one.ok_or("this rule is not open")?)
   })
 }
@@ -228,10 +227,7 @@ pub fn open_rule(layout: &str, source: &str, file: &str, profile: &str) -> Resul
   let mut rule = Rule::new(schema, section, source).map_err(|error| format!("{id}: {error}"))?;
   let laid = rule.lay(filled.as_ref(), profile);
   laid.map_err(|error| format!("{id}: {error}"))?;
-  RULES.with_borrow_mut(|all| {
-    all.push(Some(rule));
-    Ok(all.len() as i32 - 1)
-  })
+  RULES.with_borrow_mut(|all| all.insert(rule))
 }
 
 /// Kind masks are decimal strings to avoid rounding 64-bit integers.
@@ -412,12 +408,10 @@ fn notes_for(number: i32, merged: Option<&MetThere>) -> Result<Vec<String>, Stri
 }
 
 /// Release this thread's rule slot. Unknown handles are ignored. Returns
-/// zero. Discard the handle because a later rule may use that slot.
+/// zero. The number stays invalid after the rule closes.
 pub fn drop_rule(number: i32) -> i32 {
   RULES.with_borrow_mut(|all| {
-    if let Some(one) = usize::try_from(number).ok().and_then(|number| all.get_mut(number)) {
-      *one = None;
-    }
+    all.remove(number);
     0
   })
 }

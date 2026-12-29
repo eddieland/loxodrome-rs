@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 
 pub use self::along::*;
 pub use self::geometry::*;
+use crate::handles::Handles;
 use crate::made;
 use crate::map::{Map, TEXT_EMPTY, TEXT_UNKNOWN, Thing};
 use crate::measure::{Home, Place, drawn_at, holds, length_um, nearest, size_m2};
@@ -64,12 +65,12 @@ impl<T> Shelf<T> {
 /// All maps of a thread, and the shelves of what is judged now.
 #[derive(Default)]
 pub struct Session {
-  maps: Vec<Option<Map>>,
+  maps: Handles<Map>,
   revision: u64,
   /// Map switches retire active judgements without invalidating cached
   /// readings.
   map_epoch: u64,
-  open: usize,
+  open: i32,
   views: views::Views,
   pub(crate) call: Judgement,
   #[cfg(not(target_arch = "wasm32"))]
@@ -275,14 +276,14 @@ pub fn with<T>(call: impl FnOnce(&mut Session) -> T) -> T {
 }
 
 impl Session {
-  /// Append a slot on this thread. Selection clears scratch handles.
+  /// Select the new map and clear scratch handles. Returns −1 if the thread has
+  /// exhausted map numbers.
   pub fn hold_map(&mut self, map: Map) -> i32 {
     self.map_epoch += 1;
     self.clear();
-    self.maps.push(Some(map));
-    self.open = self.maps.len() - 1;
+    self.open = self.maps.insert(map).unwrap_or(-1);
     self.clear();
-    self.open as i32
+    self.open
   }
   /// Lend the selected map to concurrent readers. Edits are unavailable
   /// until all readers and the loan itself are dropped.
@@ -304,13 +305,11 @@ impl Session {
       self.map_epoch += 1;
       self.clear();
     }
-    if let Some(map) = self.maps.get_mut(number as usize) {
-      *map = None;
-    }
+    self.maps.remove(number);
   }
   /// Last slot selected. It may be empty, so check [`Self::map`].
   pub fn selected(&self) -> i32 {
-    self.open as i32
+    self.open
   }
   pub(crate) fn map_stamp(&self) -> (i32, u64) {
     (self.selected(), self.revision)
@@ -327,7 +326,7 @@ impl Session {
     self.revision += 1;
     self.map_epoch += 1;
     self.clear();
-    self.maps.get_mut(self.open)?.as_mut()
+    self.maps.get_mut(self.open)
   }
 
   /// Load batches into a map with no ids. A table may span batches. Existing
@@ -388,11 +387,11 @@ impl Session {
   }
 
   fn open_map(&mut self) -> Option<&mut Map> {
-    self.maps.get_mut(self.open)?.as_mut()
+    self.maps.get_mut(self.open)
   }
   #[doc = "Borrow the selected snapshot or return `None` before selection or after\nrelease."]
   pub fn map(&self) -> Option<&Map> {
-    self.maps.get(self.open)?.as_ref()
+    self.maps.get(self.open)
   }
   pub(crate) fn cause(&self) -> Option<String> {
     self.call.cause.clone()
@@ -524,7 +523,7 @@ impl Session {
     self.prefixes.clear();
     self.reasons.clear();
     self.why = None;
-    if let Some(Some(map)) = self.maps.get_mut(self.open) {
+    if let Some(map) = self.maps.get_mut(self.open) {
       self.made = map.forget_made(self.made);
     }
   }
@@ -796,7 +795,7 @@ pub fn select(map: i32) -> i32 {
       return i32::from(session.map().is_some());
     }
     session.clear();
-    session.open = map as usize;
+    session.open = map;
     session.clear();
     i32::from(session.map().is_some())
   })
@@ -1467,4 +1466,22 @@ pub fn rule_error(file: &str) -> Option<String> {
     s.detail(file)
       .or_else(|| s.call.number_error.map(|(_, why)| why.to_owned()))
   })
+}
+
+#[test]
+fn repeated_examples_leave_only_the_open_map() {
+  let original = with(|s| s.hold_map(crate::tests::open()));
+  let mut closed = -1;
+  for _ in 0..100 {
+    let example = with(|s| s.hold_map(crate::tests::open()));
+    assert_ne!(example, closed);
+    assert_eq!(select(closed), 0);
+    assert_eq!(select(example), 1);
+    drop_map(example);
+    assert_eq!(selected(), example);
+    assert_eq!(select(original), 1);
+    closed = example;
+  }
+  with(|s| assert_eq!(s.maps.len(), 1));
+  drop_map(original);
 }

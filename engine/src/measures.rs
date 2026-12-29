@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::handles::Handles;
 use crate::judge::{globals, numbers_of};
 use crate::rule::{FORMAT, WORDS};
 use crate::schema::Schema;
@@ -42,14 +43,12 @@ struct Module {
 }
 
 thread_local! {
-  static MODULES: RefCell<Vec<Option<Module>>> = RefCell::default();
+  static MODULES: RefCell<Handles<Module>> = RefCell::default();
 }
 
 fn on<T>(number: i32, call: impl FnOnce(&Module) -> Result<T, String>) -> Result<T, String> {
   MODULES.with_borrow(|all| {
-    let one = usize::try_from(number)
-      .ok()
-      .and_then(|number| all.get(number)?.as_ref());
+    let one = all.get(number);
     call(one.ok_or("these measurements are not open")?)
   })
 }
@@ -89,12 +88,11 @@ pub fn open_measures(layout: &str, module: &[u8]) -> Result<i32, String> {
     }
   }
   MODULES.with_borrow_mut(|all| {
-    all.push(Some(Module {
+    all.insert(Module {
       schema,
       edition,
       section,
-    }));
-    Ok(all.len() as i32 - 1)
+    })
   })
 }
 
@@ -139,9 +137,7 @@ pub fn measures_texts(number: i32) -> Result<Vec<i32>, String> {
 /// zero.
 pub fn drop_measures(number: i32) -> i32 {
   MODULES.with_borrow_mut(|all| {
-    if let Some(one) = usize::try_from(number).ok().and_then(|number| all.get_mut(number)) {
-      *one = None;
-    }
+    all.remove(number);
     0
   })
 }

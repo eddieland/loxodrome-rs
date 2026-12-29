@@ -50,6 +50,7 @@ pub mod geometry;
 #[cfg(test)]
 mod geometry_tests;
 pub mod grid;
+mod handles;
 pub mod judge;
 pub use judge::pieces;
 #[cfg(test)]
