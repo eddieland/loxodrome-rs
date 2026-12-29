@@ -278,9 +278,14 @@ pub(crate) fn lines(report: &Value) -> String {
     }
   }
   for table in absent {
-    sums += &format!("The {table} table is absent from the map. Supply it or write \"{table}\": [] if it is empty.\n");
+    sums += &absent_table(&table);
+    sums.push('\n');
   }
   out + &sums
+}
+
+pub(crate) fn absent_table(table: &str) -> String {
+  format!("The {table} table is absent from the map. Supply it or write \"{table}\": [] if it is empty.")
 }
 
 /// Judge the same files for a command that consumes the result in memory.
