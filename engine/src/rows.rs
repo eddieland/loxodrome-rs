@@ -568,7 +568,9 @@ pub fn edit_observed<F: FnOnce()>(
 pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(), String> {
   let mut rows = Vec::with_capacity(values.len());
   for raw in values {
-    let Ok(Value::Object(mut row)) = loxodrome_digest::json::read(raw.get()) else {
+    let value =
+      loxodrome_digest::json::read(raw.get()).map_err(|e| format!("Invalid live row in the kept map: {e}"))?;
+    let Value::Object(mut row) = value else {
       return Err("Invalid live row in the kept map.".into());
     };
     let id = row.remove("id").ok_or("Missing id in the kept map.")?;

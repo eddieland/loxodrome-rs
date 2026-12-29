@@ -41,11 +41,13 @@ pub(crate) struct Omitted {
   #[serde(deserialize_with = "read_plan")]
   pub plan: Vec<[i64; 2]>,
   // Absence of a list leaves every possible destination in doubt.
+  #[serde(deserialize_with = "super::snapshot::distinct")]
   pub links: BTreeMap<usize, Vec<String>>,
   // Only these omissions can be repaired by an edit to a different row.
   pub missing: Vec<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub bad_targets: Vec<usize>,
+  #[serde(deserialize_with = "super::snapshot::finding")]
   pub finding: Value,
   // A duplicate id does not identify a single table row.
   #[serde(default, skip_serializing_if = "Option::is_none")]

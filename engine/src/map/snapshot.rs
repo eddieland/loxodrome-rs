@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize, Serializer};
+use loxodrome_digest::json::Unique;
+use serde::de::{Error, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 use serde_json::{Map as Row, Value, json};
 
@@ -16,15 +18,63 @@ const BATCH_ROWS: usize = 8192;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Snapshot<T> {
+  #[serde(deserialize_with = "distinct", bound(deserialize = "T: Deserialize<'de>"))]
   rows: BTreeMap<String, T>,
+  #[serde(default, deserialize_with = "read_covers")]
   covers: Option<Value>,
   absent: Vec<(u8, usize)>,
   // A rejected row or a later edit can change the original ordinal.
+  #[serde(deserialize_with = "distinct")]
   ordinals: BTreeMap<String, usize>,
-  sources: Option<BTreeMap<String, TableId>>,
+  sources: Option<Sources>,
+  #[serde(deserialize_with = "distinct")]
   table_columns: BTreeMap<String, Vec<String>>,
   omitted: Vec<Omitted>,
+  #[serde(deserialize_with = "distinct")]
   failures: BTreeMap<String, Vec<Failure>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sources(#[serde(deserialize_with = "distinct")] BTreeMap<String, TableId>);
+
+// Keep borrowing raw rows. Decoding the whole snapshot to a JSON tree
+// here would defeat the row and cell limits below.
+pub(super) fn distinct<'de, D, K, V>(reader: D) -> Result<BTreeMap<K, V>, D::Error>
+where
+  D: Deserializer<'de>,
+  K: Deserialize<'de> + Ord + std::fmt::Debug,
+  V: Deserialize<'de>,
+{
+  struct Names<K, V>(std::marker::PhantomData<(K, V)>);
+
+  impl<'de, K: Deserialize<'de> + Ord + std::fmt::Debug, V: Deserialize<'de>> Visitor<'de> for Names<K, V> {
+    type Value = BTreeMap<K, V>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+      f.write_str("a table of distinct names")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut input: M) -> Result<Self::Value, M::Error> {
+      let mut result = BTreeMap::new();
+      while let Some(key) = input.next_key()? {
+        if result.contains_key(&key) {
+          return Err(M::Error::custom(format!("Give {key:?} only once in the kept map")));
+        }
+        result.insert(key, input.next_value()?);
+      }
+      Ok(result)
+    }
+  }
+
+  reader.deserialize_map(Names(std::marker::PhantomData))
+}
+
+fn read_covers<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<Value>, D::Error> {
+  Ok(Option::<Unique>::deserialize(reader)?.map(|v| v.0))
+}
+
+pub(super) fn finding<'de, D: Deserializer<'de>>(reader: D) -> Result<Value, D::Error> {
+  Ok(Unique::deserialize(reader)?.0)
 }
 
 // Serialize each row directly into the snapshot instead of keeping a
@@ -140,7 +190,7 @@ impl Map {
       rows,
       absent,
       ordinals,
-      sources,
+      sources: sources.map(Sources),
       table_columns: self.table_columns.clone(),
       failures,
       covers: self.window.as_ref().map(|w| w.claim.clone()),
@@ -289,7 +339,7 @@ impl Map {
     }
     map.connect();
     map.table_columns = saved.table_columns;
-    if let Some(sources) = saved.sources {
+    if let Some(Sources(sources)) = saved.sources {
       let count = map.ids.count();
       map.table_ids.resize(count, None);
       for (id, meta) in sources {
@@ -342,6 +392,22 @@ mod tests {
         .unwrap_err()
         .contains("latitude")
     );
+    round_trip(&map);
+  }
+
+  #[test]
+  fn a_kept_table_must_have_one_definition() {
+    let mut map = open();
+    edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A"}]}"#).unwrap();
+    let saved = map.snapshot().unwrap();
+    for repeated in [
+      saved.replacen(r#""rows":{"#, r#""rows":{"thing":[],"#, 1),
+      saved.replacen(r#""id":"A""#, r#""id":"B","id":"A""#, 1),
+      saved.replace(r#""ordinals":{}"#, r#""ordinals":{"A":4,"A":2}"#),
+    ] {
+      let why = Map::from_snapshot((*map.schema).clone(), &repeated).unwrap_err();
+      assert!(why.contains("once"), "{why}");
+    }
     round_trip(&map);
   }
 

@@ -23,6 +23,7 @@ pub const ABSENT: i64 = i64::MIN;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Failure {
   pub property: usize,
+  #[serde(deserialize_with = "super::snapshot::finding")]
   pub finding: Value,
 }
 
