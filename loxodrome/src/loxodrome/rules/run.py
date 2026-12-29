@@ -196,7 +196,11 @@ class Map:
         try:
             edited()
             # Let the reader reject nonfinite tokens at the field that declares their type.
-            changed, came = core.edit(json.dumps(rows, default=_no_json))
+            data = json.dumps(rows, default=_no_json)
+        except ValueError as wrong:
+            raise SchemaError(f"the data does not fit: {wrong}") from None
+        try:
+            changed, came = core.edit(data)
         except ValueError as wrong:
             raise SchemaError(f"the data does not fit: {_no_number(rows)}{wrong}") from None
         return set(changed), set(came)
@@ -208,11 +212,27 @@ def _no_json(value: object) -> object:
 
 def _no_number(rows: Rows) -> str:
     """What JSON has no word for, such as an empty cell of a table library."""
+
+    # Only add an id for the first bad number. A nested value in an
+    # earlier field (for example a height) already has the reader's path.
+    def bad(value: Any) -> bool:
+        if isinstance(value, dict):
+            return any(bad(v) for v in value.values())
+        if isinstance(value, list | tuple):
+            return any(bad(v) for v in value)
+        return isinstance(value, float) and not math.isfinite(value)
+
     for kind, some in rows.items():
-        for row in some if isinstance(some, list) else ():
-            for name, value in row.items() if isinstance(row, dict) else ():
-                if isinstance(value, float) and not math.isfinite(value):
-                    return f"{kind} {row.get('id')} has {value} as {name}. "
+        for row in some if isinstance(some, list | tuple) else (some,):
+            if not isinstance(row, dict):
+                if bad(row):
+                    return ""
+                continue
+            for name, value in row.items():
+                if bad(value):
+                    if isinstance(value, float) and "id" in row:
+                        return f"{kind} {row['id']} has {value} as {name}. "
+                    return ""
     return ""
 
 

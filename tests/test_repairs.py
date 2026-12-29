@@ -244,6 +244,34 @@ def test_a_nonfinite_flag_accepts_the_suggested_boolean(garden: Path) -> None:
     assert not repaired(garden, rows)["gaps"]
 
 
+def test_a_table_withdrawal_before_the_bad_row_preserves_its_number() -> None:
+    first = dict(id="A", geometry=[[0, 0], [10000, 0]])
+    second = dict(id="B", geometry=[[0, float("nan")], [10000, 0]])
+    edit = dict(crs=CRS, post=None, slide=[first, second])
+    with closing(Map.of_rows(Use(PARK).schema, dict(crs=CRS, post=[]))) as on:
+        with pytest.raises(SchemaError, match="slide row 2.*integer nanodegrees"):
+            on.change(edit)
+        second["geometry"] = [[0, 0], [10000, 0]]
+        changed, _ = on.change(edit)
+        assert len(changed) == 2 and not on.findings
+
+
+def test_nested_height_precedes_a_bad_flag_in_a_python_mapping() -> None:
+    schema = Use(PARK).schema
+    point: list[float | None] = [0, 0, float("nan")]
+    chute: dict[str, Any] = dict(id="C", geometry=[point, [10000, 0, 0]], is_wet=float("inf"))
+    rows = dict(crs=CRS, chute=[chute])
+    with pytest.raises(SchemaError, match=r"chute row 1.*geometry.*null") as first:
+        Map.of_rows(schema, rows)
+    assert "is_wet" not in str(first.value)
+    point[2] = None
+    with pytest.raises(SchemaError, match=r"chute row 1.*is_wet.*true or false"):
+        Map.of_rows(schema, rows)
+    chute["is_wet"] = False
+    with closing(Map.of_rows(schema, rows)) as on:
+        assert not on.findings
+
+
 def test_advice_uses_the_declared_type_for_each_wrong_value(garden: Path) -> None:
     with (garden.parent / "schema.toml").open("a") as schema:
         schema.write("""
@@ -260,6 +288,10 @@ about = "Gates in the railing."
 [kind.Kiosk.ratio]
 holds = "number"
 about = "Share in shade."
+[kind.Kiosk.load]
+holds = "Weight"
+unit = "kg"
+about = "Load on the counter."
 [kind.Kiosk.is_open]
 holds = "yes or no"
 about = "Open today."
@@ -282,6 +314,7 @@ about = "Nearest sign."
         "seats": ("whole number", 2, {"whole"}),
         "gates": ("integer JSON", 2, {"whole"}),
         "ratio": ("finite number", 0.5, {"whole", "number"}),
+        "load": ("finite number", 1.5, {"whole", "number"}),
         "is_open": ("true or false", True, {"flag"}),
         "label": ("text in double quotes", "Hill", {"text"}),
         "colour": ('"green"', "green", set()),
@@ -296,9 +329,11 @@ about = "Nearest sign."
                 row = {"id": f"K{len(rows)}", "gates": 1}
                 rows.append({**row, field: value})
                 fixes.append({**row, field: good})
-    rows.append({"id": "last", "gates": "2.0"})
-    fixes.append({"id": "last", "gates": 2})
-    source = dict(crs=CRS, post=[dict(id="P", geometry=[0, 0])])
+    for bad in ("2.0", None, 2**53, -(2**53)):
+        key = f"K{len(rows)}"
+        rows.append({"id": key, "gates": bad})
+        fixes.append({"id": key, "gates": 2})
+    source = dict(crs=CRS, post=[dict(id="P", geometry=[0, 0])], units={"kiosk": {"load": "kg"}})
     garden.write_text(json.dumps(dict(source, kiosk=rows)))
     for args, status in [(["judge"], 4), (["try", RULE], 0)]:
         why = run(garden, *args, status=status)
