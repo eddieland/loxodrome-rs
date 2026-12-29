@@ -363,7 +363,9 @@ def _reads(a: Record) -> Iterator[str]:
     for name, items in by_id.items():
         yield name + (" · " + locations[name] if name in locations else "")
         yield from ("  " + item for item in items)
-    if any(r.get("constructed") and r["op"] != "position_count" and not r.get("points") for r in reads):
+    if any(
+        r.get("constructed") and r["op"] not in ("position_count", "line_add") and not r.get("points") for r in reads
+    ):
         yield "The route of a constructed line is unknown from these reads."
     if sum(r["op"] in PLAN_DISTANCES for r in reads) > 1 and not a.get("shown"):
         yield "The trace leaves open which distances determined the answer."
@@ -417,7 +419,10 @@ def _read(r: Record, full: bool) -> str:
         label = "selected crossing" if r.get("selected") else "crossings"
         if r.get("constructed"):
             label = "constructed line · " + label
-        return label + " with " + str(r.get("other", "itself")) + " · " + (", ".join(map(point, r["value"])) or "none")
+        other = "constructed line" if r.get("other_points") else str(r.get("other", "itself"))
+        return label + " with " + other + " · " + (", ".join(map(point, r["value"])) or "none")
+    if op == "line_add":
+        return f"constructed line · vertex {value} at {at}" if r["known"] else f"cannot add {at} to constructed line"
     if op == "emit_begin":
         return "check at " + at
     if op == "along_open":

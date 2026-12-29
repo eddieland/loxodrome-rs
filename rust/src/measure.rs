@@ -2,7 +2,7 @@
 //! another, for whoever calls one and for whoever makes one. `lox-schema`
 //! prints what is called and what is made.
 
-use crate::map::{Area, Known, Line, NoVerdict, Place, Point, Thing};
+use crate::map::{Area, Known, Line, NoVerdict, Place, Point, Reason, Thing};
 use crate::quantity::Length;
 use crate::{answer, core};
 
@@ -329,25 +329,35 @@ pub fn made<T: Passed>(make: impl FnOnce() -> Known<T>) -> T::Raw {
 
 impl AnyLine {
   /// Make a temporary line in iteration order. Heights round to whole
-  /// micrometres. It expires at the next judgement. Building costs one
-  #[doc = "engine call per place. It cannot centre a [`near`] search.\n"]
+  /// micrometres. It expires at the next judgement. Building costs up to three
+  #[doc = "engine calls per place. It cannot centre a [`near`] search.\n"]
   /// # Errors
-  /// `too_short` if any place is over 20 km by chord from the first.
+  /// `too_short` if all places coincide on the plan grid or any place
+  /// is over 20 km by chord from the first.
   /// The total path may be longer.
   ///
   /// # Panics
   /// A native call, fewer than two places or a stale place.
   pub fn through(places: impl IntoIterator<Item = Place>) -> Known<Self> {
     let line = core::line_new();
-    core::why();
+    let mut first = None;
+    let mut distinct = false;
+    let mut count = 0;
     for place in places {
-      if core::line_add(line, place.number()) < 0 {
+      core::why();
+      count = core::line_add(line, place.number());
+      if count < 0 {
         let why = core::why();
         assert!(why >= 0, "a place of another judgement");
         return Err(NoVerdict::as_said(why));
       }
+      let start = *first.get_or_insert(place.number());
+      distinct = distinct || (count > 1 && core::place_distance(start, place.number()) > 0.);
     }
-    assert!(core::position_count(line) > 1, "a line has two positions or more");
+    assert!(count > 1, "a line needs at least two places");
+    if !distinct {
+      return Err(NoVerdict::about(Reason::TooShort, core::place_thing(first.unwrap())));
+    }
     Ok(Self(line))
   }
 }

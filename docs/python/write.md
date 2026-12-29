@@ -68,4 +68,47 @@ uv run lox check .
 Expect two examples for `pit.depth`. The first passes at 300 mm.
 The second fails at 299 mm.
 
+## Join places
+
+A walk has links to two kerbs. Import `line_through` from
+`loxodrome.rules` and `own_crossings` and `place_along` from your
+generated kinds. The wheel has everything you need.
+
+```python
+left, right = walk.left, walk.right
+ring = line_through(left.places() + right.places()[::-1] + [left.start()])
+hits = own_crossings(ring)
+```
+
+The joins can cross even when neither kerb touches the other.
+For a simple outline first check that each kerb has some extent in plan,
+as in the [park rule](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py).
+
+For a pin between the kerbs, take half the length three times.
+The first two places are on the kerbs. The third is on the join.
+
+```python
+def half(line: Line) -> Place:
+    spot = place_along(line, line.length() * 0.5)
+    if spot is None:
+        raise NoVerdict("too_short", line)
+    return spot
+
+
+across = line_through([half(left), half(right)])
+return Measured((left.length() + right.length()) * 0.5).at(half(across))
+```
+
+Import `Line`, `Place`, `NoVerdict` and `Measured` from
+`loxodrome.rules`. Put the helper outside the rule. The finding names
+the walk. Use `left.name_in_finding()` to include the left kerb too.
+
+Give at least two places from this judgement, in order. Use
+`kerb.start()` for a place, since `kerb.geometry.start()` gives a
+survey vertex. Repeats are kept. A line that shrinks to one point on
+the plan grid or has a place over 20 km from the first gives
+`too_short`. Height profiles use the available samples. A missing
+sample stays missing. Use the line for measurements, never as
+the centre of a nearby search, even through a place on it.
+
 [Test a rule](test.md) · [Rule reference](rules.rst)

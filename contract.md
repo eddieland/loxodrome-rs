@@ -434,6 +434,42 @@ For adjacent edges, `own_crossings` reports the turn once for an exact reversal 
 
 On a line made with `line_new` and `line_add`, repeating the start closes the walk. The last nonempty edge then neighbours the first. The [park's strip measurement](docs/wiki/Engine.md#does-a-strip-enclose-one-area) uses this to include both joins in one call to `own_crossings`.
 
+**Lines through places**
+
+Python `line_through(places)`, TypeScript `lineThrough(places)` and Rust
+`AnyLine::through(places)?` use `line_new` and `line_add` in order.
+The compiled loop costs ordinary steps and calls. Format 3 and core
+revision 3 still apply. Use live places, including places on different
+things or other temporary lines. A named survey vertex is a different
+type. Fewer than two places stops the rule, as does an invalid handle.
+An append beyond 20 km by chord from the first place gives `too_short`
+about the offending source. Never judge a prefix after failure.
+
+Keep repeats, including a closing copy. If every place measures zero
+in plan from the first, give `too_short` about the first source. Even
+distinct longitudes can coincide on the micrometre grid near a pole.
+Test the extent of individual sides separately when they must be lines
+in their own right. Use the places' map positions, independent of which
+planes produced them. Length sums chords. For self contacts use the
+judgement plane, falling back to the plane of the first place when
+over 20 km from home. No survey window is needed to join known places.
+A nearby search, including an optional one, from the line or a place
+on it stops the rule. Use original drawings for searches and stations.
+
+Copy the height at each input station, rounded to whole micrometres,
+halves away from zero. Interpolation needs both observations. Preserve
+missing samples and broken surveys for height profiles. Construction
+does no datum conversion. Only compare heights in a common datum.
+The plan works without heights.
+
+A finding pinned to a temporary line adds `constructed`, the ordered
+list of positions in the same integer nanodegree objects as `at`.
+Keep the route for replay. The pin and route add no subjects or key
+parts. The judged ids, emission target and explicit names still apply.
+A temporary line has no map id. For diagnostics the source of a vertex
+is its original drawing and that of an interior place follows the
+preceding vertex. This does not put a join on that drawing.
+
 `distance_to_thing(place, thing)`, `thing_distance(one, other)` and `border_distance(area, place)` take two i32 handles and return f64 micrometers. They measure in the search plane of the place or the first drawing, before making a pin. Contact, intersection and containment give zero. The border word measures only the closed outline, even from inside. A place lies on its own drawing at distance zero. A drawing has zero distance to itself, though `near_thing` excludes it. For distinct available drawings a successful search includes the requested neighbour exactly when the distance is at most the radius. Missing geometry or a separation outside the local plane gives NaN with `too_short`. Measuring two known operands needs no search reach or coverage.
 
 **Areas** use the even-odd rule. Crossing a drawn edge toggles membership in the interior. Both words use the plane at the first position of the area. `area_holds` includes the border, even where an edge is retraced. `area_size` measures the fill in square meters. The border contributes zero size.
@@ -567,6 +603,10 @@ The [inspection file](docs/report-file.md) and its optional [Louvre page](docs/l
 Both `findings` and `gaps`, including those in `tried`, give `rule`, `key` and `subjects`. The ordered ids start with the judged thing or both known ends of a link. An emitted target follows unless already named, then any extra names. The key joins the rule id and judged ids with `/`. A target list starts with `@` and uses `/` between targets. Thus `post.near/A/B@C` judges A and B, while `post.near/A@B/C` judges only A. The current `emit` takes one target per measurement. In every id, including the rule id, escape `%` as `%25`, `/` as `%2F`, `@` as `%40` and `#` as `%23`. An explicit station adds `#i` for vertex `i` or `#i:lon:lat` inside the segment from vertex `i`. Indices are zero-based on the first judged drawing and coordinates are signed integer nanodegrees. Split off the optional station first, then split at `@` and `/` before decoding, keep empty parts and decode exactly once. An absent `@` means no targets. A trailing `@` means one empty target. Extra names never change the key. Preserve repeated occurrences. A gap also gives `reason` and `about`. Sort findings by key and gaps by rule, key, reason and about, stably. Keep counts for `not_in_data` separate.
 
 For [table imports](docs/tables.md#when-each-table-starts-at-1), `Table.prefix` is literal. Apply it before checking global id uniqueness and to each incoming link after finding its unique compatible source row. Reject ambiguous links. The Python adapter keeps map ids in `subjects` and adds an aligned `sources` list of concrete table names (`kind`) and original `id` values on findings and gaps. The native boundary and Arrow use decimal text with `integer = true` for integer ids. A subject without a source occupies a null slot.
+
+For a pin on a temporary line, `constructed` gives the ordered vertices.
+Each has `lat_ndeg` and `lon_ndeg`, as does `at`. The vertices do not change
+the key or subjects.
 
 By default the report omits `passed`. To collect it, call `judge_passes(rule, 1)` before judging each rule. Zero disables it. This is a host call. A rule module has no access to it. Like findings, `judge_said` drains the list. With recording on, both the main report and `tried` include `passed` as an array of strings, empty if there are none, even for a refused map. Sort by Unicode code point, retaining repeats. Exit status is unchanged.
 

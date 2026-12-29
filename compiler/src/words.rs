@@ -61,6 +61,8 @@ pub const WORDS: &[Word] = &[
   word("place_thing", &[I], I),
   word("area_holds", &[I, I], I),
   word("area_size", &[I], F),
+  word("line_new", &[], I),
+  word("line_add", &[I, I], I),
   word("line_length", &[I], F),
   word("line_nearest", &[I, I], I),
   word("along_open", &[I, I, I], I),

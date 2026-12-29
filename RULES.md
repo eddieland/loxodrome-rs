@@ -28,6 +28,8 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 
 | Your rule | Copy, as `.py`, `.rs` or `.ts` |
 | --- | --- |
+| A closed outline with both joins | [walk_outline](tests/park/rules/walk_outline.py) uses `line_through`, [TypeScript](tests/park/rules/walk_outline.ts) uses `lineThrough`, [Rust](tests/park/rules/walk_outline.rs) uses `AnyLine::through`. |
+| A pin between two drawings | [walk_middle](tests/park/rules/walk_middle.py) measures the mean kerb length. |
 | A fault between two values | [`chute_band`](tests/park/rules/chute_band.py) |
 | Two flag alternatives, a length to check and a limit at each end | [`chute_run`](docs/numbers.md) |
 | A value of a thing, with other limits for some | [`net_tested`](tests/park/rules/net_tested.py) |

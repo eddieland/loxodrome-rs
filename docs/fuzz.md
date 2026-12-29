@@ -20,6 +20,11 @@ and run `lox try`. Check proposed gap reasons. For a stop, the example tentative
 the exact rows with `--json` too. Drawings in metres cannot always reproduce grid rounding, a bad row
 or an absent column.
 
+For a finding on a line the rule made, look in the actual answer for
+`constructed` (the vertices in order) and `at` (the pin). Both use integer
+nanodegrees. Try `lox fuzz tests/park/rules/walk_middle.py --seed 17`.
+A successful run shows coverage. A disagreement shows the answers.
+
 ## Try your own rule
 
 ```bash

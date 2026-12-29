@@ -44,6 +44,64 @@ const fn int(value: i32) -> Op {
 }
 
 impl Body<'_, '_> {
+  /// Consume the source once. Never let a failed append leave a usable prefix.
+  pub(super) fn line_through(&mut self, places: &Expr, at: Span, out: &mut Vec<Op>) -> Done<Type> {
+    let source = self.stream(places, out)?;
+    let [line, first, distinct, count] = std::array::from_fn(|_| self.local(ValType::I32));
+    Self::word("line_new", out);
+    out.extend([set(line), int(0), set(count), int(0), set(distinct)]);
+    self.walk(places, &source, out, |own, kind, out| {
+      if *kind == Type::Unknown {
+        return Ok(());
+      }
+      if *kind != Type::Place {
+        return Err(Problem::new(
+          places.at,
+          format!("line_through takes places, got {}", kind.shown()),
+        ));
+      }
+      let point = own.keep(kind, out)[0];
+      Self::word("why", out);
+      out.extend([Op::W(W::Drop), get(line), get(point)]);
+      Self::word("line_add", out);
+      out.push(set(count));
+      own.unless_known(count, &Type::Place, Fault::Measured, at, out);
+      // Chord length can be positive even when every edge vanishes
+      // on the micrometre grid used by own_crossings.
+      out.extend([
+        get(count),
+        int(1),
+        Op::W(W::I32Eq),
+        Op::W(W::If(BlockType::Empty)),
+        get(point),
+        set(first),
+        Op::W(W::Else),
+        get(distinct),
+        Op::W(W::I32Eqz),
+        Op::W(W::If(BlockType::Empty)),
+        get(first),
+        get(point),
+      ]);
+      Self::word("place_distance", out);
+      out.extend([float(0.), Op::W(W::F64Gt), set(distinct), Op::W(W::End), Op::W(W::End)]);
+      Ok(())
+    })?;
+    out.extend([get(count), int(2), Op::W(W::I32LtS)]);
+    self.fail_if(code(Fault::ShortLine, at), out);
+    out.extend([
+      get(distinct),
+      Op::W(W::I32Eqz),
+      Op::W(W::If(BlockType::Empty)),
+      get(first),
+    ]);
+    Self::word("place_thing", out);
+    let owner = self.local(ValType::I32);
+    out.push(set(owner));
+    self.miss("too_short", ABOUT_THING, get(owner), int(0), at, out);
+    out.extend([Op::W(W::End), get(line)]);
+    Ok(Type::Thing(self.shared.world.kinds[LINE].kinds.clone()))
+  }
+
   /// What it takes, and whether that is a list of these.
   fn takes(&self, file: usize, kind: &Expr) -> Done<(Type, bool)> {
     let world = self.shared.world;

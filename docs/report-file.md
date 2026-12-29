@@ -16,6 +16,10 @@ Open the HTML in a recent browser with JavaScript enabled. Press `/` to find an 
 
 Check **Run details** for missing tables, counts and builds. A [gap](results.md) has no verdict. Exit 4 means findings, 1 a stopped rule and 3 a refused map. Each writes a file. Review IDs, diagnostics and locations before sharing.
 
+A pin on a line made by a rule has a dashed path labelled “Constructed line”.
+Its positions share the drawing allowance. Omit an entire path if it will
+not fit. The pin stays. Only map subjects have ids.
+
 ## Use a saved run
 
 With a [kept run](keep.md), use `lox report run.lox`. It judges again from the file, checks the report and writes the page. For a JSON report, keep the other inputs alongside it.

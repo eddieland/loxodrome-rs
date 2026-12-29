@@ -46,6 +46,15 @@ Both sides and both joins use one judgement plane, falling back to the left star
 
 A join of zero length disappears. Neighbours can share a corner, including at the start. The turn-back rule above still applies. Other touches and crossings count, including overlaps and identical sides. Each map position comes once, in order of first encounter. An empty list means one simple area of positive size. A flat outline has to double back.
 
+Rule authors can build that same outline directly with Python
+`line_through(places)`, TypeScript `lineThrough(places)` or Rust
+`AnyLine::through(places)?`. The [walk example](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_outline.py)
+keeps all bends. [The middle](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/rules/walk_middle.py)
+puts a finding on a join between two interpolated places. Each append
+copies a map position and its optional height. The plan grid must
+distinguish at least two places. Only the report keeps the route after
+the handles expire.
+
 For a single segment a measurement could call `crossings(AnyLine::through([a, b])?, line)`. That leaves each author to check both joins against both sides and each other, discard ordinary corners and sort out repeats. The [park measurement](https://github.com/eddieland/loxodrome-rs/blob/main/tests/park/measures/lib.rs) makes one closed line and asks `own_crossings` once.
 
 The [test](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_strip.py) compares every pin with a slow scan of all edge pairs. On the long straight example, the warm Python call took 5.5 ms for 10,000 positions per side and 54 ms for 100,000. These are medians of 11 calls on an open map, in CPU time. Folded lines with many overlapping edges can take longer.

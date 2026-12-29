@@ -464,7 +464,7 @@ fn scene(answer: &mut Value) {
       })
       .collect();
     if let Some(f) = frame {
-      for key in ["at", "shown", "reads", "window"] {
+      for key in ["at", "shown", "reads", "window", "constructed"] {
         if let Some(value) = answer.get_mut(key) {
           project(value, &f);
         }

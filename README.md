@@ -286,6 +286,12 @@ A rule that asks for more than the usual steps in [`budgets.toml`](tests/park/bu
 
 Use `post.place().distance_to(frame)` for a clearance and `a.distance_to(b)` for two whole drawings. TypeScript spells it `distanceTo`. In Rust add `?` when either argument is a drawing. A point inside an area is at distance zero. For clearance to the edge use `border_distance(area, place)` from `kinds`. Keep `frame.nearest(place)` for the pin. Measuring to that pin can change a verdict because it lies on a 0.1 mm grid.
 
+A Python rule can join places from different drawings with
+`line_through([a, b])` from `loxodrome.rules`. Use the line in this
+judgement, including for a pin between the drawings. See the
+[walk outline and middle](docs/python/write.md#join-places).
+TypeScript has `lineThrough` and Rust has `AnyLine::through`.
+
 The files `kinds.py`, `kinds.ts` and `kinds.rs` have functions for every schema: `place_along` and `length_before` along a line, `direction_deg`, `line_direction_deg` and `turn_deg`, `left_of`, `border_distance`, `border_nearest`, `crossings` and `own_crossings`. [`schema/src/engine.toml`](schema/src/engine.toml) says what each gives. In Python:
 
 ```python

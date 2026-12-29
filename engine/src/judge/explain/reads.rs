@@ -30,6 +30,11 @@ fn place(handle: i32) -> Value {
   let Some(mut point) = position(handle) else {
     return Value::Null;
   };
+  // A join need not lie on either original drawing.
+  if with(|s| s.place(handle).is_some_and(|p| p.thing >= crate::made::FIRST)) {
+    point["constructed"] = true.into();
+    return point;
+  }
   let owner = session::place_thing(handle);
   if owner >= 0 {
     point["id"] = id(owner).into();
@@ -165,6 +170,7 @@ impl Reads {
         json!({"id":id(x),"value":with(|s|s.map().filter(|_|got>=0).map(|m|m.schema.table(got as u8).to_owned()))})
       }
       "turn_deg" => json!({"before":a[0],"after":a[1],"value":number(v),"unit":"deg"}),
+      "line_add" => json!({"constructed":true,"at":place(y),"known":got>=0,"value":(got>=0).then_some(got)}),
       "position_count" => {
         let mut r = drawing(x);
         r["value"] = got.into();
@@ -283,9 +289,15 @@ impl Reads {
           .into_iter()
           .map(|p| place(p as i32))
           .collect::<Vec<_>>();
-        let mut r = json!({"id":id(x),"known":got>=0,"value":points});
+        let mut r = drawing(x);
+        r["known"] = (got >= 0).into();
+        r["value"] = points.into();
         if op == "crossings" {
-          r["other"] = id(y).into();
+          if let Some(route) = with(|s| Some(json!(s.map()?.made.get(y as u32)?.positions))) {
+            r["other_points"] = route;
+          } else {
+            r["other"] = id(y).into();
+          }
         }
         r
       }
@@ -358,6 +370,11 @@ impl Reads {
     ) && got >= 0
     {
       self.lists.insert(got, self.events.len());
+    }
+    if matches!(op, "place_along" | "crossings" | "line_length" | "line_nearest")
+      && let Some(route) = with(|s| Some(json!(s.map()?.made.get(x as u32)?.positions)))
+    {
+      row["points"] = route;
     }
     if op == "reading_place" {
       let side = if y == 0 { "at" } else { "to" };
