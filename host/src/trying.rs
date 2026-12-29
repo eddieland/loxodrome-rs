@@ -183,7 +183,13 @@ impl Told {
       }
     }
     let Some(rows) = rows else {
-      self.look("no map was given, so only the examples were tried. Add --map FILE");
+      // The installed command supplies the coverage callback and accepts --map.
+      let hint = if coverage.is_some() {
+        "Add --map FILE"
+      } else {
+        "Use lox-try SCHEMA.json MAP.json RULE.wasm"
+      };
+      self.look(format!("no map was given, so only the examples were tried. {hint}"));
       return Ok(());
     };
     let map = open_map(&schema, &rows).map_err(|error| {

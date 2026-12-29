@@ -400,9 +400,17 @@ fn a_link_that_nobody_knows_may_pass() {
     },
     "examples": examples,
   });
-  let told = told("link", about, body, None);
-  says(&told, "wrong", &[]);
-  says(&told, "look", &["no map was given"]);
+  let missing = told("link", about.clone(), body, None);
+  says(&missing, "wrong", &[]);
+  says(&missing, "look", &["lox-try SCHEMA.json MAP.json RULE.wasm"]);
+  let supplied = told(
+    "link",
+    about,
+    body,
+    &json!({"crs":"OGC:CRS84","post":[{"id":"P","geometry":[0,0]}]}),
+  );
+  says(&supplied, "wrong", &[]);
+  assert_eq!(supplied["map"]["judged"], 1);
 }
 
 #[test]
