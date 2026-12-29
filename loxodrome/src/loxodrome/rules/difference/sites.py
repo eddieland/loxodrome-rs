@@ -142,3 +142,21 @@ def _foreign(text: str, name: str, exact: bool, rust: bool) -> int | None:
             else:
                 candidates.append(i)
     return text.count("\n", 0, positions[candidates[0]]) + 1 if len(candidates) == 1 else None
+
+
+def moved_read(before: Record, after: Record, choice: Record) -> bool:
+    """Require a single moved read across the guard, with the rest of the rule intact."""
+    guard, missing = ("before", "after") if before["status"] == "no_comparison" else ("after", "before")
+    a, b = choice[guard].get("code"), choice[missing].get("code")
+    if not a or not b or a["file"] != b["file"]:
+        return False
+    file = a["file"]
+    sources = [dict(side["sources"]) for side in (before, after)]
+    old, new = [s.pop(file).split("\n") for s in sources]
+    if guard == "after":
+        old, new = new, old
+    moved = new.pop(b["line"] - 1)
+    if sources[0] != sources[1] or old.count(moved) != 1 or b["line"] > a["line"]:
+        return False
+    i = old.index(moved)
+    return bool(i >= a["line"] and old[:i] + old[i + 1 :] == new)

@@ -39,7 +39,7 @@ def shrink(records: list[Record], result: Record, compare: Callable[[list[Record
                     **{n: [r for r in m[n] if r["id"] in keep] for n in names if isinstance(m.get(n), list)},
                 }
                 rows = json.dumps(smaller, ensure_ascii=False, allow_nan=False)
-                candidate = {**record, "rows": rows, **replay(record, rows)}
+                candidate = {**record, "rows": rows, **replay(record, rows, collect=True)}
                 if _issues(candidate) - issues:
                     return False
                 candidates.append(candidate)

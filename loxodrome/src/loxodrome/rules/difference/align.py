@@ -10,16 +10,18 @@ from typing import Any
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.explain.text import STATUS, _read, amount, condition
 
-from .sites import declaration, verified
+from .counterfactual import decisive
+from .effects import Effect
+from .sites import declaration, moved_read, verified
 
 Record = dict[str, Any]
 
 
-def decisions(before: Record, after: Record, effect: tuple[str, str] | None, ignored: set[str]) -> Record:
-    """Pair by operation and subject, never by line."""
-    steps = _pair(_events(before), _events(after))
+def decisions(before: Record, after: Record, effect: Effect, records: list[Record]) -> Record:
+    """Pair by operation and subject. Preserve read sites within an unchanged rule."""
+    steps = _pair(_events(before), _events(after), same_code=before["sources"] == after["sources"])
     limits = _pair(_limits(before), _limits(after))
-    first, reason = _choose(before, after, steps, limits, effect, ignored)
+    first, reason = _choose(before, after, steps, limits, effect, records)
     # Centre the summary and shared scale on the limit that changed,
     # even when an earlier comparison happened to stay green.
     focus = [x for x in limits if x["before"] and x["after"] and x["before"]["result"] != x["after"]["result"]]
@@ -102,47 +104,58 @@ def _events(side: Record) -> list[Record]:
     stop = wanted[side["index"]] if len(wanted) > side["index"] else None
     # Only an emission's callback and relevant outer reads contribute to its
     # short view. All other emissions remain in the ordered raw recording.
-    scoped = "@" in side["key"]
     for r in reads:
-        if not calls or scoped or r["op"] in ("selector", "parent"):
+        if not calls or r["op"] in ("selector", "parent", "each"):
             events.append(_reading(side, r))
-    if not scoped:
-        previous: tuple[Any, ...] = ()
-        for ev in calls:
-            if stop and ev["call"] != stop["call"]:
-                continue
-            if ev["kind"] == "exit":
-                if ev is stop:
-                    break
-                continue
-            if ev["kind"] == "read":
-                previous = _key(ev)
-                if ev["op"].startswith("near_"):
-                    # Distinguish the complete result from the portion the
-                    # rule actually visited before its early return.
-                    narrowed = [e for e in reads if e.get("selected") and _key(dict(e, kind="read")) == _key(ev)]
-                    if len(narrowed) == 1:
-                        ev = narrowed[0]
-                events.append(_reading(side, ev))
-            elif code := verified(side, ev.get("code")):
-                text = side["sources"][code["file"]].split("\n")[code["line"] - 1].strip()
-                op, kind = ev["op"], ev["kind"]
-                if kind == "arithmetic" and op.startswith("f") and ev.get("result") is not None:
-                    # LLVM can sink an operation to a use on a different line.
-                    if code["file"].endswith(".rs") and not ev.get("quantity") and not _operator(text, op):
-                        continue
-                    label = f"{op} · {ev['left']}, {ev['right']} → {ev['result']} (base units)"
-                elif kind == "branch" and text.startswith(("if ", "elif ", "if(", "while ", "match ", "let Some(")):
-                    result = ev.get("index", "taken" if ev.get("taken") else "fallthrough")
-                    label = f"Wasm {op} · {result}"
-                elif kind == "compare" and text.startswith(("if ", "elif ", "while ", "if(")):
-                    label = f"{op} · {ev['left']}, {ev['right']} → {ev['result']}"
-                else:
+    previous: tuple[Any, ...] = ()
+    # The report condenses equal reads. For the selected callback use
+    # the actual visits, including a repeated read on another line.
+    start = 0
+    if stop and stop["op"] in ("emit", "emit_gap"):
+        for index, event in enumerate(calls):
+            if event is stop:
+                break
+            if event["op"] == "emit_begin":
+                start = index
+    for ordinal, ev in enumerate(calls):
+        if stop and ev["call"] != stop["call"]:
+            continue
+        if ev["kind"] == "exit":
+            if ev is stop:
+                break
+            continue
+        if ordinal < start and not any(
+            _key(dict(r, kind="read")) == _key(ev) and r.get("code") == ev.get("code") for r in reads
+        ):
+            continue
+        if ev["kind"] == "read":
+            previous = _key(ev)
+            if ev["op"].startswith("near_"):
+                # Distinguish the complete result from the portion the
+                # rule actually visited before its early return.
+                narrowed = [e for e in reads if e.get("selected") and _key(dict(e, kind="read")) == _key(ev)]
+                if len(narrowed) == 1:
+                    ev = narrowed[0]
+            events.append(dict(_reading(side, ev), ordinal=ordinal))
+        elif code := verified(side, ev.get("code")):
+            text = side["sources"][code["file"]].split("\n")[code["line"] - 1].strip()
+            op, kind = ev["op"], ev["kind"]
+            if kind == "arithmetic" and op.startswith("f") and ev.get("result") is not None:
+                # LLVM can sink an operation to a use on a different line.
+                if code["file"].endswith(".rs") and not ev.get("quantity") and not _operator(text, op):
                     continue
-                item = dict(ev, label=label)
-                if kind in ("branch", "compare"):
-                    item["preceding_read"] = previous
-                events.append(item)
+                label = f"{op} · {ev['left']}, {ev['right']} → {ev['result']} (base units)"
+            elif kind == "branch" and text.startswith(("if ", "elif ", "if(", "while ", "match ", "let Some(")):
+                result = ev.get("index", "taken" if ev.get("taken") else "fallthrough")
+                label = f"Wasm {op} · {result}"
+            elif kind == "compare" and text.startswith(("if ", "elif ", "while ", "if(")):
+                label = f"{op} · {ev['left']}, {ev['right']} → {ev['result']}"
+            else:
+                continue
+            item = dict(ev, label=label, ordinal=ordinal)
+            if kind in ("branch", "compare"):
+                item["preceding_read"] = previous
+            events.append(item)
     exit_event: Record = dict(
         stop or {},
         kind="exit",
@@ -168,7 +181,7 @@ def _key(event: Record) -> tuple[Any, ...]:
     return tuple(event.get(k) for k in ("kind", "op", "id", "property", "other", "index"))
 
 
-def _pair(left: list[Record], right: list[Record]) -> list[Record]:
+def _pair(left: list[Record], right: list[Record], *, same_code: bool = False) -> list[Record]:
     # Reserve matching endpoints first. A reordered read of the other end
     # of a line is not a changed height. Preserve multiplicity throughout.
     pairs: dict[int, int] = {}
@@ -177,9 +190,9 @@ def _pair(left: list[Record], right: list[Record]) -> list[Record]:
         queues: dict[tuple[Any, ...], deque[int]] = defaultdict(deque)
         for i, event in enumerate(right):
             if i not in used:
-                queues[_identity(event, precise)].append(i)
+                queues[_identity(event, precise, same_code)].append(i)
         for j, event in enumerate(left):
-            if j not in pairs and (candidates := queues[_identity(event, precise)]):
+            if j not in pairs and (candidates := queues[_identity(event, precise, same_code)]):
                 pairs[j] = candidates.popleft()
                 used.add(pairs[j])
     steps = []
@@ -195,8 +208,11 @@ def _pair(left: list[Record], right: list[Record]) -> list[Record]:
     return steps
 
 
-def _identity(event: Record, precise: bool) -> tuple[Any, ...]:
+def _identity(event: Record, precise: bool, same_code: bool) -> tuple[Any, ...]:
     key = _key(event)
+    if same_code and event["kind"] == "read":
+        code = event.get("code") or {}
+        key = (*key, code.get("file"), code.get("line"))
     if event["kind"] in ("branch", "compare"):
         return (*key, event.get("preceding_read"))
     if precise and event["kind"] == "arithmetic":
@@ -245,9 +261,20 @@ def _choose(
     after: Record,
     steps: list[Record],
     limits: list[Record],
-    effect: tuple[str, str] | None,
-    ignored: set[str],
+    effect: Effect,
+    records: list[Record],
 ) -> tuple[Record, str]:
+    changed = [s for s in limits if s["before"] and s["after"] and s["before"]["result"] != s["after"]["result"]]
+    # A link can apply one and the same setting to both ends.
+    comparisons = {
+        json.dumps(
+            [{k: v for k, v in e.items() if k not in ("label", "id")} for e in (s["before"], s["after"])],
+            sort_keys=True,
+        )
+        for s in changed
+    }
+    if len(comparisons) > 1:
+        raise SchemaError("More than one limit changed the outcome.")
     for step in limits:
         a, b = step["before"], step["after"]
         if not a or not b or a["result"] == b["result"]:
@@ -293,59 +320,27 @@ def _choose(
             and step[name].get("code") == {k: site.get(k) for k in ("file", "line")}
             and step["before"].get("known") != step["after"].get("known")
         ]
-        if site and len(blocked) == 1:
+        if site and len(blocked) == 1 and records[0]["build"]["plain"] == records[1]["build"]["plain"]:
             step = blocked[0]
             entry = step[name]
             if (gap.get("cause") or "").startswith("schema.missing_target/"):
                 which = "now" if name == "after" else "previously"
                 return step, f"{entry['id']}.{entry['property']} {which} points to missing {gap['about']}."
             return step, _read_change(step["before"], step["after"])
-    # Earlier readings of another vertex or a passing limit can also vary.
-    for limit in limits:
-        a, b = limit["before"], limit["after"]
-        if not a or not b or a["result"] == b["result"] or a["raw"] == b["raw"]:
-            continue
-        matching = [
-            s
-            for s in steps
-            if s["kind"] == "read"
-            and all(
-                s[k]
-                and s[k]["op"] not in ignored
-                and e["raw"] is not None
-                and s[k].get("unit", "") == e["unit"]
-                and s[k].get("value") == e["raw"]
-                and not isinstance(s[k].get("value"), bool)
-                and (not effect or s[k].get("property") in (None, effect[1]))
-                for k, e in (("before", a), ("after", b))
-            )
-        ]
-        if len(matching) == 1:
-            step = matching[0]
-            return step, _read_change(step["before"], step["after"])
-    for step in steps:
+    proof = decisive(records, [before, after], steps, effect)
+    if proof:
+        step, together = proof
         a, b = step["before"], step["after"]
-        if not a or not b or step["kind"] != "read":
-            continue
-        if (a.get("known"), a.get("value"), a.get("values")) == (b.get("known"), b.get("value"), b.get("values")):
-            continue
-        if a["op"] in ignored or a["op"] in ("selector", "parent"):
-            continue
-        if effect and a.get("property") and (a.get("id"), a["property"]) != effect:
-            continue
-        if effect and not a.get("property") and effect[1] != "geometry":
-            continue
         if a["op"] == "rule_input":
             a["code"], b["code"] = a.get("source"), b.get("source")
-        return step, _read_change(a, b)
-    for step in steps:
-        a, b = step["before"], step["after"]
-        if not a or not b or step["kind"] not in ("branch", "compare", "arithmetic"):
-            continue
-        if a.get("result", a.get("taken")) != b.get("result", b.get("taken")):
-            return step, "The compiled rules took different paths." if step["kind"] != "arithmetic" else (
-                "The calculation changed the reading."
-            )
+        reason = "The calculation changed." if step["kind"] == "arithmetic" else _read_change(a, b)
+        if together:
+            numbers = ", ".join(str(i + 1) for i in together)
+            reason += f" Replaying steps {numbers} together reversed both verdicts."
+            step["together"] = together
+        elif step["kind"] == "arithmetic":
+            reason = "Exchanging this calculation reversed the verdict in both runs."
+        return step, reason
     if {before["status"], after["status"]} == {"no_comparison", "gap"}:
         # Align the guard with the read which ran in its place. Both
         # must be unique in the unmatched part of the executed path.
@@ -365,11 +360,17 @@ def _choose(
             index, event = candidates[-1]
             indices.append(index)
             choice[name] = event
+        if not moved_read(before, after, choice):
+            raise SchemaError("Cannot isolate a single move across the guard.")
         for index in sorted(indices, reverse=True):
             steps.pop(index)
         steps.insert(min(indices), choice)
         return choice, "One path stopped at the guard. The other reached a missing value first."
-    if (before["status"] == "not_judged" or after["status"] == "not_judged") and before.get("link"):
+    if (
+        (before["status"] == "not_judged" or after["status"] == "not_judged")
+        and effect.field
+        and before.get("link") == effect.field[1]
+    ):
         choice = {"kind": "link"}
         for side, name in [(before, "before"), (after, "after")]:
             choice[name] = {"label": f"{side['link']} · {STATUS[side['status']]}", "code": declaration(side, "")}
@@ -381,6 +382,9 @@ def _choose(
 def _read_change(a: Record, b: Record) -> str:
     prop = a.get("property") or a["op"].replace("_", " ")
     who = f" on {a['id']}" if a.get("id") else ""
+    if a["op"].startswith("near_") and isinstance(a.get("value"), list) and isinstance(b.get("value"), list):
+        names = [", ".join(e["value"]) or "no matches" for e in (a, b)]
+        return f"The search{who} changed from {names[0]} to {names[1]}."
     if a["op"] in ("geometry_height", "vertex_height"):
         prop = "height"
     if a["op"] in ("line_length", "geometry_length"):
@@ -394,6 +398,8 @@ def _read_change(a: Record, b: Record) -> str:
         return f"{a['id']}.{prop} now leads to {b['value']} instead of {a['value']}."
     if a["op"] in ("thing_distance", "place_distance", "distance_to_thing", "border_distance"):
         prop = "distance"
+        if a.get("other"):
+            who += f" to {a['other']}"
     if b.get("known") is False:
         return f"The {prop}{who} is now unknown."
     if a.get("known") is False:

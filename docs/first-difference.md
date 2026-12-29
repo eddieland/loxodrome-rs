@@ -57,14 +57,28 @@ authenticate a recording supplied by somebody else.
   reading that still passes is quiet. An empty return is distinct from
   a pass. Reordering rows, changing spelling or moving a line cannot by
   itself change an outcome.
-- The comparison pairs reads by operation, subject, property, partner,
-  index and place where possible. It checks the limit that flipped,
-  including its sense, precision, selector and both band edges. For
-  competing map edits it exchanges each changed field in both directions
-  and runs the compiled rule again. If both heights and plan positions
-  of a line change, it also tries them separately. It can isolate up to 16 changed
-  fields. This is evidence for one observed path. It cannot establish
-  every causal dependency in arbitrary code.
+- For a map edit it tries restoring one field at a time. For lines with
+  matching vertices it separates longitude, latitude and height. A uniform
+  shift along one axis counts as one edit. It checks both directions.
+  The totals can differ slightly because of another edit, but the same
+  limit must fail. An unrelated change to a passing reading is quiet.
+- Within a run it keeps separate visits, even identical distance reads
+  inside an emission. It pairs by operation, subject, property, partner
+  and place. With unchanged source it also keeps the same call site.
+  It tests a candidate by giving the running WebAssembly the value from
+  the other run. All subsequent operations and the judgement run again.
+  This experiment is separate from the two verified recordings.
+- For example, a slide can have two nets on the same post. If A moved
+  closer and Z moved too far away, restoring A still fails. Restoring
+  Z passes. If both ends measure the same excessive distance to Z, the
+  explanation names both steps. With a repeated input or helper, first
+  check all uses together. Two uses can cancel. Only then try to
+  distinguish a guard from a read that supplies the answer.
+- A limit, sign or precision change requires a flipped engine comparison
+  with the same reading and an unambiguous setting or declaration. A
+  missing value, a null or a link can require the real map exchange.
+  The moved-guard explanation requires a single read moved across a guard.
+  The comparator never executes text from a recording.
 - The reducer removes row IDs together on both sides. It preserves the
   key, both outcomes, readings, settings, deciding operation and its
   place, and rejects new schema problems. It retains the original units,
@@ -82,6 +96,19 @@ selectors and interrupted runs can also prevent an answer. An ordinary
 [report](results.md) or [kept judgement](keep.md) lacks the paired build
 and captured sources. Record the original revisions again if available.
 
+## When evidence runs out
+
+The search accepts up to 16 map edits and 16 changed visits. It tries
+individual exchanges, then groups of two and three at the same site,
+up to 32 candidate groups. It needs one smallest successful group in
+both directions. If several map edits are required or the decisive
+visits span multiple lines, the comparator can decline to name one.
+It can isolate selected numeric reads, containment and nearby searches,
+and some direct arithmetic literals or an inserted multiplier.
+Older Rust recordings with a one-way quantity probe may need recording
+again. A result describes these visits on this drawing. It does not
+establish how the rule behaves on other inputs.
+
 ## For an agent
 
 ```sh
@@ -93,7 +120,10 @@ Check `status` before using `steps[first]`. Both `same` and `different`
 exit 0. `cannot tell` exits 2 with a reason. On a difference, `before`
 and `after` include the reduced map, sources, status, summary, selected
 occurrence and ordered WebAssembly events. `steps` is the shorter paired
-view. An absent side of a step is null. A `code` location uses a saved
+view. For observed steps, `ordinal` is the zero-based index in that
+side's events. When steps are decisive together, `steps[first].together`
+lists their zero-based step indices. The page and terminal count from one.
+An absent side of a step is null. A `code` location uses a saved
 file name and one-based line. Never infer a missing location from its
 neighbours. `--maps` writes `before.json` and `after.json` on a difference
 only. Add `--json` to `record` for the original evidence before shrinking. Its `comparisons` array gives

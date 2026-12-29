@@ -14,7 +14,7 @@ from loxodrome.rules.explain import _parts
 from loxodrome.rules.explain.facts import complete
 
 from .align import _limits, decisions
-from .effects import isolate, unchanged_reads
+from .effects import isolate, outcome
 
 Record = dict[str, Any]
 
@@ -42,7 +42,7 @@ def compare(before: Record, after: Record) -> Record:
 
     key = before.get("key", "")
     try:
-        records = [before, after]
+        records = [dict(before), dict(after)]
         if before["key"] != after["key"]:
             raise SchemaError("The keys differ. Include every end, partner and station.")
         if before["engine"] != after["engine"]:
@@ -50,7 +50,9 @@ def compare(before: Record, after: Record) -> Record:
         for r in records:
             if r["format"] != 1:
                 raise SchemaError("Unknown recording format.")
-            for name, current in replay(r, r["rows"]).items():
+            repeated = replay(r, r["rows"], collect=True)
+            r["inputs"] = repeated.pop("inputs", {})
+            for name, current in repeated.items():
                 if name == "evidence" and stable(current) == stable(r[name]):
                     continue
                 if current != r[name]:
@@ -96,7 +98,7 @@ def _compare(records: list[Record]) -> Record:
     key = records[0]["key"]
     sides = [_side(r) for r in records]
     answers = [s["occurrences"] or [{"status": s["status"]}] for s in sides]
-    counts = [Counter(_outcome(a) for a in group) for group in answers]
+    counts = [Counter(outcome(a) for a in group) for group in answers]
     result: Record = {"format": 1, "key": key}
     if counts[0] == counts[1]:
         return dict(result, status="same", reason="The same outcomes were recorded for this key, including repeats.")
@@ -104,21 +106,16 @@ def _compare(records: list[Record]) -> Record:
         changed = counts[i] - counts[1 - i]
         if len(changed) != 1:
             raise SchemaError("Repeated links cannot be paired unambiguously.")
-        choices = [(j, a) for j, a in enumerate(answers[i]) if _outcome(a) in changed]
+        choices = [(j, a) for j, a in enumerate(answers[i]) if outcome(a) in changed]
         index, answer = choices[0]
         if any(a != answer for j, a in choices):
             raise SchemaError("Repeated links give different readings at the same key.")
         side.update(index=index, occurrence=answer, status=answer["status"])
     effect = isolate(records, sides)
-    info = decisions(sides[0], sides[1], effect, unchanged_reads(records, sides, effect))
-    if effect:
-        info["field"] = {"id": effect[0], "property": effect[1]}
+    info = decisions(sides[0], sides[1], effect, records)
+    if effect.field:
+        info["field"] = {"id": effect.field[0], "property": effect.field[1]}
     return dict(result, status="different", before=sides[0], after=sides[1], **info)
-
-
-def _outcome(answer: Record) -> tuple[Any, ...]:
-    gap = answer.get("gap") or {}
-    return answer["status"], gap.get("reason"), gap.get("about"), gap.get("cause")
 
 
 def _side(record: Record) -> Record:
@@ -132,6 +129,8 @@ def _side(record: Record) -> Record:
         why = answer.get("why") or (answer.get("problem") or {}).get("text")
         raise SchemaError(why or f"{key} has no complete judgement ({answer['status']}).")
     complete(answer, _parts(key)[1], data, schema)
+    if answer["status"] == "unknown_id":
+        raise SchemaError("The map lacks this key.")
     sources = dict(built["sources"])
     for file in built["files"].values():
         if file["file"] in sources and sources[file["file"]] != file["text"]:

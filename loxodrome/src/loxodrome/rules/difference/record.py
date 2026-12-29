@@ -103,7 +103,7 @@ def capture(compiled: Record, key: str, rows: Path, profile: Path | None = None)
     return {**record, **replay(record, record["rows"])}
 
 
-def replay(record: Record, rows: str) -> Record:
+def replay(record: Record, rows: str, *, collect: bool = False) -> Record:
     """Run the ordinary module first. Do not infer a pass from an absent finding."""
     key, built = record["key"], record["build"]
     rule, _ = _parts(key)
@@ -121,18 +121,27 @@ def replay(record: Record, rows: str) -> Record:
     run = core.Kept.capture(built["layout"], profile, built["budgets"], True, modules, rows)
     report = json.loads(run.output(False)[1])
     engine = json.loads(run.pack()[0])["engine"]
-    evidence = observe(record, rows)
+    evidence = observe(record, rows, experiment=[] if collect else None)
+    extra = {"inputs": evidence.pop("experiment")["inputs"]} if collect and "experiment" in evidence else {}
     ordinary = json.loads(run.explain(rule, key, None))
     if _answers(ordinary) != _answers(evidence):
         raise SchemaError("The observed and ordinary answers disagree.")
-    return {"engine": engine, "report": report, "evidence": evidence}
+    return {"engine": engine, "report": report, "evidence": evidence, **extra}
 
 
-def observe(record: Record, rows: str, *, context: list[str] | None = None) -> Record:
+def observe(
+    record: Record, rows: str, *, context: list[str] | None = None, experiment: list[Record] | None = None
+) -> Record:
     """Run the selected key on a candidate map, with its saved settings and budgets."""
     built = record["build"]
     modules = [_decode(built["observed"]), *map(_decode, built["measures"].values())]
-    files = built["files"] if not context else {**built["files"], "context": context}
+    files = dict(built["files"])
+    if "experiment" in files or "context" in files:
+        raise SchemaError("A recording cannot supply replay instructions.")
+    if context:
+        files["context"] = context
+    if experiment is not None:
+        files["experiment"] = experiment
     result: Record = json.loads(
         core.decisions(built["layout"], rows, record["key"], modules, json.dumps(files), built["times"])
     )
