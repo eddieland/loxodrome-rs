@@ -32,16 +32,17 @@ def _custom_profile() -> bool:
     for path in cargo_configs():
         if not path.is_file():
             continue
-        if sys.version_info < (3, 11):
-            return True
-        import tomllib
+        if sys.version_info >= (3, 11):
+            import tomllib
 
-        try:
-            with path.open("rb") as stream:
-                config = tomllib.load(stream)
-        except (OSError, ValueError):
-            return True
-        if "profile" in config or "include" in config:
+            try:
+                with path.open("rb") as stream:
+                    config = tomllib.load(stream)
+            except (OSError, ValueError):
+                return True
+            if "profile" in config or "include" in config:
+                return True
+        else:
             return True
     return False
 

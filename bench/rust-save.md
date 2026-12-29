@@ -22,6 +22,35 @@ adds or subtracts just over 0.06 mm from the measured distance. S0 starts
 radius across 300.12 mm. Each body is new and each answer must change the
 expected key. Both crates contain all 33 rules.
 
+## What reaches the screen
+
+On 32 rows, a changed Rust body now met both targets in this run.
+On 100,000 rows it missed the one-second median by 124 ms. All 304
+saves finished within two seconds. These are successful changes with
+the private target warm and no other build competing for the CPUs.
+They include examples, judgement and the last byte of output.
+The [workloads and commands](#warm-worker-and-parallel-builds) are below.
+
+| Rule | Rows | Output | Saves | First save, ms | Median, ms | p95, ms | Below 1 s |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Tether | 32 | JSON | 51 | 1,038 | 607 | 1,025 | 48 |
+| Clearance | 32 | JSON | 51 | 685 | 750 | 1,158 | 43 |
+| Clearance | 32 | Terminal | 101 | 780 | 743 | 1,114 | 80 |
+| Clearance | 100,000 | Terminal | 101 | 1,207 | 1,124 | 1,395 | 17 |
+
+The two initial JSON answers from empty targets took 48.4 and 51.8 s.
+A restart, interrupted build or backdated edit can still be expensive.
+Arbitrary Rust can carry state, so a new body still runs serially on
+every subject, 50,000 on the large map. The terminal comparison checks
+all 202 messages against the Python result with the preview line added.
+
+These runs used `ecf32dd` on Linux. The subsequent fixes for Cargo
+configuration and blocked reads leave these guests and profiles alone.
+A separate four-save clearance trace found a median 428 ms in native
+rustc and 279 ms in Wasm rustc, overlapping, with 170 ms in Cargo
+outside the jobs. Finishing in the worker cost 4.5 ms, loading the
+module 124 ms and checking examples 8.5 ms.
+
 ## Before
 
 Four CPUs by quota on an EPYC 9V74, 16 GiB, pinned nightly-2026-12-26,
@@ -201,6 +230,18 @@ another 21. To isolate this last change, remove
 It changes neither the assertion mode nor arithmetic checks. Neither
 change touches the build of a kept module.
 
+### Preview now, ordinary build next
+
+For a staged build run `.venv/bin/python bench/rust_edits.py --rules
+post_clear --count 7` after preparing the park. On seven fresh bodies
+the preview answered in 849 ms at the median. Producing an ordinary
+answer immediately afterwards cost another 8,590 ms at the median.
+The median of the sums was 9,369 ms. A type check alone gives no verdict.
+Running the second build on every save would leave obsolete work competing
+with the next edit. Watch only asks for it on a stop, failed example,
+load error or high step count. A one-shot or kept run always builds
+the usual module.
+
 ## Compare the answers
 
 Run the [edit driver](rust_edits.py) at the root after `make measures`.
@@ -235,3 +276,29 @@ The two clocks on a body record the preview and then the **additional**
 wait for an ordinary module and answer. They exclude the terminal,
 polling and the next two edits. Use one process on an idle machine
 for timings. Parallel comparison runs compete for the same CPUs.
+
+## Which answers to trust
+
+A separate comparison changed only the original Cargo manifest and
+Makefile to the new ones, with a clean target per revision. The ordinary
+tether and clearance modules were byte-identical at 19,931 and 59,804
+bytes. Both versions with line information were byte-identical too
+(3,383,027 and 3,435,076 bytes). Only a live Rust watcher asks for the
+[preview](../docs/watch.md#rust-previews). It still checks all siblings,
+including their types, and verifies the declaration against the guest.
+
+An independent check tried overflow, a bounds trap, undo, two saves
+during one build, replacement with an old timestamp and interruption.
+It found that overriding just the watch profile could disable overflow
+checks. With four slides, multiplying the count by `1_i64 << 62` wrapped
+in that trial while the ordinary rule stopped. The override now selects
+the ordinary build and the same check stopped as expected. The two
+rapid edits produced the latest count, as did the backdated edit.
+
+Feeding a count through `std::hint::black_box` 20 million times also
+tested a successful but costly call. The preview requested confirmation
+and watch reported only the ordinary finding. A blocked import can
+replace the Wasm instance, losing the cost of its last call. A host test
+reproduced this with a missing table. The guard now runs before the
+instance can be replaced. The headroom is a heuristic. No sample can
+prove equivalent step counts or trap behaviour for arbitrary Rust.
