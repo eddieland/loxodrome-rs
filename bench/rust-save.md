@@ -67,3 +67,66 @@ emits both an rlib and a cdylib. There is no `-C lto` on the park command
 line and `maybe_perform_lto` takes under a millisecond. Wasm setup includes
 Wasmtime compilation and, on first use, the park measurements. Total
 also includes polling, copying, loading, examples, judgement and output.
+
+## Change one part
+
+To isolate compiler work, I built successive edits of `post.clear` in a
+temporary copy from `instant.checkout`. The native command was
+`cargo run -q --locked --bin park-says post_clear`. I used the same
+guest command as `lines.rs`, with the options below, then
+`lox-schema finish-lines` and the native watch host. I discarded one
+preparation build **per row**, then took the median of four new bodies
+in ms, with the commands in series. These are component clocks. They
+exclude watch startup, polling and map judgement. They include Cargo
+startup in each build. Variation of tens of milliseconds is common.
+
+| Guest build | Native declaration | Wasm | Set up Wasm |
+|---|---:|---:|---:|
+| Original after a separate check | 504 | 8,515 | 112 |
+| LTO off, both library types | 449 | 7,728 | 102 |
+| LTO off, only cdylib, O3 | 534 | 656 | 95 |
+| Same at O1 | 480 | 543 | 101 |
+| Same at O0 | 493 | 432 | 127 |
+| O1 incremental, 16 units | 445 | 314 | 104 |
+| Also omit guest line tables | 467 | 352 | 102 |
+| Also omit native debug info | 422 | 306 | 103 |
+| Same at O3 | 410 | 291 | 101 |
+| O3 incremental, one unit | 480 | 359 | 97 |
+
+* A separate `cargo check --locked -q --lib --profile rule --target
+  wasm32-unknown-unknown -p park` cost 324 ms. It checked types
+  but had no judge to run. The following optimized build still had
+  to emit code. Running it on every edit would delay later builds.
+* Set `CARGO_PROFILE_RULE_LTO=off` for the guest command only. Replace
+  `cargo build` with `cargo rustc --crate-type cdylib` to avoid emitting
+  Rust library code for every public function, including all the example
+  builders. This is the large saving. The declaration still uses the
+  normal registry. Cargo can link the existing dependency rlibs.
+* For the knob trials add `--config profile.rule.package.park.opt-level=1`,
+  `--config profile.rule.package.park.incremental=true` and
+  `--config profile.rule.package.park.codegen-units=16` as appropriate.
+  Remove the line-table override for the guest or set
+  `CARGO_PROFILE_DEV_DEBUG=false` for the native command. The live
+  profile keeps O3, abort on panic and checked arithmetic. It omits guest
+  line tables and uses `finish` to drop unused debug sections. Native
+  compilation is unchanged.
+
+### Split the crate?
+
+I repeated the O1 incremental trial without guest or native debug info.
+In the private copy I moved the generated `kinds.rs` into a local rlib
+depending on the same `loxodrome-rules`, with `pub use park_support as
+kinds;` in the park. A separate experiment reduced `rules!` to
+`post_clear` only. All used the same rule file.
+
+| Crate | Native declaration | Wasm |
+|---|---:|---:|
+| Existing | 547 | 332 |
+| Link prebuilt kinds | 393 | 293 |
+| Only one rule | 354 | 261 |
+| Both | 321 | 263 |
+
+The separate library saves a little more time but changes type ownership
+and needs another manifest and invalidation path. Hiding siblings can
+change the registry, hide errors or break cross-rule imports. Neither
+change is needed for watch.
