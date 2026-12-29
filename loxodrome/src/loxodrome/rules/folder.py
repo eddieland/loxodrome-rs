@@ -91,11 +91,11 @@ def compile_rule(
     return 0
 
 
-def select(use: Path, files: list[Path], names: list[str]) -> list[Path]:
+def select(use: Path, files: list[Path], names: list[str], other_ids: dict[Path, str]) -> list[Path]:
     """Keep the order and multiplicity of the request, even when two selectors name the same file."""
     with redirect_stdout(sys.stderr):
         ids = rule_ids(use, files)
-    check_duplicates(ids)
+    check_duplicates(ids | other_ids)
     by_id = {name: file for file, name in ids.items()}
     by_path = {file.resolve(): file for file in files}
     chosen = []
@@ -126,6 +126,12 @@ class Folder:
             self.rules = {r.file: r for r in loaded.rules}
             self.ids = loaded.ids
 
+    def check_foreign(self, other_ids: dict[Path, str]) -> None:
+        """Compare ids across the sources judge chose, including foreign-only collisions."""
+        claimed = set(other_ids.values())
+        shared = {file: name for file, name in self.ids.items() if name in claimed}
+        check_duplicates(shared | other_ids, self.errors)
+
     def compile(self, file: Path, base: Path, module: Path, lines: bool) -> None:
         """Keep the actual source closure, settings, schema, budget and compiler in the key."""
         one = self.rules[file]
@@ -152,6 +158,10 @@ class Folder:
         except ValueError as error:
             raise SchemaError(str(error)) from None
         failed = False
+        for file, why in self.errors.items():
+            if file.suffix != ".py":
+                print(f"FAILS {file}: {why}")
+                failed = True
         for file in set(files):
             module = str(work / f"{file.stem}.wasm")
             if module in stopped:

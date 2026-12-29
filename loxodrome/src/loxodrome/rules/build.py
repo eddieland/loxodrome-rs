@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from loxodrome.rules import core, folder
+from loxodrome.rules import core, folder, foreign
 from loxodrome.rules.errors import NEAREST, SchemaError
 from loxodrome.rules.load import Use, python_folder, schema_at
 
@@ -104,11 +104,14 @@ def run(args: argparse.Namespace) -> int:
     lines = args.command == "profile"
     directory = args.command in ("compile", "try") and args.rule.is_dir()
     use = _relative(args.use if checking or multi else args.rule if directory else args.rule.parent.parent)
+    other_ids: dict[Path, str] = {}
     if checking or multi or directory:
         if not (use / "schema.toml").is_file():
             raise SchemaError(f"{use} has no schema.toml")
         if checking:
-            files = _rules(use, suffixes=(".py",), allow_empty=True)
+            discovered = _rules(use, allow_empty=True)
+            files = [file for file in discovered if file.suffix == ".py"]
+            other_ids = {file: foreign.rule_id(file) for file in discovered if file.suffix != ".py"}
         else:
             files = _rules(use, suffixes=(".py", ".wasm", ".rs", ".ts")) if export else _rules(use)
     else:
@@ -147,10 +150,12 @@ def run(args: argparse.Namespace) -> int:
     layout = out / "schema.json"
     schema = schema_at(use)
     folder.write_text(layout, schema.layout)
-    requested = folder.select(use, files, args.rule) if checking and args.rule else files
+    requested = folder.select(use, files, args.rule, other_ids) if checking and args.rule else files
     # Build each module once. Repeating it in the host would create a duplicate id.
     files = list(dict.fromkeys(requested))
     batch = folder.Folder(use, files, _validate) if checking or directory or args.command == "judge" else None
+    if batch and other_ids:
+        batch.check_foreign(other_ids)
     modules = []
     sources = {}
     for file in files:

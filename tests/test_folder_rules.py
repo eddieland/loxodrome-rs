@@ -470,3 +470,38 @@ def test_check_computed_selector(garden: Path) -> None:
     source = path.read_text().replace('"swing.a"', "NAME").replace("@rule(", 'NAME = "swing.a"\n\n\n@rule(')
     path.write_text(source)
     assert "ok    swing.a" in run(garden, "check", ".", "swing.a")
+
+
+@pytest.mark.parametrize("language", ["ts", "rs"])
+def test_check_foreign_duplicate(garden: Path, language: str) -> None:
+    source = Path(f"example/playground/rules/swing_room.{language}").read_text()
+    other = garden / f"rules/earlier.{language}"
+    other.write_text(source.replace("swing.room", "swing.c"))
+    other.with_suffix(".toml").write_bytes((garden / "rules/c.toml").read_bytes())
+    checked = run(garden, "check", ".", code=1)
+    assert "FAILS swing.c" in checked and other.name in checked and "rules/c.py" in checked
+    assert "ok    swing.c" not in checked and checked.count("ok   ") == 2
+    assert run(garden, "check", ".", "swing.c", code=2) == ""
+    # Judge chooses just one source per stem, preferring Python.
+    other.rename(garden / f"rules/c.{language}")
+    assert run(garden, "check", ".").count("ok   ") == 3
+
+
+def test_check_reads_the_declaration_and_refuses_to_guess(garden: Path) -> None:
+    path = garden / "rules/other.ts"
+    source = """
+// export default rule({ id: "swing.a" })
+export default rule({
+  examples: [{id: "swing.b"}],
+  /* id: "swing.c" */
+  id: 'swing.other',
+});
+"""
+    path.write_text(source)
+    assert run(garden, "check", ".").count("ok   ") == 3
+    path.write_text(source.replace("'swing.other'", "computed()"))
+    result = subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "check", "."], cwd=garden, capture_output=True, text=True
+    )
+    assert result.returncode == 2 and "rules/other.ts" in result.stderr and "literal id" in result.stderr
+    assert "ok " not in result.stdout

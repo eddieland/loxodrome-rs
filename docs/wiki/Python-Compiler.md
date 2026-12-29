@@ -2,6 +2,8 @@
 
 Use `lox check FOLDER` before judging a map. It checks types with strict mypy, runs Ruff and checks types again if Ruff edited the source. An import that looks unused to Ruff can supply a name in a type comment. The checked source builds the same module as `lox judge`. Examples must pass in both Python and WebAssembly. The host shares the judge's checks through settings, budgets and compiled examples. Run `lox judge` with the map and profile to check the actual rows. The program `lox-compile` in `compiler/` accepts the part of Python that it can translate to WebAssembly. Start with the line in its error message. For a rule that built but gave a surprising result, see [[Debug a rule]].
 
+A filtered check reads folder ids before Ruff edits any file. For each file stem, it follows the same language preference as the judge. [Folder checks](https://github.com/eddieland/loxodrome-rs/blob/main/docs/many-rules.md#which-command-proves-a-rule-runs) compare literal Rust and TypeScript ids with the Python ids. See [the folder tests](https://github.com/eddieland/loxodrome-rs/blob/main/tests/test_folder_rules.py) for an import used only in a type comment and a conflicting id in another language.
+
 ## Why there is one
 
 The same source file must work as plain Python for inspection and as a small [[module|Modules]] in a browser. Bundling a full Python runtime with a rule would make the second route expensive. The compiler reads the file directly. TypeScript has a separate reader and uses the same code generator. See [[Rust and TypeScript]].

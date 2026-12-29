@@ -50,6 +50,13 @@ ambiguous and exits 2. Without selectors the affected rules fail and the
 rest still run. Only selected rules go to Ruff. If it edits a file, mypy
 checks the batch again before compilation.
 
+For each file stem, `check` looks at the same source as `judge`, in order of
+preference Python, Rust, TypeScript. A translation with the same stem is
+one rule. Two stems claiming the same id conflict even across languages.
+`check` reads literal ids in Rust's `Rule::new` and TypeScript's exported
+`rule` without building or running those sources. If it cannot read the id
+it exits 2. Use `make judge` in a checkout to run a mixed folder.
+
 Only a run on the intended map with its profile can reveal missing tables,
 data-dependent gaps, overrides, stops or exhausted budgets on those rows.
 Use `judge --record-passes` and look up the comparison key to prove a pass.
