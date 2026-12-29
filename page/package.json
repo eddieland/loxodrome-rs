@@ -1,10 +1,14 @@
 {
-  "name": "loxodrome",
-  "private": true,
+  "name": "@eddieland/loxodrome",
   "version": "0.1.0",
+  "publishConfig": { "access": "public" },
   "description": "Judge a map with compiled loxodrome rules in a browser or Node.",
   "license": "MIT",
-  "repository": "github:eddieland/loxodrome-rs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eddieland/loxodrome-rs.git",
+    "directory": "page"
+  },
   "type": "module",
   "exports": {
     ".": {

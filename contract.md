@@ -26,7 +26,7 @@ JSON, in the custom section `rule` of a module. Quantities are written with thei
   },
   "examples": [{
     "name": "Too close",
-    "things": [{ "kind": "swing", "id": "A", "values": { "geometry": [[0, 0], [2, 0]], "seats": 2 } }],
+    "things": [{ "kind": "swing", "id": "A", "values": { "geometry": [[0, 0], [2, 0]], "seats": 2, "age_group": "all" } }],
     "expect": [{ "on": "A", "value": { "count": 1, "unit": "m", "of": "Length" }, "at": [0, 0], "shown": {} }]
   }]
 }
@@ -42,9 +42,12 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 - **`exceptions`**: another limit or severity for some values of the `limits_by` of the schema, or `"off": true`. The innermost place that is named holds. For a link each end is held against its own limit, and of two that are broken the one with the higher severity is told. One by a property that nothing of what is judged has is refused.
 - **`severity`** is `info`, `warning` (also if it is left out) or `error`. **`range`** is what others may set the limit to, in its unit; without it they may not. **`trial`** and **`when`** are said to the host, in the facts. The engine does nothing with them: a host puts what a rule on trial says apart, and a page runs each rule at its time. [How they get here](#the-file-beside-a-rule-and-a-profile).
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
-- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` means that everything passes, and at least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
+- **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` requires no findings or gaps. A skipped comparison also satisfies it. To verify a pass, judge the map with pass recording and check the key. At least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
 ### Package and engine versions
+
+Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
+The layout format and core revision below are independent of that number.
 
 Use format 3 for schema layouts, rules and measurements, with core revision 3.
 The host refuses an older section before decoding its body. Rebuild the rule

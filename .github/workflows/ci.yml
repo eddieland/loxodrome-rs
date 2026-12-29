@@ -110,7 +110,7 @@ jobs:
         timeout-minutes: 2
         run: make hunt
 
-      - name: Test the private npm tarball
+      - name: Test the npm tarball
         run: |
           rustup component add rust-docs
           make test-package

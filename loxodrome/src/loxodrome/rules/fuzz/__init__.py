@@ -273,6 +273,8 @@ def _print(report: Record) -> None:
             print("  changed", change["part"], change.get("key", ""))
         if undo := failure.get("undo"):
             print("  renamed", ", ".join(f"{old} to {new}" for new, old in undo.items()))
+        if hint := failure.get("hint"):
+            print(" ", hint)
         if failure.get("omitted"):
             print("  left out", failure["omitted"])
         if failure["check"] == "stop":

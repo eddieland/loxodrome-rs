@@ -1,12 +1,15 @@
 # What to measure
 
 - `AtMost` (≤) and `AtLeast` (≥) pass on equality. `Below` (<) and
-  `Above` (>) fail on equality.
+  `Above` (>) fail on equality. With `Above("min_gap_mm", Length)`
+  and a limit of 1500, 1500.3 mm rounds to 1500 and fails.
 - Counts stay whole in either mode. Use plain integers in `fails`.
   For a ban use `AtMost("max_bags")` and set the maximum to zero.
 - By default the engine rounds a quantity to the nearest unit in the
   limit name. Halfway values round away from zero. Supply whole base
-  units if a decimal tie matters.
+  units if a decimal tie matters, for example 900500 with unit `um`
+  for 900.5 mm. Keep signed differences unless the question asks for
+  the magnitude. Then use `abs(difference)`.
 - Comparing the full reading returned by the rule is **experimental**.
   Opt in per limit. Use `limit=AtMost("max_level_mm", Length, exact=True)`.
   Or omit `exact` in Python and put `max_level_mm = "exact"` under
@@ -19,6 +22,10 @@
   give `high_mm = { value = 500, why = "Free above this level" }`.
   In `[comparison]` name the first end. Both ends use the same reading.
   For a count omit `Length`. Test both ends and both inner neighbours.
+  For a warning inside the band and an error from the upper edge,
+  use two files and ids. Give the error rule `Below("high_mm", Length)`.
+  At the upper edge the warning check passes and the error fires. Check both
+  keys on every row, including two gaps for an unknown reading.
 - A missing field means unknown. Read it directly to let the engine give
   a gap. Use `Measured.nothing()` only for an intentional skip.
   In an optional choice or link a known none is `None` in Python,
@@ -30,29 +37,70 @@
   lox schema-change . proposed.toml
   ```
 
+## Exceptions
+
+List selector fields in `limits_by` at the top of the schema. A field
+can declare `choice = ["open", "covered"]` alongside its `about`.
+For alternatives use a single exception such as
+`except = [{ any = [{ staffed = true }, { fenced = true }], max_height_mm = 800 }]`.
+Either flag suffices. A single `where` table requires every entry.
+Use `off = true` in settings to exempt a judged end. When testing
+possible settings for an unknown flag, off counts like a pass.
+Return early with `Measured.nothing()` only when the **whole job**
+is out of scope. Test both a missing selector and a missing measurement.
+
+With `each`, the engine checks both ends of the link. For a park book
+exchange, put `except = [{ where = { staffed = true }, off = true }]`
+in the settings and list `staffed` in `limits_by`. Even for a staffed
+shelf, use `return Measured(other.height)`. With a 100 mm maximum,
+an active book measuring 101 mm still gives a finding on `S/B`.
+Returning early for the shelf would skip the book too.
+
 ## Links and searches
 
-For a forward list named books on Shelf, `shelf.written(Shelf.books)`
-counts entries, including repeats and absent targets. `len(shelf.books)`
-needs the targets. A missing list gives `missing_link`. Supply `[]` for none.
+Declare `links = "Book"` and `about` under `[kind.Shelf.books]`.
+Supply ids in order, for example `books=["B", "X", "B"]` in a drawing.
+`shelf.written(Shelf.books)` counts entries, including repeats and
+absent targets. `len(shelf.books)` needs the targets. Supply `[]` for none.
 A reverse list counts each source once. A source with an omitted list
 can give `unknown_incoming`. Supply all tables on maps. Examples treat
 unmentioned tables as empty.
 
-Use `each=Shelf.books` to judge links with both ends. For independent
-neighbours use `emit(other, lambda: Measured(other.height))` inside the
-loop. Put uncertain reads inside the callback to keep a gap local.
+Use `each=Shelf.books` and arguments `shelf: Shelf, other: Book`
+to judge each link. If S omits the list, an active shelf gives
+`missing_link`. An exempt shelf gives no answer for the omitted list.
+
+On a **complete map** with `staffed=False` on S, B present and X missing,
+expect two answers for `S/B` and `no_verdict("S/X", "schema")`.
+Give each expected failure or gap as another argument to `Example`.
+In the report check the gap's `cause` against `schema.missing_target/S@books`.
+If S is exempt, the schema still reports X missing, with no gap for `S/X`.
+
+When a survey window limits the book table, X may lie outside it.
+There is no schema finding for X. An active S gives `outside_coverage`
+on `S/X`. With S exempt, X leaves no trace. Both checks of B still run.
+
+Following the list yourself needs all the targets. Use `each` to
+keep the other answers when one target is missing.
+
+For independent neighbours use `emit(other, lambda: Measured(other.height))`
+inside the loop. Put uncertain reads inside the callback to keep a gap local.
 Finish emissions with `return Measured.nothing()`. An unanswered read
 outside cancels pending answers. Keys in examples use `S/B` for a link,
 `S@B` for an emission. Repeated emissions to one partner need distinct
 positions along the first drawing as a third argument.
 
-Links miss unrecorded neighbours. Use `near` with a declared `reach`
-covering the largest allowed search. A thing skips itself. A place can
-find its own thing. Ties come in id order. Check the farthest search,
-a tie and a survey edge. Direct distance to a known drawing needs no
-search. Inside an area that distance is zero. Use `border_distance`
-for the outline.
+Links miss unrecorded neighbours. Use `near(Kind, thing, radius)` with
+a declared `reach` covering the largest allowed search. A thing skips
+itself. A place can find its own thing. Ties come in id order.
+The search includes equality on the actual map. Converting a drawing
+to nanodegrees can move a point just outside the radius before any
+limit rounds its reading. Check both sides of the search edge, a tie
+and a survey edge. See [the nearest boardwalk](nearest.md).
+Direct distance to a known drawing needs no search. With two point
+kinds call `a.distance_to(b)` on the two rows. The point field itself
+has `place()`. Inside an area the distance is zero.
+Use `border_distance` for the outline.
 
 Import helpers from `loxodrome.rules` and generated geometry functions
 from `kinds`. Compiled Python has no dictionaries or sort key functions.

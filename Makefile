@@ -373,7 +373,7 @@ test-piece-controls: ## Remove each safeguard in a private copy and check the te
 	uv run --no-sync python tests/piece_controls.py
 
 .PHONY: test-package
-test-package: page ## Pack the private npm module, check its types and compare its reports with Python
+test-package: page ## Pack the npm module, check its types and compare its reports with Python
 	python3 .github/scripts/notices.py
 	node tests/package.mjs
 

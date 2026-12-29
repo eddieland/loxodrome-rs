@@ -741,7 +741,7 @@ export interface Example {
   readonly north_up?: true;
 }
 
-/** A small map and what the rule says about it. Nothing after the map: everything passes. */
+/** A small map and its expected findings and gaps. An empty list also allows skips. */
 export const example = (name: string, things: readonly Drawn[], ...expect: Expected[]): Example => ({ name, things, expect });
 
 /** An example is judged at several places on the Earth, and turned there. This one is not, for a rule that compares with north. */

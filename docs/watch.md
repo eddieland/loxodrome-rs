@@ -14,6 +14,11 @@ finding keeps its key. Gone needn't mean fixed. Check gaps and stopped rules.
 Failing examples set the rule aside. A build error or refused map keeps the last
 comparison. Ctrl-C removes the private build.
 
+Watch builds from source with line information. In `builds` the module
+digest can differ from that of `judge` even with the same source digest.
+To compare two maps, judge both with the same build.
+Keep the report from that build for [explain](explain.md).
+
 `--once --json` compares with the last successful run for this rule, map and profile
 in `target/watch/`. Automatic map selection keeps its own history even if
 a different file becomes first in `data/`. Read `build`, `examples` (empty

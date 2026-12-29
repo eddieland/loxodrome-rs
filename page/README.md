@@ -1,25 +1,30 @@
-# loxodrome
+# @eddieland/loxodrome
 
-Judge a map with compiled rules in Node or a browser. This prerelease is a local tarball.
-Install it with `npm install ./loxodrome-0.1.0.tgz`. It contains the engine, ES modules and TypeScript declarations.
-No install scripts or runtime dependencies are needed.
+Judge a map with compiled rules in Node or a browser. Install from npm with
+`npm install --save-exact @eddieland/loxodrome@0.1.0`. The package includes the WebAssembly engine,
+ES modules and TypeScript declarations. It has no install scripts or runtime dependencies.
 
-Use the matching Python package to run `lox compile rules/tree_load.py`. It writes the layout and rule below.
-The map is the JSON you gave to `lox judge . --json`. For a survey window give a `covers` header of type `Covers` with a shell of longitude and latitude pairs in integer nanodegrees. A search or incoming link beyond the guaranteed extent gives `outside_coverage`. See [map coverage](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage).
+If you already have a layout, compiled rule and JSON map, you can run them without Python.
+To build the example, start a uv project in a folder such as `orchard`. Install the matching
+Python wheel with `uv add loxodrome==0.1.0` or `uv add ./*.whl` for a local wheel. Copy the four files in
+[Rules on a map of your own](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome/README.md#rules-on-a-map-of-your-own).
+Run `uv run lox compile rules/tree_load.py` beside `schema.toml`. It writes the two files under
+`target/try/`. Save this example as `judge.mjs` in the same project and run `node judge.mjs`.
 
 ```js
 import { readFile } from "node:fs/promises";
-import { judge } from "loxodrome";
+import { judge } from "@eddieland/loxodrome";
 
 const report = await judge(
   await readFile("target/try/schema.json", "utf8"),
   await readFile("data/rows.json", "utf8"),
   [await readFile("target/try/tree_load.wasm")]
 );
-console.log(report.findings, report.gaps, report.tried, report.stopped, report.builds);
+console.log(JSON.stringify(report, null, 2));
 ```
 
-Look up the version and digest of each loaded module by rule id in `report.builds`.
+The rule is on trial. Tree B has four apples in `tried.findings` and C has a missing count in
+`tried.gaps`. Look up the version and digest of each loaded module by rule id in `report.builds`.
 Both findings and gaps give a `rule`, a `key` and ordered `subjects`. The first two ids identify a link.
 An emitted neighbour's id follows `@` in the key. A rule can report several crossings with that neighbour.
 Split off an optional `#vertex` or `#segment:longitude:latitude` first, then split at `@` and `/` and apply
@@ -27,7 +32,7 @@ Split off an optional `#vertex` or `#segment:longitude:latitude` first, then spl
 `measured`. With `bound: "upper"` it means at most that much. A partner's gap can accompany another partner's finding. Read `limit.certain` and `limit.alternatives` for possible breaches. An `arithmetic` or `cannot_measure`
 gap means the rule could give no verdict. Check the same fields under `tried` for trial rules.
 
-For a page, serve the package directory at `/loxodrome/`, including `engine.wasm`. In a module script use
+For a page, serve `node_modules/@eddieland/loxodrome/` at `/loxodrome/`, including `engine.wasm`. In a module script use
 
 ```js
 import { judge } from "/loxodrome/index.mjs";
@@ -37,6 +42,8 @@ const map = await (await fetch("/rows.json")).text();
 const rule = await (await fetch("/tree_load.wasm")).arrayBuffer();
 const report = await judge(layout, map, [rule]);
 ```
+
+For a survey window give a `covers` header of type `Covers` with a shell of longitude and latitude pairs in integer nanodegrees. A search or incoming link beyond the guaranteed extent gives `outside_coverage`. See [map coverage](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#map-coverage).
 
 Pass more rule and measurement modules in the same list. The fourth argument accepts `profile` (TOML text),
 `engine` (bytes, if your bundler relocates the engine) and `recordPasses` (off by default).
