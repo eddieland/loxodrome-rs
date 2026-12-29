@@ -23,9 +23,11 @@ def _side(line: int) -> int:
     [
         (0, [[-18, 0], [-3, 0], [3, 0], [18, 0]], [[-3, 2], [3, -2]], 8),
         (3, [[0, 0], [594, 596]], [[297, 298], [1, 597], [-3, 3]], 8),
+        (0, [[0, 0], [33178, 0]], [[0, 101], [33178, -202]], 3),
+        (3, [[0, 0], [19093, 0]], [[0, 101], [19093, -404]], 5),
         (0, [[0, 0], [1000, 0]], [[0, 148], [1000, -7104]], 49),
     ],
-    ids=["paired-midpoint", "nearest-tip-after-switch", "paired-trim-boundary"],
+    ids=["paired-midpoint", "nearest-tip-after-switch", "paired-third", "nearest-fifth", "paired-trim-boundary"],
 )
 def test_contact_in_either_direction(mode: int, left: Line, right: Line, divisor: int) -> None:
     use = Use(Path("tests/park"))

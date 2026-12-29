@@ -12,25 +12,49 @@ fn ends(edge: &Edge) -> [PlanePoint; 2] {
   [edge.a, edge.b].map(|p| p.map(|v| v as i64))
 }
 
-fn fractions(one: [PlanePoint; 2], other: [PlanePoint; 2]) -> Option<[f64; 2]> {
-  let mut first = f64::INFINITY;
-  let mut last = f64::NEG_INFINITY;
+fn fractions(one: [PlanePoint; 2], other: [PlanePoint; 2]) -> Option<[Ratio<i128>; 2]> {
+  let mut hit = None;
   segment_contacts(one, other, |n, d| {
-    let t = Ratio::new_raw(n, d).to_f64().unwrap();
-    first = first.min(t);
-    last = last.max(t);
+    let t = Ratio::new_raw(n, d);
+    let [first, last] = hit.get_or_insert([t; 2]);
+    *first = (*first).min(t);
+    *last = (*last).max(t);
   });
-  (first <= last).then_some([first, last])
+  hit
+}
+
+// Round the distance from the nearer end once. Rounding 1/3 before
+// multiplying by the length can put a contact outside a length/3 trim.
+// A trim at the other end subtracts the same distance from the end.
+fn station(start: f64, end: f64, t: &Fraction) -> f64 {
+  if t.is_zero() {
+    return start;
+  }
+  if t.numer() == t.denom() {
+    return end;
+  }
+  let width = Fraction::from_float(end - start).unwrap();
+  let distance = |part: &BigInt| {
+    Fraction::new_raw(width.numer() * part, width.denom() * t.denom())
+      .to_f64()
+      .unwrap()
+  };
+  let remaining = t.denom() - t.numer();
+  if t.numer() <= &remaining {
+    start + distance(t.numer())
+  } else {
+    end - distance(&remaining)
+  }
 }
 
 fn interval(walk: &Edge, one: [PlanePoint; 2], other: [PlanePoint; 2]) -> Option<[f64; 2]> {
-  Some(fractions(one, other)?.map(|t| {
-    if t == 1. {
-      walk.end
-    } else {
-      walk.start + (walk.end - walk.start) * t
-    }
-  }))
+  let [first, last] = fractions(one, other)?;
+  let at = |t: Ratio<i128>| {
+    let (n, d) = t.into_raw();
+    station(walk.start, walk.end, &Fraction::new_raw(n.into(), d.into()))
+  };
+  let start = at(first);
+  Some([start, if first == last { start } else { at(last) }])
 }
 
 pub(super) fn nearest(walk: &Edge, other: &Edge) -> Option<[f64; 2]> {
@@ -127,7 +151,7 @@ impl Paired {
     let Some(t) = root else {
       return Some([start, end]);
     };
-    let mut after = t.to_f64().unwrap() * left[left.len() - 1].end;
+    let mut after = None;
     for (side, length) in [(&self.left, l), (&self.right, r)] {
       let distance = &side.total * t.numer() - &side.before * t.denom();
       let width = length * t.denom();
@@ -135,11 +159,11 @@ impl Paired {
         return None;
       }
       if distance.is_zero() {
-        after = start;
+        after = Some(start);
       } else if distance == width {
-        after = end;
+        after = Some(end);
       }
     }
-    Some([after; 2])
+    Some([after.unwrap_or_else(|| station(0., left[left.len() - 1].end, &t)); 2])
   }
 }
