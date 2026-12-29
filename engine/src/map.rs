@@ -628,9 +628,28 @@ impl Map {
       return Err("too many positions".into());
     }
     let offset = self.tables[usize::from(batch.kind)].things.len();
+    // Packed frames are all-or-nothing. Check their grid before projection,
+    // including coordinates whose absolute value cannot fit in i64.
+    for (row, ends) in batch.starts.windows(2).enumerate() {
+      let range = ends[0] as usize..ends[1] as usize;
+      check_grid(&batch.lat_ndeg[range.clone()], &batch.lon_ndeg[range]).map_err(|why| {
+        format!(
+          "{} row {} (id {:?}): {why}",
+          self.schema.table(batch.kind),
+          offset + row + 1,
+          batch.ids[row]
+        )
+      })?;
+    }
     self.insert_rows(batch, Defects::default(), offset);
     if let Some(row) = self.omitted.first() {
-      return Err(format!("{}: {}", row.id, row.finding["detail"]));
+      return Err(
+        row.finding["detail"]
+          .as_str()
+          .unwrap_or("invalid packed row")
+          .trim_end_matches('.')
+          .to_owned(),
+      );
     }
     Ok(())
   }
@@ -690,7 +709,7 @@ impl Columns {
         })
         .or_else(|| check_id(id).err().map(|why| Defect::new("invalid_id", "id", *id, why)));
       if let Some(defect) = defect {
-        let mut omission = Omitted::from_batch(batch, row, located, defect, &kind, self.edit);
+        let mut omission = Omitted::from_batch(batch, row, offset, located, defect, &kind, self.edit);
         if located {
           omission.repair = defects.repairs.remove(&row);
         }
@@ -745,7 +764,7 @@ impl Columns {
     }
     for (row, property, defect) in defects.units {
       if placed[row].is_some() {
-        let cell = Omitted::from_batch(batch, row, true, defect, &kind, self.edit);
+        let cell = Omitted::from_batch(batch, row, offset, true, defect, &kind, self.edit);
         let mut finding = cell.finding;
         finding["severity"] = "error".into();
         self
@@ -1106,6 +1125,21 @@ pub(crate) fn check_id(id: &str) -> Result<(), String> {
   }
 }
 
+fn check_grid(lat: &[i64], lon: &[i64]) -> Result<(), String> {
+  for (&lat, &lon) in lat.iter().zip(lon) {
+    if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
+      return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
+    }
+    if !(-180 * NDEG..180 * NDEG).contains(&lon) {
+      return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
+    }
+    if lat.abs() == 90 * NDEG && lon != 0 {
+      return Err("longitude 0 at a pole".into());
+    }
+  }
+  Ok(())
+}
+
 fn check_shape(shape: Shape, coordinates: (&[i64], &[i64]), ecef: &[Ecef]) -> Result<(), String> {
   check_shape_with_limit(shape, coordinates, ecef, MAX_EXTENT_M)
 }
@@ -1125,17 +1159,7 @@ fn check_shape_with_limit(
   if !fits {
     return Err(needs.into());
   }
-  for (&lat, &lon) in lat.iter().zip(lon) {
-    if !(-90 * NDEG..=90 * NDEG).contains(&lat) {
-      return Err("latitude from -90 to 90 degrees in billionths of a degree".into());
-    }
-    if !(-180 * NDEG..180 * NDEG).contains(&lon) {
-      return Err("longitude from -180 degrees up to 180 degrees (excluded), in billionths of a degree".into());
-    }
-    if lat.abs() == 90 * NDEG && lon != 0 {
-      return Err("longitude 0 at a pole".into());
-    }
-  }
+  check_grid(lat, lon)?;
   if ecef.iter().any(|&point| chord_m(ecef[0], point) > limit_m) {
     return Err(format!("every position within {limit_m} m of the first"));
   }

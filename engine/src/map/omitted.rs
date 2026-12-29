@@ -57,6 +57,7 @@ impl Omitted {
   pub(super) fn from_batch(
     batch: &Batch<'_>,
     row: usize,
+    offset: usize,
     located: bool,
     defect: Defect,
     kind: &Kind,
@@ -90,7 +91,7 @@ impl Omitted {
       source: None,
       repair: None,
     };
-    omitted.describe(kind, row, defect, edit);
+    omitted.describe(kind, row + offset, defect, edit);
     omitted
   }
 

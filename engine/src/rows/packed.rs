@@ -8,6 +8,18 @@ use crate::schema::{Property, Schema};
 
 const MAGIC: &[u8] = b"LOXROW1\n";
 
+/// A failed packed read requires the binary format, even for a short file.
+pub fn refused(text: &str) -> serde_json::Value {
+  super::refusal::report(
+    text,
+    "unreadable_map",
+    None,
+    None,
+    text.into(),
+    "a complete LOXROW1 packed map for this schema",
+  )
+}
+
 /// Read a complete packed snapshot against the declared layout. Observe
 /// link rebuilding as in [super::edit_observed].
 ///
@@ -19,10 +31,19 @@ pub fn open<F: FnOnce()>(
   mut input: impl Read,
   before_links: impl FnOnce() -> F,
 ) -> Result<Map, String> {
-  let mut header = [0; 24];
-  input.read_exact(&mut header).map_err(|error| read_error(error, 0))?;
-  if !header.starts_with(MAGIC) {
+  // A short JSON map is complete. Only a prefix of the magic bytes
+  // can be an interrupted packed header.
+  let mut header = Vec::with_capacity(24);
+  input
+    .by_ref()
+    .take(24)
+    .read_to_end(&mut header)
+    .map_err(|error| read_error(error, 0))?;
+  if !MAGIC.starts_with(&header[..header.len().min(MAGIC.len())]) {
     return Err("Invalid packed header. Supply a LOXROW1 file or omit --packed for a JSON map.".into());
+  }
+  if header.len() < 24 {
+    return Err(read_error(std::io::ErrorKind::UnexpectedEof.into(), 0));
   }
   if &header[MAGIC.len()..] != schema.digest.as_bytes() {
     return Err(

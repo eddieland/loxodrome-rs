@@ -368,8 +368,8 @@ fn judge_files(
       }
     };
     let map = if packed {
-      let file =
-        fs::File::open(rows).map_err(|e| rows::fatal(&format!("{rows}: {e}. Supply a readable packed map.")))?;
+      let file = fs::File::open(rows)
+        .map_err(|e| rows::packed::refused(&format!("{rows}: {e}. Supply a readable LOXROW1 packed map.")))?;
       let input = std::io::BufReader::new(file);
       if sources.is_empty() {
         rows::packed::open(layout, input, before_links)
@@ -381,7 +381,7 @@ fn judge_files(
         }
         result
       }
-      .map_err(|e| rows::fatal(&e))?
+      .map_err(|e| rows::packed::refused(&e))?
     } else {
       let data = text(rows).map_err(|error| rows::fatal(&error))?;
       if !sources.is_empty() {

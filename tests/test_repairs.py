@@ -4,10 +4,11 @@ import json
 import subprocess
 from contextlib import closing
 from pathlib import Path
+from struct import pack
 from typing import Any
 
 import pytest
-from loxodrome.rules import SchemaError
+from loxodrome.rules import SchemaError, core
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Map
 
@@ -102,3 +103,48 @@ def test_try_distinguishes_an_omitted_map_from_an_empty_object(garden: Path) -> 
     message = run(garden, "try", RULE, status=1)
     assert "crs" in message and CRS in message and "--map FILE" not in message
     repaired(garden, {"crs": CRS})
+
+
+def test_short_json_is_not_a_truncated_packed_file(garden: Path) -> None:
+    garden.write_text('{"crs":"OGC:CRS84"}')
+    message = run(garden, "judge", "--packed", status=3)
+    assert "omit --packed" in message and "Finish writing" not in message
+    assert not json.loads(run(garden, "judge", "--json"))["problems"]
+
+
+def packed(garden: Path, latitude: int) -> bytes:
+    layout = json.loads(core.print_schema("layout", str(garden.parent / "schema.toml")))
+    kind = next(k["number"] for k in layout["kinds"] if k["name"] == "post")
+
+    def frame(*posts: tuple[bytes, int]) -> bytes:
+        data = bytes([kind]) + b"".join(pack("<IcIqqB", 1, name, 1, 0, lat, 0) for name, lat in posts)
+        return pack("<I", len(data)) + data
+
+    return (
+        b"LOXROW1\n"
+        + str(layout["digest"]).encode()
+        + frame((b"A", 0), (b"B", 0))
+        + frame((b"C", latitude))
+        + pack("<I", 0)
+    )
+
+
+@pytest.mark.parametrize("latitude", [-(2**63), 91_000_000_000])
+def test_packed_coordinates_name_the_row_across_frames(garden: Path, latitude: int) -> None:
+    garden.write_bytes(packed(garden, latitude))
+    message = run(garden, "judge", "--packed", status=3)
+    assert "frame 2" in message and "post row 3" in message and "latitude" in message and "Rebuild" in message
+    garden.write_bytes(packed(garden, 89_000_000_000))
+    assert not json.loads(run(garden, "judge", "--packed", "--json"))["problems"]
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_refused_packed_map_asks_for_the_right_format(garden: Path, stale: bool) -> None:
+    data = packed(garden, 0)
+    garden.write_bytes(data[:8] + b"0" * 16 + data[24:] if stale else data[:-6])
+    args = ("judge", "--packed", "--json")
+    [problem] = json.loads(run(garden, *args, status=3))["problems"]
+    assert "LOXROW1" in problem["expected"]
+    assert ("Rebuild" if stale else "Finish writing") in problem["text"]
+    garden.write_bytes(data)
+    assert not json.loads(run(garden, *args))["problems"]

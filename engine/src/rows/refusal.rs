@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::judge::result_key;
 use crate::schema::Schema;
 
-fn report(
+pub(super) fn report(
   text: &str,
   code: &str,
   kind: Option<&str>,
