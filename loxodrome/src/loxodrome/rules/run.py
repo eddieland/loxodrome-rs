@@ -279,6 +279,8 @@ class Judge:
     def all(self, *, record_passes: bool = False) -> Outcome:
         """Run this rule on every starting subject of the selected map.
 
+        Skip numbers outside this rule's current subjects. Named rejected
+        rows still contribute gaps. Repeated numbers are judged repeatedly.
         Set `record_passes=True` to retain sorted comparison keys, including
         repeated occurrences. For a rule with an exact limit, this also
         records the values and comparison modes in `pass_readings`.
@@ -344,7 +346,7 @@ class Judge:
         """
         self._check_selection_mode(record_passes)
         # Iteration may fail before we start, or run another selection on this judge.
-        selected = list(things)
+        selected = core.selected_subjects(self.judges, list(things))
         self._check_selection_mode(record_passes)
         self._batch(selected, selected=True, record_passes=record_passes)
 

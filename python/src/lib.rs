@@ -353,6 +353,21 @@ mod rules {
   }
 
   #[pyfunction]
+  fn selected_subjects(kinds: Vec<u8>, mut selection: Vec<Thing>) -> PyResult<Vec<Thing>> {
+    // judge_begin takes a signed index. Reject the entire batch before entering
+    // it.
+    if selection.iter().any(|&t| t > i32::MAX as u32) {
+      return Err(pyo3::exceptions::PyOverflowError::new_err("thing number exceeds i32"));
+    }
+    with(|session| {
+      let map = session.map()?;
+      selection.retain(|&t| map.is_subject(t, &kinds));
+      Some(selection)
+    })
+    .ok_or_else(|| PyValueError::new_err("no map is open"))
+  }
+
+  #[pyfunction]
   fn things(kind: u8) -> PyResult<Vec<Thing>> {
     with(|session| Some(session.map()?.things(kind).collect())).ok_or_else(|| PyValueError::new_err("no map is open"))
   }

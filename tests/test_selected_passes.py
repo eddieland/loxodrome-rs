@@ -217,3 +217,40 @@ def test_live_edit_waits_for_the_selected_answers(record_live: bool) -> None:
             assert [f["key"] for f in after.findings] == [key]
             judge.some(posts)
             assert judge.said()[0].passed is None
+
+
+def test_select_only_current_subjects_including_rejected_posts() -> None:
+    park = Use(Path("tests/park"))
+    rule = copy(park.rule("post.load"))
+    rule.judge = lambda post: Measured(0)
+    with closing(Map(park.schema)) as on, closing(Judge(park.schema, rule)) as judge:
+        changed, _ = on.change(
+            {
+                "crs": "OGC:CRS84",
+                "post": [{"id": "A", "geometry": [0, 0]}, {"id": "B"}, {"id": "C", "geometry": [10, 0]}],
+                "corner": [{"id": "East"}],
+            }
+        )
+        removed, _ = on.change({"crs": "OGC:CRS84", "removed": ["C"]})
+        whole = judge.all(record_passes=True)
+        assert whole.passed == ["post.load/A"] and len(whole.gaps) == 1
+        a = next(n for n in changed if core.id_of(n) == "A")
+        judge.some([*changed | removed, 12345, a], record_passes=True)
+        selected, _ = judge.said()
+        assert selected.passed == whole.passed * 2
+        assert selected.gaps == whole.gaps and not selected.findings
+
+        judge.some([a], record_passes=True)
+        for bad in (-1, 2**31, 2**32 - 1, 2**32):
+            with pytest.raises(OverflowError):
+                judge.some([a, bad], record_passes=True)
+        assert judge.said()[0].passed == whole.passed
+
+        class SelectAgain:
+            def __index__(self) -> int:
+                judge.some([a], record_passes=True)
+                return a
+
+        with pytest.raises(SchemaError, match="said"):
+            judge.some([SelectAgain()])  # type: ignore[list-item]
+        assert judge.said()[0].passed == whole.passed

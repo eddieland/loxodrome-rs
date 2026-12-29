@@ -209,6 +209,18 @@ impl Map {
     subjects
   }
 
+  /// Whether this number belongs to [`Self::subjects`], including named
+  /// rejections.
+  pub fn is_subject(&self, thing: Thing, kinds: &[u8]) -> bool {
+    let kind = self.kind(thing);
+    if kind != NOT_HERE {
+      return kinds.contains(&kind);
+    }
+    self.omitted.iter().any(|row| {
+      kinds.contains(&row.kind) && !row.finding["subjects"][0].is_null() && self.ids.find(&row.id) == Some(thing)
+    })
+  }
+
   pub(crate) fn omission(&self, t: Thing) -> Option<&Omitted> {
     self.omitted.iter().find(|o| o.id == self.ids.name(t))
   }
