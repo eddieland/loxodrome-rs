@@ -27,6 +27,9 @@ Rebuild the schema and modules together.
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).
 
+A live Rust watch gives a [preview](docs/watch.md#rust-previews). Check
+step limits with `--once` and the usual build.
+
 Use `uv run --locked lox` from the root for Python. For park examples,
 language differences, Rust, TypeScript, custom measurements and large
 nightly runs see [RULES.md](RULES.md).

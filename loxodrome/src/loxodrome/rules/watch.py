@@ -247,7 +247,7 @@ class _Watch:
                 return
         shutil.rmtree(target)
 
-    def compile(self, current: Record) -> None:
+    def compile(self, current: Record, *, final: bool = False) -> None:
         sources = current["sources"]
         changed = {Path(p) for p in self.sources.keys() | sources.keys() if self.sources.get(p) != sources.get(p)}
         if self.sources and Path("Makefile").is_file():
@@ -261,14 +261,22 @@ class _Watch:
             self.compiler.close()
         self.compiler.reusable = current["reusable"]
         module = self.compiler.cache.get(key) if self.compiler.reusable else None
+        compiler = self.compiler
+        if final:
+            # The normal build replaces this input's preview, including on undo.
+            # It shares the private source tree but never a live worker.
+            compiler.close()
+            compiler.staged = None
+            compiler = Compiler(self.work, self.file)
+            module = None
         built = module is None
         if module is None:
             self._prepare_target(sources)
             try:
-                module = self.compiler.build(self.rebuild, base, self._retire if self.file in changed else None)
+                module = compiler.build(self.rebuild, base, self._retire if self.file in changed else None)
             except BrokenPipeError:
                 self.compiler.close()
-                module = self.compiler.build(self.rebuild, base)
+                module = compiler.build(self.rebuild, base)
         # A second save can land between reading the key and copying the project.
         after = self.inputs()
         if any(after[k] != current[k] for k in ("sources", "folders", "tools", "reusable")):
@@ -320,6 +328,22 @@ class _Watch:
         if not current["reusable"] or not self.sources or current["sources"] != self.sources:
             self.compile(current)
         assert self.module is not None
+        if self.module.preview:
+            # A different instruction stream can run out of fuel at a
+            # different point. Recheck stops before advancing the diff.
+            try:
+                result = self._judge(current)
+            except ValueError:
+                pass  # A larger module can exceed the host's load limit.
+            else:
+                report = result["judge"]
+                if not (any(result["examples"].values()) or report["stopped"] or report["tried"]["stopped"]):
+                    return result
+            self.compile(current, final=True)
+        return self._judge(current)
+
+    def _judge(self, current: Record) -> Record:
+        assert self.module is not None
         # Keep the checker's peak separate from loading a large map.
         # Start the persistent checker again on the next source edit.
         if self.file.suffix == ".ts" and self.opened is None and current["rows"] and current["rows"][3] >= 1024**2:
@@ -340,6 +364,8 @@ class _Watch:
         except ValueError as error:
             wrong = str(error)
         result = dict(build=dict(rule=self.name, file=str(self.file)), examples=dict(examples))
+        if self.module.preview:
+            result["build"]["preview"] = True
         if self.opened is not None:
             core.select(self.opened)
         if self.map_stamp != current["rows"] or not current["rows"]:
@@ -432,6 +458,10 @@ def _text(result: Record, changes: list[Record]) -> str:
     if result["judge"]["problems"]:
         return f"map refused  {result['judge']['problems'][0]['text']}"
     lines = []
+    if result["build"].get("preview"):
+        lines.append("Rust preview (step counts can differ, overflow checks on)")
+    if not changes:
+        lines.append("No change.")
     for entry in changes:
         kind, key = entry["kind"], entry["key"]
         label = "trial " if entry["trial"] else ""
@@ -466,4 +496,4 @@ def _text(result: Record, changes: list[Record]) -> str:
         else:
             detail = item["text"]
         lines.append(f"{label}  {detail}".rstrip())
-    return "\n".join(lines) or "No change."
+    return "\n".join(lines)

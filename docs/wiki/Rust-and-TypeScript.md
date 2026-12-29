@@ -18,6 +18,8 @@ The `rule` build profile in [Cargo.toml](https://github.com/eddieland/loxodrome-
 
 If a rule panics, the library leaves the line and the text where the [contract](https://github.com/eddieland/loxodrome-rs/blob/main/contract.md#what-a-module-has) says. Rust sets no budget of its own. Only the host has one.
 
+Live [Rust watch](https://github.com/eddieland/loxodrome-rs/blob/main/docs/watch.md#rust-previews) builds the declaration and Wasm in parallel. Cargo still checks every module. Asking for just the cdylib avoids generating reusable Rust code for the other rules. The private `watch` profile inherits overflow checks and abort on panic. Its incremental code can consume a different number of steps. Watch checks stops and failed examples with the usual build. Use `--once` to confirm a verdict near the budget. Kept runs and ordinary modules use the original build.
+
 ## TypeScript
 
 TypeScript shares a code generator with the [[Python Compiler]]. The module runs without a JavaScript interpreter. [build.mjs](https://github.com/eddieland/loxodrome-rs/blob/main/typescript/build.mjs) handles the first three steps for a rule and its imports.

@@ -35,10 +35,30 @@ still run in a separate process with a time limit. For a map of at least
 The next source edit restarts it. With inherited settings
 or custom import paths the checker and module are rebuilt on each save.
 
-Rust keeps a private Cargo target with the usual optimization and overflow
-checks. After an interrupted build or an edit that preserves an old file
-time, watch discards that target. The next Rust build can take as long as
-the first.
+## Rust previews
+
+A live Rust preview says **Rust preview** in the terminal and
+`"preview": true` in the outer JSON `build`. The module digest in
+`judge.builds` identifies the bytes actually run. Watch checks the whole
+crate, runs the native declaration and builds just the Wasm library in
+a private Cargo target. On Linux it also keeps the compiler worker warm.
+After an interrupted build or an edit that preserves an old file time,
+watch discards that target. The next build can take as long as the first.
+
+Overflow still stops a rule. The same step and memory limits apply, but
+different Wasm instructions can cost different numbers of steps. Watch
+checks failed examples, traps and stops again with the usual optimized
+build before printing an answer. That save can take longer. For a rule
+near a limit, run `lox watch RULE --once --map MAP` to check the usual
+build even if the preview finished. Use `lox profile` for step counts.
+Overriding the `watch` or `rule` profile with environment variables or
+setting `CARGO_ENCODED_RUSTFLAGS` selects the usual build.
+Only the live watcher uses the preview. It cannot be saved in a kept run
+or shipped by the regular build.
+
+See the [Rust timings and checks](../bench/rust-save.md).
+
+## Reusing work
 
 The watcher remembers up to four successful Wasm builds by input contents.
 A change to the installed engine requires restarting the watcher.

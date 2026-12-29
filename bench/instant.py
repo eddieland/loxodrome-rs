@@ -193,7 +193,7 @@ def run(
     assert rule.count(literal) == 1
     (root / source).write_text(rule)
     (root / "park.json").write_bytes(park(rows))
-    command = [LOX, "watch", source, "--json", "--map", "park.json"]
+    command: list[str | Path] = [LOX, "watch", source, "--json", "--map", "park.json"]
     proc = None
     try:
         for i in range(turns + edits + 1):
@@ -229,6 +229,16 @@ def run(
             if verify:
                 fresh = subprocess.check_output([*command, "--once"], cwd=root)
                 actual, expected_line = verdict(line), verdict(fresh)
+                if language == "rs" and answer["build"].get("preview"):
+                    # A live preview and --once have different Wasm bytes.
+                    # Keep both source digests and all verdict fields.
+                    preview = json.loads(actual)
+                    final = json.loads(expected_line)
+                    assert preview["build"].pop("preview") is True
+                    for side in (preview, final):
+                        digest = side["judge"]["builds"]["post.clear"].pop("module")
+                        assert len(digest) == 16 and int(digest, 16) >= 0
+                    actual, expected_line = json.dumps(preview).encode(), json.dumps(final).encode()
                 if actual != expected_line:
                     at = len(os.path.commonprefix([actual, expected_line]))
                     raise AssertionError(

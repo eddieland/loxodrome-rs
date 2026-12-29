@@ -363,6 +363,13 @@ A module must not keep anything from one call to the next on the same map either
 
 A host may set limits. [`host/`](host/src/lib.rs) takes modules of 4 MiB and gives them 32 MiB of memory. A rule has `STEPS`, and `STEPS_EACH` more for each first thing, for one pass over a map, or for each piece of its own in [pieces](#checked-pieces). Each call has the smaller of `STEPS` and what is left, and each word counts for 5,000 of them. A reason in `budgets.toml` raises both. It does not limit how long a module takes to compile, or how long a word takes on a very large map: whoever judges with modules of strangers does it in a process that can be stopped. A page sets no limit of its own.
 
+Live `lox watch` can run a private Rust preview. Its outer `build.preview`
+is true and the module digest names the bytes judged. The same limits
+and overflow checks apply. Different instruction counts can change
+when a budget runs out. Watch retries stops and failing examples with
+the ordinary optimized build. Use `--once` to check that build directly.
+A preview is never an input to a kept run.
+
 For a native snapshot, `lox-judge --rule-steps N` lowers each rule's
 aggregate allowance on the map after the examples. A named
 `--rule-steps ID=N` overrides the command's default for that rule. The

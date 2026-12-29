@@ -20,6 +20,7 @@ or [install the skills in your project](docs/skills.md).
 [Find rules by what they use or ask](docs/find.md) with `lox find FOLDER Swing.seats`. Compare a draft with `lox find --like rules/name.py`.
 
 [Watch one rule on save](docs/watch.md) to see which examples, findings and gaps changed.
+Live Rust results can be [previews](docs/watch.md#rust-previews). Use `--once` to check a step limit with the usual build.
 [Check one key with `lox explain`](docs/explain.md) to see the measurements, applicable limits, source lines and an offline drawing.
 [Send one inspection file with `lox report`](docs/report-file.md) to filter the list, locate findings on a map and print a check sheet offline.
 [Publish versions to Louvre](docs/louvre.md) so readers can comment on a finding.

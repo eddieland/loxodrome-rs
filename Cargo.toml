@@ -30,3 +30,11 @@ inherits = "small"
 trim-paths = "none"
 overflow-checks = true
 strip = false
+
+# Only for a live Rust watch, in its private target. Keep the rule's
+# optimization level, overflow checks and abort on panic.
+[profile.watch]
+inherits = "rule"
+lto = "off"
+incremental = true
+codegen-units = 16

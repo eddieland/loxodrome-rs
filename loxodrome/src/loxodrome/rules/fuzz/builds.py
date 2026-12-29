@@ -88,6 +88,8 @@ class Builds:
             raise SchemaError("use a loxodrome checkout for Rust and custom measurements")
         cargo = self.work / "cargo"
         args = ["make", "-s", "--no-print-directory", target, f"WASM={cargo}/wasm32-unknown-unknown/small"]
+        if target == "watch-rust":
+            args.append("-j2")
         if target == "own-measures":
             args.append(f"use={path}")
         else:
@@ -105,7 +107,7 @@ class Builds:
             args, cwd=self.origin, env=dict(os.environ, CARGO_TARGET_DIR=str(cargo)), stdout=sys.stderr, check=True
         )
 
-    def module(self, file: Path, *, use: Path | None = None, explain: bool = False) -> bytes:
+    def module(self, file: Path, *, use: Path | None = None, explain: bool = False, preview: bool = False) -> bytes:
         """Read a module or build it with line information."""
         if file.suffix == ".wasm":
             return file.read_bytes()
@@ -120,7 +122,7 @@ class Builds:
         base = self.out / file.name
         module = Path(f"{base}.wasm")
         if file.suffix == ".rs":
-            self._make("foreign-lines", self.root / file, explain=explain)
+            self._make("watch-rust" if preview else "foreign-lines", self.root / file, explain=explain)
         else:
             with self.inside():
                 _compile(self.origin, file, base, module, explain=explain, reader=self.reader)

@@ -31,12 +31,13 @@ class Module:
     source: str
     times: int
     section: str
+    preview: bool = False
 
     def same_code(self, other: Module) -> bool:
         """Only the rule declaration may differ when replaying settings."""
         if self.layout != other.layout or self.measures != other.measures or self.times != other.times:
             return False
-        if self.source != other.source:
+        if self.preview != other.preview or self.source != other.source:
             return False
         before, after = self._parts(), other._parts()
         return before is not None and before == after
@@ -100,7 +101,15 @@ class Compiler:
         if typescript and base != self.staged:
             # Also replace the checker when any helper or tool changes.
             self.close()
-        warm = typescript or (self.live and sys.platform == "linux" and self.file.suffix == ".py")
+        # The two profiles need the same overflow and assertion behaviour.
+        # Encoded flags take precedence even over the recipe's RUSTFLAGS.
+        preview = (
+            self.live
+            and self.file.suffix == ".rs"
+            and "CARGO_ENCODED_RUSTFLAGS" not in os.environ
+            and not any(key.startswith(("CARGO_PROFILE_WATCH_", "CARGO_PROFILE_RULE_")) for key in os.environ)
+        )
+        warm = typescript or (self.live and sys.platform == "linux" and (self.file.suffix == ".py" or preview))
         refresh = (
             not typescript
             and self.file.is_file()
@@ -115,6 +124,8 @@ class Compiler:
         if self.worker is None:
             mode = "warm" if warm else str(int(rebuild))
             cmd = [sys.executable, "-B", "-m", __name__, str(self.work), str(self.file), mode]
+            if preview:
+                cmd.append("--preview")
             env = dict(os.environ, TMPDIR=str(self.work), NODE_COMPILE_CACHE=str(self.work / "node-cache"))
             with log.open("wb") as stream:
                 self.worker = subprocess.Popen(
@@ -160,7 +171,13 @@ class Compiler:
         name = json.loads(section)["rule"]["id"]
         times = core.budgets(str(folder / "budgets.toml")).get(name, (1, ""))[0]
         return Module(
-            layout, measures, wasm, core.digest((self.work / "source" / self.file).read_bytes()), times, section
+            layout,
+            measures,
+            wasm,
+            core.digest((self.work / "source" / self.file).read_bytes()),
+            times,
+            section,
+            preview,
         )
 
     def keep(self, key: bytes, module: Module) -> None:
@@ -210,6 +227,7 @@ def _compile(
     *,
     refresh: bool = False,
     warm: bool = False,
+    preview: bool = False,
     reader: TreeReader | None = None,
 ) -> int:
     builds = Builds(work)
@@ -227,7 +245,7 @@ def _compile(
         # timestamp-based pyc can hide an edit within the same second.
         loaded = set(sys.modules)
         sys.pycache_prefix = str(work / "bytecode")
-        (work / "rule.wasm").write_bytes(builds.module(file))
+        (work / "rule.wasm").write_bytes(builds.module(file, preview=preview))
         if file.suffix == ".py":
             paths = []
             for name in sys.modules.keys() - loaded:
@@ -246,7 +264,7 @@ def _compile(
     return 0
 
 
-def _serve(work: Path, file: Path) -> None:
+def _serve(work: Path, file: Path, preview: bool) -> None:
     # Fork only in this clean, single-threaded Linux interpreter. The parent
     # running Wasmtime can have native worker threads. No rule, helper, map
     # or user code has been loaded here. Each child gets private imports.
@@ -260,7 +278,7 @@ def _serve(work: Path, file: Path) -> None:
             os.dup2(2, 1)
             with open(os.devnull) as empty:
                 os.dup2(empty.fileno(), 0)
-            status = _compile(work, file, request == b"1", refresh=request == b"F", warm=True)
+            status = _compile(work, file, request == b"1", refresh=request == b"F", warm=True, preview=preview)
             sys.stderr.flush()
             sys.stdout.flush()
             os._exit(status)
@@ -270,6 +288,7 @@ def _serve(work: Path, file: Path) -> None:
 
 if __name__ == "__main__":
     work, file = Path(sys.argv[1]), Path(sys.argv[2])
+    preview = sys.argv[4:] == ["--preview"]
     if sys.argv[3] == "warm":
         if file.suffix == ".ts":
             from loxodrome.rules.watch_typescript import Reader
@@ -284,6 +303,6 @@ if __name__ == "__main__":
                     sys.stderr.flush()
                     os.write(reply, b"+" if status == 0 else b"-")
         else:
-            _serve(work, file)
+            _serve(work, file, preview)
     else:
-        sys.exit(_compile(work, file, sys.argv[3] == "1"))
+        sys.exit(_compile(work, file, sys.argv[3] == "1", preview=preview))
