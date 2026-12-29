@@ -60,7 +60,18 @@ pub fn with_sources(given: Vec<String>, sources: &BTreeMap<String, String>) -> u
 }
 
 /// As [with_sources], including files the builder set aside before judging.
-pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, failed: Vec<Value>) -> u8 {
+pub fn with_build(given: Vec<String>, sources: &BTreeMap<String, String>, failed: Vec<Value>) -> u8 {
+  with_modules(given, sources, failed, BTreeMap::new())
+}
+
+/// As [with_build], with freshly built bytes under their ordinary module names.
+/// Keep the same adjacent settings and file names in diagnostics.
+pub fn with_modules(
+  mut given: Vec<String>,
+  sources: &BTreeMap<String, String>,
+  failed: Vec<Value>,
+  built: BTreeMap<String, Vec<u8>>,
+) -> u8 {
   if given == ["--help"] || given == ["-h"] {
     println!("{USAGE}");
     return 0;
@@ -88,7 +99,7 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
       }
       spill = Some(Spill::new(dir)?);
     }
-    judge_files(given, sources, cost, record_passes, spill.as_mut(), failed)
+    judge_files(given, sources, cost, record_passes, spill.as_mut(), failed, built)
   };
   match prepare() {
     Ok(mut said) => {
@@ -302,7 +313,7 @@ pub fn from_files(
   cost: bool,
   record_passes: bool,
 ) -> Result<Value, String> {
-  judge_files(given, sources, cost, record_passes, None, Vec::new())
+  judge_files(given, sources, cost, record_passes, None, Vec::new(), BTreeMap::new())
 }
 
 fn judge_files(
@@ -312,6 +323,7 @@ fn judge_files(
   record_passes: bool,
   spill: Option<&mut Spill>,
   failed: Vec<Value>,
+  mut built: BTreeMap<String, Vec<u8>>,
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
@@ -346,7 +358,7 @@ fn judge_files(
   let layout = Schema::read(&schema)?;
   let modules = modules
     .iter()
-    .map(|name| Module::read(name, sources.get(name).cloned()))
+    .map(|name| Module::read(name, sources.get(name).cloned(), built.remove(name)))
     .collect::<Result<Vec<_>, _>>()?;
   let options = Options {
     cost,
@@ -462,8 +474,11 @@ pub(crate) struct Module {
 }
 
 impl Module {
-  pub fn read(name: &str, source: Option<String>) -> Result<Self, String> {
-    let bytes = fs::read(name).map_err(|error| format!("{name}: {error}"))?;
+  fn read(name: &str, source: Option<String>, built: Option<Vec<u8>>) -> Result<Self, String> {
+    let bytes = match built {
+      Some(bytes) => bytes,
+      None => fs::read(name).map_err(|error| format!("{name}: {error}"))?,
+    };
     let beside = Path::new(name).with_extension("toml");
     let beside = if !Measures::are_in(&bytes) && beside.is_file() {
       text(&beside.to_string_lossy())?

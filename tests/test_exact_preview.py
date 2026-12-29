@@ -233,7 +233,7 @@ def test_backup_cannot_replace_a_source_rule(tmp_path: Path, jobs: str) -> None:
     assert [(c["key"], c["limits"][0]["value"]) for c in rule["changes"]] == [("gate.wide/near", 1234)]
 
 
-def test_preview_compiles_the_formatted_copy(tmp_path: Path) -> None:
+def test_preview_compiles_the_formatted_source(tmp_path: Path) -> None:
     gate_cases(tmp_path, "wide")
     source = tmp_path / "rules/wide.py"
     original = source.read_text().replace("return Measured(gate.width)", "return Measured(gate.width);")
@@ -262,3 +262,112 @@ def test_short_profile_still_selects_the_profile(tmp_path: Path) -> None:
     (tmp_path / "local.toml").write_text('["gate.wide"]\nversion=1\nwhy="Wider opening"\nedge_mm=1400\n')
     plain = run(tmp_path, "--profile", "local.toml", "--json", code=0)
     assert run(tmp_path, "--pr", "local.toml", "--json", code=0) == plain
+
+
+# Observe the bytes actually handed to the host. A matching report digest
+# alone cannot prove the preview did not replace an ordinary cached module.
+CAPTURE = """
+from pathlib import Path
+from loxodrome.rules import command, core
+original = core.command
+def observe(name, args, *rest, **kwargs):
+    if name == "judge":
+        for path in args:
+            if path.endswith(".wasm"):
+                built = kwargs.get("modules") or {}
+                data = built[path] if path in built else Path(path).read_bytes()
+                (Path("../seen") / Path(path).name).write_bytes(data)
+    return original(name, args, *rest, **kwargs)
+core.command = observe
+raise SystemExit(command.main())
+"""
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["external", "duplicate", "sibling", "recursive", "settings", "mypy", "cwd", "duplicate rounded"],
+)
+def test_original_inputs_and_isolated_outputs(tmp_path: Path, case: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "park"
+    root.mkdir()
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    linked = case.startswith("duplicate")
+    names = ("spare",) if case == "external" else ("wide", "spare") if linked else ("wide",)
+    gate_cases(root, *names)
+    rounded = case.endswith("rounded")
+    rules(root, not rounded, names)
+    data = json.loads((root / "map.json").read_text())
+    data["gate"].append(dict(id="missing", geometry=[4, 0], staffed=False))
+    (root / "map.json").write_text(json.dumps(data))
+    wide = root / "rules/wide.py"
+    if linked or case == "external":
+        spare = root / "rules/spare.py"
+        outside = tmp_path / "spare.py"
+        spare.rename(outside)
+        if linked:
+            outside.write_text(outside.read_text().replace('@rule("gate.spare",', 'ID = "gate.wide"\n\n@rule(ID,'))
+        spare.symlink_to(outside)
+    else:
+        if case == "sibling":
+            shared = root / "shared"
+            shared.mkdir()
+            (shared / "wide.txt").write_text("Gate width")
+            wide.rename(shared / wide.name)
+            wide.symlink_to("../shared/wide.py")
+            label = 'Path(__file__).with_suffix(".txt").read_text()'
+        elif case == "recursive":
+            (root / "examples").mkdir()
+            (root / "examples/gates.txt").write_text("Gate width")
+            label = 'next(Path(".").rglob("gates.txt")).read_text()'
+        elif case == "settings":
+            label = 'str(Path("rules/wide.toml").resolve().relative_to(Path.cwd()))'
+        elif case == "mypy":
+            common = tmp_path / "common"
+            common.mkdir()
+            (common / "labels.pyi").write_text("label: str\n")
+            monkeypatch.setenv("MYPYPATH", "../common")
+            label = 'Path("gate").name'
+            wide.write_text(
+                "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import labels as labels\n" + wide.read_text()
+            )
+        else:
+            label = "Path.cwd().name"
+        wide.write_text("from pathlib import Path\n" + wide.read_text().replace('Example("1234",', f"Example({label},"))
+    args = ["--json", "--record-passes"]
+    code = 1 if linked or case == "external" else 4
+    original = {path: path.read_bytes() for path in (root / "rules").glob("*.py")}
+    ordinary = json.loads(run(root, *args, code=code))
+    cache = root / "target/try"
+
+    def saved() -> dict[str, tuple[bytes, int]]:
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cache.iterdir() if p.is_file()}
+
+    baseline = saved()
+    for path, source in original.items():
+        path.write_bytes(source)
+    if case != "external":
+        assert len(ordinary["findings"]) == (2 if rounded else 3)
+        assert len(ordinary["gaps"]) == 1
+    if code == 1:
+        assert len(ordinary["stopped"]) == 1 and "spare.py" in ordinary["stopped"][0]["file"]
+    for jobs in ["1", "4"] if linked or case == "cwd" else ["1"]:
+        for module in seen.iterdir():
+            module.unlink()
+        result = subprocess.run(
+            [sys.executable, "-c", CAPTURE, *ARGS, *args, PREVIEW, "--jobs", jobs],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == code, (result.stderr, result.stdout)
+        report = json.loads(result.stdout)
+        preview = report.pop("exact_preview")
+        assert report == ordinary
+        changes = [c["key"] for r in preview["rules"] for c in r["changes"]]
+        assert changes == (["gate.wide/near"] if rounded else [])
+        assert saved() == baseline
+        assert all(path.read_bytes() == source for path, source in original.items())
+        assert {p.name: p.read_bytes() for p in seen.iterdir()} == {
+            name: contents for name, (contents, _) in baseline.items() if name.endswith(".wasm")
+        }

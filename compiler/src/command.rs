@@ -65,7 +65,24 @@ fn run(given: &[&str]) -> Result<(), String> {
 /// # Errors
 /// The source or an imported file cannot be read.
 pub fn sources(rule: &str) -> Result<Vec<(String, String)>, String> {
-  let text = |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
+  sources_with(rule, |_| None)
+}
+
+/// Read the same module names and local imports with optional in-memory edits.
+/// Paths are relative to the original project, just as in [sources].
+///
+/// # Errors
+/// A source without replacement text cannot be read.
+pub fn sources_with(
+  rule: &str,
+  replacement: impl Fn(&Path) -> Option<String>,
+) -> Result<Vec<(String, String)>, String> {
+  let text = |file: &str| {
+    replacement(Path::new(file)).map_or_else(
+      || fs::read_to_string(file).map_err(|error| format!("{file}: {error}")),
+      Ok,
+    )
+  };
   let source = Path::new(rule);
   let display = if source.is_absolute() {
     let cwd = env::current_dir().map_err(|error| error.to_string())?;

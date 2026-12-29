@@ -204,26 +204,54 @@ mod rules {
   /// Include every local import read by the compiler in a folder build's cache
   /// key.
   #[pyfunction]
-  fn compiler_sources(file: &str) -> PyResult<Vec<(String, String)>> {
-    rule_compiler::command::sources(file).map_err(PyValueError::new_err)
+  #[pyo3(signature = (file, edits=None))]
+  fn compiler_sources(
+    file: &str,
+    edits: Option<std::collections::BTreeMap<std::path::PathBuf, String>>,
+  ) -> PyResult<Vec<(String, String)>> {
+    rule_compiler::command::sources_with(file, |path| edits.as_ref()?.get(&path.canonicalize().ok()?).cloned())
+      .map_err(PyValueError::new_err)
+  }
+
+  /// Compile the very inputs used for the folder's cache key.
+  #[pyfunction]
+  fn compile_sources(files: Vec<(String, String)>, declaration: &str, times: u8, lines: bool) -> PyResult<Vec<u8>> {
+    if files.is_empty() {
+      return Err(PyValueError::new_err("missing Python source"));
+    }
+    let said =
+      serde_json::from_str(declaration).map_err(|e: serde_json::Error| PyValueError::new_err(e.to_string()))?;
+    let compile = if lines {
+      rule_compiler::compile_with_lines
+    } else {
+      rule_compiler::compile
+    };
+    compile(&files, &said, times).map_err(|e| {
+      let name = files
+        .get(e.at.file as usize)
+        .map_or(String::new(), |(name, _)| rule_compiler::path(name));
+      PyValueError::new_err(format!("{name}:{}:{}: {}", e.at.line, e.at.column, e.text))
+    })
   }
 
   /// Run the same commands as the standalone tools, with their exit codes.
   #[pyfunction]
-  #[pyo3(signature = (name, args, sources=None, stopped=Vec::new()))]
+  #[pyo3(signature = (name, args, sources=None, stopped=Vec::new(), modules=None))]
   fn command(
     name: &str,
     args: Vec<String>,
     sources: Option<std::collections::BTreeMap<String, String>>,
     stopped: Vec<std::collections::BTreeMap<String, Option<String>>>,
+    modules: Option<std::collections::BTreeMap<String, Vec<u8>>>,
   ) -> PyResult<u8> {
     Ok(match name {
       "compile" => rule_compiler::command::command(args),
       "try" => loxodrome_host::trying::with_coverage(args, Some(loxodrome_profile::branches::examples)),
-      "judge" => loxodrome_host::judging::with_build(
+      "judge" => loxodrome_host::judging::with_modules(
         args,
         &sources.unwrap_or_default(),
         stopped.into_iter().map(|one| serde_json::json!(one)).collect(),
+        modules.unwrap_or_default(),
       ),
       "profile" => loxodrome_profile::command::command(args),
       _ => return Err(PyValueError::new_err(format!("no such command: {name}"))),

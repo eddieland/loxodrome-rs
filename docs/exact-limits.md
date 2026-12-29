@@ -57,7 +57,9 @@ this. Until then an unmarked limit rounds. Counts stay whole.
 ## Preview a map
 
 Run this in a trusted rule folder. Use the same `--profile FILE` as
-usual. Python rules are imported. Ruff works on copies.
+usual. Python rules and examples load at their usual paths, from the
+same working directory. Ruff's edits and the compiled Python rules stay
+in memory. The preview leaves your sources and cached Python modules alone.
 
 ```sh
 lox judge . --map map.json --preview-exact

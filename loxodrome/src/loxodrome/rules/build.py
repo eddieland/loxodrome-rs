@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -157,19 +154,19 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
     rows = None if args.command == "compile" else _map(use, args.map, args.command)
     if multi and args.profile and not args.profile.is_file():
         raise SchemaError(f"there is no profile {args.profile}")
-    work.mkdir(parents=True, exist_ok=True)
-    out.mkdir(parents=True, exist_ok=True)
+    if private is None or args.make:
+        work.mkdir(parents=True, exist_ok=True)
+        out.mkdir(parents=True, exist_ok=True)
+    built: dict[str, bytes] = {}
     if args.make and (use / "measures/Cargo.toml").is_file():
         _make("own-measures", f"use={use}")
     measures = sorted((use / "measures").glob("*.wasm"))
-    layout = out / "schema.json"
+    layout = (private or out) / "schema.json"
     schema = schema_at(use)
     layout.write_text(schema.layout, encoding="utf-8")
-    if private and any(file.suffix == ".py" for file in files):
-        _copy_rules(private, use, files)
-    with _inside(private):
-        validate = partial(_validate, warn=private is None)
-        batch = folder.Folder(use, files, validate) if directory or args.command == "judge" else None
+    edits: dict[str, str] | None = {} if private is not None else None
+    validate = partial(_validate, edits=edits)
+    batch = folder.Folder(use, files, validate, edits) if directory or args.command == "judge" else None
     modules = []
     sources = {}
     for file in files:
@@ -187,8 +184,9 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         try:
             if file.suffix == ".py":
                 if batch:
-                    with _inside(private):
-                        batch.compile(file, base, module, args.command == "try")
+                    data = batch.compile(file, base, module, args.command == "try")
+                    if data is not None:
+                        built[str(module)] = data
                 else:
                     status = _compile(use, file, base, module, lines, coverage=args.command == "try")
                     if status:
@@ -207,8 +205,8 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
             continue
         modules.append(module)
         if multi:
-            source = private / file if private and file.suffix == ".py" else file
-            sources[str(module)] = core.digest(source.read_bytes())
+            text = edits.get(str(file.resolve())) if edits else None
+            sources[str(module)] = core.digest(text.encode() if text is not None else file.read_bytes())
     if batch:
         for path, why in sorted(batch.errors.items()):
             print(f"{path}: set aside: {why}", file=sys.stderr)
@@ -257,7 +255,7 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
             flags.append("--text")
         # Let the host include build failures even when it streams the report from disk.
         stopped = batch.stopped() if batch else []
-        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped)
+        status = core.command("judge", [*flags, str(layout), str(rows), *loaded], sources, stopped, modules=built)
         # Make treats every nonzero code as a failed build.
         return 0 if args.make and status == 4 else status
     if args.json:
@@ -265,38 +263,6 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
     if not lines:
         return core.command("try", [*flags, str(layout), str(rows), *loaded])
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
-
-
-def _copy_rules(private: Path, use: Path, files: list[Path]) -> None:
-    """Keep relative imports and build paths. Only Ruff's inputs need private copies."""
-    rules = use / "rules"
-    copies = {file for file in files if file.suffix == ".py"}
-    copies.add(use / "kinds.py")
-    for directory in (*reversed(rules.parents), rules):
-        (private / directory).mkdir(exist_ok=True)
-        for source in directory.iterdir():
-            if source == rules or source in rules.parents:
-                continue
-            dest = private / source
-            if source in copies:
-                shutil.copyfile(source, dest)
-            else:
-                dest.symlink_to(source.absolute(), target_is_directory=source.is_dir())
-
-
-@contextmanager
-def _inside(private: Path | None) -> Iterator[None]:
-    if private is None:
-        yield
-        return
-    origin = Path.cwd()
-    os.chdir(private)
-    sys.path.insert(0, str(private))
-    try:
-        yield
-    finally:
-        sys.path.remove(str(private))
-        os.chdir(origin)
 
 
 def _relative(path: Path) -> Path:
@@ -337,7 +303,7 @@ def _map(use: Path, rows: Path | None, command: str) -> Path | None:
     return rows
 
 
-def _validate(files: list[Path], *, warn: bool = True) -> int:
+def _validate(files: list[Path], *, edits: dict[str, str] | None = None) -> int:
     # Use this interpreter's tools even when the virtual environment is not activated.
     run = [sys.executable, "-m"]
     checked = subprocess.run(
@@ -361,14 +327,33 @@ def _validate(files: list[Path], *, warn: bool = True) -> int:
         return checked.returncode
     config = Path(__file__).with_name("rule.toml")
     ruff = [*run, "ruff", "--config", str(config)]
-    if warn:
-        what = files[0] if len(files) == 1 else f"{len(files)} files"
-        print(
-            f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
-            file=sys.stderr,
-            flush=True,
-        )
-    for step in (["format"], ["check", "-q", "--fix", "--output-format", "concise"]):
+    steps = (["format"], ["check", "-q", "--fix", "--output-format", "concise"])
+    if edits is not None:
+        # Use the real file name for Ruff's import grouping and per-file rules.
+        # Keep the resulting text for both Python and the module compiler.
+        for file in files:
+            key = str(file.resolve())
+            data = edits[key].encode() if key in edits else file.read_bytes()
+            for step in steps:
+                formatted = subprocess.run(
+                    [*ruff, *step, "--stdin-filename", file, "-"], input=data, capture_output=True
+                )
+                if formatted.returncode:
+                    error = formatted.stderr.decode().removeprefix("error: Failed to parse ")
+                    if str(file) not in error:
+                        raise SchemaError(error.strip() or f"Ruff failed with exit {formatted.returncode}")
+                    print(error, file=sys.stderr, end="")
+                    return formatted.returncode
+                data = formatted.stdout
+            edits[key] = data.decode()
+        return 0
+    what = files[0] if len(files) == 1 else f"{len(files)} files"
+    print(
+        f"Ruff may rewrite {what} to format it and apply lint fixes, including removing unused imports.",
+        file=sys.stderr,
+        flush=True,
+    )
+    for step in steps:
         result = subprocess.run([*ruff, *step, *files], capture_output=True, text=True)
         if result.returncode:
             # The formatter reports parse errors on stderr. Keep the file and
