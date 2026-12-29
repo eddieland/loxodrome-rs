@@ -108,6 +108,19 @@ Pasting that Example catches a change back to 300. Only the author or a referenc
 
 ## Read a failure
 
+**Two passes can still disagree.** Suppose the closest posts to a
+gate are A and Z at the same distance. A rule taking just the first
+returns `gate.near/G@A`. Swap the names. A still sorts first but now
+identifies the other post. After undoing the rename the passing key
+is `gate.near/G@Z`. Both examples can have empty expectations.
+
+For an `ids` failure, save `failure.map`, `failure.changed` and
+`failure.undo` from `--json`. The last maps new names to old names.
+If passing keys changed, `failure.hint` suggests what to check.
+Compare both maps with the old checker, including the selected partners.
+Ask which tie rule should hold. Keep the original failure even if you
+run the remaining checks separately.
+
 `--skip ids` drops one check. Repeat the option or scope it to one rule with `--skip post.rope=ids`.
 
 | Check | What would explain a difference |

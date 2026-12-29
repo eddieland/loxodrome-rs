@@ -1,10 +1,15 @@
 # Which side of 1500 mm?
 
-**Opt in now. Aim for full readings on new rules.** A maximum of
-1500 mm should catch 1500.3 mm. Use
-`AtMost("max_gap_mm", Length, exact=True)` for that check.
-Changing the default for unmarked settings can turn a pass into a
-finding when a host reapplies the same file on replay.
+**Which reading does the requirement use?** At a maximum of 1500 mm,
+1500.3 mm rounds to 1500 and passes by default. If the requirement
+compares the full reading, use `AtMost("max_gap_mm", Length, exact=True)`
+to catch it. This option is experimental.
+
+When porting, check fractional readings on either side of the limit.
+A strict inequality and rounding are separate decisions. With
+`Above("min_gap_mm", Length)`, 1500.3 mm rounds to 1500 and fails
+a minimum of strictly more than 1500 mm. Keep the agreed comparison
+when [inspecting a pass](results.md#when-a-finding-disappears).
 
 These are **measurements** in mm. P passes and F fails. Each band
 fails only inside it. For the lower edge use 1500 to 2000. For the

@@ -138,6 +138,11 @@ def run(args: argparse.Namespace) -> int:
         )
     elif args.unused:
         _table(["NAME", "UNUSED", "OPEN"], [(u["name"], u["type"], _at(u)) for u in unused])
+    elif not entries:
+        if reference:
+            print(f"No other rules in {args.folder} to compare with {reference.name}.")
+        else:
+            print(f"No rules to search in '{args.folder}'. Check the folder or add the first rule under rules/.")
     else:
         _table(["RULE", "WHY", "OPEN"], [(r["id"], r["reason"], _at(r)) for r in hits])
     return 0
