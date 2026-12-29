@@ -279,8 +279,6 @@ class Judge:
     def all(self, *, record_passes: bool = False) -> Outcome:
         """Run this rule on every starting subject of the selected map.
 
-        Skip numbers outside this rule's current subjects. Named rejected
-        rows still contribute gaps. Repeated numbers are judged repeatedly.
         Set `record_passes=True` to retain sorted comparison keys, including
         repeated occurrences. For a rule with an exact limit, this also
         records the values and comparison modes in `pass_readings`.
@@ -337,6 +335,8 @@ class Judge:
     def some(self, things: Iterable[int], *, record_passes: bool = False) -> None:
         """Judge selected internal thing numbers. Collect the result with `said()`.
 
+        Skip numbers outside this rule's current subjects. Named rejected
+        rows still contribute gaps. Repeated numbers are judged repeatedly.
         Set `record_passes=True` to retain passing comparisons as in `all`.
         Repeated calls accumulate until `said()`. Even after `some([])`,
         call `said()` before changing recording mode or calling `all`,
