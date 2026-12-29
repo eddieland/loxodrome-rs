@@ -27,7 +27,7 @@ CROPS = ("basil", "chive", "dill", "sage", "mint", "thyme", "sorrel", "parsley")
 LIMITS = (("AtMost", 0, 1), ("Below", -1, 0), ("AtLeast", 0, -1), ("Above", 1, 0))
 
 
-def generate(folder: Path) -> None:
+def generate(folder: Path, count: int = 256) -> None:
     """Eight crops, four comparisons, four calculations and two sets of limits."""
     folder.mkdir()
     rules = folder / "rules"
@@ -36,7 +36,7 @@ def generate(folder: Path) -> None:
     for name in CROPS:
         schema += f'\n[kind.Tray.{name}]\nholds = "whole number"\nabout = "Number of {name} seedlings."\n'
     (folder / "schema.toml").write_text(schema)
-    for i in range(256):
+    for i in range(count):
         crop = CROPS[i % 8]
         kind, ok, bad = LIMITS[i // 8 % 4]
         neighbour = CROPS[(i + 1) % 8]
@@ -145,14 +145,33 @@ def measure(folder: Path, old: bool) -> None:
         file.write_text(original)
 
 
+def check_times() -> None:
+    """Time fresh processes with empty project caches, then the same files unchanged."""
+    for count in (1, 30, 300):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "nursery"
+            generate(folder, count)
+            for state in ("cold", "unchanged"):
+                start = time.monotonic()
+                status, output, error, _ = run(folder, "check", folder.name)
+                seconds = time.monotonic() - start
+                if status or output.count("ok    tray.") != count:
+                    raise RuntimeError(f"{status=}\n{error[-1200:]}\n{output[:600]}")
+                print(f"{count:3} {state:9} {seconds:.3f} s", flush=True)
+
+
 def main() -> None:
     """Generate in a new folder. Never overwrite an existing ruleset."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", type=Path, nargs="?")
+    parser.add_argument("--check", action="store_true", help="time check twice on 1, 30 and 300 rules")
     parser.add_argument("--time", action="store_true", help="also time the commands against the new rules")
     parser.add_argument("--old", action="store_true", help="time the single-file interface from f84c645")
     args = parser.parse_args()
-    if not args.folder.name.isidentifier():
+    if args.check:
+        check_times()
+        return
+    if not args.folder or not args.folder.name.isidentifier():
         parser.error("choose a Python identifier for the folder")
     generate(args.folder)
     if args.time or args.old:

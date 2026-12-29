@@ -61,7 +61,29 @@ to free the slots kept for earlier drawings. It prints one result at a time,
 in file order. On a first run in one shared session the process grew from
 34 to 74 MiB. Smaller type checks alone made no difference to that growth.
 
-## Measurements
+## Time to check
+
+Run `uv run --locked python bench/many.py --check` on Linux. Each size
+starts in a fresh directory without generated kinds, tool caches or modules.
+The second process checks the same files unchanged. Both runs include CLI
+startup and use three examples per rule. Neither includes installation.
+
+Median wall seconds over three runs per version on Linux x86-64, four CPUs,
+Python 3.12.14. Each pair gives **cold / unchanged**. Using the same script
+and interpreter, alternate the installed code from `41f0c76` and this build.
+
+- 1 rule went from 0.203 / 0.183 to 2.830 / 0.564.
+- 30 rules went from 0.255 / 0.302 to 2.788 / 1.226.
+- 300 rules went from 1.489 / 1.316 to 10.418 / 6.689.
+
+The old command ran Python alone. The new one shares ordinary modules with
+`judge` and the default folder `compile`. Even a warm check runs strict
+validation, opens the modules and runs both sets of examples. To focus on
+one rule, give its id or path after the folder.
+
+## Earlier measurements of the folder commands
+
+These figures predate compiled checks in `lox check`.
 
 Generate a new folder with `uv run python bench/many.py nursery --time`
 on Linux. There are eight crops, four comparisons, four calculations and
