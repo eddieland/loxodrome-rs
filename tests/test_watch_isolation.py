@@ -137,10 +137,31 @@ def test_rust_guest_inherits_rule_profile(tmp_path: Path) -> None:
     (guest,) = [call.args for call in start.call_args_list if "--target" in call.args[0]]
     command, _, env = guest
     assert command[command.index("--profile") + 1] == "rule"
+    assert command.count("--crate-type") == 1
+    assert command[command.index("--crate-type") + 1] == "cdylib"
     assert {k: v for k, v in env.items() if k.startswith("CARGO_PROFILE_RULE_")} == {
         "CARGO_PROFILE_RULE_TRIM_PATHS": "all"
     }
     assert "RUSTFLAGS" not in env
+
+
+@pytest.mark.skipif(sys.platform != "linux" or sys.version_info < (3, 11), reason="pinned Cargo workspace")
+def test_rust_wrapper_must_be_executable_in_the_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxodrome.rules.watch_rust import _files
+
+    wrapper = Path("rust/guest-rustc.sh")
+    for file in (Path("Cargo.toml"), Path("Cargo.lock"), Path("rust-toolchain.toml"), wrapper):
+        (tmp_path / file.parent).mkdir(exist_ok=True)
+        (tmp_path / file).write_bytes(file.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    wrapper.chmod(0o600)
+    with pytest.raises(_Open, match="non-executable"):
+        _files(PARK)
+    target = wrapper.rename("other.sh")
+    target.chmod(0o700)
+    wrapper.symlink_to(target.absolute())
+    with pytest.raises(_Open, match="linked"):
+        _files(PARK)
 
 
 def test_rust_external_dep_info(tmp_path: Path) -> None:

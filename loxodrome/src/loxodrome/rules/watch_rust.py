@@ -44,6 +44,7 @@ def tool_paths() -> set[Path]:
         return set()
     tools = {_HOME / "registry" / "src", _HOME / "registry" / "cache", Path("rust-toolchain.toml").absolute()}
     tools.add(Path(os.environ.get("RUSTUP_HOME", Path.home() / ".rustup")).absolute() / "settings.toml")
+    tools.add(Path("/bin/sh"))
     for location in (_HOME, *(parent / ".cargo" for parent in Path.cwd().parents)):
         tools.update((location / "config", location / "config.toml"))
     for name in ("rustc", "cargo", "rustup", "cc", "ld"):
@@ -130,6 +131,10 @@ def _files(folder: Path) -> tuple[dict[Path, bytes], dict[Path, bytes]]:
     _check(folder in members, "not a workspace member")
     fixed = {p: p.read_bytes() for p in map(Path, ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))}
     wrapper = Path("rust/guest-rustc.sh")
+    _check(
+        wrapper.is_file() and not wrapper.is_symlink() and os.access(wrapper, os.X_OK),
+        "missing, linked or non-executable guest compiler wrapper",
+    )
     fixed[wrapper] = wrapper.read_bytes()
     sources = {}
     for member in (folder, Path("rust"), Path("engine"), Path("schema"), Path("digest")):
