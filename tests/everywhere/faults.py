@@ -137,6 +137,45 @@ FAULTS = [
 ]
 
 
+# Independently proposed edits. The generated comparisons must find each
+# without the fixed replays or the rule's own examples.
+LOOPS = "compiler/src/check/loops.rs"
+REVIEW = [
+    Fault(
+        "start sum at one",
+        LOOPS,
+        "out.push(Op::W(W::I64Const(0)));\n        Type::Int",
+        "out.push(Op::W(W::I64Const(1)));\n        Type::Int",
+    ),
+    Fault(
+        "reject the exact conversion boundary",
+        "compiler/src/check.rs",
+        "Op::W(W::I64Const(2 * EXACT)),\n      Op::W(W::I64GtU)",
+        "Op::W(W::I64Const(2 * EXACT)),\n      Op::W(W::I64GeU)",
+    ),
+    Fault("allow equality for less than", VALUES, '(Type::Int, "<") => W::I64LtS', '(Type::Int, "<") => W::I64LeS'),
+    Fault(
+        "leave after one iteration",
+        LOOPS,
+        "set(counter),\n      Op::W(W::Br(0)),",
+        "set(counter),\n      Op::W(W::Br(1)),",
+    ),
+    Fault(
+        "deduplicate gaps across judgements",
+        JUDGE,
+        "!self.gaps[self.gap_start..].contains(&gap)",
+        "!self.gaps.contains(&gap)",
+    ),
+    Fault("negate latitude", JUDGE, '"lat_ndeg": lat as i64', '"lat_ndeg": -lat as i64'),
+    Fault("require more links than the minimum", JUDGE, "if count >= at_least {", "if count > at_least {"),
+    Fault(
+        "reverse distances", "engine/src/session/geometry.rs", ".total_cmp(&other.0)", ".total_cmp(&other.0).reverse()"
+    ),
+    Fault("convert units twice", ROWS, "whole(count * factor)", "whole(count * factor * factor)"),
+    Fault("leave the hash unescaped", JUDGE, """.replace('#', "%23")""", ""),
+]
+
+
 def build(root: Path, crate: str) -> Path:
     args = ["cargo", "build", "--offline", "--locked", "-q", "-p", f"loxodrome-{crate}"]
     target = root / "target"
@@ -191,7 +230,7 @@ def compare(root: Path, seed: int, count: int, *, built: bool, mutant: str = "")
     raise RuntimeError(f"Unexpected result: {data}\n{result.stdout}{result.stderr}")
 
 
-def prepare(root: Path) -> None:
+def prepare(root: Path, faults: list[Fault]) -> None:
     # Include the other workspace manifests so Cargo can validate the lockfile.
     inputs = ["Cargo.lock", "*Cargo.toml", "rust-toolchain.toml", "*.rs", "engine", "compiler", "digest"]
     files = subprocess.check_output(["git", "ls-files", "-z", *inputs]).decode().split("\0")
@@ -199,7 +238,7 @@ def prepare(root: Path) -> None:
         if file and Path(file).is_file():
             (root / file).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(file, root / file)
-    for fault in FAULTS:
+    for fault in faults:
         if (root / fault.path).read_text().count(fault.before) != 1:
             raise ValueError(f"Stale edit in {fault.path}: {fault.before!r}")
     for crate in ("compiler", "engine"):
@@ -209,18 +248,22 @@ def prepare(root: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--count", type=int, default=96)
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--review", action="store_true", help="run the ten independent edits on 256 generated parks")
     options = parser.parse_args()
+    faults = REVIEW if options.review else FAULTS
+    if options.count is None:
+        options.count = 256 if options.review else 96
     Path("target").mkdir(exist_ok=True)
     with TemporaryDirectory(dir="target") as temp:
         root = Path(temp).resolve()
         os.environ["LOX_TEST_OUTPUT"] = f"target/{root.name}/park"
-        prepare(root)
+        prepare(root, faults)
         compare(root, options.seed, options.count, built=False)
         times = []
         survivors = []
         for crate in ("compiler", "engine"):
-            for fault in FAULTS:
+            for fault in faults:
                 if not fault.path.startswith(crate + "/"):
                     continue
                 start = time.monotonic()

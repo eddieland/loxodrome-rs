@@ -11,7 +11,7 @@ Set `CHROMIUM` to the browser executable if necessary. No browser automation pac
 
 One case is one [program](generate.mjs) on one park. Each seed gives eight parks, numbered 0 through 7. The next seed gives the next program. A partial final group starts at park 0. The two settings, source runs, languages and hosts never multiply the case count. Run `make test-everywhere seed=3 count=8` to try the first exact limit. In one park, (6,505 mm + 16 mm) / 8 gives 815.125 mm. It exceeds an exact 815 mm. With the default comparison the same reading would pass.
 
-See the [measurements and fault witnesses](results.md) for the original run. These smaller cases exercise the boundaries added after that run.
+The [measurements and fault witnesses](results.md) cover both runs. The following cases exercise the boundaries added since the original run.
 
 | Seed / park | What to check | Fixed replay |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ As in the existing random rules test, the build puts an [example](examples.mjs) 
 
 This checks a small shared language. It cannot prove agreement for arbitrary rules, input data, geometric calculations, fuel budgets or machines. It observes row dependencies, not how often an individual field was fetched.
 
-The ordinary check also replays the small `*.case.json` files separately (`--regressions`). Try `node tests/everywhere/run.mjs --replay tests/everywhere/product.case.json`. One slide links to a post twice. Both sources and the Python and Rust modules read 4503599627370497. The TypeScript module stops in both hosts when the intermediate product must convert to a floating point number for division. Replace the count with 2 and the [smallest rule](precision.case.json) needs just a slide. That reduced TypeScript rule stops on every input, so this one replay uses the execution APIs without a bundled example.
+The ordinary check builds the small `*.case.json` replays in the first batch and counts them separately under `regressions`. Run just these files with `node tests/everywhere/run.mjs --regressions`. Try `node tests/everywhere/run.mjs --replay tests/everywhere/product.case.json`. One slide links to a post twice. Both sources and the Python and Rust modules read 4503599627370497. The TypeScript module stops in both hosts when the intermediate product must convert to a floating point number for division. Replace the count with 2 and the [smallest rule](precision.case.json) needs just a slide. That reduced TypeScript rule stops on every input, so this one replay uses the execution APIs without a bundled example.
 
 ## Isolate a difference
 
@@ -52,12 +52,18 @@ Substitute the file from the failing run. The [reducer](shrink.mjs) removes rows
 
 ## Plant a single fault at a time
 
-After `make test-everywhere`, run
+After `make test-everywhere`, run the ten review edits against 256 generated cases with
+
+```sh
+.venv/bin/python tests/everywhere/faults.py --review --seed 0 --count 256
+```
+
+Run the original 25 edits with
 
 ```sh
 .venv/bin/python tests/everywhere/faults.py --seed 0 --count 96
 ```
 
-The [script](faults.py) takes a private copy of the relevant source under `target/`. It builds with Cargo offline and first compares unmodified copies. Each edit must match exactly once. The ten compiler edits change the translator that builds the Python and TypeScript modules. The fifteen engine edits change only the engine loaded in Chromium, leaving Wasmtime as a control. Building the private engine uses incremental compilation, optimization level 1 and no link-time optimization to keep the run short.
+The [script](faults.py) takes a private copy of the relevant source under `target/`. It builds with Cargo offline and first compares unmodified copies. Each edit must match exactly once. The review set has four compiler edits and six engine edits. The original set has ten and fifteen respectively. Compiler edits change the translator that builds the Python and TypeScript modules. Engine edits change only the engine loaded in Chromium, leaving Wasmtime as a control. Building the private engine uses incremental compilation, optimization level 1 and no link-time optimization to keep the run short.
 
 Every edit starts from restored source. Each group ends with another clean build and comparison. After the first build the script reuses checked source files, compiler inputs and Rust modules. It recompiles the Python and TypeScript modules on every turn. The ordinary example checks run on the initial clean build. Only an unexpected difference on a generated map in an affected host counts as detecting a fault. A missed edit, a build error, an incomplete run, a refusal or a surviving fault fails the command.
