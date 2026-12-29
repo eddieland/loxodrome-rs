@@ -63,6 +63,7 @@ def run(args: argparse.Namespace) -> int:
 
 def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int:
     previous = None
+    published: Record = {}
     while True:
         current = watch.inputs()
         if state is None and previous == current:
@@ -78,6 +79,13 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
             continue
         except (SchemaError, ValueError, OSError) as error:
             result = {"build": {"error": str(error)}}
+        # A write anywhere on an import path can require a new build.
+        # Don't queue a duplicate reply for an unrelated file just before
+        # the author's next save. Direct saves always get a reply.
+        if previous and current == dict(previous, generation=current["generation"]):
+            if json.dumps(dict(result, calls=0)) == json.dumps(dict(published, calls=0)):
+                previous = current
+                continue
         report = result.get("judge", {})
         good = bool(report) and not report["problems"]
         changes = _diff(last, result) if good else []
@@ -86,7 +94,7 @@ def _loop(watch: _Watch, last: Record, state: Path | None, machine: bool) -> int
         # final output before moving the comparison point forward.
         if state is None and (current != watch.inputs() or Path(".git/index.lock").exists()):
             continue
-        previous = current
+        previous, published = current, result
         if good:
             last = result
             if state:
@@ -139,6 +147,9 @@ class _Watch:
         if not self.fresh and self.monitor is None:
             paths = [self.alias, self.rows, *([self.profile] if self.profile else [])]
             self.monitor = Inputs(self.work, paths)
+        event = {}
+        if self.monitor:
+            event = dict(generation=self.monitor.poll(), request=self.monitor.request)
         # The override lives under target/, outside the observed source tree.
         override = None
         try:
@@ -146,8 +157,8 @@ class _Watch:
         except FileNotFoundError:
             pass
         except OSError as error:
-            return dict(generation=self.monitor.poll() if self.monitor else 0, error=str(error))
-        return dict(generation=self.monitor.poll() if self.monitor else 0, override=override, path=self.override)
+            return dict(event, error=str(error))
+        return dict(event, override=override, path=self.override)
 
     def inputs(self) -> Record:
         return dict(folders={}, **self.primary())
@@ -165,6 +176,8 @@ class _Watch:
             rows = build._map(self.alias.parent.parent, None, "watch")
             assert rows is not None
             self.rows = rows
+        if self.monitor:
+            self.monitor.direct.update((self.file.absolute(), self.settings.absolute(), self.rows.absolute()))
         if current != self.inputs():
             raise _Changed
         try:

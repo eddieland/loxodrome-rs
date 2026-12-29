@@ -350,6 +350,22 @@ def test_superseded_save_and_killed_build(tmp_path: Path) -> None:
             _compare(root, proc, "recover" if kill else "supersede")
 
 
+def test_unrelated_install_does_not_queue_an_old_answer(tmp_path: Path) -> None:
+    root = tmp_path / "park"
+    external = tmp_path / "site-packages"
+    external.mkdir()
+    unrelated = external / "pavilion.py"
+    unrelated.write_text("TREES = 3\n")
+    with _watch(root, RULE) as proc:
+        _compare(root, proc, "start")
+        unrelated.write_text("TREES = 4\n")
+        assert proc.stdout and not select.select([proc.stdout], [], [], 2)[0]
+        settings = RULE.with_suffix(".toml")
+        (root / settings).write_text("trial = true\n" + settings.read_text())
+        changed, _ = _compare(root, proc, "trial")
+        assert changed["judge"]["tried"]["findings"]
+
+
 if __name__ == "__main__":
     test = ["post_clear", "post_load", "post_near", "post_room"]
     with ThreadPoolExecutor(max_workers=4) as pool:

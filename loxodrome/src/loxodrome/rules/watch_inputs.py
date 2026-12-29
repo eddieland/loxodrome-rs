@@ -54,6 +54,11 @@ class Inputs:
         self.generated = {paths[0].absolute().parent.parent / f"kinds.{ext}" for ext in ("py", "ts")}
         self.search = {Path(p).absolute() for p in sys.path[1:]}
         self.host = {Path(sys.executable), Path(_loxodrome_rs.__file__), Path(__file__).parent}
+        self.direct = self.paths.copy()
+        self.direct.update(
+            (paths[0].with_suffix(".toml").absolute(), paths[0].absolute().parent.parent / "schema.toml")
+        )
+        self.request = 0
         self.generation = 0
         self.restart = False
         self.fd = -1
@@ -238,6 +243,8 @@ class Inputs:
                 self.contents = {}
             if before != self.contents:
                 self.generation += 1
+                if any(before.get(p) != self.contents.get(p) for p in self.direct):
+                    self.request += 1
                 if before:
                     self.restart |= any(
                         self._loaded(p)
@@ -261,6 +268,7 @@ class Inputs:
                         continue
                     if wd in self.files:
                         self.generation += 1
+                        self.request += int(self.files[wd] in self.direct)
                         self.restart |= self._loaded(self.files[wd])
                         continue
                     folder = self.dirs[wd]
@@ -270,6 +278,7 @@ class Inputs:
                     if self._ignore(path):
                         continue
                     self.generation += 1
+                    self.request += int(path in self.direct)
                     self.restart |= self._loaded(path)
                     rescan |= bool(mask & (_ISDIR | _DELETE_SELF | _MOVE_SELF)) or path.is_symlink()
                     if mask & (_MOVED_TO | _CREATE | _ATTRIB) and path.is_file():
