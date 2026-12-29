@@ -247,6 +247,12 @@ def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
         with kinds.open("r+b"):  # Check actual write access without truncating.
             pass
     with TemporaryDirectory(dir=cache) as folder:
+        # Finish writing in private. Once published, even our own inode may hold an edit.
+        staged = Path(folder) / "source"
+        with open(staged, "xb", opener=lambda path, flags: os.open(path, flags, mode)) as output:
+            output.write(content)
+            if previous is not None:
+                os.fchmod(output.fileno(), mode)
         # Stage the rollback before changing either file.
         rollback = Path(folder) / "previous"
         if receipt.exists():
@@ -261,7 +267,7 @@ def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
                 (cache / bytecode.name).unlink(missing_ok=True)
         stamp.replace(receipt)
         try:
-            _install(kinds, previous, content, mode, cache)
+            _install(kinds, previous, staged, mode, cache)
         except (OSError, SchemaError):
             if rollback.exists():
                 rollback.replace(receipt)
@@ -270,7 +276,35 @@ def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
             raise
 
 
-def _install(kinds: Path, previous: bytes | None, content: bytes, mode: int, cache: Path) -> None:
+def _move_new(source: Path, target: Path) -> None:
+    """Install a complete file only if the name is still free, including on rollback."""
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Filesystems without hard links need an exclusive rename.
+        if sys.platform == "win32":
+            source.rename(target)
+            return
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        src, dst = os.fsencode(source), os.fsencode(target)
+        if sys.platform == "linux" and hasattr(libc, "renameat2"):
+            result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
+        elif sys.platform == "darwin":
+            result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
+        else:
+            raise
+        if result:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), target) from None
+    else:
+        source.unlink()
+
+
+def _install(kinds: Path, previous: bytes | None, staged: Path, mode: int, cache: Path) -> None:
     saved = None
     if previous is not None:
         # Keep the displaced inode. Even an editor holding it open can still save to it.
@@ -280,24 +314,18 @@ def _install(kinds: Path, previous: bytes | None, content: bytes, mode: int, cac
         except OSError:
             saved.parent.rmdir()
             raise
-    created = None
     try:
         if saved is not None and (
             saved.is_symlink() or saved.read_bytes() != previous or S_IMODE(saved.stat().st_mode) != mode
         ):
             raise SchemaError(f"{kinds} changed during generation.")
-        with open(kinds, "xb", opener=lambda path, flags: os.open(path, flags, mode)) as output:
-            created = os.fstat(output.fileno())
-            output.write(content)
-            if saved is not None:
-                os.fchmod(output.fileno(), mode)
-    except (OSError, SchemaError) as error:
-        if created is not None and kinds.exists() and os.path.samestat(kinds.lstat(), created):
-            kinds.unlink()
+        _move_new(staged, kinds)
+    except (OSError, SchemaError):
         if saved is not None:
-            if kinds.exists() or kinds.is_symlink():
+            try:
+                _move_new(saved, kinds)
+            except OSError as error:
                 raise SchemaError(f"Could not refresh {kinds}. Recover the displaced file from {saved}.") from error
-            saved.rename(kinds)
             saved.parent.rmdir()
         raise
 

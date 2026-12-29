@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -516,3 +517,66 @@ def test_edited_after_import_gives_a_usable_command(tmp_path: Path, monkeypatch:
         with pytest.raises(SchemaError, match="kinds.py.*Move it aside.*lox check 'east gate'"):
             schema_at(folder)
         assert kinds.read_bytes() == b"# park entrance"
+
+
+@pytest.mark.parametrize("when", ["write", "invalidate", "restore", "install"])
+def test_refresh_never_removes_a_late_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delitem(sys.modules, "kinds", raising=False)
+    schema = tmp_path / "schema.toml"
+    kinds = tmp_path / "kinds.py"
+    schema.write_text(CATALOG)
+    schema_at(tmp_path)
+    original = kinds.read_bytes()
+    monkeypatch.delitem(sys.modules, "kinds")
+    schema.write_text(CATALOG.replace("version = 1", "version = 2"))
+    first, second = b"# east entrance", b"# west entrance"
+    exposed = False
+    chmod, unlink, rename, link = os.fchmod, Path.unlink, Path.rename, os.link
+
+    def changing(fd: int, mode: int) -> None:
+        nonlocal exposed
+        if when == "write" and kinds.exists() and os.path.samestat(kinds.stat(), os.fstat(fd)):
+            exposed = True
+            kinds.write_bytes(first)
+        chmod(fd, mode)
+
+    def clearing(path: Path, missing_ok: bool = False) -> None:
+        if when == "invalidate" and path.suffix == ".pyc":
+            kinds.write_bytes(first)
+            raise PermissionError("cache is read-only")
+        unlink(path, missing_ok=missing_ok)
+
+    def moving(path: Path, target: Path) -> Path:
+        if path == kinds and when == "restore":
+            kinds.write_bytes(first)
+        if target == kinds:
+            kinds.write_bytes(second)
+        return rename(path, target)
+
+    def linking(path: Path, target: Path, *, follow_symlinks: bool = True) -> None:
+        if target == kinds and when in ("restore", "install"):
+            kinds.write_bytes(second)
+        link(path, target, follow_symlinks=follow_symlinks)
+
+    with (
+        patch.object(os, "fchmod", changing),
+        patch.object(Path, "unlink", clearing),
+        patch.object(Path, "rename", moving),
+        patch.object(os, "link", linking),
+    ):
+        if when == "write":
+            schema_at(tmp_path)
+            monkeypatch.delitem(sys.modules, "kinds")
+        elif when == "invalidate":
+            with pytest.raises(PermissionError):
+                schema_at(tmp_path)
+            assert kinds.read_bytes() == first
+            return
+        else:
+            with pytest.raises(SchemaError, match="Recover"):
+                schema_at(tmp_path)
+    [saved] = tmp_path.glob("__pycache__/kinds-*/original")
+    assert not exposed
+    assert saved.read_bytes() == (first if when == "restore" else original)
+    assert kinds.read_bytes() == (printed("python", schema).encode() if when == "write" else second)
