@@ -1101,3 +1101,59 @@ fn table_load_keeps_the_whole_maps_evidence_on_a_piece() {
   assert_eq!(loaded.incomplete, incoming);
   assert_eq!(loaded.blocked_incoming(0, 3), Some(("unknown_incoming", "B".into())));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_second_table_load_leaves_live_rows_rejections_and_readings_intact() {
+  use crate::map::{Batch, Cells, Text};
+
+  let map = open();
+  // The rejected line makes the next line's source row differ from its
+  // storage row. A long plan also lets us exercise the projection cache.
+  let mut paths = Batch {
+    kind: 0,
+    ids: vec!["short", "path"],
+    starts: vec![0, 1, 17],
+    lat_ndeg: vec![0; 17],
+    lon_ndeg: (0..17).map(|i| i * 1000).collect(),
+    ..Batch::default()
+  };
+  let plan = map.schema.of(0).find(|p| p.geometry()).unwrap();
+  paths
+    .survey
+    .fail(1, "path", plan, Some((0, 16, Value::Null)), "Missing heights".into());
+  let things = Batch {
+    kind: 2,
+    ids: vec!["A", "B"],
+    starts: vec![0, 0, 0],
+    cells: vec![
+      (0, Cells::Numbers(vec![7., 8.])),
+      (1, Cells::Texts(vec![Text::Is("x"), Text::Is("y")])),
+      (2, Cells::Links(vec![Some((0, 1)), Some((1, 0))], vec!["B"])),
+    ],
+    ..Batch::default()
+  };
+  let mut session = crate::session::Session::default();
+  session.hold_map(map);
+  let map = session.load_tables(&[paths, things]).unwrap();
+  let path = map.ids.find("path").unwrap();
+  let a = map.ids.find("A").unwrap();
+  let b = map.ids.find("B").unwrap();
+  let from = drawn_at(0., 0., 0., [0., 0.]).unwrap();
+  nearest(map, &Home::at(&from), path, &from).unwrap();
+  let snapshot = map.snapshot().unwrap();
+  let check = |map: &Map| {
+    assert_eq!(map.source_row(path), Some(2));
+    assert_eq!(map.omitted[0].id, "short");
+    assert_eq!(map.validation("").unwrap().findings.len(), 2);
+    assert_eq!(map.number(a, 0), 7.);
+    assert_eq!(map.texts.name(map.text(b, 1)), "y");
+    assert_eq!(map.links(a, 2).unwrap(), [b]);
+    assert_eq!(map.links(b, 3).unwrap(), [a]);
+    assert!(map.projected.borrow().is_some());
+    assert_eq!(map.snapshot().unwrap(), snapshot);
+  };
+  check(map);
+  assert!(session.load_tables(&[]).unwrap_err().contains("fresh map"));
+  check(session.map().unwrap());
+}
