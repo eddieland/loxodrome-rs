@@ -139,6 +139,13 @@ about = "No rule reads it."
 links = "Property"
 about = "No rule reads it."
 
+[kind.Permit]
+about = "Permission to open a ride."
+
+[kind.Permit.signed]
+holds = "yes or no"
+about = "Has the inspector signed it?"
+
 [measure.drops]
 about = "How far each part of a line goes down, from one drawn position to the next. Below 0 if it goes up."
 takes = { line = "Chute" }

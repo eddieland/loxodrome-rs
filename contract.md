@@ -44,6 +44,30 @@ For `lox find`, the shared compiler may also write a separate custom section `lo
 - **`reach`**: how far from what is judged it finds what is near, up to 20 km. A rule that does not look leaves it out. `near_place` and `near_thing` give -1 if it asks for more, or from a line that a measurement made, and then `judge_said` is an error, whatever the module made of that. So ask it before another rule judges. It counts from the first end of a link. A search from a linked area must cover its whole footprint, including the border and the even-odd interior. A rule that looks from a thing that a link leads to has less left, and beyond that gets -1 with the reason `beyond_reach`: that can be the fault of the map. So whoever judges only a part of a map brings `reach` and a millimeter around each thing that is judged, or the rule finds nothing there and nobody hears of it. **If what is judged has no place, such as a list, nobody can hold the rule to that**: it looks from each thing that a link leads to, so bring `reach` around all of those. `rule_facts` has it as `reach_um`, and whether what is judged has a place as `has_place`.
 - **`examples`**: positions in meters east and north. What `values` leaves out is not known, and surveyed vertices carry their height as the third coordinate. `expect` has findings, and `{"on": "A", "reason": "missing_value"}` for no verdict. `on` is the escaped key after the rule and its first slash, such as `A/B` for a link or `A@B` for an emission. An empty `expect` requires no findings or gaps. A skipped comparison also satisfies it. To verify a pass, judge the map with pass recording and check the key. At least one example has to have a finding. The engine draws each at four places on Earth, and turns it at three of them. With `"north_up": true` it does not turn it, for a rule that compares with north.
 
+### Findings without a map pin
+
+Use the ordinary default place for a permit. If **every concrete kind in
+the key** declares no geometry, the default gives `"at": null, "no_place": true`.
+Check the first subject, the other end of a judged link and any emitted target.
+Extra names and shown places do not change the key. An explicit pin still
+wins and must resolve. Never substitute a named subject's position.
+
+If any of those kinds declares geometry, including optional or inherited
+geometry, the default still needs the first position of the first subject.
+For a permit linked to a post, give a pin explicitly. The engine cannot
+choose a point on the post for the author. A missing or unusable drawing
+does not change the kind. Keep read failures, schema gaps and invalid pins
+as before. Save the distinction when rechecking a passing measurement.
+A null `at` without `no_place`, as on some schema findings, means the
+position is unavailable. Readers must not infer the kind from that null.
+
+In an example, `{"on":"P","value":1,"at":null}` requires a finding without
+a pin. A coordinate pair still requires a real pin. Keep `at` present on
+findings, omit it on gaps and check named places separately. Format 3
+and core revision 3 stand. No new word or handle is needed. Older engines
+reject the null example when reading the rule. Without such an example
+they can load the module but stop the rule on its first unplaced failure.
+
 ### Package and engine versions
 
 Stable releases of Python `loxodrome` and npm `@eddieland/loxodrome` share a version.
@@ -346,7 +370,7 @@ Its memory then has, at these bytes, little-endian:
 | At | Type | For | What |
 | --- | --- | --- | --- |
 | 16 | `f64`, or `i64` if the limit is a whole number | 0 | The value, in the smallest unit |
-| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` |
+| 24 | `i32` | 0 | The place that a finding points at. Below 0: the first position of `first` or [no pin](#findings-without-a-map-pin) |
 | 28 | `i32` | 0 | Below 1: nothing more to show. Else the address of a list: how many (`i32`), 4 bytes of anything, the address (`i32`) of the entries. Each has 16 bytes: the number in `labels`, and at 8 the place |
 | 32 | `i32` | 2 | The reason: 0 `missing_value`, 1 `missing_link`, 2 `missing_thing`, 3 `missing_height`, 4 `too_short`, 5 `not_in_data`, 6 as a measurement said, 7 `beyond_reach`, 8 `arithmetic`, 9 `cannot_measure`, 10 `horizon` |
 | 36 | `i32` | 2 | What the next number is: 0 a text, 1 a thing, 2 a thing that lacks a property |

@@ -4,7 +4,8 @@ const ll = p=>[p.lon_ndeg,p.lat_ndeg];
 const degrees = p=>p.map(x=>(x/1e9).toFixed(9)+"°").join(", ");
 const all = Object.values(sets).flat();
 const land = [...byId.values(),...context].filter(t=>t.points?.length);
-const origin = land[0]?.points[0] || ll(all.find(f=>f.at)?.at || {lon_ndeg:0,lat_ndeg:0});
+const firstPin = all.find(f=>f.at)?.at;
+const origin = land[0]?.points[0] || (firstPin && ll(firstPin));
 function plane([lon0,lat0]) {
   const rad = Math.PI/180e9, e2 = 0.0066943799901413165;
   const sin0 = Math.sin(lat0*rad), cos0 = Math.cos(lat0*rad);
@@ -22,7 +23,7 @@ function plane([lon0,lat0]) {
     return [x*stretch,y*stretch];
   };
 }
-const xy = plane(origin);
+const xy = origin && plane(origin);
 for (const t of land) {
   t.coords=t.points;
   t.points=t.coords.map(xy);
@@ -86,6 +87,8 @@ function scaleBar(k,w,h) {
 }
 
 function evidence(f) {
+  // A named subject can have a drawing without supplying a pin for this key.
+  if (f.no_place) return null;
   const things = [...new Set(f.subjects.map(id=>byId.get(id)).filter(t=>t?.points))];
   const at = f.at ? ll(f.at) : things[0]?.coords[0];
   if (!at) return null;

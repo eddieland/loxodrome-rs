@@ -86,7 +86,7 @@ try {
   // and the inspection's own hashes must both allow the list and the plan.
   const sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
   const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
-  async function embedded(sample = false) {
+  async function embedded(sample = false, permit = false) {
     const render = spawnSync(".venv/bin/python", ["-c", `
 import sys
 from pathlib import Path
@@ -106,6 +106,12 @@ sys.stdout.buffer.write(page(sample(data, 0) if limited else data, embedded=True
     assert.equal(await report.locator("#print, #sheets").count(), 0);
     assert.match(await report.locator("dialog[open]").innerText(), /printed sheet/);
     await report.locator("#close").click();
+    if (permit) {
+      await report.locator("#rule").selectOption("permit.signed");
+      assert.match(await report.locator("#inspection").innerText(), /No map pin/);
+      assert.equal(await current.locator("td").nth(1).innerText(), "P");
+      return;
+    }
     if (sample) {
       assert.match(await report.locator(".sample").innerText(), /3 findings.*omitted/);
       assert.equal(await report.locator("[data-set=Findings] code").innerText(), "3");
@@ -149,6 +155,28 @@ sys.stdout.buffer.write(page(sample(data, 0) if limited else data, embedded=True
       await report.locator("#switch").click();
     }
   }
+  copyFileSync("tests/park/rules/permit_signed.toml", join(park, "rules/permit_signed.toml"));
+  writeFileSync(join(park, "rules/permit_signed.py"),
+    readFileSync("tests/park/rules/permit_signed.py", "utf8").replace("tests.park.kinds", "park.kinds"));
+  const permits = spawnSync(resolve(".venv/bin/lox"), ["report", "park", "--map", resolve("tests/park/permits.json"),
+    "--out", out], { cwd: folder });
+  assert.equal(permits.status, 4, permits.stderr.toString());
+  await page.setContent('<iframe width="1300" height="800" sandbox="allow-scripts"></iframe>');
+  await page.locator("iframe").evaluate((frame, source) => { frame.srcdoc = source; }, readFileSync(out, "utf8"));
+  await report.locator("#rule").selectOption("permit.signed");
+  await report.locator("#severity").selectOption("error");
+  await report.locator("#query").fill("permit.signed/P");
+  assert.equal(await current.locator("td").nth(1).innerText(), "P");
+  assert.match(await report.locator("#inspection").innerText(), /No map pin/);
+  await report.locator("#switch").click();
+  assert.match(await report.locator("#detail").innerText(), /No map pin/);
+  assert.equal(await report.locator("#focus").isDisabled(), true);
+  assert.equal(await report.locator(".marker, .pin").count(), 0);
+  await report.locator("#query").fill("no matches");
+  await body.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  assert.match(await report.locator("#sheets .fault[data-fault]").textContent(), /No map pin/);
+  assert.doesNotMatch(await report.locator("#sheets").textContent(), /0\.000000000°/);
+  await embedded(false, true);
   assert.deepEqual(faults, []);
 } finally {
   await browser.close();

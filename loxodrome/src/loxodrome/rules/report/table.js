@@ -59,6 +59,7 @@ function renderList(rows,groups) {
   };
 }
 function locationRows(f) {
+  if (f.no_place) return html`<p>No map pin. The kinds in this key have no geometry.</p>`;
   if (!f.plan) return "";
   const {places,ends} = f.plan;
   const offsetsHelp = local && places.length>1;

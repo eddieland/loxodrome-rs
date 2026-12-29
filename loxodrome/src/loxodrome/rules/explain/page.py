@@ -64,7 +64,7 @@ def _xy(p: Record) -> XY:
 def _plan(a: Record) -> str:
     things = [t for t in a["things"] if t["points"]]
     if not things:
-        return "<p>No accepted drawing for this key.</p>"
+        return "" if a.get("no_place") else "<p>No accepted drawing for this key.</p>"
     points = [_xy(p) for t in things for p in t["points"]]
     full = full_readings(a)
     reads = a.get("reads", [])

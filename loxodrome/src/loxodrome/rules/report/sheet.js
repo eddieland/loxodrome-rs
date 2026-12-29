@@ -5,10 +5,11 @@ paper.id="sheets";
 document.body.append(paper);
 const folio = n=>String(n).padStart(2,"0");
 const box = html`<span class="box"></span>`;
-const guide = html`<div class="guide">North up · each plan fitted separately · ${local?"metres east and north of "+degrees(origin):"longitude, latitude"}</div>
+const guide = html`<div class="guide">${all.some(f=>f.plan) ?
+  "North up · each plan fitted separately · "+(local?"metres east and north of "+degrees(origin):"longitude, latitude") : "No map pins"}</div>
   <div class="fault labels"><b>No.</b><b>Subjects and pin</b><b>Plan</b><b>Measured</b><b>Limit</b><b>Difference</b><b>Check</b></div>`;
 function fault(f,mixed) {
-  const position = !f.plan ? "Unplaced" : local ? offsets(f.plan.pin) : degrees(f.plan.places[0][1]);
+  const position = f.no_place ? "No map pin" : !f.plan ? "Unplaced" : local ? offsets(f.plan.pin) : degrees(f.plan.places[0][1]);
   return html`<div class="fault" data-fault="${f.number}">
     <b class="num">${f.number}</b>
     <div class="place"><strong>${ids(f)}</strong> ${f.kind}

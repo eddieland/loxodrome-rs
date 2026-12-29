@@ -252,8 +252,11 @@ impl Rule {
       Ok(None) => "pass",
       Err(_) => "gap",
     };
-    let mut note =
-      json!({"status":status,"subjects":subjects,"at":pin(first,place),"explicit":place>=0,"shown":self.shown});
+    let at = pin(first, second, emitted, place);
+    let mut note = json!({"status":status,"subjects":subjects,"at":at,"explicit":place>=0,"shown":self.shown});
+    if at == Some(Value::Null) {
+      note["no_place"] = true.into();
+    }
     if let Some(b) = bound {
       note["bound"] = json!({"direction":if b.direction==1 {"lower"} else {"upper"},"reason":b.gap.0,"about":b.gap.1});
     }

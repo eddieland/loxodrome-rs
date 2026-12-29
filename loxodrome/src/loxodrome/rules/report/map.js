@@ -23,7 +23,7 @@ function mapDetail(f,focus) {
   if (focus && f?.plan) focusOn([f]);
   else if (focus) view=home;
   $("#focus").disabled = !f?.plan;
-  const hint = f?.plan ? (f.at?"Pin":"Subject start")+" · "+degrees(f.plan.places[0][1]) : "No map position";
+  const hint = f?.no_place ? "No map pin" : f?.plan ? (f.at?"Pin":"Subject start")+" · "+degrees(f.plan.places[0][1]) : "No map position";
   $("#detail").scrollTop=0;
   put($("#detail"),!f ? "No result selected." : html`
     ${f.plan ? plan(f,true) : ""}
@@ -92,6 +92,10 @@ function marker({x,y,items},i) {
 function draw() {
   if (!view || !onMap) return;
   const svg = $("#drawing"), to = project(view,width,height);
+  if (!bounds.length) {
+    put(svg,text([width/2,height/2],"No map positions"));
+    return;
+  }
   const things = selected?.plan?.things || [];
   const close = view.focused || view.k > home.k*2.7;
   svg.classList.toggle("overview",!close);
@@ -156,6 +160,10 @@ mount(html`<section id="plot" aria-label="Plan">
 </section><aside aria-label="Selected result" aria-live="polite"></aside>`);
 if (fatal) return;
 const svg = $("#drawing");
+if (!bounds.length) {
+  for (const button of document.querySelectorAll("#bar button")) button.disabled=true;
+  svg.setAttribute("aria-label","No map positions");
+}
 function resize(paint=true) {
   if (!onMap) return;
   width=svg.clientWidth;
@@ -213,7 +221,7 @@ svg.onpointermove=e=>{
 };
 svg.onpointerup=e=>{
   touches.delete(e.pointerId);
-  if (tap && clusters[tap.i]) inspect(tap.i);
+  if (tap && clusters?.[tap.i]) inspect(tap.i);
   tap=null;
 };
 svg.onlostpointercapture=e=>{touches.delete(e.pointerId);tap=null;};

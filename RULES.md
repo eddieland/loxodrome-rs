@@ -34,7 +34,7 @@ See the [park survey guide](docs/geometry.md) for named geometry. In examples dr
 | Two linked things, or how near they are to each other | [`post_near`](tests/park/rules/post_near.py) |
 | A count or a sum over all links of a thing | [`post_load`](tests/park/rules/post_load.py) |
 | Something must never happen | Count occurrences as in `post_load` and use `AtMost("max_faults")` with `max_faults = 0`. |
-| A kind with no drawing | Omit geometry as for [`Corner`](tests/park/schema.toml), use `draw(Corner, "C")` and pin the measurement with `.at(…)` on a linked thing. |
+| A kind with no drawing | [`permit_signed`](tests/park/rules/permit_signed.py) uses `fails("P", 1)` in Python and TypeScript, `.fails("P", 1, None)` in Rust. For a link to a drawn thing, supply a pin. |
 | Compare two versions of a map | Put old and new rows with distinct ids in one snapshot. Link each new row to its old one and compare the pair as in [`post_near`](tests/park/rules/post_near.py). |
 | The worst stretch along a line, or a slope or another ratio | [`chute_steep`](tests/park/rules/chute_steep.py) |
 | The least room between two sides | [`post_passage`](tests/park/rules/post_passage.py) |

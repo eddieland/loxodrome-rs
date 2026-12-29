@@ -39,6 +39,8 @@ Give maps and edits `"crs":"OGC:CRS84"`. Use integer nanodegrees,
 longitude first. Supply units for quantities. Give `[]` for a known
 empty table. Check schema changes before replacing the old layout.
 Rebuild the schema and modules together.
+Use `fails("P", 1)` for a finding without a pin only when no kind in
+the key declares geometry. A missing drawing still needs attention.
 
 The skills are linked in this checkout. For other projects see
 [how to install them](docs/skills.md).

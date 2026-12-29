@@ -56,6 +56,8 @@ values. It repeats until no such step keeps the failure or time runs out. Repeat
 
 A reference finding can omit `at` if the subject has a vertex to use in the example.
 An explicit `"at": null` means the finding has no pin, even if the subject has a drawing.
+Add `"no_place": true` with that null to request a pinless example.
+Fuzz checks that all ids in the key belong to kinds without geometry.
 A pin at longitude and latitude zero is a real point. When a finding cannot be placed,
 the command exits with 2 and explains why in the rule's `incomplete` field.
 In `--json`, read `failure.map`, `failure.actual`, `failure.expected` and `failure.differences`

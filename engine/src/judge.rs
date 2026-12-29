@@ -839,11 +839,22 @@ pub(crate) fn position(place: i32) -> Option<Value> {
   (!lat.is_nan()).then(|| json!({ "lat_ndeg": lat as i64, "lon_ndeg": lon as i64 }))
 }
 
-fn pin(first: i32, place: i32) -> Option<Value> {
+// Keep Some(null) distinct from a failed lookup, including when replaying a
+// pass as a finding. Only the subjects in the key decide the default, never
+// extra names.
+fn pin(first: i32, second: i32, emitted: Option<Target<'_>>, place: i32) -> Option<Value> {
   if place >= 0 {
     return position(place);
   }
-  position(session::place_on(first, 0))
+  position(session::place_on(first, 0)).or_else(|| {
+    with(|s| {
+      let map = s.map()?;
+      (map.without_geometry(first as Thing)
+        && (second == -1 || map.without_geometry(second as Thing))
+        && emitted.is_none_or(|(target, _)| map.without_geometry(target.other as Thing)))
+      .then_some(Value::Null)
+    })
+  })
 }
 
 impl Rule {
@@ -1361,7 +1372,8 @@ impl Rule {
 
   fn measured(&mut self, value: f64, place: i32, emitted: Option<Target<'_>>) -> Result<i32, String> {
     if self.saving() {
-      let at = pin(self.now.ok_or("nothing is judged")?.0, place);
+      let (first, second) = self.now.ok_or("nothing is judged")?;
+      let at = pin(first, second, emitted, place);
       let (named, numbers) = with(|s| {
         let names = emitted.map_or(s.named(), |(_, named)| named);
         (names.to_vec(), s.call.numbers.clone())
@@ -1556,7 +1568,7 @@ impl Rule {
         .map(|at| (at, None)),
     );
     let at = saved
-      .unwrap_or_else(|| pin(first, place))
+      .unwrap_or_else(|| pin(first, second, emitted, place))
       .ok_or_else(|| format!("{} has no place, so say where the finding points", id(first)))?;
     let rule = &self.section.rule;
     let (key, subjects) = self.identity(first, second, emitted);
@@ -1572,6 +1584,9 @@ impl Rule {
       "limit":limit,
       "shown": std::mem::take(&mut self.shown),
     });
+    if at.is_null() {
+      finding["no_place"] = true.into();
+    }
     if breach.slot == 0
       && let Some(bound) = bound
     {
