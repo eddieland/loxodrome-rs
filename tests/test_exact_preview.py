@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 SCHEMA = """
 name = "park"
 version = 1
@@ -63,7 +65,7 @@ def gates(root: Path) -> None:
     )
 
 
-def rules(root: Path, exact: bool) -> None:
+def rules(root: Path, exact: bool, only: tuple[str, ...] = ()) -> None:
     for name, sense, unit, edge, good, bad in [
         ("wide", "AtMost", "mm", 1234, [1234], [1235]),
         ("narrow", "AtLeast", "cm", 123, [123], [122]),
@@ -72,6 +74,8 @@ def rules(root: Path, exact: bool) -> None:
         ("band", "Band", "mm", 1234, [1234, 1238], [1235, 1237]),
         ("spare", "AtMost", "mm", 1600, [1600], [1601]),
     ]:
+        if only and name not in only:
+            continue
         field, quantity = ("turn", "Angle") if unit == "deg" else ("width", "Length")
         limit = f"edge_{unit}"
         upper = ', "top_mm"' if name == "band" else ""
@@ -174,10 +178,68 @@ def test_unavailable_and_unobserved_are_never_unchanged(tmp_path: Path) -> None:
     (tmp_path / "rules/old.wasm").write_bytes(b"no rule section")
     (tmp_path / "map.json").write_text('{"crs":"OGC:CRS84","gate":[]}')
     preview = json.loads(run(tmp_path, PREVIEW, "--json", code=1))["exact_preview"]
-    assert {r["file"] for r in preview["unavailable"]} == {"rules/below.py", "rules/old.wasm"}
+    assert {r["file"] for r in preview["unavailable"]} == {"rules/below.py"}
     assert len(preview["rules"]) == 5
     assert all(r["compared"] == 0 and r["limits"][0]["changed"] is None for r in preview["rules"])
     assert "no readings to compare" in run(tmp_path, PREVIEW, code=1)
     for flag in ["--spill", "--keep"]:
         assert run(tmp_path, PREVIEW, flag, "park.lox", code=2) == ""
         assert not (tmp_path / "park.lox").exists()
+
+
+def gate_cases(root: Path, *names: str) -> None:
+    gates(root)
+    rules(root, False, names)
+    data = json.loads((root / "map.json").read_text())
+    data["gate"] = [
+        dict(id=name, width=width, staffed=False, geometry=[i, 0])
+        for i, (name, width) in enumerate([("near", 1234.2), ("over", 1235), ("far", 1300.2)])
+    ]
+    (root / "map.json").write_text(json.dumps(data))
+
+
+def compile_wide(root: Path, name: str) -> None:
+    subprocess.run(
+        [sys.executable, "-m", "loxodrome.rules.command", "compile", "rules/wide.py", "--out", f"rules/{name}.wasm"],
+        cwd=root,
+        check=True,
+    )
+
+
+def test_preview_ignores_unrelated_compiled_rules(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide", "spare")
+    compile_wide(tmp_path, "wide")
+    (tmp_path / "rules/wide.py").unlink()
+    ordinary = json.loads(run(tmp_path, "--json", code=0))
+    report = json.loads(run(tmp_path, "--json", PREVIEW, code=0))
+    preview = report.pop("exact_preview")
+    assert report == ordinary
+    assert [r["rule"] for r in preview["rules"]] == ["gate.spare"]
+
+
+@pytest.mark.parametrize("jobs", ["1", "4"])
+def test_backup_cannot_replace_a_source_rule(tmp_path: Path, jobs: str) -> None:
+    gate_cases(tmp_path, "wide")
+    compile_wide(tmp_path, "backup")
+    (tmp_path / "rules/backup.toml").write_text('severity="warning"\nedge_mm=1300\nwhy="Wider opening"\n')
+    args = ["--json", "--record-passes", "--jobs", jobs]
+    ordinary = json.loads(run(tmp_path, *args))
+    assert {f["key"] for f in ordinary["findings"]} == {"gate.wide/over", "gate.wide/far"}
+    report = json.loads(run(tmp_path, PREVIEW, *args))
+    preview = report.pop("exact_preview")
+    assert report == ordinary
+    assert not preview["unavailable"]
+    [rule] = preview["rules"]
+    assert [(c["key"], c["limits"][0]["value"]) for c in rule["changes"]] == [("gate.wide/near", 1234)]
+
+
+def test_preview_compiles_the_formatted_copy(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide")
+    source = tmp_path / "rules/wide.py"
+    original = source.read_text().replace("return Measured(gate.width)", "return Measured(gate.width);")
+    source.write_text(original)
+    report = json.loads(run(tmp_path, PREVIEW, "--json"))
+    assert source.read_text() == original
+    assert report.pop("exact_preview")["rules"][0]["changes"][0]["key"] == "gate.wide/near"
+    assert report == json.loads(run(tmp_path, "--json"))
+    assert "gate.wide/over" in [f["key"] for f in report["findings"]]

@@ -67,7 +67,8 @@ lox judge . --map map.json --preview-exact --json
 For Rust and TypeScript sources in a checkout, use
 `make judge use=FOLDER map=FILE preview_exact=1`. Add `json=1` for JSON.
 Make takes one source per stem in Python, Rust, TypeScript order.
-You can also put compiled `.wasm` rules and adjacent settings in `rules/`.
+Folder judgements ignore compiled rules in `rules/`. To check compiled
+modules directly, use `lox-judge --preview-exact SCHEMA.json MAP.json RULE.wasm`.
 With a module alone you may not know whether rounding was deliberate.
 
 A gate 1234.2 mm wide passes a maximum of 1234 mm today. The preview
