@@ -199,7 +199,7 @@ pub fn report(rule: &Rules, ways: &[Way], source: &Path, maps: &[String]) -> Val
     "split_ms": split.iter().map(|(name, ms)| ((*name).to_owned(), json!(round(*ms)))).collect::<serde_json::Map<_, _>>(),
     "in_no_line": share(nowhere, ticks), "lines": lines, "functions": functions.collect::<Vec<_>>(),
     "language": inside.iter().take(5).map(|(name, part)| json!({ "name": name, "share": share(*part, ticks) })).collect::<Vec<_>>(),
-    "words": asked, "measurements": costs.collect::<Vec<_>>(), "again": again,
+    "words": asked, "measurements": costs.collect::<Vec<_>>(), "again": again, "across": across(stacks, ways, ticks, to_ms),
     "each": each(&rule.each, maps),
   })
 }
@@ -319,4 +319,59 @@ pub fn round(value: f64) -> f64 {
 
 fn share(part: f64, of: f64) -> f64 {
   if of > 0.0 { (part / of * 1e4).round() / 1e4 } else { 0.0 }
+}
+
+// Split each word's sampled cost by the relative time inside actual
+// calls. A hit can be far cheaper than a miss. Stack capture, interning
+// and the clock of the count pass never enter the baseline.
+fn across(stacks: &Stacks, ways: &[Way], ticks: f64, to_ms: f64) -> Vec<Value> {
+  use crate::look::across::Count;
+  let mut all = Vec::new();
+  for word in 0..crate::words::COUNT {
+    let mut lines = BTreeMap::new();
+    for (&(which, site), count) in &stacks.across {
+      if which == word {
+        let line = ways[site].own.last().map(|at| (&at.file, at.line));
+        let one = lines.entry(line).or_insert_with(Count::default);
+        one.calls += count.calls;
+        one.repeats += count.repeats;
+        one.repeated += count.repeated;
+      }
+    }
+    let repeats = lines.values().map(|one| one.repeats).sum::<u64>();
+    if repeats == 0 {
+      continue;
+    }
+    let calls = lines.values().map(|one| one.calls).sum::<u64>();
+    let elapsed = stacks.word_time[&word];
+    let sampled = stacks
+      .all
+      .iter()
+      .filter(|stack| stack.leaf == Leaf::Word(word))
+      .map(|s| s.ticks)
+      .sum::<f64>();
+    let scale = sampled / elapsed.as_secs_f64().max(1e-9);
+    let cost = lines.values().map(|one| one.repeated).sum::<Duration>().as_secs_f64() * scale;
+    let lines = lines
+      .into_iter()
+      .map(|(site, one)| {
+        let (file, line) = site.unzip();
+        json!({
+          "file": file, "line": line, "calls": one.calls, "repeats": one.repeats,
+          "ms": round(one.repeated.as_secs_f64() * scale * to_ms),
+        })
+      })
+      .collect::<Vec<_>>();
+    all.push(json!({
+      "word": word_at(word).name, "calls": calls, "repeats": repeats,
+      "ms": round(cost * to_ms), "share": share(cost, ticks), "lines": lines,
+    }));
+  }
+  all.sort_by(|a, b| {
+    b["share"]
+      .as_f64()
+      .partial_cmp(&a["share"].as_f64())
+      .unwrap_or(std::cmp::Ordering::Equal)
+  });
+  all
 }

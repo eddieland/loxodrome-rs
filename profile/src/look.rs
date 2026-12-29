@@ -4,6 +4,8 @@
 //! One look at a time, because each of them makes the others slower: how long
 //! each thing takes, which functions are running, and what is asked how often.
 
+pub(crate) mod across;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
@@ -105,6 +107,7 @@ struct Look {
   is_warm: bool,
   asked: Vec<Asked>,
   now: Asked,
+  across: across::Across,
   /// Each question of this judgement: how often, its word, the thing, and from
   /// where it was asked the second time.
   questions: Quick<u64, (u32, usize, i32, usize)>,
@@ -194,6 +197,7 @@ pub fn counts<T>(
   let given = judge();
   let (asked, again, stacks) = look(|look| {
     look.mode = Mode::Nothing;
+    look.across = across::Across::default();
     (
       std::mem::take(&mut look.asked),
       std::mem::take(&mut look.again),
@@ -218,6 +222,7 @@ fn begin(judged: Judged) {
       look.seen = now;
     }
     Mode::Counts => {
+      look.across.begin();
       look.questions.clear();
       look.places.clear();
       look.is_close = look.closely.contains(&judged);
@@ -308,9 +313,11 @@ fn link(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Resul
             asked(&mut caller)?;
             look(|look| look.before(&mut caller));
             loxodrome_host::limit_profile(&mut caller, stringify!($name))?;
+            let start = look(|l| (l.mode == Mode::Counts && !l.closely.is_empty()).then(Instant::now));
             let given = session::$name($($value),*);
+            let elapsed = start.map(|t| t.elapsed());
             loxodrome_host::charge_profile(&mut caller, stringify!($name))?;
-            look(|look| look.after(&mut caller, WORD, &[$(Number::from($value)),*], Number::from(given)));
+            look(|look| look.after(&mut caller, WORD, &[$(Number::from($value)),*], Number::from(given), elapsed));
             loxodrome_host::checked_read(given)
           },
         )?;
@@ -361,18 +368,45 @@ impl Look {
   }
 
   #[inline]
-  fn after(&mut self, caller: &mut Caller<'_, State>, word: usize, given: &[Number], answer: Number) {
+  fn after(
+    &mut self,
+    caller: &mut Caller<'_, State>,
+    word: usize,
+    given: &[Number],
+    answer: Number,
+    elapsed: Option<Duration>,
+  ) {
     match self.mode {
       Mode::Stacks => self.tick(caller.as_context_mut(), Some(word)),
-      Mode::Counts => self.count(caller, word, given, answer),
+      Mode::Counts => self.count(caller, word, given, answer, elapsed),
       Mode::Nothing | Mode::Times => {}
     }
   }
 
-  fn count(&mut self, caller: &mut Caller<'_, State>, word: usize, given: &[Number], answer: Number) {
+  fn count(
+    &mut self,
+    caller: &mut Caller<'_, State>,
+    word: usize,
+    given: &[Number],
+    answer: Number,
+    elapsed: Option<Duration>,
+  ) {
     // A module can also ask something as it starts, which is for no thing.
     if self.now.words.is_empty() {
       return;
+    }
+    if let Some(time) = elapsed {
+      *self.stacks.word_time.entry(word).or_default() += time;
+      if let Some(repeat) = self.across.observe(self.asked.len(), word, given, answer) {
+        let site = self.stacks.here(caller.as_context_mut(), word);
+        let count = self.stacks.across.entry((word, site)).or_default();
+        count.calls += 1;
+
+        if repeat {
+          count.repeats += 1;
+          count.repeated += time;
+        }
+      }
     }
     let about = word_at(word);
     self.now.words[word] += 1;

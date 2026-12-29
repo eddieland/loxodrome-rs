@@ -191,7 +191,7 @@ fn one(out: &mut String, rule: &Value) {
   let words: Vec<_> = words.take(SHOWN).collect();
   if !words.is_empty() {
     out.push_str(
-      "\nWhat it asks the engine: share of the time, times for each thing, and how many of these ask the same again:\n",
+      "\nWhat it asks the engine: share of the time, times for each thing, and how many repeat within a judgement:\n",
     );
     for one in words {
       let again = number(&one["again"]) / number(&one["calls"]).max(1.0);
@@ -214,6 +214,32 @@ fn one(out: &mut String, rule: &Value) {
       count(number(&one["each"])),
       text(&one["name"])
     );
+  }
+  if list(&rule["across"]).next().is_some() {
+    out.push_str("\nRepeated across judgements (estimated time in repeated calls):\n");
+    for one in list(&rule["across"]).take(SHOWN) {
+      let _ = writeln!(
+        out,
+        "  {}  {} of {}  {}",
+        text(&one["word"]),
+        one["repeats"],
+        one["calls"],
+        time(number(&one["ms"]))
+      );
+      for site in list(&one["lines"]).take(SHOWN) {
+        if !site["line"].is_null() {
+          let _ = writeln!(
+            out,
+            "    {}:{}  {} of {}  {}",
+            text(&site["file"]),
+            site["line"],
+            site["repeats"],
+            site["calls"],
+            time(number(&site["ms"]))
+          );
+        }
+      }
+    }
   }
   things(out, &rule["each"]);
   compared(out, rule);

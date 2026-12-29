@@ -36,6 +36,10 @@ fn module_with(version: i32, body: &str, parts: &str, schema: Option<&str>) -> V
       (import "core" "position_count" (func $position_count (param i32) (result i32)))
       (import "core" "place_on" (func $place_on (param i32 i32) (result i32)))
       (import "core" "place_distance" (func $place_distance (param i32 i32) (result f64)))
+      (import "core" "list_new" (func $new (result i32)))
+      (import "core" "list_add" (func $add (param i32 f64) (result i32)))
+      (import "core" "along_open" (func $open (param i32 i32 i32) (result i32)))
+      (import "core" "along_stat" (func $stat (param i32 i32 f64) (result f64)))
       (memory (export "memory") 1)
       (global $calls (mut i32) (i32.const 0))
       (func (export "judge") (param $one i32) (param $other i32) (result i32) (local $n i32)
@@ -342,4 +346,30 @@ fn a_cost_says_if_it_grows_faster_than_a_thing() {
   );
   let twice = twice(&each).expect("it is steep");
   assert!((3.5..4.5).contains(&twice), "{twice}");
+}
+
+#[test]
+fn repeated_profiles_depend_on_the_lines_and_arguments_not_the_handles() {
+  let body = r#"
+    (local.set $n (call $new))
+    (drop (call $add (local.get $n) (f64.const 0)))
+    (local.set $n (call $open (i32.const 0) (local.get $n) (local.get $n)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 0) (f64.const 0)))
+    (drop (call $stat (local.get $n) (i32.const 2) (f64.convert_i32_s (local.get $one))))"#;
+  let bytes = module(1, body);
+  let mut profile = Profile::new(&layout(), &[(&bytes, None)], &[], 1).unwrap();
+  for map in ["first", "second"] {
+    profile.look_at(map, ROWS, 2, Duration::ZERO).unwrap();
+  }
+  let (report, _) = profile.finish(Path::new("."), &[]);
+  let rule = &report["rules"][0];
+  let across = rule["across"].as_array().unwrap();
+  let find = |name: &str| across.iter().find(|one| one["word"] == name).unwrap();
+  assert_eq!(find("along_open")["repeats"], 4);
+  assert_eq!(find("along_stat")["repeats"], 4);
+  assert_eq!(find("along_stat")["calls"], 18);
+  assert_eq!(find("along_stat")["lines"][0]["repeats"], 4);
+  assert!(find("along_stat")["ms"].is_number());
+  assert!(table(&report).contains("across judgements"));
 }

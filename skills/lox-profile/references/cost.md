@@ -29,3 +29,7 @@ Successful profiles replace the previous comparison in `target/profile/`.
 Copy it before another experiment. Use `--against` with the saved
 module for alternating timings or its JSON for a weaker comparison.
 Use an ordinary build for distribution.
+
+Read `across` for work repeated while judging different things on one
+map. The estimated milliseconds cover the repeated calls alone. Never
+keep a handle or a dictionary in a rule between judgements.

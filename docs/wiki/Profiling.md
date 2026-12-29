@@ -31,7 +31,7 @@ Timing every call would slow the rule down. Instead, [`measure.rs`](https://gith
 1. **How long for the whole map?** At least five runs without instrumentation provide the baseline.
 2. **How long is each thing?** A clock around each judgement, in both orders, because whatever comes first pays for the start. The shortest time counts.
 3. **Which function runs?** A clock ticks about every 200 microseconds, and at each tick the calls are written down. Its steps are uneven, so that they do not fall in with a loop of the rule.
-4. **What is asked how often?** Each word is counted. For the ten slowest things it is also noted from which line.
+4. **What is asked how often?** Each word is counted. The profiler records the source of comparable questions across judgements and looks for loops in the ten slowest things.
 
 Multiply a line's share of samples by the baseline time. This estimates what the line costs in an ordinary run.
 
@@ -87,3 +87,24 @@ The profiler charges the same extra steps as the native host for the positions a
 ## If you change it
 
 `make test-profile` checks function names and source lines for `post.near` in all three languages. It also profiles a Python rule that calls a shared measurement. [`looks.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/tests/looks.rs) has cases with small modules. If a name in the JSON gets another meaning, `FORMAT` in [`lib.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/profile/src/lib.rs) goes up.
+
+## Repeated across judgements
+
+Read `across` separately from `again`. For each identical question count
+the first call in each later judgement on this map. Further copies in the
+same judgement do not add to this count. A new map starts at zero. Counts
+and lines come from the counting pass, including quick judgements.
+
+For profiles the question includes the field, ordered line lists, slices
+and arguments (including the bits of floating point values). For places
+and geometry tickets follow the operations that made them. Omit unknown
+origins, temporary lines, searches and operations whose plane depends on
+who is being judged. The count covers comparable core calls, including
+calls inside schema measurements. It cannot identify arbitrary repeated
+expressions in a rule.
+
+The profiler times the engine operation in the counting pass, before
+looking up its stack. It divides that word's sampled time in proportion
+to these timings. Each `ms` in `across` estimates time in repeats alone.
+Short calls are noisy and a word with no samples gets zero. This is no
+promise of a saving. Reading the answer still takes time.
