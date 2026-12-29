@@ -139,3 +139,37 @@ def test_declaration_reads_outside_on_map_save(tmp_path: Path, source: Path) -> 
         replacement.replace(helper)
         latest, _ = _compare(root, proc, "helper replaced with old timestamp")
         assert latest["judge"]["builds"]["post.clear"]["version"] == 7
+
+
+def test_checker_exits_before_its_parent(tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even a failed save must not leave an orphaned TypeScript checker."""
+    root = tmp_path / "park"
+    root.mkdir()
+    for name in ("typescript", "node_modules", "tsconfig.json"):
+        (tmp_path / name).rename(root / name)
+    log = tmp_path / "processes"
+    probe = tmp_path / "probe.mjs"
+    probe.write_text(
+        """
+import { channel } from "node:diagnostics_channel";
+import { appendFileSync } from "node:fs";
+channel("child_process").subscribe(({ process: child }) => {
+  child.once("spawn", () => {
+    if (!child.spawnargs.includes("--api")) return;
+    const record = event => appendFileSync(process.env.CHECKER_LOG, event + " " + child.pid + "\\n");
+    record("start");
+    child.once("exit", () => record("exit"));
+  });
+});
+"""
+    )
+    monkeypatch.setenv("CHECKER_LOG", str(log))
+    monkeypatch.setenv("NODE_OPTIONS", f"--import={probe.as_uri()}")
+    with _watch(root, source) as proc:
+        _compare(root, proc, "valid")
+        (root / source).write_text(source.read_text().replace("mm(300)", "mm(bad)"))
+        assert "error" in _compare(root, proc, "invalid")[0]["build"]
+    records = log.read_text().splitlines()
+    starts = [line.split()[1] for line in records if line.startswith("start ")]
+    exits = [line.split()[1] for line in records if line.startswith("exit ")]
+    assert len(starts) >= 4 and starts == exits

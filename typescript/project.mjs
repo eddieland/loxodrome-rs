@@ -1,5 +1,6 @@
 // Asks TypeScript about the files of a project: `check.mjs` about all of them, and `build.mjs` about one rule.
 
+import { channel } from "node:diagnostics_channel";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { SyntaxKind as Is } from "typescript/ast";
@@ -54,15 +55,32 @@ function observed(output) {
   };
 }
 
-/** Open the project of a file such as `tsconfig.json`. */
-export function open(config) {
+/** Run a check in the project of a file such as `tsconfig.json`. */
+export async function withProject(config, check) {
   if (!existsSync(config)) {
     console.error(`there is no ${config} in ${process.cwd()}: run this in the folder that has it`);
     process.exit(1);
   }
-  const api = new API({ fs: observed(process.env.LOX_WATCH_INPUTS) });
-  const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
-  return { program, checker, close: () => api.close() };
+  // The synchronous API unrefs its checker and kills it on close. Keep
+  // Node alive until it collects the exit, even on a rejected save. Only
+  // observe the spawn inside this constructor, never the rule declaration.
+  const children = channel("child_process");
+  let server;
+  const remember = ({ process }) => { server = process; };
+  children.subscribe(remember);
+  let api;
+  try {
+    api = new API({ fs: observed(process.env.LOX_WATCH_INPUTS) });
+  } finally {
+    children.unsubscribe(remember);
+  }
+  try {
+    const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
+    return await check({ program, checker });
+  } finally {
+    api.close();
+    server?.ref();
+  }
 }
 
 export function told(path, start, text) {
