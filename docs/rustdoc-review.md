@@ -89,15 +89,17 @@ alone adds the full check time.
 
 ## What to compare after a change
 
-To check the ordinary WebAssembly builds, use the same input maps and
-the pinned toolchain. Run `make test-native` on both revisions. Save the
-first set of outputs and compare the second set with `cmp`. All 38
-matched the baseline at `15904d5`. The merges of `1838b09` and `8b3aa14`
-did not change any Rust files.
+Run `make test-native` on both revisions with the same input maps,
+pinned toolchain and absolute checkout and target paths. Save the
+first set of outputs elsewhere and compare each pair with `cmp`.
+The measurements module embeds the generated file path. Moving it
+can also change the digest in a rule that calls a measurement.
+
+All 39 ordinary modules matched the baseline at `fda3eb2`.
 
 * `page/engine.wasm` and `page/pieces.wasm`
 * `tests/park/measures/park-measures.wasm`
-* `page/swing_room.rs.wasm`, the 32 park rules and two survey rules
+* `page/swing_room.rs.wasm` and the 33 park and two survey rules
   under `target/*.rs.wasm`
 
 Rust embeds some panic locations even in stripped modules. The longer
@@ -129,20 +131,20 @@ See [the comparison choices](exact-limits.md).
 
 ## Findings to settle before release
 
-These checks describe the current code. The documentation branch leaves
-its behaviour and public surface alone. The distance checks use invented
+The original review recorded the behaviour before release work.
+The updates below describe the fixes. The distance checks use invented
 `Point::new(latitude, longitude)` pairs in degrees.
 
 | Previous claim or assumption | Small check and result |
 | --- | --- |
-| [A hole outside its exterior is rejected](../loxodrome-rs/src/polygon.rs) | Close the exterior `[(0,0),(0,1),(1,1),(1,0),(0,0)]`. Give the clockwise hole `[(0.2,0.2),(0.8,0.2),(0.8,2),(0.2,0.2)]`. Construction succeeds. Only the first vertex is tested. Zero signed area also passes the clockwise test. |
-| [A sample cap always limits the output](wiki/Distances.md#lines) | With default steps and cap 0, `densify_polyline` on `[(90,0),(90,10)]` returns one point. These distinct coordinates describe a single position. The empty segment list takes an early return. |
-| Spacing bounds the distance between samples | Set the metre step to `Some(0.0)` and the angular step to `None`. From `(0,0)` to `(0,1)` the sampler emits only the two endpoints. NaN and negative steps are also ignored. |
-| The [cap is checked before a request can grow too large](../loxodrome-rs/src/polyline.rs) | The same line with metre step `1e-300` and cap 2 panics in a checked build. The split count saturates at `usize::MAX`, then adding the endpoint overflows before the comparison. |
-| [Bearings are below 360°](../loxodrome-rs/src/distance.rs) | From `(0,0)` to `(1,-1e-16)`, `geodesic_with_bearings` returned an initial 360°. Adding a turn to a tiny negative angle rounds up. Compare modulo 360. |
-| [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Chamfer treats maxima within 10⁻¹² m as tied. |
-| [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. A bare example cannot distinguish this case from a pass. |
-| [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A native caller can supply `run` a judge returning `Ok(measured(1_i64))`. The safe entry point then writes to address 16. `printed::made` also installs a hook that writes to module memory on panic. This finding follows from the call paths. Do not execute these cases natively. |
+| [A hole outside its exterior is rejected](../loxodrome-rs/src/polygon.rs) | Close the exterior `[(0,0),(0,1),(1,1),(1,0),(0,0)]`. Give the clockwise hole `[(0.2,0.2),(0.8,0.2),(0.8,2),(0.2,0.2)]`. The old first-vertex check accepted this hole. The constructor now rejects it, contact with the exterior, edges across a concavity and zero signed area. |
+| [A sample cap always limits the output](wiki/Distances.md#lines) | With default steps and cap 0, `densify_polyline` on `[(90,0),(90,10)]` used to return one point. This now exceeds the cap. Cap 1 still allows these coordinates for a single position. |
+| Spacing bounds the distance between samples | Set the metre step to `Some(0.0)` and the angular step to `None`. From `(0,0)` to `(0,1)` the sampler used to emit just the endpoints. Both steps now reject zero, negatives, NaN and infinity. The error names all invalid steps and gives the cap. With both steps absent and cap 2, neither default would fit. A single 180° step gives two samples. |
+| The [cap is checked before a request can grow too large](../loxodrome-rs/src/polyline.rs) | The same line with metre step `1e-300` and cap 2 used to overflow when adding the endpoint. Counts now saturate across segments and parts. The sampler counts arcs without storing them and checks the cap before allocating samples. Comparisons sample and clip each input in order. With cap 1, two collapsed polar parts against three report the first input’s minimum of 2. At cap 2 the second reports 3. A triangle against a square at 180° needs 4 and 5 respectively, including the closing vertices. At `1e-12` m the count for the line can fit a vector layout without fitting in memory. At `1e-14` m even the layout fails. Storage errors give no cap. |
+| [Bearings are below 360°](../loxodrome-rs/src/distance.rs) | From `(0,0)` to `(1,-1e-16)`, `geodesic_with_bearings` returned an initial 360°. Both the sphere and WGS84 now return 0° when adding a turn rounds up to 360°. |
+| [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Each candidate is compared with the current winner. For `[0,8e-18,1.2e-17]` against the same target, index 1 ties with 0. Index 2 then beats 0 by more than 10⁻¹² m, even though 1 and 2 differ by only about 4.45 × 10⁻¹³ m. |
+| [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. The [crate example](../rust/src/lib.rs) explains why a bare example accepts both a skip and a pass. Turn on pass recording to distinguish them. |
+| [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A compile-only native call to `run` with `Ok(measured(1_i64))` used to reach a write to address 16. Both `run` and `printed::made` could install the module panic hook. Native builds now forbid unsafe code and refuse both calls before the callback or hook. Build for `wasm32-unknown-unknown` to run a module. |
 | [A bad vertex index panics](../engine/src/map.rs) | Put two gates in one batch with positions `[0,0]` and `[30000,0]` in nanodegrees, longitude first. `map.position(first, 1)` returned the second gate. Check the index against `map.ecef(first).len()` before use. An absent thing can also start at offset zero. |
 | [A missing row has no positions](../engine/src/map.rs) | Give gate A at `[0,0]` a link that must name a path. Point it to gate B instead. After `connect`, A has kind `NOT_HERE` and is absent from `things`, but `ecef(A)` still has one vertex for diagnostics. |
 | [Bad settings input gives an error](../engine/src/settings.rs) | With the gate layout, `settings::fill(&layout, "[]", "")` panicked on a mutable JSON index. Validate the outer object first. |
@@ -150,11 +152,71 @@ its behaviour and public surface alone. The distance checks use invented
 | [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
 | [A readable rule section means a rule](../host/src/lib.rs) | A WebAssembly header with just a `rule` custom section containing `?` makes `says` return `Ok("?")`. `Rule::new` rejects it. |
 
-Two further numerical limits matter at the edges. The 3D chord from
-`(90,0,0)` to `(90,180,0)` was about 7.84 × 10⁻¹⁰ m. The two surface
-positions coincide. And `Ellipsoid::new(f64::MAX, f64::MAX)` passes
-validation but `mean_radius()` returns positive infinity. It checks the
-axes before adding them.
+Two further cases concern distances. At either pole, the 3D chord between
+longitudes 0° and 180° at height zero was about 7.84 × 10⁻¹⁰ m through
+rounding. The two surface positions coincide.
+
+For finite ordered axes the mean radius lies between the axes. When
+`2a + b` overflows, `mean_radius()` now uses `a - (a - b) / 3`. This
+keeps equal axes of `6e307` or even `f64::MAX` usable. The one-degree
+equatorial distance at `6e307` is still `1.0471975511965977e306` m.
+
+The distance solver can itself produce a non-finite result. With axes
+`(1,1e-20)`, try `(0,0)` to `(1,1)` for NaN. With equal axes of
+`5.9e307`, try the equatorial antipodes for infinity. Python's
+`geodesic_distance_batch` and `geodesic_distance_to_many` now reject
+the entire batch with the scalar `InvalidDistanceError` in both cases.
+
+### Polygon checks on the supplied coordinates
+
+Use the exact sign of the signed area for orientation and of each
+triangle for side tests. Sum positive and negative products separately
+in integer units of 2⁻²¹⁴⁸ square degrees. The existing 10⁻⁹ degree
+closure allowance applies only to the endpoints. An open ring now
+reports which ring to close and how. Rings must still be simple and
+holes disjoint.
+
+For a regression check, set `u = 2⁻⁵³`. In latitude, longitude order,
+`(-3,-1)`, `(3,1)` and `(3u,u)` lie on one line. Moving the last
+latitude to `2.5u` puts it to the right of the directed edge.
+Conversely, the triangle `(4,4), (0,0), (1,1+2⁻⁵²)` has positive
+doubled area `2⁻⁵⁰`. See [the tests](../loxodrome-rs/src/polygon.rs).
+
+We compared `Polygon::new` on the same 300,000 invented inputs
+(Python random seed 943849, 15,000 per family). They included tiny
+rectangles, nearly flat triangles, concave shells, holes touching or
+crossing an edge, and holes one representable step inside or outside.
+An independent Python check scaled each coordinate's exact integer
+ratio to a common denominator, then used integer area sums, winding
+numbers at every hole vertex and segment intersections. The check
+classified 180,000 as valid and 120,000 as invalid.
+
+| Revision | Valid refused | Invalid accepted | Valid accepted by main but lost |
+| --- | ---: | ---: | ---: |
+| Main `e55fac8` | 45,166 | 92,797 | 0 |
+| `9438b49` | 51,091 | 4,364 | 30,572 |
+| Exact signs | 0 | 0 | 0 |
+
+These are counts on deliberately difficult inputs. All 134,834 valid
+polygons that main accepted still passed.
+
+### Distance findings still open
+
+* [Batch area](../loxodrome-rs/src/python.rs). Draw the unit square
+  above with the clockwise hole `[(0.25,0.25),(0.75,0.25),(0.75,0.75),
+  (0.25,0.75),(0.25,0.25)]`. The polygon constructor accepts it.
+  With ring offsets `[0,5,10]` and polygon offsets `[0,2]`, Python's
+  `area_batch` gives 0 m². Reversing the hole gives about
+  9,231,614,224.81 m². The batch area calculation is separate from
+  the constructor's planar area sign.
+* [Absent steps](../loxodrome/src/loxodrome/ops.py). Pass the unit
+  square to both sides of `hausdorff_polygon_boundary` and set both
+  steps to `None`. The settings constructor raises `InvalidDistanceError`.
+  The documented `InvalidGeometryError` is what line sampling raises.
+* [A step equal to the arc](../loxodrome-rs/src/polyline.rs). On
+  `[(0,0),(0,3)]`, use only a 3° step with cap 2. The computed angle
+  is `3.0000000000000004` degrees. Rounding the subdivision count up
+  still asks for three samples where two should suffice.
 
 ## Other traps for maintainers
 
@@ -180,9 +242,6 @@ failed operation returns an error or leaves its inputs intact.
 
 ## Candidates for a smaller public surface
 
-* Keep `run` and `printed::made` out of ordinary native callers' reach.
-  Review the panic hook and memory contract first. A hidden doc page
-  cannot make a safe entry point safe to call.
 * `is`, `stamp`, `Native::new`, `Judge`, `imports!` and the `printed`
   helpers support macro expansion or generated kinds. Move them behind
   an explicit support interface when changing the generator. For

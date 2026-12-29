@@ -5,10 +5,15 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 import sys
 import types
+from hashlib import sha256
+from importlib.util import cache_from_source
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from shlex import quote
+from stat import S_IMODE
+from tempfile import TemporaryDirectory, mkdtemp
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError, told
@@ -75,6 +80,20 @@ class Use:
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
+        if errors is None:
+            self._load(only, errors)
+            return
+        # Ignore old timestamp-based bytecode, even for same-size edits.
+        with TemporaryDirectory() as cache:
+            previous = sys.pycache_prefix
+            try:
+                sys.pycache_prefix = cache
+                self._load(only, errors)
+            finally:
+                sys.pycache_prefix = previous
+
+    def _load(self, only: Path | None, errors: dict[Path, str] | None) -> None:
+        folder = self.folder
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
@@ -114,14 +133,7 @@ class Use:
     @classmethod
     def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
-        # Ignore old timestamp-based bytecode, even for same-size edits.
-        with TemporaryDirectory() as cache:
-            previous = sys.pycache_prefix
-            try:
-                sys.pycache_prefix = cache
-                return cls(folder, errors=errors)
-            finally:
-                sys.pycache_prefix = previous
+        return cls(folder, errors=errors)
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
@@ -156,7 +168,7 @@ def files(folder: Path) -> list[Path]:
 
 
 def schema_at(folder: Path) -> Schema:
-    """Load the folder's schema and generate kinds.py when needed.
+    """Load the folder's schema and generate kinds.py without replacing local edits.
 
     Run from a directory where the generated module can be imported.
     Invalid schema declarations raise SchemaError. No rule files are loaded.
@@ -165,7 +177,14 @@ def schema_at(folder: Path) -> Schema:
     if not file.is_file():
         raise SchemaError(f"{folder} has no schema.toml")
     text = printed("python", file)
-    stale = not kinds.is_file() or kinds.read_text(encoding="utf-8") != text
+    content = text.encode("utf-8")
+    try:
+        previous = kinds.read_bytes()
+    except FileNotFoundError:
+        previous = None
+    stale = previous is None or previous.replace(b"\r\n", b"\n") != content
+    if stale:
+        _check_previous(kinds, previous)
     name = _name(kinds)
     layout = printed("layout", file)
     if name in sys.modules:
@@ -174,7 +193,7 @@ def schema_at(folder: Path) -> Schema:
             raise SchemaError(f"Restart Python because {file} has changed since {name} was imported.")
     else:
         if stale:
-            kinds.write_text(text, encoding="utf-8")
+            _generate(kinds, previous, content)
         module = types.ModuleType(name)
         module.__file__ = str(kinds)
         exec(compile(text, str(kinds), "exec"), module.__dict__)
@@ -201,6 +220,114 @@ def printed(what: str, file: Path) -> str:
         return core.print_schema(what, file.as_posix())
     except ValueError as wrong:
         raise SchemaError(str(wrong)) from None
+
+
+def _check_previous(kinds: Path, previous: bytes | None) -> None:
+    # A generated heading alone cannot tell us whether someone edited the body.
+    cache = kinds.parent / "__pycache__"
+    receipt = cache / "kinds.py.sha256"
+    if kinds.is_symlink() or (
+        previous is not None and (not receipt.is_file() or receipt.read_bytes() != sha256(previous).digest())
+    ):
+        raise SchemaError(
+            f"{kinds} differs from the schema. Move it aside and run lox check {quote(str(kinds.parent))} "
+            "to regenerate it."
+        )
+
+
+def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
+    cache = kinds.parent / "__pycache__"
+    receipt = cache / "kinds.py.sha256"
+    cache.mkdir(exist_ok=True)
+    mode = 0o666
+    if previous is not None:
+        mode = S_IMODE(kinds.stat().st_mode)
+        if not mode & 0o222:
+            raise SchemaError(f"{kinds} is read-only. Check its permissions before regenerating it.")
+        with kinds.open("r+b"):  # Check actual write access without truncating.
+            pass
+    with TemporaryDirectory(dir=cache) as folder:
+        # Finish writing in private. Once published, even our own inode may hold an edit.
+        staged = Path(folder) / "source"
+        with open(staged, "xb", opener=lambda path, flags: os.open(path, flags, mode)) as output:
+            output.write(content)
+            if previous is not None:
+                os.fchmod(output.fileno(), mode)
+        # Stage the rollback before changing either file.
+        rollback = Path(folder) / "previous"
+        if receipt.exists():
+            rollback.write_bytes(receipt.read_bytes())
+        stamp = Path(folder) / "digest"
+        stamp.write_bytes(sha256(content).digest())
+        # A same-size refresh within one second can leave stale bytecode in either cache.
+        for optimization in ("", "1", "2"):
+            bytecode = Path(cache_from_source(str(kinds.absolute()), optimization=optimization))
+            bytecode.unlink(missing_ok=True)
+            if sys.pycache_prefix is not None:
+                (cache / bytecode.name).unlink(missing_ok=True)
+        stamp.replace(receipt)
+        try:
+            _install(kinds, previous, staged, mode, cache)
+        except (OSError, SchemaError):
+            if rollback.exists():
+                rollback.replace(receipt)
+            else:
+                receipt.unlink()
+            raise
+
+
+def _move_new(source: Path, target: Path) -> None:
+    """Install a complete file only if the name is still free, including on rollback."""
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Filesystems without hard links need an exclusive rename.
+        if sys.platform == "win32":
+            source.rename(target)
+            return
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        src, dst = os.fsencode(source), os.fsencode(target)
+        if sys.platform == "linux" and hasattr(libc, "renameat2"):
+            result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
+        elif sys.platform == "darwin":
+            result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
+        else:
+            raise
+        if result:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), target) from None
+    else:
+        source.unlink()
+
+
+def _install(kinds: Path, previous: bytes | None, staged: Path, mode: int, cache: Path) -> None:
+    saved = None
+    if previous is not None:
+        # Keep the displaced inode. Even an editor holding it open can still save to it.
+        saved = Path(mkdtemp(prefix="kinds-", dir=cache)) / "original"
+        try:
+            kinds.rename(saved)
+        except OSError:
+            saved.parent.rmdir()
+            raise
+    try:
+        if saved is not None and (
+            saved.is_symlink() or saved.read_bytes() != previous or S_IMODE(saved.stat().st_mode) != mode
+        ):
+            raise SchemaError(f"{kinds} changed during generation.")
+        _move_new(staged, kinds)
+    except (OSError, SchemaError):
+        if saved is not None:
+            try:
+                _move_new(saved, kinds)
+            except OSError as error:
+                raise SchemaError(f"Could not refresh {kinds}. Recover the displaced file from {saved}.") from error
+            saved.parent.rmdir()
+        raise
 
 
 def _budgets(folder: Path) -> dict[str, tuple[int, str]]:

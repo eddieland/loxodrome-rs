@@ -3,6 +3,7 @@ use std::fmt;
 use geographiclib_rs::{Geodesic as GeographicGeodesic, InverseGeodesic};
 
 use super::GeodesicAlgorithm;
+use crate::distance::normalize_bearing;
 use crate::{Distance, Ellipsoid, GeodistError, Point};
 
 /// Reuse Karney's inverse solver across pairs on one ellipsoid.
@@ -18,8 +19,7 @@ impl Geographiclib {
   ///
   /// # Errors
   ///
-  /// Returns [`GeodistError::InvalidEllipsoid`] when the axes are not finite,
-  /// positive, and ordered (semi-major >= semi-minor).
+  /// As for [`Ellipsoid::validate`].
   pub fn from_ellipsoid(ellipsoid: Ellipsoid) -> Result<Self, GeodistError> {
     ellipsoid.validate()?;
     let flattening = 1.0 - (ellipsoid.semi_minor_axis_m / ellipsoid.semi_major_axis_m);
@@ -43,7 +43,8 @@ impl Geographiclib {
   }
 
   /// Metres and the forward headings at departure and arrival,
-  /// clockwise from north in degrees. Coincidence gives three zeroes.
+  /// clockwise from north in degrees. On Earth-like ellipsoids,
+  /// coincidence gives three zeroes.
   /// See [`crate::GeodesicSolution`] for wraparound and ambiguous headings.
   ///
   /// # Errors
@@ -84,12 +85,4 @@ impl fmt::Debug for Geographiclib {
       .field("flattening", &self.geodesic.f)
       .finish()
   }
-}
-
-fn normalize_bearing(mut degrees: f64) -> f64 {
-  degrees %= 360.0;
-  if degrees < 0.0 {
-    degrees += 360.0;
-  }
-  degrees
 }
