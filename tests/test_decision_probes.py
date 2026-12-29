@@ -45,3 +45,30 @@ def test_blocked_link_read_is_a_gap_at_the_read() -> None:
     assert seen["status"] == "gap"
     exit_event = seen["events"][-1]
     assert (exit_event["op"], exit_event["code"]["file"], exit_event["code"]["line"]) == ("gap", str(rule), 19)
+
+
+def test_exchange_only_in_the_selected_replay() -> None:
+    build = compile_rule(PARK / "rules/post_room.py", make=False)
+    rows = (PARK / "results.json").read_text()
+    modules = [base64.b64decode(build["observed"])]
+
+    def replay(edits: object) -> dict[str, object]:
+        files = json.dumps({**build["files"], "experiment": edits})
+        result: dict[str, object] = json.loads(
+            core.decisions(build["layout"], rows, "post.room/P@C", modules, files, 1)
+        )
+        return result
+
+    site = {
+        "op": "thing_distance",
+        "id": "P",
+        "other": "C",
+        "code": {"file": str(PARK / "rules/post_room.py"), "line": 28},
+    }
+    change = {"site": site, "visit": 0, "expected": 1658614.0, "give": 1300000.0}
+    original = replay(None)
+    assert original["status"] == "pass" and "experiment" not in original
+    assert replay([change])["status"] == "finding"
+    assert replay([dict(change, visit=1)])["status"] == "pass"
+    assert replay([dict(change, expected=1)])["status"] == "pass"
+    assert replay(None)["status"] == "pass"

@@ -666,12 +666,20 @@ Verify the file's origin separately.
 
 The private observation host instruments a copy of a build with lines.
 The copy calls `debug.decision(i64, i32, i64, i64) -> i64` with result
-bits, site and operands. It receives the original bits back. The site
+bits, site and operands. It receives the original bits back while recording. The site
 refers to the original instruction. The Rust recording feature can also
 send the location, operation, operands and result through
-`debug.quantity(i32, i32, f64, f64, f64)`. Rust builds marking empty
+`debug.quantity_value(i32, i32, f64, f64, f64) -> f64`. It receives the
+original result while recording. The host also accepts the earlier
+`debug.quantity` without a result for observation. Rust builds marking empty
 returns at byte 56 carry `.debug_lox_nothing` with ASCII value `1`.
 No rule should supply its own probes.
+
+Only after checking both saved runs can the comparator try a separate
+replay with values exchanged at specific visits. Only the private copy
+receives a replacement. The judge runs the remaining code. An experiment
+cannot write either saved report or supply the evidence for an original
+verdict. Recordings must not contain instructions for these experiments.
 
 `evidence.events` retains execution order within the selected jobs.
 `call` starts at one. The kinds are read, compare, arithmetic, branch,

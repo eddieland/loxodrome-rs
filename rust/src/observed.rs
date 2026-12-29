@@ -20,8 +20,7 @@ macro_rules! __lox_operation {
     #[track_caller]
     fn $name($this, $other: $ty) -> Self {
       let result = $this.0 $op $rhs;
-      $crate::observed::operand($tag, $this.0, $rhs, result);
-      Self(result)
+      Self($crate::observed::operand($tag, $this.0, $rhs, result))
     }
   };
 }
@@ -29,13 +28,13 @@ macro_rules! __lox_operation {
 #[cfg(all(feature = "decisions", target_arch = "wasm32"))]
 #[doc(hidden)]
 #[track_caller]
-pub fn operand(op: i32, left: f64, right: f64, result: f64) {
-  crate::imports! { "debug" { quantity(at: i32, op: i32, left: f64, right: f64, result: f64) -> (); } }
-  quantity(
+pub fn operand(op: i32, left: f64, right: f64, result: f64) -> f64 {
+  crate::imports! { "debug" { quantity_value(at: i32, op: i32, left: f64, right: f64, result: f64) -> f64; } }
+  quantity_value(
     crate::answer::location(std::panic::Location::caller()),
     op,
     left,
     right,
     result,
-  );
+  )
 }

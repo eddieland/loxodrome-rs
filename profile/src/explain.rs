@@ -1,5 +1,6 @@
 //! A watch on the selected call only. Run the whole rule so a later trap
 //! invalidates even an earlier, apparently complete result.
+mod exchange;
 mod probes;
 
 use std::cell::RefCell;
@@ -32,11 +33,16 @@ struct Observer {
 
 struct Recording {
   probes: probes::Probes,
+  exchange: Option<exchange::Exchange>,
   events: Vec<Value>,
   call: usize,
 }
 
 impl Recording {
+  fn substitute(&mut self, event: &Value, value: f64) -> Option<f64> {
+    self.exchange.as_mut()?.replace(self.events.len(), event, value)
+  }
+
   fn push(&mut self, mut event: Value) {
     if self.events.len() <= MAX_EVENTS {
       event["call"] = self.call.into();
@@ -259,6 +265,7 @@ fn judge(
       copy.as_slice(),
       Some(Recording {
         probes,
+        exchange: exchange::Exchange::new(&files["experiment"]),
         events: Vec::new(),
         call: 0,
       }),
@@ -302,6 +309,9 @@ fn judge(
   {
     if recording.events.len() > MAX_EVENTS {
       return Err(format!("recording exceeded {MAX_EVENTS} events"));
+    }
+    if let Some(exchange) = recording.exchange {
+      exchange.finish(out);
     }
     out["events"] = recording.events.into();
   }
@@ -481,11 +491,9 @@ impl Observer {
   }
 }
 
-fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64) {
+fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64) -> Option<f64> {
   CURRENT.with_borrow_mut(|o| {
-    let Some(o) = o.as_mut().filter(|o| o.active) else {
-      return;
-    };
+    let o = o.as_mut().filter(|o| o.active)?;
     let mut source = Value::Null;
     if o.marked
       && matches!(name, "emit" | "emit_gap")
@@ -509,12 +517,62 @@ fn record(caller: &mut Caller<'_, State>, name: &str, args: &[f64], result: f64)
     }
     if let Some(recording) = &mut o.recording {
       if let Some(event) = evidence::recorded_word(o.number, name, args, result, source) {
+        let change = if matches!(
+          name,
+          "number_of"
+            | "rule_input"
+            | "geometry_height"
+            | "vertex_height"
+            | "line_length"
+            | "geometry_length"
+            | "place_distance"
+            | "thing_distance"
+            | "distance_to_thing"
+            | "border_distance"
+            | "area_holds"
+            | "geometry_holds"
+            | "knows_height"
+            | "links_to"
+            | "near_place"
+            | "near_thing"
+            | "near_place_if_covered"
+            | "near_thing_if_covered"
+        ) {
+          recording.substitute(&event, result)
+        } else {
+          None
+        };
         recording.push(event);
+        return change;
       }
     } else {
       evidence::word(o.number, name, args, result, source);
     }
-  });
+    None
+  })
+}
+
+fn quantity(at: i32, op: i32, left: f64, right: f64, result: f64, replace: bool) -> f64 {
+  CURRENT
+    .with_borrow_mut(|o| {
+      let o = o.as_mut().filter(|o| o.active)?;
+      let recording = o.recording.as_mut()?;
+      let line = at & 0xffff;
+      let file = o.files.get((at >> 16) as usize).filter(|_| line > 0)?;
+      let name = ["f64.add", "f64.sub", "f64.mul"].get(op as usize)?;
+      let event = json!({
+        "kind":"arithmetic","op":name,"left":left,"right":right,"result":result,
+        "code":{"file":file,"line":line},"quantity":true
+      });
+      let change = if replace {
+        recording.substitute(&event, result)
+      } else {
+        None
+      };
+      recording.push(event);
+      change
+    })
+    .unwrap_or(result)
 }
 
 fn link_recording(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()> {
@@ -522,28 +580,19 @@ fn link_recording(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmt
   // Rust can replace a multiplication with addition and move it to
   // another line. Quantity methods supply the caller and the actual
   // operands and result, before any such change of representation.
+  // Older recordings observed a quantity after the guest had consumed
+  // its result. They can still be read but cannot exchange that value.
   linker.func_wrap(
     "debug",
     "quantity",
     |at: i32, op: i32, left: f64, right: f64, result: f64| {
-      CURRENT.with_borrow_mut(|o| {
-        let Some(o) = o.as_mut().filter(|o| o.active) else {
-          return;
-        };
-        let Some(recording) = &mut o.recording else { return };
-        let line = at & 0xffff;
-        let Some(file) = o.files.get((at >> 16) as usize).filter(|_| line > 0) else {
-          return;
-        };
-        let Some(name) = ["f64.add", "f64.sub", "f64.mul"].get(op as usize) else {
-          return;
-        };
-        recording.push(json!({
-            "kind":"arithmetic","op":name,"left":left,"right":right,"result":result,
-            "code":{"file":file,"line":line},"quantity":true
-        }));
-      });
+      quantity(at, op, left, right, result, false);
     },
+  )?;
+  linker.func_wrap(
+    "debug",
+    "quantity_value",
+    |at: i32, op: i32, left: f64, right: f64, result: f64| quantity(at, op, left, right, result, true),
   )?;
   linker.func_wrap("debug", "decision", |result: i64, site: i32, left: i64, right: i64| {
     CURRENT.with_borrow_mut(|o| {
@@ -553,10 +602,18 @@ fn link_recording(store: &mut Store<State>, linker: &mut Linker<State>) -> wasmt
         && recording.events.len() <= MAX_EVENTS
         && let Some(event) = recording.probes.event(site, result, left, right)
       {
+        let change = if event["kind"] == "arithmetic" && event["op"].as_str().is_some_and(|s| s.starts_with("f64.")) {
+          recording
+            .substitute(&event, f64::from_bits(result as u64))
+            .map(|v| v.to_bits() as i64)
+        } else {
+          None
+        };
         recording.push(event);
+        return change.unwrap_or(result);
       }
-    });
-    result
+      result
+    })
   })?;
   Ok(())
 }
@@ -580,8 +637,8 @@ fn link(_: &mut Store<State>, linker: &mut Linker<State>) -> wasmtime::Result<()
         loxodrome_host::limit_profile(&mut caller,stringify!($name))?;
         let result=session::$name($($value),*);
         loxodrome_host::charge_profile(&mut caller,stringify!($name))?;
-        record(&mut caller,stringify!($name),&[$(f64::from($value)),*],f64::from(result));
-        loxodrome_host::checked_read(result)
+        let change=record(&mut caller,stringify!($name),&[$(f64::from($value)),*],f64::from(result));
+        loxodrome_host::checked_read(change.map_or(result, |v| v as $gives))
       })?;)*
     };
   }
