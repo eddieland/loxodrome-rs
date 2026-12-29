@@ -37,7 +37,7 @@ lox = "loxodrome.rules.command:main"
 Repository = "https://github.com/eddieland/loxodrome-rs"
 
 [project.optional-dependencies]
-arrow = ["pyarrow>=16", "numpy>=1.24", "pyproj>=3.5"]
+arrow = ["pyarrow>=16", "nanoarrow>=0.8", "numpy>=1.24", "pyproj>=3.5"]
 louvre = ["mcp>=1.30,<2"]
 shapely = ["shapely>=2.0,<3.0"]
 vectorized = ["numpy>=1.24"]

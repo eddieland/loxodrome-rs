@@ -33,7 +33,8 @@ export class Pieces {
           parts.push(inspect(bytes));
         } else {
           const sections = WebAssembly.Module.customSections(mod, "rule");
-          if (sections.length !== 1) throw new Error("expected a rule or measurements");
+          if (!sections.length) throw new Error("expected a rule or measurements");
+          if (sections.length > 1) throw new Error("the rule section appears twice");
           rules.push([bytes, JSON.parse(new TextDecoder().decode(sections[0])).rule.id]);
         }
       }

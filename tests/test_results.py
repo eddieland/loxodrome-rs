@@ -44,6 +44,16 @@ def test_absent_starting_tables_include_each_concrete_kind_and_trial_rules() -> 
     assert "missing_tables" not in judge(use, {"crs": "wrong"})
 
 
+@pytest.mark.parametrize("kind", ["slide", "net"])
+@pytest.mark.parametrize("present", [False, True])
+def test_link_unit_names_the_declared_table_even_when_absent(kind: str, present: bool) -> None:
+    data: dict[str, Any] = {"crs": "OGC:CRS84", "units": {kind: {"posts": "kg"}}}
+    if present:
+        data[kind] = []
+    with pytest.raises(SchemaError, match=rf"{kind}\.posts has no unit"):
+        Map.of_rows(USE.schema, data)
+
+
 def test_rejected_subjects_have_no_public_positions() -> None:
     rows = {
         "crs": "OGC:CRS84",

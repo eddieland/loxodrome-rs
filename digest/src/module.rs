@@ -108,12 +108,23 @@ const FUNCTION: u8 = 0;
 /// assert_eq!(section(park, "measures"), None);
 /// ```
 pub fn section<'a>(module: &'a [u8], name: &str) -> Option<&'a [u8]> {
+  single_section(module, name).ok().flatten()
+}
+
+/// As [`section`], distinguishing a repeat from an absent section.
+///
+/// # Errors
+/// More than one custom section has this name.
+pub fn single_section<'a>(module: &'a [u8], name: &str) -> Result<Option<&'a [u8]>, String> {
   let mut matching = sections(module).filter_map(|(kind, mut body)| {
     let named = kind == CUSTOM && take(&mut body)? == name.as_bytes();
     named.then_some(body)
   });
-  let first = matching.next()?;
-  matching.next().is_none().then_some(first)
+  let first = matching.next();
+  if matching.next().is_some() {
+    return Err(format!("the {name} section appears twice"));
+  }
+  Ok(first)
 }
 
 /// Function names in section order. Skips memories and other exports.

@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from loxodrome.rules import core
+from loxodrome.rules.errors import unique_names
 
 Record = dict[str, Any]
 Owners = Mapping[str, tuple[int, int] | list[int]]
@@ -32,7 +33,7 @@ class Pieces:
         times: Mapping[str, int] | None = None,
         record_passes: bool = False,
     ) -> None:
-        settings = json.dumps([dict(files or {}), dict(times or {}), record_passes])
+        settings = json.dumps([unique_names(files), unique_names(times), record_passes])
         self._rules = core.Pieces(layout, list(modules), profile, settings)
         self.inputs: list[Record] = json.loads(self._rules.inputs())
 
@@ -42,7 +43,7 @@ class Pieces:
         Map selected first ids to zero-based (longitude cell, latitude cell) pairs.
         Other jobs use the first drawn position or (0, 0) for an undrawn thing.
         """
-        result: Record = json.loads(self._rules.cut(rows, cuts, max_rows, json.dumps(dict(owners or {}))))
+        result: Record = json.loads(self._rules.cut(rows, cuts, max_rows, json.dumps(unique_names(owners))))
         return result
 
     def work(self, manifest: Record, rows: list[str]) -> Record:

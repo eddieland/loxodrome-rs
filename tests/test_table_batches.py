@@ -97,6 +97,19 @@ def test_forward_links_and_later_edits_are_not_duplicate_rows() -> None:
         assert core.id_of(core.link_at(0, schema.module.Corner.part_of.number, 0)) == "C"
 
 
+@pytest.mark.parametrize("recover", [False, True])
+def test_repeated_unit_in_a_mapping(recover: bool) -> None:
+    pytest.importorskip("numpy")
+
+    class Units(dict[str, str]):
+        def items(self) -> Any:
+            return [("tested_with", "kg"), ("tested_with", "g")]
+
+    data = {"id": ["N"], "geometry": [[(0, 0), (0.00001, 0)]], "tested_with": [250]}
+    with pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84", units=Units(tested_with="kg")), recover=recover)
+
+
 def test_invalid_rows_never_reach_judgement() -> None:
     s = pytest.importorskip("shapely")
     with pytest.raises(SchemaError, match="post.id row 0.*twice"):

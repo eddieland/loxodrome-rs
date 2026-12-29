@@ -23,15 +23,67 @@ except ModuleNotFoundError as e:
     raise ImportError("Install loxodrome[arrow] to read or write Arrow tables") from e
 
 
-def as_table(data: Any) -> Any:
+def as_table(data: Any, name: str, geometry: str) -> Any:
     """Accept Arrow tables, batches and Arrow stream producers."""
+    if not hasattr(data, "__arrow_c_stream__") and hasattr(data, "to_arrow"):
+        data = data.to_arrow()
     if isinstance(data, pa.Table):
         return data
     if isinstance(data, pa.RecordBatch):
         return pa.Table.from_batches([data])
-    if hasattr(data, "to_arrow"):
-        data = data.to_arrow()
+    if isinstance(data, pa.RecordBatchReader):
+        return _read_batches(data, name, geometry)
+    if hasattr(data, "__arrow_c_stream__"):
+        # Registered extension types can decode and rewrite the original
+        # JSON during import. Inspect this same stream before handing it on.
+        stream = import_module("nanoarrow").c_array_stream(data.__arrow_c_stream__())
+        _declarations(stream.get_schema(), name, geometry)
+        return pa.table(stream)
     return pa.table(data)
+
+
+def _read_batches(reader: Any, name: str, geometry: str) -> Any:
+    # A C stream has only one schema. Check batches while they still have their own.
+    schema = reader.schema
+    na = import_module("nanoarrow")
+    declared = _declarations(na.c_schema(schema), name, geometry)
+    extensions = any(isinstance(field.type, pa.ExtensionType) for field in schema)
+    batches = []
+    for i, batch in enumerate(reader, 1):
+        same = schema.equals(batch.schema, check_metadata=True)
+        # Extension types can compare equal even with different CRSs.
+        if extensions or not same:
+            actual = _declarations(na.c_schema(batch.schema), name, geometry)
+            for field, key in sorted(declared.keys() | actual.keys()):
+                expected = declared.get((field, key))
+                found = actual.get((field, key))
+                if expected != found:
+                    raise SchemaError(
+                        f"{field}: reader declares {key.decode(errors='replace')} {_value(expected)}, "
+                        f"batch {i} declares {_value(found)}"
+                    )
+            if not same:
+                raise SchemaError(f"{name}: batch {i} differs from the reader schema")
+        batches.append(batch)
+    return pa.Table.from_batches(batches, schema=schema)
+
+
+def _value(value: bytes | None) -> str:
+    return repr(value.decode(errors="replace")) if value is not None else "nothing"
+
+
+def _declarations(schema: Any, name: str, geometry: str) -> dict[tuple[str, bytes], bytes]:
+    result = {}
+    for source in (schema, *schema.children):
+        field = name if source is schema else f"{name}.{source.name}"
+        for key, value in _pairs(source, field).items():
+            if (source is schema and key == b"geo") or (source.name == geometry and key == b"ARROW:extension:metadata"):
+                try:
+                    json.loads(value or b"{}", object_pairs_hook=_distinct)
+                except ValueError as e:
+                    raise SchemaError(f"{name}.{geometry}: invalid geometry metadata: {e}") from None
+            result[field, key] = value
+    return result
 
 
 def map_tables(layout: str, snapshot: str) -> dict[str, Any]:
@@ -200,7 +252,11 @@ def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
         raise SchemaError(f"{where}: invalid geometry metadata: {e}") from None
     encoding = declared[0] if declared else "wkb"
     if encoding == "wkb":
-        if not (pa.types.is_binary(array.type) or pa.types.is_large_binary(array.type)):
+        if not (
+            pa.types.is_binary(array.type)
+            or pa.types.is_large_binary(array.type)
+            or pa.types.is_binary_view(array.type)
+        ):
             raise SchemaError(f"{where}: expected binary WKB or declared GeoArrow coordinates")
         return array, True
     if encoding != SHAPES[kind.shape].lower():
@@ -212,7 +268,17 @@ def _metadata(source: Any, where: str) -> dict[bytes, bytes]:
     # Arrow stores pairs. Its dictionary view can lose a second declaration.
     metadata: dict[bytes, bytes] = source.metadata or {}
     if metadata and not source.equals(source.with_metadata(metadata), check_metadata=True):
-        raise SchemaError(f"{where}: Repeated name in Arrow metadata. Give each name only once")
+        return _pairs(import_module("nanoarrow").c_schema(source), where)
+    return metadata
+
+
+def _pairs(source: Any, where: str) -> dict[bytes, bytes]:
+    metadata = {}
+    for key, value in (source.metadata or {}).items():
+        if key in metadata:
+            name = json.dumps(key.decode(errors="replace"))
+            raise SchemaError(f"{where}: Repeated name {name}. Give each name only once")
+        metadata[key] = value
     return metadata
 
 

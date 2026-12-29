@@ -20,8 +20,19 @@ const rule = readFileSync(path);
   const web = await judge(read(layout), read(rows), [twice]);
   assert.deepEqual([JSON.parse(cmd.stdout).stopped.length, web.stopped.length], [1, 1]);
   assert.equal(cmd.status, 1);
+  const repeated = /rule section appears twice/;
+  assert.match(JSON.parse(cmd.stdout).stopped[0].why, repeated);
+  assert.match(web.stopped[0].why, repeated);
+  const core = await loadCore(readFileSync("page/pieces.wasm"));
+  assert.throws(() => new Pieces(core, read(layout), [twice]), repeated);
 }
 const pieces = new Pieces(await loadCore(readFileSync("page/pieces.wasm")), read(layout), [rule]);
+{
+  const rows = JSON.stringify({ crs: "OGC:CRS84", slide: [{ id: "N", geometry: [[0, 0], [10000, 0]] }] });
+  const args = JSON.stringify([read(layout), rows, pieces.inputs, [[], []], 4096, { N: [0, 0] }]);
+  const repeated = args.replace('"N":[0,0]', '"N":[9,9],"N":[0,0]');
+  assert.throws(() => ask(pieces.core, "piece_cut", repeated), /N.*once/);
+}
 const park = JSON.parse(read("tests/park/single.json"));
 park.slide.push({ id: "T", geometry: [[0, 0], [10000, 0]], posts: ["Q"], age_group: "all" });
 park.post.push({ id: "Q", geometry: [10000, 10000], age_group: "all" });

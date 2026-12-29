@@ -188,7 +188,8 @@ export class Rule {
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
     const sections = WebAssembly.Module.customSections(this.module, "rule");
-    if (sections.length !== 1) throw new Error("this module does not say which rule it is");
+    if (!sections.length) throw new Error("this module does not say which rule it is");
+    if (sections.length > 1) throw new Error("the rule section appears twice");
     const said = decoder.decode(sections[0]);
     this.schema = schema;
     this.said = said;
