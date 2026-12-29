@@ -6,6 +6,7 @@ import ast
 import json
 import re
 from typing import Any
+from urllib.parse import unquote
 
 from loxodrome.rules import core
 from loxodrome.rules.errors import SchemaError
@@ -191,7 +192,9 @@ class Drawing:
         if spot is None:
             if "at" in finding:
                 raise UnplacedFinding(f"{finding['key']}: a finding with a null pin cannot be written as an example")
-            row = next((r for _, _, r in self.layout.rows(self.data) if r["id"] == _on(finding).split("/")[0]), {})
+            # Split off partners, targets and stations before decoding the subject id.
+            subject = unquote(re.split(r"[/@#]", _on(finding), maxsplit=1)[0])
+            row = next((r for _, _, r in self.layout.rows(self.data) if r["id"] == subject), {})
             points = self.layout.vertices({t: [row] if row in self.data[t] else [] for t in self.layout.fields})
             point = next(points, None)
             if point is None:

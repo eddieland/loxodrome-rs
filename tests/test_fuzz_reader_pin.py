@@ -83,3 +83,22 @@ def test_null_park_geometry_cannot_supply_an_example_pin(shape: str, pin: dict[s
     finding = {"key": "gate.lanes/G", "measured": 3, **pin}
     with pytest.raises(SchemaError, match="gate.lanes/G: .*pin"):
         Drawing(layout, ".py", rows).example("Park entrance", {"findings": [finding]})
+
+
+@pytest.mark.parametrize(
+    ("subject", "on"),
+    [("A", "A@B"), ("A", "A@B#0"), ("C/D@E#F%2F", "C%2FD%40E%23F%252F/B@T#0:0:0")],
+)
+def test_omitted_pin_uses_first_judged_post(subject: str, on: str) -> None:
+    field = {"name": "geometry", "type": "point", "link": [], "optional": False}
+    kind = {"name": "post", "class": "Post", "is": [], "number": 0, "properties": [field]}
+    layout = Layout({"quantities": {}, "kinds": [kind]}, [{"rule": {}}])
+    rows = [{"id": "B", "geometry": [10000, 0]}, {"id": subject, "geometry": [0, 0]}]
+    drawing = Drawing(layout, ".py", {"crs": "OGC:CRS84", "post": rows})
+    finding = {"key": f"post.pair/{on}", "measured": 1}
+    data = compare.findings([finding], "")
+    source = drawing.example("Space between posts", data)
+    assert f'fails("{on}", 1, at=(0.0, 0.0))' in source
+    rows[1].pop("geometry")
+    with pytest.raises(SchemaError, match="no pin or subject vertex"):
+        drawing.example("Space between posts", data)
