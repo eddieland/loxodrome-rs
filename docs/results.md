@@ -46,6 +46,25 @@ comparisons. An absent list means the evidence was never requested.
 | Page | `judge(layout, rows, modules, { recordPasses: true })` or `rule.all({ recordPasses: true })` |
 | Pieces | Use `record_passes=True` in Python, `{ recordPasses: true }` in JavaScript or `pieces.record_passes(true)` in Rust on every participant before cutting, working or joining. |
 
+With the default rounding, `passed` gives the keys. To see what passed
+and by how much, keep the run and [explain](explain.md) the whole key.
+For example, on the playground map run
+
+```sh
+lox judge example/playground --map example/data/playground.json --record-passes --keep play.lox --json > play.json
+lox explain 'swing.room/by-the-oak' play.lox --json
+```
+
+Judge exits 4 because another swing fails. Check every entry in
+`occurrences` for its own `status` and `readings`. Here the reading
+is 1218 mm. Keep the archive private as it contains the whole map.
+
+The short list in `lox try` helps choose examples. For a rounded
+limit, `map.nearly_fail` can show a reading before rounding. With
+`Above("min_gap_mm", Length)` and an 800 mm limit, a clearance of 800.6 mm
+appears as 800.6 mm on the short list. Explain the passing key in
+the kept run to see the 801 mm used for the comparison.
+
 For rules with a [full reading](numbers.md#full-readings), look for
 `limit.comparison` in a finding and `pass_readings` beside `passed`.
 Each pass has its key and all readings. Each reading says which
