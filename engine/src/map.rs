@@ -836,10 +836,13 @@ impl Map {
         return Err(format!("{}: {id} appears twice", kind.name));
       }
     }
-    for (number, cells) in &batch.cells {
+    for (index, (number, cells)) in batch.cells.iter().enumerate() {
       let property = kind.properties.iter().find(|one| one.number == *number);
       let property = property.ok_or_else(|| format!("{} has no property {number}", kind.name))?;
       let name = format!("{}.{}", kind.name, property.name);
+      if batch.cells[..index].iter().any(|(earlier, _)| earlier == number) {
+        return Err(format!("Supply the column {name} only once."));
+      }
       let length = match (cells, &property.holds) {
         (Cells::Numbers(all), Holds::Number) => {
           if let Some(wrong) = all.iter().find(|&&value| value != EMPTY && value.abs() >= TOO_LARGE) {

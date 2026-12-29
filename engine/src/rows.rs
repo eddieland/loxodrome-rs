@@ -75,6 +75,14 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
     tables: Vec::new(),
     removed: removed.ok_or("`removed` is a list of ids, and an id is a text")?,
   };
+  if !given.removed.is_empty() {
+    let mut seen = HashSet::new();
+    for id in &given.removed {
+      if !seen.insert(id) {
+        return Err(format!("List {id:?} only once in removed."));
+      }
+    }
+  }
   for name in units
     .keys()
     .filter(|name| !all.contains_key(*name) && !input.tables.contains_key(*name))
@@ -560,7 +568,9 @@ pub fn edit_observed<F: FnOnce()>(
 pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(), String> {
   let mut rows = Vec::with_capacity(values.len());
   for raw in values {
-    let mut row: Row = serde_json::from_str(raw.get()).map_err(|_| "Invalid live row in the kept map.")?;
+    let Ok(Value::Object(mut row)) = loxodrome_digest::json::read(raw.get()) else {
+      return Err("Invalid live row in the kept map.".into());
+    };
     let id = row.remove("id").ok_or("Missing id in the kept map.")?;
     rows.push(Drawn {
       id,

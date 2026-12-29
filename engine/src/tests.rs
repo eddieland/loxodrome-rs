@@ -770,16 +770,12 @@ fn a_list_lasts_until_the_next_judgement() {
 }
 
 #[test]
-fn repeated_keys_keep_the_last_value_and_only_bad_positions_are_omitted() {
+fn only_bad_positions_are_omitted() {
   let mut map = open();
-  edit(
-    &mut map,
-    r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":null,"plan":[2,1]}]}"#,
-  )
-  .unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":[2,1]}]}"#).unwrap();
   for rows in [
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0]}]}"#,
-    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3],"plan":null}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":null}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3,1]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","malformed":true}]}"#,
     r#"{"crs":"OGC:CRS84","removed":["b"],"left":[[]]}"#,
@@ -936,4 +932,51 @@ fn out_of_grid_native_column_never_reaches_the_frame() {
   let mut clean = open();
   clean.add(&batch).unwrap();
   assert_eq!(clean.things(3).count(), 1);
+}
+
+#[test]
+fn repeated_names_refuse_the_edit_before_any_row_is_changed() {
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":10}]}"#).unwrap();
+  let before = map.snapshot().unwrap();
+  for (raw, name) in [
+    (r#""thing":[],"thing":[{"id":"A","size":250}]"#, "thing"),
+    (r#""line":[],"line":[]"#, "line"),
+    (r#""crs":"OGC:CRS84""#, "crs"),
+    (r#""left":[{"id":"b","plan":null,"plan":[4,3]}]"#, "plan"),
+    (r#""thing":[{"id":"a","\u0069d":"b"}]"#, "id"),
+    (r#""thing":[{"id":"a","likes":[],"likes":["b"]}]"#, "likes"),
+    (r#""units":{"thing":{"width":"mm","width":"in"}}"#, "width"),
+    (r#""covers":{"kinds":{"left":"world","left":"world"}}"#, "left"),
+    (r#""removed":["A"],"removed":[]"#, "removed"),
+    (r#""removed":["A","A"]"#, "A"),
+  ] {
+    let text = format!(r#"{{"crs":"OGC:CRS84",{raw}}}"#);
+    let error = edit(&mut map, &text).unwrap_err();
+    assert!(error.contains(name) && error.contains("once"), "{error}");
+    assert_eq!(map.snapshot().unwrap(), before);
+  }
+  edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":250}]}"#).unwrap();
+  assert_eq!(map.number(map.ids.find("A").unwrap(), 0), 250.0);
+}
+
+#[test]
+fn repeated_columns_are_refused_before_inserting_rows() {
+  let mut map = open();
+  let mut batch = crate::map::Batch {
+    kind: 2,
+    ids: vec!["N"],
+    starts: vec![0, 0],
+    cells: vec![
+      (0, crate::map::Cells::Numbers(vec![10.])),
+      (0, crate::map::Cells::Numbers(vec![250.])),
+    ],
+    ..Default::default()
+  };
+  let error = map.add(&batch).unwrap_err();
+  assert!(error.contains("thing.size") && error.contains("once"), "{error}");
+  assert_eq!(map.ids.count(), 0);
+  batch.cells.pop();
+  map.add(&batch).unwrap();
+  assert_eq!(map.number(0, 0), 10.);
 }

@@ -4,13 +4,17 @@ use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
-use super::{Batch, Cells, Defect, Defects, Drawn, Given, Input, Property, Row, Schema, TOO_LARGE, UNKNOWN};
+use super::{Batch, Cells, Defect, Defects, Drawn, Given, Input, Property, Schema, TOO_LARGE, UNKNOWN};
 use crate::map::ABSENT;
 
 const CRS: &str = "OGC:CRS84";
 
 pub(super) fn decode(text: &str, map: &super::Map) -> Result<Input, String> {
-  let mut all: Row = serde_json::from_str(text).map_err(|e| super::refusal::invalid_json(text, &e))?;
+  let Value::Object(mut all) =
+    loxodrome_digest::json::located(text).map_err(|(e, path)| super::refusal::invalid_json(text, &e, &path))?
+  else {
+    return Err("these are no rows. Supply a JSON object of tables with a crs.".into());
+  };
   match all.remove("crs") {
     Some(Value::String(s)) if s == CRS => (),
     Some(Value::Object(_)) => return Err("Flat coordinate systems are not built yet.".into()),
@@ -214,7 +218,9 @@ impl<'de> Visitor<'de> for Tables<'_> {
         ..Batch::default()
       };
       map.next_value_seed(Rows(p, &mut batch))?;
-      tables.insert(name, (batch, Defects::default()));
+      if tables.insert(name, (batch, Defects::default())).is_some() {
+        return Err(A::Error::custom("repeated table"));
+      }
     }
     if !frame {
       return Err(A::Error::custom("crs"));
