@@ -94,14 +94,14 @@ pub enum GeodistError {
     /// First invalid axis. Latitude is tested first.
     error: VertexValidationError,
   },
-  /// The predicted total for this line or through this part exceeds the cap.
+  /// The predicted total for this input exceeds the cap.
   SampleCapExceeded {
-    /// Number through the offending part, including endpoints.
+    /// Number for all parts together, including endpoints.
     /// Counts above `usize::MAX` are reported as `usize::MAX`.
     expected: usize,
     /// Maximum number allowed for one side, including all parts.
     cap: usize,
-    /// Zero-based part that would cross the cap, or none for one line.
+    /// First zero-based part over the cap, or none for one line.
     part_index: Option<usize>,
   },
 }
@@ -186,9 +186,12 @@ impl fmt::Display for GeodistError {
         "polyline densification requires at least one knob: set max_segment_length_m (default 100 m) and/or max_segment_angle_deg (default 0.1 deg)"
       ),
       Self::InvalidDensificationStep(field) => {
-        write!(f, "set {field} to a finite positive number or use None")
+        write!(f, "set {field} to a finite positive number")
       }
-      Self::SampleStorageExceeded => write!(f, "too many samples to store. Split the path or use a larger step"),
+      Self::SampleStorageExceeded => write!(
+        f,
+        "too many samples to store. For coarser sampling, use a larger step in each enabled unit"
+      ),
       Self::DegeneratePolyline { part_index } => match part_index {
         Some(index) => write!(f, "polyline part {index} must contain at least two distinct vertices"),
         None => write!(f, "polyline must contain at least two distinct vertices"),
@@ -220,22 +223,21 @@ impl fmt::Display for GeodistError {
         part_index,
       } => {
         write!(f, "sample_cap={cap} cannot hold ")?;
-        if *expected == usize::MAX {
+        // A count can fit in usize while its byte size exceeds Vec's limit.
+        let too_large = *expected > isize::MAX as usize / size_of::<Point>();
+        if too_large {
           write!(f, "the requested samples")?;
-        } else if *expected == 1 {
-          write!(f, "1 sample")?;
         } else {
-          write!(f, "{expected} samples")?;
+          let unit = if *expected == 1 { "sample" } else { "samples" };
+          write!(f, "{expected} {unit}")?;
         }
         if let Some(index) = part_index {
-          write!(f, " (part {index})")?;
+          write!(f, " (part {index} exceeds the cap first)")?;
         }
-        if *expected == usize::MAX {
-          write!(f, ". Split the path or use a larger step")
-        } else if *expected == 1 {
-          write!(f, ". Increase sample_cap to at least 1")
+        if too_large {
+          write!(f, ". For coarser sampling, use a larger step in each enabled unit")
         } else {
-          write!(f, ". Increase sample_cap to {expected} or use a larger step")
+          write!(f, ". Increase sample_cap to at least {expected}")
         }
       }
     }

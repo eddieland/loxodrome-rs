@@ -205,10 +205,11 @@ def test_every_enabled_step_must_be_finite_and_positive(step: float) -> None:
     for field, length, angle in [("max_segment_length_m", step, None), ("max_segment_angle_deg", 100.0, step)]:
         with pytest.raises(InvalidGeometryError) as error:
             line.densify(length, angle)
-        assert str(error.value) == f"set {field} to a finite positive number or use None"
+        assert str(error.value) == f"set {field} to a finite positive number"
         with pytest.raises(InvalidGeometryError) as settings:
             _loxodrome_rs.DensificationOptions(length, angle)
         assert str(settings.value) == str(error.value)
+        assert line.densify(100.0, None if angle is None else 1.0)
 
 
 def test_a_collapsed_arc_still_needs_one_sample() -> None:
@@ -229,7 +230,7 @@ def test_impossible_sample_counts_fail_before_allocation(cap: int) -> None:
     with pytest.raises(InvalidGeometryError) as error:
         line.densify(1e-300, None, cap)
     problem = "sample_cap=2 cannot hold the requested samples" if cap == 2 else "too many samples to store"
-    assert str(error.value) == f"{problem}. Split the path or use a larger step"
+    assert str(error.value) == f"{problem}. For coarser sampling, use a larger step in each enabled unit"
     part = _loxodrome_rs.LineString([(0, 0), (0, 1), (0, 0)])
     options = _loxodrome_rs.DensificationOptions(1e-300, None, cap)
     with pytest.raises(InvalidGeometryError, match="use a larger step"):
@@ -278,3 +279,26 @@ def test_name_the_ring_that_needs_closing() -> None:
     assert str(error.value) == "close hole 1 by repeating the first vertex after at least three distinct vertices"
     hole.append(hole[0])
     Polygon(exterior, [hole])
+
+
+def test_cap_advice_covers_the_whole_input() -> None:
+    pole = _loxodrome_rs.LineString([(90, 0), (90, 10)])
+    parts = [pole] * 3
+    with pytest.raises(InvalidGeometryError) as error:
+        _loxodrome_rs.hausdorff_polyline(parts, [pole], _loxodrome_rs.DensificationOptions(sample_cap=1))
+    assert str(error.value) == (
+        "sample_cap=1 cannot hold 3 samples (part 1 exceeds the cap first). Increase sample_cap to at least 3"
+    )
+    result = _loxodrome_rs.hausdorff_polyline(parts, [pole], _loxodrome_rs.DensificationOptions(sample_cap=3))
+    assert result.distance_m == 0.0
+
+
+def test_a_count_can_fit_in_usize_but_exceed_vector_capacity() -> None:
+    line = LineString([(0, 0), (0, 1)])
+    with pytest.raises(InvalidGeometryError) as error:
+        line.densify(1e-14, None, 2)
+    assert (
+        str(error.value) == "sample_cap=2 cannot hold the requested samples. "
+        "For coarser sampling, use a larger step in each enabled unit"
+    )
+    assert line.densify(120_000.0, None, 2) == [Point(0, 0), Point(0, 1)]

@@ -424,8 +424,10 @@ class LineString:
         Give a positive maximum step in metres, a positive central angle in
         degrees, or both. The tighter bound wins. Use None to disable a
         bound. Each supplied step must be finite and positive. Even a
-        path of zero length needs one sample. Invalid or missing steps
-        and counts above the cap or storage limit raise InvalidGeometryError.
+        path of zero length needs one sample. A cap error counts the whole
+        line. Use coarser spacing if the samples cannot fit in memory.
+        Invalid or missing steps and counts above the cap or storage
+        limit raise InvalidGeometryError.
 
         >>> from loxodrome import LineString
         >>> line = LineString([(0, 0), (0, 1)])

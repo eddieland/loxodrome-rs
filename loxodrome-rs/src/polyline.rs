@@ -203,8 +203,8 @@ pub fn densify_polyline(vertices: &[Point], options: DensificationOptions) -> Re
 }
 
 /// Sample each path separately as in [`densify_polyline`].
-/// No edge joins two parts. Check the cumulative cap before emitting
-/// each part. A failure discards earlier output.
+/// No edge joins two parts. Count all parts before allocating the
+/// samples. A cap error gives the total and the first part over budget.
 ///
 /// ```
 /// use loxodrome_rs::{BoundingBox, Point, densify_multiline};
@@ -236,8 +236,8 @@ fn densify_polyline_with_geometry<G: SegmentGeometry>(
   let deduped = validate_polyline(vertices, None)?;
 
   let segments = build_segments(&deduped, &options, geometry)?;
-  let mut samples = Vec::new();
-  append_samples(&mut samples, &segments, &deduped, options.sample_cap, None, geometry)?;
+  let mut samples = sample_buffer(sample_count(&segments), options.sample_cap, None)?;
+  append_samples(&mut samples, &segments, &deduped, geometry);
   Ok(samples)
 }
 
@@ -252,27 +252,25 @@ fn densify_multiline_with_geometry<G: SegmentGeometry>(
     return Err(GeodistError::DegeneratePolyline { part_index: None });
   }
 
-  let mut result = Vec::new();
+  let mut prepared = Vec::with_capacity(parts.len());
   let mut offsets = Vec::with_capacity(parts.len() + 1);
   offsets.push(0);
-
+  let mut total = 0usize;
   for (part_index, part) in parts.iter().enumerate() {
-    let deduped = validate_polyline(part, Some(part_index))?;
-
-    let segments = build_segments(&deduped, &options, geometry)?;
-    append_samples(
-      &mut result,
-      &segments,
-      &deduped,
-      options.sample_cap,
-      Some(part_index),
-      geometry,
-    )?;
-    offsets.push(result.len());
+    let vertices = validate_polyline(part, Some(part_index))?;
+    let segments = build_segments(&vertices, &options, geometry)?;
+    total = total.saturating_add(sample_count(&segments));
+    offsets.push(total);
+    prepared.push((vertices, segments));
   }
 
+  let first_over = offsets[1..].iter().position(|&end| end > options.sample_cap);
+  let mut samples = sample_buffer(total, options.sample_cap, first_over)?;
+  for (vertices, segments) in prepared {
+    append_samples(&mut samples, &segments, &vertices, geometry);
+  }
   Ok(FlattenedPolyline {
-    samples: result,
+    samples,
     part_offsets: offsets,
   })
 }
@@ -304,20 +302,15 @@ fn build_segments<G: SegmentGeometry>(
   Ok(segments)
 }
 
-fn append_samples<G: SegmentGeometry>(
-  samples: &mut Vec<Point>,
-  segments: &[SegmentDescriptor<G::SegmentData>],
-  vertices: &[Point],
-  cap: usize,
-  part_index: Option<usize>,
-  geometry: &G,
-) -> Result<(), GeodistError> {
+fn sample_count<T>(segments: &[SegmentDescriptor<T>]) -> usize {
   // Even an all-zero path has a first sample. A tiny step can already
   // have saturated a single split count at usize::MAX.
-  let count = segments
+  segments
     .iter()
-    .fold(1usize, |n, segment| n.saturating_add(segment.split_count));
-  let expected = samples.len().saturating_add(count);
+    .fold(1usize, |n, segment| n.saturating_add(segment.split_count))
+}
+
+fn sample_buffer(expected: usize, cap: usize, part_index: Option<usize>) -> Result<Vec<Point>, GeodistError> {
   if expected > cap {
     return Err(GeodistError::SampleCapExceeded {
       expected,
@@ -325,10 +318,19 @@ fn append_samples<G: SegmentGeometry>(
       part_index,
     });
   }
-  // A caller can set the cap to usize::MAX. Check vector capacity too.
+  let mut samples = Vec::new();
   samples
-    .try_reserve(count)
+    .try_reserve_exact(expected)
     .map_err(|_allocation| GeodistError::SampleStorageExceeded)?;
+  Ok(samples)
+}
+
+fn append_samples<G: SegmentGeometry>(
+  samples: &mut Vec<Point>,
+  segments: &[SegmentDescriptor<G::SegmentData>],
+  vertices: &[Point],
+  geometry: &G,
+) {
   let first = segments.first().map_or(0, |segment| segment.start_index);
   samples.push(vertices[first]);
   for segment in segments {
@@ -336,7 +338,6 @@ fn append_samples<G: SegmentGeometry>(
     let end = vertices[segment.end_index];
     geometry.interpolate_segment(start, end, segment, samples);
   }
-  Ok(())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -556,11 +557,14 @@ mod tests {
           ..Default::default()
         };
         let err = densify_polyline(&line, opts).unwrap_err();
-        assert_eq!(
-          err.to_string(),
-          format!("set {field} to a finite positive number or use None")
-        );
+        assert_eq!(err.to_string(), format!("set {field} to a finite positive number"));
         assert_eq!(densify_multiline(&[line.to_vec()], opts), Err(err));
+        let corrected = DensificationOptions {
+          max_segment_length_m: length.map(|_| 100.),
+          max_segment_angle_deg: angle.map(|_| 1.),
+          ..opts
+        };
+        assert!(densify_polyline(&line, corrected).is_ok());
       }
     }
   }
@@ -595,6 +599,48 @@ mod tests {
         part_index: Some(1)
       }
     );
+  }
+
+  #[test]
+  fn cap_advice_covers_the_whole_input() {
+    let pole = vec![Point::new(90., 0.).unwrap(), Point::new(90., 10.).unwrap()];
+    let parts = vec![pole; 3];
+    let mut opts = DensificationOptions {
+      sample_cap: 1,
+      ..Default::default()
+    };
+    let error = densify_multiline(&parts, opts).unwrap_err();
+    assert_eq!(
+      error,
+      GeodistError::SampleCapExceeded {
+        expected: 3,
+        cap: 1,
+        part_index: Some(1)
+      }
+    );
+    assert_eq!(
+      error.to_string(),
+      "sample_cap=1 cannot hold 3 samples (part 1 exceeds the cap first). Increase sample_cap to at least 3"
+    );
+    opts.sample_cap = 3;
+    assert_eq!(densify_multiline(&parts, opts).unwrap().len(), 3);
+  }
+
+  #[test]
+  fn a_count_can_fit_in_usize_but_exceed_vector_capacity() {
+    let line = [Point::new(0., 0.).unwrap(), Point::new(0., 1.).unwrap()];
+    let mut opts = DensificationOptions {
+      max_segment_length_m: Some(1e-14),
+      max_segment_angle_deg: None,
+      sample_cap: 2,
+    };
+    let error = densify_polyline(&line, opts).unwrap_err();
+    assert_eq!(
+      error.to_string(),
+      "sample_cap=2 cannot hold the requested samples. For coarser sampling, use a larger step in each enabled unit"
+    );
+    opts.max_segment_length_m = Some(120_000.);
+    assert_eq!(densify_polyline(&line, opts).unwrap(), line);
   }
 
   #[test]
