@@ -42,7 +42,7 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
   for (index, length) in lengths_m(map, line).enumerate() {
     let left_um = after_um - before_m * 1e6;
     if left_um == 0.0 {
-      return Ok(Some(Place::drawn(map, line, index)));
+      return Ok(Some(Place::vertex(map, line, index)));
     }
     if left_um.abs() <= ROUNDING_UM {
       snapped.get_or_insert(index);
@@ -50,7 +50,7 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
     before_m += length;
     if before_m * 1e6 - after_um > ROUNDING_UM {
       if let Some(index) = snapped {
-        return Ok(Some(Place::drawn(map, line, index)));
+        return Ok(Some(Place::vertex(map, line, index)));
       }
       let along = (left_um / (length * 1e6) * PARTS as f64).round() as i128;
       return Ok(Some(Place::between(map, line, index, along, PARTS)));
@@ -58,10 +58,10 @@ pub fn place_along(map: &Map, line: Thing, after_um: f64) -> Known<Option<Place>
   }
   let left_um = after_um - before_m * 1e6;
   if left_um == 0.0 {
-    return Ok(Some(Place::drawn(map, line, last)));
+    return Ok(Some(Place::vertex(map, line, last)));
   }
   let index = snapped.or_else(|| (left_um <= ROUNDING_UM).then_some(last));
-  Ok(index.map(|index| Place::drawn(map, line, index)))
+  Ok(index.map(|index| Place::vertex(map, line, index)))
 }
 
 /// The place itself if it lies on the line, or the nearest one of the line.
@@ -190,7 +190,7 @@ pub fn thing_distance(map: &Map, home: &Home, one: Thing, other: Thing) -> Known
   if map.ecef(one).is_empty() {
     return Err(TooShort(one));
   }
-  distance(map, home, &Place::drawn(map, one, 0), other, Distance::BetweenThings)
+  distance(map, home, &Place::vertex(map, one, 0), other, Distance::BetweenThings)
 }
 
 #[doc = include_str!("docs/geometry-border_nearest.md")]
@@ -206,7 +206,7 @@ pub fn crossings(map: &Map, home: &Home, one: Thing, other: Thing) -> Known<Vec<
   if chord_m(*first, *second) > 2.0 * MAX_EXTENT_M {
     return Ok(Vec::new());
   }
-  let frame = home.plane_from(&Place::drawn(map, one, 0));
+  let frame = home.plane_from(&Place::vertex(map, one, 0));
   let [on_one, on_other] = [one, other].map(|thing| (frame.project_all(map.ecef(thing)), map.is_area(thing)));
   let mut found = meet((&on_one.0, on_one.1), (&on_other.0, on_other.1));
   for at in &mut found {
@@ -263,7 +263,7 @@ pub fn own_crossings(map: &Map, home: &Home, thing: Thing) -> Known<Vec<Place>> 
     return Err(TooShort(thing));
   }
   let points = home
-    .plane_from(&Place::drawn(map, thing, 0))
+    .plane_from(&Place::vertex(map, thing, 0))
     .project_all(map.ecef(thing));
   let mut there = std::collections::BTreeSet::new();
   let mut places = in_order(map, thing, meet_itself(&points, map.is_area(thing)));

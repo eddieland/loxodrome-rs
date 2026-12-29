@@ -100,7 +100,7 @@ impl Session {
   /// The plane for what is measured on things alone.
   fn home_of(&mut self, thing: Thing) -> Option<Home> {
     let map = self.map()?;
-    let first = (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0));
+    let first = (!map.ecef(thing).is_empty()).then(|| Place::vertex(map, thing, 0));
     let first = self.known(first.ok_or(geometry::TooShort(thing)))?;
     Some(self.home(&first))
   }
@@ -407,7 +407,7 @@ fn around_thing(thing: i32, kinds: i32, within: f64, if_covered: bool) -> i32 {
   handle(with(|session| {
     let thing = session.touch(thing)?;
     let map = session.map()?;
-    let first = (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0));
+    let first = (!map.ecef(thing).is_empty()).then(|| Place::vertex(map, thing, 0));
     let first = session.known(first.ok_or(geometry::TooShort(thing)))?;
     let own = |map: &Map, home: &Home| (shape(map, &home.plane_from(&first), thing), thing as i32);
     session.near(&first, own, kinds, within, if_covered)

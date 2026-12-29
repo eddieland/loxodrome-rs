@@ -38,6 +38,7 @@ mod _loxodrome_rs {
 /// shelves.
 #[pymodule(submodule)]
 mod rules {
+  use loxodrome_digest::json;
   use loxodrome_engine::map::{Map, Thing};
   use loxodrome_engine::schema::Schema;
   use loxodrome_engine::session::with;
@@ -88,7 +89,7 @@ mod rules {
   /// Evidence for one key, including values that are live only during the call.
   #[pyfunction]
   fn explain(layout: &str, rows: &str, key: &str, modules: Vec<Vec<u8>>, files: &str, times: u32) -> PyResult<String> {
-    let files = serde_json::from_str(files).map_err(|e| PyValueError::new_err(format!("{e}")))?;
+    let files = json::read(files).map_err(invalid)?;
     loxodrome_profile::explain::run(layout, rows, key, &modules, &files, times)
       .map(|v| v.to_string())
       .map_err(PyValueError::new_err)
@@ -312,7 +313,10 @@ mod rules {
     })?;
     for table in &mut tables {
       let batch = table.batch(py)?;
-      on_map(|map| map.add(&batch).map(|_| ()))?;
+      on_map(|map| {
+        map.check_new_ids(&batch)?;
+        map.add(&batch).map(|_| ())
+      })?;
     }
     on_map(|map| {
       map.connect();
@@ -409,10 +413,17 @@ mod rules {
     Ok(facts.to_string())
   }
 
-  /// Refuses a map that is not for this rule.
+  /// Require the starting tables unless the caller reports missing tables
+  /// separately.
   #[pyfunction]
-  fn rule_texts(rule: i32) -> PyResult<Vec<i32>> {
-    judge::rule_texts(rule).map_err(PyValueError::new_err)
+  #[pyo3(signature = (rule, *, allow_missing_tables=false))]
+  fn rule_texts(rule: i32, allow_missing_tables: bool) -> PyResult<Vec<i32>> {
+    if allow_missing_tables {
+      judge::report_texts(rule)
+    } else {
+      judge::rule_texts(rule)
+    }
+    .map_err(PyValueError::new_err)
   }
 
   /// The reason an interpreted callback could not measure its target.
@@ -682,7 +693,8 @@ mod rules {
   impl Pieces {
     #[new]
     fn new(schema: &str, modules: Vec<Vec<u8>>, profile: &str, settings: &str) -> PyResult<Self> {
-      let (files, times, record_passes) = serde_json::from_str(settings).map_err(invalid)?;
+      let (files, times, record_passes) =
+        serde_json::from_value(json::read(settings).map_err(invalid)?).map_err(invalid)?;
       let bytes: Vec<_> = modules.iter().map(Vec::as_slice).collect();
       loxodrome_host::pieces::Pieces::new(schema, &bytes, profile, &files, &times)
         .map(|mut pieces| {
@@ -697,7 +709,7 @@ mod rules {
     }
 
     fn cut(&self, data: &str, cuts: [Vec<i64>; 2], budget: usize, owners: &str) -> PyResult<String> {
-      let owners = serde_json::from_str(owners).map_err(invalid)?;
+      let owners = serde_json::from_value(json::read(owners).map_err(invalid)?).map_err(invalid)?;
       let cut = self
         .0
         .cut_with_owners(data, &cuts, budget, &owners)

@@ -84,9 +84,10 @@ for [`judge_said`]. Drain it before freeing both handles, even on error.
 The rule result omits map validation. Check [`session::validation`] too
 when taking outside data.
 
-[`rule_texts`] checks that the selected map has the right schema,
-even when the rule uses no text. Call [`session::missing_tables`]
-separately to distinguish an empty gate table from an omitted one.
+[`rule_texts`] checks the schema and requires the gate table even
+when the rule uses no text. Supply `"gate": []` for a known empty
+table. Hosts that judge partial maps use [`report_texts`] and
+include [`session::missing_tables`] in their reports.
 Delete `"steps":2` and its preceding comma to get a `missing_value`
 gap in place of the pass. `optional: false` does not make the count
 required. It rules out known absence, while the count can be unknown.

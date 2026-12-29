@@ -33,7 +33,9 @@ def findings(report: Any, default_unit: str) -> Record:
         ):
             raise SchemaError("each finding needs a key and a finite measured number, optionally a unit")
         entry = {"key": item["key"], "measured": item["measured"], "unit": item.get("unit", default_unit)}
-        if item.get("at") is not None:
+        if "at" in item and item["at"] is None:
+            entry["at"] = None
+        elif "at" in item:
             point = item["at"]
             if not isinstance(point, dict) or not all(
                 type(point.get(n)) is int and abs(point[n]) <= bound

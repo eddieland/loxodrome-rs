@@ -44,7 +44,7 @@ pub fn budgets(file: &str) -> Result<BTreeMap<String, Budget>, String> {
 /// Invalid JSON or an error from [`budgets`].
 pub fn times(schema: &str, said: &str) -> Result<u32, String> {
   let said: serde_json::Value =
-    serde_json::from_str(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
+    loxodrome_digest::json::read(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
   let file = Path::new(schema).with_file_name("budgets.toml");
   let all = budgets(&file.to_string_lossy())?;
   let id = said["rule"]["id"].as_str().unwrap_or_default();

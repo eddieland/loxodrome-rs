@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use loxodrome_digest::json::Unique;
 use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
@@ -45,16 +46,16 @@ impl<'de> Visitor<'de> for Tables<'_> {
           }
         }
         "units" if !started => {
-          units = input.next_value()?;
-          for key in units.keys() {
-            self.0.schema.kind(key).map_err(A::Error::custom)?;
-          }
+          let Unique(Value::Object(fields)) = input.next_value()? else {
+            return Err(A::Error::custom("bad units"));
+          };
+          units = fields;
+          super::check_units(&self.0.schema, &units).map_err(A::Error::custom)?;
         }
         _ => {
           started = true;
           let kind = self.0.schema.kind(&name).map_err(A::Error::custom)?;
-          let of_kind = units.get(&name).map_or(Some(&empty), Value::as_object);
-          let units = of_kind.ok_or_else(|| A::Error::custom("bad units"))?;
+          let units = units.get(&name).and_then(Value::as_object).unwrap_or(&empty);
           input.next_value_seed(Rows {
             map: self.0,
             kind,
@@ -96,8 +97,11 @@ impl<'de> Visitor<'de> for Rows<'_> {
     let mut rows = Vec::new();
     loop {
       while rows.len() < BATCH {
-        let Some(mut values) = input.next_element::<Row>()? else {
+        let Some(Unique(row)) = input.next_element()? else {
           break;
+        };
+        let Value::Object(mut values) = row else {
+          return Err(A::Error::custom("expected a row"));
         };
         rows.push(Drawn {
           id: values.remove("id").unwrap_or_default(),
@@ -105,7 +109,7 @@ impl<'de> Visitor<'de> for Rows<'_> {
           ..Drawn::default()
         });
       }
-      let (batch, bad) = table(&schema, self.kind, &rows, self.units, false).map_err(A::Error::custom)?;
+      let (batch, bad) = table(&schema, self.kind, &rows, self.units, false);
       if !bad.rows.is_empty() || !bad.units.is_empty() || !batch.survey.failures.is_empty() {
         return Err(A::Error::custom("row needs recovery"));
       }
@@ -122,6 +126,12 @@ impl<'de> Visitor<'de> for Rows<'_> {
 mod tests {
   use super::{BATCH, read};
   use crate::tests::open;
+
+  #[test]
+  fn a_missing_table_does_not_hide_a_unit_on_a_link() {
+    let text = r#"{"crs":"OGC:CRS84","units":{"thing":{"likes":"kg"}}}"#;
+    assert!(read(&mut open(), text).is_none());
+  }
 
   #[test]
   fn a_link_to_the_next_batch_and_a_diagnostic_in_it() {
@@ -143,6 +153,11 @@ mod tests {
     for bad in [
       text.replace("last\",\"likes", "x1\",\"likes"),
       text.replace("CRS84", "CRS85"),
+      text.replace(r#""x1""#, r#""bad","id":"x1""#),
+      text.replace(
+        r#""thing":["#,
+        r#""units":{"thing":{"width":"mm","width":"in"}},"thing":["#,
+      ),
       text + " !",
     ] {
       assert!(read(&mut open(), &bad).is_none());

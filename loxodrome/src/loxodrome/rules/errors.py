@@ -3,8 +3,26 @@
 from __future__ import annotations
 
 import dis
+import json
 import traceback
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TypeVar
+
+_T = TypeVar("_T")
+
+
+def unique_names(values: Mapping[str, _T] | None, error: type[Exception] = ValueError) -> dict[str, _T]:
+    """Read each pair once, before a lookup can hide a repeated name."""
+    result: dict[str, _T] = {}
+    if values is not None:
+        # Some mappings show only the first value in items().
+        many = getattr(values, "getlist", None) or getattr(values, "getall", None)
+        for key, value in values.items():
+            if key in result or (callable(many) and len(many(key)) > 1):
+                raise error(f"Repeated name {json.dumps(key)}. Give each name only once")
+            result[key] = value
+    return result
 
 
 class SchemaError(Exception):

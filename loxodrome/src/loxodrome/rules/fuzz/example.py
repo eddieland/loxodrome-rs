@@ -6,9 +6,15 @@ import ast
 import json
 import re
 from typing import Any
+from urllib.parse import unquote
 
 from loxodrome.rules import core
+from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import GEOMETRY, Layout, Record
+
+
+class UnplacedFinding(SchemaError):
+    """A finding is valid for comparison but has no representable example pin."""
 
 
 def _camel(name: str) -> str:
@@ -132,6 +138,7 @@ class Drawing:
                 p
                 and not p["link"]
                 and p["type"] in {"point", "line", "polygon"}
+                and value is not None
                 and not (isinstance(value, dict) and "invalid" in value)
             ):
                 # All three libraries take the ordinary plan as the third
@@ -183,9 +190,16 @@ class Drawing:
                 value = self._quantity(number, unit, quantity)
         spot = finding.get("at")
         if spot is None:
-            row = next((r for _, _, r in self.layout.rows(self.data) if r["id"] == _on(finding).split("/")[0]), {})
+            if "at" in finding:
+                raise UnplacedFinding(f"{finding['key']}: a finding with a null pin cannot be written as an example")
+            # Split off partners, targets and stations before decoding the subject id.
+            subject = unquote(re.split(r"[/@#]", _on(finding), maxsplit=1)[0])
+            row = next((r for _, _, r in self.layout.rows(self.data) if r["id"] == subject), {})
             points = self.layout.vertices({t: [row] if row in self.data[t] else [] for t in self.layout.fields})
-            x, y, *_ = next(points, [self.origin, 0])
+            point = next(points, None)
+            if point is None:
+                raise UnplacedFinding(f"{finding['key']}: no pin or subject vertex for the example")
+            x, y, *_ = point
             spot = {"lon_ndeg": x, "lat_ndeg": y}
         at = self._point(spot)
         shown = {key: self._point(p) for key, p in finding.get("shown", {}).items()}

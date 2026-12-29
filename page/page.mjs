@@ -1,7 +1,7 @@
 // A small map that is judged while someone drags it. The rule is a module, built before, from any of these languages.
 
 import { loadCore } from "./core.mjs";
-import { openMap, Rule } from "./rules.mjs";
+import { ask, heard, openMap, Rule } from "./rules.mjs";
 import { Rounds } from "./when.mjs";
 
 const bytes = async (name) => (await fetch(name)).arrayBuffer();
@@ -9,10 +9,10 @@ const text = async (name) => (await fetch(name)).text();
 const LANGUAGES = { py: "Python", rs: "Rust", ts: "TypeScript" };
 const NS = "http://www.w3.org/2000/svg";
 
-const [core, layout, rows, ...modules] = await Promise.all([
+const [core, layout, source, ...modules] = await Promise.all([
   bytes("./engine.wasm").then(loadCore),
   text("./schema.json"),
-  text("../example/data/playground.json").then(JSON.parse),
+  text("../example/data/playground.json"),
   ...Object.keys(LANGUAGES).map((ending) => bytes(`./swing_room.${ending}.wasm`)),
 ]);
 const rules = modules.map((module) => new Rule(core, layout, module));
@@ -21,14 +21,36 @@ const wrong = rules.flatMap((rule) => rule.check());
 if (wrong.length) throw new Error(wrong.join("\n"));
 const choice = document.querySelector("select");
 choice.append(...Object.values(LANGUAGES).map((name) => new Option(name)));
-const [times, ask] = ["#times", "button"].map((name) => document.querySelector(name));
-let map = null;
-let rounds;
+const [times, button, drawing] = ["#times", "button", "svg"].map((name) => document.querySelector(name));
+const diagnoses = document.createElement("div");
+drawing.before(diagnoses);
+let rows, rounds;
+let passed = new Set();
+
+function start() {
+  try {
+    openMap(core, layout, source);
+  } catch (error) {
+    const refused = ask(core, "fatal", JSON.stringify([layout, source, error.message]));
+    document.body.dataset.said = JSON.stringify(refused);
+    times.textContent = "Map refused. " + refused.problems[0].text;
+    choice.disabled = true;
+    return;
+  }
+  rows = JSON.parse(source);
+  choice.onchange();
+}
+
+// This rule compares one swing at a time. Keep its passes for drawing
+// without adding them to the ordinary report.
+function hear(rule) {
+  const result = heard(core, rule, { recordPasses: true });
+  passed = new Set(result.said?.passed.map(key => decodeURIComponent(key.split("/")[1])));
+  return result;
+}
 
 /** The map is another one now: judge what is to be judged at once. */
 function changed() {
-  if (map !== null) core.drop_map(map);
-  map = openMap(core, layout, JSON.stringify(rows));
   rounds.changed();
   draw();
 }
@@ -37,25 +59,67 @@ function changed() {
 function tell({ rules: [{ rule, when, state, ms, moved }] }) {
   const why = moved.map((one) => ` It was ${one.from}, and took ${one.ms.toFixed(1)} ms of ${one.aim_ms}.`).join("");
   times.textContent = `${rule} is ${when}, ${state}${ms === null ? "" : `, ${ms.toFixed(1)} ms`}.${why}`;
-  ask.hidden = state === "up to date" || when === "batch";
+  button.hidden = state === "up to date" || when === "batch";
 }
 
-const drawing = document.querySelector("svg");
-const [lon0, lat0] = rows.swing[0].geometry[0];
-const PER_UNIT = 100;
-const shown = ([lon, lat]) => [40 + (lon - lon0) / PER_UNIT, 40 + (lat - lat0) / (2 * PER_UNIT)];
+// Fit every vertex once. Keep the scale fixed as an end moves.
+let axes;
+function axis(swings, index, size) {
+  let low = Infinity, high = -Infinity;
+  for (const { geometry } of swings) {
+    for (const vertex of geometry) {
+      low = Math.min(low, vertex[index]);
+      high = Math.max(high, vertex[index]);
+    }
+  }
+  const step = Math.max(100, (high - low) / (size - 80));
+  const show = value => 40 + (value - low) / step;
+  const read = position => {
+    const pixel = Math.max(10, Math.min(size - 10, position));
+    return low + Math.round((pixel - 40) * step);
+  };
+  return { show, read };
+}
+
+function verdict(said, id) {
+  const [{ state }] = said.rules;
+  if (state !== "up to date") return ["unknown", state];
+  if (said.stopped.length) return ["unknown", said.stopped[0].why];
+  const about = ({ subjects }) => subjects.includes(id);
+  const finding = said.findings.find(about);
+  if (finding) {
+    const { bound, measured, limit, unit } = finding;
+    const prefix = bound === "lower" ? "at least " : bound === "upper" ? "at most " : "";
+    return ["fails", `${prefix}${measured} of ${limit.value} ${unit} (${limit.name}${limit.comparison ? ", " + limit.comparison : ""})`];
+  }
+  const gap = said.gaps.find(about);
+  if (gap) return ["unknown", gap.reason];
+  return passed.has(id) ? ["passes", "passes"] : ["unknown", "unknown"];
+}
 
 function draw() {
   const said = rounds.report();
+  document.body.dataset.said = JSON.stringify(said);
   tell(said);
   drawing.replaceChildren();
-  for (const swing of rows.swing) {
-    const finding = said.findings.find(({ key }) => key === `swing.room/${swing.id}`);
-    const gap = said.gaps.find(({ subjects }) => subjects.includes(swing.id));
-    const [stopped] = said.stopped;
-    const isOld = said.rules[0].state !== "up to date";
-    const verdict = isOld ? "unknown" : finding ? "fails" : gap || stopped ? "unknown" : "passes";
-    const [[x1, y1], [x2, y2]] = swing.geometry.map(shown);
+  diagnoses.replaceChildren();
+  const invalid = new Set();
+  for (const { kind, row, subjects, detail } of said.findings) {
+    if (kind !== "swing") continue;
+    // A named row may have been edited on its own. Anonymous rows
+    // still have their original row numbers.
+    invalid.add(subjects[0] ?? row);
+    const message = document.createElement("p");
+    message.textContent = detail;
+    diagnoses.append(message);
+  }
+  const swings = (rows.swing ?? []).filter((swing, i) => !invalid.has(i + 1) && !invalid.has(swing.id));
+  if (!swings.length) return;
+  axes ??= [axis(swings, 0, drawing.clientWidth), axis(swings, 1, drawing.clientHeight)];
+  const [x, y] = axes;
+  for (const swing of swings) {
+    const [look, why] = verdict(said, swing.id);
+    const points = swing.geometry.map(([lon, lat]) => [x.show(lon), y.show(lat)]);
     const put = (name, values, inside = "") => {
       const one = document.createElementNS(NS, name);
       for (const [key, value] of Object.entries(values)) one.setAttribute(key, value);
@@ -63,29 +127,41 @@ function draw() {
       drawing.append(one);
       return one;
     };
-    put("line", { x1, y1, x2, y2, class: verdict });
-    const bound = finding?.bound === "lower" ? "at least " : finding?.bound === "upper" ? "at most " : "";
-    const why = finding ? `${bound}${finding.measured} of ${finding.limit.value} ${finding.unit} (${finding.limit.name}${finding.limit.comparison ? ", " + finding.limit.comparison : ""})` : gap ? gap.reason : stopped ? stopped.why : isOld ? said.rules[0].state : "passes";
-    put("text", { x: x1, y: y1 - 8 }, `${swing.id}: ${why}`);
-    const end = put("circle", { cx: x2, cy: y2, r: 6, "data-id": swing.id });
-    end.onpointerdown = () => {
-      drawing.onpointermove = ({ clientX }) => {
-        const x = clientX - drawing.getBoundingClientRect().left;
-        swing.geometry[1][0] = Math.max(swing.geometry[0][0] + PER_UNIT, Math.round((x - 40) * PER_UNIT) + lon0);
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1], [x2, y2] = points[i];
+      put("line", { x1, y1, x2, y2, class: look });
+    }
+    const [left, top] = points[0];
+    const anchor = left > drawing.clientWidth / 2 ? "end" : "start";
+    put("text", { x: left, y: top - 8, "text-anchor": anchor }, `${swing.id}: ${why}`);
+    const [cx, cy] = points.at(-1);
+    const end = put("circle", { cx, cy, r: 6, "data-id": swing.id });
+    end.onpointerdown = start => {
+      const last = swing.geometry.at(-1);
+      const [lon, lat] = last;
+      drawing.setPointerCapture(start.pointerId);
+      drawing.onpointermove = ({ clientX, clientY }) => {
+        const box = drawing.getBoundingClientRect();
+        const nextX = clientX === start.clientX ? lon : x.read(clientX - box.left);
+        const nextY = clientY === start.clientY ? lat : y.read(clientY - box.top);
+        const previous = swing.geometry.at(-2);
+        if (nextX === previous[0] && nextY === previous[1]) return;
+        last[0] = nextX;
+        last[1] = nextY;
+        ask(core, "edit", JSON.stringify({ crs: rows.crs, units: rows.units, swing: [swing] }));
         changed();
       };
-      drawing.onpointerup = () => (drawing.onpointermove = null);
+      drawing.onlostpointercapture = () => (drawing.onpointermove = null);
     };
   }
-  document.body.dataset.said = JSON.stringify(said);
 }
-ask.onclick = () => {
+button.onclick = () => {
   rounds.ask();
   draw();
 };
 choice.onchange = () => {
   rounds?.opened();
-  rounds = new Rounds(core, [rules[choice.selectedIndex]], { show: draw });
+  rounds = new Rounds(core, [rules[choice.selectedIndex]], { show: draw, hear });
   changed();
 };
-choice.onchange();
+start();

@@ -47,7 +47,7 @@ fn run(given: &[&str]) -> Result<(), String> {
     _ => return Err(HELP.to_owned()),
   };
   let text = |file: &str| fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
-  let said: Value = serde_json::from_str(&text(said)?).map_err(|error| format!("{said}: {error}"))?;
+  let said: Value = loxodrome_digest::json::read(&text(said)?).map_err(|error| format!("{said}: {error}"))?;
   if let Some(kinds) = kinds {
     let tree: Value = serde_json::from_str(&text(rule)?).map_err(|error| format!("{rule}: {error}"))?;
     let made = made_tree(&tree, &text(kinds)?, &said, times, build);

@@ -138,6 +138,29 @@ fn near(one: f64, other: f64) -> bool {
 }
 
 #[test]
+fn vertices_belong_to_one_live_drawing() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"A","plan":[0,0]},{"id":"B","plan":[30000,0]}]}"#,
+  )
+  .unwrap();
+  let a = map.ids.find("A").unwrap();
+  let b = map.ids.find("B").unwrap();
+  let path = map.make_line();
+  let place = crate::measure::Place::drawn(&map, b, 0).unwrap();
+  assert_eq!(map.lengthen(path, &place).unwrap().unwrap(), 1);
+  assert_eq!(map.position(path, 0), map.position(b, 0));
+  for (thing, index) in [(a, 1), (b, usize::MAX), (path, 1), (u32::MAX, 0), (999, 0)] {
+    let why = map.position(thing, index).unwrap_err();
+    assert!(why.contains("vertex"), "{why}");
+    assert_eq!(crate::measure::Place::drawn(&map, thing, index).unwrap_err(), why);
+  }
+  map.remove(&["A"]);
+  assert!(map.position(a, 0).is_err());
+}
+
+#[test]
 fn a_bad_link_does_not_hide_a_survey_from_its_kind_exception() {
   let mut layout = schema();
   layout["kinds"][0]["is"] = json!(["has_line", "has_end"]);
@@ -170,7 +193,14 @@ fn a_bad_link_does_not_hide_a_survey_from_its_kind_exception() {
     assert!(validation.notes.is_empty());
   };
   check(&map, 2);
+  let a = map.ids.find("a").unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"lost","plan":[0,0]}]}"#).unwrap();
+  assert_eq!(map.kind(a), NOT_HERE);
+  assert!(map.ecef(a).is_empty());
+  assert!(map.position(a, 0).is_err());
+  check(&map, 2);
   things(&mut map, &json!([{"id":"lost"}])).unwrap();
+  assert_eq!(map.ecef(a).len(), 2);
   check(&map, 1);
 }
 
@@ -336,6 +366,7 @@ fn a_quantity_comes_in_any_of_its_units() {
       "no property \"breadth\"",
     ),
     (json!({"thing": {"with": "mm"}}), "no property \"with\""),
+    (json!({"thing": {"likes": "kg"}}), "thing.likes has no unit"),
   ] {
     let given = json!({"crs":"OGC:CRS84","units": units, "thing": [{"id": "a", "width": 1, "count": 2}]});
     let said = edit(&mut map, &given.to_string()).unwrap_err();
@@ -740,24 +771,20 @@ fn a_list_lasts_until_the_next_judgement() {
 }
 
 #[test]
-fn repeated_keys_keep_the_last_value_and_only_bad_positions_are_omitted() {
+fn only_bad_positions_are_omitted() {
   let mut map = open();
-  edit(
-    &mut map,
-    r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":null,"plan":[2,1]}]}"#,
-  )
-  .unwrap();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"a","plan":[2,1]}]}"#).unwrap();
   for rows in [
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[1,-0]}]}"#,
-    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3],"plan":null}]}"#,
+    r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":null}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3,1]}]}"#,
     r#"{"crs":"OGC:CRS84","left":[{"id":"b","malformed":true}]}"#,
     r#"{"crs":"OGC:CRS84","removed":["b"],"left":[[]]}"#,
   ] {
     edit(&mut map, rows).unwrap();
     assert_eq!(map.validation("").unwrap().findings.len(), 1, "{rows}");
-    assert_eq!(map.position(0, 0).lat_ndeg, 1);
-    assert_eq!(map.position(0, 0).lon_ndeg, 2);
+    assert_eq!(map.position(0, 0).unwrap().lat_ndeg, 1);
+    assert_eq!(map.position(0, 0).unwrap().lon_ndeg, 2);
   }
   assert!(edit(&mut map, r#"{"crs":"OGC:CRS84","left":[{"id":"b","plan":[4,3]}]} {}"#).is_err());
   assert_eq!(map.validation("").unwrap().findings.len(), 1);
@@ -847,4 +874,121 @@ fn lengths_and_surveys_follow_table_rows_through_replacement_and_removal() {
   edit(&mut map, initial).unwrap();
   assert_eq!(map.geometry(a, 7).unwrap().height_um(0), Some(1000));
   assert_eq!(map.geometry(b, 7).unwrap().height_um(0), Some(3000));
+}
+
+#[test]
+fn out_of_grid_survey_omits_only_the_bad_row() {
+  let mut map = open();
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[
+    {"id":"A","plan":[[0,-9223372036854775808,0],[1000,0,0]]},
+    {"id":"B","plan":[[0,0,0],[1000,0,0]]}]}"#,
+  )
+  .unwrap();
+  assert_eq!(map.things(0).count(), 1);
+  assert_eq!(map.ecef(map.ids.find("B").unwrap()).len(), 2);
+  let bad = &map.validation("").unwrap().findings[0];
+  assert_eq!(bad["row"], 1);
+  assert!(bad["detail"].as_str().unwrap().contains("latitude"));
+  edit(
+    &mut map,
+    r#"{"crs":"OGC:CRS84","line":[{"id":"A","plan":[[0,0,0],[1000,0,0]]}]}"#,
+  )
+  .unwrap();
+  assert!(map.validation("").unwrap().findings.is_empty());
+}
+
+#[test]
+fn out_of_grid_window_refuses_the_whole_edit() {
+  let mut map = open();
+  let raw =
+    r#"{"crs":"OGC:CRS84","covers":{"shell":[[0,-9223372036854775808],[10000,0],[0,10000]]},"thing":[{"id":"A"}]}"#;
+  assert!(edit(&mut map, raw).unwrap_err().contains("latitude"));
+  assert_eq!(map.ids.count(), 0);
+  edit(&mut map, &raw.replace("-9223372036854775808", "0")).unwrap();
+  assert_eq!(map.things(2).count(), 1);
+}
+
+#[test]
+fn out_of_grid_native_column_never_reaches_the_frame() {
+  let mut map = open();
+  let mut batch = crate::map::Batch {
+    kind: 3,
+    ids: vec!["P"],
+    starts: vec![0, 1],
+    lon_ndeg: vec![0],
+    lat_ndeg: vec![i64::MIN],
+    ..Default::default()
+  };
+  map.add(&batch).unwrap();
+  assert_eq!(map.things(3).count(), 0);
+  assert!(
+    map.validation("").unwrap().findings[0]["detail"]
+      .as_str()
+      .unwrap()
+      .contains("latitude")
+  );
+  batch.lat_ndeg[0] = 0;
+  let mut clean = open();
+  clean.add(&batch).unwrap();
+  assert_eq!(clean.things(3).count(), 1);
+}
+
+#[test]
+fn repeated_names_refuse_the_edit_before_any_row_is_changed() {
+  let mut map = open();
+  edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":10}]}"#).unwrap();
+  let before = map.snapshot().unwrap();
+  for (raw, name) in [
+    (r#""thing":[],"thing":[{"id":"A","size":250}]"#, "thing"),
+    (r#""line":[],"line":[]"#, "line"),
+    (r#""crs":"OGC:CRS84""#, "crs"),
+    (r#""left":[{"id":"b","plan":null,"plan":[4,3]}]"#, "plan"),
+    (r#""thing":[{"id":"a","\u0069d":"b"}]"#, "id"),
+    (r#""thing":[{"id":"a","likes":[],"likes":["b"]}]"#, "likes"),
+    (r#""units":{"thing":{"width":"mm","width":"in"}}"#, "width"),
+    (r#""covers":{"kinds":{"left":"world","left":"world"}}"#, "left"),
+    (r#""removed":["A"],"removed":[]"#, "removed"),
+    (r#""removed":["A","A"]"#, "A"),
+  ] {
+    let text = format!(r#"{{"crs":"OGC:CRS84",{raw}}}"#);
+    let error = edit(&mut map, &text).unwrap_err();
+    assert!(error.contains(name) && error.contains("once"), "{error}");
+    assert_eq!(map.snapshot().unwrap(), before);
+  }
+  edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A","size":250}]}"#).unwrap();
+  assert_eq!(map.number(map.ids.find("A").unwrap(), 0), 250.0);
+}
+
+#[test]
+fn repeated_columns_are_refused_before_inserting_rows() {
+  let mut map = open();
+  let mut batch = crate::map::Batch {
+    kind: 2,
+    ids: vec!["N"],
+    starts: vec![0, 0],
+    cells: vec![
+      (0, crate::map::Cells::Numbers(vec![10.])),
+      (0, crate::map::Cells::Numbers(vec![250.])),
+    ],
+    ..Default::default()
+  };
+  let error = map.add(&batch).unwrap_err();
+  assert!(error.contains("thing.size") && error.contains("once"), "{error}");
+  assert_eq!(map.ids.count(), 0);
+  batch.cells.pop();
+  map.add(&batch).unwrap();
+  assert_eq!(map.number(0, 0), 10.);
+}
+
+#[test]
+fn schema_kind_and_column_names_are_unambiguous() {
+  for (pointer, name) in [("/kinds/1/name", "line"), ("/kinds/2/properties/1/name", "size")] {
+    let mut layout = schema();
+    *layout.pointer_mut(pointer).unwrap() = json!(name);
+    let why = Schema::read(&signed(layout).to_string()).unwrap_err();
+    assert!(why.contains("once") && why.contains(name), "{why}");
+  }
+  Schema::read(&schema().to_string()).unwrap();
 }

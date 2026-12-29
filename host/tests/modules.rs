@@ -68,6 +68,22 @@ fn refused<T>(said: Result<T, String>, text: &str) {
 }
 
 #[test]
+fn a_custom_section_alone_is_no_rule() {
+  for text in ["?", "[]", "{}", r#"{\"rule\":{}}"#] {
+    let bytes = wat::parse_str(format!(r#"(module (@custom "rule" "{text}"))"#)).unwrap();
+    refused(loxodrome_host::says(&bytes), "Rebuild");
+  }
+  refused(loxodrome_host::says(&module("")), "judge");
+  refused(
+    loxodrome_host::says(&module(r#"(@custom "rule" "{}")"#)),
+    "rule section appears twice",
+  );
+  let bytes = judge("(i32.const 0)");
+  let text = loxodrome_host::says(&bytes).unwrap();
+  assert_eq!(Some(text.as_bytes()), loxodrome_digest::module::section(&bytes, "rule"));
+}
+
+#[test]
 fn a_sound_one_is_judged() {
   assert_eq!(check(&judge("(i32.const 0)")), Ok(vec![]));
 }

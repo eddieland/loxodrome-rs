@@ -21,8 +21,8 @@ await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const page = await browser.newPage();
-const errors = [];
-page.on("pageerror", (error) => errors.push(error.message));
+const wrong = [];
+page.on("pageerror", (error) => wrong.push(error.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/page/index.html`);
 await page.waitForSelector("circle", { timeout: 10_000 }).catch(() => {});
 const said = async () => {
@@ -30,7 +30,6 @@ const said = async () => {
   if (rules[0].state !== "up to date") wrong.push(JSON.stringify(rules));
   return said;
 };
-const wrong = [...errors];
 
 const languages = await page.locator("option").allTextContents();
 /** What the rule in each language says about the map as it is now. */
@@ -47,17 +46,38 @@ async function agree(file) {
 
 const first = await agree("example/data/playground.json");
 
+async function shorten(id) {
+  const { x, y } = await page.locator(`circle[data-id="${id}"]`).boundingBox();
+  await page.mouse.move(x + 6, y + 6);
+  await page.mouse.down();
+  await page.mouse.move(x - 24, y + 6);
+  await page.mouse.up();
+  return x - 24 - (await page.locator("svg").boundingBox()).x;
+}
+
 // Shorten the first beam by about 30 pixels, and judge the same map in Python.
-const { x, y } = await page.locator('circle[data-id="by-the-oak"]').boundingBox();
-await page.mouse.move(x + 6, y + 6);
-await page.mouse.down();
-await page.mouse.move(x - 24, y + 6);
-await page.mouse.up();
+const end = await shorten("by-the-oak");
 const rows = JSON.parse(readFileSync("example/data/playground.json", "utf8"));
-rows.swing[0].geometry[1][0] = rows.swing[0].geometry[0][0] + Math.round((x - 24 - (await page.locator("svg").boundingBox()).x - 40) * 100);
+rows.swing[0].geometry[1][0] = rows.swing[0].geometry[0][0] + Math.round((end - 40) * 100);
 writeFileSync("target/dragged.json", JSON.stringify(rows));
 const second = await agree("target/dragged.json");
 if (second.findings.length !== first.findings.length + 1) wrong.push("the drag changed nothing");
+
+// The supplied map has two more beams below the first two. Every end must be reachable.
+for (const { id } of rows.swing) {
+  const handle = page.locator(`circle[data-id="${id}"]`);
+  const visible = await handle.evaluate(circle => {
+    const box = circle.ownerSVGElement.getBoundingClientRect();
+    const end = circle.getBoundingClientRect();
+    return end.left >= box.left && end.right <= box.right && end.top >= box.top && end.bottom <= box.bottom;
+  });
+  if (!visible) {
+    wrong.push(`${id} is clipped`);
+    continue;
+  }
+  const to = await shorten(id);
+  if (Math.abs(to - Number(await handle.getAttribute("cx"))) > 1) wrong.push(`${id} could not be dragged`);
+}
 
 // A rule that stops has no verdict on anything, and nothing may look as if it passed.
 await page.route("**/rules.mjs", async (route) => {
@@ -69,8 +89,67 @@ await page.waitForSelector("circle", { timeout: 10_000 }).catch(() => {});
 const drawn = await page.locator("svg text").allTextContents();
 if (!drawn.length || !drawn.every((text) => text.endsWith(": it stopped"))) wrong.push(`with a rule that stopped: ${JSON.stringify(drawn)}`);
 
-// The page for a folder of anybody's own says what Python says, and draws every thing.
 await page.unroute("**/rules.mjs");
+
+// Keep the original JSON until the engine has checked every name.
+async function demo(body) {
+  await page.route("**/playground.json", (route) => route.fulfill({ contentType: "application/json", body }));
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.said, null, { timeout: 5000 }).catch(() => {});
+  await page.unroute("**/playground.json");
+  return JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));
+}
+const [good, bad, small] = JSON.parse(readFileSync("example/data/playground.json", "utf8")).swing;
+const swings = (...swing) => JSON.stringify({ crs: "OGC:CRS84", swing });
+// Only the complete beam passes. Drag the last vertex back towards the bend.
+for (const language of languages) {
+  await demo(swings({ ...good, geometry: [[0, 0], [5000, 0], [5000, 22000]] }));
+  await page.selectOption("select", language);
+  const lines = await page.locator("line.passes").evaluateAll(all => all.map(line =>
+    ["x1", "y1", "x2", "y2"].map(name => Number(line.getAttribute(name)))));
+  const [first, last] = lines;
+  if (lines.length !== 2 || first[2] !== last[0] || first[3] !== last[1] || last[1] === last[3]) {
+    wrong.push(`${language} drew only part of the passing beam: ${JSON.stringify(lines)}`);
+    continue;
+  }
+  const svg = await page.locator("svg").boundingBox();
+  await page.mouse.move(svg.x + last[2], svg.y + last[3]);
+  await page.mouse.down();
+  await page.mouse.move(svg.x + last[0], svg.y + (last[1] + last[3]) / 2);
+  await page.mouse.up();
+  if (await page.locator("line.fails").count() !== 2 || (await said()).findings.length !== 1) {
+    wrong.push(`${language} did not rejudge the whole beam after dragging its end`);
+  }
+}
+
+const refused = await demo(swings(good).replace('"seats":2', '"seats":3,"seats":2'));
+if (!refused?.problems[0]?.fatal || !/seats.*once/.test(await page.locator("body").innerText()) || await page.locator("svg line").count()) {
+  wrong.push("a repeated field should refuse the map before drawing");
+}
+
+await demo(swings({ ...bad, id: "S/1" }, { ...good, id: "S%2F1" }, { ...small, seats: 0 }));
+const labels = await page.locator("svg text").allTextContents();
+if (!labels.some(text => text.startsWith("S/1: 812")) || !same(labels.filter(text => text.endsWith(": passes")), ["S%2F1: passes"])
+    || await page.locator("line.passes").count() !== 1 || await page.locator("line.fails").count() !== 1) {
+  wrong.push(`only a passing comparison can pass: ${JSON.stringify(labels)}`);
+}
+
+for (const row of [{ ...good, id: undefined }, { ...good, geometry: undefined }, { ...good, geometry: [good.geometry[0]] }]) {
+  const report = await demo(swings(row, small));
+  const body = await page.locator("body").innerText();
+  const detail = report?.findings.find(f => f.row === 1)?.detail;
+  if (!detail || !body.includes(detail) || body.includes("undefined:") || !body.includes("small-one: passes") || await page.locator("line.passes").count() !== 1) {
+    wrong.push(`missing row diagnosis or wrong verdict: ${body}`);
+    continue;
+  }
+  await shorten("small-one");
+  if (!(await page.locator("body").innerText()).includes(detail) || await page.locator("line.fails").count() !== 1 || await page.locator("line.passes").count()) {
+    wrong.push("dragging the other swing lost a diagnosis or kept a stale pass");
+  }
+}
+if (!await demo(swings()) || await page.locator("svg line").count()) wrong.push("an empty table should draw no swings");
+
+// The page for a folder of anybody's own says what Python says, and draws every thing.
 await page.goto(`http://127.0.0.1:${server.address().port}/target/show/example/playground/index.html`);
 await page.waitForSelector("svg path", { timeout: 10_000 }).catch(() => {});
 const shown = JSON.parse(await page.evaluate(() => document.body.dataset.said ?? "null"));

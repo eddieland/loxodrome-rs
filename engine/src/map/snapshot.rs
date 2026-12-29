@@ -1,9 +1,11 @@
 //! A judgement reads live rows and evidence about rows that did not fit.
 //! Store both by id. Handles, derived columns and spatial indexes stay here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use serde::{Deserialize, Serialize, Serializer};
+use loxodrome_digest::json::Unique;
+use serde::de::{Error, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 use serde_json::{Map as Row, Value, json};
 
@@ -16,15 +18,63 @@ const BATCH_ROWS: usize = 8192;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Snapshot<T> {
+  #[serde(deserialize_with = "distinct", bound(deserialize = "T: Deserialize<'de>"))]
   rows: BTreeMap<String, T>,
+  #[serde(default, deserialize_with = "read_covers")]
   covers: Option<Value>,
   absent: Vec<(u8, usize)>,
   // A rejected row or a later edit can change the original ordinal.
+  #[serde(deserialize_with = "distinct")]
   ordinals: BTreeMap<String, usize>,
-  sources: Option<BTreeMap<String, TableId>>,
+  sources: Option<Sources>,
+  #[serde(deserialize_with = "distinct")]
   table_columns: BTreeMap<String, Vec<String>>,
   omitted: Vec<Omitted>,
+  #[serde(deserialize_with = "distinct")]
   failures: BTreeMap<String, Vec<Failure>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sources(#[serde(deserialize_with = "distinct")] BTreeMap<String, TableId>);
+
+// Keep borrowing raw rows. Decoding the whole snapshot to a JSON tree
+// here would defeat the row and cell limits below.
+pub(super) fn distinct<'de, D, K, V>(reader: D) -> Result<BTreeMap<K, V>, D::Error>
+where
+  D: Deserializer<'de>,
+  K: Deserialize<'de> + Ord + std::fmt::Debug,
+  V: Deserialize<'de>,
+{
+  struct Names<K, V>(std::marker::PhantomData<(K, V)>);
+
+  impl<'de, K: Deserialize<'de> + Ord + std::fmt::Debug, V: Deserialize<'de>> Visitor<'de> for Names<K, V> {
+    type Value = BTreeMap<K, V>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+      f.write_str("a table of distinct names")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut input: M) -> Result<Self::Value, M::Error> {
+      let mut result = BTreeMap::new();
+      while let Some(key) = input.next_key()? {
+        if result.contains_key(&key) {
+          return Err(M::Error::custom(format!("Give {key:?} only once in the kept map")));
+        }
+        result.insert(key, input.next_value()?);
+      }
+      Ok(result)
+    }
+  }
+
+  reader.deserialize_map(Names(std::marker::PhantomData))
+}
+
+fn read_covers<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<Value>, D::Error> {
+  Ok(Option::<Unique>::deserialize(reader)?.map(|v| v.0))
+}
+
+pub(super) fn finding<'de, D: Deserializer<'de>>(reader: D) -> Result<Value, D::Error> {
+  Ok(Unique::deserialize(reader)?.0)
 }
 
 // Serialize each row directly into the snapshot instead of keeping a
@@ -102,13 +152,10 @@ impl Map {
         }
       }
       for (i, thing) in self.things(k as u8).enumerate() {
-        let index = self
-          .source_rows
-          .get(&thing)
-          .copied()
-          .unwrap_or(self.rows[thing as usize] as usize);
-        if index != i {
-          ordinals.insert(self.id(thing).to_owned(), index + 1);
+        if let Some(row) = self.source_row(thing)
+          && row != i + 1
+        {
+          ordinals.insert(self.id(thing).to_owned(), row);
         }
       }
       rows.insert(self.layout[k].name.clone(), LiveRows(self, k as u8));
@@ -130,10 +177,10 @@ impl Map {
     for (&t, items) in &self.lines.failures {
       let mut saved = items.clone();
       // A wrong-kind link hides a live row. Its survey still has a pin.
-      if self.kind(t) == NOT_HERE && !self.ecef(t).is_empty() {
+      if self.kind(t) == NOT_HERE {
         for item in &mut saved {
           if item.finding["at"].is_null() {
-            item.finding["at"] = json!(self.position(t, 0));
+            item.finding["at"] = json!(self.diagnostic_pin(t));
           }
         }
       }
@@ -143,7 +190,7 @@ impl Map {
       rows,
       absent,
       ordinals,
-      sources,
+      sources: sources.map(Sources),
       table_columns: self.table_columns.clone(),
       failures,
       covers: self.window.as_ref().map(|w| w.claim.clone()),
@@ -222,6 +269,14 @@ impl Map {
   /// limits of [`Self::snapshot`] also apply on input.
   pub fn from_snapshot(schema: Schema, text: &str) -> Result<Self, String> {
     let saved: Snapshot<Vec<&RawValue>> = serde_json::from_str(text).map_err(|e| format!("Invalid kept map: {e}"))?;
+    for (table, columns) in &saved.table_columns {
+      let mut seen = HashSet::new();
+      for column in columns {
+        if !seen.insert(column) {
+          return Err(format!("Supply the column {table}.{column} only once."));
+        }
+      }
+    }
     let counts = saved
       .rows
       .iter()
@@ -272,9 +327,6 @@ impl Map {
             .iter()
             .any(|p| p.number == n && matches!(p.holds, Holds::Links(_)))
         })
-        || row.plan.iter().any(|&[x, y]| {
-          !(-180_000_000_000..180_000_000_000).contains(&x) || !(-90_000_000_000..=90_000_000_000).contains(&y)
-        })
       {
         return Err("Invalid rejected row in the kept map.".into());
       }
@@ -295,7 +347,7 @@ impl Map {
     }
     map.connect();
     map.table_columns = saved.table_columns;
-    if let Some(sources) = saved.sources {
+    if let Some(Sources(sources)) = saved.sources {
       let count = map.ids.count();
       map.table_ids.resize(count, None);
       for (id, meta) in sources {
@@ -331,6 +383,41 @@ mod tests {
       assert_eq!(again.has_column(p.number), map.has_column(p.number));
     }
     again
+  }
+
+  #[test]
+  fn a_kept_omission_needs_a_usable_grid_too() {
+    let mut map = open();
+    edit(
+      &mut map,
+      r#"{"crs":"OGC:CRS84","left":[{"id":"A","plan":[0,0],"use":42}]}"#,
+    )
+    .unwrap();
+    let mut saved: Value = serde_json::from_str(&map.snapshot().unwrap()).unwrap();
+    saved["omitted"][0]["plan"][0][1] = json!(i64::MIN);
+    assert!(
+      Map::from_snapshot((*map.schema).clone(), &saved.to_string())
+        .unwrap_err()
+        .contains("latitude")
+    );
+    round_trip(&map);
+  }
+
+  #[test]
+  fn a_kept_table_must_have_one_definition() {
+    let mut map = open();
+    edit(&mut map, r#"{"crs":"OGC:CRS84","thing":[{"id":"A"}]}"#).unwrap();
+    let saved = map.snapshot().unwrap();
+    for repeated in [
+      saved.replacen(r#""rows":{"#, r#""rows":{"thing":[],"#, 1),
+      saved.replacen(r#""id":"A""#, r#""id":"B","id":"A""#, 1),
+      saved.replace(r#""ordinals":{}"#, r#""ordinals":{"A":4,"A":2}"#),
+      saved.replace(r#""table_columns":{}"#, r#""table_columns":{"thing":["size","size"]}"#),
+    ] {
+      let why = Map::from_snapshot((*map.schema).clone(), &repeated).unwrap_err();
+      assert!(why.contains("once"), "{why}");
+    }
+    round_trip(&map);
   }
 
   #[test]
@@ -449,7 +536,7 @@ mod tests {
     assert_eq!(restored.height_um(0, 0), Some(0));
     assert_eq!(restored.height_um(0, 1), None);
     assert_eq!(restored.height_um(0, 2), Some(-1234567));
-    assert_eq!(restored.position(0, 0).lon_ndeg, 120000000001);
+    assert_eq!(restored.position(0, 0).unwrap().lon_ndeg, 120000000001);
     assert!(restored.table_ids[0].unwrap().integer);
     assert!(!restored.has_column(0));
   }

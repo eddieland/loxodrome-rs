@@ -80,7 +80,7 @@ pub fn with_build(mut given: Vec<String>, sources: &BTreeMap<String, String>, fa
       }
       spill = Some(Spill::new(dir)?);
     }
-    judge_files(given, sources, cost, record_passes, spill.as_mut())
+    judge_files(given, sources, cost, record_passes, spill.as_mut(), as_text)
   };
   match prepare() {
     Ok(mut said) => {
@@ -219,6 +219,12 @@ pub(crate) fn lines(report: &Value) -> String {
       out += &format!("stopped{on_trial}: {rule}: {}\n", text(&one["why"]));
     }
     for one in &findings {
+      if one["rule"].as_str().is_some_and(|rule| rule.starts_with("schema."))
+        && let Some(detail) = one["detail"].as_str()
+      {
+        out += &format!("{}: {}: {detail}\n", text(&one["severity"]), text(&one["rule"]));
+        continue;
+      }
       let subjects: Vec<_> = list(&one["subjects"]).iter().map(text).collect();
       let at = &one["at"];
       let place = match (at["lon_ndeg"].as_f64(), at["lat_ndeg"].as_f64()) {
@@ -294,7 +300,7 @@ pub fn from_files(
   cost: bool,
   record_passes: bool,
 ) -> Result<Value, String> {
-  judge_files(given, sources, cost, record_passes, None)
+  judge_files(given, sources, cost, record_passes, None, false)
 }
 
 fn judge_files(
@@ -303,6 +309,7 @@ fn judge_files(
   cost: bool,
   record_passes: bool,
   spill: Option<&mut Spill>,
+  as_text: bool,
 ) -> Result<Value, String> {
   let timings = given.iter().any(|one| one == "--timings");
   given.retain(|one| one != "--timings");
@@ -331,13 +338,16 @@ fn judge_files(
     return Err(USAGE.into());
   };
   let setup = timings.then(|| Clock::start(false));
-  let schema = text(schema)?;
-  let layout = Schema::read(&schema)?;
+  let schema_file = schema;
+  let schema = text(schema_file)?;
+  let layout =
+    Schema::read(&schema).map_err(|e| format!("{schema_file}: {e}. Rebuild the schema and rules together."))?;
   let modules = modules
     .iter()
     .map(|name| Module::read(name, sources.get(name).cloned()))
     .collect::<Result<Vec<_>, _>>()?;
   let options = Options {
+    source: as_text.then_some(rows),
     cost,
     setup,
     jobs,
@@ -358,7 +368,8 @@ fn judge_files(
       }
     };
     let map = if packed {
-      let file = fs::File::open(rows).map_err(|e| rows::fatal(&format!("{rows}: {e}")))?;
+      let file = fs::File::open(rows)
+        .map_err(|e| rows::packed::refused(&format!("{rows}: {e}. Supply a readable LOXROW1 packed map.")))?;
       let input = std::io::BufReader::new(file);
       if sources.is_empty() {
         rows::packed::open(layout, input, before_links)
@@ -370,7 +381,7 @@ fn judge_files(
         }
         result
       }
-      .map_err(|e| rows::fatal(&e))?
+      .map_err(|e| rows::packed::refused(&e))?
     } else {
       let data = text(rows).map_err(|error| rows::fatal(&error))?;
       if !sources.is_empty() {
@@ -386,6 +397,9 @@ fn judge_files(
     }
     Ok(Some(map))
   })?;
+  if as_text && report["problems"][0]["fatal"] == true {
+    eprintln!("{}", crate::diagnostics::refusal(rows, &report["problems"][0], packed));
+  }
   if let Some(digest) = identity {
     report["map_digest"] = digest.into();
   }
@@ -417,6 +431,7 @@ pub fn workers(value: &str) -> Result<usize, String> {
 
 #[derive(Default)]
 pub(crate) struct Options<'a> {
+  pub source: Option<&'a str>,
   pub spill: Option<&'a mut Spill>,
   pub cost: bool,
   pub setup: Option<Clock>,
@@ -471,6 +486,7 @@ pub(crate) fn judge(
   schema: &str,
   modules: &[Module],
   Options {
+    source,
     cost,
     setup,
     jobs,
@@ -576,7 +592,14 @@ pub(crate) fn judge(
   if let Some(clock) = setup {
     clock.end("setup", None);
   }
-  let evaluate = || timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill);
+  let evaluate = || {
+    let report = timed_report(&mut all, profile, record_passes, timings, pool.as_ref(), spill)?;
+    if let Some(file) = source {
+      let findings = report["findings"].as_array().map_or(&[][..], Vec::as_slice);
+      crate::diagnostics::advise(file, findings, &report);
+    }
+    Ok(report)
+  };
   let mut said = match input() {
     Err(problem) => return Ok(crate::refused(problem, record_passes)),
     Ok(Some(map)) => on(map, evaluate)?,

@@ -172,6 +172,7 @@ unsafe extern "C" fn text_call(
       answer(two(&given).and_then(|(profile, ids): (String, Vec<String>)| crate::settings::strangers(&profile, &ids)))
     }
     "rule_texts" => answer(judge::rule_texts(number)),
+    "report_texts" => answer(judge::report_texts(number)),
     "measures_facts" => answer(measures::measures_facts(number)),
     "measures_texts" => answer(measures::measures_texts(number)),
     "drop_measures" => answer(Ok(measures::drop_measures(number))),
@@ -237,6 +238,8 @@ fn on_known<T: Default>(call: impl FnOnce(&Map) -> T) -> T {
 
 #[cfg(feature = "pieces")]
 fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
+  use loxodrome_digest::json::Unique;
+
   use crate::pieces::{self, Cuts, Inputs, Job, Manifest, Module, Owners, Plan, Receipt};
   match name {
     "piece_check" => {
@@ -249,7 +252,8 @@ fn piece_call(name: &str, given: &str, number: i32) -> *mut u8 {
       },
     )),
     "piece_cut" => answer(two(given).and_then(
-      |(layout, data, rules, cuts, max, owners): (String, String, Vec<Inputs>, Cuts, usize, Owners)| {
+      |(layout, data, rules, cuts, max, Unique(owners)): (String, String, Vec<Inputs>, Cuts, usize, Unique)| {
+        let owners: Owners = serde_json::from_value(owners).map_err(|error| error.to_string())?;
         pieces::cut_with_owners(&layout, &data, &rules, &cuts, max, &owners)
       },
     )),

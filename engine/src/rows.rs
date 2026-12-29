@@ -2,6 +2,7 @@
 //! latitude in nanodegrees, with the optional third ordinate in the declared
 //! unit.
 
+mod advice;
 mod named;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod packed;
@@ -12,6 +13,7 @@ mod refusal;
 mod snapshot;
 use std::collections::{BTreeMap, HashSet};
 
+pub use advice::advice;
 pub use refusal::{fatal, refused};
 use serde_json::value::RawValue;
 use serde_json::{Map as Object, Value};
@@ -77,31 +79,51 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
     tables: Vec::new(),
     removed: removed.ok_or("`removed` is a list of ids, and an id is a text")?,
   };
-  for name in units
-    .keys()
-    .filter(|name| !all.contains_key(*name) && !input.tables.contains_key(*name))
-  {
-    schema.kind(name)?;
+  if !given.removed.is_empty() {
+    let mut seen = HashSet::new();
+    for id in &given.removed {
+      if !seen.insert(id) {
+        return Err(format!("List {id:?} only once in removed."));
+      }
+    }
   }
+  check_units(schema, units)?;
   for (name, data) in &input.tables {
     let kind = schema.kind(name)?;
     let rows = data
       .as_deref()
       .ok_or_else(|| format!("{name}: write a list of things, each with its `id`"))?;
-    let of_kind = units.get(name).map_or(Some(&nothing), Value::as_object);
-    let of_kind = of_kind.ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
-    given.tables.push(table(schema, kind, rows, of_kind, false)?);
+    let of_kind = units.get(name).and_then(Value::as_object).unwrap_or(&nothing);
+    given.tables.push(table(schema, kind, rows, of_kind, false));
   }
   Ok(given)
 }
 
-fn table<'a>(
-  schema: &Schema,
-  kind: u8,
-  rows: &'a [Drawn],
-  units: &Row,
-  base: bool,
-) -> Result<(Batch<'a>, Defects), String> {
+// A unit names a property of the declared table, even if the table is
+// absent or the property is inherited. Bad quantity units stay row findings.
+fn check_units(schema: &Schema, units: &Row) -> Result<(), String> {
+  for (name, fields) in units {
+    let kind = schema.kind(name)?;
+    let fields = fields
+      .as_object()
+      .ok_or_else(|| format!("{name}: `units` has the unit of each property by its name"))?;
+    for (key, unit) in fields {
+      let one = property(schema, kind, key)?;
+      if one.geometry() {
+        return Err(format!("{name}.{key} takes its height unit from the schema"));
+      }
+      if one.required || !one.link.is_empty() {
+        return Err(format!("{name}.{key} has no unit"));
+      }
+      if one.holds == "str" {
+        return Err(format!("{name}.{key} has no unit, and the data says {unit}"));
+      }
+    }
+  }
+  Ok(())
+}
+
+fn table<'a>(schema: &Schema, kind: u8, rows: &'a [Drawn], units: &Row, base: bool) -> (Batch<'a>, Defects) {
   let mut batch = Batch {
     kind,
     starts: vec![0],
@@ -159,35 +181,23 @@ fn table<'a>(
         .or_insert_with(|| Defect::new(code, key, row.values[key].clone(), expected));
     }
   }
-  for key in units.keys() {
-    property(schema, kind, key)?;
-  }
   for one in schema.of(kind).filter(|one| one.reverse_of.is_none()) {
-    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     if one.geometry() {
-      if units.contains_key(&one.name) {
-        return Err(format!("{} takes its height unit from the schema", one.column()));
-      }
       continue;
     }
+    let values: Vec<_> = rows.iter().map(|row| row.values.get(&one.name)).collect();
     let cells = if one.required {
-      if units.contains_key(&one.name) {
-        return Err(format!("{} has no unit", one.column()));
-      }
       named::required(&mut batch, one, &values)
     } else if !one.link.is_empty() {
       links(one, &values, &mut bad)
     } else if one.holds == "str" {
-      if let Some(unit) = units.get(&one.name) {
-        return Err(format!("{} has no unit, and the data says {unit}", one.column()));
-      }
       texts(one, &values, &mut bad)
     } else {
       numbers(schema, one, &values, units.get(&one.name), &mut bad, base)
     };
     batch.cells.push((one.number, cells));
   }
-  Ok((batch, bad))
+  (batch, bad)
 }
 
 /// The property that data has under this name.
@@ -416,7 +426,7 @@ pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce()
 /// let gate = r#"{"crs":"OGC:CRS84","gate":[{"id":"hill","geometry":[3,4]}]}"#;
 /// rows::edit(&mut map, gate)?;
 /// let id = map.ids.find("hill").unwrap();
-/// assert_eq!(map.position(id, 0).lon_ndeg, 3);
+/// assert_eq!(map.position(id, 0)?.lon_ndeg, 3);
 /// rows::edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["hill"]}"#)?;
 /// assert!(map.ecef(id).is_empty());
 /// # Ok(())
@@ -562,7 +572,11 @@ pub fn edit_observed<F: FnOnce()>(
 pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(), String> {
   let mut rows = Vec::with_capacity(values.len());
   for raw in values {
-    let mut row: Row = serde_json::from_str(raw.get()).map_err(|_| "Invalid live row in the kept map.")?;
+    let value =
+      loxodrome_digest::json::read(raw.get()).map_err(|e| format!("Invalid live row in the kept map: {e}"))?;
+    let Value::Object(mut row) = value else {
+      return Err("Invalid live row in the kept map.".into());
+    };
     let id = row.remove("id").ok_or("Missing id in the kept map.")?;
     rows.push(Drawn {
       id,
@@ -570,7 +584,7 @@ pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(
       malformed: None,
     });
   }
-  let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true)?;
+  let (batch, bad) = table(&map.schema, kind, &rows, &Row::new(), true);
   if !bad.rows.is_empty() {
     return Err("Invalid live row in the kept map.".into());
   }

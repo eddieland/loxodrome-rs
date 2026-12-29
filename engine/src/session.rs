@@ -573,7 +573,7 @@ impl Session {
     let first = self.call.named.first().copied();
     let first = first.and_then(|thing| {
       let map = self.map()?;
-      (!map.ecef(thing).is_empty()).then(|| Place::drawn(map, thing, 0))
+      (!map.ecef(thing).is_empty()).then(|| Place::vertex(map, thing, 0))
     });
     *self.call.home.insert(Home::at(first.as_ref().unwrap_or(place)))
   }
@@ -1215,7 +1215,7 @@ pub fn place_on(thing: i32, position: i32) -> i32 {
       let index = if position < 0 { count + position } else { position };
       (0..count)
         .contains(&index)
-        .then(|| Place::drawn(map, thing, index as usize))
+        .then(|| Place::vertex(map, thing, index as usize))
     });
     session.hold_place(place)
   })
