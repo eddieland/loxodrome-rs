@@ -195,9 +195,10 @@ class Map:
         self.use()
         try:
             edited()
-            changed, came = core.edit(json.dumps(rows, allow_nan=False, default=_no_json))
+            # Let the reader reject nonfinite tokens at the field that declares their type.
+            changed, came = core.edit(json.dumps(rows, default=_no_json))
         except ValueError as wrong:
-            raise SchemaError(f"the data does not fit: {_no_number(rows) or wrong}") from None
+            raise SchemaError(f"the data does not fit: {_no_number(rows)}{wrong}") from None
         return set(changed), set(came)
 
 
@@ -211,7 +212,7 @@ def _no_number(rows: Rows) -> str:
         for row in some if isinstance(some, list) else ():
             for name, value in row.items() if isinstance(row, dict) else ():
                 if isinstance(value, float) and not math.isfinite(value):
-                    return f"{kind} {row.get('id')} has {value} as {name}. Write None for none, or leave it out"
+                    return f"{kind} {row.get('id')} has {value} as {name}. "
     return ""
 
 

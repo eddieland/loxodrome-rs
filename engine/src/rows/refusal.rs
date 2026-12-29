@@ -107,7 +107,7 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
 }
 
 /// The reader records the path as it unwinds the first failure.
-pub(super) fn invalid_json(data: &str, error: &serde_json::Error, path: &[Part]) -> String {
+pub(super) fn invalid_json(schema: &Schema, data: &str, error: &serde_json::Error, path: &[Part]) -> String {
   if data.trim().is_empty() {
     return "The map is empty. Supply a JSON object with a crs and the tables you know.".into();
   }
@@ -124,13 +124,28 @@ pub(super) fn invalid_json(data: &str, error: &serde_json::Error, path: &[Part])
     .and_then(|line| line.get(error.column().saturating_sub(1)..))
     .unwrap_or_default();
   let remedy = if error.is_eof() {
-    "Finish writing the JSON file before reading it again."
-  } else if token.starts_with("NaN") {
-    "NaN is invalid JSON. Give a finite number. For an unknown optional height, write null in its place."
-  } else if error.to_string().starts_with("number out of range") {
-    "Give a finite number within range."
+    "Finish writing the JSON file before reading it again.".into()
+  } else if token.starts_with("NaN")
+    || token.starts_with("Infinity")
+    || token.starts_with("-Infinity")
+    || error.to_string().starts_with("number out of range")
+  {
+    let why = if token.starts_with("NaN") {
+      "NaN is invalid JSON."
+    } else {
+      "This number is outside the JSON reader's range."
+    };
+    match path {
+      [Part::Name(table), Part::Index(_), Part::Name(property), ..] => {
+        format!(
+          "{why} Check {table}.{property}. {}",
+          super::advice(schema, table, property)
+        )
+      }
+      _ => format!("{why} Supply a value of the declared type."),
+    }
   } else {
-    "Supply a JSON object of tables and correct the syntax here."
+    "Supply a JSON object of tables and correct the syntax here.".into()
   };
   format!("these are no rows: {place}{error}. {remedy}")
 }

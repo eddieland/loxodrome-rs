@@ -10,8 +10,8 @@ use crate::map::ABSENT;
 const CRS: &str = "OGC:CRS84";
 
 pub(super) fn decode(text: &str, map: &super::Map) -> Result<Input, String> {
-  let Value::Object(mut all) =
-    loxodrome_digest::json::located(text).map_err(|(e, path)| super::refusal::invalid_json(text, &e, &path))?
+  let Value::Object(mut all) = loxodrome_digest::json::located(text)
+    .map_err(|(e, path)| super::refusal::invalid_json(&map.schema, text, &e, &path))?
   else {
     return Err("these are no rows. Supply a JSON object of tables with a crs.".into());
   };

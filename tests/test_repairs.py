@@ -89,11 +89,14 @@ def test_remove_the_unit_from_a_boolean(garden: Path) -> None:
 
 def test_use_a_printable_ascii_id(garden: Path) -> None:
     post = dict(id="é", geometry=[0, 0])
-    garden.write_text(json.dumps(dict(crs=CRS, post=[post])))
+    net = dict(id="N", geometry=[[0, 0], [10000, 0]], posts=["é"])
+    garden.write_text(json.dumps(dict(crs=CRS, post=[post], net=[net])))
     for cmd, status in [(["judge"], 4), (["try", RULE], 0)]:
         message = run(garden, *cmd, status=status)
         assert "post row 1" in message and "1 to 64 printable ASCII" in message and "without spaces" in message
-    repaired(garden, dict(crs=CRS, post=[dict(post, id="e" * 64)]))
+        assert "Update every link" in message
+    new = "e" * 64
+    repaired(garden, dict(crs=CRS, post=[dict(post, id=new)], net=[dict(net, posts=[new])]))
 
 
 def test_try_distinguishes_an_omitted_map_from_an_empty_object(garden: Path) -> None:
@@ -222,3 +225,93 @@ def test_a_decoded_non_object_is_refused_like_its_json(text: str) -> None:
             on.change(json.loads(text))
         on.change({"crs": CRS, "post": [{"id": "P", "geometry": [0, 0]}]})
         assert not on.findings
+
+
+def test_a_nonfinite_flag_accepts_the_suggested_boolean(garden: Path) -> None:
+    chute = dict(id="C", geometry=[[0, 0, 0], [10000, 0, 0]], is_wet=float("nan"))
+    rows = dict(crs=CRS, chute=[chute])
+    schema = Use(PARK).schema
+    for raw in (rows, json.dumps(rows)):
+        with pytest.raises(SchemaError, match=r"chute row 1.*is_wet.*true or false"):
+            Map.of_rows(schema, raw)
+    garden.write_text(json.dumps(rows))
+    for args, status in [(["judge"], 3), (["try", RULE], 1)]:
+        why = run(garden, *args, status=status)
+        assert "true or false" in why and "finite number" not in why
+    chute["is_wet"] = True
+    with closing(Map.of_rows(schema, rows)) as on:
+        assert not on.findings
+    assert not repaired(garden, rows)["gaps"]
+
+
+def test_advice_uses_the_declared_type_for_each_wrong_value(garden: Path) -> None:
+    with (garden.parent / "schema.toml").open("a") as schema:
+        schema.write("""
+[kind.Kiosk]
+about = "A park kiosk."
+[kind.Kiosk.seats]
+holds = "whole number"
+about = "Seats by the counter."
+[kind.Kiosk.gates]
+holds = "whole number"
+required = true
+severity = "error"
+about = "Gates in the railing."
+[kind.Kiosk.ratio]
+holds = "number"
+about = "Share in shade."
+[kind.Kiosk.is_open]
+holds = "yes or no"
+about = "Open today."
+[kind.Kiosk.label]
+holds = "text"
+about = "Name on the sign."
+[kind.Kiosk.colour]
+choice = ["red", "green"]
+about = "Colour of the roof."
+[kind.Kiosk.posts]
+links = "Post"
+about = "Supports."
+[kind.Kiosk.marker]
+link = "Post"
+about = "Nearest sign."
+""")
+    # JSON links also allow a single target in place of a singleton list.
+    wrong: dict[str, Any] = dict(whole=2, number=2.5, flag=True, text="2.5", array=[2], obj={"count": 2})
+    cases: dict[str, tuple[str, Any, set[str]]] = {
+        "seats": ("whole number", 2, {"whole"}),
+        "gates": ("integer JSON", 2, {"whole"}),
+        "ratio": ("finite number", 0.5, {"whole", "number"}),
+        "is_open": ("true or false", True, {"flag"}),
+        "label": ("text in double quotes", "Hill", {"text"}),
+        "colour": ('"green"', "green", set()),
+        "posts": ("list of", ["P"], set()),
+        "marker": ("one existing", "P", set()),
+    }
+    rows: list[dict[str, Any]] = []
+    fixes: list[dict[str, Any]] = []
+    for field, (_, good, allowed) in cases.items():
+        for kind, value in wrong.items():
+            if kind not in allowed:
+                row = {"id": f"K{len(rows)}", "gates": 1}
+                rows.append({**row, field: value})
+                fixes.append({**row, field: good})
+    rows.append({"id": "last", "gates": "2.0"})
+    fixes.append({"id": "last", "gates": 2})
+    source = dict(crs=CRS, post=[dict(id="P", geometry=[0, 0])])
+    garden.write_text(json.dumps(dict(source, kiosk=rows)))
+    for args, status in [(["judge"], 4), (["try", RULE], 0)]:
+        why = run(garden, *args, status=status)
+        for i, (row, fixed) in enumerate(zip(rows, fixes, strict=True), 1):
+            field = next(k for k in row if row[k] != fixed[k])
+            clue = cases[field][0]
+            assert any(f"kiosk row {i}, {field}." in line and clue in line for line in why.splitlines()), why
+    repaired(garden, dict(source, kiosk=fixes))
+    for field, (clue, good, _) in cases.items():
+        row = dict(id="K", gates=1)
+        row[field] = float("nan")
+        garden.write_text(json.dumps(dict(source, kiosk=[row])))
+        why = run(garden, "judge", status=3)
+        assert clue in why and field in why and "kiosk row 1" in why, why
+        row[field] = good
+        repaired(garden, dict(source, kiosk=[row]))

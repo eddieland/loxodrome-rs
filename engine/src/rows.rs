@@ -2,6 +2,7 @@
 //! latitude in nanodegrees, with the optional third ordinate in the declared
 //! unit.
 
+mod advice;
 mod named;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod packed;
@@ -10,6 +11,7 @@ mod refusal;
 mod snapshot;
 use std::collections::{BTreeMap, HashSet};
 
+pub use advice::advice;
 pub use refusal::{fatal, refused};
 use serde_json::value::RawValue;
 use serde_json::{Map as Object, Value};

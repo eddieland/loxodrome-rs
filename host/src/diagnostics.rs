@@ -13,36 +13,32 @@ pub(crate) fn advise(file: &str, findings: &[Value], report: &Value) {
     else {
       continue;
     };
-    let remedy = match code {
-      "invalid_number" => "Give a finite number without quotes.",
-      "required" => "Supply the required whole number without quotes.",
-      "duplicate_id" => "Give each row a unique id across all tables and update its links.",
-      "invalid_id" => "Give the row a unique id of 1 to 64 printable ASCII characters without spaces.",
-      "invalid_unit" if unitless(kind, property) => {
-        eprintln!("{file}: {kind} row {row}, {property}. Remove units.{kind}.{property}. This property has no unit.");
-        continue;
-      }
-      "invalid_unit" | "missing_unit" => "Declare the unit under \"units\" and convert the values to match.",
-      "unknown_property" => "Convert the row to the current schema or use the matching schema and rules.",
-      "geometry" => "Supply the drawing in integer nanodegrees, longitude first.",
-      "missing_target" | "wrong_link_kind" => "Link to an existing row of the expected kind.",
-      _ => "Correct this field to match the schema.",
-    };
-    eprintln!("{file}: {kind} row {row}, {property}. {remedy}");
+    let remedy = loxodrome_engine::session::with(|session| {
+      let schema = &session.map()?.schema;
+      Some(match code {
+        "duplicate_id" => "Give each row a unique id across all tables and update links to it.".into(),
+        "invalid_unit" | "missing_unit" => {
+          let field = schema.of(schema.kind(kind).ok()?).find(|p| p.name == property)?;
+          if schema.quantities.contains_key(&field.holds) {
+            loxodrome_engine::rows::advice(schema, kind, property)
+          } else {
+            format!("Remove units.{kind}.{property}. This property has no unit.")
+          }
+        }
+        "unknown_property" => "Convert the row to the current schema or use the matching schema and rules.".into(),
+        "invalid_row" => "Give a JSON object with an id and its fields.".into(),
+        _ => loxodrome_engine::rows::advice(schema, kind, property),
+      })
+    });
+    if let Some(remedy) = remedy {
+      eprintln!("{file}: {kind} row {row}, {property}. {remedy}");
+    }
   }
   loxodrome_engine::session::with(|session| {
     if let Some(map) = session.map() {
       gaps(file, report, map);
     }
   });
-}
-
-fn unitless(kind: &str, property: &str) -> bool {
-  loxodrome_engine::session::with(|session| {
-    let schema = &session.map()?.schema;
-    let field = schema.of(schema.kind(kind).ok()?).find(|p| p.name == property)?;
-    Some(!schema.quantities.contains_key(&field.holds))
-  }) == Some(true)
 }
 
 fn gaps(file: &str, report: &Value, map: &Map) {
