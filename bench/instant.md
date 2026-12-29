@@ -51,10 +51,13 @@ OS caches left alone. Creating the input is outside both clocks.
   shared pages in each process and can miss shorter peaks. It excludes the
   driver, which generates maps and consumes the answers.
 
-## Live results
+## Earlier results at `2a1f1fd`
+
+The timings in this section used compiler and module reuse that has
+since been removed. They describe that revision only.
 
 The comparison below uses the same machine and clock as the phase table.
-Run the current driver on the branch and on `d33cd87` with just
+Run the driver from that revision on it and on `d33cd87` with just
 `bench/instant.py` copied across. Use a separate installed build for each
 revision. These runs have no phase probes. Each side gets a new checkout
 of the invented park for each process. Finish other builds first.
@@ -275,18 +278,18 @@ The [edit test](../tests/test_watch_edits.py) uses four independent park
 rules, seeds 42 through 45 and 750 saves per rule. It changes paths,
 declarations, profiles, schemas, limits, links, missing values, identifiers,
 positions and table membership. Separate tests interrupt a build, replace
-a rule during an import and kill the TypeScript checker. The tests use
+a rule during an import and break and restore TypeScript configurations. The tests use
 trusted deterministic rules. They cannot establish that arbitrary code
 imported by a rule is independent of the clock or of untracked files
 outside the project.
 
-All 3,000 edits matched. Of 533 moves, 517 needed fewer guest calls.
+In the earlier suite at `2a1f1fd`, all 3,000 edits matched. Of 533 moves, 517 needed fewer guest calls.
 The large and small Python and TypeScript checks matched on 36 answers.
 The Rust check matched on a cold load, one rule save and one map save.
 Before remapping the private Cargo target in the line tables, the Rust
 module digests differed even on two cold runs.
 
-The [mixed park check](full-size.md#second-night) counts calls for
+At that revision the [mixed park check](full-size.md#second-night) counts calls for
 `sign.mount`. On the 100,000-row map it took 30,000 calls to start,
 zero on the same map and 145 after the second snapshot. The bytes matched
 a separate serial check of all 30,000 signs. With the two snapshots in

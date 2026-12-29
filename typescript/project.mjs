@@ -1,9 +1,10 @@
 // Asks TypeScript about the files of a project: `check.mjs` about all of them, and `build.mjs` about one rule.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { SyntaxKind as Is } from "typescript/ast";
 import { API } from "typescript/sync";
+import { serverFS } from "typescript/fs";
 
 import { lint } from "./lint.mjs";
 
@@ -37,19 +38,31 @@ export function constants(source) {
     .filter(isOne).map(({ initializer }) => [initializer.getStart(), initializer.end]);
 }
 
+// Ask the real checker which files it tried, including inherited JSONC
+// settings and missing modules. The checker still performs every read.
+function observed(output) {
+  if (!output) return undefined;
+  const inputs = new Set();
+  const record = (path) => {
+    inputs.add(path);
+    return serverFS.useOS;
+  };
+  process.on("exit", () => writeFileSync(output, JSON.stringify([...inputs])));
+  return {
+    readFile: record, fileExists: record, directoryExists: record, getAccessibleEntries: record,
+    realpath: record, stat: record, writeFile: serverFS.useOS, removeFile: serverFS.useOS,
+  };
+}
+
 /** Open the project of a file such as `tsconfig.json`. */
-export function open(config, shared) {
+export function open(config) {
   if (!existsSync(config)) {
     console.error(`there is no ${config} in ${process.cwd()}: run this in the folder that has it`);
     process.exit(1);
   }
-  const api = shared ?? new API();
-  const snapshot = api.createSnapshot({
-    openProjects: [resolve(config)],
-    ...(shared && { fileNotifications: { invalidateAll: true } }),
-  });
-  const { program, checker } = snapshot.getProjects()[0];
-  return { program, checker, close: () => shared ? snapshot.dispose() : api.close() };
+  const api = new API({ fs: observed(process.env.LOX_WATCH_INPUTS) });
+  const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
+  return { program, checker, close: () => api.close() };
 }
 
 export function told(path, start, text) {

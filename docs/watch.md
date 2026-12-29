@@ -19,29 +19,33 @@ in `target/watch/`. Read `build`, `examples` (empty lists pass), `judge` and `di
 A `missing_table` change names a table in `key` and lists the affected rule ids in `before` or `after`.
 `calls` counts rule calls on the map. Without `--once`, JSON is one line per answer.
 
-The watcher polls the rule, settings, schema, profile and map every 8 ms
-and checks the rest of the project every five polls. It waits one quiet
-interval, then checks the files again before printing. A save during a
-build supersedes that build. Save history and the private build directory
-belong to this process. Separate `--once` processes share just the previous
-comparison on disk.
+Every save starts a new build, including a change to just the map or
+profile. The watcher resolves the rule path and chooses the default map
+again. It uses a new private source tree, Python interpreter and bytecode
+directory, a new TypeScript checker or an empty Cargo target. A Rust
+save can take as long as the first build. Without installed Node packages
+the private build runs `npm ci` each time. In both cases TypeScript reads
+the checkout's configuration. As in `--once`, supplied measurement Wasm
+is an input. Rebuild it after editing the measurement sources.
 
-On Linux a Python compiler keeps the library imports warm. Each rule
-import runs in a fresh child on a private copy, including on same-size edits.
-In a checkout with the locked Node dependencies, TypeScript keeps its
-checker open and takes a new snapshot for every edited rule. Declarations
-still run in a separate process with a time limit. For a map of at least
-1 MiB the checker closes before the first load to bound peak memory.
-The next source edit restarts it. With inherited settings
-or custom import paths the checker and module are rebuilt on each save.
+On Linux the watcher listens for writes and renames in the checkout and
+Python search paths, including new packages and link targets. The Python
+worker reports file reads and path checks, TypeScript reports its lookups
+and Cargo lists local dependencies. A newly discovered external input can
+require another build. The watcher waits for a quiet interval and drops
+a reply superseded by an observed save. If filesystem notifications are
+unavailable it compares file contents, which can be much slower and
+cannot detect a rewrite of identical bytes.
 
-Rust keeps a private Cargo target with the usual optimization and overflow
-checks. After an interrupted build or an edit that preserves an old file
-time, watch discards that target. The next Rust build can take as long as
-the first.
+Keep inputs in the project where possible. Unrelated edits in the same
+tree can also trigger builds. Keep logs elsewhere. Arbitrary build scripts,
+native imports, external processes and network filesystems can have effects
+the watcher cannot observe. Save the rule again after changes outside the
+observed tree. Restart after changing the installed engine or environment.
+File times never select a previous build.
 
-The watcher remembers up to four successful Wasm builds by input contents.
-A change to the installed engine requires restarting the watcher.
+The watcher compares the new Wasm, schema, measurement modules and budget
+before reusing a guest. It rereads the map before reusing its index.
 A limit edit can reuse the open map and saved readings. The new settings
 must give the same declaration as a fresh build, including the choice
 between rounded and exact comparisons.

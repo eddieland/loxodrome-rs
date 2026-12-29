@@ -2,7 +2,9 @@
 
 import json
 import os
+import py_compile
 import random
+import re
 import select
 import signal
 import subprocess
@@ -17,6 +19,16 @@ from tempfile import TemporaryDirectory
 from tests.test_watch import LOX, MAP, PARK, RULE, SCHEMA, Record, park
 
 PROFILE = Path("busy.toml")
+DEPENDENCIES = ["helper", "retarget", "config", "optional", "package"]
+
+
+def _environment(root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    site = root.parent / "site-packages"
+    if site.is_dir():
+        extra = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = os.pathsep.join([str(site), extra]) if extra else str(site)
+    return env
 
 
 @contextmanager
@@ -26,7 +38,7 @@ def _watch(root: Path, source: Path, *, data: bytes | None = None) -> Iterator[s
         (root / MAP).write_bytes(data)
     (root / PROFILE).write_text("")
     command: list[str | Path] = [LOX, "watch", source, "--json", "--map", MAP, "--profile", PROFILE]
-    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE) as proc:
+    with subprocess.Popen(command, cwd=root, env=_environment(root), stdout=subprocess.PIPE) as proc:
         try:
             yield proc
         finally:
@@ -56,7 +68,7 @@ def _compare(root: Path, proc: subprocess.Popen[bytes], turn: str) -> tuple[Reco
     # --once saves just the last successful comparison point, separate from
     # the live one. A new process must build, open, index and judge afresh.
     assert isinstance(proc.args, list)
-    fresh = subprocess.run([*proc.args, "--once"], cwd=root, capture_output=True, timeout=30)
+    fresh = subprocess.run([*proc.args, "--once"], cwd=root, env=_environment(root), capture_output=True, timeout=30)
     assert fresh.returncode in (0, 1, 2, 3) and fresh.stdout, fresh.stderr
     a, b = _verdict(live), _verdict(fresh.stdout)
     if a != b:
@@ -108,16 +120,104 @@ def _move(root: Path, rows: Record, rng: random.Random) -> Iterator[str]:
     yield "restore link"
 
 
+def _prepare(root: Path) -> None:
+    # Change an installed package without touching the checkout. Leave a real
+    # timestamp-based pyc for a same-length upgrade with its mtime restored.
+    installed = root.parent / "site-packages/pavilions/__init__.py"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("PAVILIONS = 1\n")
+    py_compile.compile(str(installed), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+
+    plants = root / "plants"
+    plants.mkdir(parents=True)
+    (plants / "__init__.py").write_text("")
+    (plants / "defaults.json").write_text('{"trees": 1}')
+    (plants / "trees.py").write_text(
+        "import json\nfrom pathlib import Path\n"
+        'TREES = json.loads(Path(__file__).with_name("defaults.json").read_text())["trees"]\n'
+    )
+    for name, level in [("oak", 1), ("elm", 2)]:
+        (plants / f"{name}.py").write_text(f"LEVEL = {level}\n")
+    (root / PARK).mkdir(parents=True)
+    (root / PARK / "shade.py").symlink_to(plants / "oak.py")
+    (plants / "helpers.py").write_text(
+        "from tests.park.shade import LEVEL\n"
+        "from plants.trees import TREES\n"
+        "try:\n    from plants.constants import BEDS\nexcept ImportError:\n    BEDS = 0\n"
+        "try:\n    from pavilions import PAVILIONS\nexcept ImportError:\n    PAVILIONS = 0\n"
+        "REVISION = 1000 * LEVEL + 100 * TREES + 10 * BEDS + PAVILIONS\n"
+    )
+
+
+def _revision(root: Path) -> int:
+    # A stale import shared by both processes would also compare equal.
+    # Each file supplies one digit, with zero for a missing optional module.
+    def number(path: Path) -> int:
+        return int(path.read_text().split("=")[1]) if path.exists() else 0
+
+    level = number(root / PARK / "shade.py")
+    trees = json.loads((root / "plants/defaults.json").read_bytes())["trees"]
+    beds = number(root / "plants/constants.py")
+    installed = number(root.parent / "site-packages/pavilions/__init__.py")
+    return int(f"{level}{trees}{beds}{installed}")
+
+
+def _dependency(root: Path, what: str, rng: random.Random) -> str:
+    shade = root / PARK / "shade.py"
+    plants = root / "plants"
+    if what == "retarget":
+        target = "oak.py" if shade.readlink().name == "elm.py" else "elm.py"
+        replacement = root.parent / "next"
+        replacement.symlink_to(plants / target)
+        replacement.replace(shade)
+        return what
+    if what == "optional":
+        constants = plants / "constants.py"
+        if constants.exists():
+            constants.unlink()
+        else:
+            constants.write_text(f"BEDS = {rng.randint(1, 9)}\n")
+        return what
+    if what == "package":
+        path = root.parent / "site-packages/pavilions/__init__.py"
+        if not path.exists():
+            path.write_text(f"PAVILIONS = {rng.randint(1, 9)}\n")
+            return "install"
+        if rng.randrange(3) == 0:
+            path.unlink()
+            return "uninstall"
+    elif what == "helper":
+        path = shade.resolve()
+    else:
+        path = plants / "defaults.json"
+    stat = path.stat()
+    text = path.read_text()
+    # Keep the two link targets distinct in every edition.
+    used = text
+    if what == "helper":
+        used += (plants / ("oak.py" if path.name == "elm.py" else "elm.py")).read_text()
+    digit = rng.choice([d for d in "123456789" if d not in used])
+    path.write_text(re.sub(r"\d", digit, text))
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    return what
+
+
 def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
-    rule = source.read_text()
+    rule = "from plants.helpers import REVISION\n" + re.sub(
+        r'Example\(\s*"[^"]+"', "Example(str(REVISION)", source.read_text(), count=1
+    )
     settings = source.with_suffix(".toml")
     name = source.stem.replace("_", ".")
     file = root / source
+    file.write_text(rule)
+    yield "imports"
     rows = _rows()
     slides = rows["slide"]
     (root / MAP).write_text(json.dumps(rows))
     yield "draw"
     while True:
+        for what in rng.sample(DEPENDENCIES, len(DEPENDENCIES)):
+            yield _dependency(root, what, rng)
         yield from _move(root, rows, rng)
         scenarios = ["row", "refused", "broken", "gone", "rename", "id", "settings", "profile", "schema", "source"]
         rng.shuffle(scenarios)
@@ -179,7 +279,8 @@ def _edits(root: Path, source: Path, rng: random.Random) -> Iterator[str]:
 
 def _run(source: Path, turns: int, seed: int) -> Counter[str]:
     with TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "park"
+        _prepare(root)
         counts: Counter[str] = Counter()
         with _watch(root, source) as proc:
             assert _compare(root, proc, "start")[0]["calls"]
@@ -194,11 +295,13 @@ def _run(source: Path, turns: int, seed: int) -> Counter[str]:
                     assert "error" in result["build"]
                 elif change != "refused or absent":
                     assert not result["judge"]["problems"]
+                    assert str(_revision(root)) in result["examples"]
         return counts
 
 
 def test_live_bytes() -> None:
-    assert _run(RULE, turns=5, seed=42)["partial moves"] > 0
+    counts = _run(RULE, turns=12, seed=43)
+    assert counts["partial moves"] > 0 and counts["package"] > 0
 
 
 def test_helper_and_budget(tmp_path: Path) -> None:
@@ -223,11 +326,12 @@ def test_helper_and_budget(tmp_path: Path) -> None:
 
 
 def test_superseded_save_and_killed_build(tmp_path: Path) -> None:
-    with _watch(tmp_path, RULE) as proc:
-        _compare(tmp_path, proc, "start")
+    root = tmp_path / "project"
+    with _watch(root, RULE) as proc:
+        _compare(root, proc, "start")
         for kill in [False, True]:
             marker = tmp_path / f"waiting-{kill}"
-            file = tmp_path / RULE
+            file = root / RULE
             file.write_text(
                 f"import os, time\nfrom pathlib import Path\nmarker = Path({str(marker)!r})\n"
                 "marker.write_text(str(os.getpid()))\nwhile marker.exists():\n    time.sleep(0.01)\n"
@@ -243,7 +347,7 @@ def test_superseded_save_and_killed_build(tmp_path: Path) -> None:
                 assert "error" in json.loads(_answer(proc))["build"]
             file.write_text(RULE.read_text().replace("version=5", f"version={6 + int(kill)}"))
             marker.unlink()
-            _compare(tmp_path, proc, "recover" if kill else "supersede")
+            _compare(root, proc, "recover" if kill else "supersede")
 
 
 if __name__ == "__main__":

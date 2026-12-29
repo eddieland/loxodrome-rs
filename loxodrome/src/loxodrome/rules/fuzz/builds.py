@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,8 +17,6 @@ from loxodrome.rules import build, core
 from loxodrome.rules.errors import SchemaError
 from loxodrome.rules.fuzz.maps import Record
 from loxodrome.rules.load import printed
-
-TreeReader = Callable[[Path, list[str]], None]
 
 
 class Builds:
@@ -31,7 +29,6 @@ class Builds:
         self.out = work / "modules"
         self.out.mkdir(exist_ok=True)
         self.prepared: set[Path] = set()
-        self.reader: TreeReader | None = None
 
     def stage(self, use: Path, source_folder: Path | None = None, *, measures: bool | None = None) -> None:
         """Copy inputs once and generate kinds out of the source tree."""
@@ -123,7 +120,7 @@ class Builds:
             self._make("foreign-lines", self.root / file, explain=explain)
         else:
             with self.inside():
-                _compile(self.origin, file, base, module, explain=explain, reader=self.reader)
+                _compile(self.origin, file, base, module, explain=explain)
         return module.read_bytes()
 
     def plain(self, file: Path, times: int) -> bytes:
@@ -176,27 +173,27 @@ class Builds:
             source.write_text(text, encoding="utf-8")
 
 
-def _compile(
-    origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False, reader: TreeReader | None = None
-) -> None:
+def _compile(origin: Path, file: Path, base: Path, module: Path, *, explain: bool = False) -> None:
     folder = file.parent.parent
     if file.suffix == ".py":
         status = build._compile(folder, file, base, module, True, explain=explain)
     else:
-        origin = _typescript(origin, base.parent.parent)
+        tools = _typescript(origin, base.parent.parent)
         schema = folder / "schema.toml"
         (folder / "kinds.ts").write_text(printed("typescript", schema), encoding="utf-8")
         layout = printed("layout", schema)
         data = Path(f"{base}.schema.json")
         data.write_text(layout, encoding="utf-8")
-        command = ["node", "typescript/build.mjs", str(data), str(folder.resolve()), str(file.resolve()), str(base)]
-        if reader:
-            reader(origin, command)
-        else:
-            result = subprocess.run(command, cwd=origin, stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
-            if result.returncode:
-                prefix = os.path.relpath(Path.cwd(), origin) + os.sep
-                raise SchemaError(result.stderr.strip().replace(prefix, "") or f"could not build {file}")
+        result = subprocess.run(
+            ["node", tools / "typescript/build.mjs", data, folder.resolve(), file.resolve(), base],
+            cwd=origin,
+            stdout=sys.stderr,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if result.returncode:
+            prefix = os.path.relpath(Path.cwd(), origin) + os.sep
+            raise SchemaError(result.stderr.strip().replace(prefix, "") or f"could not build {file}")
         said = Path(f"{base}.said.json")
         filled = core.fill_for_compiler(str(schema), said.read_text(encoding="utf-8"), str(file.with_suffix(".toml")))
         said.write_text(filled, encoding="utf-8")
@@ -226,7 +223,9 @@ def _typescript(origin: Path, work: Path) -> Path:
     tools = work / "typescript-tools"
     if not (tools / "node_modules/.package-lock.json").is_file():
         shutil.copytree(origin / "typescript", tools / "typescript", dirs_exist_ok=True)
-        for name in ("tsconfig.json", "package.json", "package-lock.json"):
+        # Run in the checkout so the checker resolves the actual tsconfig,
+        # its ancestors and paths relative to the declaring file.
+        for name in ("package.json", "package-lock.json"):
             shutil.copyfile(origin / name, tools / name)
         subprocess.run(["npm", "ci", "--no-audit", "--no-fund", "-s"], cwd=tools, stdout=sys.stderr, check=True)
     return tools

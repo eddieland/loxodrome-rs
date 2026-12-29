@@ -1,0 +1,282 @@
+"""Wake a watch on writes, including additions, directory moves and link changes.
+
+Events are a reason to build, never evidence that a previous build is valid.
+Watch directories, since a previously failing import has no file to watch.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import os
+import shutil
+import stat
+import struct
+import sys
+from contextlib import suppress
+from pathlib import Path
+
+from loxodrome import _loxodrome_rs
+
+# Linux inotify.h. Include writes before close as well as atomic replacements.
+_MODIFY, _ATTRIB, _CLOSE_WRITE = 2, 4, 8
+_MOVED_FROM, _MOVED_TO, _CREATE, _DELETE = 64, 128, 256, 512
+_DELETE_SELF, _MOVE_SELF, _OVERFLOW, _ISDIR = 1024, 2048, 16384, 0x40000000
+_MASK = _MODIFY | _ATTRIB | _CLOSE_WRITE | _MOVED_FROM | _MOVED_TO | _CREATE | _DELETE | _DELETE_SELF | _MOVE_SELF
+_EVENT = struct.Struct("iIII")
+_SKIP = {".git", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+
+
+def _digest(file: Path) -> bytes:
+    try:
+        with file.open("rb") as stream:
+            result = hashlib.sha256()
+            while data := stream.read(1024 * 1024):
+                result.update(data)
+            return result.digest()
+    except OSError:
+        return b""
+
+
+class Inputs:
+    """Observe a checkout and its search paths without relying on filesystem times."""
+
+    def __init__(self, work: Path, paths: list[Path]) -> None:
+        self.work = work.absolute()
+        self.outputs = []
+        for fd in (1, 2):
+            with suppress(OSError):
+                info = os.fstat(fd)
+                if stat.S_ISREG(info.st_mode):
+                    self.outputs.append(info)
+        self.root = Path.cwd()
+        self.paths = set(p.absolute() for p in paths)
+        self.generated = {paths[0].absolute().parent.parent / f"kinds.{ext}" for ext in ("py", "ts")}
+        self.search = {Path(p).absolute() for p in sys.path[1:]}
+        self.host = {Path(sys.executable), Path(_loxodrome_rs.__file__), Path(__file__).parent}
+        self.generation = 0
+        self.restart = False
+        self.fd = -1
+        self.dirs: dict[int, Path] = {}
+        self.files: dict[int, Path] = {}
+        self.names: dict[Path, set[str]] = {}
+        self.trees: set[Path] = set()
+        self.contents: dict[Path, bytes] = {}
+        if sys.platform == "linux":
+            self.lib = ctypes.CDLL(None, use_errno=True)
+            self._listen()
+
+    def close(self) -> None:
+        """Release every directory subscription."""
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+    def _listen(self) -> None:
+        # Keep the old set until the replacement is ready. Any changes during
+        # a rescan are covered by the new build that follows it.
+        old = self.fd
+        self.fd = self.lib.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            if self.fd >= 0:
+                self._scan()
+        except OSError:
+            # For example, the kernel's per-user watch limit was reached.
+            self.close()
+        finally:
+            if old >= 0:
+                os.close(old)
+
+    def _ignore(self, path: Path) -> bool:
+        if self.outputs:
+            with suppress(OSError):
+                info = path.stat()
+                if any(os.path.samestat(info, output) for output in self.outputs):
+                    return True
+        return (
+            path.name in _SKIP
+            or path in self.generated
+            or path in (self.work, self.root / "target", self.root / ".venv")
+        )
+
+    def _watch(self, folder: Path) -> None:
+        if self.fd >= 0:
+            wd = self.lib.inotify_add_watch(self.fd, os.fsencode(folder), _MASK)
+            if wd < 0:
+                raise OSError(ctypes.get_errno(), str(folder))
+            self.dirs[wd] = folder
+
+    def _file(self, path: Path) -> None:
+        if self.fd < 0:
+            self.contents[path] = _digest(path)
+        elif path.stat().st_nlink > 1:
+            # A write through an alias outside the tree only notifies the inode.
+            wd = self.lib.inotify_add_watch(self.fd, os.fsencode(path), _MASK)
+            if wd < 0:
+                raise OSError(ctypes.get_errno(), str(path))
+            self.files[wd] = path
+
+    def _path(self, file: Path) -> None:
+        # Follow one component at a time. Resolving straight to the final
+        # file hides replacements of intermediate links and missing parents.
+        folder = Path(file.anchor)
+        pending = list(reversed(file.parts[1:]))
+        links = 0
+        while pending:
+            name = pending.pop()
+            if name == "..":
+                folder = folder.parent
+                continue
+            if folder not in self.trees:
+                if folder not in self.names:
+                    self._watch(folder)
+                    self.names[folder] = set()
+                self.names[folder].add(name)
+            path = folder / name
+            if path.is_symlink():
+                if links >= 40:
+                    return
+                links += 1
+                target = path.readlink()
+                if self.fd < 0:
+                    self.contents[path] = os.fsencode(target)
+                if target.is_absolute():
+                    folder = Path(target.anchor)
+                    pending.extend(reversed(target.parts[1:]))
+                else:
+                    pending.extend(reversed(target.parts))
+            elif path.is_dir():
+                if self.fd < 0:
+                    self.contents[path] = b"directory"
+                folder = path
+            else:
+                if path.is_file():
+                    self._file(path)
+                return
+
+    def extend(self, reads: set[Path], search: set[Path]) -> None:
+        """Repeat the build after subscribing to any newly discovered external inputs."""
+        new = {
+            p
+            for p in reads - self.paths
+            if not p.is_relative_to(self.root)
+            and p.parent not in self.trees
+            and p not in self.trees
+            and not p.is_relative_to(self.work)
+            and p not in self.work.parents
+            and not p.is_relative_to("/dev")
+            and not p.is_relative_to("/proc")
+        }
+        roots = {p for p in search - self.search if p not in self.trees and not p.is_relative_to(self.work)}
+        if new or roots:
+            self.paths.update(new)
+            self.search.update(roots)
+            self.generation += 1
+            if self.fd >= 0:
+                self._listen()
+
+    def _tree(self, folder: Path) -> None:
+        if folder in self.trees:
+            return
+        try:
+            children = os.scandir(folder)
+        except (PermissionError, FileNotFoundError, NotADirectoryError):
+            return
+        self.trees.add(folder)
+        if self.fd < 0:
+            self.contents[folder] = b"directory"
+        with children as entries:
+            self._watch(folder)
+            for entry in entries:
+                if entry.name in _SKIP:
+                    continue
+                if entry.is_symlink():
+                    path = Path(entry.path)
+                    self._path(path)
+                    if path.is_dir():
+                        self._tree(path.resolve())
+                elif entry.is_dir(follow_symlinks=False):
+                    path = Path(entry.path)
+                    if not self._ignore(path):
+                        self._tree(path)
+                elif entry.is_file(follow_symlinks=False):
+                    if self.fd < 0 or entry.stat(follow_symlinks=False).st_nlink > 1:
+                        path = Path(entry.path)
+                        if not self._ignore(path):
+                            self._file(path)
+
+    def _scan(self) -> None:
+        self.dirs.clear()
+        self.files.clear()
+        self.names.clear()
+        self.trees.clear()
+        self.contents = {}
+        self._tree(self.root)
+        # Include namespace packages, optional imports, editable installs and
+        # replacement tools. The first sys.path entry is the CLI's bin folder.
+        for path in self.search:
+            self._path(path)
+            if path.is_dir():
+                self._tree(path.resolve())
+        for file in [*self.paths, *self.host]:
+            self._path(file.absolute())
+        for name in ("node", "npm", "cargo", "rustc", "make"):
+            if tool := shutil.which(name):
+                self._path(Path(tool).absolute())
+
+    def _loaded(self, path: Path) -> bool:
+        return any(path == h or h in path.parents or path in h.parents for h in self.host)
+
+    def poll(self) -> int:
+        """Drain writes. Any lost event invalidates the whole observation."""
+        if self.fd < 0:
+            before = self.contents
+            try:
+                self._scan()
+            except OSError:
+                # A directory may have disappeared during the walk.
+                self.contents = {}
+            if before != self.contents:
+                self.generation += 1
+                if before:
+                    self.restart |= any(
+                        self._loaded(p)
+                        for p in before.keys() | self.contents.keys()
+                        if before.get(p) != self.contents.get(p)
+                    )
+            return self.generation
+        rescan = False
+        with suppress(BlockingIOError):
+            while data := os.read(self.fd, 65536):
+                at = 0
+                while at < len(data):
+                    wd, mask, _, size = _EVENT.unpack_from(data, at)
+                    at += _EVENT.size
+                    name = os.fsdecode(data[at : at + size].rstrip(b"\0"))
+                    at += size
+                    if mask & _OVERFLOW:
+                        self.restart = True
+                        self.generation += 1
+                        rescan = True
+                        continue
+                    if wd in self.files:
+                        self.generation += 1
+                        self.restart |= self._loaded(self.files[wd])
+                        continue
+                    folder = self.dirs[wd]
+                    path = folder / name
+                    if folder not in self.trees and name and name not in self.names[folder]:
+                        continue
+                    if self._ignore(path):
+                        continue
+                    self.generation += 1
+                    self.restart |= self._loaded(path)
+                    rescan |= bool(mask & (_ISDIR | _DELETE_SELF | _MOVE_SELF)) or path.is_symlink()
+                    if mask & (_MOVED_TO | _CREATE | _ATTRIB) and path.is_file():
+                        try:
+                            self._file(path)
+                        except OSError:
+                            rescan = True
+        if rescan:
+            self._listen()
+        return self.generation

@@ -193,7 +193,7 @@ def run(
     assert rule.count(literal) == 1
     (root / source).write_text(rule)
     (root / "park.json").write_bytes(park(rows))
-    command = [LOX, "watch", source, "--json", "--map", "park.json"]
+    command: list[str | Path] = [LOX, "watch", source, "--json", "--map", "park.json"]
     proc = None
     try:
         for i in range(turns + edits + 1):

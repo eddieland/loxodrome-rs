@@ -215,20 +215,14 @@ EXAMPLES = [
     before = core.selected()
     session = watch._Watch(tmp_path / "work", source, MAP, profile)
     (tmp_path / "work").mkdir()
-    reads = opens = 0
-    read, edit = watch._read, core.edit
-
-    def read_text(path: Path, *args: Any, **kwargs: Any) -> str:
-        nonlocal reads
-        reads += int(path == MAP)
-        return read(path, *args, **kwargs)
+    opens = 0
+    edit = core.edit
 
     def load(data: str) -> tuple[list[int], list[int]]:
         nonlocal opens
         opens += 1
         return edit(data)
 
-    monkeypatch.setattr(watch, "_read", read_text)
     monkeypatch.setattr(core, "edit", load)
 
     def check(calls: int, findings: int) -> None:
@@ -248,14 +242,15 @@ EXAMPLES = [
         check(calls=0, findings=0)
         write_rule(100)
         check(calls=2, findings=2)
-        assert (reads, opens) == (1, 1)
+        assert opens == 1
         SCHEMA.write_text(schema(1400) + '[kind.Post.painted]\nholds = "bool"\nabout = "Painted post."\n')
         check(calls=2, findings=2)
-        assert (reads, opens) == (1, 2)
+        assert opens == 2
         move_post(15000)  # Now about 1659 mm apart.
         check(calls=2, findings=0)
-        assert (reads, opens) == (2, 3)
+        assert opens == 3
     finally:
+        session.close()
         if session.opened is not None:
             core.drop_map(session.opened)
         core.select(before)
@@ -330,7 +325,7 @@ def test_interrupt_build(tmp_path: Path) -> None:
     )
     with watching(tmp_path):
         for _ in range(200):
-            files = list((tmp_path / "scratch").glob("lox_watch_*/source/worker"))
+            files = list((tmp_path / "scratch").glob("lox_watch_*/*/source/worker"))
             if files and files[0].stat().st_size:
                 pid = int(files[0].read_text())
                 break

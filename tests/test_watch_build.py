@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,8 @@ from loxodrome.rules import core, watch
 from tests.test_watch import LOX, MAP, RULE, SETTINGS, Record, limit, park, watching
 
 
-def _fresh(root: Path) -> Record:
-    command: list[Path | str] = [LOX, "watch", RULE, "--map", MAP, "--once", "--json"]
+def _fresh(root: Path, source: Path = RULE) -> Record:
+    command: list[Path | str] = [LOX, "watch", source, "--map", MAP, "--once", "--json"]
     result = subprocess.run(command, cwd=root, capture_output=True)
     assert result.returncode in (0, 1), result.stderr
     return dict(json.loads(result.stdout)["judge"])
@@ -119,6 +120,7 @@ def test_replacement_during_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             session.evaluate(expected)
         assert session.raw == data
     finally:
+        session.close()
         if session.opened is not None:
             core.drop_map(session.opened)
         core.select(before)
@@ -148,20 +150,129 @@ def test_imported_package_beside_the_park(tmp_path: Path) -> None:
         assert changed["judge"] == _fresh(tmp_path)
 
 
-def test_private_cargo_target_needs_a_newer_input(tmp_path: Path) -> None:
-    session = watch._Watch(tmp_path, RULE.with_suffix(".rs"), MAP, None)
-    target = tmp_path / "cargo"
-    target.mkdir()
-    key = str(session.file)
-    previous = {key: (1, 1, 1, 80)}
-    session.cargo = (20, previous)
-    session._prepare_target({key: (1, 21, 21, 80)})
-    assert target.is_dir()
-    # A different inode with the original mtime can fool Cargo.
-    session.cargo = (20, previous)
-    session._prepare_target({key: (2, 1, 21, 80)})
-    assert not target.exists()
-    # An interrupted build may leave an incomplete target.
-    target.mkdir()
-    session._prepare_target(previous)
-    assert not target.exists()
+def test_import_that_previously_failed(tmp_path: Path) -> None:
+    park(tmp_path)
+    package = tmp_path / "plants"
+    package.mkdir()
+    (package / "choices.py").write_text(
+        "try:\n    from plants.constants import COUNT\nexcept ImportError:\n    COUNT = 5\n"
+    )
+    rule = tmp_path / RULE
+    rule.write_text(
+        "from plants.choices import COUNT\n"
+        + RULE.read_text()
+        + '\nEXAMPLES = (EXAMPLES[:5] + [Example("Pair", [draw(Post, "P", [(0, 0)]), draw(Post, "Q", [(0, 0.2)])])])[:COUNT]\n'
+    )
+    with watching(tmp_path) as answer:
+        initial = answer()
+        assert len(initial["examples"]) == 5 and not initial["judge"]["stopped"]
+        constants = package / "constants.py"
+        constants.write_text("COUNT = 6\n")
+        failed = answer()
+        assert failed["examples"]["Pair"] and failed["judge"]["stopped"]
+        assert failed["judge"] == _fresh(tmp_path)
+        if sys.platform == "linux":
+            rule.write_bytes(rule.read_bytes())
+            assert answer()["judge"] == failed["judge"]
+        constants.unlink()
+        assert answer()["judge"] == initial["judge"]
+
+
+def test_retarget_rule_link(tmp_path: Path) -> None:
+    park(tmp_path)
+    alias = RULE.with_name("alias.py")
+    other = RULE.with_name("other.py")
+    (tmp_path / other).write_text(RULE.read_text().replace("mm(300)", "mm(300.3)"))
+    (tmp_path / other.with_suffix(".toml")).write_bytes(SETTINGS.read_bytes())
+    (tmp_path / alias).symlink_to(RULE.name)
+    posts = [dict(id="P", geometry=[0, 0]), dict(id="Q", geometry=[2696, 0])]
+    rows = tmp_path / MAP
+    rows.write_text(json.dumps(dict(crs="OGC:CRS84", post=posts, slide=[], net=[])))
+    with watching(tmp_path, alias) as answer:
+        assert not answer()["judge"]["findings"]
+        for target, count in [(other, 2), (RULE, 0)]:
+            link = tmp_path / alias.with_name("next")
+            link.symlink_to(target.name)
+            link.replace(tmp_path / alias)
+            result = answer()
+            assert result["build"]["file"] == str(target)
+            assert len(result["judge"]["findings"]) == count
+            assert result["judge"] == _fresh(tmp_path, alias)
+            rows.write_text(rows.read_text() + " ")
+            assert answer()["judge"] == _fresh(tmp_path, alias)
+
+
+def test_external_dependencies(tmp_path: Path) -> None:
+    root = tmp_path / "park"
+    park(root)
+    sources = tmp_path / "plants"
+    sources.mkdir()
+    for version in [5, 6]:
+        (sources / str(version)).write_text(f"REVISION = {version}\n")
+    choice = tmp_path / "choice"
+    choice.symlink_to("plants/5")
+    helper = root / RULE.parent / "size.py"
+    helper.symlink_to(choice)
+    (root / RULE).write_text(
+        "from tests.park.rules.size import REVISION\n" + RULE.read_text().replace("version=5", "version=REVISION")
+    )
+    with watching(root) as answer:
+        assert answer()["judge"]["builds"]["post.clear"]["version"] == 5
+        next_link = tmp_path / "next"
+        next_link.symlink_to("plants/6")
+        next_link.replace(choice)
+        assert answer()["judge"]["builds"]["post.clear"]["version"] == 6
+        helper.unlink()
+        helper.hardlink_to(sources / "5")
+        assert answer()["judge"]["builds"]["post.clear"]["version"] == 5
+        (sources / "5").write_text("REVISION = 7\n")
+        assert answer()["judge"]["builds"]["post.clear"]["version"] == 7
+
+
+def test_external_read_and_missing_path(tmp_path: Path) -> None:
+    root = tmp_path / "park"
+    park(root)
+    choices = tmp_path / "plants/beds.json"
+    (root / "beds.py").write_text(
+        f"from pathlib import Path\nfile = Path({str(choices)!r})\nCOUNT = int(file.read_text()) if file.is_file() else 6\n"
+    )
+    (root / RULE).write_text("from beds import COUNT\n" + RULE.read_text() + "\nEXAMPLES = EXAMPLES[:COUNT]\n")
+    with watching(root) as answer:
+        assert len(answer()["examples"]) == 6
+        choices.parent.mkdir()
+        choices.write_text("7")
+        assert len(answer()["examples"]) == 7
+        choices.unlink()
+        assert len(answer()["examples"]) == 6
+        choices.write_text("8")
+        assert len(answer()["examples"]) == 8
+
+
+def test_default_map_and_override_are_resolved_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    park(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    data = MAP.parent / "data"
+    data.mkdir()
+    MAP.rename(data / "original.json")
+    override = Path("target/try") / MAP.parent / SETTINGS.name
+    override.parent.mkdir(parents=True)
+    override.write_text(limit(1250))
+    work = tmp_path / "work"
+    work.mkdir()
+    before = core.selected()
+    session = watch._Watch(work, RULE, data / "original.json", None)
+    session.default_map = True
+    try:
+        first = session.evaluate(session.inputs())
+        assert first["judge"]["findings"][0]["limit"]["value"] == 1250
+        earlier = data / "a.json"
+        earlier.write_text('{"crs":"OGC:CRS84","post":[],"net":[],"slide":[]}')
+        assert not session.evaluate(session.inputs())["judge"]["findings"]
+        earlier.unlink()
+        override.write_text(limit(1300))
+        assert session.evaluate(session.inputs())["judge"]["findings"][0]["limit"]["value"] == 1300
+    finally:
+        session.close()
+        if session.opened is not None:
+            core.drop_map(session.opened)
+        core.select(before)
