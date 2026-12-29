@@ -687,15 +687,6 @@ fn answers(number: i32, output: Output) -> Result<Value, String> {
       }
     }
     said["findings"] = Value::Array(findings);
-    if !gaps.is_empty()
-      && let Some(link) = &rule.link
-    {
-      with(|s| {
-        if let Some(map) = s.map() {
-          map.rejected_pairs(&mut gaps, &link.to);
-        }
-      });
-    }
     said["gaps"] = Value::Array(gaps);
     said["not_in_data"] = json!(not_in_data);
     if let Some(reads) = reads {

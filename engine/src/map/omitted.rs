@@ -385,46 +385,6 @@ impl Map {
     }
   }
 
-  fn table_source(&self, id: &str, meta: TableId) -> Option<Value> {
-    let original = id.get(usize::from(meta.prefix_bytes)..)?;
-    Some(json!({"kind":self.schema.table(meta.kind), "id":original, "integer":meta.integer}))
-  }
-
-  // The cause of a rejected pair identifies only the first row. When
-  // both ids were rejected, use the link's target kinds while we still
-  // know them. Even equal ids can name two different table rows.
-  pub(crate) fn rejected_pairs(&self, gaps: &mut [Value], to: &[u8]) {
-    if self.table_ids.is_empty() {
-      return;
-    }
-    let mut owners = HashMap::new();
-    let mut targets = HashMap::new();
-    for (id, key, meta) in self.rejected_sources() {
-      owners.insert(key, (id, meta));
-      let possible = targets.entry(id).or_insert_with(Vec::new);
-      if to.contains(&meta.kind) {
-        possible.push(meta);
-      }
-    }
-    for gap in gaps {
-      let Some(end) = gap["subjects"][1].as_str() else {
-        continue;
-      };
-      let Some(possible) = targets.get(end) else { continue };
-      let Some(&(id, owner)) = gap["cause"].as_str().and_then(|key| owners.get(key)) else {
-        continue;
-      };
-      if gap["subjects"][0] != id {
-        continue;
-      }
-      let target = match possible.as_slice() {
-        [meta] => self.table_source(end, *meta),
-        _ => None,
-      };
-      gap["sources"] = json!([self.table_source(id, owner), target]);
-    }
-  }
-
   /// Resolve each occurrence while the map is open. Added rows can lack a
   /// source.
   pub fn sources(&self, said: &mut Value) {
@@ -445,9 +405,6 @@ impl Map {
         continue;
       };
       for item in items {
-        if item.get("sources").is_some() {
-          continue;
-        }
         let key = item["cause"].as_str().or_else(|| item["key"].as_str());
         let source = |subject: &Value| -> Option<Value> {
           let id = subject.as_str()?;
@@ -464,7 +421,8 @@ impl Map {
               .as_ref()
               .filter(|m| m.kind == self.kind(thing))?
           };
-          self.table_source(id, *meta)
+          let original = id.get(usize::from(meta.prefix_bytes)..)?;
+          Some(json!({"kind":self.schema.table(meta.kind), "id":original, "integer":meta.integer}))
         };
         let mut sources: Vec<_> = item["subjects"].as_array().into_iter().flatten().map(source).collect();
         if sources.is_empty() && item["row"].is_number() {
