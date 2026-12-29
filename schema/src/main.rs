@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 
 const HELP: &str = "lox-schema layout SCHEMA.toml    as plain data, in JSON
+lox-schema editor                as JSON Schema for a TOML editor, without a park
 lox-schema python SCHEMA.toml    the kinds, for rules in Python
 lox-schema rust SCHEMA.toml      the same for rules in Rust: see build.rs of the example
 lox-schema typescript SCHEMA.toml
@@ -43,6 +44,7 @@ fn run(words: &[&str]) -> Result<String, String> {
   let bytes = |file: &str| std::fs::read(file).map_err(|error| format!("{file}: {error}"));
   let declaration = |file: &str| std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
   match *words {
+    ["editor"] => Ok(loxodrome_schema::editor()),
     [what, file] => loxodrome_schema::print(what, file),
     [what @ ("finish" | "finish-lines"), schema, said, file, from, to] => {
       let layout = loxodrome_schema::open(schema)?;

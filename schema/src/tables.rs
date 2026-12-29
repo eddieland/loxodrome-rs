@@ -8,7 +8,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::layout::{BUILT_IN, Held, Kind, Layout, Measure, PLAIN, Property, Units, built_in, list, table};
 
-const TOP: [&str; 8] = [
+pub(crate) const TOP: [&str; 8] = [
   "shared",
   "crs",
   "name",
@@ -18,8 +18,8 @@ const TOP: [&str; 8] = [
   "kind",
   "measure",
 ];
-const OF_KIND: [&str; 2] = ["is", "about"];
-const OF_PROPERTY: [&str; 13] = [
+pub(crate) const OF_KIND: [&str; 2] = ["is", "about"];
+pub(crate) const OF_PROPERTY: [&str; 13] = [
   "datum",
   "required",
   "severity",

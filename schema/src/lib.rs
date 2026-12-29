@@ -43,6 +43,7 @@
 )]
 
 mod budgets;
+mod editor;
 mod layout;
 mod module;
 mod numbers;
@@ -55,6 +56,7 @@ use std::fs;
 use std::path::Path;
 
 pub use budgets::{Budget, MOST, budgets, how_to_ask, read as read_budgets, times};
+pub use editor::editor;
 pub use layout::{Held, Kind, Layout, Measure, Property};
 pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_lines};
 

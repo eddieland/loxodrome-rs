@@ -99,6 +99,43 @@ may_be_none = true
 
 After a change, run the `make try` line for your rule and language as in [[A tour]]. It regenerates the kinds it needs, builds the module and checks examples. For a new property add an example with it missing. Do not edit generated files. The [README](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#what-there-is-on-a-map) lists other declarations.
 
+## Try completions in a TOML editor
+
+`lox-schema editor` writes a draft 7 JSON Schema for the source language.
+It reads no park. Associate the result with a local file in Taplo. For a
+copy of the playground, put the following comment above the first line,
+using the actual absolute path.
+
+```toml
+#:schema file:///path/to/park-editor.json
+```
+
+In [the playground](https://github.com/eddieland/loxodrome-rs/blob/main/example/playground/schema.toml),
+erase the `holds` line below `[kind.Swing.seats]`. Without a schema Taplo
+0.10.0 gave no completions there. With the comment it offered `holds`,
+`choice`, `link`, `links` and eight other keys. Restore the line and try
+
+```diff
+-choice = ["toddlers", "all"]
++choices = ["toddlers", "all"]
+```
+
+Taplo reports unexpected `choices`. It can repeat messages and cannot
+decide whether a link points to a declared kind. Shared settings and
+measurement types get only partial hints. Run the usual checker after editing.
+
+To repeat from the checkout with Taplo installed, use a fresh output path.
+
+```sh
+cargo run -q --locked -p loxodrome-schema -- editor > park-editor.json
+taplo lint --schema "file://$PWD/park-editor.json" */*/schema.toml
+cargo test --locked -p loxodrome-schema --test editor -- --ignored
+```
+
+Only the reader decides validity. A unit test checks the top, kind and
+property keys against its lists. Types and combinations need review with
+each language change. Leave generated JSON out of git.
+
 ## The layout
 
 The layout is the resolved schema. [tables.rs](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/tables.rs) reads the TOML and [layout.rs](https://github.com/eddieland/loxodrome-rs/blob/main/schema/src/layout.rs) assigns numbers, resolves inheritance and collects units. The language printers use this layout. The engine reads its JSON. To inspect one, run this from the root.
