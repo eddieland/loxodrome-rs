@@ -24,8 +24,9 @@ pub enum ChamferReduction {
   /// Add distances in sample order. The symmetric result halves the
   /// sum of the two directional totals.
   Sum,
-  /// Keep a worst pair. Maxima within 10⁻¹² m use the earlier
-  /// sample indices, so the distance can differ slightly from
+  /// Keep a worst pair. Compare each candidate with the current
+  /// winner. Within 10⁻¹² m of that winner, keep the earlier pair
+  /// of sample indices. The distance can differ slightly from
   /// [`crate::hausdorff_polyline`]. The larger directional result wins.
   Max,
 }

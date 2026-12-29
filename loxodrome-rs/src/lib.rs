@@ -55,8 +55,8 @@
 //!   their spacing. Changing the distance algorithm leaves the samples on
 //!   great-circle arcs. Each part counts towards the sample cap, even when all
 //!   its arcs have zero length. See [`densify_polyline`].
-//!   [`ChamferReduction::Max`] treats distances within 10⁻¹² m as tied. It can
-//!   differ from the Hausdorff maximum by a small amount.
+//!   [`ChamferReduction::Max`] treats a distance within 10⁻¹² m of the current
+//!   winner as tied. It can differ slightly from Hausdorff.
 //!
 //! See [models and search](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Distances.md) and
 //! [how map coordinates differ](https://github.com/eddieland/loxodrome-rs/blob/main/docs/wiki/Exact-positions.md).

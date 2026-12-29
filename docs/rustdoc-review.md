@@ -142,7 +142,7 @@ The updates below describe the fixes. The distance checks use invented
 | Spacing bounds the distance between samples | Set the metre step to `Some(0.0)` and the angular step to `None`. From `(0,0)` to `(0,1)` the sampler used to emit just the endpoints. Both steps now reject zero, negatives, NaN and infinity. Use `None` to disable one. |
 | The [cap is checked before a request can grow too large](../loxodrome-rs/src/polyline.rs) | The same line with metre step `1e-300` and cap 2 used to overflow when adding the endpoint. Counts now saturate across segments and parts. The sampler counts all parts before reserving space. Three collapsed polar parts need a cap of 3 even with coarser spacing. With a metre step of `1e-14` the count can fit in 64 bits while the vector cannot. The error recommends a larger step. |
 | [Bearings are below 360°](../loxodrome-rs/src/distance.rs) | From `(0,0)` to `(1,-1e-16)`, `geodesic_with_bearings` returned an initial 360°. Both the sphere and WGS84 now return 0° when adding a turn rounds up to 360°. |
-| [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Chamfer treats maxima within 10⁻¹² m as tied. |
+| [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Each candidate is compared with the current winner. For `[0,8e-18,1.2e-17]` against the same target, index 1 ties with 0. Index 2 then beats 0 by more than 10⁻¹² m, even though 1 and 2 differ by only about 4.45 × 10⁻¹³ m. |
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. The [crate example](../rust/src/lib.rs) explains why a bare example accepts both a skip and a pass. Turn on pass recording to distinguish them. |
 | [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A compile-only native call to `run` with `Ok(measured(1_i64))` used to reach a write to address 16. Both `run` and `printed::made` could install the module panic hook. Native builds now forbid unsafe code and refuse both calls before the callback or hook. Build for `wasm32-unknown-unknown` to run a module. |
 | [A bad vertex index panics](../engine/src/map.rs) | Put two gates in one batch with positions `[0,0]` and `[30000,0]` in nanodegrees, longitude first. `map.position(first, 1)` returned the second gate. Check the index against `map.ecef(first).len()` before use. An absent thing can also start at offset zero. |
@@ -199,6 +199,24 @@ classified 180,000 as valid and 120,000 as invalid.
 
 These are counts on deliberately difficult inputs. All 134,834 valid
 polygons that main accepted still passed.
+
+### Distance findings still open
+
+* [Batch area](../loxodrome-rs/src/python.rs). Draw the unit square
+  above with the clockwise hole `[(0.25,0.25),(0.75,0.25),(0.75,0.75),
+  (0.25,0.75),(0.25,0.25)]`. The polygon constructor accepts it.
+  With ring offsets `[0,5,10]` and polygon offsets `[0,2]`, Python's
+  `area_batch` gives 0 m². Reversing the hole gives about
+  9,231,614,224.81 m². The batch area calculation is separate from
+  the constructor's planar area sign.
+* [Absent steps](../loxodrome/src/loxodrome/ops.py). Pass the unit
+  square to both sides of `hausdorff_polygon_boundary` and set both
+  steps to `None`. The settings constructor raises `InvalidDistanceError`.
+  The documented `InvalidGeometryError` is what line sampling raises.
+* [A step equal to the arc](../loxodrome-rs/src/polyline.rs). On
+  `[(0,0),(0,3)]`, use only a 3° step with cap 2. The computed angle
+  is `3.0000000000000004` degrees. Rounding the subdivision count up
+  still asks for three samples where two should suffice.
 
 ## Other traps for maintainers
 

@@ -45,7 +45,7 @@ A line is turned into points first ([`polyline.rs`](https://github.com/eddieland
 
 The rings of a polygon are measured in the same way ([`polygon.rs`](https://github.com/eddieland/loxodrome-rs/blob/main/loxodrome-rs/src/polygon.rs)). What lies inside does not count. Close both rings. Draw the outer ring counterclockwise and a hole clockwise. That check works in degrees as if they were flat, so a ring across the line where the date changes can be refused.
 
-**Chamfer distance** takes the mean, the sum or the largest of the same nearest distances. For the maximum, Chamfer treats distances within 10⁻¹² m as tied and keeps the earlier pair. Its result can therefore differ slightly from Hausdorff. With the mean and the sum there is no witness, because no single pair explains the answer.
+**Chamfer distance** takes the mean, the sum or the largest of the same nearest distances. For the maximum, Chamfer compares each candidate with the current winner. Within 10⁻¹² m of that winner it keeps the earlier pair. Its result can therefore differ slightly from Hausdorff. With the mean and the sum there is no witness, because no single pair explains the answer.
 
 ## If you change it
 
