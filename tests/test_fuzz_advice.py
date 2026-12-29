@@ -272,7 +272,7 @@ def test_typescript_helper_can_take_the_list_of_posts() -> None:
 
 
 def test_rename_explains_a_change_of_passing_partner() -> None:
-    source = '''from loxodrome.rules import AtLeast, Length, Measured, emit, meters, near, rule
+    source = '''from loxodrome.rules import AtLeast, Example, Length, Measured, draw, emit, fails, meters, near, rule
 from tests.park.kinds import Post
 
 @rule("post.room", version=1, limit=AtLeast("min_room_mm", Length), reach=meters(3))
@@ -283,7 +283,9 @@ def room(post: Post) -> Measured:
         break
     return Measured.nothing()
 
-EXAMPLES = []
+EXAMPLES = [
+    Example("Crowded", [draw(Post, "A", [(0, 0)]), draw(Post, "B", [(1, 0)])], fails("A@B", meters(1), at=(0, 0))),
+]
 '''
     path = Path("rules/post_room.py")
     result = run_copy(path, source, seed=17)
@@ -291,6 +293,11 @@ EXAMPLES = []
     failure = json.loads(result.stdout)["rules"][0]["failure"]
     assert failure["check"] == "ids"
     assert failure["expected"]["passed"] and failure["actual"]["passed"]
+    # Even while the wrong example stops judge, fuzz records both partners.
+    restored = compare.answers(failure["actual"], failure["undo"])
+    assert restored["passed"] != sorted(failure["expected"]["passed"])
     assert "tied neighbours" in failure["hint"] and "--record-passes" in failure["hint"]
+    for field in ("failure.actual.passed", "failure.undo", "failure.expected.passed"):
+        assert failure["hint"].index(field) < failure["hint"].index("--record-passes")
     text = run_copy(path, source, text=True, seed=17)
     assert text.returncode == 1 and failure["hint"] in text.stdout
