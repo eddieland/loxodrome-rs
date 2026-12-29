@@ -140,20 +140,18 @@ class Park:
         product = Fraction.from_float(float(count * scale))
         return Fraction(rounded(product), 1000)
 
+    def product(self, row: Row, count: int) -> None:
+        # Math.floor uses floating-point division. The compiler refuses
+        # conversion above the consecutive integer range even at an exact double.
+        product = self.r["factor"] * count
+        if self.typescript and abs(product) > 2**53:
+            raise Stop("overflow")
+        self.record(row, product // 2)
+
     def judge(self, row: Row) -> None:
         r = self.r
-        if self.kind == "precision":
-            # Math.floor uses floating-point division. The compiler refuses
-            # conversion above the consecutive integer range even at an exact double.
-            count = 2
-            if r.get("fromPosts"):
-                partners = self.get(row, "posts")
-                self.seen.update(partners)
-                count = len(partners)
-            product = r["factor"] * count
-            if self.typescript and abs(product) > 2**53:
-                raise Stop("overflow")
-            self.record(row, product // 2)
+        if self.kind == "precision" and not r.get("fromPosts"):
+            self.product(row, 2)
             return
         if self.kind == "guard":
             wet = self.get(row, "is_wet")
@@ -172,6 +170,8 @@ class Park:
             targets = sorted(self.posts, key=lambda t: (abs(self.posts[t]["geometry"][0] - x), t))
         else:
             targets = self.get(row, "posts")
+            if not targets:  # Frame.posts requires at least one link.
+                raise Gap("missing_link", "posts")
             if self.kind == "pair":
                 for target in targets:
                     self.seen.add(target)
@@ -191,7 +191,9 @@ class Park:
                     raise Gap("schema", target, self.cause(row, "posts"))
         self.seen.update(targets)
         n = len(targets)
-        if self.kind == "sum":
+        if self.kind == "precision":
+            self.product(row, n)
+        elif self.kind == "sum":
             self.record(row, n)
         elif self.kind == "count":
             self.record(row, steps(r, n + r["start"], n))

@@ -137,6 +137,8 @@ export function park(r, mapSeed) {
     // The length of this list puts the intermediate product exactly at 2^53.
     if (family === "precision") frame("two", ["P", "P"]);
     else frame("more", Array(2 + below(3)).fill("P"));
+    if (mapSeed === 6) frame("empty", []);
+    if (mapSeed === 7) frame("broken", ["lost", "P"]);
   } else {
     const keys = ["P", "Q", "R", "T"];
     pole("P", null);
@@ -162,7 +164,10 @@ export function park(r, mapSeed) {
         frame("early", ["P", "T"]);
         frame("late", ["Q", "T"]);
         frame("mixed", ["R", "P", "Q"]);
-        if (family === "pair") frame("repeat", ["P", "lost", "P"]);
+        if (family === "pair") {
+          frame("repeat", ["P", "lost", "P"]);
+          if (mapSeed === 5) frame("empty", []);
+        }
       }
     }
   }

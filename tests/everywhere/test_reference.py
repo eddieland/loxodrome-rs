@@ -74,3 +74,20 @@ def test_unknown_cells_and_repeated_judgements() -> None:
     repeated = Park(r, rows, False, False).run()
     assert repeated["gaps"] == [gap, gap]
     assert repeated["passed"] == ["park.check/S/Q"]
+
+
+def test_link_count_requires_known_targets() -> None:
+    slide = dict(id="S", geometry=[[0, 0], [1, 0]], posts=[])
+    rows: Row = {"slide": [slide], "post": [dict(id="P", geometry=[0, 0])], "pit": []}
+    for family in ("sum", "precision", "pair"):
+        rule = dict(family=family, limit=0, fromPosts=True, factor=2**52)
+        empty = Park(rule, rows, False, False).run()
+        assert empty["gaps"] == [dict(key="park.check/S", subjects=["S"], reason="missing_link", about="posts")]
+
+    slide["posts"] = ["lost", "P"]
+    rule = dict(family="precision", limit=0, fromPosts=True, factor=2**52)
+    broken = Park(rule, rows, False, True, True).run()
+    assert broken["reads"] == {"S": ["S", "lost"]}
+    assert broken["gaps"] == [
+        dict(key="park.check/S", subjects=["S"], reason="schema", about="lost", cause="schema.missing_target/S@posts")
+    ]
