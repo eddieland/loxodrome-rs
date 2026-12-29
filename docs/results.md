@@ -6,6 +6,7 @@ In the [invented park](../tests/park/results.json), slide L stands on R and T. I
 {"rule":"post.near","key":"post.near/L/R","subjects":["L","R"],"reason":"missing_value","about":"age_group"}
 ```
 
+Each finding and gap gives `rule`, `key` and `subjects`. A link includes both known ends.
 The other key is `post.near/L/T`. Read `key` and `subjects` in both arrays, including under `tried`. The judged thing comes first, then the other end if known, then extra names. An absent target with a known id still has a name. Keep repeated occurrences. In Arrow use `status` to distinguish findings, gaps and counts for absent columns.
 
 The text from `lox judge --text` gives each finding’s `at` in degrees, longitude first. An [unsigned permit](../tests/park/rules/permit_signed.py) says `no place`. Its JSON has `"at": null, "no_place": true`. Keep the key and reading in lists, comparisons and print. Draw no pin. A null `at` alone means the position is unknown, for example on a rejected drawing.
@@ -103,7 +104,7 @@ the keys to Python and exclude opening the map and writing the file.
 
 ## One call, several measurements
 
-Use `emit(other, measurement)` once per partner and finish with the ordinary empty return. A missing answer while computing that argument still ends the call. To give each partner its own chance, put the reads inside the emission.
+Use `emit(other, measurement)` once per partner. Each value meets the limit independently. In Python, import `emit`, call `emit(other, Measured(value).at(place))` and finish with `return Measured.nothing()`. A missing answer while computing that argument still ends the call. To give each partner its own chance, put the reads inside the emission.
 
 | Language | Read just for this partner |
 | --- | --- |
@@ -115,13 +116,13 @@ On [this map](../tests/park/say-more.json) the [crossings rule](../tests/park/ru
 
 ## Two places for one partner
 
-For [two crossings](../tests/park/rules/chute_surveys.ts), pass the place along the first judged thing as a third argument to `emit` with a callback. In Rust write `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. The place supplied to the emission identifies the occurrence. The measurement's `at` is the pin to display and may be elsewhere. For one target in a call, supply a distinct place every time or omit it and emit just once. This includes gaps and passes. An unlocated duplicate, a repeated place or a place on the wrong thing stops the rule.
+Use `run.knows_height(place)` to check whether a survey has a reading there. For [two crossings](../tests/park/rules/chute_surveys.ts), pass the place along the first judged thing as a third argument to `emit` with a callback. In Rust write `RULE.emit_at(other, at, || Ok(measured(value).at(at)))`. The place supplied to the emission identifies the occurrence. The measurement's `at` is the pin to display and may be elsewhere. For one target in a call, supply a distinct place every time or omit it and emit just once. This includes gaps and passes. An unlocated duplicate, a repeated place or a place on the wrong thing stops the rule.
 
 For example, `chute.surveys/R%23@S%23%25%2F%40#1:130000:0` identifies chute `R#` and frame `S#%/@`. [Split the key](../tests/keys.ts) in this order.
 
 1. Separate the optional suffix at the literal `#`. It only occurs after a target. `#i` names drawn vertex `i`. `#i:lon:lat` names a position inside the segment starting at vertex `i`, with signed integer longitude and latitude in nanodegrees. Indices start at zero. Keep the segment even when the line visits the same coordinates twice.
 2. Split the remaining string once at `@`, then split each side at `/`. The left gives the rule and judged ids. The right gives the targets. An absent right side means no targets. A trailing `@` names one empty target. Keep empty fields.
-3. Decode each id exactly once. Replace `%23` with `#`, `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. Thus `post.near/A/B` and `post.near/A@B` remain distinct.
+3. Decode each id exactly once (`urllib.parse.unquote` in Python). Replace `%23` with `#`, `%2F` with `/`, `%40` with `@` and finally `%25` with `%`. Thus `post.near/A/B` and `post.near/A@B` remain distinct.
 
 A [table prefix](tables.md) is part of the id. Escape it together with the original id. In the [two-crossing test](../tests/test_say_more.py), prefix `ride#/@%` and id `B` give target `ride%23%2F%40%25B`. Two different `#` suffixes distinguish its crossings. The table report keeps the original `B` in `sources`. For pieces, send the resolved ids on the rows to keep the same keys.
 
@@ -135,6 +136,9 @@ list still stops the rule.
 ## A bound can settle the question
 
 [Post depth](../tests/park/rules/post_depth.py) can follow one branch for three levels. Even if another branch is unknown, the longest is at least three. With a maximum of two, the finding gives `"measured": 3, "bound": "lower"`. With a maximum of three the same evidence gives a gap, naming the unfinished branch in `about`. At an explicitly declared stopping distance or depth the reason can be `horizon`. An upper bound works the other way. With a minimum of 1500 mm, an upper bound of 1499 fails and a lower bound of 1500 passes.
+
+In Python, return `Measured(longest).lower_bound("missing_link", branch)`.
+Use `upper_bound` when the rest can only lower the value. Declare `horizon=4` if you stop at four levels.
 
 If a branch leads to a missing id in a windowed table, an inconclusive bound gives `outside_coverage` with the table in `about`. The [window tests](../tests/test_windows.py) move from a certain finding through a gap to a pass when the last corner arrives.
 
@@ -172,7 +176,10 @@ also gets its own gap. Neither case contributes a passing pair key.
 
 ## When measurement fails
 
-A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use the checked helpers described in the [rule guide](../RULES.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
+A checked zero divisor, negative square-root input or nonpositive logarithm input gives an `arithmetic` gap. Use `square_root(value, thing)` or `logarithm(value, thing)` as described in the [rule guide](../RULES.md#more-than-one-answer). A bare Python `ValueError` invalidates the interpreted rule. The author can give `cannot_measure` for another local reason. Both gaps mean no verdict. Bad indices, overflow, malformed answers, exhausted budgets, panics and arbitrary traps still invalidate the entire rule.
+
+In Python, import `NoVerdict` and raise `NoVerdict("cannot_measure", tree)` to decline a measurement.
+Expect `no_verdict("B", "cannot_measure")` in an example.
 
 When you set a [native step cap](../contract.md) with `--rule-steps`,
 fuel exhaustion leaves one `budget` gap for the entire stopped rule.
@@ -233,3 +240,28 @@ field is null. Rejected rows stay out of the live columns.
 An invalid survey, unknown declared unit or missing required whole number is recorded against
 that column on a live row. Read the one-based source `row` on these findings too. A dependent gap has reason `schema` and names
 the finding by `cause`. Only map refusals appear under `problems`.
+
+## Exit codes and incomplete runs
+
+**Exit codes for `lox-judge` and `lox judge`**, first match wins.
+
+| Code | What happened |
+| --- | --- |
+| 2 | Usage or setup error. Read stderr. |
+| 3 | Map refused. Read the fatal problem in the JSON report on stdout, even with `--text`. |
+| 1 | A regular rule was set aside. Check `stopped`. Other rules can still have findings. |
+| 4 | At least one regular finding. |
+| 0 | No regular findings. Check `problems`, `gaps`, `not_in_data` and [`missing_tables`](results.md) before claiming a pass. |
+
+Trial results in `tried` never set the status. A source that fails to build counts
+as an active stop even if its settings request a trial.
+For scripts use `lox-judge` or `lox judge --json` directly.
+The `make judge` recipe treats 4 as a successful build.
+
+The engine adds each broken promise once to `findings` with a `schema.` rule,
+`key`, `subjects`, `property`, `found`, `expected`, `severity` and `detail`.
+A rejected row includes its one-based source `row`. A gap caused by the finding
+names its key in `cause`. A usable plan can still be measured after a bad survey.
+A refused map has one problem with `fatal: true`. It keeps the code and key, with nulls for unavailable fields. All verdict lists are empty. See the [park comparison](bad-rows.md).
+
+`--cost` shows how often each rule called each measurement and the cost of those calls.
