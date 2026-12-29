@@ -9,7 +9,9 @@ import os
 import sys
 import types
 from hashlib import sha256
+from importlib.util import cache_from_source
 from pathlib import Path
+from shlex import quote
 from stat import S_IMODE
 from tempfile import TemporaryDirectory, mkdtemp
 
@@ -78,6 +80,20 @@ class Use:
         python_folder(folder)
         #: Schema generated for this folder.
         self.schema: Schema = schema_at(folder)
+        if errors is None:
+            self._load(only, errors)
+            return
+        # Ignore old timestamp-based bytecode, even for same-size edits.
+        with TemporaryDirectory() as cache:
+            previous = sys.pycache_prefix
+            try:
+                sys.pycache_prefix = cache
+                self._load(only, errors)
+            finally:
+                sys.pycache_prefix = previous
+
+    def _load(self, only: Path | None, errors: dict[Path, str] | None) -> None:
+        folder = self.folder
         budgets = _budgets(folder)
         self.ids: dict[Path, str] = {}
         loaded = []
@@ -117,14 +133,7 @@ class Use:
     @classmethod
     def collect(cls, folder: Path, errors: dict[Path, str]) -> Use:
         """Load all good sources. Imported helpers can change size and back within one second."""
-        # Ignore old timestamp-based bytecode, even for same-size edits.
-        with TemporaryDirectory() as cache:
-            previous = sys.pycache_prefix
-            try:
-                sys.pycache_prefix = cache
-                return cls(folder, errors=errors)
-            finally:
-                sys.pycache_prefix = previous
+        return cls(folder, errors=errors)
 
     def module(self, file: str) -> types.ModuleType:
         """Import a trusted Python file relative to this project folder."""
@@ -174,6 +183,8 @@ def schema_at(folder: Path) -> Schema:
     except FileNotFoundError:
         previous = None
     stale = previous is None or previous.replace(b"\r\n", b"\n") != content
+    if stale:
+        _check_previous(kinds, previous)
     name = _name(kinds)
     layout = printed("layout", file)
     if name in sys.modules:
@@ -211,7 +222,7 @@ def printed(what: str, file: Path) -> str:
         raise SchemaError(str(wrong)) from None
 
 
-def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
+def _check_previous(kinds: Path, previous: bytes | None) -> None:
     # A generated heading alone cannot tell us whether someone edited the body.
     cache = kinds.parent / "__pycache__"
     receipt = cache / "kinds.py.sha256"
@@ -219,8 +230,14 @@ def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
         previous is not None and (not receipt.is_file() or receipt.read_bytes() != sha256(previous).digest())
     ):
         raise SchemaError(
-            f"{kinds} differs from the schema. Move it aside and run lox check {kinds.parent} to regenerate it."
+            f"{kinds} differs from the schema. Move it aside and run lox check {quote(str(kinds.parent))} "
+            "to regenerate it."
         )
+
+
+def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
+    cache = kinds.parent / "__pycache__"
+    receipt = cache / "kinds.py.sha256"
     cache.mkdir(exist_ok=True)
     mode = 0o666
     if previous is not None:
@@ -236,6 +253,12 @@ def _generate(kinds: Path, previous: bytes | None, content: bytes) -> None:
             rollback.write_bytes(receipt.read_bytes())
         stamp = Path(folder) / "digest"
         stamp.write_bytes(sha256(content).digest())
+        # A same-size refresh within one second can leave stale bytecode in either cache.
+        for optimization in ("", "1", "2"):
+            bytecode = Path(cache_from_source(str(kinds.absolute()), optimization=optimization))
+            bytecode.unlink(missing_ok=True)
+            if sys.pycache_prefix is not None:
+                (cache / bytecode.name).unlink(missing_ok=True)
         stamp.replace(receipt)
         try:
             _install(kinds, previous, content, mode, cache)
@@ -268,10 +291,6 @@ def _install(kinds: Path, previous: bytes | None, content: bytes, mode: int, cac
             output.write(content)
             if saved is not None:
                 os.fchmod(output.fileno(), mode)
-        # A later import can accept old bytecode for a same-size edit in the same second.
-        # Use.collect temporarily redirects Python's cache away from this folder.
-        for suffix in ("", ".opt-1", ".opt-2"):
-            (cache / f"kinds.{sys.implementation.cache_tag}{suffix}.pyc").unlink(missing_ok=True)
     except (OSError, SchemaError) as error:
         if created is not None and kinds.exists() and os.path.samestat(kinds.lstat(), created):
             kinds.unlink()

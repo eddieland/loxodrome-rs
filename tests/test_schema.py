@@ -499,3 +499,20 @@ def test_a_measurement_makes_no_rule_old(tmp_path: Path) -> None:
     (tmp_path / "measures").mkdir()
     (tmp_path / "measures" / "old.wasm").write_bytes(b"\0asm\1\0\0\0")
     assert json.loads(core.print_schema("layout", str(file)))["measures"]["sag"]["edition"] is None
+
+
+def test_edited_after_import_gives_a_usable_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = Path("east gate")
+    folder.mkdir()
+    (folder / "schema.toml").write_text(CATALOG)
+    monkeypatch.delitem(sys.modules, "east gate.kinds", raising=False)
+    schema_at(folder)
+    kinds = folder / "kinds.py"
+    kinds.write_bytes(b"# park entrance")
+    for imported in (True, False):
+        if not imported:
+            monkeypatch.delitem(sys.modules, "east gate.kinds")
+        with pytest.raises(SchemaError, match="kinds.py.*Move it aside.*lox check 'east gate'"):
+            schema_at(folder)
+        assert kinds.read_bytes() == b"# park entrance"

@@ -5,6 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 
 def test_example_judge_reports_bad_profile_as_setup(tmp_path: Path) -> None:
     profile = tmp_path / "profile.toml"
@@ -76,7 +78,14 @@ def test_describe_and_types_preserve_an_unrecognized_kinds_file(tmp_path: Path) 
         assert "Move it aside" in result.stderr and "lox check ." in result.stderr, result
 
 
-def test_check_refreshes_same_size_bytecode_in_one_second(tmp_path: Path) -> None:
+@pytest.mark.parametrize("redirected", [False, True])
+def test_check_refreshes_same_size_bytecode_in_one_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirected: bool
+) -> None:
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    if redirected:
+        monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "prefix"))
     lox = Path(".venv/bin/lox").resolve()
     python = lox.with_name("python")
     schema = tmp_path / "schema.toml"
