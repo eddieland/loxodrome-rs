@@ -429,10 +429,9 @@ fn thing(judged: Judged, map: usize) -> Thing {
     let first = judged[0].cast_unsigned();
     Thing {
       ids: judged.iter().filter_map(|&one| named(open, one)).collect(),
-      at: open.filter(|open| !open.ecef(first).is_empty()).map(|open| {
-        let at = open.position(first, 0);
-        [at.lon_ndeg as f64 / 1e9, at.lat_ndeg as f64 / 1e9]
-      }),
+      at: open
+        .and_then(|open| open.position(first, 0).ok())
+        .map(|at| [at.lon_ndeg as f64 / 1e9, at.lat_ndeg as f64 / 1e9]),
       map,
       time: Duration::MAX,
       is_nothing: false,

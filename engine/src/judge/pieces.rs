@@ -398,7 +398,7 @@ pub fn cut_with_owners(
       } else if map.ecef(first).is_empty() {
         [0, 0]
       } else {
-        let p = map.position(first, 0);
+        let p = map.vertex(first, 0);
         [
           cuts[0].partition_point(|&x| x <= p.lon_ndeg),
           cuts[1].partition_point(|&y| y <= p.lat_ndeg),

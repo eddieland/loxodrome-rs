@@ -137,14 +137,15 @@ struct Except {
 /// Keep each saved comparison unless the file selects another one under
 /// `[comparison]`. A choice in the rule's source must agree with the file.
 #[doc = "\n# Errors\nInvalid layout, declaration, units, limits or exception settings.\n"]
-/// # Panics
-/// If the section is a non-null JSON scalar or array, indexing its
-/// `rule` member mutably can panic. Supply an object.
+/// The declaration and its `rule` member must both be JSON objects.
 pub fn fill(schema: &str, said: &str, file: &str) -> Result<String, String> {
   let schema = Schema::read(schema)?;
   let mut said: Value =
-    serde_json::from_str(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
-  let rule = &mut said["rule"];
+    loxodrome_digest::json::read(said).map_err(|error| format!("what the rule says is no JSON: {error}"))?;
+  let rule = said
+    .get_mut("rule")
+    .filter(|rule| rule.is_object())
+    .ok_or("Supply a JSON object with a rule object. Regenerate the declaration from the rule source.")?;
   let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
   let name = text(&rule["limit"]["name"]);
   let of = text(&rule["limit"]["value"]["of"]);

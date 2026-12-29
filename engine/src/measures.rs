@@ -64,7 +64,7 @@ pub fn open_measures(layout: &str, module: &[u8]) -> Result<i32, String> {
   let wrong = |error: serde_json::Error| format!("this does not say what is measured: {error}");
   let text =
     loxodrome_digest::module::section(module, "measures").ok_or("this module does not say what it measures")?;
-  let said: Value = serde_json::from_slice(text).map_err(wrong)?;
+  let loxodrome_digest::json::Unique(said) = serde_json::from_slice(text).map_err(wrong)?;
   if said["format"] != FORMAT {
     return Err(format!(
       "Rebuild the measurements in format {FORMAT} because the engine cannot read format {}.",

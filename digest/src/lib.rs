@@ -28,6 +28,7 @@
 
 use serde_json::Value;
 
+pub mod json;
 pub mod module;
 
 /// Exclusive magnitude limit 2⁵³ for exact whole counts in the layout.

@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import unquote
 
 import pytest
-from loxodrome.rules import Measured, NoVerdict, SchemaError, emit, logarithm, meters, mm, near, square_root
+from loxodrome.rules import Measured, NoVerdict, SchemaError, core, emit, logarithm, meters, mm, near, square_root
 from loxodrome.rules.load import Use
 from loxodrome.rules.run import Judge, Live, Map
 
@@ -44,6 +44,29 @@ def test_absent_starting_tables_include_each_concrete_kind_and_trial_rules() -> 
     assert "missing_tables" not in judge(use, {"crs": "wrong"})
 
 
+def test_rejected_subjects_have_no_public_positions() -> None:
+    rows = {
+        "crs": "OGC:CRS84",
+        "post": [{"id": "A", "geometry": [0, 0]}, {"id": "B", "geometry": [30000, 0]}],
+        "slide": [{"id": "S", "geometry": [[0, 0], [1000, 0]], "posts": ["S"]}],
+    }
+    with closing(Map.of_rows(USE.schema, rows)) as on:
+        [wrong] = on.findings
+        assert wrong["rule"] == "schema.wrong_link_kind"
+        ids = {core.id_of(i): i for i in range(3)}
+        assert core.place_on(ids["A"], 1) == -1
+        assert core.place_lon_ndeg(core.place_on(ids["B"], 0)) == 30000
+        assert core.position_count(ids["S"]) == 0
+        assert core.place_on(ids["S"], 0) == -1
+
+
+def test_bad_declarations_raise_value_errors() -> None:
+    with pytest.raises(ValueError, match="JSON object"):
+        core.fill_settings(USE.schema.layout, "[]", "")
+    with pytest.raises(ValueError, match="Rebuild"):
+        core.rule_section(b"\0asm\x01\0\0\0\0\x06\x04rule?")
+
+
 def test_live_table_presence_changes_without_any_subjects() -> None:
     rule = USE.rule("chute.grade")
     crs = {"crs": "OGC:CRS84"}
@@ -54,6 +77,11 @@ def test_live_table_presence_changes_without_any_subjects() -> None:
             for edit, missing in zip(edits, (True, False, True), strict=True):
                 live.change({**crs, **edit})
                 expected = {"chute": ["chute.grade"]} if missing else {}
+                if missing:
+                    with pytest.raises(ValueError, match=r"chute.grade.*chute.*\[\]"):
+                        core.rule_texts(single.number)
+                else:
+                    core.rule_texts(single.number)
                 assert live.outcome().missing_tables == single.all().missing_tables == expected
         finally:
             for one in live.judges:

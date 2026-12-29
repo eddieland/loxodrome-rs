@@ -31,10 +31,6 @@ const STAMP: &[u8] = b"\x05stamp";
 /// # Errors
 /// An unreadable file, invalid JSON or settings rejected by the engine.
 /// The message includes the file name.
-///
-/// # Panics
-/// An array or non-null scalar in `said` can panic during field assignment.
-/// Pass the rule object.
 pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let text = match std::fs::read_to_string(file) {
     Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(format!("{file}: {error}")),
@@ -49,9 +45,6 @@ pub fn fill(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// As for [`fill`], or a stale declaration.
-///
-/// # Panics
-/// As for [`fill`] if the declaration has the wrong JSON shape.
 pub fn fill_for_compiler(layout: &Layout, said: &str, file: &str) -> Result<String, String> {
   let mut said: Value = serde_json::from_str(&fill(layout, said, file)?).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
@@ -118,7 +111,7 @@ fn same_schema(layout: &Layout, said: &Value) -> Result<(), String> {
 }
 
 fn finished(layout: &Layout, said: &str, module: &[u8], lines: bool) -> Result<Vec<u8>, String> {
-  let mut said: Value = serde_json::from_str(said).map_err(|error| no_json(&error))?;
+  let mut said: Value = loxodrome_digest::json::read(said).map_err(|error| no_json(&error))?;
   same_schema(layout, &said)?;
   let stamp = said.as_object_mut().and_then(|said| said.remove("stamp"));
   let wanted = stamp.map(|stamp| stamp.as_u64().unwrap_or(0).to_le_bytes());
@@ -370,6 +363,43 @@ mod tests {
     let layout = crate::read("park.toml", &(SCHEMA.to_owned() + sag)).unwrap();
     let stamp = loxodrome_digest::digest(layout.digest() + &layout.declared());
     (layout, u64::from_str_radix(&stamp, 16).unwrap().to_le_bytes())
+  }
+
+  #[test]
+  fn only_a_declared_kind_is_itself() {
+    let park = layout();
+    assert!(park.is("post", "post"));
+    assert!(!park.is("other", "other"));
+  }
+
+  #[test]
+  fn a_refused_module_leaves_every_edition_alone() {
+    use loxodrome_engine::FORMAT;
+    use loxodrome_engine::rule::WORDS;
+
+    let (mut park, _) = declared(&(SAG.to_owned() + &SAG.replace("sag", "drop")));
+    let build = |names: &[&str], format: u32, words: u32| {
+      let mut measures = serde_json::Map::new();
+      for &name in names {
+        measures.insert(name.to_owned(), park.measures[name].said());
+      }
+      let said = json!({"format":format, "words_of_core":words, "schema":park.digest(),
+        "measures":measures,"quantities":park.quantities});
+      let mut module = HEAD.to_vec();
+      section(&mut module, CUSTOM, &[MEASURES, said.to_string().as_bytes()]);
+      module
+    };
+    let first = build(&["sag"], FORMAT, WORDS);
+    let both = build(&["drop", "sag"], FORMAT, WORDS);
+    let other = build(&["drop"], FORMAT, WORDS);
+    park.take(&first).unwrap();
+    let before = park.clone();
+    let error = park.take(&both).unwrap_err();
+    assert!(error.contains("sag"));
+    assert_eq!(park, before);
+    park.take(&other).unwrap();
+    assert_eq!(park.measures["sag"].edition, before.measures["sag"].edition);
+    assert!(park.measures["drop"].edition.is_some());
   }
 
   #[test]

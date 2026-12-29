@@ -38,14 +38,15 @@ Two independent first runs used only the wheel and its README. One checked spare
 count. One checked runway lengths at a minimum. Both ran all four commands. These trials led to the notes
 on wheel tags, units, where to expect a finding on a line and how to test the smallest violation.
 
-`try` can use an empty map. `judge` and `profile` require data. The first JSON file by name in `data/`
+Without a map, `try` runs just the examples. Every map file needs a coordinate system.
+The smallest map is `{"crs":"OGC:CRS84"}`. `judge` and `profile` require data. The first JSON file by name in `data/`
 wins, followed by the sibling `data/FOLDER.json` convention. Use `--map` to select another.
 `--json` prints the machine report, including `tried`. For `lox judge` and `lox-judge` the first matching status wins.
 Usage or setup errors return 2, a refused map 3, a stopped active rule 1, and an active rule or schema finding 4. Otherwise the status is 0, even with gaps.
 Trial results leave the status unchanged. `make judge` treats 4 as success. A failed example in `lox try` returns 1.
 Tool failures propagate their own status. GNU make itself returns 2 for a failed recipe.
-Both entry points now give the installed spellings in three hints, `--map FILE` for a missing map,
-`--json` for a long list and `lox profile FILE --map FILE` for timing.
+For an explicit map use `lox try RULE --map FILE` or `lox-try SCHEMA.json MAP.json RULE.wasm`.
+Use `--json` for a long list and `lox profile FILE --map FILE` for timing.
 `profile` saves both the previous module and report after success and accepts `--against FILE` or `--against clean`.
 The ordinary module from `compile` is for distribution. Profile modules have source lines and stay local.
 

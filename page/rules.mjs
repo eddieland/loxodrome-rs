@@ -279,13 +279,13 @@ export class Rule {
   }
 
   /**
-   * Start the module anew, once for each map: it may not know anything of the one before. `rule_texts` refuses a map on
+   * Start the module anew, once for each map: it may not know anything of the one before. `report_texts` refuses a map on
    * another schema. Each map has other numbers for the same texts, and the module can ask for them as it starts. The
    * measurements that it calls start with it, and are linked straight to it.
    */
   start(before) {
     const { core, facts, number } = this;
-    const texts = before ? before(facts) : ask(core, "rule_texts", "", number);
+    const texts = before ? before(facts) : ask(core, "report_texts", "", number);
     const parts = this.measures.map((one) => {
       const own = before ? before(one.facts) : ask(core, "measures_texts", "", one.number);
       return { facts: one.facts, exports: start(core, one.module, one.facts, own) };
