@@ -74,12 +74,23 @@ pub enum GeodistError {
   },
   /// One side has no points, possibly after clipping both sets.
   EmptyPointSet,
-  /// Both spacing fields are `None`. Supply a finite positive step.
-  MissingDensificationKnob,
-  /// The named spacing field must be finite and strictly positive when set.
-  InvalidDensificationStep(&'static str),
-  /// The requested samples cannot fit in a vector, even with this cap.
-  SampleStorageExceeded,
+  /// Both spacing fields are absent.
+  MissingDensificationKnob {
+    /// Maximum number of samples for one input.
+    cap: usize,
+  },
+  /// One or both steps are nonpositive or non-finite.
+  InvalidDensificationStep {
+    /// Names of all invalid steps.
+    fields: &'static str,
+    /// Maximum number of samples for one input.
+    cap: usize,
+  },
+  /// The sample count exceeds vector capacity or allocation failed.
+  SampleStorageExceeded {
+    /// Samples needed even without any subdivisions.
+    minimum: usize,
+  },
   /// Too few coordinates after removing repeats or no parts.
   DegeneratePolyline {
     /// Zero-based part, or none for a single line or absent list.
@@ -94,14 +105,17 @@ pub enum GeodistError {
     /// First invalid axis. Latitude is tested first.
     error: VertexValidationError,
   },
-  /// The predicted total for this input exceeds the cap.
+  /// The requested spacing exceeds the per-input sample cap.
+  /// Comparisons take the larger count on each measure separately.
   SampleCapExceeded {
-    /// Number for all parts together, including endpoints.
-    /// Counts above `usize::MAX` are reported as `usize::MAX`.
+    /// Samples at the requested spacing, including endpoints.
     expected: usize,
+    /// Samples needed even without any subdivisions.
+    minimum: usize,
     /// Maximum number allowed for one side, including all parts.
     cap: usize,
-    /// First zero-based part over the cap, or none for one line.
+    /// First zero-based part over the cap on the side needing
+    /// `expected` samples, or none for one line.
     part_index: Option<usize>,
   },
 }
@@ -175,17 +189,20 @@ impl fmt::Display for GeodistError {
         )
       }
       Self::EmptyPointSet => write!(f, "point sets must be non-empty"),
-      Self::MissingDensificationKnob => write!(
+      Self::MissingDensificationKnob { cap } => write!(
         f,
-        "polyline densification requires at least one knob: set max_segment_length_m (default 100 m) and/or max_segment_angle_deg (default 0.1 deg)"
+        "at least one finite positive step is required (max_segment_length_m or max_segment_angle_deg). Samples must fit sample_cap={cap}"
       ),
-      Self::InvalidDensificationStep(field) => {
-        write!(f, "set {field} to a finite positive number")
+      Self::InvalidDensificationStep { fields, cap } => write!(
+        f,
+        "invalid {fields}. Each step must be finite and positive. Samples must fit sample_cap={cap}"
+      ),
+      Self::SampleStorageExceeded { minimum } => {
+        write!(
+          f,
+          "too many samples to store at this spacing. Any spacing needs at least {minimum} samples"
+        )
       }
-      Self::SampleStorageExceeded => write!(
-        f,
-        "too many samples to store. For coarser sampling, use a larger step in each enabled unit"
-      ),
       Self::DegeneratePolyline { part_index } => match part_index {
         Some(index) => write!(f, "polyline part {index} must contain at least two distinct vertices"),
         None => write!(f, "polyline must contain at least two distinct vertices"),
@@ -213,26 +230,24 @@ impl fmt::Display for GeodistError {
       }
       Self::SampleCapExceeded {
         expected,
+        minimum,
         cap,
         part_index,
       } => {
         write!(f, "sample_cap={cap} cannot hold ")?;
-        // A count can fit in usize while its byte size exceeds Vec's limit.
-        let too_large = *expected > isize::MAX as usize / size_of::<Point>();
-        if too_large {
-          write!(f, "the requested samples")?;
-        } else {
+        if expected == minimum {
           let unit = if *expected == 1 { "sample" } else { "samples" };
-          write!(f, "{expected} {unit}")?;
+          write!(f, "the minimum of {expected} {unit}")?;
+        } else {
+          write!(f, "{expected} samples at this spacing")?;
         }
         if let Some(index) = part_index {
           write!(f, " (part {index} exceeds the cap first)")?;
         }
-        if too_large {
-          write!(f, ". For coarser sampling, use a larger step in each enabled unit")
-        } else {
-          write!(f, ". Increase sample_cap to at least {expected}")
+        if expected != minimum {
+          write!(f, ". Any spacing needs at least {minimum} samples")?;
         }
+        Ok(())
       }
     }
   }

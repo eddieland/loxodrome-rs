@@ -13,6 +13,7 @@ from loxodrome import (
     Point,
     Point3D,
     _loxodrome_rs,
+    ops,
 )
 from loxodrome.geometry import Polygon
 
@@ -200,10 +201,16 @@ def test_largest_finite_axes_are_valid() -> None:
 @pytest.mark.parametrize("step", [0.0, -1.0, math.nan, math.inf, -math.inf])
 def test_every_enabled_step_must_be_finite_and_positive(step: float) -> None:
     line = LineString([(0, 0), (0, 1)])
-    for field, length, angle in [("max_segment_length_m", step, None), ("max_segment_angle_deg", 100.0, step)]:
+    for field, length, angle in [
+        ("max_segment_length_m", step, None),
+        ("max_segment_angle_deg", 100.0, step),
+        ("max_segment_length_m and max_segment_angle_deg", step, step),
+    ]:
         with pytest.raises(InvalidGeometryError) as error:
             line.densify(length, angle)
-        assert str(error.value) == f"set {field} to a finite positive number"
+        assert str(error.value) == (
+            f"invalid {field}. Each step must be finite and positive. Samples must fit sample_cap=50000"
+        )
         with pytest.raises(InvalidGeometryError) as settings:
             _loxodrome_rs.DensificationOptions(length, angle)
         assert str(settings.value) == str(error.value)
@@ -214,7 +221,7 @@ def test_a_collapsed_arc_still_needs_one_sample() -> None:
     line = LineString([(90, 0), (90, 10)])
     with pytest.raises(InvalidGeometryError) as error:
         line.densify(sample_cap=0)
-    assert str(error.value) == "sample_cap=0 cannot hold 1 sample. Increase sample_cap to at least 1"
+    assert str(error.value) == "sample_cap=0 cannot hold the minimum of 1 sample"
     assert line.densify(sample_cap=1) == [Point(90, 0)]
     part = _loxodrome_rs.LineString(line.to_tuple())
     options = _loxodrome_rs.DensificationOptions(sample_cap=1)
@@ -222,17 +229,38 @@ def test_a_collapsed_arc_still_needs_one_sample() -> None:
         _loxodrome_rs.hausdorff_polyline([part, part], [part], options)
 
 
-@pytest.mark.parametrize("cap", [2, 2 * sys.maxsize + 1])
-def test_impossible_sample_counts_fail_before_allocation(cap: int) -> None:
+def test_missing_steps_do_not_suggest_defaults_that_exceed_the_cap() -> None:
     line = LineString([(0, 0), (0, 1)])
     with pytest.raises(InvalidGeometryError) as error:
-        line.densify(1e-300, None, cap)
-    problem = "sample_cap=2 cannot hold the requested samples" if cap == 2 else "too many samples to store"
-    assert str(error.value) == f"{problem}. For coarser sampling, use a larger step in each enabled unit"
+        line.densify(None, None, 2)
+    assert str(error.value) == (
+        "at least one finite positive step is required (max_segment_length_m or max_segment_angle_deg). "
+        "Samples must fit sample_cap=2"
+    )
+    assert line.densify(None, 180.0, 2) == [Point(0, 0), Point(0, 1)]
+
+
+@pytest.mark.parametrize(
+    ("length", "angle", "cap"),
+    [
+        (1e-14, None, 1),
+        (1e-14, None, 2),
+        (2e-14, None, 2),
+        (1e-14, sys.float_info.max, 2),
+        (1e-300, None, 2),
+        (1e-300, None, 2 * sys.maxsize + 1),
+    ],
+)
+def test_impossible_sample_counts_fail_before_allocation(length: float, angle: float | None, cap: int) -> None:
+    line = LineString([(0, 0), (0, 1)])
+    with pytest.raises(InvalidGeometryError) as error:
+        line.densify(length, angle, cap)
+    assert str(error.value) == "too many samples to store at this spacing. Any spacing needs at least 2 samples"
     part = _loxodrome_rs.LineString([(0, 0), (0, 1), (0, 0)])
-    options = _loxodrome_rs.DensificationOptions(1e-300, None, cap)
-    with pytest.raises(InvalidGeometryError, match="use a larger step"):
+    options = _loxodrome_rs.DensificationOptions(length, angle, cap)
+    with pytest.raises(InvalidGeometryError) as multi:
         _loxodrome_rs.hausdorff_polyline([part], [part], options)
+    assert str(multi.value) == "too many samples to store at this spacing. Any spacing needs at least 3 samples"
 
 
 def test_sample_count_must_fit_in_a_vector() -> None:
@@ -279,24 +307,63 @@ def test_name_the_ring_that_needs_closing() -> None:
     Polygon(exterior, [hole])
 
 
-def test_cap_advice_covers_the_whole_input() -> None:
+def test_comparisons_count_both_inputs_before_sampling() -> None:
     pole = _loxodrome_rs.LineString([(90, 0), (90, 10)])
-    parts = [pole] * 3
+    small = _loxodrome_rs.DensificationOptions(sample_cap=1)
+    enough = _loxodrome_rs.DensificationOptions(sample_cap=3)
+    for a, b in [([pole] * 2, [pole] * 3), ([pole] * 3, [pole] * 2)]:
+        with pytest.raises(InvalidGeometryError) as error:
+            _loxodrome_rs.hausdorff_polyline(a, b, small)
+        assert str(error.value) == "sample_cap=1 cannot hold the minimum of 3 samples (part 1 exceeds the cap first)"
+        with pytest.raises(InvalidGeometryError) as chamfer:
+            _loxodrome_rs.chamfer_polyline(a, b, "max", small)
+        assert str(chamfer.value) == str(error.value)
+        assert _loxodrome_rs.hausdorff_polyline(a, b, enough).distance_m == 0.0
+        assert _loxodrome_rs.chamfer_polyline(a, b, "max", enough).distance_m == 0.0
+
+    line = _loxodrome_rs.LineString([(0, 0), (0, 1)])
     with pytest.raises(InvalidGeometryError) as error:
-        _loxodrome_rs.hausdorff_polyline(parts, [pole], _loxodrome_rs.DensificationOptions(sample_cap=1))
+        _loxodrome_rs.chamfer_polyline([pole] * 3, [line], "max", small)
     assert str(error.value) == (
-        "sample_cap=1 cannot hold 3 samples (part 1 exceeds the cap first). Increase sample_cap to at least 3"
+        "sample_cap=1 cannot hold 1113 samples at this spacing (part 0 exceeds the cap first). "
+        "Any spacing needs at least 3 samples"
     )
-    result = _loxodrome_rs.hausdorff_polyline(parts, [pole], _loxodrome_rs.DensificationOptions(sample_cap=3))
-    assert result.distance_m == 0.0
+    opts = _loxodrome_rs.DensificationOptions(sample_cap=1113)
+    assert _loxodrome_rs.chamfer_polyline([pole] * 3, [line], "max", opts).distance_m > 0
 
 
-def test_a_count_can_fit_in_usize_but_exceed_vector_capacity() -> None:
+def test_boundary_cap_includes_the_larger_rings_closing_vertex() -> None:
+    triangle = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+    square = [*triangle[:2], (1.0, 1.0), *triangle[2:]]
+    for a, b in [(triangle, square), (square, triangle)]:
+        with pytest.raises(InvalidGeometryError) as error:
+            ops.hausdorff_polygon_boundary(a, b, max_segment_length_m=None, max_segment_angle_deg=180, sample_cap=1)
+        assert str(error.value) == "sample_cap=1 cannot hold the minimum of 5 samples (part 0 exceeds the cap first)"
+        assert (
+            ops.hausdorff_polygon_boundary(a, b, max_segment_length_m=None, max_segment_angle_deg=180, sample_cap=5) > 0
+        )
+
+
+def test_cap_errors_report_the_count_without_recommending_an_allocation() -> None:
     line = LineString([(0, 0), (0, 1)])
     with pytest.raises(InvalidGeometryError) as error:
-        line.densify(1e-14, None, 2)
+        line.densify(100.0, None, 2)
     assert (
-        str(error.value) == "sample_cap=2 cannot hold the requested samples. "
-        "For coarser sampling, use a larger step in each enabled unit"
+        str(error.value)
+        == "sample_cap=2 cannot hold 1113 samples at this spacing. Any spacing needs at least 2 samples"
     )
-    assert line.densify(120_000.0, None, 2) == [Point(0, 0), Point(0, 1)]
+    assert len(line.densify(100.0, None, 1113)) == 1113
+    if sys.maxsize > 2**32:
+        with pytest.raises(
+            InvalidGeometryError,
+            match=(
+                r"^sample_cap=2 cannot hold 1[0-9]{17} samples at this spacing\. Any spacing needs at least 2 samples$"
+            ),
+        ):
+            line.densify(1e-12, None, 2)
+    largest = sys.float_info.max
+    with pytest.raises(InvalidGeometryError) as error:
+        line.densify(largest, largest, 1)
+    assert str(error.value) == "sample_cap=1 cannot hold the minimum of 2 samples"
+    assert line.densify(largest, largest, 2) == [Point(0, 0), Point(0, 1)]
+    assert line.densify(120_000.0, largest, 2) == [Point(0, 0), Point(0, 1)]

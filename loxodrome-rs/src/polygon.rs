@@ -6,7 +6,7 @@
 
 use std::cmp::Ordering;
 
-use crate::polyline::{DensificationOptions, FlattenedPolyline, collapse_duplicates, densify_multiline};
+use crate::polyline::{DensificationOptions, FlattenedPolyline, collapse_duplicates, densify_pair, densify_parts};
 use crate::{GeodistError, Point, RingOrientation, VertexValidationError, geodesic_distance, hausdorff};
 
 const RING_CLOSURE_TOLERANCE_DEG: f64 = 1e-9;
@@ -74,10 +74,11 @@ impl Polygon {
   /// # Errors
   /// As for [`densify_multiline`](crate::densify_multiline).
   pub fn densify_boundaries(&self, options: DensificationOptions) -> Result<FlattenedPolyline, GeodistError> {
-    let mut parts = Vec::with_capacity(1 + self.holes.len());
-    parts.push(self.exterior.clone());
-    parts.extend(self.holes.iter().cloned());
-    densify_multiline(&parts, options)
+    densify_parts(self.rings(), options)
+  }
+
+  fn rings(&self) -> impl Iterator<Item = &Vec<Point>> {
+    std::iter::once(&self.exterior).chain(&self.holes)
   }
 }
 
@@ -191,8 +192,7 @@ pub fn hausdorff_boundary_directed(
   b: &Polygon,
   options: DensificationOptions,
 ) -> Result<BoundaryDirectedWitness, GeodistError> {
-  let samples_a = a.densify_boundaries(options)?;
-  let samples_b = b.densify_boundaries(options)?;
+  let (samples_a, samples_b) = densify_pair(a.rings(), b.rings(), options, None)?;
 
   let witness = hausdorff::hausdorff_directed(samples_a.samples(), samples_b.samples())?;
   let (source_part, source_index) = samples_a.part_and_index(witness.origin_index())?;
@@ -557,6 +557,25 @@ mod tests {
       })
       .unwrap();
     assert_eq!(samples.part_offsets().len(), 3);
+  }
+
+  #[test]
+  fn the_boundary_cap_includes_the_larger_rings_closing_vertex() {
+    let triangle = Polygon::new(ring(&[(0., 0.), (0., 1.), (1., 0.), (0., 0.)]), vec![]).unwrap();
+    let square = Polygon::new(ccw_square(), vec![]).unwrap();
+    let mut opts = DensificationOptions {
+      max_segment_length_m: None,
+      max_segment_angle_deg: Some(180.),
+      sample_cap: 1,
+    };
+    let err = hausdorff_boundary(&triangle, &square, opts).unwrap_err();
+    assert_eq!(
+      err.to_string(),
+      "sample_cap=1 cannot hold the minimum of 5 samples (part 0 exceeds the cap first)"
+    );
+    assert_eq!(hausdorff_boundary_directed(&square, &triangle, opts).unwrap_err(), err);
+    opts.sample_cap = 5;
+    assert!(hausdorff_boundary(&triangle, &square, opts).is_ok());
   }
 
   #[test]

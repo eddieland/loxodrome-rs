@@ -747,9 +747,9 @@ fn map_geodist_error(err: types::GeodistError) -> PyErr {
     | types::GeodistError::HoleOutsideExterior { .. }
     | types::GeodistError::IncompleteRing { .. }
     | types::GeodistError::ZeroAreaRing { .. }
-    | types::GeodistError::InvalidDensificationStep(_)
-    | types::GeodistError::SampleStorageExceeded
-    | types::GeodistError::MissingDensificationKnob
+    | types::GeodistError::InvalidDensificationStep { .. }
+    | types::GeodistError::SampleStorageExceeded { .. }
+    | types::GeodistError::MissingDensificationKnob { .. }
     | types::GeodistError::DegeneratePolyline { .. }
     | types::GeodistError::InvalidVertex { .. }
     | types::GeodistError::SampleCapExceeded { .. } => InvalidGeometryError::new_err(message),
@@ -815,7 +815,7 @@ fn map_densification_options_parts(
   };
   options.validate().map_err(|error| match error {
     // Preserve the settings constructor's exception for two absent steps.
-    types::GeodistError::MissingDensificationKnob => InvalidDistanceError::new_err(error.to_string()),
+    types::GeodistError::MissingDensificationKnob { .. } => InvalidDistanceError::new_err(error.to_string()),
     _ => map_geodist_error(error),
   })?;
   Ok(options)

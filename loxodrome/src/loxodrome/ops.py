@@ -370,7 +370,9 @@ def hausdorff_polygon_boundary(
     All rings contribute. The result depends on the sample spacing, even
     for the same outline. Supply a positive arc length in metres, a central
     angle in degrees or both. The tighter bound controls each segment.
-    Use finite positive steps. Invalid rings, invalid steps and counts
+    Use finite positive steps. The cap covers all rings of one polygon,
+    including closing vertices. A cap error reports the larger sample
+    count across both polygons. Invalid rings, invalid steps and counts
     above the cap raise InvalidGeometryError. Return only the distance.
     """
     polygon_a = Polygon(exterior_a, holes_a)

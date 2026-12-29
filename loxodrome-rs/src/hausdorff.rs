@@ -6,7 +6,7 @@ use rstar::{AABB, PointDistance, RTree, RTreeObject};
 
 use crate::algorithms::{GeodesicAlgorithm, Spherical};
 use crate::distance::{EcefPoint, geodetic_to_ecef};
-use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_multiline};
+use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_pair};
 use crate::{BoundingBox, Distance, Ellipsoid, GeodistError, Point, Point3D};
 
 // Keep the O(n*m) fallback for small collections where index build overhead
@@ -698,8 +698,7 @@ fn hausdorff_directed_polyline_internal<A: GeodesicAlgorithm>(
   options: DensificationOptions,
   bounding_box: Option<BoundingBox>,
 ) -> Result<PolylineDirectedWitness, GeodistError> {
-  let samples_a = densify_and_clip(a, options, bounding_box.as_ref())?;
-  let samples_b = densify_and_clip(b, options, bounding_box.as_ref())?;
+  let (samples_a, samples_b) = densify_pair(a, b, options, bounding_box.as_ref())?;
   hausdorff_directed_polyline_from_samples(algorithm, &samples_a, &samples_b)
 }
 
@@ -710,8 +709,7 @@ fn hausdorff_polyline_internal<A: GeodesicAlgorithm>(
   options: DensificationOptions,
   bounding_box: Option<BoundingBox>,
 ) -> Result<PolylineHausdorffWitness, GeodistError> {
-  let samples_a = densify_and_clip(a, options, bounding_box.as_ref())?;
-  let samples_b = densify_and_clip(b, options, bounding_box.as_ref())?;
+  let (samples_a, samples_b) = densify_pair(a, b, options, bounding_box.as_ref())?;
   hausdorff_polyline_from_samples(algorithm, &samples_a, &samples_b)
 }
 
@@ -786,19 +784,6 @@ fn filter_points_3d(points: &[Point3D], bounding_box: &BoundingBox) -> Vec<Posit
     .filter(|(_, point)| bounding_box.contains_3d(point))
     .map(|(index, point)| Positioned { point, index })
     .collect()
-}
-
-fn densify_and_clip(
-  parts: &[Vec<Point>],
-  options: DensificationOptions,
-  bounding_box: Option<&BoundingBox>,
-) -> Result<FlattenedPolyline, GeodistError> {
-  let densified = densify_multiline(parts, options)?;
-
-  match bounding_box {
-    Some(bbox) => densified.clip(bbox),
-    None => Ok(densified),
-  }
 }
 
 fn to_ecef_points(

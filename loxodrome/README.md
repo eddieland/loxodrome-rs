@@ -79,8 +79,10 @@ in metres, larger first. A negative or non-finite result raises
 `InvalidDistanceError` for a single distance or the entire batch.
 Give rings nonzero area and keep each hole strictly inside its
 exterior. Use finite positive sampling steps or
-`None` to turn one off. The cap includes every part's first point.
-If a request is too large to store, increase the step or split the path.
+`None` to turn one off. The sampler names all invalid steps together.
+Each part needs a sample for its first point and one for the end of
+each nonzero arc. Comparisons report the larger count across both
+inputs. A count within the cap can still exceed available memory.
 
 ## Many at once
 

@@ -4,7 +4,7 @@
 
 use crate::algorithms::{GeodesicAlgorithm, Spherical};
 use crate::hausdorff::PolylineDirectedWitness;
-use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_multiline};
+use crate::polyline::{DensificationOptions, FlattenedPolyline, densify_pair};
 use crate::{BoundingBox, Distance, GeodistError, Point};
 
 // Keep the O(n*m) fallback for small collections where index build overhead
@@ -232,8 +232,7 @@ fn chamfer_directed_polyline_internal<A: GeodesicAlgorithm>(
   reduction: ChamferReduction,
   bounding_box: Option<BoundingBox>,
 ) -> Result<ChamferDirectedResult, GeodistError> {
-  let samples_a = densify_and_clip(a, options, bounding_box.as_ref())?;
-  let samples_b = densify_and_clip(b, options, bounding_box.as_ref())?;
+  let (samples_a, samples_b) = densify_pair(a, b, options, bounding_box.as_ref())?;
   chamfer_directed_from_samples(algorithm, &samples_a, &samples_b, reduction)
 }
 
@@ -245,8 +244,7 @@ fn chamfer_polyline_internal<A: GeodesicAlgorithm>(
   reduction: ChamferReduction,
   bounding_box: Option<BoundingBox>,
 ) -> Result<ChamferResult, GeodistError> {
-  let samples_a = densify_and_clip(a, options, bounding_box.as_ref())?;
-  let samples_b = densify_and_clip(b, options, bounding_box.as_ref())?;
+  let (samples_a, samples_b) = densify_pair(a, b, options, bounding_box.as_ref())?;
 
   let forward = chamfer_directed_from_samples(algorithm, &samples_a, &samples_b, reduction)?;
   let reverse = chamfer_directed_from_samples(algorithm, &samples_b, &samples_a, reduction)?;
@@ -442,19 +440,6 @@ fn should_use_naive(a_len: usize, b_len: usize) -> bool {
   min_size < MIN_INDEX_CANDIDATE_SIZE || cross_product <= MAX_NAIVE_CROSS_PRODUCT
 }
 
-fn densify_and_clip(
-  parts: &[Vec<Point>],
-  options: DensificationOptions,
-  bounding_box: Option<&BoundingBox>,
-) -> Result<FlattenedPolyline, GeodistError> {
-  let densified = densify_multiline(parts, options)?;
-
-  match bounding_box {
-    Some(bbox) => densified.clip(bbox),
-    None => Ok(densified),
-  }
-}
-
 const fn ensure_non_empty(polyline: &FlattenedPolyline) -> Result<(), GeodistError> {
   if polyline.is_empty() {
     return Err(GeodistError::EmptyPointSet);
@@ -478,7 +463,7 @@ enum ChamferStrategy {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::geodesic_distance;
+  use crate::{densify_multiline, geodesic_distance};
 
   #[test]
   fn indexed_crossings_match_all_pairs() {
