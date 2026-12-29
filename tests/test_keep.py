@@ -12,6 +12,7 @@ import pytest
 from loxodrome.rules import SchemaError, core
 from loxodrome.rules.keep import open_run, replay
 from loxodrome.rules.load import Use
+from loxodrome.rules.pieces import Pieces
 from loxodrome.rules.run import Covers, Judge, Map
 
 PARK = Path("tests/park")
@@ -42,6 +43,59 @@ def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
     assert replay(file) == json.loads(original)
     line = invoke("replay", file.name, cwd=tmp_path)
     assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
+
+
+def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
+    file = tmp_path / "park.lox"
+    invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
+    run = open_run(file)
+    assert run.snapshot is not None
+    saved = json.loads(run.snapshot)
+    saved["table_columns"] = {"swing": ["seats", "seats"]}
+    with pytest.raises(ValueError, match="seats.*once"):
+        run.explain("swing.room", "swing.room/by-the-oak", json.dumps(saved))
+
+
+class _Repeated(dict[str, Any]):
+    """Like a MultiDict, with the first value visible by key."""
+
+    def __init__(self, key: str, first: Any, second: Any) -> None:
+        super().__init__({key: first})
+        self.pairs = [(key, first), (key, second)]
+
+    def items(self) -> Any:
+        return iter(self.pairs)
+
+
+class _First(_Repeated):
+    def items(self) -> Any:
+        return dict.items(self)
+
+    def getlist(self, key: str) -> list[Any]:
+        return [value for name, value in self.pairs if name == key]
+
+
+@pytest.mark.parametrize("mapping", [_Repeated, _First])
+def test_repeated_rule_settings_in_a_mapping(mapping: type[_Repeated]) -> None:
+    layout = Use(PARK).schema.layout
+    with pytest.raises(ValueError, match=r"net\.tested.*once"):
+        Pieces(layout, [], files=mapping("net.tested", "min_weight_kg = 200", "min_weight_kg = 300"))
+    with pytest.raises(ValueError, match=r"net\.tested.*once"):
+        Pieces(layout, [], times=mapping("net.tested", 1, 2))
+
+
+def test_repeated_owner_cannot_hide_an_invalid_cell(tmp_path: Path) -> None:
+    file = tmp_path / "park.lox"
+    invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
+    run = open_run(file)
+    pieces = core.Pieces(run.schema, run.modules, "", "[{},{},false]")
+    with pytest.raises(ValueError, match="by-the-oak.*once"):
+        pieces.cut(ROWS.read_text(), [[], []], 4096, '{"by-the-oak":[9,9],"by-the-oak":[0,0]}')
+    for mapping in (_Repeated, _First):
+        with pytest.raises(ValueError, match="by-the-oak.*once"):
+            Pieces(run.schema, run.modules).cut(
+                ROWS.read_text(), [[], []], owners=mapping("by-the-oak", [0, 0], [9, 9])
+            )
 
 
 def test_keep_cannot_overwrite_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -139,6 +139,13 @@ def test_invalid_native_and_broken_wkb_reserve_source_rows() -> None:
         assert problem["row"] == 2 and problem["rule"] == "schema.geometry"
 
 
+def test_a_second_geometry_cannot_replace_a_bad_outline() -> None:
+    pytest.importorskip("numpy")
+    data = {"id": ["P"], "outline": [(0, 91)], "geometry": [[0, 0]]}
+    with pytest.raises(SchemaError, match="post.geometry.*already supplied as outline"):
+        open_map(park.schema, recover=True, post=Table(data, geometry="outline", crs=crs))
+
+
 def test_valid_dateline_and_pole_coordinates_survive_recovery() -> None:
     pa = pytest.importorskip("pyarrow")
     s = pytest.importorskip("shapely")

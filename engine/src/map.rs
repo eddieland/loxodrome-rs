@@ -616,14 +616,27 @@ impl Map {
     self.insert_rows(batch, defects, 0)
   }
 
+  /// Check ids against earlier batches of a fresh load. A link to a
+  /// later row does not declare that row.
+  ///
+  /// # Errors
+  /// An earlier batch supplied the same id. [`Self::fits`] checks
+  /// repeats within this batch.
+  pub fn check_new_ids(&self, batch: &Batch<'_>) -> Result<(), String> {
+    if self.ids.count() != 0
+      && let Some(id) = batch.ids.iter().find(|id| !self.new_row_id(id))
+    {
+      return Err(format!("{id} appears twice"));
+    }
+    Ok(())
+  }
+
   // A batch in a fresh snapshot. Keep the table's original row numbers.
   // On error the reader must discard the entire unfinished map.
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn append(&mut self, batch: &Batch<'_>) -> Result<(), String> {
     self.fits(batch)?;
-    if let Some(id) = batch.ids.iter().find(|id| !self.new_row_id(id)) {
-      return Err(format!("{id} appears twice"));
-    }
+    self.check_new_ids(batch)?;
     if self.positions.len().saturating_add(batch.lat_ndeg.len()) > u32::MAX as usize {
       return Err("too many positions".into());
     }

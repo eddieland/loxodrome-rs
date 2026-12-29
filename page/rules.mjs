@@ -187,9 +187,10 @@ export class Rule {
     if (typeof core.judge_nothing !== "function") throw new Error("Update the engine to finish calls without readings.");
     this.core = core;
     this.module = new WebAssembly.Module(bytes);
-    const [section] = WebAssembly.Module.customSections(this.module, "rule");
-    if (!section) throw new Error("this module does not say which rule it is");
-    const said = decoder.decode(section);
+    const sections = WebAssembly.Module.customSections(this.module, "rule");
+    if (!sections.length) throw new Error("this module does not say which rule it is");
+    if (sections.length > 1) throw new Error("the rule section appears twice");
+    const said = decoder.decode(sections[0]);
     this.schema = schema;
     this.said = said;
     try {

@@ -50,15 +50,12 @@ impl<'de> Visitor<'de> for Tables<'_> {
             return Err(A::Error::custom("bad units"));
           };
           units = fields;
-          for key in units.keys() {
-            self.0.schema.kind(key).map_err(A::Error::custom)?;
-          }
+          super::check_units(&self.0.schema, &units).map_err(A::Error::custom)?;
         }
         _ => {
           started = true;
           let kind = self.0.schema.kind(&name).map_err(A::Error::custom)?;
-          let of_kind = units.get(&name).map_or(Some(&empty), Value::as_object);
-          let units = of_kind.ok_or_else(|| A::Error::custom("bad units"))?;
+          let units = units.get(&name).and_then(Value::as_object).unwrap_or(&empty);
           input.next_value_seed(Rows {
             map: self.0,
             kind,
@@ -112,7 +109,7 @@ impl<'de> Visitor<'de> for Rows<'_> {
           ..Drawn::default()
         });
       }
-      let (batch, bad) = table(&schema, self.kind, &rows, self.units, false).map_err(A::Error::custom)?;
+      let (batch, bad) = table(&schema, self.kind, &rows, self.units, false);
       if !bad.rows.is_empty() || !bad.units.is_empty() || !batch.survey.failures.is_empty() {
         return Err(A::Error::custom("row needs recovery"));
       }
@@ -129,6 +126,12 @@ impl<'de> Visitor<'de> for Rows<'_> {
 mod tests {
   use super::{BATCH, read};
   use crate::tests::open;
+
+  #[test]
+  fn a_missing_table_does_not_hide_a_unit_on_a_link() {
+    let text = r#"{"crs":"OGC:CRS84","units":{"thing":{"likes":"kg"}}}"#;
+    assert!(read(&mut open(), text).is_none());
+  }
 
   #[test]
   fn a_link_to_the_next_batch_and_a_diagnostic_in_it() {

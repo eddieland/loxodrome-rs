@@ -6,13 +6,14 @@ import math
 import re
 import sys
 from collections.abc import Iterable, Mapping, Set
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from loxodrome.rules import Quantity, Schema, SchemaError, Thing, core
 from loxodrome.rules.drawing import Geometry
+from loxodrome.rules.errors import unique_names
 from loxodrome.rules.measurement import edited
 from loxodrome.rules.quantities import whole
 from loxodrome.rules.run import Covers, Map, Outcome
@@ -228,17 +229,24 @@ def _read(
     if not isinstance(table.prefix, str) or not re.fullmatch("[!-~]{0,63}", table.prefix):
         raise SchemaError(f"{name}: prefix must be 0 to 63 printable ASCII characters without spaces")
     spatial = kind.shape != "none"
+    table = replace(table, units=unique_names(table.units, SchemaError), nulls=unique_names(table.nulls, SchemaError))
     data = table.data
     arrow = not isinstance(data, Mapping)
+    gp = sys.modules.get("geopandas")
+    geoframe = gp is not None and isinstance(data, gp.GeoDataFrame)
     if arrow:
         from ._arrow import as_table, column, geometry, storage
 
         try:
-            data = as_table(data)
+            # The inherited pandas stream cannot export geometry.
+            if geoframe:
+                data = data.to_arrow()
+            data = as_table(data, name, table.geometry)
         except (TypeError, ValueError) as e:
             raise SchemaError(f"{name}: cannot read an Arrow table: {e}") from None
         names = data.column_names
     else:
+        data = unique_names(data, SchemaError)
         names = list(data)
         for key, values in data.items():
             if (
@@ -268,14 +276,7 @@ def _read(
         raise SchemaError(f"{name}.{table.geometry}: declare crs='OGC:CRS84', got {table.crs!r}")
     # GeoPandas exports WKB. Older GEOS can lose later heights in that copy.
     # Check the Arrow metadata, then read the original geometry column.
-    gp = sys.modules.get("geopandas")
-    if (
-        spatial
-        and arrow
-        and gp is not None
-        and isinstance(table.data, gp.GeoDataFrame)
-        and isinstance(table.data[table.geometry], gp.GeoSeries)
-    ):
+    if spatial and arrow and geoframe and gp is not None and isinstance(table.data[table.geometry], gp.GeoSeries):
         storage(data, kind, table)
         data = {table.geometry: table.data[table.geometry]}
         arrow = False
@@ -352,7 +353,7 @@ _Field = tuple[str, Property, Any, set[str], str | None]
 
 def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: list[str]) -> Iterable[_Field]:
     name = kind.table
-    seen: dict[str, str] = {}
+    seen = {p.name: table.geometry for p in schema.of(kind) if issubclass(p.type, Geometry)}
     arrow = not isinstance(data, Mapping)
     if arrow:
         from ._arrow import column

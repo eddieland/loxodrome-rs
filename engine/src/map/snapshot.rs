@@ -1,7 +1,7 @@
 //! A judgement reads live rows and evidence about rows that did not fit.
 //! Store both by id. Handles, derived columns and spatial indexes stay here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use loxodrome_digest::json::Unique;
 use serde::de::{Error, MapAccess, Visitor};
@@ -269,6 +269,14 @@ impl Map {
   /// limits of [`Self::snapshot`] also apply on input.
   pub fn from_snapshot(schema: Schema, text: &str) -> Result<Self, String> {
     let saved: Snapshot<Vec<&RawValue>> = serde_json::from_str(text).map_err(|e| format!("Invalid kept map: {e}"))?;
+    for (table, columns) in &saved.table_columns {
+      let mut seen = HashSet::new();
+      for column in columns {
+        if !seen.insert(column) {
+          return Err(format!("Supply the column {table}.{column} only once."));
+        }
+      }
+    }
     let counts = saved
       .rows
       .iter()
@@ -404,6 +412,7 @@ mod tests {
       saved.replacen(r#""rows":{"#, r#""rows":{"thing":[],"#, 1),
       saved.replacen(r#""id":"A""#, r#""id":"B","id":"A""#, 1),
       saved.replace(r#""ordinals":{}"#, r#""ordinals":{"A":4,"A":2}"#),
+      saved.replace(r#""table_columns":{}"#, r#""table_columns":{"thing":["size","size"]}"#),
     ] {
       let why = Map::from_snapshot((*map.schema).clone(), &repeated).unwrap_err();
       assert!(why.contains("once"), "{why}");

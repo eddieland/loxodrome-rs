@@ -223,7 +223,7 @@ pub fn says(bytes: &[u8]) -> Result<String, String> {
 // its schema. Keep that path to a single validation.
 fn rule_section(bytes: &[u8]) -> Result<&str, String> {
   short_enough(bytes)?;
-  let section = loxodrome_digest::module::section(bytes, "rule")
+  let section = loxodrome_digest::module::single_section(bytes, "rule")?
     .ok_or("this module does not say which rule it is. Rebuild it with a rule section.")?;
   std::str::from_utf8(section).map_err(|error| format!("Rebuild the rule with UTF-8 text. {error}"))
 }
