@@ -110,6 +110,27 @@ def test_repeated_unit_in_a_mapping(recover: bool) -> None:
         open_map(schema, net=Table(data, crs="OGC:CRS84", units=Units(tested_with="kg")), recover=recover)
 
 
+@pytest.mark.parametrize("accessor", ["getlist", "getall"])
+@pytest.mark.parametrize("column", [False, True])
+def test_items_can_hide_a_second_unit_or_column(accessor: str, column: bool) -> None:
+    pytest.importorskip("numpy")
+
+    class First(dict[str, Any]):
+        pass
+
+    data = First(id=["N"], geometry=[[(0, 0), (0.00001, 0)]], tested_with=[250])
+    units = First(tested_with="kg")
+    more = [10] if column else "g"
+
+    def values(key: str) -> list[Any]:
+        source = data if column else units
+        return [source[key], more] if key == "tested_with" else [source[key]]
+
+    setattr(data if column else units, accessor, values)
+    with pytest.raises(SchemaError, match="tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84", units=units))
+
+
 def test_invalid_rows_never_reach_judgement() -> None:
     s = pytest.importorskip("shapely")
     with pytest.raises(SchemaError, match="post.id row 0.*twice"):

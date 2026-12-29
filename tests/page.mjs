@@ -63,6 +63,22 @@ writeFileSync("target/dragged.json", JSON.stringify(rows));
 const second = await agree("target/dragged.json");
 if (second.findings.length !== first.findings.length + 1) wrong.push("the drag changed nothing");
 
+// The supplied map has two more beams below the first two. Every end must be reachable.
+for (const { id } of rows.swing) {
+  const handle = page.locator(`circle[data-id="${id}"]`);
+  const visible = await handle.evaluate(circle => {
+    const box = circle.ownerSVGElement.getBoundingClientRect();
+    const end = circle.getBoundingClientRect();
+    return end.left >= box.left && end.right <= box.right && end.top >= box.top && end.bottom <= box.bottom;
+  });
+  if (!visible) {
+    wrong.push(`${id} is clipped`);
+    continue;
+  }
+  const to = await shorten(id);
+  if (Math.abs(to - Number(await handle.getAttribute("cx"))) > 1) wrong.push(`${id} could not be dragged`);
+}
+
 // A rule that stops has no verdict on anything, and nothing may look as if it passed.
 await page.route("**/rules.mjs", async (route) => {
   const text = readFileSync("page/rules.mjs", "utf8");
@@ -85,6 +101,27 @@ async function demo(body) {
 }
 const [good, bad, small] = JSON.parse(readFileSync("example/data/playground.json", "utf8")).swing;
 const swings = (...swing) => JSON.stringify({ crs: "OGC:CRS84", swing });
+// Only the complete beam passes. Drag the last vertex back towards the bend.
+for (const language of languages) {
+  await demo(swings({ ...good, geometry: [[0, 0], [5000, 0], [5000, 22000]] }));
+  await page.selectOption("select", language);
+  const lines = await page.locator("line.passes").evaluateAll(all => all.map(line =>
+    ["x1", "y1", "x2", "y2"].map(name => Number(line.getAttribute(name)))));
+  const [first, last] = lines;
+  if (lines.length !== 2 || first[2] !== last[0] || first[3] !== last[1] || last[1] === last[3]) {
+    wrong.push(`${language} drew only part of the passing beam: ${JSON.stringify(lines)}`);
+    continue;
+  }
+  const svg = await page.locator("svg").boundingBox();
+  await page.mouse.move(svg.x + last[2], svg.y + last[3]);
+  await page.mouse.down();
+  await page.mouse.move(svg.x + last[0], svg.y + (last[1] + last[3]) / 2);
+  await page.mouse.up();
+  if (await page.locator("line.fails").count() !== 2 || (await said()).findings.length !== 1) {
+    wrong.push(`${language} did not rejudge the whole beam after dragging its end`);
+  }
+}
+
 const refused = await demo(swings(good).replace('"seats":2', '"seats":3,"seats":2'));
 if (!refused?.problems[0]?.fatal || !/seats.*once/.test(await page.locator("body").innerText()) || await page.locator("svg line").count()) {
   wrong.push("a repeated field should refuse the map before drawing");

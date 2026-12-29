@@ -16,8 +16,10 @@ def unique_names(values: Mapping[str, _T] | None, error: type[Exception] = Value
     """Read each pair once, before a lookup can hide a repeated name."""
     result: dict[str, _T] = {}
     if values is not None:
+        # Some mappings show only the first value in items().
+        many = getattr(values, "getlist", None) or getattr(values, "getall", None)
         for key, value in values.items():
-            if key in result:
+            if key in result or (callable(many) and len(many(key)) > 1):
                 raise error(f"Repeated name {json.dumps(key)}. Give each name only once")
             result[key] = value
     return result

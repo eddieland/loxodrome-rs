@@ -36,24 +36,33 @@ def as_table(data: Any, name: str, geometry: str) -> Any:
     if hasattr(data, "__arrow_c_stream__"):
         # Registered extension types can decode and rewrite the original
         # JSON during import. Inspect this same stream before handing it on.
-        stream = import_module("nanoarrow").c_array_stream(data.__arrow_c_stream__())
+        capsule = data.__arrow_c_stream__()
+        na = _nanoarrow()
+        if na is None:
+            return pa.RecordBatchReader._import_from_c_capsule(capsule).read_all()
+        stream = na.c_array_stream(capsule)
         _declarations(stream.get_schema(), name, geometry)
         return pa.table(stream)
     return pa.table(data)
 
 
+def _nanoarrow() -> Any:
+    try:
+        return import_module("nanoarrow")
+    except ModuleNotFoundError:
+        return None
+
+
 def _read_batches(reader: Any, name: str, geometry: str) -> Any:
     # A C stream has only one schema. Check batches while they still have their own.
     schema = reader.schema
-    na = import_module("nanoarrow")
-    declared = _declarations(na.c_schema(schema), name, geometry)
+    declared = _declarations(schema, name, geometry)
     extensions = any(isinstance(field.type, pa.ExtensionType) for field in schema)
     batches = []
     for i, batch in enumerate(reader, 1):
-        same = schema.equals(batch.schema, check_metadata=True)
         # Extension types can compare equal even with different CRSs.
-        if extensions or not same:
-            actual = _declarations(na.c_schema(batch.schema), name, geometry)
+        if extensions or not schema.equals(batch.schema, check_metadata=True):
+            actual = _declarations(batch.schema, name, geometry)
             for field, key in sorted(declared.keys() | actual.keys()):
                 expected = declared.get((field, key))
                 found = actual.get((field, key))
@@ -62,8 +71,6 @@ def _read_batches(reader: Any, name: str, geometry: str) -> Any:
                         f"{field}: reader declares {key.decode(errors='replace')} {_value(expected)}, "
                         f"batch {i} declares {_value(found)}"
                     )
-            if not same:
-                raise SchemaError(f"{name}: batch {i} differs from the reader schema")
         batches.append(batch)
     return pa.Table.from_batches(batches, schema=schema)
 
@@ -73,16 +80,32 @@ def _value(value: bytes | None) -> str:
 
 
 def _declarations(schema: Any, name: str, geometry: str) -> dict[tuple[str, bytes], bytes]:
-    result = {}
-    for source in (schema, *schema.children):
-        field = name if source is schema else f"{name}.{source.name}"
-        for key, value in _pairs(source, field).items():
-            if (source is schema and key == b"geo") or (source.name == geometry and key == b"ARROW:extension:metadata"):
-                try:
-                    json.loads(value or b"{}", object_pairs_hook=_distinct)
-                except ValueError as e:
-                    raise SchemaError(f"{name}.{geometry}: invalid geometry metadata: {e}") from None
-            result[field, key] = value
+    # A batch may have its own pandas index or bounding box. Only compare
+    # declarations that change the interpretation of a column.
+    result: dict[tuple[str, bytes], bytes] = {}
+    pyarrow = isinstance(schema, pa.Schema)
+    metadata = _metadata if pyarrow else _pairs
+    where = f"{name}.{geometry}"
+    geo = metadata(schema, where).get(b"geo")
+    try:
+        if geo is not None:
+            parquet = json.loads(geo, object_pairs_hook=_distinct)
+            for column, spec in parquet["columns"].items():
+                if "crs" in spec:
+                    result[f"{name}.{column}", b"geo.crs"] = json.dumps(spec["crs"], sort_keys=True).encode()
+        for column in schema if pyarrow else schema.children:
+            field = f"{name}.{column.name}"
+            meta = metadata(column, field)
+            for key in (b"unit", b"crs", b"ARROW:extension:name", b"ARROW:extension:metadata"):
+                if key in meta:
+                    result[field, key] = meta[key]
+            if column.name == geometry and b"ARROW:extension:metadata" in meta:
+                json.loads(meta[b"ARROW:extension:metadata"] or b"{}", object_pairs_hook=_distinct)
+            if pyarrow and isinstance(column.type, pa.ExtensionType):
+                result[field, b"extension name"] = column.type.extension_name.encode()
+                result[field, b"extension metadata"] = column.type.__arrow_ext_serialize__()
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise SchemaError(f"{where}: invalid geometry metadata: {e}") from None
     return result
 
 
@@ -268,7 +291,13 @@ def _metadata(source: Any, where: str) -> dict[bytes, bytes]:
     # Arrow stores pairs. Its dictionary view can lose a second declaration.
     metadata: dict[bytes, bytes] = source.metadata or {}
     if metadata and not source.equals(source.with_metadata(metadata), check_metadata=True):
-        return _pairs(import_module("nanoarrow").c_schema(source), where)
+        na = _nanoarrow()
+        if na is not None:
+            return _pairs(na.c_schema(source), where)
+        # PyArrow can prove that a name was repeated even when it can
+        # only show the distinct keys.
+        keys = ", ".join(json.dumps(key.decode(errors="replace")) for key in metadata)
+        raise SchemaError(f"{where}: Repeated name in Arrow metadata ({keys}). Give each name only once")
     return metadata
 
 

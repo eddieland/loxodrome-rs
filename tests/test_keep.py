@@ -67,12 +67,21 @@ class _Repeated(dict[str, Any]):
         return iter(self.pairs)
 
 
-def test_repeated_rule_settings_in_a_mapping() -> None:
+class _First(_Repeated):
+    def items(self) -> Any:
+        return dict.items(self)
+
+    def getlist(self, key: str) -> list[Any]:
+        return [value for name, value in self.pairs if name == key]
+
+
+@pytest.mark.parametrize("mapping", [_Repeated, _First])
+def test_repeated_rule_settings_in_a_mapping(mapping: type[_Repeated]) -> None:
     layout = Use(PARK).schema.layout
     with pytest.raises(ValueError, match=r"net\.tested.*once"):
-        Pieces(layout, [], files=_Repeated("net.tested", "min_weight_kg = 200", "min_weight_kg = 300"))
+        Pieces(layout, [], files=mapping("net.tested", "min_weight_kg = 200", "min_weight_kg = 300"))
     with pytest.raises(ValueError, match=r"net\.tested.*once"):
-        Pieces(layout, [], times=_Repeated("net.tested", 1, 2))
+        Pieces(layout, [], times=mapping("net.tested", 1, 2))
 
 
 def test_repeated_owner_cannot_hide_an_invalid_cell(tmp_path: Path) -> None:
@@ -82,8 +91,11 @@ def test_repeated_owner_cannot_hide_an_invalid_cell(tmp_path: Path) -> None:
     pieces = core.Pieces(run.schema, run.modules, "", "[{},{},false]")
     with pytest.raises(ValueError, match="by-the-oak.*once"):
         pieces.cut(ROWS.read_text(), [[], []], 4096, '{"by-the-oak":[9,9],"by-the-oak":[0,0]}')
-    with pytest.raises(ValueError, match="by-the-oak.*once"):
-        Pieces(run.schema, run.modules).cut(ROWS.read_text(), [[], []], owners=_Repeated("by-the-oak", [0, 0], [9, 9]))
+    for mapping in (_Repeated, _First):
+        with pytest.raises(ValueError, match="by-the-oak.*once"):
+            Pieces(run.schema, run.modules).cut(
+                ROWS.read_text(), [[], []], owners=mapping("by-the-oak", [0, 0], [9, 9])
+            )
 
 
 def test_keep_cannot_overwrite_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

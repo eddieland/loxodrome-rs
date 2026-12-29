@@ -135,22 +135,64 @@ def test_arrow_schema_cannot_declare_geo_twice() -> None:
         open_map(schema, post=data.replace_schema_metadata(metadata))
 
 
-@pytest.mark.parametrize("units", [["g"], ["g", "kg"], ["kg", "g"]])
-def test_each_batch_must_agree_with_the_reader(units: list[str]) -> None:
-    def batch(*values: str) -> Any:
-        line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
-        meta = pa.KeyValueMetadata([("unit", value) for value in values])
-        field = pa.field("tested_with", pa.int64(), metadata=meta)
-        data = pa.table({"id": ["N"], "geometry": [line]}).append_column(field, pa.array([250]))
-        return data.to_batches()[0]
+def _net_batch(*units: str, i: int = 0) -> Any:
+    line = struct.pack(">BII4d", 0, 2, 2, 0, 0, 0.00001, 0)
+    meta = pa.KeyValueMetadata([("unit", unit) for unit in units])
+    field = pa.field("tested_with", pa.int64(), metadata=meta)
+    data = pa.table({"id": [f"N{i}"], "geometry": [line]}).append_column(field, pa.array([250 + i]))
+    return data.to_batches()[0]
 
-    first = batch("kg").slice(0, 0)
-    reader = pa.RecordBatchReader.from_batches(first.schema, [first, batch(*units)])
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_reader_ignores_unrelated_batch_metadata(reverse: bool) -> None:
+    batches = []
+    for i in (1, 0) if reverse else (0, 1):
+        batch = _net_batch("kg", i=i)
+        index = {"kind": "range", "name": None, "start": i, "stop": i + 1, "step": 1}
+        field = batch.schema.field("tested_with").with_metadata({"unit": "kg", "source": str(i)})
+        batch = batch.set_column(2, field, batch.column(2))
+        batches.append(batch.replace_schema_metadata({"pandas": json.dumps({"index_columns": [index]})}))
+
+    def weights(source: Any) -> list[tuple[str, float]]:
+        with closing(open_map(schema, net=Table(source, crs="OGC:CRS84"))):
+            prop = schema.module.Net.tested_with.number
+            return [(core.id_of(n), core.number_of(n, prop)) for n in range(2)]
+
+    reader = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    assert weights(reader) == weights(pa.Table.from_batches(batches))
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_pyarrow_alone_can_read_batches_and_streams(monkeypatch: pytest.MonkeyPatch, stream: bool) -> None:
+    monkeypatch.setitem(sys.modules, "nanoarrow", None)
+    data = pa.Table.from_batches([_net_batch("kg")])
+
+    class Stream:
+        def __arrow_c_stream__(self) -> Any:
+            return data.__arrow_c_stream__()
+
+    source = Stream() if stream else data.to_reader()
+    with closing(open_map(schema, net=Table(source, crs="OGC:CRS84"))):
+        assert core.id_of(0) == "N0"
+
+
+@pytest.mark.parametrize("without_nanoarrow", [False, True])
+@pytest.mark.parametrize("units", [["g"], ["g", "kg"], ["kg", "g"]])
+def test_each_batch_must_agree_with_the_reader(
+    monkeypatch: pytest.MonkeyPatch, without_nanoarrow: bool, units: list[str]
+) -> None:
+    if without_nanoarrow:
+        monkeypatch.setitem(sys.modules, "nanoarrow", None)
+
+    first = _net_batch("kg").slice(0, 0)
+    reader = pa.RecordBatchReader.from_batches(first.schema, [first, _net_batch(*units)])
     why = r"net.tested_with.*unit.*once" if len(units) > 1 else r"net.tested_with.*\bkg\b.*\bg\b"
     with pytest.raises(SchemaError, match=why):
         open_map(schema, net=Table(reader, crs="OGC:CRS84"))
     with closing(
-        open_map(schema, net=Table(pa.RecordBatchReader.from_batches(first.schema, [batch("kg")]), crs="OGC:CRS84"))
+        open_map(
+            schema, net=Table(pa.RecordBatchReader.from_batches(first.schema, [_net_batch("kg")]), crs="OGC:CRS84")
+        )
     ):
         pass
 
@@ -159,6 +201,8 @@ def test_each_batch_must_agree_with_the_reader(units: list[str]) -> None:
 @pytest.mark.parametrize("reverse", [False, True])
 def test_registered_reader_checks_original_crs(source: str, reverse: bool) -> None:
     pytest.importorskip("geoarrow.pyarrow")
+    if source != "reader":
+        pytest.importorskip("nanoarrow")
     a, b = ("OGC:CRS84", "EPSG:3857") if reverse else ("EPSG:3857", "OGC:CRS84")
     meta = {"ARROW:extension:name": "geoarrow.wkb", "ARROW:extension:metadata": f'{{"crs":"{a}","crs":"{b}"}}'}
     data = pa.table({"id": [1]}).append_column(pa.field("geometry", pa.binary(), metadata=meta), pa.array([point]))
@@ -192,6 +236,22 @@ def test_geometry_metadata_cannot_replace_the_crs(parquet: bool) -> None:
     with pytest.raises(SchemaError, match="post.geometry.*crs.*once"):
         open_map(schema, post=reader)
     assert reader.read_next_batch().num_rows == 1
+
+
+def test_geoparquet_batches_can_have_different_bounds_but_not_different_crs() -> None:
+    def batch(crs: str, y: int) -> Any:
+        field = {"encoding": "WKB", "geometry_types": ["Point"], "crs": crs, "bbox": [120, y, 120, y]}
+        geo = json.dumps({"version": "1.1.0", "columns": {"geometry": field}})
+        data = pa.table({"id": [y], "geometry": [struct.pack(">BIdd", 0, 1, 120, y)]})
+        return data.replace_schema_metadata({"geo": geo}).to_batches()[0]
+
+    first = batch("OGC:CRS84", 4)
+    reader = pa.RecordBatchReader.from_batches(first.schema, [first, batch("OGC:CRS84", 5)])
+    with closing(open_map(schema, post=reader)):
+        assert core.id_of(1) == "5"
+    reader = pa.RecordBatchReader.from_batches(first.schema, [first, batch("EPSG:3857", 5)])
+    with pytest.raises(SchemaError, match="post.geometry.*crs.*CRS84.*3857"):
+        open_map(schema, post=reader)
 
 
 def test_geoparquet_requires_an_explicit_crs() -> None:
@@ -265,8 +325,11 @@ def test_registered_extension() -> None:
             assert core.place_lat_ndeg(core.place_on(0, 0)) == 4_000_000_000
 
 
-def test_batch_with_a_different_registered_crs() -> None:
+@pytest.mark.parametrize("without_nanoarrow", [False, True])
+def test_batch_with_a_different_registered_crs(monkeypatch: pytest.MonkeyPatch, without_nanoarrow: bool) -> None:
     ga = pytest.importorskip("geoarrow.pyarrow")
+    if without_nanoarrow:
+        monkeypatch.setitem(sys.modules, "nanoarrow", None)
     geometry = ga.as_geoarrow(["POINT (120 4)"])
     data = pa.table({"id": [1], "geometry": ga.with_crs(geometry, "OGC:CRS84")})
     batch = pa.table({"id": [1], "geometry": ga.with_crs(geometry, "EPSG:3857")})

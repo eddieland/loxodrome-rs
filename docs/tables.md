@@ -267,6 +267,8 @@ A present column of nulls needs a policy even if every cell is null. Every null 
 
 ## Arrow and map programs
 
+With `nanoarrow`, the reader can check original metadata pairs and catch repeated names in C streams before PyArrow decodes registered extensions.
+
 Pass a PyArrow table or record batch. A labelled GeoArrow table with no ambiguous nulls can go straight into `open_map(park.schema, post=posts)`. Large strings, dictionary values, list and large-list links and different chunk boundaries are supported. For GeoPandas or Polars use their Arrow export, for example `Table(frame.to_arrow(index=False))` for a GeoDataFrame or `Table(frame.to_arrow(), crs="OGC:CRS84")` for a Polars frame holding WKB. Neither frame library is required.
 
 The reader accepts [GeoArrow](https://geoarrow.org/extension-types.html) WKB and native point, linestring and polygon fields with separated or interleaved double coordinates. It reads registered extensions and ordinary Arrow fields carrying extension metadata. Plain binary or large binary is WKB. Both byte orders, ISO XYZ and the common extended Z flag work. Embedded SRIDs and non-planar edge declarations are rejected. For [GeoParquet 1.x](https://geoparquet.org/releases/v1.1.0/), use `pyarrow.parquet.read_table(path)` and keep the schema metadata. Declare CRS84 explicitly in the metadata or on `Table`. A null or missing CRS alone cannot identify the axes. A projected declaration cannot be overridden.
