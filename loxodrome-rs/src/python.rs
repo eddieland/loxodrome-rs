@@ -14,7 +14,7 @@
 //! | [`InvalidAltitudeError`] | Non-finite height in metres |
 //! | [`InvalidDistanceError`] | Invalid distance or no spacing option in the settings constructor |
 //! | [`InvalidRadiusError`] | Nonpositive or non-finite sphere radius |
-//! | [`InvalidEllipsoidError`] | Reversed axes or overflow in the mean radius |
+//! | [`InvalidEllipsoidError`] | Reversed axes |
 //! | [`InvalidBoundingBoxError`] | Reversed latitude interval |
 //! | [`EmptyPointSetError`] | No points on one side, possibly after filtering |
 //! | [`InvalidGeometryError`] | Bad ring, hole, vertex, spacing or sample count |
@@ -337,10 +337,7 @@ pub struct Ellipsoid {
 #[pymethods]
 impl Ellipsoid {
   /// Create a new ellipsoid from semi-major/minor axes in meters.
-  #[cfg_attr(
-    doc,
-    doc = "# Errors\nSee [`crate::Ellipsoid::new`] for axis and mean radius checks."
-  )]
+  #[cfg_attr(doc, doc = "# Errors\nSee [`crate::Ellipsoid::new`] for the axis checks.")]
   #[new]
   pub fn new(semi_major_axis_m: f64, semi_minor_axis_m: f64) -> PyResult<Self> {
     let ellipsoid = map_geodist_result(types::Ellipsoid::new(semi_major_axis_m, semi_minor_axis_m))?;
@@ -1292,6 +1289,11 @@ const fn default_ellipsoid_axes() -> (f64, f64) {
   (default.semi_major_axis_m, default.semi_minor_axis_m)
 }
 
+// Apply the scalar distance invariant before returning any batch.
+fn checked_meters(meters: f64) -> PyResult<f64> {
+  Ok(map_geodist_result(types::Distance::from_meters(meters))?.meters())
+}
+
 #[pyfunction]
 fn geodesic_distance_batch(
   py: Python<'_>,
@@ -1332,7 +1334,7 @@ fn geodesic_distance_batch(
             destinations.lat[idx],
             destinations.lon[idx],
           );
-          out.push(meters);
+          out.push(checked_meters(meters)?);
         }
         Ok(out)
       }
@@ -1345,7 +1347,7 @@ fn geodesic_distance_batch(
             destinations.lat[idx],
             destinations.lon[idx],
           );
-          out.push(meters);
+          out.push(checked_meters(meters)?);
         }
         Ok(out)
       }
@@ -1415,7 +1417,7 @@ fn geodesic_with_bearings_batch(
             destinations.lat[idx],
             destinations.lon[idx],
           );
-          distances.push(meters);
+          distances.push(checked_meters(meters)?);
           initials.push(initial);
           finals.push(final_bearing);
         }
@@ -1455,7 +1457,7 @@ fn geodesic_distance_to_many(
 
         for idx in 0..count {
           let meters = geodesic.inverse(origin_lat, origin_lon, destinations.lat[idx], destinations.lon[idx]);
-          out.push(meters);
+          out.push(checked_meters(meters)?);
         }
 
         Ok(out)
@@ -1469,7 +1471,7 @@ fn geodesic_distance_to_many(
             destinations.lat[idx],
             destinations.lon[idx],
           );
-          out.push(meters);
+          out.push(checked_meters(meters)?);
         }
         Ok(out)
       }

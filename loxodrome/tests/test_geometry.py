@@ -8,7 +8,6 @@ import pytest
 from loxodrome import (
     BoundingBox,
     Ellipsoid,
-    InvalidEllipsoidError,
     InvalidGeometryError,
     LineString,
     Point,
@@ -193,10 +192,9 @@ def test_zero_area_has_no_orientation() -> None:
         Polygon(line)
 
 
-def test_rejects_an_overflowing_mean_radius() -> None:
-    with pytest.raises(InvalidEllipsoidError) as error:
-        Ellipsoid(sys.float_info.max, sys.float_info.max)
-    assert str(error.value) == "ellipsoid mean radius overflows. Use smaller axes in metres so 2a + b is finite"
+def test_largest_finite_axes_are_valid() -> None:
+    radius = sys.float_info.max
+    assert Ellipsoid(radius, radius).to_tuple() == (radius, radius)
 
 
 @pytest.mark.parametrize("step", [0.0, -1.0, math.nan, math.inf, -math.inf])

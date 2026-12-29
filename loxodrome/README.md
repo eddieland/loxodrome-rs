@@ -74,9 +74,11 @@ print(witness.distance_m, witness.a_to_b.origin_index, witness.a_to_b.candidate_
 
 Latitude comes first, in degrees, on WGS84. A value out of range raises an error that says which one. Two numbers in the wrong order go unnoticed where both are in range. Nothing is projected.
 
-Bearings lie in `[0, 360)` degrees. For custom ellipsoid axes in metres,
-`2a + b` must stay finite. Give rings nonzero area and keep each hole
-strictly inside its exterior. Use finite positive sampling steps or
+Bearings lie in `[0, 360)` degrees. Give finite positive ellipsoid axes
+in metres, larger first. A negative or non-finite result raises
+`InvalidDistanceError` for a single distance or the entire batch.
+Give rings nonzero area and keep each hole strictly inside its
+exterior. Use finite positive sampling steps or
 `None` to turn one off. The cap includes every part's first point.
 If a request is too large to store, increase the step or split the path.
 

@@ -93,7 +93,8 @@ def geodesic_distance_on_ellipsoid(
 
     Omit `ellipsoid` for WGS84. To use another model, give an Ellipsoid
     with both axes in metres. One degree along the equator on WGS84 is
-    about 111,319 metres.
+    about 111,319 metres. A negative or non-finite distance from the
+    solver raises InvalidDistanceError.
     """
     model = ellipsoid or Ellipsoid.wgs84()
     return float(

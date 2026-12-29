@@ -28,9 +28,8 @@ class Ellipsoid:
 
     Both axes must be finite and positive. The major axis must be at least
     as long as the minor axis. Bad dimensions raise InvalidGeometryError.
-    If twice the major axis plus the minor axis overflows, the mean
-    radius is invalid and raises InvalidEllipsoidError. Use smaller
-    axes in metres, or `Ellipsoid.wgs84()` for Earth.
+    A large finite axis can still give a distance too large to represent.
+    Use `Ellipsoid.wgs84()` for Earth.
     """
 
     __slots__ = ("_handle",)

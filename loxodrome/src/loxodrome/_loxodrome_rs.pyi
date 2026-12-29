@@ -31,7 +31,7 @@ class InvalidRadiusError(GeodistError):
     """The native kernel rejected a sphere radius in metres."""
 
 class InvalidEllipsoidError(GeodistError):
-    """The native kernel rejected reversed axes or overflow in the mean radius."""
+    """The native kernel rejected reversed axes."""
 
 class InvalidBoundingBoxError(GeodistError):
     """The native kernel rejected bounding box coordinates."""

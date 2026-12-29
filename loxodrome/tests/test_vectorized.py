@@ -5,7 +5,7 @@ from math import nextafter
 import numpy as np
 import pytest
 
-from loxodrome import Ellipsoid, InvalidGeometryError, ops
+from loxodrome import Ellipsoid, InvalidDistanceError, InvalidGeometryError, ops
 from loxodrome import vectorized as vz
 from loxodrome.geometry import Point
 
@@ -178,3 +178,25 @@ def test_north_in_a_batch_rounds_to_zero(ellipsoid: Ellipsoid | None) -> None:
     destinations = vz.points_from_coords([(1.0, -1e-16)])
     _, initial, final = vz.geodesic_with_bearings_batch(origins, destinations, ellipsoid=ellipsoid).to_python()
     assert initial == final == [0.0]
+
+
+def test_large_finite_axes_give_the_same_finite_distance_in_batches() -> None:
+    model = Ellipsoid(6e307, 6e307)
+    expected = ops.geodesic_distance_on_ellipsoid(Point(0, 0), Point(0, 1), model)
+    assert expected == 1.0471975511965977e306
+    assert vz.geodesic_distance_batch([(0, 0)], [(0, 1)], ellipsoid=model).to_python() == [expected]
+    assert vz.geodesic_distance_to_many((0, 0), [(0, 1)], ellipsoid=model).to_python() == [expected]
+
+
+@pytest.mark.parametrize(("axes", "destination"), [((1.0, 1e-20), (1.0, 1.0)), ((5.9e307, 5.9e307), (0.0, 180.0))])
+def test_batches_reject_the_same_nonfinite_results_as_scalar(
+    axes: tuple[float, float], destination: tuple[float, float]
+) -> None:
+    model = Ellipsoid(*axes)
+    with pytest.raises(InvalidDistanceError) as scalar:
+        ops.geodesic_distance_on_ellipsoid(Point(0, 0), Point(*destination), model)
+    with pytest.raises(InvalidDistanceError) as pairs:
+        vz.geodesic_distance_batch([(0, 0)], [destination], ellipsoid=model)
+    with pytest.raises(InvalidDistanceError) as many:
+        vz.geodesic_distance_to_many((0, 0), [destination], ellipsoid=model)
+    assert str(scalar.value) == str(pairs.value) == str(many.value)

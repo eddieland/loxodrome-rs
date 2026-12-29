@@ -156,9 +156,16 @@ Two further cases concern distances. At either pole, the 3D chord between
 longitudes 0° and 180° at height zero was about 7.84 × 10⁻¹⁰ m through
 rounding. The two surface positions coincide.
 
-`Ellipsoid::new(f64::MAX, f64::MAX)` used to accept
-axes for which `mean_radius()` returned infinity. Construction and
-validation now reject a non-finite `2a + b` sum.
+For finite ordered axes the mean radius lies between the axes. When
+`2a + b` overflows, `mean_radius()` now uses `a - (a - b) / 3`. This
+keeps equal axes of `6e307` or even `f64::MAX` usable. The one-degree
+equatorial distance at `6e307` is still `1.0471975511965977e306` m.
+
+The distance solver can itself produce a non-finite result. With axes
+`(1,1e-20)`, try `(0,0)` to `(1,1)` for NaN. With equal axes of
+`5.9e307`, try the equatorial antipodes for infinity. Python's
+`geodesic_distance_batch` and `geodesic_distance_to_many` now reject
+the entire batch with the scalar `InvalidDistanceError` in both cases.
 
 ### Polygon checks on the supplied coordinates
 

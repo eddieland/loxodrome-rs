@@ -28,7 +28,7 @@ pub enum GeodistError {
   /// Radii must be finite and strictly positive.
   InvalidRadius(f64),
   /// Ellipsoid axes must be finite, positive, and ordered (semi-major >=
-  /// semi-minor). The sum `2a + b` must be finite.
+  /// semi-minor).
   InvalidEllipsoid {
     /// Equatorial radius supplied in metres.
     semi_major: f64,
@@ -127,12 +127,6 @@ impl fmt::Display for GeodistError {
       Self::InvalidAltitude(value) => write!(f, "invalid altitude {value}; expected finite meters"),
       Self::InvalidDistance(value) => write!(f, "invalid distance {value}; expected finite meters >= 0"),
       Self::InvalidRadius(value) => write!(f, "invalid radius {value}; expected finite meters > 0"),
-      Self::InvalidEllipsoid { semi_major, semi_minor } if !(2.0 * semi_major + semi_minor).is_finite() => {
-        write!(
-          f,
-          "ellipsoid mean radius overflows. Use smaller axes in metres so 2a + b is finite"
-        )
-      }
       Self::InvalidEllipsoid { semi_major, semi_minor } => write!(
         f,
         "invalid ellipsoid axes a={semi_major}, b={semi_minor}; expected finite meters with a >= b > 0"
@@ -425,8 +419,7 @@ impl Ellipsoid {
   ///
   /// # Errors
   /// [`GeodistError::InvalidRadius`] for nonpositive or non-finite axes.
-  /// [`GeodistError::InvalidEllipsoid`] for reversed axes or a non-finite
-  /// sum `2a + b` in the mean radius.
+  /// [`GeodistError::InvalidEllipsoid`] for reversed axes.
   pub fn new(semi_major_axis_m: f64, semi_minor_axis_m: f64) -> Result<Self, GeodistError> {
     validate_ellipsoid(semi_major_axis_m, semi_minor_axis_m)?;
     Ok(Self {
@@ -445,12 +438,21 @@ impl Ellipsoid {
 
   /// Arithmetic mean of the three radii, `(2a + b) / 3` metres.
   /// This differs from the rounded [`crate::EARTH_RADIUS_METERS`].
+  /// The mean stays finite even when the sum exceeds `f64::MAX`.
   ///
   /// # Errors
-  /// As for [`Self::new`], including overflow of the sum.
+  /// As for [`Self::new`].
   pub fn mean_radius(&self) -> Result<f64, GeodistError> {
     validate_ellipsoid(self.semi_major_axis_m, self.semi_minor_axis_m)?;
-    Ok((2.0 * self.semi_major_axis_m + self.semi_minor_axis_m) / 3.0)
+    let (a, b) = (self.semi_major_axis_m, self.semi_minor_axis_m);
+    let sum = 2.0 * a + b;
+    if sum.is_finite() {
+      Ok(sum / 3.0)
+    } else {
+      // Preserve ordinary rounding above. Here 0 < b <= a bounds the
+      // difference.
+      Ok(a - (a - b) / 3.0)
+    }
   }
 
   /// Check an externally supplied pair before using it as radii.
@@ -590,7 +592,7 @@ fn validate_radius(value: f64) -> Result<(), GeodistError> {
 fn validate_ellipsoid(semi_major: f64, semi_minor: f64) -> Result<(), GeodistError> {
   validate_radius(semi_major)?;
   validate_radius(semi_minor)?;
-  if semi_major < semi_minor || !(2.0 * semi_major + semi_minor).is_finite() {
+  if semi_major < semi_minor {
     return Err(GeodistError::InvalidEllipsoid { semi_major, semi_minor });
   }
   Ok(())
@@ -686,19 +688,29 @@ mod tests {
   }
 
   #[test]
-  fn rejects_an_overflowing_mean_radius() {
-    let model = Ellipsoid {
-      semi_major_axis_m: f64::MAX,
-      semi_minor_axis_m: f64::MAX,
-    };
-    let error = Ellipsoid::new(f64::MAX, f64::MAX).unwrap_err();
-    assert!(matches!(error, GeodistError::InvalidEllipsoid { .. }));
-    assert_eq!(
-      error.to_string(),
-      "ellipsoid mean radius overflows. Use smaller axes in metres so 2a + b is finite"
-    );
-    assert_eq!(model.validate(), Err(error.clone()));
-    assert_eq!(model.mean_radius(), Err(error));
+  fn large_finite_axes_have_a_finite_mean() {
+    for radius in [6e307, f64::MAX, f64::from_bits(1)] {
+      let model = Ellipsoid::new(radius, radius).unwrap();
+      assert!(model.validate().is_ok());
+      assert_eq!(model.mean_radius().unwrap(), radius);
+    }
+    let unequal = Ellipsoid::new(9e307, 3e307).unwrap();
+    assert!((unequal.mean_radius().unwrap() / 7e307 - 1.).abs() < 1e-15);
+    let sphere = Ellipsoid::new(6e307, 6e307).unwrap();
+    let d =
+      crate::geodesic_distance_on_ellipsoid(sphere, Point::new(0., 0.).unwrap(), Point::new(0., 1.).unwrap()).unwrap();
+    assert_eq!(d.meters(), 1.0471975511965977e306);
+  }
+
+  #[test]
+  fn reject_nonfinite_distances_from_extreme_models() {
+    let origin = Point::new(0., 0.).unwrap();
+    for (a, b, lat, lon) in [(1., 1e-20, 1., 1.), (5.9e307, 5.9e307, 0., 180.)] {
+      let model = Ellipsoid::new(a, b).unwrap();
+      let dest = Point::new(lat, lon).unwrap();
+      let error = crate::geodesic_distance_on_ellipsoid(model, origin, dest).unwrap_err();
+      assert!(matches!(error, GeodistError::InvalidDistance(d) if !d.is_finite()));
+    }
   }
 
   #[test]
