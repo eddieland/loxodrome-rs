@@ -83,3 +83,48 @@ Check a pass at each limit and a failure one unit beyond it in isolation.
 guessing which parent, missing link or end of a pair decides. Keep selectors
 on the judged things. Giving every number to rule code would hide comparisons
 and require repeating the measurement after every edit. Only inputs go to code.
+
+## Several numbers in one rule
+
+A chute has a maximum platform height, a maximum exit height and a minimum
+run worth checking. Put the extra values, reasons and ranges in `[numbers]`
+in the same file. A reviewer can allow a higher exit when either flag is true
+by putting this line above that table.
+
+```toml
+except = [{ any = [{ staffed = true }, { has_rail = true }], max_end_mm = 450 }]
+```
+
+The rule reads the minimum run. The engine compares both heights and names
+the broken limit in a single finding. When a rule emits several measurements,
+a reviewer can [compare every target again](numbers.md#three-readings-from-one-post)
+after a limit edit without repeating the search.
+
+[Share a number across rules](numbers.md#share-a-number) ·
+[Write and test the rule in Python, Rust or TypeScript](numbers.md).
+
+## Limits for others, and rules on trial
+
+A profile overrides the settings of several rules without a rebuild. Here a winter survey tries a stricter limit for [swing.room](many-rules.md#rules).
+
+```toml
+["swing.room"]
+version = 1
+min_room_mm = 1300
+trial = true
+why = "In winter they wear thick coats. First we want to see what it finds"
+```
+
+- **`range`** in the file of the rule says what others may set. Without it, nobody else may set the limit.
+- **`version`** is that of the rule for which the number was chosen. The engine refuses a profile for another version.
+- **`except`** works as beside the rule: another limit or severity by one of the `limits_by` of the schema, or `off = true`. A profile that would loosen an exception of the rule without naming it is refused, with what to write.
+- **`trial = true`**, here or beside the rule: its findings stand in `tried` in the report, and count for nothing. A new rule begins so.
+- **To try a new version beside the old one**, give it a file and an id of its own, `swing.room-next`, on trial.
+
+From the checkout after `make test-native`, run
+
+```bash
+target/debug/lox-judge --profile example/data/busy.toml page/schema.json example/data/playground.json page/swing_room.py.wasm
+```
+
+If a file such as `swing_room.py.toml` lies beside `swing_room.py.wasm`, it holds in place of what the module was built with. A page hands both over as texts: `new Rule(core, schema, bytes, [], { file, profile })`. If the profile does not fit, that throws: hand what it threw to `report(core, rules, profile, refused)`, which names it in `stopped`. All that these files can say is in [`contract.md`](../contract.md#the-file-beside-a-rule-and-a-profile).

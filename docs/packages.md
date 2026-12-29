@@ -1,5 +1,7 @@
 # What comes in a package
 
+For current platforms see [Wheels](#wheels) and [JavaScript](#javascript). For maintainers see [publishing](publishing.md).
+
 ## Before 0.1.0
 
 I built commit `d4e3476` with `maturin build --release --locked -i python3` in `loxodrome/`.
@@ -51,6 +53,8 @@ Use `--json` for a long list and `lox profile FILE --map FILE` for timing.
 The ordinary module from `compile` is for distribution. Profile modules have source lines and stay local.
 
 ### Wheels
+
+The [installation guide](python/install.md) explains wheel tags and local builds. For a published wheel, start with the [PyPI example](../loxodrome/README.md#start-an-empty-project).
 
 | Platform | Artifacts | Installation checks |
 | --- | --- | --- |
@@ -108,3 +112,27 @@ For the same contents locally, run `python3 .github/scripts/notices.py` before b
 For 3.10 omit `--features abi3` and use `-i python3.10`. From the repository root,
 `bash .github/scripts/wheel.sh loxodrome/dist/*abi3*.whl 3.11 3.12 3.13 3.14` exercises the README
 outside the checkout. Run the same script with the other filename and `3.10`.
+
+## When a rule runs
+
+The editor in the source checkout schedules rules this way. The public npm `judge` call runs a whole map on request.
+
+`when` in the file of the rule is the first time that makes sense for it. A page runs each rule at its time ([`page/when.mjs`](../page/when.mjs)), and measures:
+
+| `when` | Starts | All rules of this time together may take |
+| --- | --- | --- |
+| `instant`, also if it is left out | with each change | 16 ms |
+| `debounced` | when nothing changed for 300 ms | 300 ms |
+| `on demand` | when somebody asks | 30 s |
+| `batch` | not in a page. `lox-judge` runs all rules | anything |
+
+```js
+const rounds = new Rounds(core, rules, { show });  // show() is called when debounced answers are there
+rounds.changed();                                  // after each edit, with the new map open
+rounds.ask();                                      // somebody wants to know the rest
+rounds.report();                                   // as report(core, rules), with `rules` beside it
+```
+
+If the median of five rounds exceeds the budget, the slowest rule moves to the next time slot. Show the timing and status from `rules` in the report. An answer may be current, stale or missing. Until the rule sees the latest edit, an empty list of findings proves nothing. Calling `rounds.opened()` for a new map restores the original schedule.
+
+A rule that asks for more than the usual steps in [`budgets.toml`](../tests/park/budgets.toml) gets them. A run that is in a hurry says how much it grants, and names in `stopped` what it left out: `lox-judge --budgets budgets.toml --grants 5`.

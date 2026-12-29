@@ -30,7 +30,7 @@ Call `distance_to` on a drawing or place. Import `near`, `nearest_gap`,
 Write a custom measurement in Rust when the available words fall short and
 you need one implementation shared across rule languages.
 Building it needs a checkout, as shown in
-[Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/README.md#measurements-for-all-three).
+[Measurements for all three](https://github.com/eddieland/loxodrome-rs/blob/main/docs/geometry.md#measurements-for-all-three).
 
 ## Choose the comparison
 

@@ -20,6 +20,8 @@ P stands about 11 cm inside the east edge of a survey. A second post Q stands 1 
 
 The two-meter search from P now gives a gap about `post` with reason `outside_coverage`. At I the search fits and the answer is known. For a gate with no drawing that links to P, the search from P has the same gap whichever worker owns the gate. For a path, include every segment in the survey, even where the boundary bends inward between two surveyed vertices.
 
+Give `covers.shell` alongside `crs` for a window cut from a larger map. Use the same longitude and latitude pairs as a drawing. Survey corners can be up to 600 km from the first corner. Each edge follows the shorter arc cut from WGS84 by a plane through both corners and Earth's center. Include every shape that touches the window. Use `covers.kinds` for a smaller or larger outline per table, or `"world"` for a complete table. Without `covers` the engine assumes global scope.
+
 ## What if a slide names a missing post?
 
 Slide F lists P and Q. At first only P has a row. The [installation test](../tests/test_windows.py) changes the survey without editing F.
@@ -37,7 +39,15 @@ Slide F lists P and Q. At first only P has a row. The [installation test](../tes
 
 [Post apron](../tests/park/rules/post_apron.py) finds three slides near P. For each one it looks for pits within a meter of the nearest point. When only the search on R leaves the pit survey, the report contains a finding on `post.apron/P@L`, a gap on `post.apron/P@R` and `post.apron/P@C` in `passed`. Narrow the slide survey so the first search no longer fits and the only result is a gap on `post.apron/P`.
 
-[Post pair](../tests/park/rules/post_pair.py) needs the complete search before it can choose an owner. If A is outside and only Z remains, the gap on `post.pair/Z` warns that even the nearest post could be missing. The engine cannot name A from that search. When both ends are supplied, the earlier one still owns the pair even if its search gets a gap. Moving the job with `owners` has no effect on that choice.
+[Post pair](../tests/park/rules/post_pair.py) needs the complete search before it can choose an owner.
+For example, put A at `[92813, 0]` and Z at `[100000, 0]` in place of P and I above.
+On the complete map without `covers`, the pair gives one finding at 800 mm against a minimum of 1000 mm.
+With the shell above, both 2 m searches run off the east edge. Even with both rows present,
+the report gives two `outside_coverage` gaps and no pair finding.
+
+If A is outside and only Z remains, the gap on `post.pair/Z` warns that even the nearest post could be missing. The engine cannot name A from that search. When both ends are supplied, the earlier one still owns the pair even if its search gets a gap. Moving the job with `owners` has no effect on that choice.
+
+In [chute.bare](../tests/park/rules/chute_bare.py), six surveyed marks without a post already break a limit of five. When `near_if_covered` reaches the survey edge, [return the count so far](numbers.md#bounds-and-horizons). Five or fewer leave a gap about `post`.
 
 ## Can anything outside link in?
 

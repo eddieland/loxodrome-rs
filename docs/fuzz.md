@@ -172,7 +172,7 @@ Use `--reference-seconds 8` to allow up to eight seconds per reply, including st
 search budget always limits the wait. On POSIX a timeout or Ctrl-C ends the worker process group,
 including children of the command.
 
-With **`cmd:`**, fuzz starts the program for each map, writes one JSON [row map](../README.md#a-map)
+With **`cmd:`**, fuzz starts the program for each map, writes one JSON [row map](geometry.md#a-map)
 to stdin and closes it. The default limit is three seconds per call. Print an array of findings or an
 object containing `findings`.
 

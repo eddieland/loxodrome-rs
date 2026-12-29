@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 128" font-family="sans-serif" font-size="16" text-anchor="middle" fill="#02243d">
+<title>Trial results for tree.load</title>
+<path d="M44 78H556" stroke="#02243d" opacity=".35"/>
+<g transform="translate(100 0)">
+<path stroke="#02243d" stroke-width="5" d="M0 48V78"/>
+<path fill="#11634f" d="M-16 61a17 17 0 0 1-9-32 25 25 0 0 1 50 0 17 17 0 0 1-9 32Z"/>
+<text y="99" font-weight="bold">A</text>
+<text y="120" fill="#11634f">Pass · 3 apples</text>
+<circle cx="0" cy="21" r="5" fill="#ffffff"/>
+<circle cx="-17" cy="41" r="5" fill="#ffffff"/>
+<circle cx="17" cy="41" r="5" fill="#ffffff"/>
+</g>
+<g transform="translate(300 0)">
+<path stroke="#02243d" stroke-width="5" d="M0 48V78"/>
+<path fill="#b33016" d="M-16 61a17 17 0 0 1-9-32 25 25 0 0 1 50 0 17 17 0 0 1-9 32Z"/>
+<text y="99" font-weight="bold">B</text>
+<text y="120" fill="#b33016">Finding · 4 exceeds 3</text>
+<circle cx="0" cy="21" r="5" fill="#ffffff"/>
+<circle cx="-17" cy="41" r="5" fill="#ffffff"/>
+<circle cx="17" cy="41" r="5" fill="#ffffff"/>
+<circle cx="0" cy="49" r="5" fill="#ffffff"/>
+</g>
+<g transform="translate(500 0)">
+<path stroke="#02243d" stroke-width="5" d="M0 48V78"/>
+<path fill="#02243d" d="M-16 61a17 17 0 0 1-9-32 25 25 0 0 1 50 0 17 17 0 0 1-9 32Z"/>
+<text y="99" font-weight="bold">C</text>
+<text y="120" fill="#02243d">Gap · count missing</text>
+<text y="48" font-size="34" fill="#ffffff">?</text>
+</g>
+</svg>
