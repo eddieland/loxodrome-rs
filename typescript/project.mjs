@@ -55,8 +55,8 @@ function observed(output) {
   };
 }
 
-/** Run a check in the project of a file such as `tsconfig.json`. */
-export async function withProject(config, check) {
+/** Open the project of a file such as `tsconfig.json`. */
+export function open(config) {
   if (!existsSync(config)) {
     console.error(`there is no ${config} in ${process.cwd()}: run this in the folder that has it`);
     process.exit(1);
@@ -74,12 +74,26 @@ export async function withProject(config, check) {
   } finally {
     children.unsubscribe(remember);
   }
-  try {
-    const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
-    return await check({ program, checker });
-  } finally {
+  function close() {
     api.close();
     server?.ref();
+  }
+  try {
+    const { program, checker } = api.createSnapshot({ openProjects: [resolve(config)] }).getProjects()[0];
+    return { program, checker, close };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+/** Close the checker even when a check fails partway through. */
+export async function withProject(config, check) {
+  const project = open(config);
+  try {
+    return await check(project);
+  } finally {
+    project.close();
   }
 }
 
