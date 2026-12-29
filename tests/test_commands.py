@@ -127,39 +127,3 @@ def test_judge_distinguishes_absent_and_empty_tables(tmp_path: Path) -> None:
     result = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 4 and "schema.missing_target" in result.stdout
     assert "table is absent" not in result.stdout
-
-
-def test_map_diagnostics_name_the_source_and_the_repair(tmp_path: Path) -> None:
-    park = Path("tests/park")
-    (tmp_path / "rules").mkdir()
-    for path in ("schema.toml", "rules/net_tested.py", "rules/net_tested.toml"):
-        (tmp_path / path).write_text((park / path).read_text().replace("from tests.park.", "from "))
-    lox = Path(".venv/bin/lox").resolve()
-    file = tmp_path / "garden.json"
-    net = dict(id="N", geometry=[[0, 0], [10000, 0]], corner=None, age_group="all", posts=["P"], tested_with=250)
-    post = dict(id="P", geometry=[0, 0])
-    data = dict(crs="OGC:CRS84", units={"net": {"tested_with": "kg"}}, net=[net], post=[post])
-    missing = {k: v for k, v in net.items() if k != "tested_with"}
-    cases = [
-        ("", 3, ["empty", "Supply"]),
-        (json.dumps(dict(data, net=[missing])), 0, ["net row 1", "tested_with", "known"]),
-        (json.dumps(dict(data, net=[dict(net, tested_with="250")])), 4, ["net row 1", "tested_with", "quotes"]),
-        (json.dumps(dict(data, net=[dict(net, tested_with=float("nan"))])), 3, ["net row 1", "NaN", "finite"]),
-        (json.dumps(dict(data, net=[dict(net, id="A", tested_with="250"), missing])), 4, ["net row 2", "known"]),
-        (json.dumps(dict(data, post=[post, post])), 4, ["post row 1", "post row 2", "unique"]),
-        (json.dumps(dict(data, units={"net": {"tested_with": "m"}})), 4, ["net row 1", "tested_with", "kg"]),
-        (json.dumps(dict(data, rope_net=[])), 3, ["rope_net", "schema", "Convert"]),
-        (json.dumps(dict(data, net=[dict(net, load_kg=250)])), 4, ["net row 1", "load_kg", "schema"]),
-        ('{"crs":"OGC:CRS84","net":[{"id":"N","geometry":[[0,', 3, ["net row 1", "writing"]),
-    ]
-    for raw, status, clues in cases:
-        file.write_text(raw)
-        for args in (["judge"], ["try", "rules/net_tested.py"]):
-            run = subprocess.run([lox, *args, "--map", file], cwd=tmp_path, capture_output=True, text=True)
-            expected = status if args == ["judge"] else int(status == 3)
-            assert run.returncode == expected, run
-            message = run.stderr + run.stdout
-            assert "garden.json" in message and all(word in message for word in clues), message
-            assert "panicked" not in message and "Traceback" not in message
-            if expected == 3:
-                assert json.loads(run.stdout)["problems"][0]["fatal"]

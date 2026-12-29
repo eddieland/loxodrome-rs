@@ -169,3 +169,43 @@ def test_rebuild_the_stale_measurements_in_place(tmp_path: Path, field: str) -> 
     subprocess.run([*command, schema, "measures/lib.rs", raw, output], check=True)
     assert output.read_bytes() == good
     assert json.loads(core.print_schema("layout", str(schema)))["measures"]["closest"]["edition"] == core.digest(good)
+
+
+def test_map_diagnostics_name_the_source_and_the_repair(tmp_path: Path) -> None:
+    rule = "rules/net_tested.py"
+    file = park_map(tmp_path, rule)
+    net = dict(id="N", geometry=[[0, 0], [10000, 0]], corner=None, age_group="all", posts=["P"], tested_with=250)
+    post = dict(id="P", geometry=[0, 0])
+    data = dict(crs=CRS, units={"net": {"tested_with": "kg"}}, net=[net], post=[post])
+    missing = {k: v for k, v in net.items() if k != "tested_with"}
+    good = json.dumps(data)
+    two = json.dumps(dict(data, net=[dict(net, id="A"), net]))
+    cases = [
+        ("", 3, ["empty", "Supply"], good),
+        (json.dumps(dict(data, net=[missing])), 0, ["net row 1", "tested_with", "known"], good),
+        (good.replace("250", '"250"'), 4, ["net row 1", "tested_with", "quotes"], good),
+        (good.replace("250", "NaN"), 3, ["net row 1", "NaN", "finite"], good),
+        (json.dumps(dict(data, net=[dict(net, id="A", tested_with="250"), missing])), 4, ["net row 2", "known"], two),
+        (
+            json.dumps(dict(data, post=[post, post])),
+            4,
+            ["post row 1", "post row 2", "unique"],
+            json.dumps(dict(data, post=[post, dict(post, id="Q")])),
+        ),
+        (good.replace('"kg"', '"m"'), 4, ["net row 1", "tested_with", "kg"], good),
+        (good.replace('"net"', '"rope_net"'), 3, ["rope_net", "schema", "Convert"], good),
+        (good.replace('"tested_with": 250', '"load_kg": 250'), 4, ["net row 1", "load_kg", "schema"], good),
+        (good[: good.index("10000")], 3, ["net row 1", "writing"], good),
+    ]
+    for raw, status, clues, fixed in cases:
+        file.write_text(raw)
+        for args, code in [(("judge",), status), (("try", rule), int(status == 3))]:
+            message = run(file, *args, status=code)
+            assert file.name in message and all(word in message for word in clues), message
+        file.write_text(fixed)
+        report = json.loads(run(file, "judge", "--json", "--record-passes"))
+        assert not report["gaps"] and not report["findings"] and not report["stopped"]
+        assert "net.tested/N" in report["passed"]
+        tried = json.loads(run(file, "try", rule, "--json"))
+        assert tried["map"]["judged"] == len(json.loads(fixed)["net"])
+        assert tried["map"]["findings"] == tried["map"]["no_verdict"] == 0
