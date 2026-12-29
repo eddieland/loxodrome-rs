@@ -44,10 +44,17 @@ can declare `choice = ["open", "covered"]` alongside its `about`.
 For alternatives use a single exception such as
 `except = [{ any = [{ staffed = true }, { fenced = true }], max_height_mm = 800 }]`.
 Either flag suffices. A single `where` table requires every entry.
-An explicit `off = true` skips that case. When testing possible settings
-for an unknown flag, off counts like a pass. If the rule must distinguish
-an exemption from a pass, read the flag directly and skip before measuring.
-Test both a missing selector and a missing measurement.
+Use `off = true` in settings to exempt a judged end. When testing
+possible settings for an unknown flag, off counts like a pass.
+Return early with `Measured.nothing()` only when the **whole job**
+is out of scope. Test both a missing selector and a missing measurement.
+
+With `each`, the engine checks both ends of the link. For a park book
+exchange, put `except = [{ where = { staffed = true }, off = true }]`
+in the settings and list `staffed` in `limits_by`. Even for a staffed
+shelf, use `return Measured(other.height)`. With a 100 mm maximum,
+an active book measuring 101 mm still gives a finding on `S/B`.
+Returning early for the shelf would skip the book too.
 
 ## Links and searches
 
@@ -65,6 +72,8 @@ to judge each link. On a complete map with B present and X missing,
 expect two answers for `S/B` and `no_verdict("S/X", "schema")`.
 Give each expected failure or gap as another argument to `Example`.
 In the report check the gap's `cause` against `schema.missing_target/S@books`.
+Following the list yourself needs all the targets. Use `each` to
+keep the other answers when one target is missing.
 
 For independent neighbours use `emit(other, lambda: Measured(other.height))`
 inside the loop. Put uncertain reads inside the callback to keep a gap local.

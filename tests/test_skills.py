@@ -179,8 +179,12 @@ def test_rule_fragments(tmp_path: Path) -> None:
     (tmp_path / "schema.toml").write_text("""name = "library"
 version = 1
 crs = "OGC:CRS84"
+limits_by = ["staffed"]
 [kind.Shelf]
 about = "A shelf."
+[kind.Shelf.staffed]
+holds = "yes or no"
+about = "Is there an attendant?"
 [kind.Shelf.geometry]
 holds = "point"
 required = true
@@ -213,12 +217,18 @@ about = "Spine."
         if name == "linked":
             params = fragment("shelf: Shelf,")
             each = fragment("each=") + ", "
-            measure = "return Measured(other.height)"
+            settings = fragment("except = [{ where") + "\n" + settings
+            measure = fragment("return Measured(other.height)")
             examples += f"""
+    Example("Only the shelf is off", [draw(Shelf, "S", [(0, 0)], staffed=True, books=["B"]),
+            draw(Book, "B", height=mm(101))], fails("S/B", mm(101), at=(0, 0))),
     Example("One missing", [draw(Shelf, "S", [(0, 0)], {fragment("books=")}), draw(Book, "B", height=mm(101))],
             fails("S/B", mm(101), at=(0, 0)), {fragment('no_verdict("S/X"')}, fails("S/B", mm(101), at=(0, 0))),"""
         elif name == "emitted":
             measure = f"for other in shelf.books:\n        {fragment('emit(')}\n    {fragment('return Measured.')}"
+            examples += """
+    Example("One unknown", [draw(Shelf, "S", [(0, 0)], books=["X", "B"]), draw(Book, "X"),
+            draw(Book, "B", height=mm(101))], no_verdict("S@X", "missing_value"), fails("S@B", mm(101), at=(0, 0))),"""
         else:
             limit = fragment("AtMost(")
             settings = "max_bags = 0"
@@ -294,3 +304,13 @@ def test_nearest_survey(tmp_path: Path) -> None:
         assert not report["gaps"]
         rows["walk"].reverse()
         source.write_text(json.dumps(rows))
+
+    # Follow the guide's variation for every partner. A missing height
+    # on the first walk must leave the finding on the second intact.
+    rule = tmp_path / "bank/rules/gauge_deck.py"
+    rule.write_text(rule.read_text().replace("        break\n", ""))
+    rows["walk"][1]["deck"][0][2] = None
+    source.write_text(json.dumps(rows))
+    report = json.loads(_run(tmp_path, "judge", "bank", "--map", "bank/map.json", "--json", status=4))
+    assert [f["key"] for f in report["findings"]] == ["gauge.deck/G@Z"]
+    assert [(g["key"], g["reason"]) for g in report["gaps"]] == [("gauge.deck/G@A", "missing_height")]
