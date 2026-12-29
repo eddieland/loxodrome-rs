@@ -2,7 +2,8 @@
 # Run from the checkout, then leave it behind. Only the wheel and the verifier travel.
 set -euo pipefail
 wheel=$(realpath "$1")
-export LOX_BUILD_ROOT=$(pwd -P)
+LOX_BUILD_ROOT=$(pwd -P)
+export LOX_BUILD_ROOT
 shift
 for version in "$@"; do
   work=$(mktemp -d)
@@ -21,5 +22,6 @@ for version in "$@"; do
     # A missing platform wheel for a dependency must fail the release here.
     uv add --no-build --python "$version" "loxodrome==${release%%-*}"
     .venv/bin/python -I ../wheel.py "$version"
+    cmp "$wheel" "../$name"
   )
 done

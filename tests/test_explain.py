@@ -706,6 +706,10 @@ def languages() -> None:
                 assert tree(root) == original
                 assert not list(scratch.iterdir()), list(scratch.iterdir())
                 print(f"Two concurrent {language} explanations left the read-only checkout unchanged", flush=True)
+
+
+def stops() -> None:
+    """Check the exact source lines for a trap in a rule or in its examples."""
     with TemporaryDirectory() as tmp:
         builds = Builds(Path(tmp))
         source = PARK / "rules/post_fills.ts"
@@ -735,3 +739,4 @@ def languages() -> None:
 
 if __name__ == "__main__":
     languages()
+    stops()

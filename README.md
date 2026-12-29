@@ -413,7 +413,8 @@ make check       # the rule on its examples, and the small map
 ```
 
 ```bash
-make lint test   # everything but the page
+make quick       # Rust formatting and Ruff, without building the Python extension
+make lint test   # lint, types, documentation and the Rust and Python tests
 ```
 
 ```bash
