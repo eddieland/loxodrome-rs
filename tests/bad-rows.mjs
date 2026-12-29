@@ -11,6 +11,16 @@ import { Rule, ask, openMap, report } from "../page/rules.mjs";
 const read = name => readFileSync(name, "utf8");
 const layout = "target/park.json", path = "target/post_near.py.wasm";
 const rule = readFileSync(path);
+// A second rule section must stop the module in both hosts.
+{
+  const twice = Buffer.concat([rule, Buffer.from("\0\x07\x04rule{}")]);
+  const file = "target/two-sections.wasm", rows = "tests/park/single.json";
+  writeFileSync(file, twice);
+  const cmd = spawnSync("target/debug/lox-judge", [layout, rows, file], { encoding: "utf8" });
+  const web = await judge(read(layout), read(rows), [twice]);
+  assert.deepEqual([JSON.parse(cmd.stdout).stopped.length, web.stopped.length], [1, 1]);
+  assert.equal(cmd.status, 1);
+}
 const pieces = new Pieces(await loadCore(readFileSync("page/pieces.wasm")), read(layout), [rule]);
 const park = JSON.parse(read("tests/park/single.json"));
 park.slide.push({ id: "T", geometry: [[0, 0], [10000, 0]], posts: ["Q"], age_group: "all" });

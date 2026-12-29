@@ -352,7 +352,7 @@ _Field = tuple[str, Property, Any, set[str], str | None]
 
 def _fields(schema: Schema, kind: type[Thing], table: Table, data: Any, names: list[str]) -> Iterable[_Field]:
     name = kind.table
-    seen: dict[str, str] = {}
+    seen = {p.name: table.geometry for p in schema.of(kind) if issubclass(p.type, Geometry)}
     arrow = not isinstance(data, Mapping)
     if arrow:
         from ._arrow import column

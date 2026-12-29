@@ -44,6 +44,26 @@ def test_command_is_repeatable_and_matches_judge(tmp_path: Path) -> None:
     assert "Same answer" in line and "Same engine" in line and len(line.splitlines()) == 1
 
 
+def test_repeated_names_cannot_change_a_kept_judgement(tmp_path: Path) -> None:
+    file = tmp_path / "park.lox"
+    invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
+    run = open_run(file)
+    assert run.snapshot is not None
+    saved = json.loads(run.snapshot)
+    saved["table_columns"] = {"swing": ["seats", "seats"]}
+    with pytest.raises(ValueError, match="seats.*once"):
+        run.explain("swing.room", "swing.room/by-the-oak", json.dumps(saved))
+
+
+def test_repeated_owner_cannot_hide_an_invalid_cell(tmp_path: Path) -> None:
+    file = tmp_path / "park.lox"
+    invoke("judge", PLAY, "--map", ROWS, "--keep", file, code=4)
+    run = open_run(file)
+    pieces = core.Pieces(run.schema, run.modules, "", "[{},{},false]")
+    with pytest.raises(ValueError, match="by-the-oak.*once"):
+        pieces.cut(ROWS.read_text(), [[], []], 4096, '{"by-the-oak":[9,9],"by-the-oak":[0,0]}')
+
+
 def test_keep_cannot_overwrite_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     folder = tmp_path / "guarded"
     folder.mkdir()

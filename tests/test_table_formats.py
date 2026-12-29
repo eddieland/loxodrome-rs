@@ -120,6 +120,28 @@ def test_sliced_lines_match_json_after_releasing_source() -> None:
         assert snapshot() == expected
 
 
+def test_arrow_field_cannot_declare_two_units() -> None:
+    metadata = pa.KeyValueMetadata([("unit", "kg"), ("unit", "g")])
+    field = pa.field("tested_with", pa.int64(), metadata=metadata)
+    data = pa.table({"id": [], "geometry": pa.array([], pa.binary())}).append_column(field, pa.array([], pa.int64()))
+    with pytest.raises(SchemaError, match="net.tested_with.*once"):
+        open_map(schema, net=Table(data, crs="OGC:CRS84"))
+
+
+@pytest.mark.parametrize("parquet", [False, True])
+def test_geometry_metadata_cannot_replace_the_crs(parquet: bool) -> None:
+    crs = r'"crs":"EPSG:3857","cr\u0073":"OGC:CRS84"'
+    data = pa.table({"id": [1], "geometry": [point]})
+    if parquet:
+        geo = '{"version":"1.1.0","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"],' + crs + "}}}"
+        data = data.replace_schema_metadata({"geo": geo})
+    else:
+        meta = {"ARROW:extension:name": "geoarrow.wkb", "ARROW:extension:metadata": "{" + crs + "}"}
+        data = data.set_column(1, pa.field("geometry", pa.binary(), metadata=meta), data[1])
+    with pytest.raises(SchemaError, match="post.geometry.*crs.*once"):
+        open_map(schema, post=data)
+
+
 def test_geoparquet_requires_an_explicit_crs() -> None:
     def data(**spec: Any) -> Any:
         geo = {

@@ -67,6 +67,20 @@ def test_bad_declarations_raise_value_errors() -> None:
         core.rule_section(b"\0asm\x01\0\0\0\0\x06\x04rule?")
 
 
+def test_explain_refuses_repeated_settings() -> None:
+    files = r'{"profile":{"text":"bad","te\u0078t":""}}'
+    with pytest.raises(ValueError, match="text.*once"):
+        core.explain(USE.schema.layout, '{"crs":"OGC:CRS84"}', "post.room/P", [], files, 1)
+
+
+@pytest.mark.parametrize(
+    "settings", ['[{"post.room":"bad","post.room":""},{},false]', '[{},{"post.room":0,"post.room":1},false]']
+)
+def test_pieces_refuse_repeated_settings(settings: str) -> None:
+    with pytest.raises(ValueError, match="post.room.*once"):
+        core.Pieces(USE.schema.layout, [], "", settings)
+
+
 def test_live_table_presence_changes_without_any_subjects() -> None:
     rule = USE.rule("chute.grade")
     crs = {"crs": "OGC:CRS84"}

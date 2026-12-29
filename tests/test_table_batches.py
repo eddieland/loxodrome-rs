@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from loxodrome.ext.tables import Table, open_map
+from loxodrome.ext.tables import Table, _read, open_map
 from loxodrome.rules import SchemaError, core
 from loxodrome.rules.load import Use, schema_at
 from loxodrome.rules.run import Judge, Map
@@ -67,6 +67,34 @@ def test_column_load_and_row_edit(monkeypatch: pytest.MonkeyPatch) -> None:
         on.change({"crs": "OGC:CRS84", "property": [{"id": "1", "kinds": []}]})
         assert core.link_count(0, prop.kinds.number) == 0
         assert core.text_of(0, prop.fields.number) == -1
+
+
+def test_one_id_across_batches_of_a_load() -> None:
+    pytest.importorskip("numpy")
+    line = [[(0, 0), (0.00001, 0)]]
+    batches = [
+        _read(
+            schema,
+            schema.module.Net,
+            Table({"id": ["N"], "geometry": line, "tested_with_kg": [kg]}, crs="OGC:CRS84"),
+            {},
+            None,
+        )
+        for kg in (10, 250)
+    ]
+    with closing(Map(schema)), pytest.raises(ValueError, match="N appears twice"):
+        core.load_tables(batches)
+
+
+def test_forward_links_and_later_edits_are_not_duplicate_rows() -> None:
+    def corner(key: str, target: str) -> object:
+        return _read(schema, schema.module.Corner, Table({"id": [key], "part_of": [target]}), {}, None)
+
+    with closing(Map(schema)) as on:
+        core.load_tables([corner("A", "B"), corner("B", "A")])
+        assert not on.findings
+        on.change({"crs": "OGC:CRS84", "corner": [{"id": "A", "part_of": "C"}, {"id": "C"}]})
+        assert core.id_of(core.link_at(0, schema.module.Corner.part_of.number, 0)) == "C"
 
 
 def test_invalid_rows_never_reach_judgement() -> None:

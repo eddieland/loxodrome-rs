@@ -178,10 +178,10 @@ fn table<'a>(
       }
       continue;
     }
+    if (one.required || !one.link.is_empty()) && units.contains_key(&one.name) {
+      return Err(format!("{} has no unit", one.column()));
+    }
     let cells = if one.required {
-      if units.contains_key(&one.name) {
-        return Err(format!("{} has no unit", one.column()));
-      }
       named::required(&mut batch, one, &values)
     } else if !one.link.is_empty() {
       links(one, &values, &mut bad)

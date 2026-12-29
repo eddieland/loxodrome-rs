@@ -131,7 +131,7 @@ def column(data: Any, name: str, key: str, prop: Property | None) -> tuple[list[
             valid = pa.types.is_integer(t) or (prop.type is not int and pa.types.is_floating(t))
     if not valid:
         raise SchemaError(f"{name}.{key}: unexpected Arrow type {field.type}")
-    unit = (field.metadata or {}).get(b"unit")
+    unit = _metadata(field, f"{name}.{key}").get(b"unit")
     if unit is not None and prop is None:
         raise SchemaError(f"{name}.{key}: an id has no unit")
     try:
@@ -154,7 +154,7 @@ def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
     where = f"{kind.table}.{table.geometry}"
     field = data.schema.field(table.geometry)
     array = data[table.geometry]
-    meta = field.metadata or {}
+    meta = _metadata(field, where)
     extensions = [
         (meta.get(b"ARROW:extension:name", b"").decode(errors="replace"), meta.get(b"ARROW:extension:metadata", b"{}"))
     ]
@@ -162,7 +162,7 @@ def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
         extensions.append((field.type.extension_name, field.type.__arrow_ext_serialize__()))
         array = pa.chunked_array([c.storage for c in array.chunks], type=field.type.storage_type)
     try:
-        geo = (data.schema.metadata or {}).get(b"geo")
+        geo = _metadata(data.schema, where).get(b"geo")
         declared = []
         sources = []
         for ext, encoded in extensions:
@@ -170,9 +170,9 @@ def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
                 if not ext.startswith("geoarrow."):
                     raise ValueError(f"unknown extension {ext}")
                 declared.append(ext.removeprefix("geoarrow."))
-            sources.append(json.loads(encoded or b"{}"))
+            sources.append(json.loads(encoded or b"{}", object_pairs_hook=_distinct))
         if geo is not None:
-            parquet = json.loads(geo)
+            parquet = json.loads(geo, object_pairs_hook=_distinct)
             spec = parquet["columns"][table.geometry]
             if not parquet["version"].startswith("1."):
                 raise ValueError("expected GeoParquet 1.x")
@@ -206,6 +206,23 @@ def storage(data: Any, kind: type[Thing], table: Table) -> tuple[Any, bool]:
     if encoding != SHAPES[kind.shape].lower():
         raise SchemaError(f"{where}: expected {SHAPES[kind.shape]}, got {encoding}")
     return array, False
+
+
+def _metadata(source: Any, where: str) -> dict[bytes, bytes]:
+    # Arrow stores pairs. Its dictionary view can lose a second declaration.
+    metadata: dict[bytes, bytes] = source.metadata or {}
+    if metadata and not source.equals(source.with_metadata(metadata), check_metadata=True):
+        raise SchemaError(f"{where}: Repeated name in Arrow metadata. Give each name only once")
+    return metadata
+
+
+def _distinct(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError(f"Repeated name {json.dumps(name)}. Give each name only once")
+        result[name] = value
+    return result
 
 
 def _crs(value: Any) -> None:

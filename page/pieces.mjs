@@ -32,9 +32,9 @@ export class Pieces {
           this.measures.push(new Measures(this.core, layout, bytes));
           parts.push(inspect(bytes));
         } else {
-          const [section] = WebAssembly.Module.customSections(mod, "rule");
-          if (!section) throw new Error("expected a rule or measurements");
-          rules.push([bytes, JSON.parse(new TextDecoder().decode(section)).rule.id]);
+          const sections = WebAssembly.Module.customSections(mod, "rule");
+          if (sections.length !== 1) throw new Error("expected a rule or measurements");
+          rules.push([bytes, JSON.parse(new TextDecoder().decode(sections[0])).rule.id]);
         }
       }
       for (const [bytes, id] of rules) {
