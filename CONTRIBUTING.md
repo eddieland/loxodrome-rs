@@ -49,6 +49,26 @@ Run `ci-replay` on a quiet machine. It compares the time spent on different
 lines of a rule. The early check runs `make quick types` and checks migration
 notes. Only `ci-passed` reports the result of all jobs together.
 
+The first GitHub Actions run at `f72b177` started with an empty cache on
+29 December at 11:12 am Eastern. All checks passed in **10.1 minutes**
+from the start of the run through `ci-passed`, down from 20–24 minutes.
+The jobs below ran in parallel until `ci-passed` collected their results.
+
+| Job | Minutes |
+| --- | ---: |
+| Rules / hosts | 9.71 |
+| Rules / surveys | 8.31 |
+| Rules / explain | 8.21 |
+| Rules / packages | 7.80 |
+| Rules / replay | 7.61 |
+| Rules / python | 6.16 |
+| Rules / rust | 6.03 |
+| Package / Python 3.10 | 3.28 |
+| Package / Python 3.13 | 2.71 |
+| Rules / format, types and migration | 0.51 |
+| Wrong passes / rational geometry | 0.50 |
+| `ci-passed` | 0.20 |
+
 Run `make docs` for the Rust reference, including optional features.
 Open `target/doc/loxodrome_rules/index.html` for rules or
 `target/doc/loxodrome_rs/index.html` for distances. The crate list
