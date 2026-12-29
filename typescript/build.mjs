@@ -3,18 +3,29 @@
 // `OUT.said.json`, for `lox-schema fill`, and `OUT.tree.json`, for `lox-compile`. How to check types stands in the
 // `tsconfig.json` of the folder that it runs in, which need not know the rule.
 
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-
-import { constants, open, places, problems, told } from "./project.mjs";
-import { read, Refused } from "./read.mjs";
 
 /** Seconds for the file of a rule, which only says what it is. */
 const LONGEST = 10;
 
 const [schema, folder, rule, out] = process.argv.slice(2).map((path) => resolve(path));
 const layout = JSON.parse(readFileSync(schema, "utf8"));
+
+// Start Node and its type stripper while the checker starts. The child
+// waits on stdin before evaluating any rule or import. Failed checks leave
+// it no declaration to run. Neither process survives the build.
+const { promise: done, resolve: finish } = Promise.withResolvers();
+const child = execFile(
+  process.execPath, ["--max-old-space-size=512", join(import.meta.dirname, "said.mjs"), folder, rule],
+  { encoding: "utf8", maxBuffer: 2 ** 28 },
+  (error, stdout, stderr) => finish({ error, stdout, stderr }),
+);
+process.on("exit", () => child.kill());
+const [{ constants, open, places, problems, told }, { read, Refused }] = await Promise.all([
+  import("./project.mjs"), import("./read.mjs"),
+]);
 
 function stop(text) {
   console.error(text);
@@ -36,18 +47,24 @@ for (const one of files) {
   }
 }
 const wrong = problems(project, files);
-if (wrong.length) stop(wrong.join("\n"));
+if (wrong.length) {
+  child.kill();
+  await done;
+  stop(wrong.join("\n"));
+}
 
 // Node reads a file by its real path, also behind a link.
 const constantsOf = [...files.map((path) => [path, constants(program.getSourceFile(path))]), [join(folder, "kinds.ts"), []]];
-const { stdout, stderr, status, error, signal } = spawnSync(
-  process.execPath, ["--max-old-space-size=512", join(import.meta.dirname, "said.mjs"), folder, rule],
-  { input: JSON.stringify(constantsOf.map(([path, places]) => [realpathSync(path), places])), encoding: "utf8", timeout: LONGEST * 1000, maxBuffer: 2 ** 28 },
-);
-if (error || signal) {
+// Let execFile report an early exit if the child closes the input pipe.
+child.stdin.on("error", () => child.kill());
+child.stdin.end(JSON.stringify(constantsOf.map(([path, places]) => [realpathSync(path), places])));
+const timeout = setTimeout(() => child.kill(), LONGEST * 1000);
+const { stdout, stderr, error } = await done;
+clearTimeout(timeout);
+if (error && (error.signal || typeof error.code !== "number")) {
   stop(`${relative("", rule)}: an example takes too much before the rule judges anything, and budgets.toml is not for that. Write out what they need`);
 }
-if (status) stop(stderr.trim());
+if (error) stop(stderr.trim());
 const said = JSON.parse(stdout);
 if (said.schema !== layout.digest) stop(`${relative("", folder)}/kinds.ts is printed from another schema than this one: print it again`);
 

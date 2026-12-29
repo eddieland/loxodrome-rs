@@ -100,3 +100,42 @@ def test_inherited_project_outside_checkout(tmp_path: Path, source: Path) -> Non
         assert "loxodrome/rules" in _compare(root, proc, "inherited mapping")[0]["build"]["error"]
         parent.write_bytes(original)
         assert _compare(root, proc, "repair")[0]["judge"]["findings"]
+
+
+def test_declaration_reads_outside_on_map_save(tmp_path: Path, source: Path) -> None:
+    """A declaration can read a file the checker never sees, even through an unchanged import."""
+    root = tmp_path / "park"
+    root.mkdir()
+    for name in ("typescript", "node_modules", "tsconfig.json"):
+        (tmp_path / name).rename(root / name)
+    with (root / "typescript/core.d.ts").open("a") as types:
+        types.write(
+            '\ndeclare module "node:fs" { export function readFileSync(path: string, encoding: "utf8"): string; }\n'
+        )
+    outside = tmp_path / "revision"
+    outside.write_text("5")
+    with _watch(root, source) as proc:
+        _compare(root, proc, "start")
+        helper = root / source.parent / "flowers.ts"
+        helper.write_text(
+            'import { readFileSync } from "node:fs";\n'
+            f'export const revision = 0 + Number(readFileSync({json.dumps(str(outside))}, "utf8"));\n'
+        )
+        rule = source.read_text().replace("import ", 'import { revision } from "./flowers.ts";\nimport ', 1)
+        (root / source).write_text(rule.replace("version: 5", "version: revision"))
+        first, _ = _compare(root, proc, "new helper")
+        assert first["judge"]["builds"]["post.clear"]["version"] == 5
+        stamp = outside.stat()
+        outside.write_text("6")
+        os.utime(outside, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        (root / MAP).write_bytes(MAP.read_bytes() + b" ")
+        changed, _ = _compare(root, proc, "map after outside edit")
+        assert changed["judge"]["builds"]["post.clear"]["version"] == 6
+        stamp = helper.stat()
+        updated = helper.read_text().replace("0 + Number(", "1 + Number(")
+        replacement = tmp_path / "next"
+        replacement.write_text(updated)
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replacement.replace(helper)
+        latest, _ = _compare(root, proc, "helper replaced with old timestamp")
+        assert latest["judge"]["builds"]["post.clear"]["version"] == 7
