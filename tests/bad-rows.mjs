@@ -166,6 +166,32 @@ for (const rows of [special.slide, [...special.slide].reverse()]) {
   assert.equal(said.findings.find(f=>f.rule==="schema.unknown_property").key, "schema.unknown_property/A%40%2F%25@bad%40%2F%25");
   assert.equal(said.gaps[0].key, "post.near/A%40%2F%25/P");
 }
+
+// Use raw text throughout. Parsing to an object first would hide the first net.
+const netRow = weight => JSON.stringify([{id: "N", geometry: [[0,0],[10000,0]], corner: null,
+  age_group: "all", posts: [], tested_with: weight}]);
+const start = '{"crs":"OGC:CRS84","units":{"net":{"tested_with":"kg"}}';
+const duplicateNet = `${start},"net":${netRow(10)},"net":${netRow(250)}}`;
+const once = `${start},"net":${netRow(10)}}`;
+const tested = readFileSync("target/net_tested.py.wasm");
+const fromPython = JSON.parse(execFileSync(".venv/bin/python", ["-m", "tests.bad_rows", "--net"], {
+  input: JSON.stringify([duplicateNet, once]),
+}));
+for (const [i, rows] of [duplicateNet, once].entries()) {
+  const file = "target/repeated-table.json";
+  writeFileSync(file, rows);
+  const cmd = spawnSync("target/debug/lox-judge", [layout, file, "target/net_tested.py.wasm"], {encoding: "utf8"});
+  assert.equal(cmd.status, i ? 4 : 3);
+  const result = JSON.parse(cmd.stdout);
+  assert.deepEqual(await judge(read(layout), rows, [tested]), result);
+  assert.deepEqual(compiled(fromPython[i], tested), result);
+  if (i) assert.ok(result.findings.some(f => f.key === "net.tested/N"));
+  else {
+    assert.match(result.problems[0].text, /net.*once/);
+    assert.deepEqual(result.findings, []);
+    assert.throws(() => pieces.cut(rows, [[1],[1]]), /net.*once/);
+  }
+}
 pieces.close();
 
 // A rule set aside takes priority even when another rule finds something.

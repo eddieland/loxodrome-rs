@@ -2,6 +2,7 @@
 //! latitude in nanodegrees, with the optional third ordinate in the declared
 //! unit.
 
+mod advice;
 mod named;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod packed;
@@ -10,6 +11,7 @@ mod refusal;
 mod snapshot;
 use std::collections::{BTreeMap, HashSet};
 
+pub use advice::advice;
 pub use refusal::{fatal, refused};
 use serde_json::value::RawValue;
 use serde_json::{Map as Object, Value};
@@ -75,6 +77,14 @@ fn read<'a>(schema: &Schema, input: &'a Input) -> Result<Given<'a>, String> {
     tables: Vec::new(),
     removed: removed.ok_or("`removed` is a list of ids, and an id is a text")?,
   };
+  if !given.removed.is_empty() {
+    let mut seen = HashSet::new();
+    for id in &given.removed {
+      if !seen.insert(id) {
+        return Err(format!("List {id:?} only once in removed."));
+      }
+    }
+  }
   for name in units
     .keys()
     .filter(|name| !all.contains_key(*name) && !input.tables.contains_key(*name))
@@ -414,7 +424,7 @@ pub fn open<F: FnOnce()>(schema: Schema, text: &str, before_links: impl FnOnce()
 /// let gate = r#"{"crs":"OGC:CRS84","gate":[{"id":"hill","geometry":[3,4]}]}"#;
 /// rows::edit(&mut map, gate)?;
 /// let id = map.ids.find("hill").unwrap();
-/// assert_eq!(map.position(id, 0).lon_ndeg, 3);
+/// assert_eq!(map.position(id, 0)?.lon_ndeg, 3);
 /// rows::edit(&mut map, r#"{"crs":"OGC:CRS84","removed":["hill"]}"#)?;
 /// assert!(map.ecef(id).is_empty());
 /// # Ok(())
@@ -560,7 +570,11 @@ pub fn edit_observed<F: FnOnce()>(
 pub(crate) fn restore(map: &mut Map, kind: u8, values: &[&RawValue]) -> Result<(), String> {
   let mut rows = Vec::with_capacity(values.len());
   for raw in values {
-    let mut row: Row = serde_json::from_str(raw.get()).map_err(|_| "Invalid live row in the kept map.")?;
+    let value =
+      loxodrome_digest::json::read(raw.get()).map_err(|e| format!("Invalid live row in the kept map: {e}"))?;
+    let Value::Object(mut row) = value else {
+      return Err("Invalid live row in the kept map.".into());
+    };
     let id = row.remove("id").ok_or("Missing id in the kept map.")?;
     rows.push(Drawn {
       id,

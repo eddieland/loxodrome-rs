@@ -1,10 +1,11 @@
 //! A refused map has no subject, measurements or trial verdicts.
+use loxodrome_digest::json::Part;
 use serde_json::{Value, json};
 
 use crate::judge::result_key;
 use crate::schema::Schema;
 
-fn report(
+pub(super) fn report(
   text: &str,
   code: &str,
   kind: Option<&str>,
@@ -34,7 +35,7 @@ pub fn fatal(text: &str) -> Value {
 /// Classify a refusal at the report boundary. The ordinary edit interface
 /// still returns its original error. No second read on a successful open.
 pub fn refused(layout: &str, data: &str, text: &str) -> Value {
-  let Ok(mut value) = serde_json::from_str::<Value>(data) else {
+  let Ok(mut value) = loxodrome_digest::json::read(data) else {
     return report(text, "invalid_json", None, None, json!(text), "a JSON object of rows");
   };
   value.sort_all_objects();
@@ -103,4 +104,76 @@ pub fn refused(layout: &str, data: &str, text: &str) -> Value {
     json!(text),
     "a valid units and removal header",
   )
+}
+
+/// The reader records the path as it unwinds the first failure.
+pub(super) fn invalid_json(schema: &Schema, data: &str, error: &serde_json::Error, path: &[Part]) -> String {
+  if data.trim().is_empty() {
+    return "The map is empty. Supply a JSON object with a crs and the tables you know.".into();
+  }
+  let place = match path {
+    [Part::Name(table), Part::Index(row), ..] => format!("{table} row {}, ", row + 1),
+    _ => String::new(),
+  };
+  if error.is_data() {
+    return format!("{place}{error}.");
+  }
+  let token = data
+    .lines()
+    .nth(error.line().saturating_sub(1))
+    .and_then(|line| line.get(error.column().saturating_sub(1)..))
+    .unwrap_or_default();
+  let remedy = if error.is_eof() {
+    "Finish writing the JSON file before reading it again.".into()
+  } else if token.starts_with("NaN")
+    || token.starts_with("Infinity")
+    || token.starts_with("-Infinity")
+    || error.to_string().starts_with("number out of range")
+  {
+    let why = if token.starts_with("NaN") {
+      "NaN is invalid JSON."
+    } else {
+      "This number is outside the JSON reader's range."
+    };
+    match path {
+      [Part::Name(table), Part::Index(_), Part::Name(property), ..] => {
+        format!(
+          "{why} Check {table}.{property}. {}",
+          super::advice(schema, table, property)
+        )
+      }
+      _ => format!("{why} Supply a value of the declared type."),
+    }
+  } else {
+    "Supply a JSON object of tables and correct the syntax here.".into()
+  };
+  format!("these are no rows: {place}{error}. {remedy}")
+}
+
+#[cfg(test)]
+mod tests {
+  use crate::rows::edit;
+  use crate::tests::open;
+
+  #[test]
+  fn syntax_errors_locate_the_broken_row_without_accepting_part_of_a_map() {
+    let mut map = open();
+    for (text, hint) in [
+      (r#"{"crs":"OGC:CRS84","thing":[{"id":"[a]"},{"size":NaN}]}"#, "NaN"),
+      ("{\n\"line\": [{}, {\"plan\":[[1,", "writing"),
+      (
+        r#"{"crs":"OGC:CRS84","left":null,"thing":[{},{"size":NaN}]}"#,
+        "thing row 2",
+      ),
+    ] {
+      let error = edit(&mut map, text).unwrap_err();
+      assert!(
+        error.contains(hint) && error.contains("row 2") && error.contains("column"),
+        "{error}"
+      );
+      assert_eq!(map.ids.count(), 0);
+    }
+    let error = edit(&mut map, r#"{"thing":[{}"#).unwrap_err();
+    assert!(!error.contains("row 2"), "{error}");
+  }
 }

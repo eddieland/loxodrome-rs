@@ -558,7 +558,7 @@ fn a_tree_of_boxes_loses_nothing() {
           other != thing
             && with(|session| {
               let map = session.map().unwrap();
-              let from = crate::measure::Place::drawn(map, thing as u32, 0);
+              let from = crate::measure::Place::drawn(map, thing as u32, 0).unwrap();
               let frame = crate::frame::LocalFrame::at(from.position);
               let shapes = [thing, other].map(|one| crate::nearby::shape(map, &frame, one as u32));
               crate::nearby::apart_um(&shapes[0], &shapes[1], within).is_some()

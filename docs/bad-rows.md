@@ -16,6 +16,12 @@ exit 4. Refused maps have status 3 and empty verdict lists.
 
 ## Where to stop
 
+Give each JSON name only once in its object. If two lists describe nets,
+put both sets of rows in a single `net` array. A repeated table or field
+refuses the whole map. Pass the original JSON text to `Map.of_rows` to
+check names. A Python dictionary has already lost any earlier value.
+A link list can still refer to the same target more than once.
+
 Check the header before applying an edit. Refuse broken JSON, a broken header or table,
 or an unknown kind. A newer kind could change which rules cover a whole table.
 A misspelled field has a smaller boundary. Reject the row. Only current names are valid.

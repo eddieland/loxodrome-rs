@@ -437,10 +437,17 @@ mod rules {
     Ok(facts.to_string())
   }
 
-  /// Refuses a map that is not for this rule.
+  /// Require the starting tables unless the caller reports missing tables
+  /// separately.
   #[pyfunction]
-  fn rule_texts(rule: i32) -> PyResult<Vec<i32>> {
-    judge::rule_texts(rule).map_err(PyValueError::new_err)
+  #[pyo3(signature = (rule, *, allow_missing_tables=false))]
+  fn rule_texts(rule: i32, allow_missing_tables: bool) -> PyResult<Vec<i32>> {
+    if allow_missing_tables {
+      judge::report_texts(rule)
+    } else {
+      judge::rule_texts(rule)
+    }
+    .map_err(PyValueError::new_err)
   }
 
   /// The reason an interpreted callback could not measure its target.

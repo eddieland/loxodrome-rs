@@ -1,6 +1,6 @@
 #![doc = include_str!("docs/schema-overview.md")]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -151,13 +151,17 @@ impl Schema {
     if schema.crs != "OGC:CRS84" {
       return Err(format!("the form {format} has no matching crs declaration"));
     }
-    if schema.digest != loxodrome_digest::of_layout(&serde_json::from_str(text).map_err(wrong)?) {
+    if schema.digest != loxodrome_digest::of_layout(&loxodrome_digest::json::read(text).map_err(wrong)?) {
       return Err(format!(
         "the digest of the schema {} does not belong to what it says. Print it with `lox-schema layout`",
         schema.name
       ));
     }
+    let mut names = HashSet::new();
     for (at, kind) in schema.kinds.iter().enumerate() {
+      if !names.insert(&kind.name) {
+        return Err(format!("Declare the kind {} only once.", kind.name));
+      }
       if let Some(number) = kind.number {
         if usize::from(number) != schema.tables.len() || schema.tables.len() == KINDS {
           return Err(format!(
@@ -194,6 +198,15 @@ impl Schema {
       number.check(&schema, name, number.value, false)?;
     }
     for (n, &index) in schema.tables.iter().enumerate() {
+      let mut columns = HashSet::new();
+      for p in schema.of(n as u8) {
+        if !columns.insert(&p.name) {
+          return Err(format!(
+            "Declare the column {}.{} only once.",
+            schema.kinds[index].name, p.name
+          ));
+        }
+      }
       let shape = match schema.of(n as u8).find(|p| p.geometry()).map(|p| p.holds.as_str()) {
         Some("point") => Shape::Point,
         Some("polygon") => Shape::Area,

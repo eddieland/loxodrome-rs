@@ -486,7 +486,7 @@ A host gives the bytes to `open_measures`, which refuses another edition than th
 
 1. Before its first map, a rule has to say what its examples expect: `example_count`, `example_open` and `example_differs` go around the steps below. A rule without examples is refused here. That they hold does not say that the rule is right, only that the module does what its author wrote down.
 2. `open_rule` with the layout of the schema, the text above, a newer file beside the rule and a profile, both empty if there is none. It says what does not fit. `rule_facts` has the numbers for the imports, and `version`, `trial` and `when`.
-3. Before a map is judged, and after each edit: `rule_texts`, for the globals `text`, and then start the module with them, after those of the measurements that `measures` of the facts names. It refuses a map on another schema, so ask also if a rule has no texts.
+3. Before judging a map and after each edit, call `rule_texts` for the `text` globals. It requires every starting table, including an explicit `[]` for a known empty table. Hosts that report `missing_tables` separately call `report_texts` to judge partial maps. Both check the schema even if a rule has no texts. Start the measurements named in the facts before starting the rule module.
 4. For each id from `subjects` with the list of `kinds` in the facts, including rejected subjects once per rule, call `judge_begin`, which says how many times to judge, and for each `judge_at`, which gives the other end, or -2 to go on. Where the rule is off, it is not asked at all.
 On a stopped search, read `near_error()` before leaving the judgement
 (the web command is `near_error`). It gives the search distance and the

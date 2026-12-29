@@ -115,6 +115,81 @@ without edits. In the passing run the third long-slide call took
 2.634 µs. Use the step and position counts as well as the ranking
 when investigating this test.
 
+## Checking rule bytes and reports after the input fixes
+
+I used the pinned toolchain on `e55fac8` and `18c7478`. After
+`make test-native`, I saved these files under the same relative paths
+and ran `cmp` on each pair. All 108 matched. This covers 34 Python,
+36 Rust and 37 TypeScript rule modules, plus the park measurements.
+The engine and pieces modules contain the changed host interface and
+are outside this comparison.
+
+```sh
+find page target tests/park/measures -maxdepth 1 -type f \
+  \( -name '*.rs.wasm' -o -name '*.py.wasm' -o -name '*.ts.wasm' \
+     -o -name 'park-measures.wasm' \) | LC_ALL=C sort | xargs sha256sum | sha256sum
+# 3955595bcf244b8e45b3af3cbbfac031eb3b911881b2b0d5478567ffcdad91d2
+```
+
+I saved `target/debug/lox-judge` standard output unchanged, including
+whitespace, and compared all 39 pairs byte for byte. Each language
+gave the same bytes as its own earlier build.
+
+* Run `swing_room` on `example/data/playground.json` with `page/schema.json`.
+  Use the default report, `--profile example/data/busy.toml`, `--text`
+  and `--record-passes` separately.
+* Use `target/park.json` with the park maps `rides`, `strip`, `chutes`,
+  `empty`, `single`, `three`, `say-more`, `tethers` and `results`.
+  The last also checks a schema finding. Supply these modules from
+  `target` in order, then the park measurements. Use one language
+  throughout each run.
+
+```text
+net_tested post_near chute_steep post_clear pit_size chute_ends
+post_passage post_load chute_turns post_strip chute_drops slide_total
+```
+
+The six rule modules and all three `target/bench/*.report.json` files
+from `make bench` also matched byte for byte. Each file has the report,
+the result of the edit and the new report. The complete window reports
+in `make test-native` gave the same SHA-256 on both builds,
+`d3a277c590329c8940e9d1c5ef2cd1655581e86507214eb39e97d52c3a19834a`.
+
+### Time on the same maps
+
+I used seed 42 on Linux x86-64 with Node 24.22.3. Converting every
+unsigned difference to floating point slowed down nearest-edge searches.
+The engine now tries checked signed subtraction first. It also skips a
+distance calculation when both ends of an edge lie beyond the same side
+of the search square. An edge crossing the square can still win a tie.
+
+The two standard runs were hours apart. For example, judging the
+large map took 90 ms then 120 ms natively and 145 ms then 164 ms in
+WebAssembly. Short batches also varied, especially on the smallest
+map. I checked the timing again with both saved builds on the same
+machine, verifying that the binaries matched the final builds.
+
+I alternated native executables every nine runs, discarding
+the first three in each batch. I alternated WebAssembly engines on each
+map after eight warmups per engine. I repeated both checks with the
+starting order reversed. Every run also checked the answers.
+
+I added the times for opening, judging and editing within each run.
+The table gives the median total and median absolute deviation in ms.
+
+| Host | Things | Samples per revision | Main | Branch |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 96 | 96 | 3.43 ± 0.88 | 2.96 ± 0.48 |
+| Native | 768 | 96 | 23.01 ± 3.11 | 21.97 ± 2.38 |
+| Native | 6,144 | 96 | 191.50 ± 17.02 | 187.62 ± 21.85 |
+| WebAssembly | 96 | 256 | 4.68 ± 0.78 | 4.56 ± 0.74 |
+| WebAssembly | 768 | 256 | 26.62 ± 2.90 | 25.56 ± 2.94 |
+| WebAssembly | 6,144 | 96 | 224.00 ± 23.60 | 200.08 ± 19.75 |
+
+All six median totals were lower in these pairs. Some individual
+stages took slightly longer, within the observed variation. The
+measurements cannot rule out small regressions.
+
 ## Which reading decides a limit?
 
 **Default.** Send the reading in base units. The engine divides
@@ -128,6 +203,59 @@ to compare the full reading with no automatic allowance. At the
 same maximum, 1,000 µm passes and both larger readings fail.
 An exact comparison still inherits survey and calculation errors.
 See [the comparison choices](exact-limits.md).
+
+## Which callers could reach the input errors?
+
+These checks used the park at `e55fac8` and the same inputs after the
+fixes. Python names here refer to `loxodrome.rules.core`. Run the
+[Python checks](../tests/test_results.py) and the
+[command checks](../tests/test_commands.py) with `uv run --locked pytest`.
+
+* **Vertices.** Draw two single points in one batch. In Rust, index 1
+  of the first point read the next point with `Map::position` and
+  panicked with `Place::drawn`. Both now return a `Result`. Python's
+  `place_on` already returned −1 for that index. A slide naming itself
+  as a post exposed a different error to both languages. After the
+  link check, `ecef` and `position_count` still counted the rejected
+  slide. They now give an empty slice and zero. The command has no
+  vertex argument. It reports the link error and keeps its original pin.
+* **Declarations.** Give `[]` to `settings::fill`, `fill_settings` or
+  `fill_for_compiler`, or use that file with `lox-schema fill`. All
+  reached the panic. Python now raises `ValueError` and the command
+  names the file and exits with 2. A WebAssembly header and a `rule`
+  section containing `?` reached `says` and Python's `rule_section`.
+  Both now reject it. The judge already stopped that module. Loading
+  against a schema still checks the imports and signatures.
+* **Starting tables.** Give a rule on gates only
+  `{"crs":"OGC:CRS84"}`. Rust and Python `rule_texts` used to succeed.
+  They now ask for the gate table. Supply `"gate": []` for a known
+  empty one. The judge can still run other tables and list missing
+  ones separately in `missing_tables`.
+* **No source files.** Passing `&[]` to `compile` or
+  `compile_with_lines` reached a panic. Both now ask for the rule
+  file first. Python's command entry point and `lox-compile` already
+  returned usage status 2 before reaching the compiler.
+* **Measurements.** Change just `format` or `words_of_core` from 3 to 2.
+  Rust discovery, Python `print_schema` and `lox-schema layout` used to
+  assign an edition. All now ask for a rebuild. Give a second module
+  the same measurement and a different digest. All three refused it,
+  but only a Rust caller could reuse the partly changed layout. A
+  failed `Layout::take` now preserves every edition. Rust alone also
+  exposes `layout.is("other", "other")`, now false for an unknown kind.
+* **Plane arithmetic.** The Rust helper `plane_distance_um` takes a
+  floating-point square root. The diagonal from [0, 0] to [1, 1] is
+  √2 µm. Subtracting opposite signed 64-bit extremes panicked in a
+  checked build and gave 1 µm in release. A checked subtraction now falls
+  back to the unsigned difference on overflow. Neither Python nor
+  the command takes arbitrary plane coordinates.
+
+For a map file, `lox judge` and `lox try` give the path and a repair
+on the error stream. A row number counts from one in the supplied
+table, including earlier rejected rows. An empty file has no row.
+A cut JSON row gets its table, row, line and column when recoverable.
+A short packed file identifies the header or frame. A missing value
+still gives a gap. The command names the subject being judged since
+the missing value can belong to a linked row.
 
 ## Findings to settle before release
 
@@ -145,12 +273,6 @@ The updates below describe the fixes. The distance checks use invented
 | [Maximum Chamfer equals Hausdorff](wiki/Distances.md#lines) | Use one equatorial part per side. Give the first longitudes `[0,1e-18]` and the second `[0,-0.00001]`. With default sampling, directed Chamfer Max gives 0 m and directed Hausdorff about 1.112 × 10⁻¹³ m. Each candidate is compared with the current winner. For `[0,8e-18,1.2e-17]` against the same target, index 1 ties with 0. Index 2 then beats 0 by more than 10⁻¹² m, even though 1 and 2 differ by only about 4.45 × 10⁻¹³ m. |
 | [An empty rule answer passes](../rust/src/answer.rs) | A beam with zero seats returns `nothing()`. With no emissions there is no passing comparison key. The [crate example](../rust/src/lib.rs) explains why a bare example accepts both a skip and a pass. Turn on pass recording to distinguish them. |
 | [Only a module can reach the low-memory writer](../rust/src/answer.rs) | A compile-only native call to `run` with `Ok(measured(1_i64))` used to reach a write to address 16. Both `run` and `printed::made` could install the module panic hook. Native builds now forbid unsafe code and refuse both calls before the callback or hook. Build for `wasm32-unknown-unknown` to run a module. |
-| [A bad vertex index panics](../engine/src/map.rs) | Put two gates in one batch with positions `[0,0]` and `[30000,0]` in nanodegrees, longitude first. `map.position(first, 1)` returned the second gate. Check the index against `map.ecef(first).len()` before use. An absent thing can also start at offset zero. |
-| [A missing row has no positions](../engine/src/map.rs) | Give gate A at `[0,0]` a link that must name a path. Point it to gate B instead. After `connect`, A has kind `NOT_HERE` and is absent from `things`, but `ecef(A)` still has one vertex for diagnostics. |
-| [Bad settings input gives an error](../engine/src/settings.rs) | With the gate layout, `settings::fill(&layout, "[]", "")` panicked on a mutable JSON index. Validate the outer object first. |
-| [The rule text lookup detects a missing table](../engine/src/judge.rs) | Open the gate layout and supply only `{"crs":"OGC:CRS84"}`. `rule_texts` can succeed with no gates. It compares layout digests. Ask `session::missing_tables` separately. |
-| [Projection is the only floating-point operation](../engine/src/frame.rs) | `plane_distance_um([0,0], [1,1])` takes a floating-point square root. The last coordinate snap is within 0.5 µm per axis. That is no bound on the whole measurement. |
-| [A readable rule section means a rule](../host/src/lib.rs) | A WebAssembly header with just a `rule` custom section containing `?` makes `says` return `Ok("?")`. `Rule::new` rejects it. |
 
 Two further cases concern distances. At either pole, the 3D chord between
 longitudes 0° and 180° at height zero was about 7.84 × 10⁻¹⁰ m through
@@ -223,19 +345,6 @@ polygons that main accepted still passed.
 The old pages did not specify these cases. Do not assume that every
 failed operation returns an error or leaves its inputs intact.
 
-* [Compiler](../compiler/src/lib.rs). `compile(&[], &json!({}), 1)`
-  panics at `swap_remove(0)`. Supply the rule as the first file.
-* [Discovery](../schema/src/layout.rs). A module declaring the right
-  `pairs` signature with an old `format` or `words_of_core` still gets
-  an edition. [Opening it](../engine/src/measures.rs) rejects either
-  old revision. The `Layout::take` doctest checks both cases and a
-  matching revision. A host must also check the exported functions.
-* [Schema](../schema/src/layout.rs). Load the park measurements with
-  `Layout::take`. Append `[0, 2, 1, b'X']`, an empty custom section named
-  X, to a copy. Loading that copy returned a duplicate error for
-  `closest` and replaced its edition. Discard the layout on error.
-  Also, `layout.is("other", "other")` returns true even when the table
-  does not exist. Check `layout.kinds` for membership.
 * [Module reader](../digest/src/module.rs). `imports(b"bad", "core")`
   and `exports(b"bad")` both return `Some(vec![])`. A host must still
   validate the module.
@@ -313,5 +422,5 @@ tried the same task after each change.
   west gate gave a finding.
 * For the [park measurements](../tests/park/measures/lib.rs), change
   only `format` from 3 to 2 in a copy of the `measures` section. Repeat
-  with only `words_of_core` set to 2. With one file at a time, `open` found
-  the edition in all three cases. Only the original passed `open_measures`.
+  with only `words_of_core` set to 2. With one file at a time, only the
+  original now passes both discovery and `open_measures`.

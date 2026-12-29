@@ -105,6 +105,12 @@ fn coding(line: &str) -> Option<String> {
 /// # Errors
 /// Returns the first [`Problem`] of a file that cannot be read.
 pub(crate) fn read(files: &[(String, String)]) -> Result<World, Problem> {
+  if files.is_empty() {
+    return Err(Problem::new(
+      Span::TOP,
+      "Supply the rule file first, followed by its imports.",
+    ));
+  }
   let mut trees = Vec::new();
   for (number, (name, source)) in files.iter().enumerate() {
     let top = Span {
@@ -179,11 +185,8 @@ enum Build {
 /// ```
 ///
 /// # Errors
-/// Reports the first unreadable source, unsupported operation, unresolved
-/// name, type error or disagreement with the declaration.
-///
-/// # Panics
-/// An empty file list leaves no rule to remove from the parsed sources.
+/// Reports an empty file list or the first unreadable source, unsupported
+/// operation, unresolved name, type error or disagreement with the declaration.
 pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
   made(files, said, times, Build::Normal)
 }
@@ -194,9 +197,6 @@ pub fn compile(files: &[(String, String)], said: &Value, times: u8) -> Result<Ve
 ///
 /// # Errors
 /// As [`compile`], also if line information cannot be written.
-///
-/// # Panics
-/// As [`compile`] for an empty file list.
 pub fn compile_with_lines(files: &[(String, String)], said: &Value, times: u8) -> Result<Vec<u8>, Problem> {
   made(files, said, times, Build::Lines)
 }
@@ -370,6 +370,15 @@ fn distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn both_compilers_report_an_empty_file_list() {
+    for build in [compile, compile_with_lines] {
+      let problem = build(&[], &serde_json::json!({}), 1).unwrap_err();
+      assert_eq!(problem.at, Span::TOP);
+      assert!(problem.text.contains("rule") && problem.text.contains("first"));
+    }
+  }
 
   const KINDS: &str = "\
 from loxodrome.rules import Point

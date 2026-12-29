@@ -121,20 +121,14 @@ fn a_place_is_the_same_whatever_its_number() {
 
 #[test]
 fn an_older_module_shows_what_changed() {
-  let (much, little) = (times(10_000, "(drop (call $line_length (local.get $one)))"), "");
+  let (much, little) = (times(10, "(drop (call $line_length (local.get $one)))"), "");
   let rule = look(&module(2, little), Some(&module(1, &much)));
   let changed = &rule["compared"][0];
-  assert_eq!(
-    (&changed["finds_the_same"], &changed["is_clear"]),
-    (&json!(true), &json!(true)),
-    "{changed}"
-  );
-  assert!(
-    changed["text"]
-      .as_str()
-      .is_some_and(|text| text.ends_with("times as fast")),
-    "{changed}"
-  );
+  assert_eq!(changed["finds_the_same"], json!(true));
+  assert_eq!(changed["now_steps"], rule["steps"]);
+  let was = changed["was_steps"].as_u64().expect("steps before");
+  let now = changed["now_steps"].as_u64().expect("steps now");
+  assert!(was > now && now > 0, "{changed}");
   let other = "(f64.store (i32.const 16) (f64.const 2000))";
   let changed = &look(&module(2, other), Some(&module(1, little)))["compared"][0];
   assert_eq!(changed["finds_the_same"], json!(false));
@@ -166,15 +160,19 @@ fn what_a_rule_did_before_it_stopped_is_there() {
 
 #[test]
 fn what_starts_a_module_is_apart() {
-  // The first call works for a while.
-  let body = format!(
-    "(if (i32.eqz (global.get $calls)) (then {})) (global.set $calls (i32.const 1))",
-    times(30_000_000, "")
-  );
-  let rule = look(&module(1, &body), None);
-  let part = rule["split_ms"]["start"].as_f64().unwrap_or(0.0) / rule["ms"].as_f64().unwrap_or(1.0);
-  assert!(part > 0.7, "{part}: {}", rule["split_ms"]);
-  assert_eq!(rule["try"][0]["what"], json!("start"));
+  // Only the first call does more work. Later calls should cost the same.
+  let run = |count| {
+    let body = format!(
+      "(if (i32.eqz (global.get $calls)) (then {})) (global.set $calls (i32.const 1))",
+      times(count, "")
+    );
+    look(&module(1, &body), None)
+  };
+  let (short, long) = (run(1), run(1000));
+  let start = |rule: &Value| rule["cost"]["start_steps"].as_f64().expect("start steps");
+  assert!(start(&long) > start(&short));
+  assert_eq!(long["cost"]["steps"], short["cost"]["steps"]);
+  assert!(long["split_ms"]["start"].is_number());
 }
 
 const TRAP: &str = "(unreachable)";
@@ -204,24 +202,42 @@ fn an_older_module_for_another_schema_is_left_out() {
 
 #[test]
 fn a_stop_keeps_the_time_of_the_maps_before() {
+  // Do the work only on the completed map. Z stops before the loop.
   let body = format!(
-    "{} (if (f64.gt (call $line_length (local.get $one)) (f64.const 5000000)) (then unreachable))",
-    times(3_000_000, "")
+    "(if (f64.gt (call $line_length (local.get $one)) (f64.const 5000000)) (then unreachable)) {}",
+    times(500_000, "")
   );
   let long = r#"{"crs":"OGC:CRS84","net": [{"id": "Z", "geometry":[[0,0],[0,9000000]]}]}"#;
   let mut profile = Profile::new(&layout(), &[(&module(1, &body), None)], &[], 3).expect("the rule fits");
-  let mut look = |rows: &str| {
-    profile
-      .look_at("some", rows, 2, Duration::ZERO)
-      .expect("the map is sound")
-  };
-  look(ROWS);
-  look(long);
-  let (report, _) = profile.finish(Path::new("."), &[]);
-  let rule = &report["rules"][0];
-  let slowest = rule["each"]["us"]["worst"].as_f64().unwrap_or(0.0) / 1e3;
-  assert!(!rule["stopped"].is_null() && rule["judged"] == json!(4), "{rule}");
-  assert!(rule["ms"].as_f64().is_some_and(|ms| ms > 2.0 * slowest), "{rule}");
+  profile
+    .look_at("short", ROWS, 2, Duration::ZERO)
+    .expect("the map is sound");
+  let (before, _) = profile.finish(Path::new("."), &[]);
+  profile
+    .look_at("long", long, 2, Duration::ZERO)
+    .expect("the map is sound");
+  let (after, _) = profile.finish(Path::new("."), &[]);
+  let (first, all) = (&before["rules"][0], &after["rules"][0]);
+  assert!(
+    all["stopped"]
+      .as_str()
+      .is_some_and(|why| why.contains("it stopped at Z")),
+    "{all}"
+  );
+  assert_eq!(all["judged"], json!(4));
+  assert_eq!(word(all, "line_length")["calls"], json!(4));
+  // Only completed maps contribute steps. The stop adds to every existing run.
+  assert!(first["steps"].as_u64().is_some_and(|steps| steps > 0));
+  assert_eq!(all["steps"], first["steps"]);
+  let runs = first["runs_ms"].as_array().expect("runs before the stop");
+  let totals = all["runs_ms"].as_array().expect("runs after the stop");
+  assert_eq!((runs.len(), totals.len()), (3, 3));
+  for (run, total) in runs.iter().zip(totals) {
+    assert!(
+      total.as_f64().expect("total") >= run.as_f64().expect("first map"),
+      "{total} < {run}"
+    );
+  }
 }
 
 #[test]

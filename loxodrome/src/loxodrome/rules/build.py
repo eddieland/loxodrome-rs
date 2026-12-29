@@ -249,14 +249,16 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         if not args.make:
             print(f"{modules[0]}\n{layout}")
         return 0
-    if rows is None:
-        rows = out / "empty.json"
-        rows.write_text("{}\n", encoding="utf-8")
     budgets = use / "budgets.toml"
     flags = ["--budgets", str(budgets)] if budgets.is_file() else []
-    if batch and args.command == "try":
-        return folder.tried([*flags, str(layout), str(rows)], modules, measures, batch, args.json)
     loaded = [str(path) for path in modules + measures]
+    if args.command == "try":
+        # An empty path means examples only. Every real file is a map.
+        inputs = [*flags, str(layout), str(rows) if rows is not None else ""]
+        if batch:
+            return folder.tried(inputs, modules, measures, batch, args.json)
+        return core.command("try", [*(["--json"] if args.json else []), *inputs, *loaded])
+    assert rows is not None
     if multi:
         if args.profile:
             flags.extend(["--profile", str(args.profile)])
@@ -286,8 +288,6 @@ def _run(args: argparse.Namespace, private: Path | None = None) -> int:
         return 0 if args.make and status == 4 else status
     if args.json:
         flags.append("--json")
-    if not lines:
-        return core.command("try", [*flags, str(layout), str(rows), *loaded])
     return _profile(args, use, out / files[0].name, [*flags, str(layout), *loaded, str(rows)])
 
 

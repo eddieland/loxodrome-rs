@@ -144,14 +144,14 @@ pub fn geometry_vertex(ticket: i32, position: i32) -> i32 {
     }
     let n = map.ecef(v.owner).len();
     let index = if position == -1 {
-      n - 1
+      n.checked_sub(1)?
     } else {
       usize::try_from(position).ok()?
     };
     if index >= n {
       return None;
     }
-    let point = Place::drawn(map, v.owner, index);
+    let point = Place::vertex(map, v.owner, index);
     let handle = s.hold_place(Some(point));
     s.views.vertices.insert(handle, v);
     Some(handle)

@@ -64,12 +64,12 @@ pub use module::{fill, fill_for_compiler, finish, finish_measures, finish_with_l
 /// without a matching `measures` section contribute no editions.
 ///
 /// A recorded [`Measure::edition`] identifies the bytes found here.
-/// Discovery accepts old format and core revisions. The engine checks
-/// both when it [opens the module](../loxodrome_engine/measures/fn.open_measures.html).
+/// Discovery rejects incompatible format and core revisions. The engine
+/// checks both again when it [opens the module](../loxodrome_engine/measures/fn.open_measures.html).
 ///
 /// # Errors
-/// As for [`read`]. Also reports file and directory errors or two
-/// matching modules that export the same measurement.
+/// As for [`read`]. Also reports file and directory errors, incompatible
+/// revisions and two matching modules that export the same measurement.
 pub fn open(file: &str) -> Result<Layout, String> {
   open_with(file, None)
 }
@@ -80,6 +80,10 @@ pub fn open(file: &str) -> Result<Layout, String> {
 /// # Errors
 /// As for [open], including errors reading the new module.
 pub fn open_with(file: &str, measure: Option<&Path>) -> Result<Layout, String> {
+  load(file, true, measure)
+}
+
+fn load(file: &str, discover_measurements: bool, measure: Option<&Path>) -> Result<Layout, String> {
   let text = |path: &Path| fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()));
   let mut layout = read(file, &text(Path::new(file))?)?;
   let folder = Path::new(file).parent().filter(|folder| !folder.as_os_str().is_empty());
@@ -94,6 +98,9 @@ pub fn open_with(file: &str, measure: Option<&Path>) -> Result<Layout, String> {
     }
   }
   layout.words.sort_keys();
+  if !discover_measurements {
+    return Ok(layout);
+  }
   let folder = folder.join("measures");
   let mut built = Vec::new();
   if folder.is_dir() {
@@ -119,8 +126,9 @@ pub fn open_with(file: &str, measure: Option<&Path>) -> Result<Layout, String> {
 }
 
 /// Use `layout` for numbered JSON, or `python`, `rust` or `typescript`
-/// for generated source. These forms read neighbouring files as [`open`]
-/// does. `source` reads just this file and returns JSON with `layout` and
+/// for generated source. Rust kinds need the words but no compiled
+/// measurements, so stale editions can be rebuilt. The other forms use
+/// [`open`]. `source` reads just this file and returns JSON with `layout` and
 /// the source `lines` for review. No file is written.
 ///
 /// # Errors
@@ -141,7 +149,7 @@ pub fn print_with(what: &str, file: &str, measure: Option<&Path>) -> Result<Stri
     let (layout, lines) = source(file, &text)?;
     return Ok(serde_json::json!({"layout": layout.whole(), "lines": lines}).to_string());
   }
-  let layout = open_with(file, measure)?;
+  let layout = load(file, what != "rust", measure)?;
   match what {
     "layout" => Ok(layout.json()),
     "python" => Ok(python::print(&layout)),

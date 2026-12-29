@@ -646,3 +646,18 @@ def test_judge_preserves_edited_kinds_in_both_modes(tmp_path: Path) -> None:
         assert kinds.read_bytes() == local
         errors.append(result.stderr)
     assert errors[0] == errors[1]
+
+
+def test_preview_preserves_map_refusal_and_advice(tmp_path: Path) -> None:
+    gate_cases(tmp_path, "wide")
+    rows = tmp_path / "map.json"
+    rows.write_text(rows.read_text().replace("1300.2", "1e999"))
+    results = []
+    for flags in ([], [PREVIEW]):
+        result = subprocess.run(
+            [sys.executable, "-m", "loxodrome.rules.command", *ARGS, *flags], cwd=tmp_path, capture_output=True
+        )
+        assert result.returncode == 3
+        assert b"map.json" in result.stderr and b"gate row 3" in result.stderr
+        results.append((result.stdout, result.stderr))
+    assert results[0] == results[1]

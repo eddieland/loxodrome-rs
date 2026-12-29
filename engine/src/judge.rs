@@ -313,16 +313,43 @@ pub(crate) fn numbers_of(texts: &[String]) -> Vec<i32> {
 
 /// Check the selected map against the rule's schema even if no text
 /// needs translating. Return map text numbers in declaration order.
-/// Missing literals get [`ABSENT`] minus their index. For missing tables
-/// see [`session::missing_tables`].
+/// Missing literals get [`ABSENT`] minus their index. An explicit empty
+/// starting table is sufficient. For partial maps see [`report_texts`].
+///
+/// # Errors
+/// No such rule, no map, a different layout digest or an omitted starting
+/// table.
+pub fn rule_texts(number: i32) -> Result<Vec<i32>, String> {
+  texts(number, true)
+}
+
+/// Translate literals for a report that lists [`session::missing_tables`]
+/// separately. This lets a rule on a base kind judge the supplied tables
+/// even when another concrete table is absent.
 ///
 /// # Errors
 /// No such rule, no map or a different layout digest.
-pub fn rule_texts(number: i32) -> Result<Vec<i32>, String> {
+pub fn report_texts(number: i32) -> Result<Vec<i32>, String> {
+  texts(number, false)
+}
+
+fn texts(number: i32, require_tables: bool) -> Result<Vec<i32>, String> {
   on(number, |rule| {
     rule
       .fits()
       .map_err(|wrong| format!("{}: {wrong}", rule.section.rule.id))?;
+    if require_tables {
+      with(|session| {
+        let map = session.map().ok_or("no map is open")?;
+        if let Some(name) = rule.kinds.iter().find_map(|&kind| map.missing_table(kind)) {
+          return Err(format!(
+            "{}: supply the {name} table or write \"{name}\": [] if it is empty.",
+            rule.section.rule.id
+          ));
+        }
+        Ok(())
+      })?;
+    }
     Ok(numbers_of(&rule.section.texts))
   })
 }

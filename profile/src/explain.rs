@@ -441,10 +441,7 @@ fn scene(answer: &mut Value) {
       .filter_map(|name| map.ids.find(name))
       .filter(|&t| map.kind(t) != loxodrome_engine::map::NOT_HERE)
       .collect();
-    let origin = rows
-      .iter()
-      .find(|&&t| !map.ecef(t).is_empty())
-      .map(|&t| map.position(t, 0));
+    let origin = rows.iter().find_map(|&t| map.position(t, 0).ok());
     let frame = origin.map(loxodrome_engine::frame::LocalFrame::at);
     answer["origin"] = json!(origin);
     answer["things"] = rows
@@ -458,7 +455,7 @@ fn scene(answer: &mut Value) {
           .iter()
           .enumerate()
           .map(|(i, &point)| {
-            let mut p = json!(map.position(t, i));
+            let mut p = json!(map.position(t, i).ok());
             p["xy_um"] = json!(frame.map(|f| f.project(point)));
             p
           })

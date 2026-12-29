@@ -8,6 +8,18 @@ use crate::schema::{Property, Schema};
 
 const MAGIC: &[u8] = b"LOXROW1\n";
 
+/// A failed packed read requires the binary format, even for a short file.
+pub fn refused(text: &str) -> serde_json::Value {
+  super::refusal::report(
+    text,
+    "unreadable_map",
+    None,
+    None,
+    text.into(),
+    "a complete LOXROW1 packed map for this schema",
+  )
+}
+
 /// Read a complete packed snapshot against the declared layout. Observe
 /// link rebuilding as in [super::edit_observed].
 ///
@@ -19,31 +31,52 @@ pub fn open<F: FnOnce()>(
   mut input: impl Read,
   before_links: impl FnOnce() -> F,
 ) -> Result<Map, String> {
-  let mut header = [0; 24];
-  input.read_exact(&mut header).map_err(read_error)?;
-  if !header.starts_with(MAGIC) || &header[MAGIC.len()..] != schema.digest.as_bytes() {
-    return Err("expected LOXROW1 and the digest of this schema".into());
+  // A short JSON map is complete. Only a prefix of the magic bytes
+  // can be an interrupted packed header.
+  let mut header = Vec::with_capacity(24);
+  input
+    .by_ref()
+    .take(24)
+    .read_to_end(&mut header)
+    .map_err(|error| read_error(error, 0))?;
+  if !MAGIC.starts_with(&header[..header.len().min(MAGIC.len())]) {
+    return Err("Invalid packed header. Supply a LOXROW1 file or omit --packed for a JSON map.".into());
+  }
+  if header.len() < 24 {
+    return Err(read_error(std::io::ErrorKind::UnexpectedEof.into(), 0));
+  }
+  if &header[MAGIC.len()..] != schema.digest.as_bytes() {
+    return Err(
+      "The packed map was built with another schema. Rebuild it or supply the matching schema and rules.".into(),
+    );
   }
   let mut map = Map::new(schema)?;
   let mut frame = Vec::new();
   for number in 1.. {
+    let reading = |error| read_error(error, number);
     let mut size = [0; 4];
-    input.read_exact(&mut size).map_err(read_error)?;
+    input.read_exact(&mut size).map_err(reading)?;
     let length = u32::from_le_bytes(size) as usize;
     if length == 0 {
-      if input.read(&mut [0]).map_err(read_error)? != 0 {
-        return Err("trailing data after the last packed frame".into());
+      if input.read(&mut [0]).map_err(reading)? != 0 {
+        return Err("Remove the trailing data after the last packed frame.".into());
       }
       break;
     }
     if length > 8 << 20 {
-      return Err(format!("packed frame {number} exceeds 8 MiB"));
+      return Err(format!(
+        "Packed frame {number} exceeds 8 MiB. Split between complete rows. \
+         If one row exceeds 8 MiB, use a JSON map without --packed."
+      ));
     }
     frame.resize(length, 0);
-    input.read_exact(&mut frame).map_err(read_error)?;
-    batch(&map.schema, &frame)
+    input.read_exact(&mut frame).map_err(reading)?;
+    batch(&map, &frame)
       .and_then(|batch| map.append(&batch))
-      .map_err(|why| format!("packed frame {number}: {why}"))?;
+      .map_err(|why| {
+        let why = why.trim_end_matches('.');
+        format!("Packed frame {number}: {why}. Rebuild the frame after correcting the source.")
+      })?;
   }
   map.edit = 1;
   let after_links = before_links();
@@ -52,8 +85,16 @@ pub fn open<F: FnOnce()>(
   Ok(map)
 }
 
-fn read_error(error: std::io::Error) -> String {
-  format!("reading packed rows: {error}")
+fn read_error(error: std::io::Error, number: usize) -> String {
+  let part = if number == 0 {
+    "the header".to_owned()
+  } else {
+    format!("frame {number}")
+  };
+  if error.kind() == std::io::ErrorKind::UnexpectedEof {
+    return format!("The packed map ends before {part} is complete. Finish writing the file before reading it again.");
+  }
+  format!("Cannot read {part}: {error}. Check the input file.")
 }
 
 struct Bytes<'a>(&'a [u8]);
@@ -112,7 +153,11 @@ impl<'a> Bytes<'a> {
             || (p.holds != "float" && n.fract() != 0.0)
             || (p.holds == "bool" && !matches!(n, 0.0 | 1.0))
           {
-            return Err(format!("invalid number for {}", p.column()));
+            let mut advice = super::advice::value(p, true);
+            if !p.required {
+              advice.push_str(" If the value is unknown, omit it at export (tag 0 with no payload).");
+            }
+            return Err(format!("invalid number for {}. {advice}", p.column()));
           }
           n
         }
@@ -132,7 +177,8 @@ impl<'a> Bytes<'a> {
   }
 }
 
-fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
+fn batch<'a>(map: &Map, frame: &'a [u8]) -> Result<Batch<'a>, String> {
+  let schema = &map.schema;
   let mut bytes = Bytes(frame);
   let [kind] = bytes.take()?;
   if schema.table(kind).is_empty() {
@@ -158,7 +204,8 @@ fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
     if batch.ids.len() == 8192 {
       return Err("more than 8192 rows in one frame".into());
     }
-    batch.ids.push(bytes.id()?);
+    let id = bytes.id()?;
+    batch.ids.push(id);
     let mut cells = batch.cells.iter_mut();
     for p in &fields {
       if p.geometry() {
@@ -170,7 +217,14 @@ fn batch<'a>(schema: &Schema, frame: &'a [u8]) -> Result<Batch<'a>, String> {
           }
         }
       } else {
-        bytes.cell(p, &mut cells.next().expect("one column per field").1)?;
+        bytes
+          .cell(p, &mut cells.next().expect("one column per field").1)
+          .map_err(|why| {
+            // Only count earlier frames on a refusal. A packed load never
+            // replaces rows.
+            let row = map.things(kind).count() + batch.ids.len();
+            format!("{} row {row} (id {id:?}), {why}", schema.table(kind))
+          })?;
       }
     }
     batch.starts.push(batch.lon_ndeg.len() as u32);
@@ -195,6 +249,36 @@ mod tests {
   }
 
   #[test]
+  fn a_bad_point_never_reaches_projection_or_restarts_the_row_count() {
+    // Table left, with unknown use and a plan at longitude zero.
+    let point = |id: u8, latitudes: &[i64]| {
+      let mut row = vec![1, 0, 0, 0, id, 0];
+      row.extend((latitudes.len() as u32).to_le_bytes());
+      for lat in latitudes {
+        row.extend(0i64.to_le_bytes());
+        row.extend(lat.to_le_bytes());
+      }
+      row
+    };
+    let first = [vec![3], point(b'A', &[0]), point(b'B', &[0])].concat();
+    let read = |latitudes: &[i64]| {
+      let second = [vec![3], point(b'C', latitudes)].concat();
+      let bytes = file(&[&first, &second]);
+      open((*empty().schema).clone(), bytes.as_slice(), || || ())
+    };
+    // The first two fail grid validation. A missing point fails shape
+    // validation later and must carry the same offset.
+    for latitudes in [&[i64::MIN][..], &[91_000_000_000], &[]] {
+      let why = read(latitudes).unwrap_err();
+      assert!(
+        why.contains("frame 2") && why.contains("left row 3") && why.contains("Rebuild"),
+        "{why}"
+      );
+    }
+    assert_eq!(read(&[89_000_000_000]).unwrap().things(3).count(), 3);
+  }
+
+  #[test]
   fn no_partial_map_on_a_short_read_duplicate_or_bad_cell() {
     // thing A: unknown size, explicitly empty sort, one link, width and count.
     let mut a = b"\x02\x01\0\0\0A\0\x01\x02\x01\0\0\0\x01\0\0\0B\x02".to_vec();
@@ -212,11 +296,15 @@ mod tests {
     assert!(map.missing_table(4).is_none());
     assert!(map.missing_table(3).is_some());
     for i in 0..ok.len() {
-      assert!(read(&ok[..i]).is_err());
+      let Err(error) = read(&ok[..i]) else {
+        panic!("accepted {i} bytes")
+      };
+      let where_ = if i < 24 { "header" } else { "frame" };
+      assert!(error.contains(where_) && error.contains("Finish writing"), "{error}");
     }
     let mut bad = ok.clone();
     bad[9] ^= 1;
-    assert!(read(&bad).is_err());
+    assert!(read(&bad).is_err_and(|e| e.contains("schema") && e.contains("Rebuild")));
     bad = ok;
     bad.push(0);
     assert!(read(&bad).is_err());
